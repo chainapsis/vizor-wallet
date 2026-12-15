@@ -17510,5 +17510,63 @@
   "windowsUpdateTorRouteUnavailable": "The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.",
   "@windowsUpdateTorRouteUnavailable": {
     "description": "Error shown when a software update cannot start because the updater has no Tor connection."
+  },
+  "receivePrepareAddress": "Prepare address",
+  "@receivePrepareAddress": {
+    "description": "Button to start a user-approved Ledger address request."
+  },
+  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "@receivePrepareLedgerBody": {
+    "description": "Shown when the Ledger account has no saved receiving key."
+  },
+  "receiveSyncingAddress": "Syncing your address…",
+  "@receiveSyncingAddress": {
+    "description": "A saved receiving key is awaiting wallet discovery."
+  },
+  "sendQuantumSafeIronwoodRequired": "Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.",
+  "@sendQuantumSafeIronwoodRequired": {
+    "description": "The selected recipient cannot receive a PQ transparent payment into Ironwood."
+  },
+  "sendQuantumSafeLedgerInsufficient": "Not enough spendable Quantum-Safe funds.",
+  "@sendQuantumSafeLedgerInsufficient": {
+    "description": "Ledger cannot add legacy transparent funds to this payment."
+  },
+  "sendQuantumSafeLedgerUpdate": "Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.",
+  "@sendQuantumSafeLedgerUpdate": {
+    "description": "The Ledger app rejected a shielded bundle command on Testnet."
+  },
+  "sendStatusLedgerAlmostDone": "Almost done",
+  "@sendStatusLedgerAlmostDone": {
+    "description": "Time estimate during the last few seconds of signing."
+  },
+  "sendStatusLedgerKeepConnected": "Keep your Ledger connected",
+  "@sendStatusLedgerKeepConnected": {
+    "description": "Reminder to leave the Ledger connected while signing."
+  },
+  "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
+  "@sendStatusLedgerReviewAndHold": {
+    "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
+  },
+  "sendStatusLedgerSigning": "Signing",
+  "@sendStatusLedgerSigning": {
+    "description": "Heading while the Ledger signs a payment."
+  },
+  "sendStatusLedgerSigningDetail": "Generating post-quantum signatures",
+  "@sendStatusLedgerSigningDetail": {
+    "description": "Subtitle describing the signatures the Ledger is generating."
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} seconds left",
+  "@sendStatusLedgerTimeLeft": {
+    "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "35"
+      }
+    }
+  },
+  "sendStatusLedgerTitle": "Send in progress",
+  "@sendStatusLedgerTitle": {
+    "description": "Desktop heading during a Ledger payment."
   }
 }

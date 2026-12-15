@@ -23,6 +23,7 @@ import '../../../../providers/sync_provider.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
+import '../../widgets/ledger_receive_prompt.dart';
 import '../../widgets/post_quantum_receive_content.dart';
 import '../../widgets/receive_address_widgets.dart';
 import '../../widgets/receive_qr_card.dart';
@@ -326,6 +327,12 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     final quantumAddress = supportsQuantumSafe && account != null
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
+    final ledgerPrompt =
+        !_isShielded &&
+        _usesQuantumSafe &&
+        account != null &&
+        ref.watch(accountProvider).value?.activeAccount?.isLedger == true &&
+        quantumAddress.hasError;
     final needsKeys =
         !_isShielded &&
         _usesQuantumSafe &&
@@ -387,11 +394,29 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                           ? KeystoneKeyRequestButton.receive(
                               accountUuid: account,
                             )
+                          : ledgerPrompt
+                          ? LedgerReceivePrompt(
+                              error: quantumAddress.error!,
+                              onPrepare: () => unawaited(
+                                ref
+                                    .read(
+                                      bonsaiReceiveAddressProvider(
+                                        account,
+                                      ).notifier,
+                                    )
+                                    .prepareAddress(),
+                              ),
+                            )
                           : null,
-                      errorDetails: showQuantumError && !needsKeys
+                      errorDetails:
+                          showQuantumError && !needsKeys && !ledgerPrompt
                           ? quantumAddress.error?.toString()
                           : null,
-                      onRetry: !needsKeys && showQuantumError && account != null
+                      onRetry:
+                          !ledgerPrompt &&
+                              !needsKeys &&
+                              showQuantumError &&
+                              account != null
                           ? () => ref.invalidate(
                               bonsaiReceiveAddressProvider(account),
                             )

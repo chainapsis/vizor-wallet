@@ -2,7 +2,6 @@ import 'dart:async';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 
 import 'account_initialization_provider.dart';
-
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode, protected;
@@ -4210,6 +4209,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             quantumSafeAccountSupported(
               ref.read(accountProvider).value?.activeAccount,
               ref.read(bonsaiHardwareEnabledProvider),
+              networkName: _endpointConfig.networkName,
             ) &&
             _canDiscoverQuantumSafeAt(
               math.max(event.chainTipHeight, event.scannedHeight),
@@ -4743,6 +4743,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         !quantumSafeAccountSupported(
           account,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: _endpointConfig.networkName,
         ) ||
         _requiresUnlock) {
       return;
@@ -5175,6 +5176,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: _endpointConfig.networkName,
         ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }

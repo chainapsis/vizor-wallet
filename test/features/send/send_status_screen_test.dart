@@ -108,7 +108,9 @@ void main() {
     rustApi.ledgerBonsaiPayment = payment;
 
     await _setDesktopViewport(tester);
-    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
     await tester.pump();
     await _flushBroadcast(tester);
 
@@ -169,7 +171,9 @@ void main() {
     final payment = StreamController<LedgerBonsaiPaymentEvent>();
     rustApi.ledgerBonsaiPayment = payment;
     await _setDesktopViewport(tester);
-    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
     await tester.pump();
     await _flushBroadcast(tester);
     payment.add(
@@ -252,7 +256,9 @@ void main() {
     rustApi.ledgerBonsaiPayment = payment;
 
     await _setDesktopViewport(tester);
-    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
     await tester.pump();
     await _flushBroadcast(tester);
 
@@ -378,7 +384,9 @@ void main() {
         final payment = StreamController<LedgerBonsaiPaymentEvent>();
         rustApi.ledgerBonsaiPayment = payment;
         await _setDesktopViewport(tester);
-        await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+        await tester.pumpWidget(
+          _harness(_reviewArgs(), isHardware: true, isLedger: true),
+        );
         await tester.pump();
         await _flushBroadcast(tester);
         payment.add(
@@ -1627,6 +1635,7 @@ Widget _harness(
   KeystoneBroadcastArgs? keystone,
   LedgerBroadcastArgs? ledger,
   bool isHardware = false,
+  bool isLedger = false,
   SendStatusBroadcastRunner? broadcastRunner,
   LedgerPaymentSession? session,
   LedgerSignedOperationService? ledgerOperationService,
@@ -1661,7 +1670,9 @@ Widget _harness(
     overrides: [
       if (session != null)
         ledgerPaymentSessionProvider.overrideWithValue(session),
-      appBootstrapProvider.overrideWithValue(_bootstrap(isHardware)),
+      appBootstrapProvider.overrideWithValue(
+        _bootstrap(isHardware, isLedger: isLedger),
+      ),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
       ),
@@ -1727,7 +1738,7 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
-AppBootstrapState _bootstrap(bool isHardware) {
+AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -1737,6 +1748,7 @@ AppBootstrapState _bootstrap(bool isHardware) {
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
+          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
         ),
       ],
       activeAccountUuid: 'test-account',

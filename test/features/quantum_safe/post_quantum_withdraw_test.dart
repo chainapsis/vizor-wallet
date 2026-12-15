@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
+import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/widgets/amount_price_loading_bar.dart';
@@ -100,6 +101,7 @@ class _DepositSync extends FakeSyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) async {
     discoveryRequests.add(quantumSafe);
     return rust_sync.SendMaxEstimateResult(
@@ -141,6 +143,9 @@ void withdrawTests() {
     required _Cleanup cleanup,
     bool deposit = false,
     FutureOr<BigInt> Function(VaultFeeQuery)? fee,
+    MobileSendBroadcastRunner? broadcast,
+    SendReviewArgs? depositReview,
+    SendReviewArgs? retryDeposit,
     bool keystone = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
@@ -158,6 +163,20 @@ void withdrawTests() {
       initialLocation: '/',
       routes: [
         GoRoute(path: '/', builder: (_, _) => const Text('Vault')),
+        if (broadcast != null)
+          GoRoute(
+            path: '/send/status',
+            pageBuilder: (_, state) => CustomTransitionPage<VaultReviewReturn>(
+              key: state.pageKey,
+              opaque: false,
+              transitionsBuilder: (_, _, _, child) => child,
+              child: MobileSendStatusScreen(
+                args: state.extra! as SendReviewArgs,
+                ledgerVaultReview: true,
+                broadcastRunner: broadcast,
+              ),
+            ),
+          ),
         GoRoute(
           path: '/deposit-review',
           builder: (_, state) =>
@@ -170,7 +189,9 @@ void withdrawTests() {
         GoRoute(path: '/send/status', builder: (_, _) => const Text('Status')),
         GoRoute(
           path: '/withdraw',
-          builder: (_, _) => deposit
+          builder: (_, _) => depositReview != null
+              ? QuantumVaultReviewRoute(args: depositReview)
+              : deposit
               ? const QuantumVaultMoveInRoute()
               : const QuantumVaultMoveOutRoute(),
         ),
@@ -242,6 +263,10 @@ void withdrawTests() {
             (ref, account) async => "test-receiver",
           ),
           quantumVaultProposalCleanupProvider.overrideWithValue(cleanup),
+          if (retryDeposit != null)
+            quantumVaultProposeMoveProvider.overrideWithValue(
+              (_, _) async => retryDeposit,
+            ),
           postQuantumWithdrawReceiverProvider.overrideWithValue(
             (ref, account) async => 'native-$account',
           ),
@@ -271,7 +296,11 @@ void withdrawTests() {
       container: ProviderScope.containerOf(
         tester.element(
           find.byType(
-            deposit ? QuantumVaultMoveInRoute : QuantumVaultMoveOutRoute,
+            depositReview != null
+                ? QuantumVaultReviewRoute
+                : deposit
+                ? QuantumVaultMoveInRoute
+                : QuantumVaultMoveOutRoute,
           ),
         ),
       ),
@@ -694,6 +723,119 @@ void withdrawTests() {
     expect(amountView(tester).notice, isNull);
     expect(amountView(tester).onContinue, isNotNull);
   });
+  if (kAppFormFactor == AppFormFactor.mobile) {
+    testWidgets(
+      'Deposit cancellation preserves review and a new fee requires another tap',
+      (tester) async {
+        final cleanup = _Cleanup();
+        final attempts = <BigInt>[];
+        SendReviewArgs deposit(int id) => SendReviewArgs(
+          proposalId: BigInt.from(id),
+          sendFlowId: 'in-$id',
+          proposalAccountUuid: 'a',
+          address: 'native-a',
+          addressType: 'quantum_safe',
+          amountZatoshi: BigInt.from(30000000),
+          feeZatoshi: BigInt.from(id * 10000),
+          needsSaplingParams: false,
+          fundingPool: 'transparent',
+          flowKind: SendFlowKind.quantumSafeMoveIn,
+        );
+        await mount(
+          tester,
+          cleanup: cleanup,
+          depositReview: deposit(1),
+          retryDeposit: deposit(2),
+          broadcast:
+              ({
+                required ref,
+                required l10n,
+                required args,
+                keystone,
+                ledger,
+                required confirmSaplingParamsDownload,
+                shouldAbort,
+              }) async {
+                attempts.add(args.proposalId);
+                return const SendBroadcastOutcome(
+                  phase: SendBroadcastPhase.aborted,
+                  proposalConsumed: true,
+                  vaultReturn: VaultReviewReturn.cancelled,
+                );
+              },
+        );
+        QuantumVaultReviewView review() =>
+            tester.widget<QuantumVaultReviewView>(
+              find.byType(QuantumVaultReviewView),
+            );
+        review().onConfirm!();
+        await tester.pumpAndSettle();
+        expect(review().amountText, '0.30');
+        final first = review().feeText;
+        review().onConfirm!();
+        await tester.pumpAndSettle();
+        expect(attempts, [BigInt.one]);
+        expect(review().feeText, isNot(first));
+        review().onConfirm!();
+        await tester.pumpAndSettle();
+        expect(attempts, [BigInt.one, BigInt.two]);
+        expect(cleanup.released, isEmpty);
+      },
+    );
+    testWidgets(
+      'Cancelling Ledger returns to review and only a new tap reserves again',
+      (tester) async {
+        var proposals = 0;
+        var attempts = 0;
+        final cleanup = _Cleanup();
+        await mount(
+          tester,
+          cleanup: cleanup,
+          propose: (_, account, address, amount) async {
+            proposals++;
+            return _proposal(account, address, amount);
+          },
+          broadcast:
+              ({
+                required ref,
+                required l10n,
+                required args,
+                keystone,
+                ledger,
+                required confirmSaplingParamsDownload,
+                shouldAbort,
+              }) async {
+                attempts++;
+                return const SendBroadcastOutcome(
+                  phase: SendBroadcastPhase.aborted,
+                  proposalConsumed: true,
+                  vaultReturn: VaultReviewReturn.cancelled,
+                );
+              },
+        );
+        amountView(tester).controller.text = '0.3';
+        await tester.pump();
+        amountView(tester).onContinue!();
+        await tester.pumpAndSettle();
+        QuantumVaultMoveOutView review() =>
+            tester.widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            );
+        for (final count in [1, 2]) {
+          review().onConfirm!();
+          await tester.pumpAndSettle();
+          expect(review().amountText, '0.30');
+          expect(review().onConfirm, isNotNull);
+          expect(attempts, count);
+          expect(proposals, count);
+          expect(find.text('Send failed'), findsNothing);
+        }
+        review().onCancel!();
+        await tester.pumpAndSettle();
+        expect(cleanup.released, isEmpty);
+      },
+    );
+  }
 
   testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
     tester,

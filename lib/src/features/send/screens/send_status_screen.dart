@@ -37,23 +37,6 @@ import '../widgets/send_verify_address_overlay.dart';
 
 enum _SendStatusPhase { sending, pendingBroadcast, succeeded, failed }
 
-// The signed transaction is already in local history before submission. Only
-// network observation or a mined height can turn the pending receipt into success.
-final _ledgerPaymentObserved = Provider.autoDispose
-    .family<bool, (String, String)>((ref, payment) {
-      final (account, txid) = payment;
-      final evidence = ref.watch(pendingActivityEvidenceProvider);
-      if (evidence.observedAt.containsKey(payment)) return true;
-      final sync = ref.watch(syncProvider).value;
-      return sync != null &&
-          sync.accountUuid == account &&
-          sync.recentTransactions.any(
-            (tx) =>
-                tx.minedHeight > BigInt.zero &&
-                activityTxidKey(tx.txidHex) == txid,
-          );
-    });
-
 typedef SendStatusBroadcastRunner =
     Future<SendBroadcastOutcome> Function({
       required WidgetRef ref,
@@ -219,7 +202,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   }
 
   Future<void> _exitStatus() async {
-    if (!mounted) return;
+    if (!mounted || _ledgerPayment.owns(widget.args)) return;
     ref.read(sendStatusRoutePayloadProvider.notifier).clear();
     if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
         widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
@@ -318,7 +301,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         txid.isNotEmpty &&
         _phase == _SendStatusPhase.pendingBroadcast) {
       final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
-      ref.listenManual(_ledgerPaymentObserved(payment), (_, observed) {
+      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
         if (!observed ||
             !mounted ||
             _phase != _SendStatusPhase.pendingBroadcast) {

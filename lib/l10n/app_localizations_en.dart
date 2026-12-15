@@ -13656,4 +13656,51 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.';
+
+  @override
+  String get receivePrepareAddress => 'Prepare address';
+
+  @override
+  String get receivePrepareLedgerBody =>
+      'Approve on your Ledger to prepare a Quantum-Safe address.';
+
+  @override
+  String get receiveSyncingAddress => 'Syncing your address…';
+
+  @override
+  String get sendQuantumSafeIronwoodRequired =>
+      'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.';
+
+  @override
+  String get sendQuantumSafeLedgerInsufficient =>
+      'Not enough spendable Quantum-Safe funds.';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.';
+
+  @override
+  String get sendStatusLedgerAlmostDone => 'Almost done';
+
+  @override
+  String get sendStatusLedgerKeepConnected => 'Keep your Ledger connected';
+
+  @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Review the payment on your Ledger, then hold to sign';
+
+  @override
+  String get sendStatusLedgerSigning => 'Signing';
+
+  @override
+  String get sendStatusLedgerSigningDetail =>
+      'Generating post-quantum signatures';
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return 'About $seconds seconds left';
+  }
+
+  @override
+  String get sendStatusLedgerTitle => 'Send in progress';
 }

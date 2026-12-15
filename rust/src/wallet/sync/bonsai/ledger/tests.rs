@@ -89,7 +89,7 @@ pub(super) fn set_up_keys(
 /// a device that signs what Common asks it to.
 pub(super) fn sign_payment(
     account_key: &DeviceAccountKey,
-    _app_version: &str,
+    app_version: &str,
     pczt: &mut Pczt,
     funding: &[Transaction],
     source: &Funding,
@@ -182,7 +182,46 @@ pub(super) fn sign_payment(
         sent: RefCell::default(),
         parts: RefCell::default(),
     };
-    let result = device::sign(&mut device, pczt, funding, source, progress);
+    let result = if app_version == "ble-test" {
+        // Feed the same signing device through the status-bearing mobile transport.
+        let shared = std::sync::Arc::new(Mutex::new(device));
+        let remote = shared.clone();
+        let identity = secp256k1::PublicKey::from_slice(&account_key.public_key)
+            .unwrap()
+            .serialize_uncompressed();
+        let result = device::mobile::with_exchange(
+            Box::new(move |cmd| {
+                let mut raw = if cmd.ins == 0x40 {
+                    [vec![65], identity.to_vec(), vec![0; 33]].concat()
+                } else {
+                    remote
+                        .lock()
+                        .unwrap()
+                        .exchange(cmd.ins, cmd.p1, cmd.p2, cmd.data)
+                        .unwrap()
+                };
+                raw.extend([0x90, 0]);
+                Box::pin(async move { raw })
+            }),
+            || {
+                device::mobile::sign_payment(
+                    account_key,
+                    app_version,
+                    pczt,
+                    funding,
+                    source,
+                    progress,
+                )
+            },
+        );
+        device = std::sync::Arc::into_inner(shared)
+            .unwrap()
+            .into_inner()
+            .unwrap();
+        result
+    } else {
+        device::sign(&mut device, pczt, funding, source, progress)
+    };
     LEDGERS
         .lock()
         .unwrap()
@@ -209,7 +248,7 @@ impl Device for SeedDevice {
         Ok(())
     }
 
-    fn exchange(&self, ins: u8, _p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
+    fn exchange(&self, ins: u8, p1: u8, p2: u8, data: Vec<u8>) -> Result<Vec<u8>, String> {
         match ins {
             0x55 | 0x59 => self
                 .signatures
@@ -217,6 +256,18 @@ impl Device for SeedDevice {
                 .cloned()
                 .ok_or("Unexpected signature request".into()),
             0x52..=0x5b => {
+                // The final transparent output packet may only claim BIP44
+                // change with an internal path, just like the Stax parser.
+                if ins == 0x54 && p1 == 1 && data != [0] {
+                    let path = 1 + 33 + 32;
+                    if data.len() != path + 1 + 5 * 4
+                        || data[0] != 1
+                        || data[path] != 5
+                        || data[path + 13..path + 17] != 1u32.to_be_bytes()
+                    {
+                        return Err(map_status_word(0x6a80));
+                    }
+                }
                 if ins == 0x5b {
                     assert_ne!(data, [0], "V7 omits the empty PQ input command");
                 }
@@ -489,7 +540,7 @@ async fn ledger_shields_pq_coins() {
             &server.url,
             p.proposal_id,
             "shield",
-            "test".into(),
+            if count == 1 { "ble-test" } else { "test" }.into(),
             Box::new(|_| {}),
         )
         .await
@@ -523,6 +574,13 @@ async fn ledger_shields_pq_coins() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ledger_signs_a_payment_with_pq_change() {
+    check_pq_payment("test").await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_ble_signs_a_payment_with_pq_change() {
+    check_pq_payment("ble-test").await;
+}
+async fn check_pq_payment(version: &str) {
     let f = Fixture::ledger();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "ledger").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
@@ -533,7 +591,7 @@ async fn ledger_signs_a_payment_with_pq_change() {
         &server.url,
         p.proposal_id,
         "ledger",
-        "test".into(),
+        version.into(),
         Box::new(move |step| seen.lock().unwrap().push(step)),
     )
     .await

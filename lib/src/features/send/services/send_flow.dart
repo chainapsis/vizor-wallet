@@ -5,9 +5,6 @@
 /// every non-consuming exit path runs the idempotent discard.
 library;
 
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
-import '../../../providers/quantum_safe_discovery_provider.dart';
-
 import '../../../core/config/bonsai_regtest.dart';
 import 'quantum_safe_operation_lifecycle.dart';
 import '../../../core/zcash/quantum_safe_tip_retry.dart';
@@ -25,10 +22,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/config/rpc_endpoint_config.dart';
-import '../../../core/l10n/l10n.dart';
 import '../../../core/formatting/zec_amount.dart';
-import '../../../core/privacy/privacy_mask.dart';
+import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
@@ -43,8 +40,18 @@ import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart'
+    show KeystoneBonsaiKeysNeeded, quantumSafeDiscoveryProvider;
 import '../../../providers/sync_provider.dart';
-import '../../quantum_safe/post_quantum_native.dart' as rust_sync;
+import '../../../rust/api/ledger.dart' as rust_ledger;
+import '../../../rust/api/sync.dart' as rust_sync;
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../ledger/ledger_bonsai.dart';
+import '../../ledger/services/ledger_failure_guidance.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
+import '../../ledger/services/ledger_bonsai_ble.dart';
+import '../../ledger/services/ledger_mobile_ble_service.dart'
+    show LedgerMobileException, LedgerMobileFailure;
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
@@ -480,7 +487,8 @@ String newSendFlowId() {
 
 /// Proposes the transfer and packages the route args. The caller owns
 /// the proposal from here: push it into review/broadcast or release it
-/// with [discardSendProposal].
+/// with [discardSendProposal]. A Keystone account whose Quantum-Safe discovery
+/// needs receiver keys shares them from the device first.
 Future<SendReviewArgs> proposeSendTransfer({
   bool prepareHardwareKeys = false,
   required WidgetRef ref,
@@ -577,8 +585,8 @@ Future<SendReviewArgs> proposeSendTransferWith({
   };
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
-    prepareHardwareKeys: prepareHardwareKeys,
     accountUuid: accountUuid,
+    prepareHardwareKeys: prepareHardwareKeys,
     quantumSafe: syncNotifier.requiresQuantumSafeReadiness(
       accountUuid: accountUuid,
       addressType: addressType,
@@ -706,9 +714,6 @@ PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
   return PaymentRequestCheckIssue.generic;
 }
 
-bool isSendShortfall(String lower) =>
-    lower.contains('insufficient') || lower.contains('not enough');
-
 /// The device limit behind Rust's refusal of a Quantum-Safe payment that
 /// spends more coins than the account's hardware wallet signs at once, or
 /// `null` for any other error.
@@ -752,6 +757,9 @@ bool sendNeedsWalletSync(String raw) {
       lower.contains('wallet must sync');
 }
 
+bool isSendShortfall(String lower) =>
+    lower.contains('insufficient') || lower.contains('not enough');
+
 String friendlyProposeSendError(
   AppLocalizations l10n,
   Object error, {
@@ -783,12 +791,6 @@ String friendlyProposeSendError(
   }
   if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   final lower = raw.toLowerCase();
-  if (lower.contains('wallet sync is still finishing') ||
-      lower.contains('wallet sync failed before balance refresh') ||
-      // Rust's own wording when the wallet has no scanned tip yet.
-      lower.contains('wallet must sync')) {
-    return l10n.sendErrorSyncFinishing;
-  }
   if (isSendShortfall(lower)) {
     return fromVault
         ? l10n.sendQuantumSafeInsufficient
@@ -821,6 +823,13 @@ String friendlyBroadcastError(
   String raw, {
   bool fromVault = false,
 }) {
+  if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
+  if (raw.contains('Ledger PCZT APDU') && raw.contains('ledger_status_6a80:')) {
+    return l10n.ledgerFailureMsgRejectedNewRequest;
+  }
+  if (raw.contains('ledger_shielding_unsupported:')) {
+    return l10n.sendQuantumSafeLedgerUpdate;
+  }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
   final lower = raw.toLowerCase();
@@ -850,8 +859,32 @@ String friendlyBroadcastError(
 
 enum SendBroadcastPhase { succeeded, pendingBroadcast, failed, aborted }
 
+enum VaultReviewReturn { cancelled, notAccepted }
+
+VaultReviewReturn? ledgerVaultReturn(
+  Object error, {
+  required bool started,
+  required bool reviewing,
+}) {
+  if (!started &&
+      error is LedgerMobileException &&
+      error.failure == LedgerMobileFailure.cancelled) {
+    return VaultReviewReturn.cancelled;
+  }
+  // The app uses 6985 both for refusal and for exceeding its review budget.
+  // Never turn a transport failure or a later signing error into cancellation.
+  if (reviewing &&
+      error is String &&
+      error.startsWith('ledger_status_6985: Ledger refused the payment.')) {
+    return VaultReviewReturn.notAccepted;
+  }
+  return null;
+}
+
 class SendBroadcastOutcome {
+  final VaultReviewReturn? vaultReturn;
   const SendBroadcastOutcome({
+    this.vaultReturn,
     required this.phase,
     required this.proposalConsumed,
     this.txid,
@@ -994,17 +1027,22 @@ Future<SendBroadcastOutcome> runSendBroadcast({
       (session.owns(args) ||
           (ref
                   .read(accountProvider.notifier)
-                  .isHardwareAccount(args.proposalAccountUuid) &&
+                  .isLedgerAccount(args.proposalAccountUuid) &&
               isLedgerBonsaiProposal(ref, args)));
   if (ledger == null &&
       (keystone == null || keystone.quantumSafe) &&
-      (keystone?.quantumSafe == true ||
+      (nativeLedger ||
           args.addressType == 'quantum_safe' ||
           bonsaiConfigured)) {
     try {
       final lifecycle = ref.read(quantumSafeOperationLifecycleProvider);
       if (nativeLedger) {
-        return await session.run(args, () => lifecycle.run(execute));
+        return await session.run(args, () {
+          ref
+              .read(ledgerBonsaiPaymentProgressProvider.notifier)
+              .preparing(args.sendFlowId);
+          return lifecycle.run(execute);
+        });
       }
       return await lifecycle.run(execute);
     } catch (error) {
@@ -1049,6 +1087,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var proposalReleased = keystone?.isRecoveryRetry ?? false;
   var keystoneRustAttempted = false;
   var ledgerStarted = false;
+  var ledgerReviewing = false;
+  var mobileLedgerVault = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1177,8 +1217,16 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
     // arrives here without a hardware payload and runs like a software send.
     final ledgerBonsai =
-        isHardware && !hasHardwarePayload && isLedgerBonsaiProposal(ref, args);
+        isHardware &&
+        !hasHardwarePayload &&
+        accountNotifier.isLedgerAccount(args.proposalAccountUuid) &&
+        isLedgerBonsaiProposal(ref, args);
 
+    mobileLedgerVault =
+        ledgerBonsai &&
+        kAppFormFactor == AppFormFactor.mobile &&
+        (args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+            args.flowKind == SendFlowKind.quantumSafeMoveOut);
     if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
@@ -1286,7 +1334,6 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         broadcastMessageForFallback = result.message;
       } else {
         final payload = keystone;
-
         if (payload.pcztWithProofs.length !=
                 payload.pcztWithSignatures.length ||
             payload.pcztWithProofs.isEmpty) {
@@ -1357,43 +1404,59 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
-          final appVersion = await ref
-              .read(ledgerAppReadinessServiceProvider)
-              .waitForOpenApp();
-          if (await abortRequested() || !ref.context.mounted) {
-            throw const _SendAborted();
-          }
-          // Read once: the status screen may be gone before the payment ends.
-          final progress = ref.read(
-            ledgerBonsaiPaymentProgressProvider.notifier,
-          );
-          rust_sync.ExecuteProposalResult? result;
-          try {
-            await for (final event in rust_ledger.ledgerBonsaiExecuteProposal(
-              dbPath: dbPath,
-              network: endpoint.networkName,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              appVersion: appVersion,
-            )) {
-              // Rust emits Sending before device review. Never replay a
-              // stream once the device or broadcast may have been involved.
-              ledgerStarted = true;
-              if (event.result case final done?) {
-                result = done;
-              } else {
-                progress.report(args.sendFlowId, event);
+          return ref.read(ledgerBonsaiTransportProvider).run(
+            args.proposalAccountUuid,
+            (appVersion, ble) async {
+              if (await abortRequested() || !ref.context.mounted) {
+                throw const _SendAborted();
               }
-            }
-          } on AnyhowException catch (error) {
-            // The message itself, as the other execute paths throw it.
-            throw error.message;
-          }
-          return result ??
-              (throw StateError(
-                'Ledger Bonsai payment ended without a result',
-              ));
+              // Read once: the status screen may be gone before the payment ends.
+              final progress = ref.read(
+                ledgerBonsaiPaymentProgressProvider.notifier,
+              );
+              rust_sync.ExecuteProposalResult? result;
+              try {
+                final events = ble == null
+                    ? rust_ledger.ledgerBonsaiExecuteProposal(
+                        dbPath: dbPath,
+                        network: endpoint.networkName,
+                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                        proposalId: args.proposalId,
+                        sendFlowId: args.sendFlowId,
+                        appVersion: appVersion,
+                      )
+                    : rust_ledger.ledgerMobileBonsaiExecuteProposal(
+                        exchange: ble.exchange,
+                        dbPath: dbPath,
+                        network: endpoint.networkName,
+                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                        proposalId: args.proposalId,
+                        sendFlowId: args.sendFlowId,
+                        appVersion: appVersion,
+                      );
+                await for (final event in events) {
+                  // Rust emits Sending before device review. Never replay a
+                  // stream once the device or broadcast may have been involved.
+                  ledgerStarted = true;
+                  ledgerReviewing =
+                      event.step ==
+                      rust_ledger.LedgerBonsaiPaymentStep.awaitingApproval;
+                  if (event.result case final done?) {
+                    result = done;
+                  } else {
+                    progress.report(args.sendFlowId, event);
+                  }
+                }
+              } on AnyhowException catch (error) {
+                // The message itself, as the other execute paths throw it.
+                throw error.message;
+              }
+              return result ??
+                  (throw StateError(
+                    'Ledger Bonsai payment ended without a result',
+                  ));
+            },
+          );
         }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref
@@ -1588,7 +1651,14 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       errorHold: broadcastExpired ? expiredHold : null,
     );
   } catch (e) {
-    log('SendBroadcast: ERROR: $e');
+    final vaultReturn = mobileLedgerVault
+        ? ledgerVaultReturn(
+            e,
+            started: ledgerStarted,
+            reviewing: ledgerReviewing,
+          )
+        : null;
+    if (vaultReturn == null) log('SendBroadcast: ERROR: $e');
     // Only Rust can confirm, with its retry code, that a failed native call
     // retained the signed proposal.
     final canRetryBroadcast =
@@ -1616,6 +1686,13 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       );
       proposalReleased = true;
     }
+    if (vaultReturn != null && proposalConsumed) {
+      return SendBroadcastOutcome(
+        phase: SendBroadcastPhase.aborted,
+        proposalConsumed: true,
+        vaultReturn: vaultReturn,
+      );
+    }
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: proposalConsumed,
@@ -1625,6 +1702,25 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
   }
 }
+
+/// Whether [args] is a Quantum-Safe payment a Ledger signs in Rust, which
+/// skips the PCZT signing modal.
+bool isLedgerBonsaiProposal(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider) &&
+    rust_ledger.ledgerBonsaiOwnsProposal(
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+    );
+
+/// The Quantum-Safe coins a Ledger signs for [args], or 0 when it is not a
+/// Bonsai payment.
+int ledgerBonsaiProposalCoins(WidgetRef ref, SendReviewArgs args) =>
+    ref.read(bonsaiHardwareEnabledProvider)
+    ? rust_ledger.ledgerBonsaiProposalCoins(
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+      )
+    : 0;
 
 /// Completes the scan and PQ discovery only when a real operation needs them.
 Future<void> prepareQuantumSafeSend(WidgetRef ref, String accountUuid) async {

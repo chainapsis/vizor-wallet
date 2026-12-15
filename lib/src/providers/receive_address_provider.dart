@@ -29,6 +29,9 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
       quantumSafeAccountSupported(
         account,
         ref.watch(bonsaiHardwareEnabledProvider),
+        networkName: ref.watch(
+          rpcEndpointProvider.select((endpoint) => endpoint.networkName),
+        ),
       );
 });
 
@@ -193,6 +196,10 @@ class ReceiveAddressService {
       network: _network,
       accountUuid: accountUuid,
     );
+    if (address == null &&
+        _ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
+      throw const KeystoneBonsaiKeysNeeded();
+    }
     if (address == null) throw StateError('Bonsai key refill is incomplete.');
     return address;
   }

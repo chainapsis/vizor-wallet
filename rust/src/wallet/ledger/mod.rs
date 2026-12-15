@@ -584,12 +584,12 @@ pub fn get_device_app() -> Result<DeviceAppInfo, String> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
+pub fn open_zcash_app(coin_type: u32) -> Result<DeviceAppInfo, String> {
     let operation = lock_operation()?;
     let context = operation.context();
-    let app_name = zcash_app_name();
+    let app_name = zcash_app_name(coin_type);
     let current = read_device_app(context)?;
-    if is_zcash_app(&current.name) {
+    if current.name == app_name {
         return Ok(current);
     }
 
@@ -607,7 +607,7 @@ pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub fn open_zcash_app() -> Result<DeviceAppInfo, String> {
+pub fn open_zcash_app(_coin_type: u32) -> Result<DeviceAppInfo, String> {
     Err(unsupported_platform())
 }
 
@@ -666,7 +666,8 @@ fn wait_for_device_app(
 pub(crate) fn pairs_on_testnet() -> bool {
     #[cfg(feature = "bonsai-hardware")]
     {
-        crate::wallet::network::bonsai_fork_configured(crate::wallet::network::WalletNetwork::Test)
+        crate::wallet::network::bonsai_activation(crate::wallet::network::WalletNetwork::Test)
+            .is_some()
     }
     #[cfg(not(feature = "bonsai-hardware"))]
     {
@@ -678,8 +679,8 @@ pub(crate) fn pairs_on_testnet() -> bool {
 /// step with `ledgerZcashAppName` in
 /// `lib/src/features/ledger/widgets/ledger_device_app_prompt.dart`.
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-fn zcash_app_name() -> &'static str {
-    if pairs_on_testnet() {
+fn zcash_app_name(coin_type: u32) -> &'static str {
+    if coin_type == 1 && cfg!(feature = "bonsai-hardware") {
         ZCASH_TESTNET_APP_NAME
     } else {
         ZCASH_APP_NAME
@@ -694,7 +695,7 @@ fn is_zcash_app(name: &str) -> bool {
     if name == ZCASH_TESTNET_APP_NAME {
         return true;
     }
-    name == zcash_app_name()
+    name == ZCASH_APP_NAME
 }
 
 fn is_dashboard_app(name: &str) -> bool {
@@ -1390,13 +1391,13 @@ mod tests {
     #[cfg(feature = "bonsai-regtest")]
     #[test]
     fn only_a_hardware_build_pairs_with_the_testnet_app_on_a_bonsai_testnet() {
-        assert!(!pairs_on_testnet());
-        assert_eq!(zcash_app_name(), "Zcash");
+        assert_eq!(pairs_on_testnet(), cfg!(feature = "bonsai-hardware"));
+        assert_eq!(zcash_app_name(133), "Zcash");
         crate::wallet::network::configure_testnet_bonsai(4_726_000).unwrap();
         let hardware = cfg!(feature = "bonsai-hardware");
         assert_eq!(pairs_on_testnet(), hardware);
         assert_eq!(
-            zcash_app_name(),
+            zcash_app_name(1),
             if hardware { "Zcash Test" } else { "Zcash" }
         );
     }

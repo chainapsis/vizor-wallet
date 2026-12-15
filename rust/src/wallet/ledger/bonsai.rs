@@ -249,6 +249,7 @@ pub(crate) fn export_account(
     let command = DeviceAccountKey::request_for(account, coin)?;
     let identity = Device::exchange(&device, command.ins, command.p1, command.p2, command.data)?;
     let (ufvk, key) = device.run_export(|device| read_account(device, account, coin, approved))?;
+    let ufvk = crate::wallet::ledger::account_identity::wallet_export(network, ufvk)?;
     let viewing_key = zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
         .map_err(|_| "Invalid Ledger viewing key")?;
     super::device_account::verify_public_key(
@@ -262,7 +263,6 @@ pub(crate) fn export_account(
     })
 }
 
-#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn read_account(
     device: &impl Device,
     account: u32,
@@ -494,7 +494,14 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
         if change.script_pubkey != input.script_pubkey {
             return Err("Unexpected transparent change".into());
         }
-        change.derivation = Some(input.derivation.clone());
+        // Legacy funding returns the remainder to the first input. Only an
+        // internal BIP44 path is change to Ledger. An external return must be
+        // displayed for review with its actual script, never relabelled.
+        change.derivation = match input.derivation.signing_path.as_slice() {
+            [_, _, _, 0, _] => None,
+            [_, _, _, 1, _] => Some(input.derivation.clone()),
+            _ => return Err(invalid.into()),
+        };
     }
     let mut commands = vec![
         CommandPackets {
@@ -758,28 +765,10 @@ pub(crate) fn sign_payment(
     sign(&mut transport, pczt, funding, source, progress)
 }
 
-/// Ledger Bonsai runs over desktop USB (or Speculos) only.
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub(crate) fn set_up_keys(
-    _account_key: &super::device_account::DeviceAccountKey,
-    _expected_app_version: &str,
-    _indices: &[u32],
-) -> Result<Vec<LedgerBonsaiKey>, String> {
-    Err(super::unsupported_platform())
-}
-
-/// Ledger Bonsai runs over desktop USB (or Speculos) only.
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub(crate) fn sign_payment(
-    _account_key: &super::device_account::DeviceAccountKey,
-    _expected_app_version: &str,
-    _pczt: &mut Pczt,
-    _funding: &[Transaction],
-    _source: &Funding,
-    _progress: &dyn Fn(PaymentProgress),
-) -> Result<(), String> {
-    Err(super::unsupported_platform())
-}
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+pub(crate) mod mobile;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) use mobile::{export_account, set_up_keys, sign_payment, with_exchange};
 
 /// The error for a payment that spends more coins than the device reviews.
 pub(crate) fn too_many_inputs(count: usize) -> String {

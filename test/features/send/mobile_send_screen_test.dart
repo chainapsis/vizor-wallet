@@ -314,6 +314,7 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) {
     discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();

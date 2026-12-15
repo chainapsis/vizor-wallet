@@ -4,6 +4,26 @@ use zcash_address::unified::{Container, Encoding, Fvk, Ufvk};
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_protocol::consensus::NetworkType;
 
+/// Zcash Test emits Testnet UFVKs even when the wallet runs Regtest.
+/// Both use coin type 1. Preserve the original ZIP 316 container and change
+/// only its network encoding, never the stored account or a mainnet export.
+pub(crate) fn wallet_export(
+    network: crate::wallet::network::WalletNetwork,
+    encoded: String,
+) -> Result<String, String> {
+    use crate::wallet::network::WalletNetwork;
+    if network != WalletNetwork::Regtest {
+        return Ok(encoded);
+    }
+    let invalid = || "Invalid Ledger testnet viewing key".to_owned();
+    let (source, revision, key) = Ufvk::decode(&encoded).map_err(|_| invalid())?;
+    if source != NetworkType::Test || revision != zcash_address::unified::Revision::R0 {
+        return Err(invalid());
+    }
+    UnifiedFullViewingKey::parse(&key).map_err(|_| invalid())?;
+    Ok(key.encode(&NetworkType::Regtest))
+}
+
 /// Ledger exports Orchard and transparent keys. A stored account can additionally
 /// hold Sapling material that the device cannot export. Permit only that omission;
 /// every other item (including unknown items) must match in full. Both keys must
@@ -74,6 +94,23 @@ mod tests {
     /// Compares on mainnet, which every other case here encodes for.
     fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool, String> {
         super::viewing_keys_match(expected, exported, NetworkType::Main)
+    }
+
+    #[test]
+    fn regtest_import_preserves_testnet_ledger_items_and_rejects_mainnet() {
+        use crate::wallet::network::WalletNetwork;
+        let key = crate::wallet::keys::test_legacy_ufvk(ledger(&full(1, 0))).unwrap();
+        let wire = key.encode(&NetworkType::Test);
+        assert!(UnifiedFullViewingKey::decode(&WalletNetwork::Regtest, &wire).is_err());
+        let local = wallet_export(WalletNetwork::Regtest, wire.clone()).unwrap();
+        assert_eq!(local, key.encode(&NetworkType::Regtest));
+        assert!(UnifiedFullViewingKey::decode(&WalletNetwork::Regtest, &local).is_ok());
+        assert_eq!(
+            wallet_export(WalletNetwork::Test, wire.clone()).unwrap(),
+            wire
+        );
+        assert!(wallet_export(WalletNetwork::Regtest, key.encode(&NetworkType::Main)).is_err());
+        assert!(wallet_export(WalletNetwork::Regtest, "invalid".into()).is_err());
     }
 
     #[test]

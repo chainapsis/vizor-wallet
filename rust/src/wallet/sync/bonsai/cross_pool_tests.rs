@@ -93,7 +93,7 @@ fn ironwood_fixture(notes: usize) -> Fixture {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
-fn ledger_ironwood_quotes_do_not_require_the_next_pq_key() {
+fn ledger_ironwood_quotes_do_not_require_current_pq_discovery() {
     let f = ironwood_fixture(1);
     let conn = rusqlite::Connection::open(f.path()).unwrap();
     conn.execute(
@@ -101,8 +101,11 @@ fn ledger_ironwood_quotes_do_not_require_the_next_pq_key() {
         [keys::KEY_SOURCE_LEDGER],
     )
     .unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [[9u8; 32].as_slice()],
+    )
+    .unwrap();
     let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
     assert_eq!(amount + fee, 1_000_000);
     assert_eq!(
@@ -155,6 +158,17 @@ async fn ledger_independent_ironwood_funding() {
 #[cfg(feature = "bonsai-hardware")]
 #[tokio::test(flavor = "multi_thread")]
 async fn ledger_independent_transparent_funding() {
+    check_transparent_funding("test").await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_ble_transparent_deposit_with_remainder() {
+    check_transparent_funding("ble-test").await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+async fn check_transparent_funding(version: &str) {
     let f = Fixture::ledger();
     f.add_legacy(500_000);
     let (max, fee) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
@@ -173,7 +187,7 @@ async fn ledger_independent_transparent_funding() {
         &server.url,
         p.proposal_id,
         "legacy",
-        "test".into(),
+        version.into(),
         Box::new(|_| {}),
     )
     .await
@@ -187,7 +201,7 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
     use zcash_keys::address::Address;
 
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     f.add_legacy(2_000_000);
     let to = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
         [7; 20],
@@ -232,14 +246,13 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     assert_eq!(first.fee_zatoshi, fee);
     // The reviewed note is locked. The remaining public funds cannot replace it.
     let error = propose().err().expect("reserved note must not be replaced");
-    let error = error.message;
-    assert!(error.contains("Insufficient balance"), "{error}");
+    assert!(error.message.contains("Insufficient balance"), "{error:?}");
     super::super::super::pczt::discard_proposal(first.proposal_id, "service").unwrap();
 }
 
 #[test]
 fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     let quote = |amount| shielded::quote(f.path(), &f.uuid, &f.address, amount).unwrap();
     let exact = quote(Some(300_000));
     let max = quote(None);
@@ -254,7 +267,7 @@ fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
     let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
         panic!("Proposal must still require complete PQ discovery");
     };
-    assert_eq!(e.message, SYNC_REQUIRED);
+    assert_eq!(e, SYNC_REQUIRED.into());
     assert!(super::quote(f.path(), &f.uuid, &f.address, None).is_err());
 }
 

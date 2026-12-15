@@ -389,6 +389,15 @@ impl CapturingLwd {
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
+                                } else if path.ends_with("/GetLightdInfo") && pq {
+                                    // The Bonsai fixtures speak for the Bonsai regtest chain.
+                                    grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
+                                        &LightdInfo {
+                                            chain_name: "regtest".to_string(),
+                                            pq_transparent_support: true,
+                                            ..Default::default()
+                                        },
+                                    )))
                                 } else if path.ends_with("/GetLightdInfo") {
                                     let chain_name = match network {
                                         WalletNetwork::Main => "main",

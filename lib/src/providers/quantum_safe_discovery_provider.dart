@@ -5,8 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
-import '../features/ledger/ledger_bonsai.dart';
-import '../features/ledger/services/ledger_app_readiness_service.dart';
+import '../features/ledger/services/ledger_bonsai_ble.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/ledger.dart' as rust_ledger;
@@ -94,6 +93,7 @@ class QuantumSafeDiscovery {
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: ref.read(rpcEndpointProvider).networkName,
         );
     void check() {
       if (!current()) {
@@ -130,16 +130,28 @@ class QuantumSafeDiscovery {
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
       // Background discovery can consume stored public keys only.
       if (ready || policy == HardwareKeyPolicy.storedOnly) return;
-      final appVersion = await ledgerBonsaiAppVersion(
-        ref.read(ledgerAppReadinessStateProvider).version,
-      );
-      checkEndpoint();
-      final completed = await rust_ledger.ledgerBonsaiRefresh(
-        dbPath: path,
-        network: endpoint.networkName,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        accountUuid: accountUuid,
-        appVersion: appVersion,
+      final completed = await ref.read(ledgerBonsaiTransportProvider).run(
+        accountUuid,
+        (version, ble) {
+          checkEndpoint();
+          return ble == null
+              ? rust_ledger.ledgerBonsaiRefresh(
+                  dbPath: path,
+                  network: endpoint.networkName,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  accountUuid: accountUuid,
+                  appVersion: version,
+                )
+              : rust_ledger.ledgerMobileBonsaiRefresh(
+                  exchange: ble.exchange,
+                  dbPath: path,
+                  network: endpoint.networkName,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  accountUuid: accountUuid,
+                  appVersion: version,
+                );
+        },
+        discovery: true,
       );
       checkEndpoint();
       if (!completed) throw StateError('Bonsai key refill is incomplete.');

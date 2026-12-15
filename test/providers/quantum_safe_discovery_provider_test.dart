@@ -500,19 +500,21 @@ void main() {
     });
   });
 
-  test(
-    'Ledger account is refused before network discovery on mobile',
-    () async {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test('Ledger background discovery on $platform never opens BLE', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       (c.read(accountProvider.notifier) as _Accounts).hardware(
         HardwareSignerKind.ledger,
       );
-      await expectLater(
-        c.read(quantumSafeDiscoveryProvider).refresh('a'),
-        throwsStateError,
-      );
-      expect(api.calls, 0);
-    },
-  );
+      api.keysMissing = true;
+      await c.read(quantumSafeDiscoveryProvider).refresh('a');
+      expect(api.calls, 1);
+      expect(api.deviceReads, 0);
+      expect(api.refills, 0);
+      expect(api.secretCalls, 0);
+    });
+  }
 
   test('Keystone is refused before network discovery without hardware vault '
       'signing', () async {

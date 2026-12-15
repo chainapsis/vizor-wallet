@@ -325,24 +325,34 @@ class _MobileLedgerConnectScreenState
               busy: current == 1 && pending,
               requiresDeviceAction: opening && pending && !_closing,
             ),
-            LedgerStep(
-              context.l10n.commonAddAccount,
-              message: current == 2
-                  ? _closing
-                        ? context.l10n.ledgerCancellingTheRequest
-                        : _error ??
-                              ledgerViewingKeyApprovalMessage(
-                                context.l10n,
-                                _accountIndex,
-                                readiness.version,
-                              )
-                  : null,
-              note: current == 2 && _error == null && !_closing
-                  ? context.l10n.ledgerAddAccountNote
-                  : null,
-              busy: current == 2 && pending,
-              requiresDeviceAction: pending && !_closing,
-            ),
+            if (_connectingAccount &&
+                !_closing &&
+                _error == null &&
+                ref.watch(ledgerPreparingAddressProvider))
+              LedgerStep(
+                context.l10n.swapOneTimeAddressPreparing,
+                message: context.l10n.ledgerSigningKeepLedgerConnected,
+                busy: true,
+              )
+            else
+              LedgerStep(
+                context.l10n.commonAddAccount,
+                message: current == 2
+                    ? _closing
+                          ? context.l10n.ledgerCancellingTheRequest
+                          : _error ??
+                                ledgerViewingKeyApprovalMessage(
+                                  context.l10n,
+                                  _accountIndex,
+                                  readiness.version,
+                                )
+                    : null,
+                note: current == 2 && _error == null && !_closing
+                    ? context.l10n.ledgerAddAccountNote
+                    : null,
+                busy: current == 2 && pending,
+                requiresDeviceAction: pending && !_closing,
+              ),
           ],
         ),
       ],

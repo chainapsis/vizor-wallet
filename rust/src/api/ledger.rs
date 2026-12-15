@@ -1,6 +1,7 @@
 //! Flutter Rust Bridge surface for the experimental Ledger integration.
 
 use crate::wallet::ledger;
+use flutter_rust_bridge::DartFnFuture;
 pub use crate::wallet::ledger::LedgerAppSupport;
 use sha2::{Digest, Sha256};
 
@@ -85,8 +86,8 @@ pub fn ledger_device_app() -> Result<LedgerDeviceApp, String> {
 }
 
 /// Open the Zcash app when needed, reconnect, and verify it is running.
-pub fn ledger_open_zcash_app() -> Result<LedgerDeviceApp, String> {
-    ledger::open_zcash_app().map(to_device_app)
+pub fn ledger_open_zcash_app(network: String) -> Result<LedgerDeviceApp, String> {
+    ledger::open_zcash_app(ledger_coin_type(&network)?).map(to_device_app)
 }
 
 /// Cancel the Ledger operation currently waiting for device interaction.
@@ -287,7 +288,9 @@ fn parse_ledger_bonsai_network(
     network: &str,
 ) -> Result<crate::wallet::network::WalletNetwork, String> {
     let network = parse_ledger_db_network(db_path, network)?;
-    if crate::wallet::network::bonsai_activation(network).is_none() {
+    if network == crate::wallet::network::WalletNetwork::Main
+        || crate::wallet::network::bonsai_activation(network).is_none()
+    {
         return Err("Quantum-Safe payments are not activated on this network".into());
     }
     Ok(network)
@@ -301,7 +304,8 @@ fn parse_ledger_bonsai_network(
 /// user approves the request on the Ledger device.
 pub fn ledger_export_ufvk(account_index: u32, network: String) -> Result<String, String> {
     let coin_type = ledger_coin_type(&network)?;
-    ledger::get_ufvk(account_index, coin_type, None)
+    let ufvk = ledger::get_ufvk(account_index, coin_type, None)?;
+    ledger::account_identity::wallet_export(crate::wallet::keys::parse_network(&network)?, ufvk)
 }
 
 /// Export the UFVK and the stable derivation metadata Vizor needs to import
@@ -316,6 +320,10 @@ pub fn ledger_export_account(
 ) -> Result<LedgerAccountExport, String> {
     let coin_type = ledger_coin_type(&network)?;
     let ufvk = ledger::get_ufvk(account_index, coin_type, Some(&app_version))?;
+    let ufvk = ledger::account_identity::wallet_export(
+        crate::wallet::keys::parse_network(&network)?,
+        ufvk,
+    )?;
     Ok(LedgerAccountExport {
         receive_key: None,
         seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
@@ -351,7 +359,13 @@ fn export_account_to_stream(
 ) -> Result<(), String> {
     #[cfg(all(
         feature = "bonsai-hardware",
-        any(target_os = "macos", target_os = "linux", target_os = "windows")
+        any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows",
+            target_os = "ios",
+            target_os = "android"
+        )
     ))]
     {
         let coin_type = ledger_coin_type(&network)?;
@@ -383,7 +397,13 @@ fn export_account_to_stream(
     }
     #[cfg(not(all(
         feature = "bonsai-hardware",
-        any(target_os = "macos", target_os = "linux", target_os = "windows")
+        any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "windows",
+            target_os = "ios",
+            target_os = "android"
+        )
     )))]
     {
         let _ = (account_index, network, app_version, sink);
@@ -392,9 +412,12 @@ fn export_account_to_stream(
 }
 
 /// Build the Zcash app's UFVK request without opening a desktop transport.
-pub fn ledger_build_ufvk_apdu_plan(account_index: u32) -> Result<LedgerUfvkApduPlan, String> {
-    // Bluetooth pairs on mainnet only; see `ledger_parse_mobile_ufvk_responses`.
-    let (first, continuation) = ledger::apdu::ufvk_commands(account_index, 133)?;
+pub fn ledger_build_ufvk_apdu_plan(
+    account_index: u32,
+    network: String,
+) -> Result<LedgerUfvkApduPlan, String> {
+    let (first, continuation) =
+        ledger::apdu::ufvk_commands(account_index, ledger_coin_type(&network)?)?;
     Ok(LedgerUfvkApduPlan {
         first: to_apdu_command(first),
         continuation: to_apdu_command(continuation),
@@ -408,9 +431,10 @@ pub fn ledger_parse_mobile_ufvk_responses(
     network: String,
     responses: Vec<Vec<u8>>,
 ) -> Result<LedgerAccountExport, String> {
-    require_mainnet(&network)?;
+    ledger_coin_type(&network)?;
     let ufvk = ledger::apdu::decode_raw_ufvk_responses(&responses)?;
     let network = crate::wallet::keys::parse_network(&network)?;
+    let ufvk = ledger::account_identity::wallet_export(network, ufvk)?;
     zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
         .map_err(|error| format!("Failed to parse Ledger UFVK: {error}"))?;
     Ok(LedgerAccountExport {
@@ -779,20 +803,9 @@ fn ledger_coin_type(network: &str) -> Result<u32, String> {
     }
 }
 
-fn require_mainnet(network: &str) -> Result<(), String> {
-    if network.trim() == "main" {
-        Ok(())
-    } else {
-        Err("Ledger is currently supported only for Zcash mainnet".into())
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        ledger_account_fingerprint, ledger_account_viewing_keys_match, ledger_coin_type,
-        require_mainnet,
-    };
+    use super::{ledger_account_fingerprint, ledger_account_viewing_keys_match, ledger_coin_type};
 
     #[test]
     fn account_fingerprint_is_stable_and_account_scoped() {
@@ -804,9 +817,6 @@ mod tests {
 
     #[test]
     fn ledger_network_gate_rejects_non_mainnet_before_device_access() {
-        assert!(require_mainnet("main").is_ok());
-        assert!(require_mainnet("test").unwrap_err().contains("mainnet"));
-        assert!(require_mainnet("regtest").unwrap_err().contains("mainnet"));
         assert_eq!(ledger_coin_type("main"), Ok(133));
         // Only a `bonsai-hardware` build pairs Regtest, for Bonsai testing.
         assert_eq!(
@@ -814,7 +824,7 @@ mod tests {
             cfg!(feature = "bonsai-hardware").then_some(1)
         );
         let refused: &[&str] = if cfg!(feature = "bonsai-hardware") {
-            &["test"]
+            &[]
         } else {
             &["test", "regtest"]
         };
@@ -837,8 +847,10 @@ mod tests {
         let paired = cfg!(feature = "bonsai-hardware").then_some(1);
         assert_eq!(ledger_coin_type("test").ok(), paired);
         assert_eq!(ledger_coin_type("regtest").ok(), paired);
-        // Bluetooth export still builds mainnet paths, so it stays mainnet only.
-        assert!(require_mainnet("test").is_err());
+        assert_eq!(
+            super::ledger_build_ufvk_apdu_plan(0, "test".into()).is_ok(),
+            paired.is_some()
+        );
     }
 
     /// A default build refuses Ledger Bonsai before touching the wallet.
@@ -933,4 +945,132 @@ pub fn ledger_sign_with_progress(
         signatures: vec![],
         error: Some(error),
     }));
+}
+
+/// BLE transport for [ledger_export_account_with_receive_key]. Commands are issued by the same Rust signer as USB.
+pub fn ledger_mobile_export_account_with_receive_key(
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
+        + Send
+        + Sync
+        + 'static,
+    account_index: u32,
+    network: String,
+    app_version: String,
+    sink: crate::frb_generated::StreamSink<LedgerExportEvent>,
+) -> Result<(), String> {
+    #[cfg(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    ))]
+    {
+        ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
+            ledger_export_account_with_receive_key(account_index, network, app_version, sink)
+        })
+    }
+    #[cfg(not(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    )))]
+    {
+        let _ = (exchange, account_index, network, app_version);
+        let error = String::from("Ledger BLE Bonsai is unavailable on this platform");
+        let _ = sink.add_error(error);
+        Ok(())
+    }
+}
+
+/// BLE transport for [ledger_bonsai_refresh]. Commands are issued by the same Rust signer as USB.
+pub fn ledger_mobile_bonsai_refresh(
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
+        + Send
+        + Sync
+        + 'static,
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    account_uuid: String,
+    app_version: String,
+) -> Result<bool, String> {
+    #[cfg(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    ))]
+    {
+        ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
+            ledger_bonsai_refresh(
+                db_path,
+                network,
+                lightwalletd_url,
+                account_uuid,
+                app_version,
+            )
+        })
+    }
+    #[cfg(not(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    )))]
+    {
+        let _ = (
+            exchange,
+            db_path,
+            network,
+            lightwalletd_url,
+            account_uuid,
+            app_version,
+        );
+        let error = String::from("Ledger BLE Bonsai is unavailable on this platform");
+        Err(error)
+    }
+}
+
+/// BLE transport for [ledger_bonsai_execute_proposal]. Commands are issued by the same Rust signer as USB.
+pub fn ledger_mobile_bonsai_execute_proposal(
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
+        + Send
+        + Sync
+        + 'static,
+    db_path: String,
+    network: String,
+    lightwalletd_url: String,
+    proposal_id: u64,
+    send_flow_id: String,
+    app_version: String,
+    sink: crate::frb_generated::StreamSink<LedgerBonsaiPaymentEvent>,
+) -> Result<(), String> {
+    #[cfg(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    ))]
+    {
+        ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
+            ledger_bonsai_execute_proposal(
+                db_path,
+                network,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                app_version,
+                sink,
+            )
+        })
+    }
+    #[cfg(not(all(
+        feature = "bonsai-hardware",
+        any(target_os = "android", target_os = "ios")
+    )))]
+    {
+        let _ = (
+            exchange,
+            db_path,
+            network,
+            lightwalletd_url,
+            proposal_id,
+            send_flow_id,
+            app_version,
+        );
+        let error = String::from("Ledger BLE Bonsai is unavailable on this platform");
+        let _ = sink.add_error(error);
+        Ok(())
+    }
 }

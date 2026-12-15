@@ -2,12 +2,25 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../rust/api/ledger.dart' as rust_ledger;
+import '../../providers/pending_activity_evidence_provider.dart';
+import '../../providers/sync_provider.dart';
 
-/// The Zcash app version Rust checks again before using the device:
-/// [readyVersion] from app readiness, or read from the device when readiness
-/// has not run.
-Future<String> ledgerBonsaiAppVersion(String? readyVersion) async =>
-    readyVersion ?? (await rust_ledger.ledgerDeviceApp()).appVersion;
+// The signed transaction is already in local history before submission. Only
+// network observation or a mined height can turn the pending receipt into success.
+final ledgerPaymentObserved = Provider.autoDispose
+    .family<bool, (String, String)>((ref, payment) {
+      final (account, txid) = payment;
+      final evidence = ref.watch(pendingActivityEvidenceProvider);
+      if (evidence.observedAt.containsKey(payment)) return true;
+      final sync = ref.watch(syncProvider).value;
+      return sync != null &&
+          sync.accountUuid == account &&
+          sync.recentTransactions.any(
+            (tx) =>
+                tx.minedHeight > BigInt.zero &&
+                activityTxidKey(tx.txidHex) == txid,
+          );
+    });
 
 /// How long a Ledger takes to sign one Quantum-Safe coin until a payment has
 /// measured it. A Flex took 10.5 to 11.9 s a coin.
@@ -83,6 +96,13 @@ class LedgerBonsaiPaymentProgressNotifier
 
   /// Forgets the last payment, so a new one shows no step until its first.
   void clear() => state = null;
+
+  void preparing(String sendFlowId) {
+    state = LedgerBonsaiPaymentProgress(
+      sendFlowId: sendFlowId,
+      step: rust_ledger.LedgerBonsaiPaymentStep.sending,
+    );
+  }
 
   void syncing(String sendFlowId) {
     state = LedgerBonsaiPaymentProgress(

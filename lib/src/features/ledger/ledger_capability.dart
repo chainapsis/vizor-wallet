@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/rpc_endpoint_provider.dart';
-import '../../core/config/bonsai_regtest.dart' show bonsaiTestnetConfigured;
 import '../../core/config/network_config.dart';
 import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
 import '../quantum_safe/quantum_safe_hardware.dart'
@@ -160,7 +159,7 @@ class LedgerCapability {
 }
 
 /// What this build lets a Ledger do on [networkName]. Mainnet only, except that
-/// a build with hardware vault signing ([bonsaiHardware]) also pairs over USB
+/// a build with hardware vault signing ([bonsaiHardware]) also pairs over USB or mobile BLE
 /// on Regtest, and on Testnet when it serves a Bonsai Testnet
 /// ([bonsaiTestnet]), through the testnet build of the Zcash app.
 LedgerCapability ledgerStaticCapability({
@@ -177,7 +176,7 @@ LedgerCapability ledgerStaticCapability({
   final network = zcashNetworkFromName(networkName);
   final bonsaiPairs =
       bonsaiHardware &&
-      ledgerSupportsUsb(platform) &&
+      (ledgerSupportsUsb(platform) || isLedgerMobilePlatform(platform)) &&
       (network == ZcashNetwork.regtest ||
           (bonsaiTestnet && network == ZcashNetwork.testnet));
   if (network != ZcashNetwork.mainnet && !bonsaiPairs) {
@@ -220,7 +219,7 @@ final ledgerStaticCapabilityProvider = Provider<LedgerCapability>((ref) {
   return ledgerStaticCapability(
     platform: platform,
     networkName: networkName,
-    bonsaiTestnet: bonsaiTestnetConfigured,
+    bonsaiTestnet: networkName == 'test',
     bonsaiHardware: ref.watch(bonsaiHardwareEnabledProvider),
   );
 });

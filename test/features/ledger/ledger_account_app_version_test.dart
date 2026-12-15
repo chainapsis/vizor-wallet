@@ -23,18 +23,24 @@ void main() {
   setUpAll(() => RustLib.initMock(api: api));
   setUp(api.reset);
 
-  ProviderContainer containerFor(String appVersion, {bool combined = false}) {
+  ProviderContainer containerFor(
+    String appVersion, {
+    bool combined = false,
+    TargetPlatform? platform,
+    String network = 'main',
+  }) {
     final container = ProviderContainer(
       overrides: [
         ledgerStaticCapabilityProvider.overrideWithValue(
           const LedgerCapability.supported(),
         ),
         ledgerTargetPlatformProvider.overrideWithValue(
-          combined ? TargetPlatform.macOS : TargetPlatform.android,
+          platform ??
+              (combined ? TargetPlatform.macOS : TargetPlatform.android),
         ),
         bonsaiConfiguredProvider.overrideWithValue(combined),
         bonsaiHardwareEnabledProvider.overrideWithValue(combined),
-        rpcEndpointProvider.overrideWith(_Endpoint.new),
+        rpcEndpointProvider.overrideWith(() => _Endpoint(network)),
         ledgerMobileBleServiceProvider.overrideWithValue(_Mobile()),
         for (final transport in LedgerConnectionTransport.values)
           ledgerAppReadinessDeviceForTransportProvider(
@@ -63,7 +69,11 @@ void main() {
     test(
       'combined export $outcome never falls back to a viewing key request',
       () async {
-        final container = containerFor('3.13.0', combined: true);
+        final container = containerFor(
+          '3.13.0',
+          combined: true,
+          network: 'test',
+        );
         final prepared = Completer<void>();
         container.listen(ledgerPreparingAddressProvider, (_, next) {
           if (next) prepared.complete();
@@ -104,6 +114,37 @@ void main() {
       },
     );
   }
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    test(
+      'combined BLE export on $platform carries the same approved key',
+      () async {
+        final container = containerFor(
+          '3.13.0',
+          combined: true,
+          network: 'regtest',
+          platform: platform,
+        );
+        final result = await container.read(
+          ledgerBluetoothAccountConnectorProvider,
+        )(0, _device);
+        expect(result.receiveKey, 'ble-key');
+        expect(result.device, _device);
+        expect(api.planRequested.isCompleted, isFalse);
+        expect(api.exportedAppVersion, isNull);
+        expect(container.read(ledgerPreparingAddressProvider), isFalse);
+      },
+    );
+  }
+  test(
+    'a hardware build keeps ordinary mainnet imports on the standard path',
+    () async {
+      final container = containerFor('3.13.0', combined: true);
+      final result = await container.read(ledgerAccountConnectorProvider)(0);
+      expect(result.receiveKey, isNull);
+      expect(api.exportedAppVersion, '3.13.0');
+    },
+  );
 
   // 3.9.2 is already refused by readiness, which names the signing minimum.
   for (final version in ['3.9.2', '3.9.3']) {
@@ -182,6 +223,30 @@ class _Api extends RustLibApi {
     required String appVersion,
   }) => events.stream;
 
+  @override
+  Stream<LedgerExportEvent>
+  crateApiLedgerLedgerMobileExportAccountWithReceiveKey({
+    required FutureOr<Uint8List> Function(LedgerApduCommand) exchange,
+    required int accountIndex,
+    required String network,
+    required String appVersion,
+  }) async* {
+    expect(network, 'regtest');
+    final reply = await exchange(
+      LedgerApduCommand(cla: 0xe0, ins: 0x50, p1: 0, p2: 2, data: Uint8List(0)),
+    );
+    expect(reply, [0x90, 0]);
+    yield const LedgerExportEvent();
+    yield LedgerExportEvent(
+      account: LedgerAccountExport(
+        ufvk: 'approved',
+        seedFingerprint: Uint8List(32),
+        accountIndex: accountIndex,
+        receiveKey: 'ble-key',
+      ),
+    );
+  }
+
   void reset() {
     events = StreamController<LedgerExportEvent>();
     planRequested = Completer<void>();
@@ -202,6 +267,7 @@ class _Api extends RustLibApi {
 
   @override
   Future<LedgerUfvkApduPlan> crateApiLedgerLedgerBuildUfvkApduPlan({
+    required String network,
     required int accountIndex,
   }) {
     planRequested.complete();
@@ -245,6 +311,18 @@ class _Ready implements LedgerAppReadinessDevice {
 
 class _Mobile implements LedgerMobileBleService {
   @override
+  String get connectedDeviceId => _device.id;
+  @override
+  Future<List<Uint8List>> exchangeApdus(
+    List<LedgerApduCommand> commands,
+  ) async {
+    expect(commands.single.p2, 2);
+    return [
+      Uint8List.fromList([0x90, 0]),
+    ];
+  }
+
+  @override
   Future<List<Uint8List>> exchangeUfvk(LedgerUfvkApduPlan plan) async => [];
 
   @override
@@ -252,6 +330,8 @@ class _Mobile implements LedgerMobileBleService {
 }
 
 class _Endpoint extends RpcEndpointNotifier {
+  _Endpoint(this.network);
+  final String network;
   @override
-  RpcEndpointConfig build() => defaultRpcEndpointConfig('main');
+  RpcEndpointConfig build() => defaultRpcEndpointConfig(network);
 }

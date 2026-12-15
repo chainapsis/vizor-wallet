@@ -266,3 +266,97 @@ fn signing_reads_the_signature_until_an_empty_part() {
         .contains("7812"));
     assert_eq!(short.completed, 0);
 }
+
+#[test]
+fn ble_refill_verifies_the_wallet_before_streaming_any_key() {
+    use super::super::device_account::DeviceAccountKey;
+    use std::sync::Mutex;
+    let key = synthetic_key(7);
+    let identity = secp256k1::PublicKey::from_secret_key(
+        &secp256k1::SecretKey::from_secret_bytes([5; 32]).unwrap(),
+    );
+    let account = DeviceAccountKey {
+        account_index: 0,
+        coin_type: 1,
+        public_key: identity.serialize(),
+    };
+    let mut replies = VecDeque::from(setup_replies(&key));
+    replies.push_front(Ok([
+        vec![65],
+        identity.serialize_uncompressed().to_vec(),
+        vec![0; 33],
+    ]
+    .concat()));
+    let queue = Mutex::new(replies);
+    let keys = mobile::with_exchange(
+        Box::new(move |_| {
+            let mut reply = queue.lock().unwrap().pop_front().unwrap().unwrap();
+            reply.extend([0x90, 0]);
+            Box::pin(async move { reply })
+        }),
+        || mobile::set_up_keys(&account, "3.13.0", &[7]),
+    )
+    .unwrap();
+    assert_eq!(keys, [key]);
+    mobile::with_exchange(
+        Box::new(|cmd| {
+            assert_eq!(cmd.ins, 0x40);
+            Box::pin(async { vec![0x90, 0] })
+        }),
+        || assert!(mobile::set_up_keys(&account, "3.13.0", &[7]).is_err()),
+    );
+}
+
+#[test]
+fn ble_combined_export_binds_the_viewing_key_and_first_tree_to_the_device() {
+    use crate::wallet::{keys, network::WalletNetwork};
+    use std::sync::Mutex;
+    let network = WalletNetwork::Regtest;
+    let vk =
+        zcash_keys::keys::UnifiedSpendingKey::from_seed(&network, &[5; 64], zip32::AccountId::ZERO)
+            .unwrap()
+            .to_unified_full_viewing_key();
+    let encoded = vk.encode(&WalletNetwork::Test).unwrap();
+    let identity =
+        secp256k1::PublicKey::from_slice(&keys::ledger_device_public_key(&vk).unwrap()).unwrap();
+    let mut replies = VecDeque::new();
+    replies.push_back(
+        [
+            vec![65],
+            identity.serialize_uncompressed().to_vec(),
+            vec![0; 33],
+        ]
+        .concat(),
+    );
+    let mut header = [1u32.to_be_bytes(), [0; 4], [0; 4]].concat();
+    header.extend([9; 16]);
+    header.extend((encoded.len() as u16).to_be_bytes());
+    header.extend(&encoded.as_bytes()[..225]);
+    replies.push_back(header);
+    replies.extend(
+        encoded.as_bytes()[225..]
+            .chunks(255)
+            .map(|chunk| chunk.to_vec()),
+    );
+    let key = synthetic_key(0);
+    replies.extend(setup_replies(&key).into_iter().skip(1).map(Result::unwrap));
+    let queue = Mutex::new(replies);
+    let mut approvals = 0;
+    let export = mobile::with_exchange(
+        Box::new(move |_| {
+            let mut reply = queue.lock().unwrap().pop_front().unwrap();
+            reply.extend([0x90, 0]);
+            Box::pin(async move { reply })
+        }),
+        || {
+            mobile::export_account(network, 0, 1, "3.13.0", || {
+                approvals += 1;
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(approvals, 1);
+    assert_eq!(export.ufvk, vk.encode(&network).unwrap());
+    assert!(matches!(export.material, keys::PreparedReceiveKey::Ledger(actual) if actual == key));
+}

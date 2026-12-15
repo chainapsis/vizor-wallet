@@ -1,6 +1,11 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+
+import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/mobile/mobile_ledger_bonsai_host.dart';
+
 import '../../support/test_l10n.dart';
 import 'dart:async';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
@@ -54,6 +59,84 @@ class _PairingEvidenceBle extends fixture.FakeBle
 }
 
 void main() {
+  test('Only a pre-sign cancellation or review refusal returns to the vault', () {
+    const cancel = LedgerMobileException(
+      LedgerMobileFailure.cancelled,
+      'Cancelled',
+    );
+    const refusal =
+        'ledger_status_6985: Ledger refused the payment. It was either rejected or unverifiable.';
+    expect(
+      ledgerVaultReturn(cancel, started: false, reviewing: false),
+      VaultReviewReturn.cancelled,
+    );
+    expect(ledgerVaultReturn(cancel, started: true, reviewing: false), isNull);
+    expect(
+      ledgerVaultReturn(refusal, started: true, reviewing: true),
+      VaultReviewReturn.notAccepted,
+    );
+    expect(ledgerVaultReturn(refusal, started: true, reviewing: false), isNull);
+    expect(
+      ledgerVaultReturn('ledger_status_6a80', started: true, reviewing: true),
+      isNull,
+    );
+  });
+  for (final cancel in [false, true]) {
+    testWidgets('PQ picker above router resolves selection (cancel=$cancel)', (
+      tester,
+    ) async {
+      final c = fixture.containerFor(
+        fixture.FakeBle(),
+        fixture.FakeAccounts(
+          initial: fixture.account.copyWith(ledgerDeviceId: fixture.device.id),
+        ),
+        platform: TargetPlatform.iOS,
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            builder: (_, child) => AppTheme(
+              data: AppThemeData.light,
+              child: MobileLedgerBonsaiHost(child: child!),
+            ),
+            home: const Scaffold(),
+          ),
+        ),
+      );
+      var calls = 0;
+      final result = c.read(ledgerBonsaiTransportProvider).run('a', (
+        version,
+        ble,
+      ) async {
+        expectSync(ble, isNotNull);
+        calls++;
+        return 'signed';
+      });
+      final done = expectLater(
+        result,
+        cancel ? throwsA(anything) : completion('signed'),
+      );
+      await frames(tester);
+      expect(find.text('Ledger Flex'), findsOneWidget);
+      expect(calls, 0);
+      if (cancel) {
+        tester
+            .widget<MobileLedgerSigningSurface>(
+              find.byType(MobileLedgerSigningSurface),
+            )
+            .onBack();
+      } else {
+        await tester.tap(find.text('Ledger Flex'));
+      }
+      await frames(tester);
+      expect(c.read(ledgerDeviceSelectionProvider), isNull);
+      expect(calls, cancel ? 0 : 1);
+      await done;
+    });
+  }
   testWidgets(
     'Android late key loss updates the existing recovery sheet only',
     (tester) async {

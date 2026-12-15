@@ -1,3 +1,4 @@
+import '../../../providers/rpc_endpoint_provider.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 
@@ -16,6 +17,9 @@ bool homeShowsQuantumSafe(WidgetRef ref) {
       quantumSafeAccountSupported(
         account,
         ref.watch(bonsaiHardwareEnabledProvider),
+        networkName: ref.watch(
+          rpcEndpointProvider.select((endpoint) => endpoint.networkName),
+        ),
       );
 }
 

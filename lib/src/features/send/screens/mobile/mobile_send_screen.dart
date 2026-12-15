@@ -14,6 +14,7 @@ import '../../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../models/send_funding.dart';
+import '../../../ledger/ledger_bonsai.dart';
 import '../../models/payment_request_check_issue.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/formatting/address_display.dart';
@@ -2271,6 +2272,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     SendReviewArgs args;
     try {
       args = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,
@@ -2355,6 +2357,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _reviewFeeNotice = null;
     });
 
+    if (hardwareSignerKind == HardwareSignerKind.ledger &&
+        isLedgerBonsaiProposal(ref, args)) {
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
+      _openStatusRoute(args);
+      return;
+    }
     if (hardwareSignerKind == HardwareSignerKind.ledger) {
       final ledger = await context.push<LedgerBroadcastArgs>(
         '/send/ledger-sign',

@@ -3675,5 +3675,18 @@
   "walletResetGiftCardInFlight": "기프트 카드를 아직 받는 중이에요. 끝날 때까지 기다려 주세요.",
   "walletResetGiftCardWarning": "기프트 카드를 아직 받는 중이에요. 초기화하면 이 기프트 카드를 잃게 돼요.",
   "windowsUpdateNotReady": "이 업데이트는 더 이상 다운로드할 수 없어요. 업데이트를 다시 확인하세요.",
-  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요."
+  "windowsUpdateTorRouteUnavailable": "소프트웨어 업데이터가 Tor에 연결되어 있지 않아요. 설정에서 업데이트를 다시 시도하거나 Tor를 끄고 다시 시도해 주세요.",
+  "receivePrepareAddress": "주소 준비",
+  "receivePrepareLedgerBody": "Quantum-Safe 주소를 준비하려면 Ledger에서 승인해 주세요.",
+  "receiveSyncingAddress": "주소 동기화 중…",
+  "sendQuantumSafeIronwoodRequired": "Quantum-Safe 잔액을 보내려면 Ironwood 수신자가 포함된 통합 주소를 선택하세요.",
+  "sendQuantumSafeLedgerInsufficient": "사용 가능한 Quantum-Safe 잔액이 부족합니다.",
+  "sendQuantumSafeLedgerUpdate": "Ledger의 Zcash Test 앱을 Ironwood 차폐를 지원하는 버전으로 업데이트하세요.",
+  "sendStatusLedgerAlmostDone": "거의 완료됨",
+  "sendStatusLedgerKeepConnected": "Ledger 연결을 유지해 주세요",
+  "sendStatusLedgerReviewAndHold": "Ledger에서 결제 내용을 확인한 다음 길게 눌러 서명해 주세요",
+  "sendStatusLedgerSigning": "서명 중",
+  "sendStatusLedgerSigningDetail": "포스트 양자 서명 생성 중",
+  "sendStatusLedgerTimeLeft": "약 {seconds}초 남음",
+  "sendStatusLedgerTitle": "보내는 중"
 }

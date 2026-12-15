@@ -1,4 +1,5 @@
 use super::*;
+use transparent::bundle::OutPoint;
 use zcash_client_backend::data_api::WalletWrite;
 use zcash_primitives::transaction::{
     v7::{PqParts, PqTxOut, V7Fields},
@@ -69,7 +70,6 @@ impl Fixture {
     pub(super) fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
-    #[cfg(feature = "bonsai-hardware")]
     /// Encodes the account's first external Ironwood receiver.
     fn ironwood_address(&self) -> String {
         let id = keys::parse_account_uuid(&self.uuid).unwrap();
@@ -249,28 +249,6 @@ impl Fixture {
             address,
         }
     }
-}
-
-#[test]
-fn automatic_pq_refresh_only_runs_for_provisioned_supported_accounts() {
-    let f = Fixture::new();
-    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
-    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
-    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
-    assert!(!should_refresh_pq_account(&conn, unknown).unwrap());
-
-    for source in ["vizor.hardware.keystone.v1", "vizor.hardware.ledger.v1"] {
-        conn.execute("UPDATE accounts SET key_source=?1", [source])
-            .unwrap();
-        assert_eq!(
-            should_refresh_pq_account(&conn, provisioned).unwrap(),
-            source == "vizor.hardware.keystone.v1" && cfg!(feature = "bonsai-hardware")
-        );
-    }
-    conn.execute("UPDATE accounts SET key_source=NULL", [])
-        .unwrap();
-    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
 }
 
 /// The sync refreshes an inactive account only while this holds, so it must find
@@ -1061,16 +1039,14 @@ fn shielded_only_never_falls_back_to_public_inputs() {
         let proposal_error = propose(policy()).err().expect("public inputs forbidden");
         let max_error = max(policy()).err().expect("public Max forbidden");
         if to == &legacy {
-            let (max_error, error, proposal_error) =
-                (max_error.message, error.message, proposal_error.message);
             assert!(
-                max_error.contains("Insufficient shielded balance"),
-                "{max_error}"
+                max_error.message.contains("Insufficient shielded balance"),
+                "{max_error:?}"
             );
-            assert!(error.contains("Insufficient balance"), "{error}");
+            assert!(error.message.contains("Insufficient balance"), "{error:?}");
             assert!(
-                proposal_error.contains("Insufficient balance"),
-                "{proposal_error}"
+                proposal_error.message.contains("Insufficient balance"),
+                "{proposal_error:?}"
             );
         }
     }
@@ -2037,45 +2013,6 @@ async fn wrong_database_is_rejected_before_loading_pq_seed() {
     discard(p.proposal_id, "owner").unwrap();
 }
 
-#[cfg(feature = "bonsai-hardware")]
-async fn serve_legacy_funding(r: &Request) -> crate::wallet::sync_engine::test_lwd::CapturingLwd {
-    let served = r
-        .funding
-        .iter()
-        .map(|tx| {
-            let mut raw = vec![];
-            tx.write(&mut raw).unwrap();
-            (*tx.txid().as_ref(), raw, 10)
-        })
-        .collect();
-    let server =
-        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(20, served)
-            .await;
-    use zcash_client_backend::proto::service::GetAddressUtxosReply;
-    let replies = r
-        .funding
-        .iter()
-        .flat_map(|tx| {
-            tx.transparent_bundle().into_iter().flat_map(move |b| {
-                b.vout
-                    .iter()
-                    .enumerate()
-                    .map(move |(i, out)| GetAddressUtxosReply {
-                        address: String::new(),
-                        txid: tx.txid().as_ref().to_vec(),
-                        index: i as i32,
-                        script: out.script_pubkey().0 .0.clone(),
-                        value_zat: out.value().into_u64() as i64,
-                        height: 10,
-                        pq: None,
-                    })
-            })
-        })
-        .collect();
-    server.set_utxos(replies);
-    server
-}
-
 /// PQ transparent coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
 #[cfg(feature = "bonsai-hardware")]
 fn pq_coins(count: u8) -> Vec<SelectedCoin> {
@@ -2158,89 +2095,10 @@ fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
         supports(Some(keys::HardwareSignerKind::Keystone)),
         cfg!(feature = "bonsai-hardware")
     );
-    assert!(!supports(Some(keys::HardwareSignerKind::Ledger)));
-}
-
-#[cfg(feature = "bonsai-hardware")]
-#[test]
-fn keystone_max_requotes_one_large_and_fifty_small_outputs() {
-    use transparent::pq::{single_key, ParameterSet};
-    let f = Fixture::new();
-    let source = || {
-        let mut selected = pq_coins(51);
-        for (index, input) in selected.iter_mut().enumerate() {
-            let SelectedCoin::PqTransparent {
-                coin,
-                public_key,
-                outpoint,
-                origin,
-            } = input
-            else {
-                unreachable!()
-            };
-            *public_key = [7; 40];
-            *origin = zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
-                [1; 32],
-                333,
-                vec![bonsai_network().coin_type(), 2, 0, 0],
-                1,
-                0,
-            );
-            if index > 0 {
-                *outpoint = OutPoint::new([2; 32], index as u32 - 1);
-            }
-            *coin = PqTxOut::new(
-                Zatoshis::const_from_u64(if index == 0 { 12_490_000 } else { 1_000_000 }),
-                ParameterSet::Bonsai,
-                single_key::commitment(ParameterSet::Bonsai, public_key).unwrap(),
-            );
-        }
-        Inputs {
-            selected,
-            funding: vec![],
-            legacy: vec![],
-            pq_keys: vec![],
-            locks: vec![],
-        }
-    };
-    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
-    let mut inputs = source();
-    let max = select_quote(&mut inputs, None, Some(Device::Keystone), quote).unwrap();
-    assert_eq!(inputs.selected.len(), 8);
     assert_eq!(
-        max.recipient_value.into_u64() + max.fee.into_u64(),
-        19_490_000
+        supports(Some(keys::HardwareSignerKind::Ledger)),
+        cfg!(feature = "bonsai-hardware")
     );
-    // The Vault preview includes all nine inputs. Rechecking that exact
-    // draft must offer the same eight-input amount as ordinary Send Max.
-    let mut preview = source();
-    preview.truncate(9);
-    let full = select_quote(&mut preview, None, None, quote).unwrap();
-    assert_eq!(
-        full.recipient_value.into_u64() + full.fee.into_u64(),
-        20_490_000
-    );
-    let failure = select_quote(
-        &mut preview,
-        Some(full.recipient_value),
-        Some(Device::Keystone),
-        quote,
-    )
-    .err()
-    .unwrap();
-    assert!(matches!(
-        failure.code,
-        Some(FailureCode::QuantumSafeSignerLimit(limit))
-            if limit.sendable_zatoshi == max.recipient_value.into_u64()
-    ));
-    let exact = select_quote(
-        &mut source(),
-        Some(max.recipient_value),
-        Some(Device::Keystone),
-        quote,
-    )
-    .unwrap();
-    assert_eq!(max.fee, exact.fee);
 }
 
 /// Max and exact payments use the same device limit. The next coin triggers a coded refusal.
@@ -2292,11 +2150,19 @@ fn hardware_payments_spend_only_the_coins_the_device_signs() {
             "Your {name} can sign up to {limit} coins in one payment. This one needs {}. You can send up to ",
             limit + 1
         )));
-        if name == "Keystone" {
-            assert!(refused.message.ends_with("0.7992 TAZ now."));
-        } else {
-            assert!(refused.message.ends_with("3.19683 TAZ now."));
-        }
+        let displayed = refused
+            .message
+            .split("send up to ")
+            .last()
+            .unwrap()
+            .strip_suffix(" TAZ now.")
+            .unwrap();
+        let (whole, fraction) = displayed.split_once('.').unwrap_or((displayed, ""));
+        assert!(fraction.len() <= 8);
+        assert_eq!(
+            format!("{whole}{fraction:0<8}").parse::<u64>().unwrap(),
+            max.recipient_value.into_u64()
+        );
     }
 }
 
@@ -2309,4 +2175,98 @@ fn a_ledger_account_signs_with_its_device() {
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
+    use transparent::pq::{single_key, ParameterSet};
+    let f = Fixture::new();
+    let source = || {
+        let mut selected = pq_coins(51);
+        for (index, input) in selected.iter_mut().enumerate() {
+            let SelectedCoin::PqTransparent {
+                coin,
+                public_key,
+                outpoint,
+                origin,
+            } = input
+            else {
+                unreachable!()
+            };
+            *public_key = [7; 40];
+            *origin = zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+                [1; 32],
+                333,
+                vec![bonsai_network().coin_type(), 2, 0, 0],
+                1,
+                0,
+            );
+            if index > 0 {
+                *outpoint = OutPoint::new([2; 32], index as u32 - 1);
+            }
+            *coin = PqTxOut::new(
+                Zatoshis::const_from_u64(if index == 0 { 12_490_000 } else { 1_000_000 }),
+                ParameterSet::Bonsai,
+                single_key::commitment(ParameterSet::Bonsai, public_key).unwrap(),
+            );
+        }
+        Inputs {
+            selected,
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        }
+    };
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    for (device, limit) in [(Device::Keystone, 8), (Device::Ledger, 32)] {
+        let mut inputs = source();
+        let max = select_quote(&mut inputs, None, Some(device), quote).unwrap();
+        assert_eq!(inputs.selected.len(), limit);
+        assert_eq!(
+            max.recipient_value.into_u64() + max.fee.into_u64(),
+            12_490_000 + (limit as u64 - 1) * 1_000_000
+        );
+        // Vault Max includes one more input than the signer allows. The exact
+        // draft must offer the same amount as ordinary Send Max.
+        let mut preview = source();
+        preview.truncate(limit + 1);
+        let full = select_quote(&mut preview, None, None, quote).unwrap();
+        assert_eq!(
+            full.recipient_value.into_u64() + full.fee.into_u64(),
+            12_490_000 + limit as u64 * 1_000_000
+        );
+        let failure = select_quote(
+            &mut preview,
+            Some(full.recipient_value),
+            Some(device),
+            quote,
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(limit))
+                if limit.sendable_zatoshi == max.recipient_value.into_u64()
+        ));
+        let exact = select_quote(
+            &mut source(),
+            Some(max.recipient_value),
+            Some(device),
+            quote,
+        )
+        .unwrap();
+        assert_eq!(max.fee, exact.fee);
+    }
+}
+
+#[test]
+fn automatic_pq_refresh_requires_provisioned_keys() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
+    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+    assert!(has_pq_keys(&conn, provisioned).unwrap());
+    assert!(!has_pq_keys(&conn, unknown).unwrap());
 }

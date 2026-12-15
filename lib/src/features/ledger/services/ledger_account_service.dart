@@ -9,6 +9,7 @@ import '../ledger_capability.dart';
 import '../ledger_onboarding_policy.dart';
 import 'ledger_app_readiness_service.dart';
 import 'ledger_device_request.dart';
+import 'ledger_bonsai_ble.dart';
 import 'ledger_mobile_ble_service.dart';
 
 class LedgerDeviceAccount {
@@ -46,15 +47,24 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
   String network,
   String appVersion,
   void Function() check,
+  LedgerBonsaiBle? ble,
 ) async {
   final progress = ref.read(ledgerPreparingAddressProvider.notifier);
   try {
     rust_ledger.LedgerAccountExport? result;
-    await for (final event in rust_ledger.ledgerExportAccountWithReceiveKey(
-      accountIndex: accountIndex,
-      network: network,
-      appVersion: appVersion,
-    )) {
+    final events = ble == null
+        ? rust_ledger.ledgerExportAccountWithReceiveKey(
+            accountIndex: accountIndex,
+            network: network,
+            appVersion: appVersion,
+          )
+        : rust_ledger.ledgerMobileExportAccountWithReceiveKey(
+            exchange: ble.exchange,
+            accountIndex: accountIndex,
+            network: network,
+            appVersion: appVersion,
+          );
+    await for (final event in events) {
       check();
       if (event.account == null) {
         progress.setPreparing(true);
@@ -149,7 +159,11 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
   );
   capability.requireSupported();
   if (transport == LedgerConnectionTransport.bluetooth &&
-      !ledgerSupportsBluetooth(ref.read(ledgerTargetPlatformProvider))) {
+      (!ledgerSupportsBluetooth(ref.read(ledgerTargetPlatformProvider)) ||
+          (networkName != 'main' &&
+              !isLedgerMobilePlatform(
+                ref.read(ledgerTargetPlatformProvider),
+              )))) {
     throw UnsupportedError('Connect your Ledger over USB on this platform.');
   }
   final String appVersion;
@@ -170,18 +184,30 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
   if (newAccount && !ledgerAppVersionAllowsNewAccounts(appVersion)) {
     throw _newAccountUpdateRequired;
   }
-  final account = transport == LedgerConnectionTransport.bluetooth
+  final mobile = transport == LedgerConnectionTransport.bluetooth
+      ? ref.read(ledgerMobileBleServiceProvider)
+      : null;
+  final combined =
+      newAccount &&
+      networkName != 'main' &&
+      ref.read(bonsaiConfiguredProvider) &&
+      ref.read(bonsaiHardwareEnabledProvider);
+  Future<rust_ledger.LedgerAccountExport> export(LedgerBonsaiBle? ble) =>
+      _combinedExport(ref, accountIndex, networkName, appVersion, check, ble);
+  final ble = mobile != null && combined
+      ? LedgerBonsaiBle(mobile, check)
+      : null;
+  final account = ble != null
+      ? await ble.run(() => export(ble))
+      : combined
+      ? await export(null)
+      : mobile != null
       ? await _exportMobileAccount(
           check: check,
-          mobile: ref.read(ledgerMobileBleServiceProvider),
+          mobile: mobile,
           accountIndex: accountIndex,
           networkName: networkName,
         )
-      : newAccount &&
-            ref.read(bonsaiConfiguredProvider) &&
-            ref.read(bonsaiHardwareEnabledProvider) &&
-            ledgerSupportsUsb(ref.read(ledgerTargetPlatformProvider))
-      ? await _combinedExport(ref, accountIndex, networkName, appVersion, check)
       : await rust_ledger.ledgerExportAccount(
           accountIndex: accountIndex,
           network: networkName,
@@ -206,6 +232,7 @@ Future<rust_ledger.LedgerAccountExport> _exportMobileAccount({
   required String networkName,
 }) async {
   final plan = await rust_ledger.ledgerBuildUfvkApduPlan(
+    network: networkName,
     accountIndex: accountIndex,
   );
   check();

@@ -22225,6 +22225,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The software updater is not connected to Tor. Retry updates in Settings, or turn off Tor and try again.'**
   String get windowsUpdateTorRouteUnavailable;
+
+  /// Button to start a user-approved Ledger address request.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare address'**
+  String get receivePrepareAddress;
+
+  /// Shown when the Ledger account has no saved receiving key.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
+  String get receivePrepareLedgerBody;
+
+  /// A saved receiving key is awaiting wallet discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing your address…'**
+  String get receiveSyncingAddress;
+
+  /// The selected recipient cannot receive a PQ transparent payment into Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.'**
+  String get sendQuantumSafeIronwoodRequired;
+
+  /// Ledger cannot add legacy transparent funds to this payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough spendable Quantum-Safe funds.'**
+  String get sendQuantumSafeLedgerInsufficient;
+
+  /// The Ledger app rejected a shielded bundle command on Testnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.'**
+  String get sendQuantumSafeLedgerUpdate;
+
+  /// Time estimate during the last few seconds of signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost done'**
+  String get sendStatusLedgerAlmostDone;
+
+  /// Reminder to leave the Ledger connected while signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your Ledger connected'**
+  String get sendStatusLedgerKeepConnected;
+
+  /// [security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Review the payment on your Ledger, then hold to sign'**
+  String get sendStatusLedgerReviewAndHold;
+
+  /// Heading while the Ledger signs a payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing'**
+  String get sendStatusLedgerSigning;
+
+  /// Subtitle describing the signatures the Ledger is generating.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating post-quantum signatures'**
+  String get sendStatusLedgerSigningDetail;
+
+  /// Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} seconds left'**
+  String sendStatusLedgerTimeLeft(String seconds);
+
+  /// Desktop heading during a Ledger payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Send in progress'**
+  String get sendStatusLedgerTitle;
 }
 
 class _AppLocalizationsDelegate

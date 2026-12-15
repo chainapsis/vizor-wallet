@@ -1,48 +1,34 @@
 # Ledger Bonsai signing
 
-Ledger signing of Quantum-Safe (Bonsai) payments is for testing only. It is
-part of [hardware vault signing](../bonsai-regtest.md#hardware-vault-signing),
-behind the Cargo feature `bonsai-hardware`, which is off by default, so release
-builds leave it out. Without it, every Ledger Bonsai entry point returns "This
-build does not sign Quantum-Safe payments with a hardware wallet" before it
-reads the wallet, the app offers no Quantum-Safe receive or send for Ledger
-accounts, and a Ledger pairs on mainnet only.
+This branch enables the Rust `bonsai-hardware` feature by default. Ledger
+Quantum-Safe payments are for Regtest and Bonsai Testnet. Mainnet uses the
+ordinary Ledger Zcash app and account export.
 
-## Build
+## Device and transport
 
-The feature implies `bonsai-regtest`. Turn it on for the app with
-`VIZOR_BONSAI_HARDWARE=1`, plus the usual [Bonsai Regtest](../bonsai-regtest.md)
-defines:
+- Use the **Zcash Test** app (coin type 1) with combined viewing key and
+  first receive key export (`GET_VK` mode 2). Version alone cannot distinguish
+  compatible firmware. If the device rejects the mode, update the app.
+- On desktop use USB. Debug builds can also use
+  [Speculos](speculos.md) via `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL`.
+- On Android and iOS use a Bluetooth-capable Ledger. Rust issues the same
+  commands over a callback scoped to one operation. The mobile transport
+  stops on cancellation, disconnection or reconnection. Only an explicit
+  user action may open the device picker.
+- For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile` together
+  with the [network settings](../bonsai-regtest.md).
 
-```bash
-VIZOR_BONSAI_HARDWARE=1 fvm flutter run -d macos \
-  --dart-define=ZCASH_DEFAULT_NETWORK=regtest ...
+## Verification
+
+```sh
+(cd rust && cargo test --locked --lib -- bonsai ledger)
+fvm flutter test test/features/ledger test/providers/quantum_safe_discovery_provider_test.dart
+fvm flutter test --tags mobile --run-skipped --dart-define=VIZOR_FORM_FACTOR=mobile test/features/{ledger,send,receive,quantum_safe,onboarding}
 ```
 
-For a Bonsai Testnet fork, build for Testnet with the fork's activation height
-instead (see [Private Testnet fork](../bonsai-regtest.md#private-testnet-fork)).
-
-Rust tests:
-
-```bash
-cd rust && cargo test --features bonsai-hardware --lib -- bonsai
-```
-
-Dart reads the switch from `bonsaiHardwareEnabledProvider` and offers Ledger
-Bonsai only on desktop, where a Ledger connects over USB.
-
-## Device
-
-- The testnet build of the Zcash app with Bonsai support. It names itself
-  `Zcash Test` and derives under coin type 1, on Regtest and on a Bonsai
-  Testnet fork alike. Readiness accepts that name only in a `bonsai-hardware`
-  build.
-- Desktop USB, or Speculos through `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` in a
-  debug build (see [Speculos](speculos.md)). Bluetooth and mobile are not
-  supported.
-- New desktop USB imports require the Testnet app with combined account
-  export (GET_VK mode 2). Older apps may report the same version. If the
-  device rejects this mode, Vizor asks for an update and stops the import.
+The mock device checks account export, key provisioning and payment signatures.
+Physical testing still needs pairing, approval, interruption and reconnect
+on each OS with compatible firmware.
 
 ## How it works
 

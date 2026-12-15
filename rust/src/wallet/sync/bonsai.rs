@@ -12,10 +12,7 @@ use ::pczt::v3::Pczt;
 use rusqlite::{params, OptionalExtension};
 use secrecy::{ExposeSecret, SecretVec};
 use std::{collections::HashMap, sync::LazyLock};
-use transparent::{
-    bundle::OutPoint,
-    keys::{NonHardenedChildIndex, TransparentKeyScope},
-};
+use transparent::keys::{NonHardenedChildIndex, TransparentKeyScope};
 use uuid::Uuid;
 use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSigner};
 use zcash_client_backend::{
@@ -615,9 +612,6 @@ async fn refresh_inner(
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
     account(&db, id)?;
-    if seed.is_some() {
-        software_account(&db, id)?;
-    }
     recover_unsigned(path, &mut db, id)?;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
@@ -1153,6 +1147,7 @@ fn require_live_index(
     Ok(())
 }
 
+/// Which coins may fund a payment. Ledger accounts never mix the two sources.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Funding {
     Automatic,
@@ -1263,7 +1258,7 @@ fn plan(
             id,
             height,
             funding != Funding::Legacy,
-            funding != Funding::Pq,
+            funding != Funding::Pq && (!ledger || funding == Funding::Legacy),
             include_coinbase,
         )?;
         if source.selected.is_empty() {
@@ -1284,7 +1279,7 @@ fn plan(
             if max_scope == MaxScope::FullBalance && value.is_none() && reserve.is_none() {
                 None
             } else {
-                Device::of(&db, id)?
+                device
             },
             |selected, payment_amount| {
                 payment::propose(
@@ -1539,6 +1534,21 @@ fn propose_with_source(
         })
     })
 }
+/// The network and account of pending proposal `handle`, or `None` when it is not a
+/// Bonsai payment. Reading it claims nothing; see [`claim_execution`].
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn request_context(
+    handle: u64,
+    flow: &str,
+) -> Result<Option<(WalletNetwork, AccountUuid)>, String> {
+    let requests = REQUESTS.lock().map_err(error)?;
+    match requests.get(&handle) {
+        Some(r) if r.flow == flow => Ok(Some((r.network, r.account))),
+        Some(_) => Err("Send flow mismatch".into()),
+        None => Ok(None),
+    }
+}
+
 /// Claim before loading secrets. Keep the entry visible to recover_unsigned
 /// while the caller awaits RPCs, without holding a mutex during I/O.
 pub(super) struct ExecutionClaim {
@@ -1729,8 +1739,24 @@ impl ExecutionClaim {
     }
 
     async fn authorize(
+        self,
+        url: &str,
+        sign: impl FnOnce(
+            &str,
+            &Request,
+            &WalletDatabase,
+            zip32::AccountId,
+            BlockHeight,
+        ) -> Result<Vec<u8>, String>,
+    ) -> Result<send::ExecuteProposalResult, String> {
+        self.authorize_with_channel(url, BroadcastChannel::Reuse, sign)
+            .await
+    }
+
+    async fn authorize_with_channel(
         mut self,
         url: &str,
+        channel: BroadcastChannel,
         sign: impl FnOnce(
             &str,
             &Request,
@@ -1743,7 +1769,14 @@ impl ExecutionClaim {
         proposal_locks::require_active_session()?;
         let result = crate::wallet::network::in_pq_network(
             network,
-            execute_in_context(url, self.handle, &self.request, sign, &mut self.on_drop),
+            execute_in_context(
+                url,
+                self.handle,
+                &self.request,
+                channel,
+                sign,
+                &mut self.on_drop,
+            ),
         )
         .await;
         if result.is_ok() {
@@ -1766,6 +1799,7 @@ async fn execute(
         .execute(url, |_, _| Ok(seed))
         .await
 }
+
 /// Receives a Ledger payment's progress, from the thread that signs it.
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) type LedgerProgress =
@@ -1782,24 +1816,23 @@ pub(crate) async fn execute_ledger(
     app_version: String,
     progress: LedgerProgress,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(
-        path,
-        url,
-        handle,
-        flow,
-        BroadcastChannel::Reconnect,
-        move |path, r, db, _, height| {
-            if ledger::account_index(db, r.account)?.is_none() {
-                return Err("This account is not a Ledger account".into());
-            }
-            let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-            signing_checks::inputs(path, r, &pczt)?;
-            ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
-            Ok(pczt.serialize())
-        },
-    )
-    .await
+    claim_execution(path, handle, flow)?
+        .ok_or("Proposal not found")?
+        .authorize_with_channel(
+            url,
+            BroadcastChannel::Reconnect,
+            move |path, r, db, _, height| {
+                if ledger::account_index(db, r.account)?.is_none() {
+                    return Err("This account is not a Ledger account".into());
+                }
+                let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+                    .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+                signing_checks::inputs(path, r, &pczt)?;
+                ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
+                Ok(pczt.serialize())
+            },
+        )
+        .await
 }
 
 /// The Quantum-Safe coins a Ledger signs for proposal `handle` of `flow`, or

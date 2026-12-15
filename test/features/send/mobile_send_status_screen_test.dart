@@ -15,6 +15,9 @@ import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart'
+    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -54,6 +57,7 @@ Widget _app({
   required MobileSendBroadcastRunner broadcastRunner,
   SendReviewArgs? args,
   double textScale = 1,
+  bool ledgerVaultReview = false,
   KeystoneBroadcastArgs? keystone,
   SpendableWait? spendableWait,
 }) {
@@ -81,6 +85,7 @@ Widget _app({
         data: AppThemeData.light,
         child: MobileSendStatusScreen(
           args: args ?? _args,
+          ledgerVaultReview: ledgerVaultReview,
           keystone: keystone,
           broadcastRunner: broadcastRunner,
         ),
@@ -466,6 +471,93 @@ void main() {
     );
     expect(_statusRouteCanPop(tester), isFalse);
   });
+
+  testWidgets('Ledger vault stays in the signing sheet until broadcast', (
+    tester,
+  ) async {
+    final broadcast = Completer<SendBroadcastOutcome>();
+    await tester.pumpWidget(
+      _app(ledgerVaultReview: true, broadcastRunner: _runner(broadcast.future)),
+    );
+    await tester.pump();
+    final progress = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    ).read(ledgerBonsaiPaymentProgressProvider.notifier);
+    expect(find.text(testL10n.ledgerSigningTitlePreparing), findsOneWidget);
+    for (final step in [
+      LedgerBonsaiPaymentStep.awaitingApproval,
+      LedgerBonsaiPaymentStep.signing,
+      LedgerBonsaiPaymentStep.broadcasting,
+    ]) {
+      progress.report(
+        _args.sendFlowId,
+        LedgerBonsaiPaymentEvent(step: step, coin: 1, coins: 1),
+      );
+      await tester.pump();
+      final sending = step == LedgerBonsaiPaymentStep.broadcasting;
+      expect(
+        find.text(testL10n.sendStatusMobileSubmitting),
+        sending ? findsOneWidget : findsNothing,
+      );
+      if (!sending) {
+        expect(
+          find.text(
+            step == LedgerBonsaiPaymentStep.signing
+                ? testL10n.sendStatusLedgerKeepConnected
+                : testL10n.sendStatusLedgerReviewAndHold,
+          ),
+          findsOneWidget,
+        );
+      }
+    }
+  });
+
+  testWidgets(
+    'Ledger PQ status follows only the active payment on a small phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.resetPhysicalSize);
+      final broadcast = Completer<SendBroadcastOutcome>();
+      await tester.pumpWidget(_app(broadcastRunner: _runner(broadcast.future)));
+      await tester.pump();
+      final progress = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ).read(ledgerBonsaiPaymentProgressProvider.notifier);
+      const approval = LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.awaitingApproval,
+        coin: 0,
+        coins: 0,
+      );
+      progress.report('other', approval);
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsNothing);
+      progress.preparing(_args.sendFlowId);
+      await tester.pump();
+      expect(find.text(testL10n.ledgerSigningTitlePreparing), findsOneWidget);
+      expect(
+        find.text('Submitting your transaction to the network...'),
+        findsNothing,
+      );
+      progress.report(_args.sendFlowId, approval);
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsOneWidget);
+      progress.report(
+        _args.sendFlowId,
+        const LedgerBonsaiPaymentEvent(
+          step: LedgerBonsaiPaymentStep.signing,
+          coin: 1,
+          coins: 2,
+        ),
+      );
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerKeepConnected), findsOneWidget);
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsNothing);
+      expect(_sendStatusTerminal(tester), isFalse);
+      expect(_statusRouteCanPop(tester), isFalse);
+    },
+  );
 
   testWidgets('passes the durable Ledger operation to broadcast', (
     tester,

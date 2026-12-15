@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/network_config.dart';
+import '../widgets/ledger_device_app_prompt.dart';
 import 'ledger_bluetooth_access.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 
@@ -242,6 +244,8 @@ class MethodChannelLedgerMobileBleService
   static const _reviewBusyRetryDelay = Duration(milliseconds: 200);
   final Future<void> Function(Duration duration) _reviewBusyDelay;
   String? _connectedDeviceId;
+  int _connectionEpoch = 0;
+  int get connectionEpoch => _connectionEpoch;
   int _operationGeneration = 0;
 
   @override
@@ -348,6 +352,7 @@ class MethodChannelLedgerMobileBleService
         kLedgerPairingInvalidMessage,
       );
     }
+    _connectionEpoch++;
     _connectedDeviceId = device.id;
   }
 
@@ -377,7 +382,9 @@ class MethodChannelLedgerMobileBleService
   @override
   Future<LedgerMobileAppInfo> requestOpenZcashApp() async {
     final generation = _operationGeneration;
-    final value = await _invokeMap('openZcashApp');
+    final value = await _invokeMap('openZcashApp', {
+      'testnet': ledgerZcashAppName(kZcashDefaultNetworkName) == 'Zcash Test',
+    });
     _checkOperationActive(generation);
     return _decodeApp(value);
   }
@@ -415,9 +422,14 @@ class MethodChannelLedgerMobileBleService
     List<rust_ledger.LedgerApduCommand> commands,
   ) => _exchangeApdus(commands);
 
+  Future<Uint8List> exchangeBonsaiPacket(
+    rust_ledger.LedgerApduCommand command,
+  ) async => (await _exchangeApdus([command], bonsaiPacket: true)).single;
+
   Future<List<Uint8List>> _exchangeApdus(
     List<rust_ledger.LedgerApduCommand> commands, {
     String? progressId,
+    bool bonsaiPacket = false,
   }) async {
     final generation = _operationGeneration;
     try {
@@ -435,6 +447,7 @@ class MethodChannelLedgerMobileBleService
         final responses = await _invokeApduResponses('exchangeApdus', {
           'commands': pending.map(_encodeCommand).toList(growable: false),
           'progressId': ?progressId,
+          if (bonsaiPacket) 'bonsaiPacket': true,
         });
         _checkOperationActive(generation);
         if (responses.isEmpty) return completed;
@@ -499,9 +512,15 @@ class MethodChannelLedgerMobileBleService
     }
   }
 
-  Future<Map<Object?, Object?>> _invokeMap(String method) async {
+  Future<Map<Object?, Object?>> _invokeMap(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
     try {
-      final result = await _methods.invokeMapMethod<Object?, Object?>(method);
+      final result = await _methods.invokeMapMethod<Object?, Object?>(
+        method,
+        arguments,
+      );
       if (result == null) {
         throw const LedgerMobileException(
           LedgerMobileFailure.unavailable,

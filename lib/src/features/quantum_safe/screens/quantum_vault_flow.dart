@@ -4,7 +4,6 @@ import '../../../core/widgets/app_icon.dart';
 import 'post_quantum_amount_view.dart';
 import '../../../providers/post_quantum_intro_provider.dart';
 import '../../send/models/send_prefill_args.dart';
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
 /// Source choices stay exclusive through native funding selection.
@@ -68,6 +67,7 @@ typedef QuantumVaultReceiverLoader =
 /// Test/capture seam for the existing discovery and Receive services.
 ///
 /// Max and Continue are user actions, so a hardware account may fetch missing
+/// vault keys from its device here: a Ledger over USB or BLE, a Keystone by QR.
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
@@ -850,6 +850,9 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   SendReviewArgs? get proposal;
   Future<void>? get pendingCreation => null;
   bool _handedOff = false;
+  bool _needsProposal = false;
+  bool _refreshing = false;
+  void replaceProposal(SendReviewArgs next);
   bool _released = false;
   bool _abandoned = false;
   bool _cancelling = false;
@@ -858,7 +861,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   bool _desktopSigning = false;
   bool get canConfirm =>
-      !_handedOff && !_abandoned && !_cancelling && !_released;
+      !_abandoned && !_cancelling && !_released && !_refreshing && !_handedOff;
 
   Future<void> confirm() async {
     final args = proposal;
@@ -875,47 +878,144 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         !quantumSafeAccountSupported(
           account,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: ref.read(rpcEndpointProvider).networkName,
         )) {
       return;
     }
     unawaited(AppHaptics.action());
+    if (_needsProposal) {
+      await _refreshProposal(args);
+      return;
+    }
+    if (!account.isKeystone) {
+      unawaited(_openStatus(args));
+      return;
+    }
     // The signer owns cleanup while its QR is live. Only a signed result
     // can transfer that responsibility to the status screen.
     setState(() {
       _handedOff = true;
-      _desktopSigning =
-          account.isKeystone && kAppFormFactor == AppFormFactor.desktop;
+      _desktopSigning = kAppFormFactor == AppFormFactor.desktop;
     });
     if (_desktopSigning) return;
-    Object payload = args;
-    if (account.isKeystone) {
-      final signed = await context.push<KeystoneBroadcastArgs>(
-        '/send/keystone-sign',
-        extra: args,
-      );
-      if (!mounted ||
-          _abandoned ||
-          !identical(proposal, args) ||
-          ModalRoute.of(context)?.isCurrent != true) {
-        await _cleanup.release(args, _syncNotifier);
-        return;
-      }
-      if (signed == null ||
-          ref.read(accountProvider).value?.activeAccountUuid !=
-              args.proposalAccountUuid) {
-        setState(() => _handedOff = false);
-        await cancel();
-        return;
-      }
-      payload = signed;
+
+    final signed = await context.push<KeystoneBroadcastArgs>(
+      '/send/keystone-sign',
+      extra: args,
+    );
+    if (!mounted ||
+        _abandoned ||
+        !identical(proposal, args) ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      await _cleanup.release(args, _syncNotifier);
+      return;
     }
-    ref.read(sendStatusRoutePayloadProvider.notifier).retain(payload);
+    if (signed == null ||
+        ref.read(accountProvider).value?.activeAccountUuid !=
+            args.proposalAccountUuid) {
+      setState(() => _handedOff = false);
+      await cancel();
+      return;
+    }
+
+    ref.read(sendStatusRoutePayloadProvider.notifier).retain(signed);
     unawaited(
       context.push<void>(
         sendStatusRouteLocation(args.sendFlowId),
-        extra: payload,
+        extra: signed,
       ),
     );
+  }
+
+  Future<void> _openStatus(SendReviewArgs args) async {
+    setState(() => _handedOff = true);
+    ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
+    final result = await context.push<Object?>(
+      sendStatusRouteLocation(args.sendFlowId),
+      extra: args,
+    );
+    if (!mounted || result is! VaultReviewReturn || proposal != args) return;
+    // Status already discarded the old proposal and refreshed its inputs.
+    setState(() {
+      _handedOff = false;
+      _needsProposal = true;
+    });
+    if (result == VaultReviewReturn.notAccepted) {
+      showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+    }
+  }
+
+  // Never replay the previous signing stream. Only an explicit second tap
+  // may reserve inputs again, and a changed fee needs another review.
+  Future<void> _refreshProposal(SendReviewArgs old) async {
+    setState(() => _refreshing = true);
+    final account = old.proposalAccountUuid;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        mounted &&
+        !_abandoned &&
+        proposal == old &&
+        route?.isCurrent != false &&
+        ref.read(accountProvider).value?.activeAccountUuid == account;
+    try {
+      if (!await _cleanup.reconcileAccount(account)) {
+        if (mounted && current()) {
+          showAppToast(context, context.l10n.commonCancelFailedRetry);
+        }
+        return;
+      }
+      if (!current()) return;
+      await _cleanup.trackCreation(account, () async {
+        final next = old.flowKind == SendFlowKind.quantumSafeMoveOut
+            ? await ref.read(postQuantumWithdrawProposerProvider)(
+                ref,
+                account,
+                old.address,
+                old.amountZatoshi,
+              )
+            : await ref.read(quantumVaultProposeMoveProvider)(
+                ref,
+                QuantumVaultMoveDraft(
+                  accountUuid: account,
+                  address: old.address,
+                  amountZatoshi: old.amountZatoshi,
+                  source: old.fundingPool == 'ironwood'
+                      ? QuantumVaultSource.shielded
+                      : QuantumVaultSource.transparent,
+                ),
+              );
+        if (!mounted || !current()) {
+          await _cleanup.release(next, _syncNotifier);
+          return;
+        }
+        setState(() {
+          replaceProposal(next);
+          _needsProposal = false;
+        });
+        if (next.feeZatoshi != old.feeZatoshi ||
+            next.address != old.address ||
+            next.amountZatoshi != old.amountZatoshi ||
+            next.fundingPool != old.fundingPool) {
+          showAppToast(context, context.l10n.sendFeeUpdatedAfterSync);
+          return;
+        }
+        unawaited(_openStatus(next));
+      });
+    } catch (error) {
+      if (mounted && current()) {
+        showAppToast(
+          context,
+          friendlyProposeSendError(
+            context.l10n,
+            error,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+            flowKind: old.flowKind,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
   }
 
   Future<void> cancel() async {
@@ -937,7 +1037,9 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     await pendingCreation;
     final args = proposal;
     final released =
-        args == null || await _cleanup.release(args, _syncNotifier);
+        args == null ||
+        _needsProposal ||
+        await _cleanup.release(args, _syncNotifier);
     if (!mounted) return;
     setState(() {
       _released = released;
@@ -985,7 +1087,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   Future<void> releaseAfterExit() async {
     _abandoned = true;
     final args = proposal;
-    if (args != null && !_handedOff && !_released) {
+    if (args != null && !_needsProposal && !_handedOff && !_released) {
       _released = await _cleanup.release(args, _syncNotifier);
     }
   }
@@ -1012,11 +1114,14 @@ class _QuantumVaultReviewRouteState
     extends ConsumerState<QuantumVaultReviewRoute>
     with _ProposalReview {
   @override
-  SendReviewArgs get proposal => widget.args;
+  SendReviewArgs get proposal => _replacement ?? widget.args;
+  SendReviewArgs? _replacement;
+  @override
+  void replaceProposal(SendReviewArgs next) => _replacement = next;
 
   @override
   Widget build(BuildContext context) {
-    final args = widget.args;
+    final args = proposal;
     return guardReview(
       QuantumVaultReviewView(
         kind: args.fundingPool == 'ironwood'
@@ -1066,6 +1171,8 @@ class _QuantumVaultMoveOutRouteState
   @override
   SendReviewArgs? get proposal => _args;
   @override
+  void replaceProposal(SendReviewArgs next) => _args = next;
+  @override
   Future<void>? get pendingCreation => _creation;
 
   @override
@@ -1081,9 +1188,10 @@ class _QuantumVaultMoveOutRouteState
 
   void _load(String? account) {
     final previous = _args;
-    if (previous != null && !_handedOff) {
+    if (previous != null && !_handedOff && !_needsProposal) {
       unawaited(_cleanup.release(previous, _syncNotifier));
     }
+    _needsProposal = false;
     _generation++;
     _account = account;
     _args = null;
