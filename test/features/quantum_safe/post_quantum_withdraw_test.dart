@@ -96,6 +96,7 @@ class _DepositSync extends FakeSyncNotifier {
       );
 
   final discoveryRequests = <bool>[];
+  Future<void>? maxWait;
 
   @override
   Future<T> runWithAuthoritativeSpendable<T>({
@@ -105,6 +106,7 @@ class _DepositSync extends FakeSyncNotifier {
     bool prepareHardwareKeys = false,
   }) async {
     discoveryRequests.add(quantumSafe);
+    if (maxWait != null) await maxWait;
     return rust_sync.SendMaxEstimateResult(
           amountZatoshi: BigInt.from(99990000),
           feeZatoshi: BigInt.from(10000),
@@ -674,6 +676,108 @@ void withdrawTests() {
       },
     );
   }
+  for (final deposit in [true, false]) {
+    testWidgets(
+      'Editing an amount while preparing a move drops the old draft (deposit=$deposit)',
+      (tester) async {
+        final cleanup = _Cleanup();
+        final pending = Completer<void>();
+        final started = Completer<void>();
+        await mount(
+          tester,
+          cleanup: cleanup,
+          deposit: deposit,
+          depositSync: deposit ? _DepositSync() : null,
+          receiverLoader: (_, _, {prepareForSend = false}) async {
+            started.complete();
+            await pending.future;
+            return 'prepared';
+          },
+          propose: (_, account, address, amount) async {
+            started.complete();
+            await pending.future;
+            return _proposal(account, address, amount);
+          },
+        );
+        final input = amountView(tester).controller;
+        input.text = '0.3';
+        await tester.pump();
+        amountView(tester).onContinue!();
+        await tester.pump();
+        expect(started.isCompleted, isTrue);
+        input.text = '0.4';
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(amountView(tester).controller.text, '0.4');
+        expect(amountView(tester).onContinue, isNotNull);
+        expect(cleanup.released, hasLength(deposit ? 0 : 1));
+      },
+    );
+    testWidgets('An edited amount ignores late Max errors (deposit=$deposit)', (
+      tester,
+    ) async {
+      final pending = Completer<void>();
+      final sync = _DepositSync()..maxWait = pending.future;
+      final quotes = <BigInt>[];
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: deposit,
+        depositSync: deposit ? sync : null,
+        fee: (q) {
+          quotes.add(q.amount);
+          return BigInt.from(10000);
+        },
+        max: (_, _, _) async {
+          await pending.future;
+          return BigInt.one;
+        },
+      );
+      amountView(tester).onMax!();
+      await tester.pump();
+      amountView(tester).controller.text = '0.3';
+      pending.completeError(StateError('TooLarge'));
+      await tester.pumpAndSettle();
+      expect(amountView(tester).notice, isNull);
+      expect(amountView(tester).onContinue, isNotNull);
+      expect(quotes, contains(BigInt.from(30000000)));
+    });
+    testWidgets(
+      'Sync takes precedence over a late Max failure (deposit=$deposit)',
+      (tester) async {
+        final pending = Completer<void>();
+        final h = await mount(
+          tester,
+          cleanup: _Cleanup(),
+          deposit: deposit,
+          depositSync: deposit
+              ? (_DepositSync()..maxWait = pending.future)
+              : null,
+          max: (_, _, _) async {
+            await pending.future;
+            return BigInt.one;
+          },
+        );
+        final sync =
+            h.container.read(syncProvider.notifier) as FakeSyncNotifier;
+        final ready = h.container.read(syncProvider).requireValue;
+        amountView(tester).controller.text = '0.25';
+        await tester.pump();
+        amountView(tester).onMax!();
+        await tester.pump();
+        sync.emit(ready.copyWith(scannedHeight: 80));
+        pending.completeError(StateError('offline'));
+        await tester.pump();
+        await tester.pump();
+        expect(amountView(tester).onContinue, isNull);
+        expect(amountView(tester).onMax, isNull);
+        expect(find.text('Finishing sync…'), findsOneWidget);
+        sync.emit(ready);
+        await tester.pumpAndSettle();
+        expect(amountView(tester).onMax, isNotNull);
+      },
+    );
+  }
   testWidgets('A draft waits for sync and resumes without editing', (
     tester,
   ) async {
@@ -685,6 +789,7 @@ void withdrawTests() {
     amountView(tester).controller.text = '0.25';
     await tester.pump();
     expect(amountView(tester).onContinue, isNull);
+    expect(amountView(tester).onMax, isNull);
     expect(find.text('Finishing sync…'), findsOneWidget);
     expect(
       find.descendant(

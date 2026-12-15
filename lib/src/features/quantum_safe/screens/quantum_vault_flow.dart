@@ -271,7 +271,7 @@ VaultAmountNotice? _amountNotice(
 }) {
   final l = context.l10n;
   if (busy) return null;
-  if (error == null && !_ready(ref)) {
+  if (!_ready(ref)) {
     return VaultAmountNotice(
       l.postQuantumFinishingSync,
       kind: VaultNoticeKind.syncing,
@@ -519,6 +519,9 @@ class _QuantumVaultMoveInRouteState
     final account = _account;
     final generation = _accountGeneration;
     if (account == null || _busy) return;
+    final source = _source;
+    final text = _controller.text;
+    bool sameDraft() => _source == source && _controller.text == text;
     final cleanup = ref.read(quantumVaultProposalCleanupProvider);
     setState(() {
       _busy = true;
@@ -534,6 +537,7 @@ class _QuantumVaultMoveInRouteState
       if (!mounted ||
           _accountGeneration != generation ||
           _account != account ||
+          !sameDraft() ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
@@ -552,6 +556,7 @@ class _QuantumVaultMoveInRouteState
       if (!mounted ||
           _accountGeneration != generation ||
           _account != account ||
+          !sameDraft() ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
@@ -560,7 +565,7 @@ class _QuantumVaultMoveInRouteState
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
         _address = null;
-        setState(() => _error = error);
+        if (sameDraft()) setState(() => _error = error);
       }
     } finally {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -723,6 +728,7 @@ class _QuantumVaultMoveInRouteState
       },
       onMax:
           account != null &&
+              notice?.kind != VaultNoticeKind.syncing &&
               !_busy &&
               (wait == null || available != BigInt.zero)
           ? () => unawaited(_max(account, source))
@@ -1281,6 +1287,8 @@ class _QuantumVaultMoveOutRouteState
     if (_busy || !canConfirm || _args != null) return;
     final generation = _generation;
     final originalText = _amountController.text;
+    bool currentDraft() =>
+        _current(account, generation) && _amountController.text == originalText;
     setState(() {
       _busy = true;
       _error = null;
@@ -1291,13 +1299,13 @@ class _QuantumVaultMoveOutRouteState
           throw StateError('Pending proposal cleanup');
         }
         if (!mounted ||
-            !_current(account, generation) ||
+            !currentDraft() ||
             ModalRoute.of(context)?.isCurrent == false) {
           return;
         }
         final address = await _loadReceiver(account, generation);
         if (!mounted ||
-            !_current(account, generation) ||
+            !currentDraft() ||
             ModalRoute.of(context)?.isCurrent == false) {
           return;
         }
@@ -1309,9 +1317,8 @@ class _QuantumVaultMoveOutRouteState
             address,
           );
           if (mounted &&
-              _current(account, generation) &&
-              ModalRoute.of(context)?.isCurrent != false &&
-              _amountController.text == originalText) {
+              currentDraft() &&
+              ModalRoute.of(context)?.isCurrent != false) {
             _fillMax(_amountController, max);
           }
         } else {
@@ -1323,7 +1330,7 @@ class _QuantumVaultMoveOutRouteState
               amount,
             );
             if (mounted &&
-                _current(account, generation) &&
+                currentDraft() &&
                 ModalRoute.of(context)?.isCurrent != false) {
               setState(() => replaceProposal(args));
             } else {
@@ -1332,7 +1339,7 @@ class _QuantumVaultMoveOutRouteState
           });
         }
       } catch (error) {
-        if (_current(account, generation)) setState(() => _error = error);
+        if (currentDraft()) setState(() => _error = error);
       } finally {
         if (mounted && _generation == generation) {
           setState(() {
@@ -1419,6 +1426,7 @@ class _QuantumVaultMoveOutRouteState
           destinationAddress: _address ?? '',
           onMax:
               account != null &&
+                  notice?.kind != VaultNoticeKind.syncing &&
                   !_busy &&
                   canConfirm &&
                   (wait == null || available != BigInt.zero)
