@@ -88,8 +88,9 @@ jobs:
           retention-days: 30
 
   macos:
-    # macos-26 jobs went unassigned twice for lack of arm64 capacity on 2026-12-15.
-    runs-on: macos-15
+    # On 2026-12-15 GitHub assigned no arm64 runner (macos-26 twice, macos-15 once),
+    # citing capacity, so the job uses the Intel image.
+    runs-on: macos-15-intel
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
