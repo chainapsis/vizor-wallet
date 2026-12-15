@@ -15,6 +15,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/l10n/locale_typography.dart';
 import '../../../keystone/widgets/keystone_prompt_lines.dart';
+import '../../../keystone/widgets/keystone_scan_help.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanViewfinderCorners;
 
@@ -57,6 +58,7 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
     required this.round,
     this.signingRoundLabel,
     this.signingMessageCountLabel,
+    this.networkUpgradeNotice = false,
     this.scanProgress,
     this.qrCode,
     this.qrParts = const [],
@@ -82,6 +84,10 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
   /// How many transactions the current request signs, e.g.
   /// `Signs 26 of 51 transactions`. Shown in the request state only.
   final String? signingMessageCountLabel;
+
+  /// Shows [KeystoneNetworkUpgradeNotice] with the request: callers pass
+  /// `keystoneNetworkUpgradeNoticeProvider`.
+  final bool networkUpgradeNotice;
 
   /// Multi-part UR scan progress in `0..1`, or null when there is nothing to
   /// report yet. Shown in [scanner] only.
@@ -129,6 +135,7 @@ class MobileIronwoodKeystoneSigningView extends StatelessWidget {
             round: round,
             signingRoundLabel: signingRoundLabel,
             signingMessageCountLabel: signingMessageCountLabel,
+            networkUpgradeNotice: networkUpgradeNotice,
             onNext: onNext,
             onCancel: onCancel,
             onShowScanHelp: onShowScanHelp,
@@ -159,6 +166,7 @@ class _StepOneContent extends StatefulWidget {
     required this.round,
     required this.signingRoundLabel,
     required this.signingMessageCountLabel,
+    this.networkUpgradeNotice = false,
     required this.onNext,
     required this.onCancel,
     required this.onShowScanHelp,
@@ -171,6 +179,7 @@ class _StepOneContent extends StatefulWidget {
   final MobileIronwoodKeystoneSigningRound round;
   final String? signingRoundLabel;
   final String? signingMessageCountLabel;
+  final bool networkUpgradeNotice;
   final VoidCallback? onNext;
   final VoidCallback? onCancel;
   final VoidCallback? onShowScanHelp;
@@ -275,6 +284,12 @@ class _StepOneContentState extends State<_StepOneContent> {
                             style: AppTypography.bodyMedium.copyWith(
                               color: colors.text.secondary,
                             ),
+                          ),
+                        ],
+                        if (widget.networkUpgradeNotice) ...[
+                          const SizedBox(height: AppSpacing.xxs),
+                          KeystoneNetworkUpgradeNotice(
+                            style: AppTypography.bodyMedium,
                           ),
                         ],
                         SizedBox(

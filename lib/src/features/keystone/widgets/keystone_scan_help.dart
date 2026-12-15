@@ -120,6 +120,52 @@ class KeystoneScanHelpDetails extends StatelessWidget {
   );
 }
 
+/// Shown with a signing QR once requests carry a branch that older Keystone
+/// firmware refuses (`keystoneNetworkUpgradeNoticeProvider`). The device
+/// shows "Invalid QR Code" and sends nothing back, so Vizor cannot detect the
+/// refusal itself.
+class KeystoneNetworkUpgradeNotice extends StatelessWidget {
+  const KeystoneNetworkUpgradeNotice({this.style, super.key});
+
+  /// Defaults to the desktop help style; mobile passes its body style.
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final style = (this.style ?? AppTypography.bodySmall).copyWith(
+        color: context.colors.text.secondary,
+      );
+      return Text.rich(
+        TextSpan(
+          children: inlineSlotSpans(
+            context.l10n.keystoneUpgradeFirmwareNotice(kInlineSlot),
+            {
+              kInlineSlot: WidgetSpan(
+                alignment: PlaceholderAlignment.baseline,
+                baseline: TextBaseline.alphabetic,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                  child: _KeystoneFirmwareLink(
+                    child: Text(
+                      'keyst.one/firmware', // l10n-ignore: URL
+                      style: style.copyWith(
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            },
+          ),
+        ),
+        key: const ValueKey('keystone_network_upgrade_notice'),
+        style: style,
+      );
+    },
+  );
+}
+
 class _KeystoneFirmwareLink extends StatefulWidget {
   const _KeystoneFirmwareLink({required this.child});
 

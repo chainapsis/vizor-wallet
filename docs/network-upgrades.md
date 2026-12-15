@@ -261,3 +261,10 @@ The hold, stop, expiry cap and copy use the activation heights from
   minimum version in `ledger_capability.dart`.
 - **Announcement.** `nu7AnnouncementProvider` keys on NU7; a new upgrade
   needs its own copy and seen key.
+- **Keystone firmware notice.** Keystone firmware 4.0.2 refuses an NU8 PCZT:
+  the device shows "Invalid QR Code" (a single PCZT) or "invalid zcash data"
+  (a batch) and returns nothing, and the fixed builds report the same version. Vizor therefore cannot detect the refusal or
+  gate on a version. While the next block is at or past NU8
+  (`keystoneNetworkUpgradeNoticeProvider`), the Keystone signing screens show
+  `KeystoneNetworkUpgradeNotice`, which points to keyst.one/firmware. A new
+  upgrade that firmware refuses needs the provider to key on it.

@@ -4910,6 +4910,12 @@ abstract class AppLocalizations {
   /// **'Try again with Keystone'**
   String get keystoneTryAgainWithKeystone;
 
+  /// Notice under a Keystone signing QR code after a Zcash network upgrade, shown on desktop and mobile. Older Keystone firmware refuses the new transactions with an 'Invalid QR Code' message. {link} is the keyst.one/firmware link, which is a URL and is not translated; place it where the grammar needs it.
+  ///
+  /// In en, this message translates to:
+  /// **'If your Keystone says this QR code is invalid, its firmware does not support the latest network upgrade yet. Check for an update at {link}'**
+  String keystoneUpgradeFirmwareNotice(String link);
+
   /// Label of the account index field in Ledger onboarding.
   ///
   /// In en, this message translates to:

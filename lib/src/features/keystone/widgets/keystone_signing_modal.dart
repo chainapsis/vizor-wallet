@@ -24,6 +24,7 @@ class KeystoneSigningModal extends StatelessWidget {
     required this.onPrimary,
     required this.secondaryLabel,
     required this.onSecondary,
+    this.networkUpgradeNotice = false,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class KeystoneSigningModal extends StatelessWidget {
   final VoidCallback? onPrimary;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
+
+  /// Shows [KeystoneNetworkUpgradeNotice]: callers pass
+  /// `keystoneNetworkUpgradeNoticeProvider`.
+  final bool networkUpgradeNotice;
 
   Widget _header(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,6 +164,10 @@ class KeystoneSigningModal extends StatelessWidget {
                                       const SizedBox(height: AppSpacing.sm),
                                       _instruction(context),
                                     ],
+                                    if (networkUpgradeNotice) ...[
+                                      const SizedBox(height: AppSpacing.sm),
+                                      const KeystoneNetworkUpgradeNotice(),
+                                    ],
                                     if (helpVisible) ...[
                                       const SizedBox(height: AppSpacing.xs),
                                       KeystoneScanHelp(
@@ -188,6 +197,10 @@ class KeystoneSigningModal extends StatelessWidget {
                       if (hasInstruction) ...[
                         const SizedBox(height: AppSpacing.s),
                         _instruction(context),
+                      ],
+                      if (networkUpgradeNotice) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        const KeystoneNetworkUpgradeNotice(),
                       ],
                       if (helpVisible) ...[
                         const SizedBox(height: AppSpacing.xs),

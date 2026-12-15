@@ -34,6 +34,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_profile_picture.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
+import 'package:zcash_wallet/src/features/keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/migration/models/mobile_ironwood_migration_attention_state.dart';
@@ -4253,7 +4254,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appBootstrapProvider.overrideWithValue(_bootstrap())],
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrap()),
+          keystoneNetworkUpgradeNoticeProvider.overrideWithValue(false),
+        ],
         child: AppTheme(
           data: AppThemeData.light,
           child: MaterialApp(
@@ -4332,7 +4336,10 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [appBootstrapProvider.overrideWithValue(_bootstrap())],
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrap()),
+          keystoneNetworkUpgradeNoticeProvider.overrideWithValue(false),
+        ],
         child: AppTheme(
           data: AppThemeData.dark,
           child: MaterialApp(
@@ -4810,6 +4817,7 @@ void main() {
       Widget signingApp() => ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(_bootstrap(hardware: true)),
+          keystoneNetworkUpgradeNoticeProvider.overrideWithValue(false),
           ironwoodMigrationServiceProvider.overrideWithValue(service),
         ],
         child: AppTheme(

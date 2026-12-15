@@ -2698,6 +2698,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneTryAgainWithKeystone => '使用 Keystone 重试';
 
   @override
+  String keystoneUpgradeFirmwareNotice(String link) {
+    return '如果 Keystone 提示此二维码无效，说明其固件尚不支持最新的网络升级。请前往 $link 查看更新';
+  }
+
+  @override
   String get ledgerAccountIndexFieldLabel => 'Ledger 账户索引（0–100）';
 
   @override

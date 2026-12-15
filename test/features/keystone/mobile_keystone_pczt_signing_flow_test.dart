@@ -194,6 +194,48 @@ void main() {
     },
   );
 
+  testWidgets('shows the network upgrade notice with the request', (
+    tester,
+  ) async {
+    Future<void> pumpFlow({required bool notice}) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.light, child: child!),
+            home: MobileKeystonePcztSigningFlow(
+              key: ValueKey(notice),
+              title: 'Confirm transaction',
+              description: 'Scan with Keystone.',
+              keyPrefix: 'test_keystone_sign',
+              networkUpgradeNotice: notice,
+              preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
+                urParts: const ['ur:zcash-pczt/test'],
+                pcztWithProofs: Future.value(const [1, 2, 3]),
+              ),
+              onSigned: (_, _, _, _) async {},
+              friendlyError: (_) => 'Keystone signing failed.',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    const noticeKey = ValueKey('keystone_network_upgrade_notice');
+    await pumpFlow(notice: false);
+    expect(find.byKey(noticeKey), findsNothing);
+
+    await pumpFlow(notice: true);
+    expect(find.byKey(noticeKey), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('keystone_firmware_link')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('does not clip the scan-optimized QR surface', (tester) async {
     final router = GoRouter(
       initialLocation: '/',

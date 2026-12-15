@@ -29,6 +29,7 @@ import '../../address_scan/widgets/mobile_address_scan_view.dart'
 import '../services/keystone_qr_sizing.dart';
 import 'keystone_pczt_qr_stage.dart';
 import 'keystone_prompt_lines.dart';
+import 'keystone_scan_help.dart';
 
 class MobileKeystonePcztSigningAborted implements Exception {
   const MobileKeystonePcztSigningAborted();
@@ -126,6 +127,7 @@ class MobileKeystonePcztSigningFlow extends ConsumerStatefulWidget {
     this.recoverSignedCallbackErrorInScanner = false,
     this.signingContextLabel,
     this.requestDetails,
+    this.networkUpgradeNotice = false,
     this.requestAuxiliaryActionLabel,
     this.onRequestAuxiliaryAction,
     this.showCancelAction = true,
@@ -159,6 +161,10 @@ class MobileKeystonePcztSigningFlow extends ConsumerStatefulWidget {
   final bool recoverSignedCallbackErrorInScanner;
   final String? signingContextLabel;
   final Widget? requestDetails;
+
+  /// Shows [KeystoneNetworkUpgradeNotice] with the request: callers pass
+  /// `keystoneNetworkUpgradeNoticeProvider`.
+  final bool networkUpgradeNotice;
   final String? requestAuxiliaryActionLabel;
   final VoidCallback? onRequestAuxiliaryAction;
   final bool showCancelAction;
@@ -536,6 +542,10 @@ class _MobileKeystonePcztSigningFlowState
         if (widget.requestDetails != null) ...[
           const SizedBox(height: AppSpacing.xs),
           widget.requestDetails!,
+        ],
+        if (widget.networkUpgradeNotice && !isFailed) ...[
+          const SizedBox(height: AppSpacing.xs),
+          KeystoneNetworkUpgradeNotice(style: AppTypography.bodyMedium),
         ],
       ],
     );

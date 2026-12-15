@@ -3726,6 +3726,15 @@
   "@keystoneTryAgainWithKeystone": {
     "description": "Subtitle of the signing flow after a failure."
   },
+  "keystoneUpgradeFirmwareNotice": "If your Keystone says this QR code is invalid, its firmware does not support the latest network upgrade yet. Check for an update at {link}",
+  "@keystoneUpgradeFirmwareNotice": {
+    "description": "Notice under a Keystone signing QR code after a Zcash network upgrade, shown on desktop and mobile. Older Keystone firmware refuses the new transactions with an 'Invalid QR Code' message. {link} is the keyst.one/firmware link, which is a URL and is not translated; place it where the grammar needs it.",
+    "placeholders": {
+      "link": {
+        "type": "String"
+      }
+    }
+  },
   "ledgerAccountIndexFieldLabel": "Ledger account index (0–100)",
   "@ledgerAccountIndexFieldLabel": {
     "description": "Label of the account index field in Ledger onboarding."

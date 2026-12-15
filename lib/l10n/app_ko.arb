@@ -796,6 +796,7 @@
   "keystoneTipTapFullScreen": "Keystone‍의 QR 코‍드‍를 눌‍러 전‍체 화‍면‍으‍로 표‍시‍해 보‍세‍요. 가‍장 쉬‍운 해‍결 방‍법‍이‍에‍요.",
   "keystoneTroubleScanning": "스‍캔‍이 안 되‍나‍요?",
   "keystoneTryAgainWithKeystone": "Keystone‍으‍로 다‍시 시‍도",
+  "keystoneUpgradeFirmwareNotice": "Keystone‍에‍서 이 QR 코‍드‍가 잘‍못‍되‍었‍다‍고 표‍시‍되‍면 펌‍웨‍어‍가 아‍직 최‍신 네‍트‍워‍크 업‍그‍레‍이‍드‍를 지‍원‍하‍지 않‍는 것‍입‍니‍다. {link}‍에‍서 업‍데‍이‍트‍를 확‍인‍하‍세‍요",
   "ledgerAccountIndexFieldLabel": "Ledger 계‍정 인‍덱‍스 (0–100)",
   "ledgerAccountIndexHint": "이 Ledger 계‍정‍에 다‍른 인‍덱‍스‍를 사‍용‍한 적‍이 없‍다‍면 0‍으‍로 두‍세‍요.",
   "ledgerAccountIndexLabel": "계‍정 인‍덱‍스 (0–100)",

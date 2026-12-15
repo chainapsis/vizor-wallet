@@ -2816,6 +2816,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get keystoneTryAgainWithKeystone => 'Keystone‍으‍로 다‍시 시‍도';
 
   @override
+  String keystoneUpgradeFirmwareNotice(String link) {
+    return 'Keystone‍에‍서 이 QR 코‍드‍가 잘‍못‍되‍었‍다‍고 표‍시‍되‍면 펌‍웨‍어‍가 아‍직 최‍신 네‍트‍워‍크 업‍그‍레‍이‍드‍를 지‍원‍하‍지 않‍는 것‍입‍니‍다. $link‍에‍서 업‍데‍이‍트‍를 확‍인‍하‍세‍요';
+  }
+
+  @override
   String get ledgerAccountIndexFieldLabel => 'Ledger 계‍정 인‍덱‍스 (0–100)';
 
   @override
