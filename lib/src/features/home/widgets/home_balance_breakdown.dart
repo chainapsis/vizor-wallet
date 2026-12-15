@@ -23,26 +23,20 @@ bool homeShowsQuantumSafe(WidgetRef ref) {
       );
 }
 
-/// The active account's Quantum-Safe total when Home shows it and an
-/// account-scoped read exists. Null when unknown, never zero.
-BigInt? homeQuantumSafeTotal(WidgetRef ref) {
+SyncState? _vaultAccount(WidgetRef ref) {
   if (!homeShowsQuantumSafe(ref)) return null;
   final account = ref.watch(accountProvider).value?.activeAccountUuid;
   final sync = ref.watch(syncProvider).value;
-  return sync != null &&
-          sync.accountUuid == account &&
-          sync.displayQuantumSafeTotalBalance != null
-      ? sync.displayQuantumSafeTotalBalance
-      : null;
+  return sync?.accountUuid == account ? sync : null;
 }
 
-/// Keep the Vault overview and Home row together. Action availability and
-/// transfer forms still use the unadjusted account read.
-BigInt? displayedVaultBalance(WidgetRef ref) {
-  final total = homeQuantumSafeTotal(ref);
-  if (total == null) return null;
-  return ref.watch(syncProvider).value?.homeHoldings?.quantumSafe ?? total;
-}
+/// Home and the Vault overview share one presentation snapshot.
+BigInt? homeQuantumSafeTotal(WidgetRef ref) =>
+    _vaultAccount(ref)?.homeBalances.vault;
+
+/// Action availability and transfer forms use the unadjusted account read.
+BigInt? vaultAccountTotal(WidgetRef ref) =>
+    _vaultAccount(ref)?.displayQuantumSafeTotalBalance;
 
 /// Last confirmed available funds for presentation. A snapshot never authorizes
 /// spending; Max and proposals re-establish the live scan and PQ index.

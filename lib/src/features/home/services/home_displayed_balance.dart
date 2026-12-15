@@ -7,9 +7,8 @@ import '../../../providers/sync_provider.dart';
 /// The desktop sidebar shows this same value, so the two cannot disagree.
 /// Only self-transfers to the Vault can restore a reserved note here.
 BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) {
-  final raw = sync.displayIronwoodBalance + sync.displayIronwoodPendingBalance;
-  final ironwood = sync.homeHoldings?.ironwood ?? raw;
-  return ironwoodOnly ? ironwood : sync.displayShieldedBalance - raw + ironwood;
+  final rows = sync.homeBalances;
+  return ironwoodOnly ? rows.ironwood : rows.shielded;
 }
 
 // The primary figure and sidebar remain Shielded; public pools have their own rows.

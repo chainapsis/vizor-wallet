@@ -23,7 +23,10 @@ pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Rea
         let conn = open_readonly_conn(path)?;
         let quantum = balance_with_pending(path, uuid, &mut pending)?;
         let owned = has_moves(&conn, account).map_err(error)?;
-        let home = if owned {
+        if !owned {
+            return Ok((b, pending, quantum, None));
+        }
+        let home = {
             let delta = adjustment(&conn, account, pending.tip_height);
             match delta {
                 Ok(d) if d.locked <= i128::from(b.ironwood_locked) => {
@@ -59,8 +62,6 @@ pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Rea
                     None
                 }
             }
-        } else {
-            None
         };
         if inspection.still_current().map_err(error)? {
             return Ok((b, pending, quantum, home));
@@ -71,7 +72,7 @@ pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Rea
                 b,
                 pending,
                 None,
-                owned.then_some(VaultHomeBalance {
+                Some(VaultHomeBalance {
                     ironwood: None,
                     transparent: None,
                     quantum_safe: None,
@@ -130,6 +131,15 @@ fn adjustment(
         locked: locked.into(),
         ..Default::default()
     };
+    // A review without a signed transfer only needs its lock. Avoid walking
+    // the receipt index for accounts with unsigned proposals alone.
+    if !conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 {MOVES} AND m.txid IS NOT NULL)"),
+        [account.expose_uuid()],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(delta);
+    }
     // The receipt index is keyed by key_index before spent_by. Group spends
     // once per account instead of scanning all receipts for every payment.
     let mut payments = conn.prepare(&format!(
@@ -141,35 +151,10 @@ fn adjustment(
          SELECT moves.*, COALESCE(debits.amount,0)
          FROM moves LEFT JOIN debits ON moves.txid=debits.txid"
     ))?;
-    let mut effects = conn.prepare(
-        "SELECT
-          (SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r
-           WHERE r.account_id=a.id AND r.scope=0 AND r.txid=?2),
-          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
-           WHERE n.transaction_id=t.id_tx AND n.account_id=a.id AND n.value>?4),
-          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_note_spends s
-           JOIN ironwood_received_notes n ON n.id=s.ironwood_received_note_id
-           WHERE s.transaction_id=t.id_tx AND n.account_id=a.id AND n.value>?4),
-          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_outputs o
-           WHERE o.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat>?4),
-          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_output_spends s
-           JOIN transparent_received_outputs o ON o.id=s.transparent_received_output_id
-           WHERE s.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat>?4),
-          t.mined_height IS NOT NULL,
-          EXISTS(SELECT 1 FROM pq_transparent_receipts WHERE txid=?2 AND account_id=a.id AND spent_by IS NOT NULL),
-          EXISTS(SELECT 1 FROM ironwood_received_notes n JOIN ironwood_received_note_spends s
-            ON n.id=s.ironwood_received_note_id WHERE n.transaction_id=t.id_tx AND n.account_id=a.id)
-          OR EXISTS(SELECT 1 FROM transparent_received_outputs o JOIN transparent_received_output_spends s
-            ON o.id=s.transparent_received_output_id WHERE o.transaction_id=t.id_tx AND o.account_id=a.id),
-          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
-           WHERE n.transaction_id=t.id_tx AND n.account_id=a.id AND n.value<=?4),
-          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_outputs o
-           WHERE o.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat<=?4)
-         FROM accounts a LEFT JOIN transactions t ON t.txid=?2 AND
-           (t.mined_height<=?3 OR t.expiry_height=0 OR t.expiry_height>?3 OR
-            (t.expiry_height IS NULL AND COALESCE(t.target_height,t.min_observed_height)+?5>?3))
-         WHERE a.uuid=?1",
-    )?;
+    // Use only the ordinary pool involved in this move. The WHERE clause skips
+    // the accounting queries when a later payment already consumed the credit.
+    let mut ironwood = pool_effects(conn, false)?;
+    let mut transparent_outputs = pool_effects(conn, true)?;
     let mut rows = payments.query([account.expose_uuid()])?;
 
     while let Some(row) = rows.next()? {
@@ -181,29 +166,36 @@ fn adjustment(
         let transparent = source == "transparent" || dest == "transparent";
         let pq_out = i128::from(row.get::<_, u64>(5)?);
         let amount = i128::from(row.get::<_, u64>(4)?);
-        let (pq_in, other_in, other_out, mined, reused, dust) = effects.query_row(
-            params![
-                account.expose_uuid(),
-                txid,
-                tip,
-                zip317::MARGINAL_FEE.into_u64(),
-                NU7_DEFAULT_TX_EXPIRY_DELTA
-            ],
-            |r| {
-                let value = |i: usize| r.get::<_, u64>(i).map(i128::from);
-                let ordinary = if transparent { 3 } else { 1 };
-                Ok((
-                    value(0)?,
-                    value(ordinary)?,
-                    value(ordinary + 1)?,
-                    r.get::<_, bool>(5)?,
-                    r.get::<_, bool>(if source == "quantum_safe" { 7 } else { 6 })?,
-                    value(if transparent { 9 } else { 8 })?,
-                ))
-            },
-        )?;
+        let effects = if transparent {
+            &mut transparent_outputs
+        } else {
+            &mut ironwood
+        };
+        let Some((pq_in, ordinary, mined, dust)) = effects
+            .query_row(
+                params![
+                    account.expose_uuid(),
+                    txid,
+                    tip,
+                    zip317::MARGINAL_FEE.into_u64(),
+                    NU7_DEFAULT_TX_EXPIRY_DELTA,
+                    source == "quantum_safe"
+                ],
+                |r| {
+                    let value = |i: usize| r.get::<_, u64>(i).map(i128::from);
+                    Ok((
+                        value(0)?,
+                        value(1)? - value(2)?,
+                        r.get::<_, bool>(3)?,
+                        value(4)?,
+                    ))
+                },
+            )
+            .optional()?
+        else {
+            continue;
+        };
         let pq = pq_in - pq_out;
-        let ordinary = other_in - other_out;
         let expected = if source == "quantum_safe" {
             (-amount - fee, amount)
         } else {
@@ -211,7 +203,7 @@ fn adjustment(
         };
         // Include dust in settlement proof only. Only reuse of the destination
         // credit prevents reversal. Spending source change is independent.
-        if reused || (mined && (pq, ordinary + dust) == expected) {
+        if mined && (pq, ordinary + dust) == expected {
             continue;
         }
         delta.pq -= pq;
@@ -222,4 +214,51 @@ fn adjustment(
         }
     }
     Ok(delta)
+}
+
+// All SQL identifiers come from the two fixed wallet schemas below.
+fn pool_effects(
+    conn: &rusqlite::Connection,
+    transparent: bool,
+) -> rusqlite::Result<rusqlite::Statement<'_>> {
+    let (outputs, spends, key, value) = if transparent {
+        (
+            "transparent_received_outputs",
+            "transparent_received_output_spends",
+            "transparent_received_output_id",
+            "value_zat",
+        )
+    } else {
+        (
+            "ironwood_received_notes",
+            "ironwood_received_note_spends",
+            "ironwood_received_note_id",
+            "value",
+        )
+    };
+    conn.prepare(&format!(
+        "WITH payment AS (
+            SELECT a.id AS account,t.id_tx AS tx,t.mined_height IS NOT NULL AS mined,
+              CASE WHEN ?6 THEN EXISTS(
+                SELECT 1 FROM {outputs} n JOIN {spends} s ON n.id=s.{key}
+                WHERE n.transaction_id=t.id_tx AND n.account_id=a.id)
+              ELSE EXISTS(SELECT 1 FROM pq_transparent_receipts
+                WHERE txid=?2 AND account_id=a.id AND spent_by IS NOT NULL) END AS reused
+            FROM accounts a LEFT JOIN transactions t ON t.txid=?2 AND
+              (t.mined_height<=?3 OR t.expiry_height=0 OR t.expiry_height>?3 OR
+                (t.expiry_height IS NULL AND COALESCE(t.target_height,t.min_observed_height)+?5>?3))
+            WHERE a.uuid=?1)
+         SELECT
+          (SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r
+           WHERE r.account_id=p.account AND r.scope=0 AND r.txid=?2),
+          (SELECT COALESCE(SUM(n.{value}),0) FROM {outputs} n
+           WHERE n.transaction_id=p.tx AND n.account_id=p.account AND n.{value}>?4),
+          (SELECT COALESCE(SUM(n.{value}),0) FROM {spends} s
+           JOIN {outputs} n ON n.id=s.{key}
+           WHERE s.transaction_id=p.tx AND n.account_id=p.account AND n.{value}>?4),
+          mined,
+          (SELECT COALESCE(SUM(n.{value}),0) FROM {outputs} n
+           WHERE n.transaction_id=p.tx AND n.account_id=p.account AND n.{value}<=?4)
+         FROM payment p WHERE NOT reused"
+    ))
 }

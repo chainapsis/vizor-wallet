@@ -143,45 +143,61 @@ Future<void> startSyncAfterUnlock(SyncNotifier sync) async {
   }
 }
 
-// An empty read marks a concurrent wallet write. Keep the previous rows
-// together until Rust can observe both indexes at the same revision.
-rust_sync.VaultHomeBalance _homeRows(
-  rust_sync.WalletBalance balance, {
+// Both foreground refreshes and sync events must advance all move rows
+// together. The first move may have no previous Vault-specific snapshot.
+rust_sync.VaultHomeBalance? _homeRows(
+  rust_sync.WalletBalance? balance, {
   SyncState? previous,
+  bool preserve = false,
   int minimumTipHeight = 0,
 }) {
+  final prior = previous?.homeHoldings;
+  if (balance == null) return prior;
   final fresh = balance.vaultHome;
-  const ordinary = rust_sync.VaultHomeBalance();
-  if (fresh == null) return ordinary;
-  if (fresh.ironwood == null ||
-      fresh.quantumSafe == null ||
-      balance.pendingSpendableTipHeight < minimumTipHeight) {
-    if (previous == null || previous.displayQuantumSafeTotalBalance == null) {
-      return fresh;
-    }
-    final rows = previous.homeHoldings;
-    return rust_sync.VaultHomeBalance(
-      ironwood:
-          rows?.ironwood ??
-          previous.displayIronwoodBalance +
-              previous.displayIronwoodPendingBalance,
-      transparent:
-          rows?.transparent ??
-          (previous.transparentAuthority ==
-                  rust_sync.TransparentBalanceAuthority.current
-              ? previous.transparentBalance +
-                    previous.transparentPendingBalance +
-                    previous.transparentLockedBalance
-              : previous.transparentLastKnownBalance),
-      quantumSafe: rows?.quantumSafe ?? previous.displayQuantumSafeTotalBalance,
-    );
-  }
-  return fresh;
+  if (fresh == null && (!preserve || prior == null)) return null;
+  final complete =
+      fresh?.ironwood != null &&
+      fresh?.quantumSafe != null &&
+      balance.pendingSpendableTipHeight >= minimumTipHeight;
+  if (!preserve && complete) return fresh;
+  if (prior != null) return prior;
+  if (previous == null || !previous.hasDisplayBalance) return fresh;
+  final rows = previous.homeBalances;
+  return rust_sync.VaultHomeBalance(
+    ironwood: rows.ironwood,
+    transparent: rows.transparent,
+    quantumSafe: rows.vault,
+  );
 }
 
 class SyncState {
-  /// Display only. Proposals, shielding and Max use the live wallet fields.
+  /// Only present for transfers between owned pools. Never a funding hint.
   final rust_sync.VaultHomeBalance? homeHoldings;
+
+  /// Shared presentation for Home, sidebar and the Vault overview. Preserve
+  /// independent Sapling and Orchard changes while replacing the Ironwood leg.
+  ({BigInt shielded, BigInt ironwood, BigInt? transparent, BigInt? vault})
+  get homeBalances {
+    final rawIronwood = displayIronwoodBalance + displayIronwoodPendingBalance;
+    final ironwood = homeHoldings?.ironwood ?? rawIronwood;
+    final transparent = switch (transparentAuthority) {
+      rust_sync.TransparentBalanceAuthority.current =>
+        homeHoldings?.transparent ??
+            transparentBalance +
+                transparentPendingBalance +
+                transparentLockedBalance,
+      rust_sync.TransparentBalanceAuthority.unavailable => null,
+      _ => transparentLastKnownBalance,
+    };
+    return (
+      shielded: displayShieldedBalance - rawIronwood + ironwood,
+      ironwood: ironwood,
+      transparent: transparent,
+      vault: homeHoldings == null
+          ? displayQuantumSafeTotalBalance
+          : homeHoldings!.quantumSafe,
+    );
+  }
 
   /// Account UUID that owns the balance, shield status, and recent transaction
   /// fields below. Sync progress itself is wallet-wide.
@@ -455,7 +471,7 @@ class SyncState {
     final balance = cached.balance;
     return copyWith(
       hasCachedBalance: true,
-      homeHoldings: _homeRows(balance),
+      homeRead: balance,
       quantumSafeSnapshot: cached.quantumSafe,
       displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
       displaySpendableBalance: balance.spendable,
@@ -530,16 +546,8 @@ class SyncState {
       hasRecentTransactionsError:
           fetchedRecentTransactions == null && hasRecentTransactionsError,
       transparentBalance: balance?.transparent,
-      homeHoldings: balance == null || preservePoolDisplay
-          ? homeHoldings
-          : _homeRows(
-              balance,
-              previous: this,
-              minimumTipHeight: math.max(
-                chainTipHeight,
-                quantumSafeSnapshot?.tipHeight ?? 0,
-              ),
-            ),
+      homeRead: balance,
+      preserveHomeRows: preservePoolDisplay,
       quantumSafeSnapshot: balance == null
           ? quantumSafeSnapshot
           : QuantumSafeBalanceSnapshot.fromBalance(
@@ -770,7 +778,8 @@ class SyncState {
     BigInt? quantumSafeBalance,
     BigInt? quantumSafeTotalBalance,
     bool? hasQuantumSafeBalanceData,
-    rust_sync.VaultHomeBalance? homeHoldings,
+    rust_sync.WalletBalance? homeRead,
+    bool preserveHomeRows = false,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -843,7 +852,15 @@ class SyncState {
       scannedHeight: scannedHeight ?? this.scannedHeight,
       chainTipHeight: chainTipHeight ?? this.chainTipHeight,
       transparentBalance: transparentBalance ?? this.transparentBalance,
-      homeHoldings: homeHoldings ?? this.homeHoldings,
+      homeHoldings: _homeRows(
+        homeRead,
+        previous: this,
+        preserve: preserveHomeRows,
+        minimumTipHeight: math.max(
+          this.chainTipHeight,
+          this.quantumSafeSnapshot?.tipHeight ?? 0,
+        ),
+      ),
       quantumSafeSnapshot: quantumSafeSnapshot ?? this.quantumSafeSnapshot,
       quantumSafeBalance: quantumSafeBalance ?? this.quantumSafeBalance,
       quantumSafeTotalBalance:
@@ -966,7 +983,7 @@ class SyncState {
       transparentPendingBalance: BigInt.zero,
       transparentLockedBalance: BigInt.zero,
       transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
-      transparentLastKnownBalance: demoted,
+      transparentLastKnownBalance: homeBalances.transparent,
       canShieldTransparentBalance: false,
       totalBalance: total,
       displayTotalBalance: total,
@@ -4492,19 +4509,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         hasRecentTransactionsError:
             !useFetchedRecentTxs &&
             (stateScopedPrev?.hasRecentTransactionsError ?? false),
-        homeHoldings:
-            !preservePoolDisplay &&
-                useFetchedBalance &&
-                event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
-            ? _homeRows(
-                fetchedBalance!,
-                previous: stateScopedPrev,
-                minimumTipHeight: math.max(
-                  nextChainTipHeight,
-                  stateScopedPrev?.quantumSafeSnapshot?.tipHeight ?? 0,
-                ),
-              )
-            : stateScopedPrev?.homeHoldings,
+        homeHoldings: _homeRows(
+          useFetchedBalance ? fetchedBalance : null,
+          previous: stateScopedPrev,
+          preserve:
+              preservePoolDisplay ||
+              event.chainTipHeight < (currentState?.chainTipHeight ?? 0),
+          minimumTipHeight: math.max(
+            nextChainTipHeight,
+            stateScopedPrev?.quantumSafeSnapshot?.tipHeight ?? 0,
+          ),
+        ),
         quantumSafeSnapshot:
             useFetchedBalance &&
                 event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)

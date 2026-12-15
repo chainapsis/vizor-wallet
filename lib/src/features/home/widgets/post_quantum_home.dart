@@ -18,7 +18,7 @@ class PostQuantumHomeRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!homeShowsQuantumSafe(ref)) return const SizedBox.shrink();
-    final total = displayedVaultBalance(ref);
+    final total = homeQuantumSafeTotal(ref);
     if (total == null || total <= BigInt.zero) return const SizedBox.shrink();
     final hidden = ref.watch(privacyModeProvider);
     return AppTappable(
@@ -69,7 +69,7 @@ class PostQuantumHomeDivider extends ConsumerWidget {
   const PostQuantumHomeDivider({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if ((displayedVaultBalance(ref) ?? BigInt.zero) <= BigInt.zero) {
+    if ((homeQuantumSafeTotal(ref) ?? BigInt.zero) <= BigInt.zero) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -88,7 +88,7 @@ class PostQuantumHomeBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!homeShowsQuantumSafe(ref) ||
-        (displayedVaultBalance(ref) ?? BigInt.zero) > BigInt.zero) {
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero) {
       return const SizedBox.shrink();
     }
     const mobile = kAppFormFactor == AppFormFactor.mobile;

@@ -370,8 +370,8 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     // Option A's page carries the unavailable state. Hardware accounts use this
     // vault too: Deposit and Withdraw are ordinary payments their device signs.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
-    final total = homeQuantumSafeTotal(ref);
-    final displayed = displayedVaultBalance(ref);
+    final total = vaultAccountTotal(ref);
+    final displayed = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
       unawaited(AppHaptics.action());
@@ -715,7 +715,7 @@ class _QuantumVaultMoveInRouteState
       fiatText: _fiat(ref, amount, false),
       priceLoading: _waitingForPrice(ref),
       vaultAddress: receiver ?? '',
-      vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
+      vaultBalance: _balance(vaultAccountTotal(ref), hidden),
       notice: notice,
       onSourceChanged: (value) {
         if (_account != account || value == source) return;
@@ -1365,10 +1365,7 @@ class _QuantumVaultMoveOutRouteState
     final args = _args;
     final hidden = ref.watch(privacyModeProvider);
     if (args == null) {
-      final available = homeQuantumSafeAvailable(
-        ref,
-        homeQuantumSafeTotal(ref),
-      );
+      final available = homeQuantumSafeAvailable(ref, vaultAccountTotal(ref));
       final account = ref.watch(accountProvider).value?.activeAccountUuid;
       final sync = ref.watch(syncProvider).value;
       final shielded =
