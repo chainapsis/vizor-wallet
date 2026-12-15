@@ -286,6 +286,7 @@ class _KeystoneKeyRequestButtonState extends State<KeystoneKeyRequestButton> {
     child: AppButton(
       onPressed: _busy ? null : _request,
       constrainContent: true,
+      growWithContent: true,
       child: Text(
         context.l10n.keystoneBonsaiKeysTitle,
         textAlign: TextAlign.center,

@@ -21,6 +21,7 @@ import 'package:zcash_wallet/src/features/receive/services/request_qr_export.dar
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/request/request_qr_surface.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
@@ -234,6 +235,35 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Keystone key request fits its wrapped desktop label', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: _hardwareBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(_MissingKeystoneKeys.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final label = find.text('Share Post-quantum keys');
+    final button = find.ancestor(of: label, matching: find.byType(AppButton));
+    expect(label.hitTestable(), findsOneWidget);
+    expect(
+      tester.getSize(button).height,
+      greaterThanOrEqualTo(tester.getSize(label).height),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('refreshes transparent receive address even when cached', (
     tester,
@@ -1768,6 +1798,14 @@ const _freshTransparentAddress =
     't1freshtransparentaddress222222222222222222222222222222222222';
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
+
+class _MissingKeystoneKeys extends BonsaiReceiveAddressNotifier {
+  _MissingKeystoneKeys(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() =>
+      AsyncError(const KeystoneBonsaiKeysNeeded(), StackTrace.current);
+}
 
 class _FakeReceiveAddressService extends ReceiveAddressService {
   _FakeReceiveAddressService(super.ref);
