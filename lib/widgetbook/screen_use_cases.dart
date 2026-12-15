@@ -84,8 +84,6 @@ import '../src/features/activity/gift_card_activity_index.dart';
 import '../src/features/activity/screens/mobile/mobile_activity_screen.dart';
 import '../src/features/home/screens/home_screen.dart';
 import '../src/features/home/screens/mobile/mobile_home_screen.dart';
-import '../src/features/home/providers/nu7_announcement_provider.dart';
-import '../src/features/home/widgets/nu7_announcement.dart';
 import '../src/features/home/services/transparent_shielding_service.dart';
 import '../src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import '../src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
@@ -93,7 +91,6 @@ import '../src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../src/features/migration/widgets/ironwood_migration_privacy_lock_host.dart';
 import '../src/features/migration/widgets/mobile/mobile_ironwood_keystone_signing_view.dart';
-import '../src/features/migration/widgets/mobile/mobile_ironwood_migration_announcement_sheet.dart';
 import '../src/features/onboarding/lost_password_screen.dart';
 import '../src/features/onboarding/import/import_secret_passphrase_screen.dart';
 import '../src/features/onboarding/import/import_split_view.dart';
@@ -2879,42 +2876,6 @@ Widget buildMobileHomeIronwoodMigrationRequiredUseCase(BuildContext context) {
   );
 }
 
-Widget buildMobileHomeIronwoodAnnouncementUseCase(BuildContext context) {
-  final accountUuid = _ironwoodMobileHomeAccountState.activeAccountUuid!;
-  final status = _previewMigrationStatus(kIronwoodMigrationReadyPhase);
-  return _buildMobileHomeUseCase(
-    accountState: _ironwoodMobileHomeAccountState,
-    syncState: _homeSyncedState(
-      orchardBalance: BigInt.from(14_292_000_000),
-      recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3), _homeTx(4)],
-    ),
-    migrationCta: IronwoodHomeMigrationCtaState.start(
-      network: 'main',
-      accountUuid: accountUuid,
-      status: status,
-    ),
-    marketData: const ZecMarketData(usdPrice: 8.397, change24hPct: 13.12),
-    swapEnabled: false,
-    staticAnnouncement: MobileIronwoodMigrationAnnouncementSheet(
-      onStartMigration: () {},
-      onOpenReleaseNotes: () {},
-    ),
-  );
-}
-
-Widget buildMobileHomeNu7AnnouncementUseCase(BuildContext context) {
-  return _buildMobileHomeUseCase(
-    accountState: _ironwoodMobileHomeAccountState,
-    syncState: _homeSyncedState(
-      orchardBalance: BigInt.from(14_292_000_000),
-      recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3), _homeTx(4)],
-    ),
-    marketData: const ZecMarketData(usdPrice: 8.397, change24hPct: 13.12),
-    swapEnabled: false,
-    staticAnnouncement: Nu7AnnouncementContent(onClose: () {}),
-  );
-}
-
 Widget buildMobileHomeIronwoodMigrationInProgressUseCase(BuildContext context) {
   final accountUuid = _ironwoodMobileHomeAccountState.activeAccountUuid!;
   return _buildMobileHomeUseCase(
@@ -3368,41 +3329,6 @@ Widget buildMobileHomeTorFailedUseCase(BuildContext context) {
     accountState: _accountsDesignState,
     syncState: _homeTorFailedSyncState(),
     networkPrivacyState: _previewTorFailed,
-  );
-}
-
-Widget buildDesktopHomeIronwoodMigrationAnnouncementUseCase(
-  BuildContext context,
-) {
-  final accountUuid = _accountsDesignState.activeAccountUuid!;
-  return _buildDesktopHomeUseCase(
-    accountState: _accountsDesignState,
-    syncState: _homeSyncedState(
-      orchardBalance: BigInt.from(14_223_000_000),
-      recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3), _homeTx(4)],
-    ),
-    migrationCta: IronwoodHomeMigrationCtaState.start(
-      network: 'main',
-      accountUuid: accountUuid,
-      status: _previewMigrationStatus(kIronwoodMigrationReadyPhase),
-    ),
-    announcement: IronwoodMigrationAnnouncementState.visible(
-      network: 'main',
-      accountUuid: accountUuid,
-      status: _previewMigrationStatus(kIronwoodMigrationReadyPhase),
-    ),
-  );
-}
-
-Widget buildDesktopHomeNu7AnnouncementUseCase(BuildContext context) {
-  return _buildDesktopHomeUseCase(
-    accountState: _accountsDesignState,
-    syncState: _homeSyncedState(
-      orchardBalance: BigInt.from(14_223_000_000),
-      recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3), _homeTx(4)],
-    ),
-    migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
-    nu7Announcement: const Nu7AnnouncementState.visible(network: 'main'),
   );
 }
 
@@ -4129,14 +4055,11 @@ Widget _buildMobileHomeUseCase({
   bool openAccountsSheet = false,
   IronwoodHomeMigrationCtaState migrationCta =
       const IronwoodHomeMigrationCtaState.hidden(),
-  IronwoodMigrationAnnouncementState announcement =
-      const IronwoodMigrationAnnouncementState.hidden(),
   ZecMarketData marketData = const ZecMarketData(
     usdPrice: 70,
     change24hPct: 13.12,
   ),
   bool swapEnabled = true,
-  Widget? staticAnnouncement,
   bool constrainToPreviewFrame = true,
   GiftCardActivityIndex giftCardActivityIndex = GiftCardActivityIndex.empty,
   NetworkPrivacyState? networkPrivacyState,
@@ -4147,7 +4070,6 @@ Widget _buildMobileHomeUseCase({
     adaptive: adaptive,
     initialLocation: initialLocation,
     openAccountsSheet: openAccountsSheet,
-    staticAnnouncement: staticAnnouncement,
     shieldFlow: shieldFlow,
     keystoneShieldPreview: keystoneShieldPreview,
     ledgerShieldPreview: ledgerShieldPreview,
@@ -4257,9 +4179,6 @@ Widget _buildMobileHomeUseCase({
         return migrationCta;
       }),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
-      ironwoodMigrationAnnouncementProvider.overrideWith((ref) async {
-        return announcement;
-      }),
     ],
     child: shieldFlow
         ? _ShieldMotionPreview(child: harness)
@@ -4298,9 +4217,6 @@ Widget _buildDesktopHomeUseCase({
   required AccountState accountState,
   required SyncState syncState,
   required IronwoodHomeMigrationCtaState migrationCta,
-  IronwoodMigrationAnnouncementState announcement =
-      const IronwoodMigrationAnnouncementState.hidden(),
-  Nu7AnnouncementState nu7Announcement = const Nu7AnnouncementState.hidden(),
   double zecUsdPrice = 1.20012,
   GiftCardActivityIndex giftCardActivityIndex = GiftCardActivityIndex.empty,
   NetworkPrivacyState? networkPrivacyState,
@@ -4391,10 +4307,6 @@ Widget _buildDesktopHomeUseCase({
               : migrationCta.status,
         ),
       ),
-      ironwoodMigrationAnnouncementProvider.overrideWith((ref) async {
-        return announcement;
-      }),
-      nu7AnnouncementProvider.overrideWith((ref) async => nu7Announcement),
     ],
     child:
         previewChild ??
@@ -4995,7 +4907,6 @@ class _MobileHomeHarness extends StatefulWidget {
     this.adaptive = false,
     this.initialLocation = '/home',
     required this.openAccountsSheet,
-    this.staticAnnouncement,
     this.shieldFlow = false,
     this.keystoneShieldPreview = false,
     this.ledgerShieldPreview = false,
@@ -5004,7 +4915,6 @@ class _MobileHomeHarness extends StatefulWidget {
   final String initialLocation;
   final bool openAccountsSheet;
   final bool adaptive;
-  final Widget? staticAnnouncement;
   final bool shieldFlow;
   final bool keystoneShieldPreview;
   final bool ledgerShieldPreview;
@@ -5185,25 +5095,7 @@ class _MobileHomeHarnessState extends State<_MobileHomeHarness> {
 
   @override
   Widget build(BuildContext context) {
-    final router = Router.withConfig(config: _router);
-    final staticAnnouncement = widget.staticAnnouncement;
-    if (staticAnnouncement == null) {
-      return router;
-    }
-
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        router,
-        ColoredBox(
-          color: context.colors.background.neutralScrim,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: MobileModalCard(child: staticAnnouncement),
-          ),
-        ),
-      ],
-    );
+    return Router.withConfig(config: _router);
   }
 }
 

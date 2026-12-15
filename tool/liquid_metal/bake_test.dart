@@ -3,6 +3,7 @@
 //
 //   fvm flutter test tool/liquid_metal/bake_test.dart
 //   scripts/convert-illustrations-to-webp.py --apply
+//   mv assets/illustrations/nu7_liquid_metal_shape.webp test/fixtures/
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;

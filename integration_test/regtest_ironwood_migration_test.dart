@@ -55,10 +55,6 @@ void main() {
       );
 
       expect(
-        find.byKey(const ValueKey('ironwood_migration_announcement_modal')),
-        findsNothing,
-      );
-      expect(
         find.byKey(
           const ValueKey('home_desktop_ironwood_migration_cta_button'),
         ),
@@ -105,19 +101,7 @@ void main() {
       final cachedMigration = await providerContainer.read(
         ironwoodMigrationStatusProvider(request).future,
       );
-      final announcement = await providerContainer.read(
-        ironwoodMigrationAnnouncementProvider.future,
-      );
-      e2eLog(
-        'provider state: cachedPhase=${cachedMigration.phase}, '
-        'announcementVisible=${announcement.visible}',
-      );
-
-      final modal = find.byKey(
-        const ValueKey('ironwood_migration_announcement_modal'),
-      );
-      expect(announcement.visible, isFalse);
-      expect(modal, findsNothing);
+      e2eLog('provider state: cachedPhase=${cachedMigration.phase}');
       await openPrivateMigrationReview(tester);
       final approvedPlan = await providerContainer.read(
         ironwoodMigrationPrivatePlanProvider.future,

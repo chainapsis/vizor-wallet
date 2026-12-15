@@ -42,6 +42,7 @@ import 'account_models.dart';
 import 'wallet_balance_cache_provider.dart';
 import 'app_security_provider.dart';
 import 'hide_balance_on_unlock_provider.dart';
+import 'home_announcement_provider.dart';
 import 'enhance_pir_provider.dart';
 import 'public_details_loads_provider.dart';
 import 'network_privacy_provider.dart';
@@ -2359,6 +2360,13 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         WalletResetException(cause: e, dbDeleted: dbDeleted),
         st,
       );
+    }
+    try {
+      await ref
+          .read(homeAnnouncementHistoryProvider.notifier)
+          .excludeAfterWalletReset();
+    } catch (e) {
+      log('resetWallet: failed to exclude the current announcement: $e');
     }
     // Clear the account state BEFORE flipping security back to locked: the
     // router derives requiresUnlock from hasWallet && !isUnlocked, so the
