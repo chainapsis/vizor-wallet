@@ -6558,17 +6558,19 @@ async fn broadcast_pending_denomination_stages(
         };
     for stage in due.into_iter().take(broadcast_limit) {
         let stage_was_overdue = stage.effective_broadcast_height() < chain_tip_height;
-        if policy.is_cancelled() {
+        let result =
+            submit_migration_transaction(lightwalletd_url, network, &stage.raw_tx, policy, || {
+                super::migration::mark_denomination_broadcast_attempted(
+                    db_path,
+                    run_id,
+                    &stage.expected_txid_hex,
+                )
+            })
+            .await?;
+        if matches!(result, MigrationSubmission::Cancelled) {
             break;
         }
-        super::migration::mark_denomination_broadcast_attempted(
-            db_path,
-            run_id,
-            &stage.expected_txid_hex,
-        )?;
-        if let Err(e) =
-            broadcast_raw_transaction_isolated(lightwalletd_url, network, &stage.raw_tx).await
-        {
+        if let MigrationSubmission::Failed(e) = result {
             if migration_broadcast_failure_requires_rebuild(&e) {
                 super::migration::clear_denomination_broadcast_attempted(
                     db_path,
@@ -6841,7 +6843,21 @@ async fn broadcast_due_scheduled_migration_txs(
     super::migration::mark_run_phase(db_path, run_id, super::migration::PHASE_BROADCASTING, None)?;
     let mut accepted_txids = Vec::new();
     for pending in due.into_iter().take(policy.limit(usize::MAX)) {
-        if policy.is_cancelled() {
+        let result = submit_migration_transaction(
+            lightwalletd_url,
+            network,
+            &pending.raw_tx,
+            policy,
+            || {
+                super::migration::mark_pending_broadcast_attempted(
+                    db_path,
+                    run_id,
+                    &pending.txid_hex,
+                )
+            },
+        )
+        .await?;
+        if matches!(result, MigrationSubmission::Cancelled) {
             super::migration::mark_run_phase(
                 db_path,
                 run_id,
@@ -6850,12 +6866,9 @@ async fn broadcast_due_scheduled_migration_txs(
             )?;
             break;
         }
-        super::migration::mark_pending_broadcast_attempted(db_path, run_id, &pending.txid_hex)?;
-        if let Err(e) =
-            broadcast_raw_transaction_isolated(lightwalletd_url, network, &pending.raw_tx).await
-        {
+        if let MigrationSubmission::Failed(e) = result {
             log::error!(
-                "migration: broadcast rejected for {}: {}",
+                "migration: broadcast failed for {}: {}",
                 pending.txid_hex,
                 e,
             );
@@ -7551,39 +7564,91 @@ async fn broadcast_created_transactions(
     }
 }
 
-/// Broadcast a raw transaction using an existing gRPC client.
-async fn broadcast_raw_transaction(
-    network: WalletNetwork,
-    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
-    raw_tx: &[u8],
-) -> Result<(), String> {
-    sync_engine::check_broadcast_branch(client, network, raw_tx)
-        .await
-        .map_err(|e| format!("Check branch before broadcast: {e}"))?;
-    let resp = crate::wallet::sync_engine::send_transaction(client, raw_tx)
-        .await
-        .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
+type BroadcastClient =
+    zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+        tonic::transport::Channel,
+    >;
 
-    if let Some(error) = super::broadcast::send_response_rejection_error(&resp) {
-        return Err(error);
-    }
-
-    Ok(())
+/// Keep the checked bytes and the connection that checked them together.
+/// The caller can still cancel or record a durable attempt before sending.
+struct CheckedBroadcast<'a> {
+    client: BroadcastClient,
+    raw_tx: &'a [u8],
 }
 
-/// Broadcasts one transaction over a fresh isolated Tor handle when Tor is
-/// enabled. Reusing the base Tor client here would allow independent wallet or
-/// Ironwood transactions to share a circuit and become linkable by transport
-/// metadata.
+impl<'a> CheckedBroadcast<'a> {
+    async fn prepare(
+        url: &str,
+        network: WalletNetwork,
+        raw_tx: &'a [u8],
+        direct: Option<&BroadcastClient>,
+    ) -> Result<Self, String> {
+        // Never share a Tor circuit across independent payments, including retries.
+        let mut client = match direct {
+            Some(client) if !crate::network_privacy::is_tor_desired() => client.clone(),
+            _ => sync_engine::open_isolated_lwd_channel(url)
+                .await
+                .map_err(|e| format!("Open isolated broadcast route: {e}"))?,
+        };
+        sync_engine::check_broadcast_branch(&mut client, network, raw_tx)
+            .await
+            .map_err(|e| format!("Check branch before broadcast: {e}"))?;
+        Ok(Self { client, raw_tx })
+    }
+
+    async fn send(mut self) -> Result<(), String> {
+        let resp = sync_engine::send_transaction(&mut self.client, self.raw_tx)
+            .await
+            .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
+        if let Some(error) = super::broadcast::send_response_rejection_error(&resp) {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+enum MigrationSubmission {
+    Cancelled,
+    Failed(String),
+    Accepted,
+}
+
+/// A failed route or branch check is safe to abandon. Once the attempt is
+/// recorded, a lost response must keep the inputs reserved until reconciled.
+async fn submit_migration_transaction(
+    url: &str,
+    network: WalletNetwork,
+    raw_tx: &[u8],
+    policy: MigrationBroadcastPolicy<'_>,
+    record_attempt: impl FnOnce() -> Result<(), String>,
+) -> Result<MigrationSubmission, String> {
+    if policy.is_cancelled() {
+        return Ok(MigrationSubmission::Cancelled);
+    }
+    let checked = CheckedBroadcast::prepare(url, network, raw_tx, None).await;
+    if policy.is_cancelled() {
+        return Ok(MigrationSubmission::Cancelled);
+    }
+    let tx = match checked {
+        Ok(tx) => tx,
+        Err(e) => return Ok(MigrationSubmission::Failed(e)),
+    };
+    record_attempt()?;
+    Ok(match tx.send().await {
+        Ok(()) => MigrationSubmission::Accepted,
+        Err(e) => MigrationSubmission::Failed(e),
+    })
+}
+
 async fn broadcast_raw_transaction_isolated(
     lightwalletd_url: &str,
     network: WalletNetwork,
     raw_tx: &[u8],
 ) -> Result<(), String> {
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
+    CheckedBroadcast::prepare(lightwalletd_url, network, raw_tx, None)
+        .await?
+        .send()
         .await
-        .map_err(|e| format!("Open isolated broadcast route: {e}"))?;
-    broadcast_raw_transaction(network, &mut client, raw_tx).await
 }
 
 // ======================== Auto-Resubmit ========================
@@ -7729,11 +7794,8 @@ where
     let mut succeeded_txids = HashSet::<Vec<u8>>::new();
     for candidate in &candidates {
         let tx = &candidate.tx;
-        // Cancel-check at the top of every iteration: this is
-        // the tightest window we can afford between "user pressed
-        // cancel" and "we stop sending more transactions". The
-        // pass so far is already committed to the wire, but we
-        // at least stop initiating new ones.
+        // Avoid opening another route after cancellation. Check again after
+        // branch discovery on both attempts, just before submission.
         if should_exit() {
             log::info!(
                 "resubmit: cancel observed mid-pass, stopping at {}/{} attempted",
@@ -7752,10 +7814,20 @@ where
         }
 
         let txid_hex = hex::encode(&tx.txid_bytes);
-        let first_attempt = if crate::network_privacy::is_tor_desired() {
-            broadcast_raw_transaction_isolated(lightwalletd_url, network, &tx.raw_tx).await
-        } else {
-            broadcast_raw_transaction(network, client, &tx.raw_tx).await
+        let submit = async || {
+            let checked =
+                CheckedBroadcast::prepare(lightwalletd_url, network, &tx.raw_tx, Some(client))
+                    .await;
+            if should_exit() {
+                return None;
+            }
+            Some(match checked {
+                Ok(tx) => tx.send().await,
+                Err(e) => Err(e),
+            })
+        };
+        let Some(first_attempt) = submit().await else {
+            break;
         };
         match first_attempt {
             Ok(()) => {
@@ -7783,10 +7855,9 @@ where
                     stats.failed += 1;
                     break;
                 }
-                let retry = if crate::network_privacy::is_tor_desired() {
-                    broadcast_raw_transaction_isolated(lightwalletd_url, network, &tx.raw_tx).await
-                } else {
-                    broadcast_raw_transaction(network, client, &tx.raw_tx).await
+                let Some(retry) = submit().await else {
+                    stats.failed += 1;
+                    break;
                 };
                 match retry {
                     Ok(()) => {
@@ -8100,6 +8171,65 @@ mod tip_request_scope_tests {
                 .await
                 .is_err()
         );
+        assert_eq!(server.count("/GetLightdInfo"), 1);
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[tokio::test]
+    async fn migration_records_only_after_branch_check_and_before_submission() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
+        raw.extend_from_slice(&0x12345678u32.to_le_bytes());
+        let policy = MigrationBroadcastPolicy::FOREGROUND;
+        let submit = |bytes, mark: fn() -> Result<(), String>| {
+            submit_migration_transaction(&server.url, WalletNetwork::Main, bytes, policy, mark)
+        };
+        let failed = submit(&raw, || panic!("recorded an unsubmitted transaction"))
+            .await
+            .unwrap();
+        assert!(matches!(failed, MigrationSubmission::Failed(e) if e.contains("Check branch")));
+        let mut valid = raw.clone();
+        valid[8..12].copy_from_slice(&u32::from(consensus::BranchId::Nu8).to_le_bytes());
+        let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
+        assert_eq!(blocked.err().as_deref(), Some("cannot record attempt"));
+        assert_eq!(server.count("/SendTransaction"), 0);
+        let result =
+            submit_migration_transaction(&server.url, WalletNetwork::Main, &valid, policy, || {
+                assert_eq!(server.count("/GetLightdInfo"), 3);
+                assert_eq!(server.count("/SendTransaction"), 0);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(matches!(result, MigrationSubmission::Accepted));
+        assert_eq!(server.count("/SendTransaction"), 1);
+    }
+
+    #[tokio::test]
+    async fn migration_cancellation_during_branch_lookup_skips_attempt_and_submission() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let server =
+            sync_engine::test_lwd::CapturingLwd::start_with(vec![], 3_685_010, move |rpc| {
+                if rpc.ends_with("/GetLightdInfo") {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            })
+            .await;
+        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
+        raw.extend_from_slice(&u32::from(consensus::BranchId::Nu8).to_le_bytes());
+        let result = submit_migration_transaction(
+            &server.url,
+            WalletNetwork::Main,
+            &raw,
+            MigrationBroadcastPolicy::background_preparation(&stop),
+            || panic!("attempt after cancellation"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::Cancelled));
         assert_eq!(server.count("/GetLightdInfo"), 1);
         assert_eq!(server.count("/SendTransaction"), 0);
     }
