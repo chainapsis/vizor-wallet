@@ -1559,12 +1559,15 @@ Future<void> bonsaiKeystoneProvision({
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
+  required String lightwalletdUrl,
   required BigInt proposalId,
   required String sendFlowId,
 }) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
   dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
   proposalId: proposalId,
   sendFlowId: sendFlowId,
 );

@@ -3050,6 +3050,7 @@ void main() {
           args,
           bootstrap: _bootstrap(isHardware: true),
           statusExtras: extras,
+          useFallback: true,
           vault: true,
         ),
       );
@@ -3059,6 +3060,7 @@ void main() {
           .onConfirm!();
       await tester.pump();
       await _flushRealAsync(tester);
+      expect(rustApi.pcztUrls, ['https://fallback.example:443']);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
       await tester.tap(find.text('Get signature'));
@@ -3809,9 +3811,13 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
-  }) async => Uint8List.fromList([1, 2, 3]);
+  }) async {
+    pcztUrls.add(lightwalletdUrl);
+    return Uint8List.fromList([1, 2, 3]);
+  }
 
   @override
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({
