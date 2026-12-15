@@ -1313,10 +1313,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          ((_activeHardwareSignerKind == null ||
-                  (_activeHardwareSignerKind == HardwareSignerKind.keystone &&
-                      ref.read(bonsaiHardwareEnabledProvider))) &&
-              ref.read(postQuantumActiveProvider)),
+          (ref.read(postQuantumActiveProvider) &&
+              quantumSafeAccountSupported(
+                ref.read(accountProvider).value?.activeAccount,
+                ref.read(bonsaiHardwareEnabledProvider),
+                networkName: ref.read(rpcEndpointProvider).networkName,
+              )),
     );
   }
 

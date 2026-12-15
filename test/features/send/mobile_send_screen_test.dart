@@ -1,8 +1,6 @@
 @Tags(['mobile'])
 library;
 
-import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
-    show quantumSafeWalletDbPathProvider;
 import 'dart:async';
 import 'dart:ui' show CheckedState, ImageByteFormat;
 
@@ -18,6 +16,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
+    show quantumSafeWalletDbPathProvider;
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -286,6 +286,7 @@ class _TestZecUsdPriceNotifier extends Notifier<double?> {
 }
 
 AppBootstrapState _bootstrap({
+  String network = 'main',
   AccountState? accountState,
   bool privacyModeEnabled = false,
 }) => AppBootstrapState(
@@ -298,8 +299,8 @@ AppBootstrapState _bootstrap({
         activeAddress: 'u1activeaddress',
       ),
   initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: defaultRpcEndpointConfig('main'),
+  network: network,
+  rpcEndpointConfig: defaultRpcEndpointConfig(network),
   themeMode: ThemeMode.light,
   privacyModeEnabled: privacyModeEnabled,
   isPasswordConfigured: true,
@@ -588,6 +589,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  String network = 'main',
   bool privacyModeEnabled = false,
   String? initialAddressType,
   bool initialMaxMode = false,
@@ -675,6 +677,7 @@ Widget _app({
     overrides: [
       appBootstrapProvider.overrideWithValue(
         _bootstrap(
+          network: network,
           accountState: accountState,
           privacyModeEnabled: privacyModeEnabled,
         ),
@@ -1216,15 +1219,15 @@ void main() {
       'Ledger Vault review estimates only selected PQ inputs ($count)',
       (tester) async {
         _ledgerPq = true;
+        _proposeSendSucceeds = true;
+        SendReviewArgs? submitted;
         _quotedCoins = count;
         final sync = _FundingSyncNotifier();
 
         await tester.pumpWidget(
           _app(
-            initialReview: true,
-            initialAmount: '1',
-            initialAmountReady: true,
-            initialFeeZatoshi: BigInt.from(10000),
+            network: 'test',
+            onStatusRoute: (args) => submitted = args,
             initialFundingPool: 'quantum_safe_only',
             initialRecipient: _transparentAddress,
             postQuantumActive: true,
@@ -1246,6 +1249,25 @@ void main() {
         await tester.pumpAndSettle();
         sync.setPqBalance(BigInt.from(300000000));
         await tester.pumpAndSettle();
+        // The testnet price placeholder animates while entering the amount.
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pump();
+        }
+
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await advance();
+        await tester.enterText(
+          find.byKey(const ValueKey('mobile_send_amount_input')),
+          '1',
+        );
+        await advance();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_review_button')),
+        );
+        await advance();
+        expect(_confirmButton(tester).onPressed, isNotNull);
         expect(
           find.text('Signing time'),
           count > 0 ? findsOneWidget : findsNothing,
@@ -1255,6 +1277,10 @@ void main() {
           count > 0 ? findsOneWidget : findsNothing,
         );
         expect(_proposeCalls, 0);
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_proposeCalls, 1);
+        expect(submitted?.fromVault, isTrue);
       },
     );
   }
