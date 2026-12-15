@@ -496,7 +496,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
       quantumSafeTotal: homeQuantumSafeTotal(ref),
     );
     final balanceText =
-        '${accountSync.hasHomeTotal ? _formatSidebarBalance(displayedBalance) : '—'} ' // l10n-ignore: amount format
+        '${accountSync.hasDisplayBalance ? _formatSidebarBalance(displayedBalance) : '—'} ' // l10n-ignore: amount format
         '$kZcashDefaultCurrencyTicker';
     final privacyModeEnabled = ref.watch(privacyModeProvider);
     final balanceLabel = hideAmountIfPrivacyMode(

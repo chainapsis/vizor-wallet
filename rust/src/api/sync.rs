@@ -933,15 +933,7 @@ pub enum TransparentStopReason {
     OptOutUnfinished,
 }
 
-/// Display-only totals from one validated ordinary and PQ read. Empty amounts
-/// mean a known vault transfer needs a previous complete snapshot.
-pub struct VaultHomeBalance {
-    pub total: Option<u64>,
-    pub ironwood_only: Option<u64>,
-}
-
 pub struct WalletBalance {
-    pub vault_home: Option<VaultHomeBalance>,
     pub availability: WalletBalanceAvailability,
     pub transparent_authority: TransparentBalanceAuthority,
     /// Informational prior transparent total, present only with
@@ -1233,26 +1225,9 @@ pub fn get_balance(
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
         let _pq_network = crate::wallet::network::enter_pq_network(network);
-        #[cfg(feature = "bonsai-regtest")]
-        let vault_read = if crate::wallet::network::bonsai_activation(network).is_some() {
-            Some(wallet_sync::bonsai::holdings::read(
-                &db_path,
-                network,
-                &account_uuid,
-            )?)
-        } else {
-            None
-        };
-        #[cfg(not(feature = "bonsai-regtest"))]
-        let vault_read: Option<(_, _, Option<(u64, u64)>, Option<Option<u64>>)> = None;
-        let (b, pending_spendable, quantum, vault_base) = match vault_read {
-            Some(read) => read,
-            None => {
-                let (balance, pending) =
-                    wallet_sync::get_wallet_balance_with_pending(&db_path, network, &account_uuid)?;
-                (balance, pending, None, None)
-            }
-        };
+        #[allow(unused_mut)]
+        let (b, mut pending_spendable) =
+            wallet_sync::get_wallet_balance_with_pending(&db_path, network, &account_uuid)?;
         let availability = match b.availability {
             wallet_sync::WalletBalanceAvailability::Available => {
                 WalletBalanceAvailability::Available
@@ -1294,18 +1269,17 @@ pub fn get_balance(
         let locked = b.transparent_locked + b.sapling_locked + b.orchard_locked + b.ironwood_locked;
         let pending =
             b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
-        let other = b.sapling
-            + b.sapling_pending
-            + b.sapling_locked
-            + b.orchard
-            + b.orchard_pending
-            + b.orchard_locked;
-        let vault_home = vault_base.map(|base| VaultHomeBalance {
-            total: base.and_then(|value| value.checked_add(other)),
-            ironwood_only: base,
-        });
+        #[allow(unused_mut)]
+        let mut quantum = None;
+        #[cfg(feature = "bonsai-regtest")]
+        if crate::wallet::network::bonsai_activation(network).is_some() {
+            quantum = wallet_sync::bonsai::balance_with_pending(
+                &db_path,
+                &account_uuid,
+                &mut pending_spendable,
+            )?;
+        }
         Ok(WalletBalance {
-            vault_home,
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
             quantum_safe_spendable: quantum.map(|v: (u64, u64)| v.1),
             availability,

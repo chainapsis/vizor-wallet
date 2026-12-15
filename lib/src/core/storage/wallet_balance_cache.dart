@@ -75,10 +75,6 @@ class CachedWalletBalance {
   String encode() => jsonEncode({
     'version': 1,
     if (quantumSafe != null) 'quantumSafe': quantumSafe!.encode(),
-    if (balance.vaultHome?.total != null) ...{
-      'vaultHomeTotal': balance.vaultHome!.total.toString(),
-      'vaultHomeIronwoodOnly': balance.vaultHome!.ironwoodOnly.toString(),
-    },
     'savedAt': savedAt.millisecondsSinceEpoch,
     'transparentAuthority': balance.transparentAuthority.name,
     'transparentLastKnown': balance.transparentLastKnown?.toString(),
@@ -116,19 +112,7 @@ class CachedWalletBalance {
         return value;
       }
 
-      final quantum = QuantumSafeBalanceSnapshot.decode(data['quantumSafe']);
-      final home = data.containsKey('vaultHomeTotal')
-          ? rust_sync.VaultHomeBalance(
-              total: amount('vaultHomeTotal'),
-              ironwoodOnly: amount('vaultHomeIronwoodOnly'),
-            )
-          : null;
-      if (home != null &&
-          (quantum == null || home.ironwoodOnly! > home.total!)) {
-        return null;
-      }
       final balance = rust_sync.WalletBalance(
-        vaultHome: home,
         availability: rust_sync.WalletBalanceAvailability.available,
         transparentAuthority: rust_sync.TransparentBalanceAuthority.values
             .byName(data['transparentAuthority'] as String),
@@ -168,7 +152,7 @@ class CachedWalletBalance {
           data['savedAt'] as int,
           isUtc: true,
         ),
-        quantumSafe: quantum,
+        quantumSafe: QuantumSafeBalanceSnapshot.decode(data['quantumSafe']),
       );
     } catch (_) {
       // A cache from a future version or a damaged row must not block unlock.

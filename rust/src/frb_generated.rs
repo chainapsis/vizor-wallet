@@ -16623,19 +16623,6 @@ impl SseDecode for Option<u64> {
     }
 }
 
-impl SseDecode for Option<crate::api::sync::VaultHomeBalance> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::sync::VaultHomeBalance>::sse_decode(
-                deserializer,
-            ));
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<zcash_voting::wire::VoteCommitStageKind> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -18186,18 +18173,6 @@ impl SseDecode for usize {
     }
 }
 
-impl SseDecode for crate::api::sync::VaultHomeBalance {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_total = <Option<u64>>::sse_decode(deserializer);
-        let mut var_ironwoodOnly = <Option<u64>>::sse_decode(deserializer);
-        return crate::api::sync::VaultHomeBalance {
-            total: var_total,
-            ironwood_only: var_ironwoodOnly,
-        };
-    }
-}
-
 impl SseDecode for zcash_voting::wire::VoteCommitStageKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -18351,8 +18326,6 @@ impl SseDecode for zcash_voting::wire::VotingRoundParams {
 impl SseDecode for crate::api::sync::WalletBalance {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_vaultHome =
-            <Option<crate::api::sync::VaultHomeBalance>>::sse_decode(deserializer);
         let mut var_availability =
             <crate::api::sync::WalletBalanceAvailability>::sse_decode(deserializer);
         let mut var_transparentAuthority =
@@ -18385,7 +18358,6 @@ impl SseDecode for crate::api::sync::WalletBalance {
             <Vec<crate::api::sync::PendingSpendableEntry>>::sse_decode(deserializer);
         let mut var_pendingSpendableTipHeight = <u32>::sse_decode(deserializer);
         return crate::api::sync::WalletBalance {
-            vault_home: var_vaultHome,
             availability: var_availability,
             transparent_authority: var_transparentAuthority,
             transparent_last_known: var_transparentLastKnown,
@@ -24060,27 +24032,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::wallet::keystone::UrDecodeResult>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::sync::VaultHomeBalance {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.total.into_into_dart().into_dart(),
-            self.ironwood_only.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::sync::VaultHomeBalance
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::VaultHomeBalance>
-    for crate::api::sync::VaultHomeBalance
-{
-    fn into_into_dart(self) -> crate::api::sync::VaultHomeBalance {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::VoteCommitStageKind> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -24286,7 +24237,6 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::VotingRoun
 impl flutter_rust_bridge::IntoDart for crate::api::sync::WalletBalance {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.vault_home.into_into_dart().into_dart(),
             self.availability.into_into_dart().into_dart(),
             self.transparent_authority.into_into_dart().into_dart(),
             self.transparent_last_known.into_into_dart().into_dart(),
@@ -27485,16 +27435,6 @@ impl SseEncode for Option<u64> {
     }
 }
 
-impl SseEncode for Option<crate::api::sync::VaultHomeBalance> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::sync::VaultHomeBalance>::sse_encode(value, serializer);
-        }
-    }
-}
-
 impl SseEncode for Option<zcash_voting::wire::VoteCommitStageKind> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -28672,14 +28612,6 @@ impl SseEncode for usize {
     }
 }
 
-impl SseEncode for crate::api::sync::VaultHomeBalance {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<u64>>::sse_encode(self.total, serializer);
-        <Option<u64>>::sse_encode(self.ironwood_only, serializer);
-    }
-}
-
 impl SseEncode for zcash_voting::wire::VoteCommitStageKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -28811,7 +28743,6 @@ impl SseEncode for zcash_voting::wire::VotingRoundParams {
 impl SseEncode for crate::api::sync::WalletBalance {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<crate::api::sync::VaultHomeBalance>>::sse_encode(self.vault_home, serializer);
         <crate::api::sync::WalletBalanceAvailability>::sse_encode(self.availability, serializer);
         <crate::api::sync::TransparentBalanceAuthority>::sse_encode(
             self.transparent_authority,

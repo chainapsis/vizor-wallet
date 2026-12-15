@@ -1527,22 +1527,22 @@ fn validate_complete_tip_hash(
 // Compare data_version on the same autocommit connection across the whole
 // inspection. Any other connection's commit invalidates the result, even if
 // unrelated to witnesses. A replacement file has its own version sequence.
-pub(crate) struct WalletReadInspection<'a> {
+struct WitnessInspection<'a> {
     path: &'a str,
     file: crate::wallet::db::WalletFileId,
     observer: rusqlite::Connection,
     version: i64,
 }
 
-impl<'a> WalletReadInspection<'a> {
+impl<'a> WitnessInspection<'a> {
     fn version(conn: &rusqlite::Connection) -> Result<i64, SyncError> {
         conn.query_row("PRAGMA data_version", [], |row| row.get(0))
             .map_err(|e| SyncError::db(format!("read wallet change counter: {e}")))
     }
 
-    pub(crate) fn start(path: &'a str) -> Result<Self, SyncError> {
+    fn start(path: &'a str) -> Result<Self, SyncError> {
         let file = crate::wallet::db::wallet_file_id(path)
-            .map_err(|e| SyncError::db(format!("identify wallet for read inspection: {e}")))?;
+            .map_err(|e| SyncError::db(format!("identify wallet for witness check: {e}")))?;
         let observer = open_readonly_conn_with_timeout(path, Some(SYNC_DB_BUSY_TIMEOUT))
             .map_err(SyncError::db)?;
         let version = Self::version(&observer)?;
@@ -1554,11 +1554,11 @@ impl<'a> WalletReadInspection<'a> {
         })
     }
 
-    pub(crate) fn still_current(&self) -> Result<bool, SyncError> {
+    fn still_current(&self) -> Result<bool, SyncError> {
         let file = crate::wallet::db::wallet_file_id(self.path)
             .map_err(|e| SyncError::db(format!("recheck wallet identity: {e}")))?;
         if file != self.file {
-            return Err(SyncError::db("wallet replaced during read inspection"));
+            return Err(SyncError::db("wallet replaced during witness check"));
         }
         Ok(Self::version(&self.observer)? == self.version)
     }
@@ -1596,7 +1596,7 @@ fn queue_witness_repairs_if_needed(
         }
     }
 
-    let inspection = WalletReadInspection::start(db_data_path)?;
+    let inspection = WitnessInspection::start(db_data_path)?;
     let mut snapshot =
         open_wallet_db_readonly_with_timeout(db_data_path, *db.params(), SYNC_DB_BUSY_TIMEOUT)
             .map_err(SyncError::db)?;
@@ -9488,7 +9488,7 @@ mod tests {
         writer
             .execute_batch("CREATE TABLE notes (id INTEGER)")
             .unwrap();
-        let check = WalletReadInspection::start(path).unwrap();
+        let check = WitnessInspection::start(path).unwrap();
         writer
             .execute_batch("BEGIN; INSERT INTO notes VALUES (1); ROLLBACK;")
             .unwrap();

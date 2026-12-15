@@ -93,98 +93,41 @@ void main() {
       await loader.load();
     }
   });
-  testWidgets(
-    'vault moves keep Home and sidebar totals through delayed PQ updates',
-    (tester) async {
-      var state = SyncState(
-        accountUuid: 'account-1',
-        scannedHeight: 100,
-        chainTipHeight: 100,
-      );
-      SyncState pools(
-        int shielded,
-        int? vault,
-        int? total, {
-        int locked = 0,
-        int transparent = 0,
-      }) {
-        final pq = vault == null ? null : BigInt.from(vault);
-        final home = total == null ? null : BigInt.from(total);
-        return state = state.withFetchedAccountData(
-          syncComplete: true,
-          balance: rust_sync.WalletBalance(
-            vaultHome: rust_sync.VaultHomeBalance(
-              total: home,
-              ironwoodOnly: home,
-            ),
-            quantumSafeSpendable: pq,
-            quantumSafeTotal: pq,
-            availability: rust_sync.WalletBalanceAvailability.available,
-            transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
-            transparentPrivate: false,
-            transparent: BigInt.from(transparent),
-            sapling: BigInt.zero,
-            orchard: BigInt.zero,
-            ironwood: BigInt.from(shielded),
-            transparentLocked: BigInt.zero,
-            saplingLocked: BigInt.zero,
-            orchardLocked: BigInt.zero,
-            ironwoodLocked: BigInt.from(locked),
-            transparentPending: BigInt.zero,
-            saplingPending: BigInt.zero,
-            orchardPending: BigInt.zero,
-            ironwoodPending: BigInt.zero,
-            changePendingConfirmation: BigInt.zero,
-            pendingSpendable: const [],
-            pendingSpendableTipHeight: 100,
-            valuePendingSpendability: BigInt.zero,
-            uneconomicValue: BigInt.zero,
-            spendable: BigInt.from(shielded),
-            locked: BigInt.from(locked),
-            total: BigInt.from(shielded + locked + transparent),
-          ),
-        );
-      }
 
-      final sync = FakeSyncNotifier(pools(0, null, null));
+  testWidgets(
+    'Home and sidebar keep Shielded separate from both public pools',
+    (tester) async {
+      SyncState pools(int vault) => SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        ironwoodBalance: BigInt.from(500000000),
+        transparentBalance: BigInt.from(200000000),
+        quantumSafeTotalBalance: BigInt.from(vault),
+        totalBalance: BigInt.from(700000000),
+      );
+      final sync = FakeSyncNotifier(pools(300000000));
       await tester.pumpWidget(
         _appHarness('/home', quantumSafe: true, syncNotifier: sync),
       );
       await tester.pumpAndSettle();
-      Future<void> check(SyncState next, String hero, String sidebar) async {
-        sync.emit(next);
+      for (final vault in [3, 4]) {
+        sync.emit(pools(vault * 100000000));
         await tester.pump();
-        expect(_desktopHeroText(tester), contains(hero));
+        expect(find.text('Shielded'), findsOneWidget);
+        expect(find.text('Total'), findsNothing);
+        expect(_desktopHeroText(tester), '5');
         expect(
           tester
               .widget<Text>(
                 find.byKey(const ValueKey('sidebar_account_balance')),
               )
               .data,
-          '$sidebar ZEC',
+          '5 ZEC',
         );
+        expect(find.text('Transparent: 2 ZEC'), findsOneWidget);
+        expect(find.text('Post-quantum: $vault ZEC'), findsOneWidget);
       }
-
-      await check(pools(0, null, null), '—', '—');
-      await check(pools(0, 30000000, 30000000), '0.3', '0.3');
-      expect(find.text('Total'), findsOneWidget);
-      await check(pools(29945000, 30000000, 29945000), '0.29945', '0.2994');
-      await check(pools(29945000, 0, 29945000), '0.29945', '0.2994');
-      await check(pools(0, 0, 29945000, locked: 29945000), '0.29945', '0.2994');
-      expect(state.spendableBalance, BigInt.zero);
-      await check(pools(19941000, null, null), '0.29945', '0.2994');
-      await check(pools(19941000, 0, 29941000), '0.29941', '0.2994');
-      await check(
-        pools(19941000, 10000000, 49941000, transparent: 20000000),
-        '0.49941',
-        '0.4994',
-      );
-      await check(
-        pools(19941000, 29996000, 49937000, transparent: 20000000),
-        '0.49937',
-        '0.4993',
-      );
-      await check(pools(19941000, 29996000, 49937000), '0.49937', '0.4993');
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );

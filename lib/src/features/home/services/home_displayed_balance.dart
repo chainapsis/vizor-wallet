@@ -4,26 +4,17 @@ import '../../../providers/sync_provider.dart';
 /// the Ironwood pool alone once a migration is running or complete
 /// ([ironwoodOnly]).
 ///
-/// Reserved notes remain owned. [homeDisplayedTotalBalance] adds the other pools.
+/// The desktop sidebar shows this same value, so the two cannot disagree.
+/// Transparent funds and funds a pending transaction holds are not part of
+/// it.
 BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) =>
     ironwoodOnly
-    ? sync.displayIronwoodBalance +
-          sync.displayIronwoodPendingBalance +
-          (sync.homeHoldings?.ironwoodLocked ?? BigInt.zero)
-    : sync.displayShieldedBalance +
-          (sync.homeHoldings?.shieldedLocked ?? BigInt.zero);
+    ? sync.displayIronwoodBalance + sync.displayIronwoodPendingBalance
+    : sync.displayShieldedBalance;
 
-/// Accounts without a visible vault keep the Shielded headline.
-/// Prefer the last complete account read over a mix of independent pool reads.
-/// An unavailable first read renders a placeholder via SyncState.hasHomeTotal.
+// The primary figure and sidebar remain Shielded; public pools have their own rows.
 BigInt homeDisplayedTotalBalance(
   SyncState sync, {
   required bool ironwoodOnly,
   BigInt? quantumSafeTotal,
-}) {
-  final vault = sync.homeHoldings?.vault;
-  if (quantumSafeTotal == null || vault == null) {
-    return homeDisplayedBalance(sync, ironwoodOnly: ironwoodOnly);
-  }
-  return (ironwoodOnly ? vault.ironwoodOnly : vault.total) ?? BigInt.zero;
-}
+}) => homeDisplayedBalance(sync, ironwoodOnly: ironwoodOnly);
