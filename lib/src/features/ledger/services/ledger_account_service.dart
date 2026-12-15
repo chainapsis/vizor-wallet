@@ -28,24 +28,21 @@ class LedgerDeviceAccount {
   final String appVersion;
   final LedgerConnectionTransport transport;
   final LedgerBleDevice? device;
-  final rust_ledger.HardwareReceiveKey? receiveKey;
+  final String? receiveKey;
 
-  LedgerDeviceAccount withReceiveKey(rust_ledger.HardwareReceiveKey key) =>
-      LedgerDeviceAccount(
-        ufvk: ufvk,
-        seedFingerprint: seedFingerprint,
-        accountIndex: accountIndex,
-        appVersion: appVersion,
-        transport: transport,
-        device: device,
-        receiveKey: key,
-      );
+  LedgerDeviceAccount withReceiveKey(String key) => LedgerDeviceAccount(
+    ufvk: ufvk,
+    seedFingerprint: seedFingerprint,
+    accountIndex: accountIndex,
+    appVersion: appVersion,
+    transport: transport,
+    device: device,
+    receiveKey: key,
+  );
 }
 
 typedef LedgerReceiveKeyLoader =
-    Future<rust_ledger.HardwareReceiveKey> Function(
-      LedgerDeviceAccount account,
-    );
+    Future<String> Function(LedgerDeviceAccount account);
 
 /// Only desktop USB onboarding prepares a key. Pairing an existing account
 /// must never start a new key request.
