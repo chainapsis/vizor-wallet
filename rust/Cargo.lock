@@ -1900,20 +1900,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "inspiring"
-version = "0.1.0-rc.3"
-source = "git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2#5ea080a3281a01c5459f585e0a1bbbde50ec2bd2"
-dependencies = [
- "bytemuck",
- "memmap2",
- "rand 0.8.8",
- "rand_chacha 0.3.1",
- "rayon",
- "thiserror 1.0.69",
- "valar-spiral-rs",
-]
-
-[[package]]
 name = "ipir-native-client"
 version = "0.1.0-rc.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1921,7 +1907,7 @@ checksum = "7549ffadaf3e564603550444cb9f2ea4e7434ce74fb125055e75fd5548284aae"
 dependencies = [
  "rand 0.9.5",
  "rand_chacha 0.3.1",
- "reinspiring 0.1.3-rc.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "reinspiring",
  "sha2 0.10.9",
 ]
 
@@ -1932,13 +1918,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c70484c34892edae3cd5d0cb69f78c67a48d514afc7b30d252ad762152be5d8e"
 dependencies = [
  "fastrand",
- "inspiring 0.1.0-rc.3 (registry+https://github.com/rust-lang/crates.io-index)",
+ "inspiring",
  "ipir-native-client",
  "log",
  "rand 0.9.5",
  "rand_chacha 0.3.1",
  "rayon",
- "reinspiring 0.1.3-rc.1 (registry+https://github.com/rust-lang/crates.io-index)",
+ "reinspiring",
  "serde",
  "serde_json",
  "sha1",
@@ -3015,24 +3001,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40e44e05ce528b6482bda9d9060123594e08933ad32b049bdbbec4df381de4b5"
 dependencies = [
  "bytemuck",
- "inspiring 0.1.0-rc.3 (registry+https://github.com/rust-lang/crates.io-index)",
- "memmap2",
- "rand 0.8.8",
- "rand_chacha 0.3.1",
- "rayon",
- "sha2 0.10.9",
- "thiserror 1.0.69",
- "valar-spiral-rs",
- "zeroize",
-]
-
-[[package]]
-name = "reinspiring"
-version = "0.1.3-rc.1"
-source = "git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2#5ea080a3281a01c5459f585e0a1bbbde50ec2bd2"
-dependencies = [
- "bytemuck",
- "inspiring 0.1.0-rc.3 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
+ "inspiring",
  "memmap2",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
@@ -3575,7 +3544,7 @@ version = "0.1.0-rc.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "12074f1ad6dfb60d44dc652776b9a309adb058ca98970f1297c761f735427f1b"
 dependencies = [
- "inspiring 0.1.0-rc.3 (registry+https://github.com/rust-lang/crates.io-index)",
+ "inspiring",
  "rayon",
  "valar-spiral-rs",
 ]
@@ -4320,7 +4289,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.10.1-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e#5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4331,7 +4300,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.12.1-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e#5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
 dependencies = [
  "base64",
  "hex",
@@ -4831,7 +4800,8 @@ checksum = "2b842aa7c0887ea2c662dd1124916cacc80592cc4d9888dabe081a8b922f8a67"
 [[package]]
 name = "zakura-client-backend"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c02a9ed1440a946351984aca70ecf493d5e25c0d736455d9947a626d16b6283c"
 dependencies = [
  "assert_matches",
  "async-trait",
@@ -4896,7 +4866,8 @@ dependencies = [
 [[package]]
 name = "zakura-client-sqlite"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7027431d2c60639060bde2612435409d7452c9bcf509f8c3fcd6c48ea0d6142f"
 dependencies = [
  "bip32",
  "bitflags",
@@ -4954,7 +4925,8 @@ dependencies = [
 [[package]]
 name = "zakura-filters"
 version = "0.0.1-rc2"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53b43325bf033f130ae7e7f31fb72b9fbf5b7d346bf30129c860f7b3a615e6b4"
 dependencies = [
  "siphasher",
 ]
@@ -5055,7 +5027,8 @@ dependencies = [
 [[package]]
 name = "zakura-near-intents"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "342ad8c542e01bbeb8286fe54f1a9a457155273f1cd235a4777e07752dd6b81a"
 dependencies = [
  "zakura-one-time-ivk",
  "zakura-protocol",
@@ -5077,7 +5050,8 @@ dependencies = [
 [[package]]
 name = "zakura-one-time-ivk"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44a74f73851ae32fc6fcc0a056f9312b70ae0bc8fbe35780e5bed4f0dd3e811c"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -5161,7 +5135,8 @@ dependencies = [
 [[package]]
 name = "zakura-pczt"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71b10889d6dad63396daed470c2ea338a94a66274a73ea429820b2c182825ca1"
 dependencies = [
  "blake2b_simd",
  "ff",
@@ -5186,7 +5161,8 @@ dependencies = [
 [[package]]
 name = "zakura-pir-client"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d709d5f8b7ae29ea4979e49c2c0a9ce990e09aeb381a2bb316ef8efc26a6f01b"
 dependencies = [
  "base64",
  "futures-util",
@@ -5195,7 +5171,7 @@ dependencies = [
  "rand 0.10.3",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
- "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
+ "reinspiring",
  "rusqlite",
  "rustix 1.1.5",
  "same-file",
@@ -5221,7 +5197,8 @@ dependencies = [
 [[package]]
 name = "zakura-pir-config"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9d7a14e06754e1c39f2e44cec1ce0f55316a8a3d6d347172399b71bd0bff19e"
 dependencies = [
  "serde",
  "serde_json",
@@ -5233,7 +5210,8 @@ dependencies = [
 [[package]]
 name = "zakura-pir-protocol"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b34a513b611be2f8b437fb6ea90c2612799ae4bd4912d6a593299438e8cf2ca"
 dependencies = [
  "base64",
  "hex",
@@ -5241,7 +5219,7 @@ dependencies = [
  "incrementalmerkletree",
  "rand 0.8.8",
  "rand_chacha 0.3.1",
- "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
+ "reinspiring",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5257,7 +5235,8 @@ dependencies = [
 [[package]]
 name = "zakura-pir-publisher"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe28e61aed8acd7271082ca7edc25db640858da1ee52219b2395bb9d68850d01"
 dependencies = [
  "hex",
  "incrementalmerkletree",
@@ -5271,10 +5250,11 @@ dependencies = [
 [[package]]
 name = "zakura-pir-query-server"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec12de9fec16d647eced910219d0bc529b31db57d9e1ea7a812d9fae57048ffa"
 dependencies = [
  "rayon",
- "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
+ "reinspiring",
  "sha2 0.10.9",
  "zakura-pir-protocol",
  "zakura-pir-server-core",
@@ -5283,17 +5263,19 @@ dependencies = [
 [[package]]
 name = "zakura-pir-server-core"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ceca20d863f1bab64392258aa44c775bb6ff0ed06456ff62f4e88a2ab775303d"
 dependencies = [
  "rayon",
- "reinspiring 0.1.3-rc.1 (git+https://github.com/valargroup/ipir-sp?rev=5ea080a3281a01c5459f585e0a1bbbde50ec2bd2)",
+ "reinspiring",
  "zakura-pir-protocol",
 ]
 
 [[package]]
 name = "zakura-pq-keys"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "652da13f61f7b65afe128d86a59772e2c15511473e49bd151fd1a035f9b945cf"
 dependencies = [
  "secrecy",
  "zakura-protocol",
@@ -5488,7 +5470,8 @@ dependencies = [
 [[package]]
 name = "zakura-service-config"
 version = "0.1.0"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c69ae813cf2a6cfdc161cd50e286bc31b6627c7868b48cd9c10fe2be6896762"
 dependencies = [
  "hex",
  "serde",
@@ -6399,7 +6382,8 @@ dependencies = [
 [[package]]
 name = "zakura-wallet-lib"
 version = "0.2.0-rc.4"
-source = "git+https://github.com/zakura-core/wallet-libraries.git?rev=87dea42bf06342f166137dc55d935e08981e5020#87dea42bf06342f166137dc55d935e08981e5020"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb7c40fd464b55ce5ea7cf18f9fbf0e5bed48ec6e457f93e866497a9cf6ba8d2"
 dependencies = [
  "zakura-address",
  "zakura-bellman",
@@ -6491,7 +6475,7 @@ dependencies = [
 [[package]]
 name = "zcash_voting"
 version = "5.5.2-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e#5ccfd5b555113101cf1cd0ad0fdddc0cc578f97e"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
 dependencies = [
  "anyhow",
  "base64",
