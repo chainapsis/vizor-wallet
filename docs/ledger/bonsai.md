@@ -15,8 +15,7 @@ ordinary Ledger Zcash app and account export.
   commands over a callback scoped to one operation. The mobile transport
   stops on cancellation, disconnection or reconnection. Only an explicit
   user action may open the device picker.
-- For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile` together
-  with the [network settings](../bonsai-regtest.md).
+- For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile`.
 
 ## Verification
 
