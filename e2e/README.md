@@ -19,7 +19,7 @@ one scenario runs on the Linux desktop, the Android emulator and the iOS simulat
 | `scripts/e2e/matrix.py` | Run the property matrix across refs and report it. |
 | `e2e/matrix/` | Matrix manifests, one per ref, and overlays for refs whose API differs. |
 | `e2e/catalog/nu8.json` | NU8 properties, in the same schema as `integration_test/bonsai/properties.json`. |
-| `.github/workflows/nu8-e2e.yml` | Nightly CI: the matrix on a self-hosted Linux runner, smoke tests on macOS and Windows. |
+| `.github/workflows/nu8-e2e.yml` | Nightly CI: the matrix on a self-hosted Linux runner, and the Rust upgrade-window tests and a smoke build on Windows. |
 
 ## Lanes
 
@@ -45,8 +45,17 @@ FLUTTER_DEVICE=emulator-5560 NU8_REGTEST_LANE=3 scripts/e2e/nu8-boundary-send.sh
 scripts/e2e/matrix.py run e2e/matrix/main.toml e2e/matrix/bonsai.toml
 ```
 
-The chain binaries come from `ZAKURAD`, `ZTREAMERD` and `PQNET_SMOKE`. Zakura main
-enables NU8 without a feature flag. The workflow pins the commits it builds.
+`nu8-boundary-send.sh` runs the phases in `NU8_E2E_PHASES` (default
+`prepare resume after resume`). `after` receives, shields and sends after NU8;
+`pq` runs the bonsai vault test from the `e2e/matrix/overlays/bonsai` overlay.
+`NU8_E2E_PREPARE_ROOT=<worktree>` runs `prepare` in another build, which tests an
+app update across NU8. `scripts/e2e/ledger-app-ragger.sh` runs a Ledger Zcash
+app's own Ragger suites on Speculos; `VIZOR_LEDGER_APP_REPO` picks a fork for it
+and for `ledger-speculos-docker.sh`.
+
+The chain binaries come from `ZAKURAD`, `ZTREAMERD` and `PQNET_SMOKE`. The runs so
+far used Zakura v1.10.1 (`f4df2a7e43`) and ztreamer `1213606` (v0.4.4). Zakura
+enables NU8 without a feature flag.
 
 ## Writing a scenario
 
