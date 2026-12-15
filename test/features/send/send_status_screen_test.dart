@@ -163,6 +163,88 @@ void main() {
     expect(rustApi.discardCalls, isEmpty);
   });
 
+  testWidgets('Ledger signing survives Back and a rebuilt status route', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_harness(_reviewArgs(), isHardware: true));
+    await tester.pump();
+    await _flushBroadcast(tester);
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 1,
+        coins: 32,
+      ),
+    );
+    await _flushBroadcast(tester);
+    final router = GoRouter.of(tester.element(find.byType(SendStatusScreen)));
+    await tester.binding.handlePopRoute();
+    await _flushBroadcast(tester);
+    expect(find.text('Signing'), findsOneWidget);
+    router.go('/home');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SendStatusScreen), findsNothing);
+    expect(rustApi.discardCalls, isEmpty);
+    router.go('/send/status');
+    await tester.pump();
+    await _flushBroadcast(tester);
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 32,
+        coins: 32,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(find.text('Signing'), findsOneWidget);
+    payment.add(
+      LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.done,
+        coin: 0,
+        coins: 0,
+        result: _executeResult(status: 'broadcasted'),
+      ),
+    );
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(rustApi.discardCalls, isEmpty);
+    expect(rustApi.ledgerExecutions, 1);
+  });
+
+  testWidgets('restored Ledger status finishes if preparation was cancelled', (
+    tester,
+  ) async {
+    final args = _reviewArgs();
+    final session = LedgerPaymentSession();
+    final preparation = Completer<SendBroadcastOutcome>();
+    final first = session.run(args, () => preparation.future);
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_harness(args, isHardware: true, session: session));
+    await tester.pump();
+    await _flushBroadcast(tester);
+    preparation.complete(
+      const SendBroadcastOutcome(
+        phase: SendBroadcastPhase.aborted,
+        proposalConsumed: true,
+      ),
+    );
+    await first;
+    await _flushBroadcast(tester);
+    expect(find.text('Send failed'), findsOneWidget);
+    expect(
+      find.text('Request cancelled. Try again when ready.'),
+      findsOneWidget,
+    );
+    expect(_sendStatusTerminal(tester), isTrue);
+    expect(rustApi.ledgerExecutions, 0);
+    expect(rustApi.discardCalls, isEmpty);
+  });
+
   testWidgets('a Ledger Bonsai payment the Ledger refuses fails', (
     tester,
   ) async {
@@ -1453,6 +1535,7 @@ Widget _harness(
   LedgerBroadcastArgs? ledger,
   bool isHardware = false,
   SendStatusBroadcastRunner? broadcastRunner,
+  LedgerPaymentSession? session,
   LedgerSignedOperationService? ledgerOperationService,
   Locale? locale,
 }) {
@@ -1475,6 +1558,8 @@ Widget _harness(
 
   return ProviderScope(
     overrides: [
+      if (session != null)
+        ledgerPaymentSessionProvider.overrideWithValue(session),
       appBootstrapProvider.overrideWithValue(_bootstrap(isHardware)),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
@@ -1709,6 +1794,7 @@ class _RustApiFake implements RustLibApi {
   int mnemonicExecuteCalls = 0;
 
   /// The steps of a Ledger Bonsai payment, which makes the proposal one.
+  int ledgerExecutions = 0;
   StreamController<LedgerBonsaiPaymentEvent>? ledgerBonsaiPayment;
   String unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
   String transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
@@ -1726,6 +1812,7 @@ class _RustApiFake implements RustLibApi {
     discardGate = null;
     macosExecuteCalls = 0;
     mnemonicExecuteCalls = 0;
+    ledgerExecutions = 0;
     ledgerBonsaiPayment = null;
     unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
     transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
@@ -1758,7 +1845,10 @@ class _RustApiFake implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required String appVersion,
-  }) => ledgerBonsaiPayment!.stream;
+  }) {
+    ledgerExecutions++;
+    return ledgerBonsaiPayment!.stream;
+  }
 
   @override
   Future<void> crateApiSyncDiscardProposal({

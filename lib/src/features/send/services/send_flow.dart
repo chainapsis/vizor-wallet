@@ -253,6 +253,35 @@ class SendStatusRoutePayloadNotifier extends Notifier<Object?> {
   }
 }
 
+/// The native Ledger stream can outlive either page in the send flow.
+/// Reattaching must wait for the original result, never ask for another signature.
+class LedgerPaymentSession {
+  SendReviewArgs? _args;
+  Future<SendBroadcastOutcome>? _result;
+
+  SendReviewArgs? get active => _args;
+
+  bool owns(SendReviewArgs args) =>
+      _args?.proposalId == args.proposalId &&
+      _args?.sendFlowId == args.sendFlowId &&
+      _args?.proposalAccountUuid == args.proposalAccountUuid;
+
+  Future<SendBroadcastOutcome> run(
+    SendReviewArgs args,
+    Future<SendBroadcastOutcome> Function() start,
+  ) {
+    if (owns(args)) return _result!;
+    if (_args != null) throw StateError('Another Ledger payment is active');
+    _args = args;
+    return _result = Future.sync(start).whenComplete(() {
+      _args = null;
+      _result = null;
+    });
+  }
+}
+
+final ledgerPaymentSessionProvider = Provider((ref) => LedgerPaymentSession());
+
 final sendStatusRoutePayloadProvider =
     NotifierProvider<SendStatusRoutePayloadNotifier, Object?>(
       SendStatusRoutePayloadNotifier.new,
@@ -917,11 +946,26 @@ Future<SendBroadcastOutcome> runSendBroadcast({
     confirmSaplingParamsDownload: confirmSaplingParamsDownload,
     shouldAbort: shouldAbort,
   );
+  final session = ref.read(ledgerPaymentSessionProvider);
+  final nativeLedger =
+      ledger == null &&
+      keystone == null &&
+      (session.owns(args) ||
+          (ref
+                  .read(accountProvider.notifier)
+                  .isHardwareAccount(args.proposalAccountUuid) &&
+              isLedgerBonsaiProposal(ref, args)));
   if (ledger == null &&
       (keystone == null || keystone.quantumSafe) &&
-      (args.addressType == 'quantum_safe' || bonsaiConfigured)) {
+      (nativeLedger ||
+          args.addressType == 'quantum_safe' ||
+          bonsaiConfigured)) {
     try {
-      return await ref.read(quantumSafeOperationLifecycleProvider).run(execute);
+      final lifecycle = ref.read(quantumSafeOperationLifecycleProvider);
+      if (nativeLedger) {
+        return await session.run(args, () => lifecycle.run(execute));
+      }
+      return await lifecycle.run(execute);
     } catch (error) {
       return SendBroadcastOutcome(
         phase: SendBroadcastPhase.failed,
@@ -955,11 +999,14 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var proposalConsumed = hasHardwarePayload;
   var proposalReleased = keystone?.isRecoveryRetry ?? false;
   var keystoneRustAttempted = false;
+  var ledgerStarted = false;
+  final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
 
   Future<bool> abortRequested() async {
-    if (shouldAbort == null) return false;
+    // Rust now owns signing and submission, even if the original page left.
+    if (ledgerStarted || shouldAbort == null) return false;
     if (!await shouldAbort()) return false;
     if (!proposalReleased) {
       if (ledger != null) {
@@ -1258,7 +1305,6 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       }
     } else {
       final guard = secretGuard;
-      var ledgerStarted = false;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
           final appVersion = await ref
@@ -1402,7 +1448,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       broadcastMessageForFallback = result.message;
     }
 
-    final canReadProviders = !secretGuard.enabled || ref.context.mounted;
+    final canReadProviders =
+        owner.mounted || (!ledgerStarted && !secretGuard.enabled);
     if (canReadProviders &&
         ledger == null &&
         !broadcastComplete &&
