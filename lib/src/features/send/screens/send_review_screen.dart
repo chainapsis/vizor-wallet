@@ -104,6 +104,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   late final ExternalActionGuardNotifier _externalActionGuard;
   ExternalActionLease? _externalActionLease;
   late final SyncNotifier _syncNotifier;
+  late final LedgerPaymentSession _ledgerPayment;
   Future<bool>? _discardFuture;
   bool _cancelling = false;
   bool _proposalAbandoned = false;
@@ -162,6 +163,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     _reviewArgs = widget.args;
     _externalActionGuard = ref.read(externalActionGuardProvider.notifier);
     _syncNotifier = ref.read(syncProvider.notifier);
+    _ledgerPayment = ref.read(ledgerPaymentSessionProvider);
     _cancelLedgerOperation = ref.read(ledgerOperationCancellerProvider);
     _ledgerOperationId =
         'send:${widget.args.proposalAccountUuid}:${widget.args.sendFlowId}';
@@ -213,7 +215,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     // Approval alone does not transfer the proposal. Once saving starts, a
     // native commit may succeed after disposal, so preserve its reservation.
-    final discard = _handoffToHardware || _ledgerCheckpointStarted
+    final discard =
+        _handoffToHardware ||
+            _ledgerCheckpointStarted ||
+            _ledgerPayment.owns(_reviewArgs)
         ? null
         : _scheduleDiscard();
     _releaseExternalActionLease(after: discard);
