@@ -4697,8 +4697,10 @@ pub fn bonsai_keystone_provision(
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
+    lightwalletd_url: String,
     proposal_id: u64,
     send_flow_id: String,
     signed_pczt: Option<Vec<u8>>,
@@ -4706,16 +4708,24 @@ pub fn bonsai_keystone_sign_request(
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
-            wallet_sync::bonsai::keystone::sign_request(
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            rt.block_on(wallet_sync::bonsai::keystone::sign_request(
                 &db_path,
+                &lightwalletd_url,
                 proposal_id,
                 &send_flow_id,
                 signed_pczt.as_deref(),
-            )
+            ))
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (db_path, proposal_id, send_flow_id, signed_pczt);
+            let _ = (
+                db_path,
+                lightwalletd_url,
+                proposal_id,
+                send_flow_id,
+                signed_pczt,
+            );
             Ok(None)
         }
     })

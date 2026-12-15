@@ -993,6 +993,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
             )
@@ -1274,6 +1275,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           _reviewArgs.vaultTex && _keystoneQuantumSafe && _keystoneRound == 0
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: await getWalletDbPath(),
+              lightwalletdUrl: ref
+                  .read(rpcEndpointFailoverProvider)
+                  .current
+                  .normalizedLightwalletdUrl,
               proposalId: _reviewArgs.proposalId,
               sendFlowId: _reviewArgs.sendFlowId,
               signedPczt: Uint8List.fromList(response),
