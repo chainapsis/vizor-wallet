@@ -4187,7 +4187,31 @@ class TxDataRequest {
           blockRangeEnd == other.blockRangeEnd;
 }
 
+/// Display-only totals from one validated ordinary and PQ read. Empty amounts
+/// mean a known vault transfer needs a previous complete snapshot.
+class VaultHomeBalance {
+  final BigInt? ironwood;
+  final BigInt? transparent;
+  final BigInt? quantumSafe;
+
+  const VaultHomeBalance({this.ironwood, this.transparent, this.quantumSafe});
+
+  @override
+  int get hashCode =>
+      ironwood.hashCode ^ transparent.hashCode ^ quantumSafe.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultHomeBalance &&
+          runtimeType == other.runtimeType &&
+          ironwood == other.ironwood &&
+          transparent == other.transparent &&
+          quantumSafe == other.quantumSafe;
+}
+
 class WalletBalance {
+  final VaultHomeBalance? vaultHome;
   final WalletBalanceAvailability availability;
   final TransparentBalanceAuthority transparentAuthority;
 
@@ -4250,6 +4274,7 @@ class WalletBalance {
   final int pendingSpendableTipHeight;
 
   const WalletBalance({
+    this.vaultHome,
     required this.availability,
     required this.transparentAuthority,
     this.transparentLastKnown,
@@ -4281,6 +4306,7 @@ class WalletBalance {
 
   @override
   int get hashCode =>
+      vaultHome.hashCode ^
       availability.hashCode ^
       transparentAuthority.hashCode ^
       transparentLastKnown.hashCode ^
@@ -4314,6 +4340,7 @@ class WalletBalance {
       identical(this, other) ||
       other is WalletBalance &&
           runtimeType == other.runtimeType &&
+          vaultHome == other.vaultHome &&
           availability == other.availability &&
           transparentAuthority == other.transparentAuthority &&
           transparentLastKnown == other.transparentLastKnown &&

@@ -39,6 +39,7 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+pub(crate) mod holdings;
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
 #[cfg(feature = "bonsai-hardware")]
@@ -150,6 +151,11 @@ pub(crate) fn balance_with_pending(
     else {
         return Ok(None);
     };
+    if confirmed.tip.height != u64::from(u32::from(tip))
+        || (pending.tip_height != 0 && confirmed.tip.height != u64::from(pending.tip_height))
+    {
+        return Ok(None);
+    }
     // Only attach hints to the matching balance snapshot. Never let a
     // missing hint invalidate an otherwise usable balance.
     let expected = confirmed.value_pending_spendability.into_u64();

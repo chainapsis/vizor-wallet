@@ -371,6 +371,7 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     // vault too: Deposit and Withdraw are ordinary payments their device signs.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
     final total = homeQuantumSafeTotal(ref);
+    final displayed = displayedVaultBalance(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
       unawaited(AppHaptics.action());
@@ -387,8 +388,8 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
       );
     }
     return QuantumVaultView(
-      amountText: _amount(total, hidden),
-      fiatText: _fiat(ref, total, hidden),
+      amountText: _amount(displayed, hidden),
+      fiatText: _fiat(ref, displayed, hidden),
       // shortcut: no per-transaction vault history from the wallet yet; add
       // entries once Activity can tell vault moves apart.
       activity: const [],

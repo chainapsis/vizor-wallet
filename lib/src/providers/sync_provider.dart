@@ -143,7 +143,46 @@ Future<void> startSyncAfterUnlock(SyncNotifier sync) async {
   }
 }
 
+// An empty read marks a concurrent wallet write. Keep the previous rows
+// together until Rust can observe both indexes at the same revision.
+rust_sync.VaultHomeBalance _homeRows(
+  rust_sync.WalletBalance balance, {
+  SyncState? previous,
+  int minimumTipHeight = 0,
+}) {
+  final fresh = balance.vaultHome;
+  const ordinary = rust_sync.VaultHomeBalance();
+  if (fresh == null) return ordinary;
+  if (fresh.ironwood == null ||
+      fresh.quantumSafe == null ||
+      balance.pendingSpendableTipHeight < minimumTipHeight) {
+    if (previous == null || previous.displayQuantumSafeTotalBalance == null) {
+      return fresh;
+    }
+    final rows = previous.homeHoldings;
+    return rust_sync.VaultHomeBalance(
+      ironwood:
+          rows?.ironwood ??
+          previous.displayIronwoodBalance +
+              previous.displayIronwoodPendingBalance,
+      transparent:
+          rows?.transparent ??
+          (previous.transparentAuthority ==
+                  rust_sync.TransparentBalanceAuthority.current
+              ? previous.transparentBalance +
+                    previous.transparentPendingBalance +
+                    previous.transparentLockedBalance
+              : previous.transparentLastKnownBalance),
+      quantumSafe: rows?.quantumSafe ?? previous.displayQuantumSafeTotalBalance,
+    );
+  }
+  return fresh;
+}
+
 class SyncState {
+  /// Display only. Proposals, shielding and Max use the live wallet fields.
+  final rust_sync.VaultHomeBalance? homeHoldings;
+
   /// Account UUID that owns the balance, shield status, and recent transaction
   /// fields below. Sync progress itself is wallet-wide.
   final String? accountUuid;
@@ -416,6 +455,7 @@ class SyncState {
     final balance = cached.balance;
     return copyWith(
       hasCachedBalance: true,
+      homeHoldings: _homeRows(balance),
       quantumSafeSnapshot: cached.quantumSafe,
       displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
       displaySpendableBalance: balance.spendable,
@@ -439,9 +479,10 @@ class SyncState {
       transparentLastKnownBalance:
           balance.transparentAuthority ==
               rust_sync.TransparentBalanceAuthority.current
-          ? balance.transparent +
-                balance.transparentPending +
-                balance.transparentLocked
+          ? balance.vaultHome?.transparent ??
+                (balance.transparent +
+                    balance.transparentPending +
+                    balance.transparentLocked)
           : balance.transparentLastKnown,
       transparentStop: balance.transparentStop,
       transparentPrivate: balance.transparentPrivate,
@@ -489,6 +530,16 @@ class SyncState {
       hasRecentTransactionsError:
           fetchedRecentTransactions == null && hasRecentTransactionsError,
       transparentBalance: balance?.transparent,
+      homeHoldings: balance == null || preservePoolDisplay
+          ? homeHoldings
+          : _homeRows(
+              balance,
+              previous: this,
+              minimumTipHeight: math.max(
+                chainTipHeight,
+                quantumSafeSnapshot?.tipHeight ?? 0,
+              ),
+            ),
       quantumSafeSnapshot: balance == null
           ? quantumSafeSnapshot
           : QuantumSafeBalanceSnapshot.fromBalance(
@@ -592,6 +643,7 @@ class SyncState {
     BigInt? quantumSafeBalance,
     BigInt? quantumSafeTotalBalance,
     bool? hasQuantumSafeBalanceData,
+    this.homeHoldings,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -718,6 +770,7 @@ class SyncState {
     BigInt? quantumSafeBalance,
     BigInt? quantumSafeTotalBalance,
     bool? hasQuantumSafeBalanceData,
+    rust_sync.VaultHomeBalance? homeHoldings,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -790,6 +843,7 @@ class SyncState {
       scannedHeight: scannedHeight ?? this.scannedHeight,
       chainTipHeight: chainTipHeight ?? this.chainTipHeight,
       transparentBalance: transparentBalance ?? this.transparentBalance,
+      homeHoldings: homeHoldings ?? this.homeHoldings,
       quantumSafeSnapshot: quantumSafeSnapshot ?? this.quantumSafeSnapshot,
       quantumSafeBalance: quantumSafeBalance ?? this.quantumSafeBalance,
       quantumSafeTotalBalance:
@@ -2562,6 +2616,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         scannedHeight: previousScannedHeight,
         chainTipHeight: nextChainTipHeight,
         transparentBalance: carried?.transparentBalance,
+        homeHoldings: carried?.homeHoldings,
         quantumSafeSnapshot: carried?.quantumSafeSnapshot,
         quantumSafeBalance: carried?.quantumSafeBalance,
         quantumSafeTotalBalance: carried?.quantumSafeTotalBalance,
@@ -3000,6 +3055,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         syncJobId: prev?.syncJobId ?? '',
         sessionStartPercentage: prev?.sessionStartPercentage ?? 0,
         transparentBalance: scopedPrev?.transparentBalance,
+        homeHoldings: scopedPrev?.homeHoldings,
         quantumSafeSnapshot: scopedPrev?.quantumSafeSnapshot,
         quantumSafeBalance: scopedPrev?.quantumSafeBalance,
         quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
@@ -3143,6 +3199,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         syncJobId: prev?.syncJobId ?? '',
         sessionStartPercentage: prev?.sessionStartPercentage ?? 0,
         transparentBalance: scopedPrev?.transparentBalance,
+        homeHoldings: scopedPrev?.homeHoldings,
         quantumSafeSnapshot: scopedPrev?.quantumSafeSnapshot,
         quantumSafeBalance: scopedPrev?.quantumSafeBalance,
         quantumSafeTotalBalance: scopedPrev?.quantumSafeTotalBalance,
@@ -4435,6 +4492,19 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         hasRecentTransactionsError:
             !useFetchedRecentTxs &&
             (stateScopedPrev?.hasRecentTransactionsError ?? false),
+        homeHoldings:
+            !preservePoolDisplay &&
+                useFetchedBalance &&
+                event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
+            ? _homeRows(
+                fetchedBalance!,
+                previous: stateScopedPrev,
+                minimumTipHeight: math.max(
+                  nextChainTipHeight,
+                  stateScopedPrev?.quantumSafeSnapshot?.tipHeight ?? 0,
+                ),
+              )
+            : stateScopedPrev?.homeHoldings,
         quantumSafeSnapshot:
             useFetchedBalance &&
                 event.chainTipHeight >= (currentState?.chainTipHeight ?? 0)
@@ -4902,6 +4972,20 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // A successful live read can still contain an intermediate scan balance.
     // Leave the disk snapshot intact until the display may also be replaced.
     if (!syncComplete && !releaseSnapshotOnAuthoritativeBalance) return;
+    final previous = _previousScopedState(state.value, uuid);
+    final quantum = QuantumSafeBalanceSnapshot.fromBalance(
+      balance,
+      minimumTipHeight: math.max(
+        previous?.chainTipHeight ?? 0,
+        previous?.quantumSafeSnapshot?.tipHeight ?? 0,
+      ),
+    );
+    // Never overwrite the last verified pair with a new ordinary read and
+    // an old vault index. They may contain opposite sides of the same move.
+    if (balance.vaultHome != null &&
+        (balance.vaultHome?.quantumSafe == null || quantum == null)) {
+      return;
+    }
     ref
         .read(walletBalanceCacheProvider)
         .accept(
@@ -4909,19 +4993,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: uuid,
           balance: balance,
-          quantumSafe:
-              QuantumSafeBalanceSnapshot.fromBalance(
-                balance,
-                minimumTipHeight: math.max(
-                  _previousScopedState(state.value, uuid)?.chainTipHeight ?? 0,
-                  _previousScopedState(
-                        state.value,
-                        uuid,
-                      )?.quantumSafeSnapshot?.tipHeight ??
-                      0,
-                ),
-              ) ??
-              _previousScopedState(state.value, uuid)?.quantumSafeSnapshot,
+          quantumSafe: quantum ?? previous?.quantumSafeSnapshot,
         );
   }
 

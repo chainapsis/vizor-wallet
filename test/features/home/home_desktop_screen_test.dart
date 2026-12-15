@@ -133,6 +133,55 @@ void main() {
   );
 
   testWidgets(
+    'Home switches all Vault move rows together while unrelated funds change',
+    (tester) async {
+      BigInt zec(int amount) => BigInt.from(amount * 100000000);
+      SyncState pools(int other, {bool settled = false}) => SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        ironwoodBalance: zec(2),
+        orchardBalance: zec(other),
+        transparentBalance: zec(1),
+        quantumSafeTotalBalance: zec(settled ? 3 : 5),
+        totalBalance: zec(other + 3),
+        homeHoldings: settled
+            ? null
+            : rust_sync.VaultHomeBalance(
+                ironwood: zec(0),
+                transparent: zec(1),
+                quantumSafe: zec(5),
+              ),
+      );
+      final sync = FakeSyncNotifier(pools(1));
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      for (final (other, settled, shielded, vault) in [
+        (1, false, 1, 5),
+        (2, false, 2, 5),
+        (2, true, 4, 3),
+      ]) {
+        sync.emit(pools(other, settled: settled));
+        await tester.pumpAndSettle();
+        expect(_desktopHeroText(tester), '$shielded');
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('sidebar_account_balance')),
+              )
+              .data,
+          '$shielded ZEC',
+        );
+        expect(find.text('Transparent: 1 ZEC'), findsOneWidget);
+        expect(find.text('Post-quantum: $vault ZEC'), findsOneWidget);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
     'home privacy mode masks desktop balance without duplicate ticker',
     (tester) async {
       await tester.pumpWidget(

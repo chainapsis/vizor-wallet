@@ -77,6 +77,7 @@ import '../../../swap/models/swap_activity_navigation.dart';
 import '../../../swap/providers/swap_payout_discovery_provider.dart';
 import '../../../swap/providers/swap_state_provider.dart';
 import '../../../swap/widgets/swap_activity_status_auto_refresh.dart';
+import '../../services/home_displayed_balance.dart';
 import '../../services/transparent_balance_display.dart';
 import '../../widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../providers/backup_reminder_provider.dart';
@@ -1150,7 +1151,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final sendDisabled = ref.watch(migrationSendGateProvider);
     final shieldedBalance = migrationRequired
         ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
-        : sync.displayShieldedBalance;
+        : homeDisplayedBalance(sync, ironwoodOnly: false);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
         shieldedBalance > BigInt.zero ||

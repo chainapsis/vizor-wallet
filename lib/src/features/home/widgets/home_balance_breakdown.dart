@@ -36,6 +36,14 @@ BigInt? homeQuantumSafeTotal(WidgetRef ref) {
       : null;
 }
 
+/// Keep the Vault overview and Home row together. Action availability and
+/// transfer forms still use the unadjusted account read.
+BigInt? displayedVaultBalance(WidgetRef ref) {
+  final total = homeQuantumSafeTotal(ref);
+  if (total == null) return null;
+  return ref.watch(syncProvider).value?.homeHoldings?.quantumSafe ?? total;
+}
+
 /// Last confirmed available funds for presentation. A snapshot never authorizes
 /// spending; Max and proposals re-establish the live scan and PQ index.
 BigInt? homeQuantumSafeAvailable(WidgetRef ref, BigInt? total) {

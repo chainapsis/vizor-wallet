@@ -1,0 +1,225 @@
+//! Home accounting only. A reservation changes spendability, never ownership.
+//! Signed transfers are identified by the wallet's durable, account-owned txids.
+use super::*;
+use crate::api::sync::VaultHomeBalance;
+use crate::wallet::sync_engine::WalletReadInspection;
+use zcash_primitives::transaction::{builder::NU7_DEFAULT_TX_EXPIRY_DELTA, fees::zip317};
+
+type Read = (
+    WalletBalance,
+    transactions::PendingSpendableRead,
+    Option<(u64, u64)>,
+    Option<VaultHomeBalance>,
+);
+
+/// The SDK opens separate transactions for the ordinary summary and PQ index.
+/// Reject intervening commits, even at the same height. Never starve the
+/// ordinary balance reader when sync is continuously writing.
+pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Read, String> {
+    let account = keys::parse_account_uuid(uuid)?;
+    for attempt in 0..2 {
+        let inspection = WalletReadInspection::start(path).map_err(error)?;
+        let (b, mut pending) = get_wallet_balance_with_pending(path, network, uuid)?;
+        let conn = open_readonly_conn(path)?;
+        let quantum = balance_with_pending(path, uuid, &mut pending)?;
+        let owned = has_moves(&conn, account).map_err(error)?;
+        let home = if owned {
+            let delta = adjustment(&conn, account, pending.tip_height);
+            match delta {
+                Ok(d) if d.locked <= i128::from(b.ironwood_locked) => {
+                    let adjusted =
+                        |base: u64, change: i128| u64::try_from(i128::from(base) + change).ok();
+                    let ironwood = adjusted(b.ironwood + b.ironwood_pending, d.ironwood + d.locked);
+                    let transparent = (b.transparent_authority
+                        == TransparentBalanceAuthority::Current)
+                        .then(|| {
+                            adjusted(
+                                b.transparent + b.transparent_pending + b.transparent_locked,
+                                d.transparent,
+                            )
+                        })
+                        .flatten();
+                    let quantum_safe = quantum.and_then(|(pq, _)| adjusted(pq, d.pq));
+                    if ironwood.is_none()
+                        || (quantum.is_some() && quantum_safe.is_none())
+                        || (b.transparent_authority == TransparentBalanceAuthority::Current
+                            && transparent.is_none())
+                    {
+                        None
+                    } else {
+                        Some(VaultHomeBalance {
+                            ironwood,
+                            transparent,
+                            quantum_safe,
+                        })
+                    }
+                }
+                _ => {
+                    log::warn!("Vault transfer accounting unavailable");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if inspection.still_current().map_err(error)? {
+            return Ok((b, pending, quantum, home));
+        }
+        if attempt == 1 {
+            pending.entries.retain(|entry| entry.pool != "quantum_safe");
+            return Ok((
+                b,
+                pending,
+                None,
+                owned.then_some(VaultHomeBalance {
+                    ironwood: None,
+                    transparent: None,
+                    quantum_safe: None,
+                }),
+            ));
+        }
+    }
+    unreachable!()
+}
+
+// Match the account-owned directions classified as vault moves by history.
+const MOVES: &str = "FROM ext_vizor_bonsai_payments m
+    WHERE m.account_uuid=?1 AND recipient_owned=1 AND
+      ((source_pool IN ('ironwood','transparent') AND recipient_pool='quantum_safe')
+        OR (source_pool='quantum_safe' AND recipient_pool IN ('ironwood','transparent')))";
+
+fn has_moves(conn: &rusqlite::Connection, account: AccountUuid) -> rusqlite::Result<bool> {
+    if !conn.table_exists(None, "ext_vizor_bonsai_payments")? {
+        return Ok(false);
+    }
+    conn.query_row(
+        &format!("SELECT EXISTS(SELECT 1 {MOVES})"),
+        [account.expose_uuid()],
+        |row| row.get(0),
+    )
+}
+
+#[derive(Default)]
+struct Adjustment {
+    locked: i128,
+    ironwood: i128,
+    transparent: i128,
+    pq: i128,
+}
+
+// Reverse only effects already included in each reader. Never estimate a
+// destination credit, and never include locks owned by other payment flows.
+fn adjustment(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    tip: u32,
+) -> rusqlite::Result<Adjustment> {
+    // SDK pq_transparent::proposals::lock_owner encodes "pq payment"
+    // padded to 16 bytes followed by the durable proposal UUID.
+    let locked = conn.query_row(
+        &format!("SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
+          JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND n.lock_expiry_height>?2
+          AND n.lock_owner IN (SELECT CAST(X'7071207061796D656E74000000000000' || m.proposal_id AS BLOB)
+            {MOVES} AND source_pool='ironwood')
+          AND NOT EXISTS (SELECT 1 FROM ironwood_received_note_spends s
+            JOIN transactions t ON t.id_tx=s.transaction_id WHERE s.ironwood_received_note_id=n.id
+            AND (t.mined_height<=?2 OR t.expiry_height=0 OR t.expiry_height>?2 OR
+              (t.expiry_height IS NULL AND COALESCE(t.target_height,t.min_observed_height)+?3>?2)))"),
+        params![account.expose_uuid(),tip,NU7_DEFAULT_TX_EXPIRY_DELTA], |r| r.get::<_,u64>(0))?;
+    let mut delta = Adjustment {
+        locked: locked.into(),
+        ..Default::default()
+    };
+    // The receipt index is keyed by key_index before spent_by. Group spends
+    // once per account instead of scanning all receipts for every payment.
+    let mut payments = conn.prepare(&format!(
+        "WITH debits AS (
+            SELECT lower(hex(r.spent_by)) AS txid, SUM(r.value_zat) AS amount
+            FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id
+            WHERE a.uuid=?1 AND r.scope=0 AND r.spent_by IS NOT NULL GROUP BY r.spent_by
+         ), moves AS (SELECT DISTINCT m.txid,fee,source_pool,recipient_pool,m.value {MOVES} AND m.txid IS NOT NULL)
+         SELECT moves.*, COALESCE(debits.amount,0)
+         FROM moves LEFT JOIN debits ON moves.txid=debits.txid"
+    ))?;
+    let mut effects = conn.prepare(
+        "SELECT
+          (SELECT COALESCE(SUM(r.value_zat),0) FROM pq_transparent_receipts r
+           WHERE r.account_id=a.id AND r.scope=0 AND r.txid=?2),
+          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
+           WHERE n.transaction_id=t.id_tx AND n.account_id=a.id AND n.value>?4),
+          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_note_spends s
+           JOIN ironwood_received_notes n ON n.id=s.ironwood_received_note_id
+           WHERE s.transaction_id=t.id_tx AND n.account_id=a.id AND n.value>?4),
+          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_outputs o
+           WHERE o.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat>?4),
+          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_output_spends s
+           JOIN transparent_received_outputs o ON o.id=s.transparent_received_output_id
+           WHERE s.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat>?4),
+          t.mined_height IS NOT NULL,
+          EXISTS(SELECT 1 FROM pq_transparent_receipts WHERE txid=?2 AND account_id=a.id AND spent_by IS NOT NULL),
+          EXISTS(SELECT 1 FROM ironwood_received_notes n JOIN ironwood_received_note_spends s
+            ON n.id=s.ironwood_received_note_id WHERE n.transaction_id=t.id_tx AND n.account_id=a.id)
+          OR EXISTS(SELECT 1 FROM transparent_received_outputs o JOIN transparent_received_output_spends s
+            ON o.id=s.transparent_received_output_id WHERE o.transaction_id=t.id_tx AND o.account_id=a.id),
+          (SELECT COALESCE(SUM(n.value),0) FROM ironwood_received_notes n
+           WHERE n.transaction_id=t.id_tx AND n.account_id=a.id AND n.value<=?4),
+          (SELECT COALESCE(SUM(o.value_zat),0) FROM transparent_received_outputs o
+           WHERE o.transaction_id=t.id_tx AND o.account_id=a.id AND o.value_zat<=?4)
+         FROM accounts a LEFT JOIN transactions t ON t.txid=?2 AND
+           (t.mined_height<=?3 OR t.expiry_height=0 OR t.expiry_height>?3 OR
+            (t.expiry_height IS NULL AND COALESCE(t.target_height,t.min_observed_height)+?5>?3))
+         WHERE a.uuid=?1",
+    )?;
+    let mut rows = payments.query([account.expose_uuid()])?;
+
+    while let Some(row) = rows.next()? {
+        let txid =
+            hex::decode(row.get::<_, String>(0)?).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let fee = i128::from(row.get::<_, u64>(1)?);
+        let source: String = row.get(2)?;
+        let dest: String = row.get(3)?;
+        let transparent = source == "transparent" || dest == "transparent";
+        let pq_out = i128::from(row.get::<_, u64>(5)?);
+        let amount = i128::from(row.get::<_, u64>(4)?);
+        let (pq_in, other_in, other_out, mined, reused, dust) = effects.query_row(
+            params![
+                account.expose_uuid(),
+                txid,
+                tip,
+                zip317::MARGINAL_FEE.into_u64(),
+                NU7_DEFAULT_TX_EXPIRY_DELTA
+            ],
+            |r| {
+                let value = |i: usize| r.get::<_, u64>(i).map(i128::from);
+                let ordinary = if transparent { 3 } else { 1 };
+                Ok((
+                    value(0)?,
+                    value(ordinary)?,
+                    value(ordinary + 1)?,
+                    r.get::<_, bool>(5)?,
+                    r.get::<_, bool>(if source == "quantum_safe" { 7 } else { 6 })?,
+                    value(if transparent { 9 } else { 8 })?,
+                ))
+            },
+        )?;
+        let pq = pq_in - pq_out;
+        let ordinary = other_in - other_out;
+        let expected = if source == "quantum_safe" {
+            (-amount - fee, amount)
+        } else {
+            (amount, -amount - fee)
+        };
+        // Include dust in settlement proof only. Only reuse of the destination
+        // credit prevents reversal. Spending source change is independent.
+        if reused || (mined && (pq, ordinary + dust) == expected) {
+            continue;
+        }
+        delta.pq -= pq;
+        if transparent {
+            delta.transparent -= ordinary;
+        } else {
+            delta.ironwood -= ordinary;
+        }
+    }
+    Ok(delta)
+}

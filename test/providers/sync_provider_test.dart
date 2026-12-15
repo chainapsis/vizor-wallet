@@ -807,6 +807,54 @@ void main() {
     expect(cache.amounts, [BigInt.one, BigInt.from(6)]);
   });
 
+  test(
+    'cached Vault rows retain no spending authority and clear on cancellation',
+    () {
+      final rows = rust_sync.VaultHomeBalance(
+        ironwood: BigInt.from(10),
+        transparent: BigInt.from(7),
+        quantumSafe: BigInt.from(25),
+      );
+      final cached = CachedWalletBalance(
+        _availableBalance(BigInt.from(4), vaultHome: rows),
+        DateTime.utc(2026),
+        quantumSafe: QuantumSafeBalanceSnapshot(
+          total: BigInt.from(25),
+          spendable: BigInt.zero,
+          tipHeight: 0,
+        ),
+      );
+      final restored = SyncState(
+        accountUuid: 'a',
+      ).withCachedBalance(CachedWalletBalance.decode(cached.encode())!);
+      expect(restored.homeHoldings, rows);
+      expect(restored.spendableBalance, BigInt.zero);
+      expect(
+        restored.transparentAuthority,
+        rust_sync.TransparentBalanceAuthority.lastKnown,
+      );
+      expect(restored.transparentLastKnownBalance, BigInt.from(7));
+      final gap = restored.withFetchedAccountData(
+        balance: _availableBalance(
+          BigInt.from(6),
+          vaultHome: rust_sync.VaultHomeBalance(
+            ironwood: BigInt.zero,
+            transparent: BigInt.zero,
+          ),
+        ),
+        syncComplete: true,
+      );
+      expect(gap.homeHoldings, rows);
+      expect(gap.spendableBalance, BigInt.from(6));
+      final current = gap.withFetchedAccountData(
+        balance: _availableBalance(BigInt.from(14)),
+        syncComplete: true,
+      );
+      expect(current.homeHoldings?.ironwood, isNull);
+      expect(current.spendableBalance, BigInt.from(14));
+    },
+  );
+
   test('cached balance decode tolerates damaged and future rows', () {
     expect(CachedWalletBalance.decode('{"version":2}'), isNull);
     expect(CachedWalletBalance.decode('broken'), isNull);
@@ -2489,7 +2537,9 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  rust_sync.VaultHomeBalance? vaultHome,
 }) => rust_sync.WalletBalance(
+  vaultHome: vaultHome,
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,
