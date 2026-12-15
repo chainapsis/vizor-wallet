@@ -31,6 +31,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
@@ -65,19 +66,25 @@ typedef QuantumVaultReceiverLoader =
     });
 
 /// Test/capture seam for the existing discovery and Receive services.
+///
+/// Max and Continue are user actions, so a hardware account may fetch missing
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
     if (!prepareForSend) return service.loadBonsaiReceiveAddress(account);
+    Future<String> prepare() => service.prepareBonsaiReceiveAddress(
+      account,
+      policy: HardwareKeyPolicy.userInitiated,
+    );
     try {
-      return await service.prepareBonsaiReceiveAddress(account);
+      return await prepare();
     } on KeystoneBonsaiKeysNeeded {
       if (!ref.context.mounted ||
           !await shareKeystoneBonsaiKeys(ref.context, account) ||
           !ref.context.mounted) {
         rethrow;
       }
-      return service.prepareBonsaiReceiveAddress(account);
+      return prepare();
     }
   },
 );
@@ -153,6 +160,7 @@ final postQuantumWithdrawProposerProvider =
     >(
       (_) =>
           (ref, account, address, amount) => proposeSendTransfer(
+            prepareHardwareKeys: true,
             ref: ref,
             accountUuid: account,
             sendFlowId: newSendFlowId(),
@@ -358,7 +366,8 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Option A's page carries the unavailable state.
+    // Option A's page carries the unavailable state. Hardware accounts use this
+    // vault too: Deposit and Withdraw are ordinary payments their device signs.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
     final total = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
