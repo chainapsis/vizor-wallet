@@ -3,7 +3,6 @@
 use super::*;
 use crate::wallet::sync::ResubmittableTx;
 use zcash_client_backend::data_api::TransactionStatus;
-use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::BranchId;
 
 // Restrict recovery to locally signed attempts spending this card's funding.
@@ -218,7 +217,7 @@ pub(super) fn resubmittable_claims(
     Ok(candidates
         .into_iter()
         .filter(|candidate| {
-            let Ok(tx) = Transaction::read(
+            let Ok(tx) = zcash_client_backend::data_api::read_history_transaction(
                 candidate.raw_tx.as_slice(),
                 BranchId::for_height(&network, state.checked_height.into()),
             ) else {
