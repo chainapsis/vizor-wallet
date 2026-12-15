@@ -227,7 +227,8 @@ fn local_prevout_values(
 }
 
 fn output_value(parent: &[u8], index: u32) -> Option<Zatoshis> {
-    let parent = Transaction::read(parent, BranchId::Sapling).ok()?;
+    let parent =
+        zcash_client_backend::data_api::read_history_transaction(parent, BranchId::Sapling).ok()?;
     let output = parent
         .transparent_bundle()?
         .vout

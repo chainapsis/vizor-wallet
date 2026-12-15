@@ -171,19 +171,8 @@ fn resolved_payment(
     tip_height: u32,
     payment: PaymentBranch,
 ) -> Result<ResolvedSendNetwork, SyncError> {
-    let target = tip_height
-        .checked_add(1)
-        .ok_or_else(|| SyncError::parse("invalid payment tip"))?;
-    // The pinned SDK represents a later announcement as a finite branch end.
-    // It contradicts a locally scheduled transition in the very next block.
-    if tip_height == 0
-        || (BranchId::for_height(&network, tip_height.into())
-            != BranchId::for_height(&network, target.into())
-            && payment.cap_expiry(0.into()) != 0.into())
-    {
-        return Err(SyncError::parse(
-            "Invalid tip or conflicting upgrade height",
-        ));
+    if tip_height == 0 || tip_height == u32::MAX {
+        return Err(SyncError::parse("Invalid payment tip"));
     }
     Ok(ResolvedSendNetwork {
         network,
@@ -193,21 +182,36 @@ fn resolved_payment(
     })
 }
 
-/// The wallet SDK revision compatible with voting predates the activation
-/// conflict check. Apply the same guard to the final route as to construction.
+/// Resolve an allowlisted private activation on the same connection the
+/// SDK will use for its fresh payment check. Public schedules are compiled.
+async fn broadcast_network(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
+) -> Result<RuntimeNetwork, SyncError> {
+    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+    if network != WalletNetwork::Regtest || eligible.is_empty() {
+        return Ok(RuntimeNetwork::from_base(network));
+    }
+    let info = get_lightd_info(client).await?;
+    let selected = parse_observation(network, &eligible, &info)?;
+    apply_claim(network, selected.claim)
+}
+
 pub(crate) async fn fresh_payment_target(
     client: &mut CompactTxStreamerClient<Channel>,
     network: WalletNetwork,
 ) -> Result<zcash_client_backend::proto::PaymentTarget, SyncError> {
     let scope = TipRequestScope::capture();
     scope.ensure_current(|| false)?;
+    let runtime = broadcast_network(client, network).await?;
+    scope.ensure_current(|| false)?;
     let target = client
-        .fetch_payment_branch(&network)
+        .fetch_payment_branch(&runtime)
         .await
         .map_err(|e| SyncError::net(format!("Read payment branch: {e}")))?;
     scope.ensure_current(|| false)?;
     resolved_payment(
-        RuntimeNetwork::from_base(network),
+        runtime,
         u32::from(target.target_height()) - 1,
         target.selection(),
     )?;
@@ -220,24 +224,16 @@ pub(crate) async fn check_broadcast_branch(
     network: WalletNetwork,
     raw: &[u8],
 ) -> Result<(), String> {
-    // Only a signed NU8 header can match the new ID at the NU8 boundary.
-    // Let the SDK handle unfamiliar IDs and older transaction formats.
-    if matches!(raw.get(..4), Some([5..=7, 0, 0, 128]))
-        && raw.get(8..12) == Some(u32::from(BranchId::Nu8).to_le_bytes().as_slice())
-    {
-        let target = fresh_payment_target(client, network)
-            .await
-            .map_err(|e| e.to_string())?;
-        if target.branch() != BranchId::Nu8.into() {
-            return Err(BranchError::BranchChanged.to_string());
-        }
-    } else {
-        client
-            .check_transaction_branch(&network, raw)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let scope = TipRequestScope::capture();
+    let runtime = broadcast_network(client, network)
+        .await
+        .map_err(|e| e.to_string())?;
+    scope.ensure_current(|| false).map_err(|e| e.to_string())?;
+    client
+        .check_transaction_branch(&runtime, raw)
+        .await
+        .map_err(|e| e.to_string())?;
+    scope.ensure_current(|| false).map_err(|e| e.to_string())
 }
 
 pub(crate) async fn resolve_send_network(
@@ -1186,8 +1182,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unscheduled_network_statelessly_activates_allowlisted_nu8() {
+    #[tokio::test]
+    async fn unscheduled_network_statelessly_activates_allowlisted_nu8() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
         use crate::wallet::network::{
             configure_regtest_nu6_3_activation_height, configure_regtest_nu7_activation_height,
         };
@@ -1204,6 +1201,16 @@ mod tests {
 
         let nu7 = u32::from(network.activation_height(NetworkUpgrade::Nu7).unwrap());
         let nu8 = nu7 + 50_000;
+        let mut server = MockInfoServer::start(info(nu8.into(), BranchId::Nu8, "", 0)).await;
+        let resolved = resolve_send_network(&server.url, network, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(resolved.payment.branch().rules(), BranchId::Nu8);
+        let mut header = vec![5, 0, 0, 128, 0, 0, 0, 0];
+        header.extend_from_slice(&u32::from(resolved.payment.branch().rules()).to_le_bytes());
+        check_broadcast_branch(&mut server.client, network, &header)
+            .await
+            .unwrap();
 
         // Pre-activation announcement via upgradeName + upgradeHeight.
         let pending = parse_observation(
