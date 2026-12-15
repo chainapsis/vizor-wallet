@@ -28,7 +28,7 @@ class LedgerDeviceAccount {
   final String appVersion;
   final LedgerConnectionTransport transport;
   final LedgerBleDevice? device;
-  final rust_ledger.HardwareReceiveKey? receiveKey;
+  final String? receiveKey;
 }
 
 final ledgerPreparingAddressProvider =
