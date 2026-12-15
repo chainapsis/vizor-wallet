@@ -2188,6 +2188,87 @@ fn a_ledger_account_signs_with_its_device() {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
+fn oversized_withdrawal_offers_the_highest_net_amount_that_requotes() {
+    let f = Fixture::new();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let height = 21.into();
+    let to = shielded::destination(&db, id, &f.ironwood_address(), height).unwrap();
+    let quote = |coins: &[SelectedCoin], amount| {
+        payment::propose(
+            &WalletNetwork::Regtest,
+            height,
+            coins,
+            &to,
+            amount,
+            None,
+            &transparent_fee_rule(height, coins, &to)?,
+        )
+    };
+    // At 52,677 zats the 32-input quote leaves 13 zats of dust when
+    // quoted exactly against the first coin. At 30,000 each extra coin
+    // costs more to spend than it contributes.
+    for (device, second, rest, count, expected) in [
+        (Device::Ledger, 52_677, 52_677, 16, 945_155),
+        (Device::Keystone, 52_677, 52_677, 7, 945_062),
+        (Device::Ledger, 30_000, 30_000, 1, 945_000),
+        (Device::Keystone, 30_000, 30_000, 1, 945_000),
+        // The second coin exactly covers its additional fee. Prefer one.
+        (Device::Ledger, 53_000, 30_000, 1, 945_000),
+    ] {
+        let mut inputs = Inputs {
+            selected: pq_coins(51),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
+        for (i, input) in inputs.selected.iter_mut().enumerate() {
+            let SelectedCoin::PqTransparent { coin, .. } = input else {
+                unreachable!()
+            };
+            let value = match i {
+                0 => 1_000_000,
+                1 => second,
+                _ => rest,
+            };
+            *coin = PqTxOut::new(
+                Zatoshis::from_u64(value).unwrap(),
+                coin.parameters(),
+                *coin.commitment(),
+            );
+        }
+        let error = select_quote(
+            &mut inputs,
+            None,
+            Some(device),
+            MaxScope::FullBalance,
+            quote,
+        )
+        .err()
+        .unwrap();
+        let Some(FailureCode::QuantumSafeSignerLimit(limit)) = error.code else {
+            panic!("missing withdrawal suggestion: {error:?}");
+        };
+        assert_eq!(inputs.selected.len(), 51);
+        let amount = Zatoshis::from_u64(limit.sendable_zatoshi).unwrap();
+        let exact = select_quote(
+            &mut inputs,
+            Some(amount),
+            Some(device),
+            MaxScope::Signable,
+            quote,
+        )
+        .unwrap();
+        assert_eq!(exact.recipient_value.into_u64(), expected);
+        assert_eq!(limit.coins as usize, count);
+        assert_eq!(inputs.selected.len(), count);
+        assert_eq!(exact.change_value, Zatoshis::ZERO);
+    }
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
 fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
     use transparent::pq::{single_key, ParameterSet};
     let f = Fixture::new();

@@ -82,8 +82,9 @@ on each OS with compatible firmware.
   balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps
   the draft and offers the amount the device can sign now. The user must
   apply that suggestion explicitly. If the full transaction is too large
-  to quote, Max offers the signable amount directly and leaves the amount
-  field unchanged. Accepting the offer checks the fee again. The same
+  to quote, Max offers the highest amount after fees among the input
+  selections the device can sign. Ties use fewer inputs. Changing the
+  deposit source clears the offer. Accepting it checks the fee again. The same
   device limits apply to Ironwood deposits and retries after cancellation.
   Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/36).
   Older builds also report version `3.13.0` and reject payments above eight inputs.

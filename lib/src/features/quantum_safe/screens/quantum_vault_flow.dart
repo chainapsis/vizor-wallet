@@ -734,6 +734,8 @@ class _QuantumVaultMoveInRouteState
         unawaited(AppHaptics.selection());
         setState(() {
           _source = value;
+          // An empty draft can still have a Max offer from the previous pool.
+          _error = null;
           _controller.clear();
         });
         // Back to the amount, which also keeps the switch free of a focus ring.

@@ -921,7 +921,8 @@ impl Device {
 /// Quotes a payment of `amount` from the shortest prefix of `source` that covers it, or
 /// a Max payment (`None`) from every coin, and drops the coins it leaves unspent.
 ///
-/// Vault Max previews the full balance when it fits the relay budget.
+/// Vault Max previews the full balance when it fits the relay budget. Otherwise
+/// it offers the highest net amount the device can sign, preferring fewer inputs on ties.
 /// When a `device` signs, ordinary Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
 /// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
@@ -937,10 +938,21 @@ fn select_quote(
     // A longer prefix never needs less room, so the first one that doesn't fit ends the
     // search. A prefix too small to pay its own fee may still precede one that fits.
     let signable_max = |device: Device| {
-        let mut best = None;
+        let mut best: Option<(usize, QuotedPayment)> = None;
         for end in 1..=source.selected.len() {
             match quote(&source.selected[..end], PaymentAmount::Max) {
-                Ok(q) if device.signs(&q.pczt, true) => best = Some((end, q)),
+                Ok(q) if device.signs(&q.pczt, true) => {
+                    // An extra input can cost more than it adds. The first prefix
+                    // reaching the best net amount also quotes it exactly without
+                    // change. Keep ordinary Send's longest-prefix selection.
+                    if max_scope == MaxScope::Signable
+                        || best
+                            .as_ref()
+                            .is_none_or(|(_, prev)| q.recipient_value > prev.recipient_value)
+                    {
+                        best = Some((end, q));
+                    }
+                }
                 Err(payment::PaymentError::TooLarge) if best.is_some() => break,
                 Ok(_) => break,
                 Err(payment::PaymentError::InsufficientFunds) => {}
@@ -989,8 +1001,8 @@ fn select_quote(
     Err(insufficient())
 }
 
-/// The refusal of a payment that needs `needed` coins when `device` signs at most
-/// `coins`, whose Max payment is `max`.
+/// A payment needing `needed` coins could not be quoted or signed.
+/// The suggested payment `max` uses `coins` inputs.
 fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
     let limit = SignerLimit {
         device: device.name(),

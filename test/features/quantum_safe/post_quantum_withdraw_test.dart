@@ -525,6 +525,44 @@ void withdrawTests() {
   });
 
   testWidgets(
+    'Changing the deposit source drops an oversized Max offer on an empty draft',
+    (tester) async {
+      final pending = Completer<void>();
+      final sync = _DepositSync()..maxWait = pending.future;
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: true,
+        depositSync: sync,
+      );
+      amountView(tester).onMax!();
+      await tester.pump();
+      pending.completeError(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Native error',
+          signerLimit: rust_sync.ApiSignerLimit(
+            device: 'Ledger',
+            coins: 32,
+            needed: 101,
+            sendableZatoshi: BigInt.from(50000000),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(amountView(tester).controller.text, isEmpty);
+      expect(find.textContaining('Use 0.50'), findsOneWidget);
+      tester
+          .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+          .onSourceChanged!(QuantumVaultSource.transparent);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Use 0.50'), findsNothing);
+      expect(amountView(tester).notice, isNull);
+      expect(amountView(tester).onContinue, isNull);
+    },
+  );
+
+  testWidgets(
     'deposit shows the first confirming Ironwood receipt but never on transparent',
     (tester) async {
       final mounted = await mount(tester, cleanup: _Cleanup(), deposit: true);
