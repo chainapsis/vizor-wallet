@@ -149,8 +149,11 @@ fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
     let exact = quote(Some(300_000));
     let max = quote(None);
     let conn = rusqlite::Connection::open(f.path()).unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [[9u8; 32].as_slice()],
+    )
+    .unwrap();
     assert_eq!(quote(Some(300_000)), exact);
     assert_eq!(quote(None), max);
     let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
@@ -317,6 +320,10 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
         write
             .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        // Recovery must still recognize owned and external outputs after settlement.
+        write
+            .execute("UPDATE pq_transparent_keys SET settled=1", [])
             .unwrap();
         write
             .execute(
