@@ -1,13 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_bootstrap.dart';
 
 /// Assign each announcement a unique, increasing release number. Never reuse
 /// or renumber it, even when retiring earlier announcements.
-typedef HomeAnnouncement = ({int sequence, Provider<bool> active});
+typedef HomeAnnouncement = ({
+  int sequence,
+  ProviderListenable<AsyncValue<bool>> active,
+});
 
 final configuredHomeAnnouncementsProvider = Provider<List<HomeAnnouncement>>(
   (_) => const [],
@@ -27,8 +31,19 @@ final homeAnnouncementProvider = Provider<HomeAnnouncement?>((ref) {
 
 HomeAnnouncement? _newestActive(
   List<HomeAnnouncement>? candidates,
-  bool Function(Provider<bool>) isActive,
-) => candidates?.where((item) => isActive(item.active)).firstOrNull;
+  AsyncValue<bool> Function(ProviderListenable<AsyncValue<bool>>) evaluate,
+) {
+  if (candidates == null || candidates.isEmpty) return null;
+
+  // Start every check before deciding. Only a definitive false lets an
+  // older announcement through, even if a refresh retains previous data.
+  final results = [for (final item in candidates) evaluate(item.active)];
+  for (final (index, result) in results.indexed) {
+    if (result.isLoading || result.hasError) return null;
+    if (result.requireValue) return candidates[index];
+  }
+  return null;
+}
 
 class HomeAnnouncementHistory extends AsyncNotifier<List<HomeAnnouncement>> {
   bool _slotUsed = false;

@@ -254,8 +254,16 @@ highest one, even before activation. Creating or restoring a wallet later
 does not change that cutoff. A full wallet reset applies the same rule.
 Blocked startup and failed password rotation recovery defer the decision.
 
-When adding UI, have both form factors watch `homeAnnouncementProvider` for the newest eligible
-active announcement. When Home is visible and ready, call
+Each activation provider exposes `AsyncValue<bool>`. Home subscribes to all
+eligible checks together and evaluates the results from newest to oldest.
+Only a confirmed `false` advances to the next candidate. A `true` wins immediately
+even if older checks are pending. Loading, refreshing or failed checks block
+older notices without blocking Home. Each condition owns its timeout and error
+policy. Return `false` only when falling back to an older notice is appropriate.
+Remove superseded notices from the registry.
+
+When adding UI, have both form factors watch `homeAnnouncementProvider`.
+When Home is visible and ready, call
 `takeForPresentation()` on the history notifier and show only its non-null
 return value. This consumes the single presentation allowed per app launch.
 Call `dismiss()` when closed to skip that sequence and all earlier ones on
