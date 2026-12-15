@@ -116,6 +116,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   /// from `ref` after the element is gone.
   late final SendStatusTerminalNotifier _sendStatusTerminal;
   late final SyncNotifier _syncNotifier;
+  late final LedgerPaymentSession _ledgerPayment;
   bool get _suppressSidebarSelection =>
       widget.args.flowKind == SendFlowKind.donation;
 
@@ -124,6 +125,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     super.initState();
     _sendStatusTerminal = ref.read(sendStatusTerminalProvider.notifier);
     _syncNotifier = ref.read(syncProvider.notifier);
+    _ledgerPayment = ref.read(ledgerPaymentSessionProvider);
     _proposalConsumed = widget.keystone != null || widget.ledger != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -143,7 +145,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // owns the proposal, so release it here.
     final broadcastOwnsProposal =
         _phase == _SendStatusPhase.sending && _broadcast != null;
-    if (!broadcastOwnsProposal) {
+    if (!broadcastOwnsProposal && !_ledgerPayment.owns(widget.args)) {
       unawaited(_discardProposalIfNeeded('SendStatus(dispose)'));
     }
     _sendStatusTerminal.resetAfterNavigation(
@@ -269,6 +271,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // A broadcast is starting: nothing is safe to leave yet.
     _sendStatusTerminal.reset();
     final runner = widget.broadcastRunner ?? runSendBroadcast;
+    final reattaching = _ledgerPayment.owns(widget.args);
     final broadcast = runner(
       ref: ref,
       args: widget.args,
@@ -281,7 +284,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     _broadcast = broadcast;
     final outcome = await broadcast;
     _proposalConsumed = outcome.proposalConsumed;
-    if (outcome.phase == SendBroadcastPhase.aborted || !mounted) return;
+    // A replacement page can join while the original is still waiting for
+    // the device. If that page leaves before signing starts, its cancellation
+    // is terminal for the replacement too. Never start a second payment.
+    if (!mounted ||
+        (!reattaching && outcome.phase == SendBroadcastPhase.aborted)) {
+      return;
+    }
     setState(() {
       _canRetryBroadcast = outcome.canRetryBroadcast;
       _phase = switch (outcome.phase) {
@@ -293,7 +302,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       };
       _txid = outcome.txid;
       _statusMessage = outcome.statusMessage;
-      _error = outcome.error;
+      _error = outcome.phase == SendBroadcastPhase.aborted
+          ? context.l10n.ledgerFailureMsgCancelledTryAgain
+          : outcome.error;
       if (outcome.phase != SendBroadcastPhase.failed) {
         _completedAt = DateTime.now();
       }

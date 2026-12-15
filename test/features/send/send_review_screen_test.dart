@@ -48,6 +48,9 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selectio
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
+        ledgerPaymentSessionProvider,
+        SendBroadcastOutcome,
+        SendBroadcastPhase,
         resolveSendReviewRoutePayload,
         sendReviewRouteLocation,
         resolveSendStatusRoutePayload,
@@ -593,6 +596,41 @@ void main() {
     expect(find.text('send-route'), findsOneWidget);
     expect(rustApi.discardCalls, hasLength(1));
     expect(rustApi.discardCalls.single, (BigInt.one, 'test-send-flow'));
+  });
+
+  testWidgets('disposing review leaves an active Ledger payment reserved', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final args = _reviewArgs(addressType: 'quantum_safe');
+    rustApi.ledgerBonsaiCoins = 32;
+    await tester.pumpWidget(
+      _harness(
+        args,
+        bootstrap: _bootstrap(
+          isHardware: true,
+          hardwareSignerKind: HardwareSignerKind.ledger,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final session = ProviderScope.containerOf(
+      tester.element(find.byType(SendReviewScreen)),
+      listen: false,
+    ).read(ledgerPaymentSessionProvider);
+    final result = Completer<SendBroadcastOutcome>();
+    final pending = session.run(args, () => result.future);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(rustApi.discardCalls, isEmpty);
+    result.complete(
+      const SendBroadcastOutcome(
+        phase: SendBroadcastPhase.succeeded,
+        proposalConsumed: true,
+      ),
+    );
+    await pending;
+    expect(session.active, isNull);
   });
 
   testWidgets('dispose discards an unconsumed proposal exactly once', (
