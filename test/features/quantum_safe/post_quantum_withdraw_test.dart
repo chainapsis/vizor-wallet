@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/widgets/amount_price_loading_bar.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_address_verify_sheet.dart';
@@ -42,10 +43,18 @@ class _Prices extends ZecHomeMarketDataNotifier {
 }
 
 class _Accounts extends AccountNotifier {
+  _Accounts(this.keystone);
+  final bool keystone;
   @override
-  Future<AccountState> build() async => const AccountState(
+  Future<AccountState> build() async => AccountState(
     accounts: [
-      AccountInfo(uuid: 'a', name: 'A', order: 0),
+      AccountInfo(
+        uuid: 'a',
+        name: 'A',
+        order: 0,
+        isHardware: keystone,
+        hardwareSignerKind: keystone ? HardwareSignerKind.keystone : null,
+      ),
       AccountInfo(uuid: 'b', name: 'B', order: 1),
     ],
     activeAccountUuid: 'a',
@@ -129,6 +138,7 @@ void withdrawTests() {
     WidgetTester tester, {
     required _Cleanup cleanup,
     bool deposit = false,
+    bool keystone = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
     _Prices? prices,
@@ -189,7 +199,8 @@ void withdrawTests() {
             zecHomeUsdUnitPriceProvider.overrideWithValue(70)
           else
             zecHomeMarketDataStateProvider.overrideWith(() => prices),
-          accountProvider.overrideWith(_Accounts.new),
+          accountProvider.overrideWith(() => _Accounts(keystone)),
+          bonsaiHardwareEnabledProvider.overrideWithValue(keystone),
           privacyModeProvider.overrideWith(_Privacy.new),
           syncProvider.overrideWith(
             () =>
@@ -253,6 +264,20 @@ void withdrawTests() {
 
   PostQuantumAmountView amountView(WidgetTester tester) =>
       tester.widget(find.byType(PostQuantumAmountView));
+
+  for (final deposit in [true, false]) {
+    testWidgets('Keystone opens the vault amount page (deposit=$deposit)', (
+      tester,
+    ) async {
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: deposit,
+        keystone: true,
+      );
+      expect(find.byType(PostQuantumAmountView), findsOneWidget);
+    });
+  }
 
   if (kAppFormFactor == AppFormFactor.mobile) {
     testWidgets('price skeleton only appears during an uncached lookup', (

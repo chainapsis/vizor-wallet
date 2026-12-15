@@ -4,6 +4,7 @@ import '../../../core/widgets/app_icon.dart';
 import 'post_quantum_amount_view.dart';
 import '../../../providers/post_quantum_intro_provider.dart';
 import '../../send/models/send_prefill_args.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
 /// Source choices stay exclusive through native funding selection.
@@ -65,9 +66,17 @@ typedef QuantumVaultReceiverLoader =
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
-    return prepareForSend
-        ? service.prepareBonsaiReceiveAddress(account)
-        : service.loadBonsaiReceiveAddress(account);
+    if (!prepareForSend) return service.loadBonsaiReceiveAddress(account);
+    try {
+      return await service.prepareBonsaiReceiveAddress(account);
+    } on KeystoneBonsaiKeysNeeded {
+      if (!ref.context.mounted ||
+          !await shareKeystoneBonsaiKeys(ref.context, account) ||
+          !ref.context.mounted) {
+        rethrow;
+      }
+      return service.prepareBonsaiReceiveAddress(account);
+    }
   },
 );
 
@@ -223,8 +232,6 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Option A's page carries the unavailable state.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
-    final converts =
-        ref.watch(accountProvider).value?.activeAccount?.isHardware != true;
     final total = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
@@ -258,10 +265,10 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
           ),
         ),
       ),
-      onMoveIn: converts ? moveIn : null,
+      onMoveIn: moveIn,
       // The vault total, not the tip-only available amount, which a fast
       // chain's constant catch-up syncs keep unknown.
-      onMoveOut: converts && total != null && total > BigInt.zero
+      onMoveOut: total != null && total > BigInt.zero
           ? () {
               unawaited(AppHaptics.action());
               unawaited(context.push(kQuantumVaultMoveOutRoute));
@@ -477,9 +484,6 @@ class _QuantumVaultMoveInRouteState
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
-      return const QuantumVaultStorageRoute();
-    }
     final l10n = context.l10n;
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeMoveInScreen();
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
@@ -983,9 +987,6 @@ class _QuantumVaultMoveOutRouteState
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
-      return const QuantumVaultStorageRoute();
-    }
     final l10n = context.l10n;
     final args = _args;
     final hidden = ref.watch(privacyModeProvider);

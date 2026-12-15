@@ -466,27 +466,25 @@ class PostQuantumVaultContent extends StatelessWidget {
                                     label: l.homeSend,
                                     onTap: onSend,
                                   ),
-                                if (onDeposit != null || onReceive == null)
-                                  _VaultActionPair(
-                                    left: _VaultAction(
-                                      icon: AppIcons.plus,
-                                      label: l.quantumSafeStorageMoveIn,
-                                      onTap: onDeposit,
-                                      side: 1,
-                                    ),
-                                    right: _VaultAction(
-                                      icon: hasFunds
-                                          ? AppIcons.minus
-                                          : AppIcons.qr,
-                                      label: hasFunds
-                                          ? l.quantumSafeStorageMoveOut
-                                          : l.homeReceive,
-                                      onTap: hasFunds ? onWithdraw : onReceive,
-                                      side: 2,
-                                    ),
+                                _VaultActionPair(
+                                  left: _VaultAction(
+                                    icon: AppIcons.plus,
+                                    label: l.quantumSafeStorageMoveIn,
+                                    onTap: onDeposit,
+                                    side: 1,
                                   ),
-                                if (hasFunds ||
-                                    onDeposit == null && onReceive != null)
+                                  right: _VaultAction(
+                                    icon: hasFunds
+                                        ? AppIcons.minus
+                                        : AppIcons.qr,
+                                    label: hasFunds
+                                        ? l.quantumSafeStorageMoveOut
+                                        : l.homeReceive,
+                                    onTap: hasFunds ? onWithdraw : onReceive,
+                                    side: 2,
+                                  ),
+                                ),
+                                if (hasFunds)
                                   _VaultAction(
                                     icon: AppIcons.qr,
                                     label: l.homeReceive,
