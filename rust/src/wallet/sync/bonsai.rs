@@ -64,11 +64,16 @@ pub(crate) fn has_pq_keys(
         |r| r.get(0),
     )?;
     #[cfg(feature = "bonsai-hardware")]
-    for table in ["ext_vizor_ledger_bonsai_keys", "ext_vizor_bonsai_device_keys"] {
+    for table in [
+        "ext_vizor_ledger_bonsai_keys",
+        "ext_vizor_bonsai_device_keys",
+    ] {
         if !provisioned
             && conn.table_exists(None, table)?
             && conn.query_row(
-                &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE account_uuid=?1 AND key_index=0)"),
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM {table} WHERE account_uuid=?1 AND key_index=0)"
+                ),
                 [account.expose_uuid()],
                 |r| r.get(0),
             )?
