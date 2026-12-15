@@ -57,6 +57,8 @@ rust/build/
 /migration_sim_test/artifacts/
 .ironwood-regtest-snapshots/
 .nu7-regtest/
+.nu8-regtest/
+.e2e-lanes/
 
 # Symbolication related
 app.*.symbols

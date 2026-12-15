@@ -1,0 +1,106 @@
+name: NU8 e2e
+
+# Runs the NU8 boundary tests (plan B9) nightly and on demand.
+#
+# - linux: the property matrix (scripts/e2e/matrix.py) on main, bonsai and open
+#   same-repository PRs labelled nu8. It needs a self-hosted runner labelled
+#   vizor-e2e with fvm, the Rust toolchain, Xvfb, gnome-keyring and the chain
+#   binaries in ZAKURAD, ZTREAMERD and PQNET_SMOKE (e2e/README.md). The tested
+#   chain is Zakura v1.10.1 and ztreamer 1213606 (v0.4.4). The job runs only
+#   when the repository variable VIZOR_E2E_RUNNER is true, so a repository
+#   without that runner leaves no job queued.
+# - windows: builds the NU8 smoke bundle and runs the Rust upgrade-window tests;
+#   the lane scripts are bash and have no Windows chain yet.
+#
+# There is no macOS job: GitHub's hosted Macs took no job on 2026-12-15, and the
+# Mac lanes were skipped. scripts/e2e/nu8-boundary-smoke.sh runs on a Mac by hand.
+#
+# Fork PRs never reach the self-hosted runner: the workflow has no pull_request
+# trigger, and the manifest step skips cross-repository PRs.
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      refs:
+        description: "Space-separated NAME=REF or REF; replaces main, bonsai and nu8 PRs"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: nu8-e2e
+  cancel-in-progress: false
+
+env:
+  NU8_REGTEST_NU8_HEIGHT: 300
+
+jobs:
+  linux:
+    if: vars.VIZOR_E2E_RUNNER == 'true'
+    runs-on: [self-hosted, linux, vizor-e2e]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFS: ${{ inputs.refs }}
+        run: |
+          set -f
+          scripts/e2e/matrix.py manifests --out "$RUNNER_TEMP/manifests" ${REFS:+--refs $REFS}
+      - name: Run matrix
+        env:
+          VIZOR_E2E_WORKTREES: ${{ runner.temp }}/worktrees
+        run: scripts/e2e/matrix.py run --run-dir "$RUNNER_TEMP/matrix" "$RUNNER_TEMP"/manifests/*.toml
+      - name: Report
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/matrix/report.md" ]]; then
+            cat "$RUNNER_TEMP/matrix/report.md" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # A failing cell fails the job after the report is written.
+          ! grep -q '"status": "fail"' "$RUNNER_TEMP"/matrix/*/results.jsonl
+      - name: Remove worktrees
+        if: always()
+        run: |
+          for tree in "$RUNNER_TEMP"/worktrees/*; do
+            [[ -d "$tree" ]] && git worktree remove --force "$tree"
+          done
+          git worktree prune
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nu8-matrix-linux
+          path: ${{ runner.temp }}/matrix
+          retention-days: 30
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        shell: bash
+        run: |
+          echo "FLUTTER_VERSION=$(sed -n 's/.*"flutter": *"\([^"]*\)".*/\1/p' .fvmrc)" >>"$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Rust upgrade-window tests
+        shell: bash
+        working-directory: rust
+        run: cargo test --locked --lib network_upgrade
+      - name: Build the NU8 smoke bundle
+        shell: bash
+        run: |
+          flutter build windows --debug -t integration_test/e2e/nu8_boundary_smoke_test.dart \
+            --dart-define=ZCASH_DEFAULT_NETWORK=regtest

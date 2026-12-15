@@ -1,0 +1,18 @@
+# main with no NU8 height configured: the wallet must learn NU8 from GetLightdInfo,
+# as a mainnet build does when the indexer announces it (catalog U-RPC-01, U-RPC-02).
+name = "main-rpc"
+
+[app]
+ref = "worktree"
+
+[env]
+NU8_REGTEST_WALLET_NU8 = "rpc"
+
+[chain]
+lane = 3
+nu63 = 2
+nu7 = 2
+nu8 = 300
+
+[run]
+layers = ["rust"]

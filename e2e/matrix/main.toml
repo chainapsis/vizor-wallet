@@ -1,0 +1,14 @@
+# This checkout as it is: main plus the uncommitted harness.
+name = "main"
+
+[app]
+ref = "worktree"
+
+[chain]
+lane = 1
+nu63 = 2
+nu7 = 2
+nu8 = 300
+
+[run]
+layers = ["rust", "linux"]

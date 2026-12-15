@@ -1,0 +1,626 @@
+{
+  "version": 1,
+  "description": "NU8 upgrade properties (plan B7). Same schema as Adam's integration_test/bonsai/properties.json, so the two catalogs merge. test.kind names the runner: rust-step is a step line of rust/tests/nu8_regtest_upgrade.rs (scripts/e2e/matrix.py maps it), app is an integration_test/e2e scenario that records the property through the driver, device is a Speculos or Keystone check. status says whether the current stack can run it.",
+  "properties": [
+    {
+      "id": "U-WINDOW-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "Up to A-12 the wallet behaves normally: a send targets the old branch with expiry capped at A-1 and mines before A.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "branch 0x77190ad9, expiry A-1, mined before A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "property": "U-A12-SEND"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:docs/network-upgrades.md (What happens at each tip)",
+        "vizor:rust/src/wallet/network_upgrade.rs"
+      ]
+    },
+    {
+      "id": "U-MIGRATION-HOLD-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "From A-11 to A-2 no migration part reaches the mempool, and a new Private or Immediate migration is refused.",
+      "expect": {
+        "outcome": "rejected",
+        "error_contains": "this close to the network upgrade"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust",
+        "target": "nu8_regtest_migration"
+      },
+      "status": "blocked: the regtest stack cannot fund Orchard before NU6.3, so no migration can start",
+      "sources": [
+        "vizor:docs/network-upgrades.md",
+        "vizor:rust/tests/nu8_regtest_migration.rs"
+      ]
+    },
+    {
+      "id": "U-HOLD-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "At tips A-4, A-3 and A-2, sends and shielding are refused with the hold message, in Rust and on the Send screen.",
+      "expect": {
+        "outcome": "rejected",
+        "error_contains": "this close to the network upgrade",
+        "text": "Paused for the network upgrade. Try again in a few minutes."
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "property": "U-HOLD-A4,U-HOLD-A3,U-HOLD-A2",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-A3-HOLD"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:rust/src/wallet/sync/send.rs (ensure_send_outside_upgrade_edge)",
+        "vizor:lib/src/core/zcash/network_upgrade_hold.dart"
+      ]
+    },
+    {
+      "id": "U-EDGE-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "At A-1 a send and a shielding target the NU8 branch and both mine in block A; the Send screen completes the send.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "branch 0x42e13092, mined at A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "property": "U-A1-EDGE",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-A3-EDGE-SEND"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-STOPPED-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "Once A-1 is scanned, a migration run with unmined old-branch parts ends as stopped_by_upgrade, and a new run completes on the NU8 branch.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "stopped_by_upgrade, then completed with parts on 0x42e13092"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust",
+        "target": "nu8_regtest_migration"
+      },
+      "status": "blocked: as U-MIGRATION-HOLD-01",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-AFTER-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "After A, sends target the NU8 branch, and the wallet keeps syncing with an unchanged balance.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "branch 0x42e13092; balance unchanged across A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "property": "U-AFTER-A",
+        "scenario": "integration_test/e2e/nu8_boundary_smoke_test.dart#U-SMOKE-01"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-RESTART-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "A wallet that sent at A-1 keeps its balance and history after a restart past A, and the A-1 send stays mined at A.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "balance and history match before and after the restart"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-A3-RESTART",
+        "runner": "scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:rust/tests/nu8_regtest_upgrade.rs (re-sync)"
+      ]
+    },
+    {
+      "id": "U-ZIP219-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "After NU8 a payment to a Sapling address is refused with the Sapling closed copy, and retrying cannot help.",
+      "expect": {
+        "outcome": "rejected",
+        "error_contains": "Sapling addresses can't receive new funds after NU8"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust",
+        "target": "nu8_regtest_migration"
+      },
+      "status": "blocked: needs a shielded spendable balance; an Ironwood-only wallet fails at proposal before the ZIP 219 check",
+      "sources": [
+        "ZIP 219",
+        "vizor:rust/src/wallet/sync/send.rs (refuse_sapling_deposit_after_nu8)"
+      ]
+    },
+    {
+      "id": "U-RPC-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "A build with no compiled NU8 height learns a pending NU8 from GetLightdInfo upgradeName and upgradeHeight, and holds sends from A-4.",
+      "expect": {
+        "outcome": "rejected",
+        "error_contains": "this close to the network upgrade"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "env": {
+          "NU8_REGTEST_WALLET_NU8": "rpc"
+        },
+        "property": "U-HOLD-A4,U-HOLD-A3,U-HOLD-A2",
+        "manifest": "e2e/matrix/main-rpc.toml"
+      },
+      "status": "runs: main passes; the compiled window (get_network_upgrade_window) stays empty, so swaps and Gift Cards show no upcoming hold in this mode",
+      "sources": [
+        "vizor:rust/src/wallet/network.rs (RPC_UPGRADE_ALLOWLIST, RuntimeNetwork)",
+        "vizor:rust/src/wallet/sync/send.rs (live_send_context)"
+      ]
+    },
+    {
+      "id": "U-RPC-02",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "A build with no compiled NU8 height learns an active NU8 from GetLightdInfo consensusBranchId 42e13092 and sends on the NU8 branch.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "branch 0x42e13092"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust-step",
+        "target": "nu8_regtest_upgrade",
+        "env": {
+          "NU8_REGTEST_WALLET_NU8": "rpc"
+        },
+        "property": "U-A1-EDGE,U-AFTER-A",
+        "manifest": "e2e/matrix/main-rpc.toml"
+      },
+      "status": "runs: main passes",
+      "sources": [
+        "vizor:rust/src/wallet/network.rs"
+      ]
+    },
+    {
+      "id": "U-RPC-03",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "On Mainnet, an active upgrade or a transaction reaching activation needs agreement from two independent reviewed operators; one catalog endpoint is not enough.",
+      "expect": {
+        "outcome": "rejected"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "rust",
+        "target": "nu8_regtest_rpc_upgrade",
+        "note": "two lanes as two operators"
+      },
+      "status": "todo",
+      "sources": [
+        "vizor:docs/network-upgrades.md (Pending upgrades without a compiled height)"
+      ]
+    },
+    {
+      "id": "U-FIELD-01",
+      "layer": "wallet",
+      "area": "upgrade",
+      "statement": "Builds in the field (v0.0.68, v0.0.69) and the release that ships at activation (v0.0.70) hold, sign on NU8 at A-1 and keep sending after A on Regtest, learning NU8 from the indexer where they have no NU8 height.",
+      "expect": {
+        "outcome": "behaves"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "matrix",
+        "manifests": [
+          "e2e/matrix/v0.0.68.toml",
+          "e2e/matrix/v0.0.69.toml",
+          "e2e/matrix/v0.0.70.toml",
+          "e2e/matrix/main-rpc.toml"
+        ]
+      },
+      "status": "runs: v0.0.68, v0.0.69, v0.0.70 and main (with NU8 learned over RPC) pass every Rust step on Regtest; v0.0.67 has no NU8 handling (from source)",
+      "sources": [
+        "plan A5"
+      ]
+    },
+    {
+      "id": "H-NU8-01",
+      "layer": "hardware",
+      "area": "upgrade",
+      "statement": "Ledger app 3.12.0 signs a PCZT on the NU8 branch.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "signed"
+      },
+      "profiles": [],
+      "signers": [
+        "ledger"
+      ],
+      "test": {
+        "kind": "device",
+        "check": "ledger-speculos nu8-branch",
+        "runner": "VIZOR_LEDGER_APP_VERSION=3.12.0 scripts/e2e/ledger-speculos-docker.sh"
+      },
+      "status": "runs",
+      "sources": [
+        "vizor:docs/ledger/limitations.md",
+        "ledger app-zcash 3.12.0"
+      ]
+    },
+    {
+      "id": "H-NU8-02",
+      "layer": "hardware",
+      "area": "upgrade",
+      "statement": "A Ledger app older than 3.12.0 gets the update prompt for an NU8 transaction, not a generic error; the app refuses the branch with 0x6A80.",
+      "expect": {
+        "outcome": "rejected",
+        "text": "update prompt naming 3.12.0"
+      },
+      "profiles": [],
+      "signers": [
+        "ledger"
+      ],
+      "test": {
+        "kind": "device",
+        "check": "ledger-speculos signing-smoke with VIZOR_LEDGER_SMOKE_ALL_UPGRADES=1 VIZOR_LEDGER_SMOKE_APP_POLICY=1 on 3.11.3",
+        "branch": "evan/ledger-nu8-gate",
+        "unit": "rust/src/wallet/ledger/serializer.rs nu8_branch_needs_an_app_that_accepts_it"
+      },
+      "status": "runs on branch evan/ledger-nu8-gate (uncommitted): 3.11.3 gets 'Update your Ledger and its Zcash app to 3.12.0 or newer' before any PCZT APDU; 3.12.0 signs. main still shows the generic error.",
+      "sources": [
+        "vizor:rust/src/wallet/ledger (LedgerAppSupport)"
+      ]
+    },
+    {
+      "id": "H-NU8-03",
+      "layer": "hardware",
+      "area": "upgrade",
+      "statement": "Keystone firmware signs an NU8-branch PCZT, or Vizor names the firmware update.",
+      "expect": {
+        "outcome": "behaves"
+      },
+      "profiles": [],
+      "signers": [
+        "keystone"
+      ],
+      "test": {
+        "kind": "device",
+        "check": "keystone firmware rust/apps/zcash nu8_probe (host build of the device's check, parse and sign)",
+        "runner": "keystone3-firmware at tag 4.0.2, rust/apps/zcash, with a host test (nu8_probe) that sets each test PCZT's global consensus_branch_id to NU7 or NU8 and runs check, parse and sign; the probe lives outside this repo"
+      },
+      "status": "fails on 4.0.2: check_pczt_cypherpunk returns UnsupportedConsensusBranchId for every NU8 PCZT (5 fixtures; NU7 controls pass). Draft PR KeystoneHQ/keystone3-firmware#2353 and Adam's valargroup adam/bonsai-nu8-branch-id (416b5c4) pass the probe. Vizor shows no firmware-update message yet.",
+      "sources": [
+        "keystone3-firmware rust/apps/zcash",
+        "KeystoneHQ/keystone3-firmware PR 2353 (Sign ordinary Zcash payments after NU8)"
+      ]
+    },
+    {
+      "id": "W-MAINNET-02",
+      "replaces": "W-MAINNET-01",
+      "layer": "wallet",
+      "area": "keys",
+      "statement": "After NU8, a Mainnet software account gets a Quantum-Safe vault address. A hardware account does not.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "software: vault address shown; Ledger and Keystone: none"
+      },
+      "profiles": [
+        "local",
+        "nu8fork"
+      ],
+      "test": {
+        "kind": "wallet",
+        "scenario": "receive"
+      },
+      "status": "todo: needs a Mainnet-shaped chain (nu8fork profile)",
+      "sources": [
+        "vizor PR 1417",
+        "vizor:rust/src/wallet/keys/bonsai.rs (receive_bonsai_address)"
+      ]
+    },
+    {
+      "id": "U-AFTER-02",
+      "layer": "app",
+      "area": "upgrade",
+      "statement": "After A, the app receives a transparent payment, and the payment mines after A.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "the funder's txid appears in history, mined after A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-AFTER-RECEIVE",
+        "runner": "scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs: main and bonsai 95644e8b0 and 3570dc0a4 pass (received at A+3), also after the v0.0.70 to bonsai update",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-AFTER-03",
+      "layer": "app",
+      "area": "upgrade",
+      "statement": "After A, the app shields the received transparent funds through its shield action, and the shielding transaction mines after A.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "one new shielding transaction, mined after A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-AFTER-SHIELD",
+        "runner": "scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs: main and bonsai 95644e8b0 and 3570dc0a4 pass (shielded at A+5); bonsai folds the Shield button into the balance breakdown, which the test opens",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-AFTER-04",
+      "layer": "app",
+      "area": "upgrade",
+      "statement": "After A, the Send screen sends, and the send mines after A.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "one new send, mined after A"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-AFTER-SEND",
+        "runner": "scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs: main and bonsai 95644e8b0 and 3570dc0a4 pass (sent at A+7)",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-RESTART-02",
+      "layer": "app",
+      "area": "upgrade",
+      "statement": "After the receive, shielding and send after A, a restart keeps the balance, the history and each transaction's block.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "balance, history and blocks match before and after the restart"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-AFTER-RESTART",
+        "runner": "scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs: main, bonsai 95644e8b0 and 3570dc0a4, and v0.0.70 updated to bonsai pass (bonsai: balance 623738002, 10 transactions after the vault phase)",
+      "sources": [
+        "vizor:docs/network-upgrades.md"
+      ]
+    },
+    {
+      "id": "U-UPDATE-01",
+      "layer": "app",
+      "area": "upgrade",
+      "statement": "A wallet that the release build carried across A opens in the next build after A, keeps its balance and history, and receives, shields and sends.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "the next build opens the release's wallet database; U-RESTART-01 to U-RESTART-02 pass across the two builds"
+      },
+      "profiles": [
+        "local"
+      ],
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_boundary_send_test.dart#U-A3-RESTART",
+        "runner": "NU8_E2E_PREPARE_ROOT=<release worktree> scripts/e2e/nu8-boundary-send.sh"
+      },
+      "status": "runs: v0.0.70 prepares and sends at A-1; bonsai 95644e8b0 and 3570dc0a4 opens the wallet, keeps balance and history, receives, shields and sends after A, runs the vault phase, and reopens it; the database probe (scripts/test-db-upgrade.sh mobile/v0.0.70) passes for single-derived, multi-seed, imported-only and hardware-first wallets, and v0.0.70 refuses the upgraded database",
+      "sources": [
+        "vizor:AGENTS.md (a wallet migration makes the database unreadable to older builds)"
+      ]
+    },
+    {
+      "id": "H-NU8-04",
+      "layer": "hardware",
+      "area": "upgrade",
+      "statement": "Roman's Ledger app (valargroup/app-zcash 6f6c808, version 3.13.0, the top of PRs #34-#40) signs Vizor's PCZTs on the NU6.2 and NU8 branches and passes its own NU7, NU8 and Bonsai suites.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "signed; Ragger suites pass"
+      },
+      "profiles": [],
+      "signers": [
+        "ledger"
+      ],
+      "test": {
+        "kind": "device",
+        "check": "ledger-speculos signing-smoke (main and bonsai Rust) and the app's Ragger suites (tests/standalone with the Mainnet app, tests/testnet with the Testnet variant)",
+        "runner": "VIZOR_LEDGER_APP_REPO=https://github.com/valargroup/app-zcash.git VIZOR_LEDGER_APP_COMMIT=6f6c8083e4 [VIZOR_LEDGER_SMOKE_ALL_UPGRADES=1] scripts/e2e/ledger-speculos-docker.sh signing-smoke"
+      },
+      "status": "runs: main's and bonsai 95644e8b0's Rust export the UFVK and sign on NU6.2 and NU8; Ragger standalone 631 pass, 13 skip (touch devices and heap_probe builds); testnet 77 pass",
+      "sources": [
+        "valargroup/app-zcash PRs 34-40"
+      ]
+    },
+    {
+      "id": "H-NU8-05",
+      "layer": "hardware",
+      "area": "upgrade",
+      "statement": "Adam's Keystone firmware (valargroup/keystone3-firmware adam/bonsai-nu8-branch-id, 416b5c4) checks, parses and signs NU8-branch PCZTs and passes its Zcash suites, the Bonsai Regtest build included.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "signed"
+      },
+      "profiles": [],
+      "signers": [
+        "keystone"
+      ],
+      "test": {
+        "kind": "device",
+        "check": "nu8_probe (host build) and cargo test -p app_zcash (cypherpunk, multi_coins, bonsai-regtest) and -p app_zcash_bonsai",
+        "runner": "outside this repo: ~/src/hw/keystone3-firmware.adam-nu8"
+      },
+      "status": "runs: the probe signs every fixture on NU6.3, NU7 and NU8 (only the batch path's refusal of transparent inputs, as at NU5 and NU7); suites 150, 51, 150 and 1 pass",
+      "sources": [
+        "valargroup/keystone3-firmware adam/bonsai-nu8-branch-id"
+      ]
+    },
+    {
+      "id": "H-BONSAI-01",
+      "layer": "rust",
+      "area": "upgrade",
+      "statement": "Bonsai's Ledger, Keystone and Bonsai Rust tests pass with hardware vault signing (bonsai-hardware).",
+      "expect": {
+        "outcome": "behaves"
+      },
+      "profiles": [],
+      "signers": [
+        "ledger",
+        "keystone"
+      ],
+      "test": {
+        "kind": "rust",
+        "check": "cargo test --features bonsai-hardware --lib -- bonsai ledger keystone",
+        "runner": "cd rust && cargo test --features bonsai-hardware --lib -- bonsai ledger keystone"
+      },
+      "status": "runs on bonsai 95644e8b0: ledger 136, keystone 70, bonsai 79 pass; transparent_ledger needs --test-threads=1 under load (143 pass serially; 13 hit 'the wallet write lock was not free in time' in parallel on a loaded box)",
+      "sources": [
+        "vizor:docs/bonsai-regtest.md#hardware-vault-signing",
+        "vizor:docs/ledger/bonsai.md"
+      ]
+    },
+    {
+      "layer": "app",
+      "area": "upgrade",
+      "profiles": [
+        "local"
+      ],
+      "id": "U-PQ-01",
+      "statement": "After A, a bonsai build shows a Quantum-Safe vault address, and a payment to it reaches the vault, spendable after 6 confirmations.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "vault total and spendable equal the payment"
+      },
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_pq_after_test.dart#U-PQ-RECEIVE",
+        "runner": "VIZOR_BONSAI_REGTEST=1 NU8_E2E_PHASES='prepare resume after pq resume' scripts/e2e/nu8-boundary-send.sh (bonsai, through the matrix overlay)"
+      },
+      "status": "runs: bonsai 95644e8b0 and 3570dc0a4, also after the v0.0.70 update (received at A+9)",
+      "sources": [
+        "vizor:docs/bonsai-regtest.md"
+      ]
+    },
+    {
+      "layer": "app",
+      "area": "upgrade",
+      "profiles": [
+        "local"
+      ],
+      "id": "U-PQ-02",
+      "statement": "After A, Send pays a unified address from Quantum-Safe funds, and Review names Quantum-Safe.",
+      "expect": {
+        "outcome": "behaves"
+      },
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_pq_after_test.dart#U-PQ-SEND",
+        "runner": "VIZOR_BONSAI_REGTEST=1 NU8_E2E_PHASES='prepare resume after pq resume' scripts/e2e/nu8-boundary-send.sh (bonsai, through the matrix overlay)"
+      },
+      "status": "runs: bonsai 95644e8b0 and 3570dc0a4, also after the v0.0.70 update (mined at A+15; fee 12,000 zatoshi for one PQ input)",
+      "sources": [
+        "vizor:docs/bonsai-regtest.md"
+      ]
+    },
+    {
+      "layer": "app",
+      "area": "upgrade",
+      "profiles": [
+        "local"
+      ],
+      "id": "U-PQ-03",
+      "statement": "After A, Send pays a vault address from Ironwood; Ironwood falls and the vault rises by the deposit.",
+      "expect": {
+        "outcome": "behaves",
+        "text": "Ironwood pays; the vault holds the deposit"
+      },
+      "test": {
+        "kind": "app",
+        "scenario": "integration_test/e2e/nu8_pq_after_test.dart#U-PQ-DEPOSIT",
+        "runner": "VIZOR_BONSAI_REGTEST=1 NU8_E2E_PHASES='prepare resume after pq resume' scripts/e2e/nu8-boundary-send.sh (bonsai, through the matrix overlay)"
+      },
+      "status": "runs: bonsai 95644e8b0 and 3570dc0a4, also after the v0.0.70 update; Send shows no choice while the vault's change is unconfirmed and selects Ironwood itself",
+      "sources": [
+        "vizor:docs/bonsai-regtest.md"
+      ]
+    }
+  ]
+}

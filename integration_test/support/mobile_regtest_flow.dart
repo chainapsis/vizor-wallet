@@ -168,6 +168,28 @@ Future<void> tapAppButton(
   logE2e('tapped $key');
 }
 
+/// Taps "Not now" on the biometrics offer. A device without biometric hardware
+/// (Linux, some emulators) skips that screen by itself, possibly between finding
+/// the button and tapping it, so either outcome ends here.
+Future<void> _declineBiometrics(WidgetTester tester) async {
+  const notNowKey = ValueKey('mobile_biometrics_not_now');
+  const homeKey = ValueKey('mobile_home_shielded_balance');
+  await pumpUntil(
+    tester,
+    () => tester.any(find.byKey(notNowKey)) || tester.any(find.byKey(homeKey)),
+    description: 'the biometrics offer or home',
+    timeout: const Duration(seconds: 90),
+  );
+  if (!tester.any(find.byKey(notNowKey))) return;
+  try {
+    await tester.tap(find.byKey(notNowKey));
+    await tester.pump(const Duration(milliseconds: 250));
+    logE2e('tapped $notNowKey');
+  } on FlutterError {
+    logE2e('biometrics offer skipped itself before the tap');
+  }
+}
+
 Future<void> tapWidget(
   WidgetTester tester,
   Key key, {
@@ -374,11 +396,7 @@ Future<void> createWalletWithPasscode(WidgetTester tester) async {
   await tapWidget(tester, const ValueKey('mobile_welcome_get_started'));
   await enterPasscode(tester, mobileE2ePasscode);
   await enterPasscode(tester, mobileE2ePasscode);
-  await tapWidget(
-    tester,
-    const ValueKey('mobile_biometrics_not_now'),
-    timeout: const Duration(seconds: 90),
-  );
+  await _declineBiometrics(tester);
   await waitForHome(tester);
   logE2e('wallet created');
 }
@@ -435,11 +453,7 @@ Future<void> importPassphraseViaPaste(
     await enterPasscode(tester, mobileE2ePasscode);
   }
   if (isFirstWallet) {
-    await tapWidget(
-      tester,
-      const ValueKey('mobile_biometrics_not_now'),
-      timeout: const Duration(seconds: 90),
-    );
+    await _declineBiometrics(tester);
   }
   await waitForHome(tester);
   logE2e('wallet imported');
