@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -206,9 +207,11 @@ void main() {
     },
   );
 
-  testWidgets('a Keystone vault receives without Move in or Move out', (
-    tester,
-  ) async {
+  testWidgets('a Keystone vault offers Deposit and Withdraw', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'zcash_post_quantum_intro_seen': true,
+    });
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
     await tester.pumpWidget(
       _appHarness(
         '/home',
@@ -220,19 +223,15 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byType(PostQuantumHomeRow));
-    await tester.pumpAndSettle();
-    expect(find.byType(QuantumSafeStorageScreen), findsOneWidget);
-    expect(find.byType(QuantumVaultView), findsNothing);
-    expect(
-      find.byKey(const ValueKey('quantum_safe_storage_address_row')),
-      findsOneWidget,
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    // Deposit and Withdraw are ordinary payments the Keystone signs.
+    expect(find.byType(QuantumSafeStorageScreen), findsNothing);
+    final vault = tester.widget<QuantumVaultView>(
+      find.byType(QuantumVaultView),
     );
-    for (final key in [
-      'quantum_safe_storage_move_in_row',
-      'quantum_safe_storage_move_out_row',
-    ]) {
-      expect(find.byKey(ValueKey(key)), findsNothing);
-    }
+    expect(vault.onMoveIn, isNotNull);
+    expect(vault.onMoveOut, isNotNull);
     expect(tester.takeException(), isNull);
   });
 

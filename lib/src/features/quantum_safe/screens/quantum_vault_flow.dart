@@ -30,6 +30,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
 import '../../send/models/send_funding.dart';
@@ -62,12 +63,26 @@ typedef QuantumVaultReceiverLoader =
     });
 
 /// Test/capture seam for the existing discovery and Receive services.
+///
+/// Max and Continue are user actions, so a hardware account may fetch missing
+/// vault keys from its device here: a Ledger over USB, a Keystone by QR.
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
-    return prepareForSend
-        ? service.prepareBonsaiReceiveAddress(account)
-        : service.loadBonsaiReceiveAddress(account);
+    if (!prepareForSend) return service.loadBonsaiReceiveAddress(account);
+    Future<String> prepare() => service.prepareBonsaiReceiveAddress(
+      account,
+      policy: HardwareKeyPolicy.userInitiated,
+    );
+    try {
+      return await prepare();
+    } on KeystoneBonsaiKeysNeeded {
+      if (!ref.context.mounted ||
+          !await shareKeystoneBonsaiKeys(ref.context, account)) {
+        rethrow;
+      }
+      return prepare();
+    }
   },
 );
 
@@ -142,6 +157,7 @@ final postQuantumWithdrawProposerProvider =
     >(
       (_) =>
           (ref, account, address, amount) => proposeSendTransfer(
+            prepareHardwareKeys: true,
             ref: ref,
             accountUuid: account,
             sendFlowId: newSendFlowId(),
@@ -222,12 +238,9 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Option A's page carries the unavailable state, and a hardware account's
-    // vault, which receives but doesn't convert (see that page's `converts`).
-    if (!homeShowsQuantumSafe(ref) ||
-        ref.watch(accountProvider).value?.activeAccount?.isHardware == true) {
-      return const QuantumSafeStorageScreen();
-    }
+    // Option A's page carries the unavailable state. Hardware accounts use this
+    // vault too: Deposit and Withdraw are ordinary payments their device signs.
+    if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
     final total = homeQuantumSafeTotal(ref);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {

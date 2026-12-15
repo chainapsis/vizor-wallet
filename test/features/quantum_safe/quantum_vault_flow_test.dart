@@ -18,6 +18,7 @@ import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
@@ -60,6 +61,18 @@ String _receiveAddress(WidgetTester tester) {
     matching: find.byType(ReceiveQrSurface),
   );
   return tester.any(qr) ? tester.widget<ReceiveQrSurface>(qr).address : '';
+}
+
+class _PreparingService extends _ReceiveService {
+  final policies = <HardwareKeyPolicy>[];
+  @override
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    policies.add(policy);
+    return 'u1vault';
+  }
 }
 
 class _AddressDisplay extends BonsaiReceiveAddressNotifier {
@@ -120,6 +133,29 @@ SyncState balance(String account) => SyncState(
 );
 
 void main() {
+  testWidgets('Deposit lets a hardware wallet supply missing vault keys', (
+    tester,
+  ) async {
+    // Max and Continue are user actions, so a Ledger may refill keys over
+    // USB rather than only reading the ones already stored.
+    final service = _PreparingService();
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [receiveAddressServiceProvider.overrideWithValue(service)],
+        child: Consumer(
+          builder: (_, ref, _) {
+            widgetRef = ref;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final loader = widgetRef.read(quantumVaultReceiverLoaderProvider);
+    expect(await loader(widgetRef, 'a', prepareForSend: true), 'u1vault');
+    expect(service.policies, [HardwareKeyPolicy.userInitiated]);
+  });
+
   late _Api api;
   setUpAll(() async {
     await loadAppTestFonts();
@@ -504,10 +540,10 @@ void main() {
       unawaited(router.push(kQuantumSafeBeforeMoveRoute));
       await tester.pumpAndSettle();
       tester
-        .widget<QuantumVaultBeforeMoveView>(
-          find.byType(QuantumVaultBeforeMoveView),
-        )
-        .onUnderstoodChanged!();
+          .widget<QuantumVaultBeforeMoveView>(
+            find.byType(QuantumVaultBeforeMoveView),
+          )
+          .onUnderstoodChanged!();
       await tester.pump();
       tester
           .widget<QuantumVaultBeforeMoveView>(
@@ -762,10 +798,10 @@ void main() {
         },
       );
       tester
-        .widget<QuantumVaultBeforeMoveView>(
-          find.byType(QuantumVaultBeforeMoveView),
-        )
-        .onUnderstoodChanged!();
+          .widget<QuantumVaultBeforeMoveView>(
+            find.byType(QuantumVaultBeforeMoveView),
+          )
+          .onUnderstoodChanged!();
       await tester.pump();
       final view = tester.widget<QuantumVaultBeforeMoveView>(
         find.byType(QuantumVaultBeforeMoveView),

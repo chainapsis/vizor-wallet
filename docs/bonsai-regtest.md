@@ -236,7 +236,9 @@ cd rust && cargo test --features bonsai-hardware --lib -- bonsai
 Dart reads the switch through `bonsaiHardwareEnabledProvider`. On desktop,
 Keystone and [Ledger](ledger/bonsai.md) accounts can use **Send** to pay a
 Quantum-Safe receiver from Shielded (Ironwood) funds or an Ironwood receiver
-from Quantum-Safe funds. Vault **Move in** and **Move out** stay software only.
+from Quantum-Safe funds. The vault's **Deposit** and **Withdraw** build those
+same payments to the account's own addresses, so the device signs them too.
+Deposit fetches any missing vault keys from the device first.
 
 Ledger uses USB on Regtest or a Bonsai Testnet fork. For Keystone, use a
 [Bonsai Testnet fork](#private-testnet-fork) and firmware with ZIP 374 shielded

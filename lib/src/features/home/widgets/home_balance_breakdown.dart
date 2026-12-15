@@ -10,7 +10,6 @@ import '../../quantum_safe/quantum_safe_hardware.dart';
 
 /// Whether Home shows the Post-quantum row: NU8 with an active account that
 /// can hold Quantum-Safe funds (see [quantumSafeAccountSupported]).
-// TODO(bonsai-merge): owners to confirm which hardware vault actions to show.
 bool homeShowsQuantumSafe(WidgetRef ref) =>
     ref.watch(postQuantumActiveProvider) &&
     quantumSafeAccountSupported(

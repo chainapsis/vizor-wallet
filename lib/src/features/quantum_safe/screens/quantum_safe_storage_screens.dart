@@ -64,7 +64,6 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final empty = total == BigInt.zero;
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    // TODO(bonsai-merge): owners to confirm which hardware vault actions to show.
     // Rust refuses hardware conversions: Keystone's and Ledger's reviews list
     // only transparent and Bonsai outputs, so they move value with Send and
     // Receive instead.
