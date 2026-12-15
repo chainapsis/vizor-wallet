@@ -34,6 +34,10 @@ SyncState? _vaultAccount(WidgetRef ref) {
 BigInt? homeQuantumSafeTotal(WidgetRef ref) =>
     _vaultAccount(ref)?.homeBalances.vault;
 
+/// Deposits still indexing or confirming. A reservation is not an incoming payment.
+BigInt? vaultConfirming(WidgetRef ref) =>
+    _vaultAccount(ref)?.homeHoldings?.quantumSafeConfirming;
+
 /// Action availability and transfer forms use the unadjusted account read.
 BigInt? vaultAccountTotal(WidgetRef ref) =>
     _vaultAccount(ref)?.displayQuantumSafeTotalBalance;

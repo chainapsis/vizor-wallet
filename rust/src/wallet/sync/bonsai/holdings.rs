@@ -61,7 +61,15 @@ pub(super) fn read_checked(
                     {
                         None
                     } else {
+                        // Indexed receipts already contribute to the SDK total. Only
+                        // count the missing portion of submitted deposits on top.
+                        let confirming = pending
+                            .entries
+                            .iter()
+                            .filter(|e| e.pool == "quantum_safe" && !e.is_change)
+                            .try_fold(d.incoming, |sum, e| sum.checked_add(e.value));
                         Some(VaultHomeBalance {
+                            quantum_safe_confirming: confirming.filter(|v| *v > 0),
                             ironwood,
                             transparent,
                             quantum_safe,
@@ -89,6 +97,7 @@ pub(super) fn read_checked(
                     ironwood: None,
                     transparent: None,
                     quantum_safe: None,
+                    quantum_safe_confirming: None,
                 }),
             ));
         }
@@ -119,10 +128,11 @@ struct Adjustment {
     ironwood: i128,
     transparent: i128,
     pq: i128,
+    incoming: u64,
 }
 
-// Reverse only effects already included in each reader. Never estimate a
-// destination credit, and never include locks owned by other payment flows.
+// Reconcile both readers to the same transfer state. Only a successful
+// broadcast or chain evidence can advance a deposit beyond its reservation.
 fn adjustment(
     conn: &rusqlite::Connection,
     account: AccountUuid,
@@ -160,7 +170,7 @@ fn adjustment(
             SELECT lower(hex(r.spent_by)) AS txid, SUM(r.value_zat) AS amount
             FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id
             WHERE a.uuid=?1 AND r.scope=0 AND r.spent_by IS NOT NULL GROUP BY r.spent_by
-         ), moves AS (SELECT DISTINCT m.txid,fee,source_pool,recipient_pool,m.value {MOVES} AND m.txid IS NOT NULL)
+         ), moves AS (SELECT DISTINCT m.txid,fee,source_pool,recipient_pool,m.value,m.submitted,m.expiry_height {MOVES} AND m.txid IS NOT NULL)
          SELECT moves.*, COALESCE(debits.amount,0)
          FROM moves LEFT JOIN debits ON moves.txid=debits.txid"
     ))?;
@@ -177,7 +187,9 @@ fn adjustment(
         let source: String = row.get(2)?;
         let dest: String = row.get(3)?;
         let transparent = source == "transparent" || dest == "transparent";
-        let pq_out = i128::from(row.get::<_, u64>(5)?);
+        let submitted = row.get::<_, bool>(5)?;
+        let expiry = row.get::<_, u32>(6)?;
+        let pq_out = i128::from(row.get::<_, u64>(7)?);
         let amount = i128::from(row.get::<_, u64>(4)?);
         let effects = if transparent {
             &mut transparent_outputs
@@ -217,6 +229,25 @@ fn adjustment(
         // Include dust in settlement proof only. Only reuse of the destination
         // credit prevents reversal. Spending source change is independent.
         if mined && (pq, ordinary + dust) == expected {
+            continue;
+        }
+        // A pending signature alone stays at source. When the receipt arrives
+        // first, keep its credit and reconcile only the missing source effect.
+        let active = submitted && (expiry == 0 || expiry > tip);
+        if dest == "quantum_safe" && (active || mined || pq_in == amount) {
+            let missing = amount - pq_in;
+            let credit = u64::try_from(missing).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            delta.incoming = delta
+                .incoming
+                .checked_add(credit)
+                .ok_or(rusqlite::Error::InvalidQuery)?;
+            delta.pq += missing;
+            let debit = -amount - fee - ordinary;
+            if transparent {
+                delta.transparent += debit;
+            } else {
+                delta.ironwood += debit;
+            }
             continue;
         }
         delta.pq -= pq;

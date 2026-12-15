@@ -863,6 +863,7 @@ void main() {
         ironwood: BigInt.from(10),
         transparent: BigInt.from(7),
         quantumSafe: BigInt.from(25),
+        quantumSafeConfirming: BigInt.from(5),
       );
       final cached = CachedWalletBalance(
         _availableBalance(BigInt.from(4), vaultHome: rows),

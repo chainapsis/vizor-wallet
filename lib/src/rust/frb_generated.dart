@@ -19115,12 +19115,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   VaultHomeBalance dco_decode_vault_home_balance(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return VaultHomeBalance(
       ironwood: dco_decode_opt_box_autoadd_u_64(arr[0]),
       transparent: dco_decode_opt_box_autoadd_u_64(arr[1]),
       quantumSafe: dco_decode_opt_box_autoadd_u_64(arr[2]),
+      quantumSafeConfirming: dco_decode_opt_box_autoadd_u_64(arr[3]),
     );
   }
 
@@ -25242,10 +25243,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_ironwood = sse_decode_opt_box_autoadd_u_64(deserializer);
     var var_transparent = sse_decode_opt_box_autoadd_u_64(deserializer);
     var var_quantumSafe = sse_decode_opt_box_autoadd_u_64(deserializer);
+    var var_quantumSafeConfirming = sse_decode_opt_box_autoadd_u_64(
+      deserializer,
+    );
     return VaultHomeBalance(
       ironwood: var_ironwood,
       transparent: var_transparent,
       quantumSafe: var_quantumSafe,
+      quantumSafeConfirming: var_quantumSafeConfirming,
     );
   }
 
@@ -30485,6 +30490,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_64(self.ironwood, serializer);
     sse_encode_opt_box_autoadd_u_64(self.transparent, serializer);
     sse_encode_opt_box_autoadd_u_64(self.quantumSafe, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.quantumSafeConfirming, serializer);
   }
 
   @protected

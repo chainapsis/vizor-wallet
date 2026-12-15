@@ -18192,10 +18192,12 @@ impl SseDecode for crate::api::sync::VaultHomeBalance {
         let mut var_ironwood = <Option<u64>>::sse_decode(deserializer);
         let mut var_transparent = <Option<u64>>::sse_decode(deserializer);
         let mut var_quantumSafe = <Option<u64>>::sse_decode(deserializer);
+        let mut var_quantumSafeConfirming = <Option<u64>>::sse_decode(deserializer);
         return crate::api::sync::VaultHomeBalance {
             ironwood: var_ironwood,
             transparent: var_transparent,
             quantum_safe: var_quantumSafe,
+            quantum_safe_confirming: var_quantumSafeConfirming,
         };
     }
 }
@@ -24068,6 +24070,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::VaultHomeBalance {
             self.ironwood.into_into_dart().into_dart(),
             self.transparent.into_into_dart().into_dart(),
             self.quantum_safe.into_into_dart().into_dart(),
+            self.quantum_safe_confirming.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -28681,6 +28684,7 @@ impl SseEncode for crate::api::sync::VaultHomeBalance {
         <Option<u64>>::sse_encode(self.ironwood, serializer);
         <Option<u64>>::sse_encode(self.transparent, serializer);
         <Option<u64>>::sse_encode(self.quantum_safe, serializer);
+        <Option<u64>>::sse_encode(self.quantum_safe_confirming, serializer);
     }
 }
 

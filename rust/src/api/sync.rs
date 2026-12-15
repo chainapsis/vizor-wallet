@@ -939,6 +939,8 @@ pub struct VaultHomeBalance {
     pub ironwood: Option<u64>,
     pub transparent: Option<u64>,
     pub quantum_safe: Option<u64>,
+    /// Incoming Vault funds awaiting indexing or confirmation, excluding locks.
+    pub quantum_safe_confirming: Option<u64>,
 }
 
 pub struct WalletBalance {

@@ -4194,11 +4194,22 @@ class VaultHomeBalance {
   final BigInt? transparent;
   final BigInt? quantumSafe;
 
-  const VaultHomeBalance({this.ironwood, this.transparent, this.quantumSafe});
+  /// Incoming Vault funds awaiting indexing or confirmation, excluding locks.
+  final BigInt? quantumSafeConfirming;
+
+  const VaultHomeBalance({
+    this.ironwood,
+    this.transparent,
+    this.quantumSafe,
+    this.quantumSafeConfirming,
+  });
 
   @override
   int get hashCode =>
-      ironwood.hashCode ^ transparent.hashCode ^ quantumSafe.hashCode;
+      ironwood.hashCode ^
+      transparent.hashCode ^
+      quantumSafe.hashCode ^
+      quantumSafeConfirming.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4207,7 +4218,8 @@ class VaultHomeBalance {
           runtimeType == other.runtimeType &&
           ironwood == other.ironwood &&
           transparent == other.transparent &&
-          quantumSafe == other.quantumSafe;
+          quantumSafe == other.quantumSafe &&
+          quantumSafeConfirming == other.quantumSafeConfirming;
 }
 
 class WalletBalance {

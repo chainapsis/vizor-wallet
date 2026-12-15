@@ -443,7 +443,35 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
     let balance =
         crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
     assert_eq!(balance.spendable, 0);
-    assert_eq!(balance.vault_home.unwrap().ironwood, Some(1_000_000));
+    let home = balance.vault_home.unwrap();
+    assert_eq!(home.ironwood, Some(1_000_000));
+    assert_eq!(home.quantum_safe, Some(0));
+    assert_eq!(home.quantum_safe_confirming, None);
+    // A successful retry credits the Vault only until expiry without mining.
+    let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let proposal = conn
+        .query_row(
+            "SELECT proposal_id FROM ext_vizor_bonsai_payments",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    mark_submitted(&write, proposal).unwrap();
+    let read = || {
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap()
+            .vault_home
+            .unwrap()
+    };
+    assert_eq!(read().quantum_safe_confirming, Some(300_000));
+    write
+        .execute(
+            "UPDATE ext_vizor_bonsai_payments SET expiry_height=?1",
+            [height],
+        )
+        .unwrap();
+    assert_eq!(read().quantum_safe, Some(0));
+    assert_eq!(read().ironwood, Some(1_000_000));
     assert!(shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "double-spend").is_err());
 }
 
@@ -487,6 +515,16 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         .await
         .unwrap();
         assert_eq!(result.status, "broadcasted");
+        if owned {
+            let balance =
+                crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                    .unwrap();
+            let home = balance.vault_home.unwrap();
+            assert_eq!(home.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe, Some(300_000));
+            assert_eq!(home.quantum_safe_confirming, Some(300_000));
+            assert_eq!(balance.quantum_safe_spendable, Some(0));
+        }
         let raw: Vec<u8> = conn
             .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
                 r.get(0)
@@ -509,7 +547,9 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         };
         if owned {
             let partial = read();
-            assert_eq!(partial.vault_home.unwrap().ironwood, Some(1_000_000));
+            let home = partial.vault_home.unwrap();
+            assert_eq!(home.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe_confirming, Some(300_000));
             let account = keys::parse_account_uuid(&f.uuid).unwrap();
             write.execute("INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,?2,?3)",params![tx.txid().as_ref(),height,raw]).unwrap();
             write.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
@@ -519,6 +559,7 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             assert_eq!(rows.ironwood, Some(700_000 - p.fee_zatoshi));
             assert_eq!(rows.quantum_safe, Some(300_000));
             assert_eq!(indexed.quantum_safe_spendable, Some(0));
+            assert_eq!(rows.quantum_safe_confirming, Some(300_000));
             // Rewind the PQ index before testing recovery without local history.
             write
                 .execute(
@@ -533,8 +574,8 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
                 )
                 .unwrap();
             let rewound = read().vault_home.unwrap();
-            assert_eq!(rewound.ironwood, Some(1_000_000));
-            assert_eq!(rewound.quantum_safe, Some(0));
+            assert_eq!(rewound.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(rewound.quantum_safe, Some(300_000));
         } else {
             assert!(read().vault_home.is_none());
         }

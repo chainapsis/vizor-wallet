@@ -79,6 +79,8 @@ class CachedWalletBalance {
       'homeIronwood': balance.vaultHome!.ironwood.toString(),
       'homeTransparent': balance.vaultHome!.transparent?.toString(),
       'homeVault': balance.vaultHome!.quantumSafe.toString(),
+      if (balance.vaultHome!.quantumSafeConfirming case final confirming?)
+        'homeVaultConfirming': confirming.toString(),
     },
     'savedAt': savedAt.millisecondsSinceEpoch,
     'transparentAuthority': balance.transparentAuthority.name,
@@ -125,6 +127,9 @@ class CachedWalletBalance {
                   ? null
                   : amount('homeTransparent'),
               quantumSafe: amount('homeVault'),
+              quantumSafeConfirming: data['homeVaultConfirming'] == null
+                  ? null
+                  : amount('homeVaultConfirming'),
             )
           : null;
       final balance = rust_sync.WalletBalance(

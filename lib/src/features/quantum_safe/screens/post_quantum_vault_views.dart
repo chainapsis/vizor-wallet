@@ -12,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_tappable.dart';
+import '../../../core/widgets/app_tooltip.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../home/widgets/home_nu8_background.dart';
 import 'post_quantum_vault_background.dart';
@@ -326,6 +327,7 @@ class PostQuantumVaultView extends StatelessWidget {
   const PostQuantumVaultView({
     required this.amountText,
     required this.hasFunds,
+    this.balanceTooltip,
     this.onSend,
     this.onDeposit,
     this.onWithdraw,
@@ -335,6 +337,7 @@ class PostQuantumVaultView extends StatelessWidget {
     super.key,
   });
   final String amountText;
+  final String? balanceTooltip;
   final bool hasFunds;
   final VoidCallback? onSend, onDeposit, onWithdraw, onReceive, onAbout;
   final double? phase;
@@ -354,6 +357,7 @@ class PostQuantumVaultView extends StatelessWidget {
         viewportBottomInset: _mobile ? MediaQuery.paddingOf(context).bottom : 0,
         amountText: amountText,
         hasFunds: hasFunds,
+        balanceTooltip: balanceTooltip,
         onSend: onSend,
         onDeposit: onDeposit,
         onWithdraw: onWithdraw,
@@ -371,6 +375,7 @@ class PostQuantumVaultContent extends StatelessWidget {
   const PostQuantumVaultContent({
     required this.amountText,
     required this.hasFunds,
+    this.balanceTooltip,
     this.onSend,
     this.onDeposit,
     this.onWithdraw,
@@ -383,14 +388,65 @@ class PostQuantumVaultContent extends StatelessWidget {
     super.key,
   });
   final String amountText;
+  final String? balanceTooltip;
   final bool hasFunds, showBackground;
   final VoidCallback? onSend, onDeposit, onWithdraw, onReceive, onAbout;
   final double? phase;
   final double viewportTopInset, viewportBottomInset;
 
+  Widget _balance(BuildContext context) {
+    final c = context.colors;
+    final amount = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: amountText,
+              style: _mobile
+                  ? AppTypography.displayLarge.copyWith(fontSize: 36, height: 1)
+                  : AppTypography.displayLarge,
+            ),
+            TextSpan(
+              text: ' $kZcashDefaultCurrencyTicker',
+              style: AppTypography.headlineLarge,
+            ),
+            if (balanceTooltip != null)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 7),
+                  child: AppIcon(
+                    AppIcons.time,
+                    size: 18,
+                    color: c.text.secondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        style: TextStyle(color: c.text.accent),
+      ),
+    );
+    final message = balanceTooltip;
+    if (message == null) return amount;
+    return AppTooltip(
+      message: message,
+      preferBelow: true,
+      tapToShow: _mobile,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Center(widthFactor: 1, heightFactor: 1, child: amount),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l = context.l10n, c = context.colors;
+    final l = context.l10n;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -431,29 +487,7 @@ class PostQuantumVaultContent extends StatelessWidget {
                           children: [
                             const _VaultTitleBadge(),
                             const SizedBox(height: 24),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: amountText,
-                                      style: _mobile
-                                          ? AppTypography.displayLarge.copyWith(
-                                              fontSize: 36,
-                                              height: 1,
-                                            )
-                                          : AppTypography.displayLarge,
-                                    ),
-                                    TextSpan(
-                                      text: ' $kZcashDefaultCurrencyTicker',
-                                      style: AppTypography.headlineLarge,
-                                    ),
-                                  ],
-                                ),
-                                style: TextStyle(color: c.text.accent),
-                              ),
-                            ),
+                            _balance(context),
                             const SizedBox(height: 48),
                             Wrap(
                               alignment: WrapAlignment.center,
