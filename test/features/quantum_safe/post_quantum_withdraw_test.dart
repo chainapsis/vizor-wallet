@@ -1,6 +1,9 @@
 import 'package:zcash_wallet/src/features/quantum_safe/post_quantum_routes.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
+import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart'
+    show SendStatusScreen;
+import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/widgets/amount_price_loading_bar.dart';
@@ -45,9 +48,17 @@ class _Prices extends ZecHomeMarketDataNotifier {
   }
 }
 
+class _LedgerApi extends Fake implements RustLibApi {
+  @override
+  int crateApiLedgerLedgerBonsaiProposalCoins({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => 2;
+}
+
 class _Accounts extends AccountNotifier {
-  _Accounts(this.keystone);
-  final bool keystone;
+  _Accounts(this.keystone, this.ledger);
+  final bool keystone, ledger;
   @override
   Future<AccountState> build() async => AccountState(
     accounts: [
@@ -55,8 +66,12 @@ class _Accounts extends AccountNotifier {
         uuid: 'a',
         name: 'A',
         order: 0,
-        isHardware: keystone,
-        hardwareSignerKind: keystone ? HardwareSignerKind.keystone : null,
+        isHardware: keystone || ledger,
+        hardwareSignerKind: ledger
+            ? HardwareSignerKind.ledger
+            : keystone
+            ? HardwareSignerKind.keystone
+            : null,
       ),
       AccountInfo(uuid: 'b', name: 'B', order: 1),
     ],
@@ -151,6 +166,7 @@ void withdrawTests() {
     SendReviewArgs? retryDeposit,
     Future<SendReviewArgs> Function()? depositProposal,
     bool keystone = false,
+    bool ledger = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
     _Prices? prices,
@@ -175,11 +191,17 @@ void withdrawTests() {
               key: state.pageKey,
               opaque: false,
               transitionsBuilder: (_, _, _, child) => child,
-              child: MobileSendStatusScreen(
-                args: state.extra! as SendReviewArgs,
-                ledgerReview: true,
-                broadcastRunner: broadcast,
-              ),
+              child: kAppFormFactor == AppFormFactor.desktop
+                  ? SendStatusScreen(
+                      args: state.extra! as SendReviewArgs,
+                      ledgerReview: true,
+                      broadcastRunner: broadcast,
+                    )
+                  : MobileSendStatusScreen(
+                      args: state.extra! as SendReviewArgs,
+                      ledgerReview: true,
+                      broadcastRunner: broadcast,
+                    ),
             ),
           ),
         GoRoute(
@@ -241,8 +263,8 @@ void withdrawTests() {
             zecHomeUsdUnitPriceProvider.overrideWithValue(70)
           else
             zecHomeMarketDataStateProvider.overrideWith(() => prices),
-          accountProvider.overrideWith(() => _Accounts(keystone)),
-          bonsaiHardwareEnabledProvider.overrideWithValue(keystone),
+          accountProvider.overrideWith(() => _Accounts(keystone, ledger)),
+          bonsaiHardwareEnabledProvider.overrideWithValue(keystone || ledger),
           privacyModeProvider.overrideWith(_Privacy.new),
           syncProvider.overrideWith(
             () =>
@@ -1046,6 +1068,66 @@ void withdrawTests() {
       },
     );
   }
+
+  testWidgets(
+    'Ledger cancellation cannot leave the new account waiting for the old signer',
+    (tester) async {
+      RustLib.initMock(api: _LedgerApi());
+      addTearDown(RustLib.dispose);
+      final pending = Completer<SendBroadcastOutcome>();
+      final started = Completer<void>();
+      final cleanup = _Cleanup();
+      final h = await mount(
+        tester,
+        cleanup: cleanup,
+        ledger: true,
+        broadcast:
+            ({
+              required ref,
+              required l10n,
+              required args,
+              keystone,
+              ledger,
+              required confirmSaplingParamsDownload,
+              shouldAbort,
+            }) {
+              started.complete();
+              return pending.future;
+            },
+      );
+      amountView(tester).controller.text = '0.3';
+      await tester.pumpAndSettle();
+      amountView(tester).onContinue!();
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultMoveOutView>(find.byType(QuantumVaultMoveOutView))
+          .onConfirm!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(started.isCompleted, isTrue);
+      final sync = h.container.read(syncProvider.notifier) as FakeSyncNotifier;
+      final ready = h.container.read(syncProvider).requireValue;
+      (h.container.read(accountProvider.notifier) as _Accounts).switchTo('b');
+      sync.emit(ready.copyWith(accountUuid: 'b'));
+      await tester.pump();
+      pending.complete(
+        const SendBroadcastOutcome(
+          phase: SendBroadcastPhase.aborted,
+          proposalConsumed: true,
+          reviewReturn: LedgerReviewReturn.cancelled,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final view = amountView(tester);
+      expect(view.destinationAddress, 'native-b');
+      expect(view.controller.text, isEmpty);
+      expect(view.onMax, isNotNull);
+      view.controller.text = '0.4';
+      await tester.pumpAndSettle();
+      expect(amountView(tester).onContinue, isNotNull);
+      expect(cleanup.released, isEmpty);
+    },
+  );
 
   testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
     tester,

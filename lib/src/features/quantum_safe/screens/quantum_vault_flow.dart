@@ -1237,6 +1237,11 @@ class _QuantumVaultMoveOutRouteState
     if (previous != null && !_handedOff && !_needsProposal) {
       unawaited(_cleanup.release(previous, _syncNotifier));
     }
+    // The old signer still owns its proposal. Its return is ignored after
+    // an account change, so the new draft must clear the handoff itself.
+    _handedOff = false;
+    _desktopSigning = false;
+    _signingCoins = 0;
     _needsProposal = false;
     _generation++;
     _account = account;
