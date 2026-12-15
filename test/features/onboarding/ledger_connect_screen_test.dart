@@ -35,6 +35,115 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 void main() {
+  for (final outcome in ['ready', 'cancelled', 'still busy']) {
+    testWidgets('USB after viewing key approval when Ledger is $outcome', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      var approvals = 0;
+      var requests = 0;
+      const key = 'test-approval';
+      await tester.pumpWidget(
+        _harness(
+          connector: (_) async {
+            approvals++;
+            return const LedgerDeviceAccount(
+              ufvk: 'approved',
+              seedFingerprint: [1],
+              accountIndex: 0,
+              appVersion: '3.9.4',
+            );
+          },
+          canceller: () async {},
+          prepareKey: (account) async {
+            requests++;
+            if (outcome == 'ready' && requests == 4) return key;
+            throw requests.isEven
+                ? 'ledger_status_6601: switching'
+                : 'ledger_status_6901: busy';
+          },
+          onBirthday: (account) => expect(account.receiveKey, same(key)),
+          importer:
+              ({
+                required name,
+                required account,
+                required birthdayHeight,
+                required profilePictureId,
+              }) async {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(requests, 1);
+      if (outcome == 'cancelled') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 10),
+      );
+      expect(approvals, 1);
+      expect(
+        find.text('birthday-approved'),
+        outcome == 'ready' ? findsOneWidget : findsNothing,
+      );
+      if (outcome == 'cancelled') expect(requests, 1);
+      if (outcome == 'still busy') {
+        expect(find.text('Try again'), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('USB waits for the receive key and retries a lost connection', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final pending = Completer<String>();
+    var requests = 0;
+    const key = 'test-approval';
+    await tester.pumpWidget(
+      _harness(
+        connector: (_) async => const LedgerDeviceAccount(
+          ufvk: 'approved',
+          seedFingerprint: [1],
+          accountIndex: 0,
+          appVersion: '3.9.4',
+        ),
+        prepareKey: (account) async {
+          expect(account.ufvk, 'approved');
+          if (++requests == 1) return pending.future;
+          return key;
+        },
+        onBirthday: (account) => expect(account.receiveKey, same(key)),
+        importer:
+            ({
+              required name,
+              required account,
+              required birthdayHeight,
+              required profilePictureId,
+            }) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Preparing address…'), findsOneWidget);
+    expect(find.text('Keep Ledger connected.'), findsOneWidget);
+    expect(find.text('birthday-approved'), findsNothing);
+    pending.completeError('ledger_transport: Ledger disconnected');
+    await tester.pumpAndSettle();
+    expect(find.text('birthday-approved'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('birthday-approved'), findsOneWidget);
+    expect(requests, 2);
+  });
+
   testWidgets(
     'connection and failure stay centered inside the onboarding pane',
     (tester) async {
@@ -1608,6 +1717,8 @@ const _deviceRejected =
 
 Widget _harness({
   required LedgerAccountConnector connector,
+  LedgerReceiveKeyLoader? prepareKey,
+  ValueChanged<LedgerDeviceAccount>? onBirthday,
   required LedgerAccountImporter importer,
   LedgerBluetoothAccountConnector? bluetoothConnector,
   LedgerAppReadinessState readiness = const LedgerAppReadinessState.idle(),
@@ -1628,6 +1739,7 @@ Widget _harness({
         path: '/onboarding/ledger/birthday',
         builder: (_, state) {
           final args = state.extra! as LedgerBirthdayArgs;
+          onBirthday?.call(args.account);
           return Text('birthday-${args.account.ufvk}');
         },
       ),
@@ -1642,6 +1754,8 @@ Widget _harness({
       ledgerTargetPlatformProvider.overrideWithValue(platform),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
       ledgerAccountConnectorProvider.overrideWithValue(connector),
+      if (prepareKey != null)
+        ledgerReceiveKeyLoaderProvider.overrideWithValue(prepareKey),
       ledgerBluetoothAccountConnectorProvider.overrideWithValue(
         bluetoothConnector ??
             (_, _) => Future.error(StateError('Bluetooth should not be used')),

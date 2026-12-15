@@ -2644,6 +2644,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
+    String? hardwareReceiveKey,
     LedgerConnectionTransport? connectionTransport,
     String? ledgerDeviceId,
     String? ledgerDeviceName,
@@ -2658,6 +2659,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
           zip32Index: zip32Index,
           birthdayHeight: birthdayHeight,
           profilePictureId: profilePictureId,
+          hardwareReceiveKey: hardwareReceiveKey,
           connectionTransport: connectionTransport,
           ledgerDeviceId: ledgerDeviceId,
           ledgerDeviceName: ledgerDeviceName,
@@ -2672,6 +2674,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
+    String? hardwareReceiveKey,
     LedgerConnectionTransport? connectionTransport,
     String? ledgerDeviceId,
     String? ledgerDeviceName,
@@ -2738,6 +2741,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         zip32Index: zip32Index,
         birthdayHeight: BigInt.from(birthdayHeight),
         hardwareSignerKind: HardwareSignerKind.ledger.name,
+        hardwareReceiveKey: hardwareReceiveKey,
       );
       final accountUuid = result.accountUuid;
       final address = result.unifiedAddress;

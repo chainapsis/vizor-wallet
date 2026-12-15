@@ -319,6 +319,32 @@ pub fn ledger_export_account(
     })
 }
 
+/// Prepare the first PQ transparent key while the approved Ledger is still connected.
+/// Dart receives a handle valid until import succeeds or another key is prepared.
+pub fn ledger_prepare_receive_key(
+    ufvk: String,
+    account_index: u32,
+    network: String,
+    app_version: String,
+) -> Result<String, String> {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        let network = crate::wallet::keys::parse_network(&network)?;
+        crate::wallet::sync::bonsai::ledger::prepare_receive_key(
+            network,
+            &ufvk,
+            account_index,
+            &app_version,
+        )
+        .and_then(crate::wallet::keys::stage_receive_key)
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        let _ = (ufvk, account_index, network, app_version);
+        Err("Ledger PQ transparent support is disabled".into())
+    }
+}
+
 /// Build the Zcash app's UFVK request without opening a desktop transport.
 pub fn ledger_build_ufvk_apdu_plan(account_index: u32) -> Result<LedgerUfvkApduPlan, String> {
     // Bluetooth pairs on mainnet only; see `ledger_parse_mobile_ufvk_responses`.

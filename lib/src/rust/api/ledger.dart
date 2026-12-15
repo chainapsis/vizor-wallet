@@ -107,6 +107,20 @@ Future<LedgerAccountExport> ledgerExportAccount({
   appVersion: appVersion,
 );
 
+/// Prepare the first PQ transparent key while the approved Ledger is still connected.
+/// Dart receives a handle valid until import succeeds or another key is prepared.
+Future<String> ledgerPrepareReceiveKey({
+  required String ufvk,
+  required int accountIndex,
+  required String network,
+  required String appVersion,
+}) => RustLib.instance.api.crateApiLedgerLedgerPrepareReceiveKey(
+  ufvk: ufvk,
+  accountIndex: accountIndex,
+  network: network,
+  appVersion: appVersion,
+);
+
 /// Build the Zcash app's UFVK request without opening a desktop transport.
 Future<LedgerUfvkApduPlan> ledgerBuildUfvkApduPlan({
   required int accountIndex,

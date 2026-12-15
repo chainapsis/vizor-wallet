@@ -358,6 +358,7 @@ Future<AccountCreationResult> importHardwareAccount({
   required int zip32Index,
   BigInt? birthdayHeight,
   required String hardwareSignerKind,
+  String? hardwareReceiveKey,
 }) => RustLib.instance.api.crateApiWalletImportHardwareAccount(
   dbPath: dbPath,
   network: network,
@@ -367,6 +368,7 @@ Future<AccountCreationResult> importHardwareAccount({
   zip32Index: zip32Index,
   birthdayHeight: birthdayHeight,
   hardwareSignerKind: hardwareSignerKind,
+  hardwareReceiveKey: hardwareReceiveKey,
 );
 
 /// Backfill stored hardware accounts that predate authoritative Rust signer

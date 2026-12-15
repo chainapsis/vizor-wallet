@@ -166,7 +166,7 @@ impl Fixture {
             #[cfg(feature = "bonsai-hardware")]
             {
                 super::ledger::tests::connect(path, &uuid, &seed);
-                super::ledger::provision(path, &mut db, id, range, "test").unwrap();
+                super::ledger::provision(path, &mut db, id, range, Some("test")).unwrap();
             }
         } else {
             db.provision_pq_transparent_keys(id, &mut signer, range)
