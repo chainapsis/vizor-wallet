@@ -18,7 +18,10 @@ use zcash_address::{
 use zcash_client_backend::pq_transparent::payment::Destination;
 use zcash_keys::address::{Address, UnifiedAddress};
 use zcash_primitives::transaction::{builder::PcztParts, pq::pczt as pq_pczt, TxVersion};
-use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType};
+use zcash_protocol::{
+    consensus::{BlockHeight, BranchId, NetworkType},
+    value::Zatoshis,
+};
 use zip32::AccountId;
 
 use super::is_receiver;
@@ -216,11 +219,30 @@ pub fn replay_pczt_v3_and_signing_checks(data: &[u8]) {
             0
         };
         let out_comm = [data[52]; 32];
-        let mut pq_outputs =
-            vec![pq_pczt::Output::parse(send_val, 0, 1, out_comm, None, BTreeMap::new()).unwrap()];
+        let mut pq_outputs = vec![pq_pczt::Output::parse(
+            send_val,
+            0,
+            1,
+            out_comm,
+            None,
+            BTreeMap::new(),
+            None,
+            BTreeMap::new(),
+        )
+        .unwrap()];
         if has_change && change_val > 0 {
             pq_outputs.push(
-                pq_pczt::Output::parse(change_val, 0, 1, in_comm, None, BTreeMap::new()).unwrap(),
+                pq_pczt::Output::parse(
+                    change_val,
+                    0,
+                    1,
+                    in_comm,
+                    None,
+                    BTreeMap::new(),
+                    None,
+                    BTreeMap::new(),
+                )
+                .unwrap(),
             );
         }
         let expected_fee = coin_val - (send_val + if has_change { change_val } else { 0 });
@@ -229,14 +251,16 @@ pub fn replay_pczt_v3_and_signing_checks(data: &[u8]) {
             txid,
             u32::from(data[53] % 4),
             None,
+            None,
+            None,
+            None,
             coin_val,
             0,
             1,
             in_comm,
-            body.0,
-            None,
-            None,
-            None,
+            Some(body.0),
+            BTreeMap::new(),
+            BTreeMap::new(),
             BTreeMap::new(),
         )
         .unwrap();
@@ -247,6 +271,8 @@ pub fn replay_pczt_v3_and_signing_checks(data: &[u8]) {
             consensus_branch_id: BranchId::Nu8,
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(40),
+            fee: Zatoshis::from_u64(expected_fee).unwrap(),
+            zip233_amount: Zatoshis::ZERO,
             transparent: None,
             sapling: None,
             orchard: None,

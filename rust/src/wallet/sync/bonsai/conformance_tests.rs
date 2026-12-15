@@ -48,8 +48,8 @@ use zcash_protocol::{
 use zip32::{fingerprint::SeedFingerprint, AccountId};
 
 use super::{
-    discard, execute, is_receiver, open_wallet_db_for_read, propose, quote, recover_unsigned,
-    refresh, should_route, signing_checks, Request, REQUESTS,
+    discard, execute, is_receiver, open_wallet_db_for_read, pq_key_origin, propose, quote,
+    recover_unsigned, refresh_at, should_route, signing_checks, Request, RequestState, REQUESTS,
 };
 use crate::wallet::{
     db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT},
@@ -150,13 +150,7 @@ fn derive_keys_for_seed(
 }
 
 fn origin_for(fp: &SeedFingerprint, rec: &PqPublicKeyRecord) -> KeyOrigin {
-    KeyOrigin::new(
-        fp.to_bytes(),
-        u32::from(rec.origin.account),
-        rec.origin.index.index(),
-        rec.origin.policy.profile.code(),
-        1,
-    )
+    pq_key_origin(fp, rec.origin.account, rec)
 }
 
 fn selected_coin_for(
@@ -209,6 +203,7 @@ fn make_pczt_with_pq(
     pq_outputs: Vec<pq_pczt::Output>,
     target: BlockHeight,
 ) -> ::pczt::v3::Pczt {
+    let fee = base.fee().unwrap();
     let pq_bundle = pq_pczt::Bundle::parse(pq_inputs, pq_outputs).unwrap();
     let parts = PcztParts {
         params: WalletNetwork::Regtest,
@@ -216,6 +211,8 @@ fn make_pczt_with_pq(
         consensus_branch_id: BranchId::Nu8,
         lock_time: 0,
         expiry_height: base.expiry_height(),
+        fee,
+        zip233_amount: Zatoshis::ZERO,
         transparent: None,
         sapling: None,
         orchard: None,
@@ -230,7 +227,7 @@ fn make_pczt_with_pq(
 // ---------------------------------------------------------------------------
 
 #[test]
-fn key_4_vizor_entrypoints_refuse_mainnet_even_when_bonsai_configured() {
+fn key_4_vizor_entrypoints_gate_mainnet_before_nu8_and_reject_cross_network_receivers() {
     init_regtest_activations_on_thread();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mainnet.db");
@@ -241,6 +238,7 @@ fn key_4_vizor_entrypoints_refuse_mainnet_even_when_bonsai_configured() {
         keys::init_db_and_create_account(path_str, WalletNetwork::Main, &seed, None, "Main")
             .unwrap();
 
+    // Unsynced mainnet wallet must refuse PQ key provisioning/issuance.
     let err = keys::receive_bonsai_address(
         path_str,
         WalletNetwork::Main,
@@ -248,8 +246,31 @@ fn key_4_vizor_entrypoints_refuse_mainnet_even_when_bonsai_configured() {
         Some(mnemonic.as_bytes()),
     )
     .unwrap_err();
-    assert!(err.contains("Regtest"), "unexpected error: {err}");
+    assert!(
+        err.contains("Sync before issuing") || err.contains("not activated"),
+        "unexpected unsynced mainnet error: {err}"
+    );
 
+    // Synced mainnet wallet below NU8 activation must refuse pre-activation provisioning.
+    let nu8 = crate::wallet::network::bonsai_activation(WalletNetwork::Main)
+        .expect("Mainnet NU8 height scheduled in zakura-protocol 7.0.0");
+    let mut db = open_wallet_db_for_read(path_str, WalletNetwork::Main).unwrap();
+    db.update_chain_tip(BlockHeight::from_u32(u32::from(nu8).saturating_sub(10)))
+        .unwrap();
+    drop(db);
+    assert!(
+        keys::receive_bonsai_address(
+            path_str,
+            WalletNetwork::Main,
+            &uuid,
+            Some(mnemonic.as_bytes()),
+        )
+        .is_err(),
+        "mainnet receive_bonsai_address must refuse provisioning before NU8 activation"
+    );
+
+    // Cross-network receiver separation: regtest PQ receiver must not route on mainnet,
+    // and mainnet PQ receiver must not match on regtest.
     let main_tu = UnifiedAddress::from_pq_transparent_receiver(
         PqScheme::Bonsai,
         [0x77; 32],
@@ -258,7 +279,25 @@ fn key_4_vizor_entrypoints_refuse_mainnet_even_when_bonsai_configured() {
     )
     .to_zcash_address(NetworkType::Main)
     .to_string();
-    assert!(should_route(path_str, WalletNetwork::Main, &uuid, &main_tu).is_err());
+    let regtest_tu = UnifiedAddress::from_pq_transparent_receiver(
+        PqScheme::Bonsai,
+        [0x77; 32],
+        None,
+        None,
+    )
+    .to_zcash_address(NetworkType::Regtest)
+    .to_string();
+    assert!(!is_receiver(&main_tu, WalletNetwork::Regtest));
+    assert!(!is_receiver(&regtest_tu, WalletNetwork::Main));
+    assert!(is_receiver(&main_tu, WalletNetwork::Main));
+    assert_eq!(
+        should_route(path_str, WalletNetwork::Main, &uuid, &regtest_tu).unwrap(),
+        false
+    );
+    assert_eq!(
+        should_route(path_str, WalletNetwork::Main, &uuid, &main_tu).unwrap(),
+        true
+    );
 }
 
 #[test]
@@ -282,7 +321,7 @@ fn key_6_profile_and_pubkey_survive_wallet_reopen_and_seed_restore() {
 
     let conn = open_wallet_raw_conn_with_timeout(&path1_s, READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute(
-        "UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=20,target_hash=?1",
+        "UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",
         [vec![0u8; 32]],
     )
     .unwrap();
@@ -321,7 +360,7 @@ fn key_6_profile_and_pubkey_survive_wallet_reopen_and_seed_restore() {
     let conn2 = open_wallet_raw_conn_with_timeout(&path2_s, READ_DB_BUSY_TIMEOUT).unwrap();
     conn2
         .execute(
-            "UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=20,target_hash=?1",
+            "UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",
             [vec![0u8; 32]],
         )
         .unwrap();
@@ -374,11 +413,7 @@ proptest! {
 }
 
 #[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-11, VIZOR-LOCAL #1339): Vizor bonsai::is_receiver rejects unknown PQ scheme 0x7f instead of accepting any format-0 0x04 receiver"
-)]
-fn address_11_strict_vizor_routes_unknown_scheme_pq_receiver_verbatim() {
+fn address_11_vizor_routes_unknown_scheme_pq_receiver_verbatim() {
     init_regtest_activations_on_thread();
     let raw_7f = UnifiedAddress::from_pq_transparent_receiver(
         PqScheme::Unknown(0x7f),
@@ -395,11 +430,7 @@ fn address_11_strict_vizor_routes_unknown_scheme_pq_receiver_verbatim() {
 }
 
 #[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (address-2): Vizor bonsai::is_receiver delegates to Address::decode which accepts non-zero Bech32m padding bits and extra zero groups"
-)]
-fn address_2_strict_vizor_is_receiver_rejects_noncanonical_bech32m_padding() {
+fn address_2_vizor_is_receiver_rejects_noncanonical_bech32m_padding() {
     init_regtest_activations_on_thread();
     let produced =
         pq_lookup::encode(NetworkType::Regtest, PqReceiver::new(PqScheme::Bonsai, [0x42; 32]));
@@ -444,6 +475,8 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_tampered_chang
 
     let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, target).unwrap();
     let req_good = Request {
+        state: RequestState::Ready,
+        network: WalletNetwork::Regtest,
         path: String::new(),
         account: AccountUuid::from_uuid(Uuid::nil()),
         flow: "flow".into(),
@@ -453,10 +486,19 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_tampered_chang
         legacy: vec![],
         pq_keys: vec![keys[0]],
         change_index: Some(0),
+        #[cfg(feature = "bonsai-hardware")]
+        shielding: None,
     };
     assert!(
-        signing_checks::change(&req_good, &quoted.pczt, &mut signer, AccountId::ZERO, target)
-            .is_ok(),
+        signing_checks::change(
+            &req_good,
+            &quoted.pczt,
+            &mut signer,
+            &fp,
+            AccountId::ZERO,
+            target
+        )
+        .is_ok(),
         "genuine change at index 0 must pass signing_checks::change"
     );
 
@@ -465,7 +507,7 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_tampered_chang
         quoted.pczt.pq_transparent().outputs().to_vec();
     let change_pos = tampered_outputs
         .iter()
-        .position(|o| o.key_origin().is_some())
+        .position(|o| !o.key_origins().is_empty())
         .expect("find change output");
     let orig_change = &tampered_outputs[change_pos];
     tampered_outputs[change_pos] = pq_pczt::Output::parse(
@@ -473,7 +515,9 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_tampered_chang
         orig_change.txout().format(),
         orig_change.txout().scheme(),
         [0xBB; 32],
-        orig_change.key_origin().cloned(),
+        None,
+        orig_change.key_origins().clone(),
+        None,
         BTreeMap::new(),
     )
     .unwrap();
@@ -484,18 +528,21 @@ fn transaction_5_vizor_signing_checks_accepts_genuine_and_rejects_tampered_chang
         target,
     );
     assert!(
-        signing_checks::change(&req_good, &tampered_pczt, &mut signer, AccountId::ZERO, target)
-            .is_err(),
+        signing_checks::change(
+            &req_good,
+            &tampered_pczt,
+            &mut signer,
+            &fp,
+            AccountId::ZERO,
+            target
+        )
+        .is_err(),
         "replaced change commitment in PCZT must fail signing_checks::change"
     );
 }
 
 #[test]
-#[cfg_attr(
-    not(feature = "bonsai-conformance-strict"),
-    ignore = "CONFORMANCE GAP (transaction-5, VIZOR-LOCAL #1338): signing_checks::change uses outputs().iter().any(...) so a split-change PCZT carrying genuine change PLUS a second attacker-owned output labelled with a key_origin passes check"
-)]
-fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_change() {
+fn transaction_5_vizor_signing_checks_rejects_split_hostile_labelled_change() {
     let seed = SecretVec::new(vec![0x52u8; 64]);
     let (fp, keys) = derive_keys_for_seed(&seed, 3);
     let (_funding, sel) = selected_coin_for(&fp, &keys[0], 5, 2_000_000);
@@ -523,7 +570,9 @@ fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_
         .iter()
         .position(|o| o.txout().commitment() == &attacker_commitment)
         .expect("find attacker output");
-    pq_outputs[hostile_idx].set_key_origin(origin_for(&fp, &keys[2]));
+    pq_outputs[hostile_idx]
+        .set_key_origin(&keys[2].public_key, origin_for(&fp, &keys[2]))
+        .unwrap();
     let hostile_pczt = make_pczt_with_pq(
         &quoted.pczt,
         quoted.pczt.pq_transparent().inputs().to_vec(),
@@ -533,6 +582,8 @@ fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_
 
     let mut signer = SeedPqSigner::new(&seed, &WalletNetwork::Regtest, target).unwrap();
     let req = Request {
+        state: RequestState::Ready,
+        network: WalletNetwork::Regtest,
         path: String::new(),
         account: AccountUuid::from_uuid(Uuid::nil()),
         flow: "flow".into(),
@@ -542,9 +593,19 @@ fn transaction_5_strict_vizor_signing_checks_must_reject_split_hostile_labelled_
         legacy: vec![],
         pq_keys: vec![keys[0]],
         change_index: Some(0),
+        #[cfg(feature = "bonsai-hardware")]
+        shielding: None,
     };
     assert!(
-        signing_checks::change(&req, &hostile_pczt, &mut signer, AccountId::ZERO, target).is_err(),
+        signing_checks::change(
+            &req,
+            &hostile_pczt,
+            &mut signer,
+            &fp,
+            AccountId::ZERO,
+            target
+        )
+        .is_err(),
         "signing_checks::change MUST refuse a PCZT containing ANY output with a mismatched key_origin"
     );
 }
@@ -574,7 +635,7 @@ fn settlement_4_vizor_receive_persists_issued_end_in_sqlite() {
 
     let conn = open_wallet_raw_conn_with_timeout(&path_s, READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute(
-        "UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=20,target_hash=?1",
+        "UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",
         [vec![0u8; 32]],
     )
     .unwrap();
@@ -585,16 +646,16 @@ fn settlement_4_vizor_receive_persists_issued_end_in_sqlite() {
         .expect("receiver shown");
 
     let conn2 = open_wallet_raw_conn_with_timeout(&path_s, READ_DB_BUSY_TIMEOUT).unwrap();
-    let issued_end: u32 = conn2
+    let issued_count: u32 = conn2
         .query_row(
-            "SELECT issued_end FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",
+            "SELECT COUNT(*) FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.issued=1",
             [id.expose_uuid()],
             |r| r.get(0),
         )
         .unwrap();
     assert_eq!(
-        issued_end, 1,
-        "issued_end must be durably committed in SQLite when receiver `{shown}` is returned"
+        issued_count, 1,
+        "issued key flag must be durably committed in SQLite when receiver `{shown}` is returned"
     );
 }
 
@@ -622,7 +683,7 @@ fn settlement_5_vizor_refresh_refuses_regtest_server_without_pq_support() {
 
         // Regtest server WITHOUT PQ support (`chain_name = "regtest"`, `pq_transparent_support = false`)
         let non_pq_lwd = CapturingLwd::start_for_bonsai_regtest_without_pq_support(20).await;
-        let err = refresh(
+        let err = refresh_at(
             &path_s,
             &non_pq_lwd.url,
             &uuid,
@@ -648,7 +709,7 @@ fn settlement_5_vizor_refresh_refuses_regtest_server_without_pq_support() {
 
         // Positive control: same wallet succeeds against a PQ-capable Regtest server
         let pq_lwd = CapturingLwd::start_for_bonsai(20).await;
-        assert!(refresh(
+        assert!(refresh_at(
             &path_s,
             &pq_lwd.url,
             &uuid,
@@ -701,7 +762,7 @@ impl SeededBonsaiWallet {
             .unwrap();
         let conn = open_wallet_raw_conn_with_timeout(&path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.execute(
-            "UPDATE pq_transparent_key_pools SET initial_scan_required=0,target_height=20,target_hash=?1",
+            "UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",
             [vec![0u8; 32]],
         )
         .unwrap();
@@ -762,7 +823,7 @@ impl SeededBonsaiWallet {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,key_index,value_zat) VALUES(?1,0,?2,0,2000000)",
+            "INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) VALUES(?1,0,?2,0,0,2000000)",
             rusqlite::params![funding.txid().as_ref(), acc_row],
         )
         .unwrap();
@@ -789,7 +850,7 @@ impl SeededBonsaiWallet {
     fn issued_end(&self) -> u32 {
         let conn = open_wallet_raw_conn_with_timeout(&self.path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.query_row(
-            "SELECT issued_end FROM pq_transparent_key_pools p JOIN accounts a ON a.id=p.account_id WHERE a.uuid=?1",
+            "SELECT COUNT(*) FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.issued=1",
             [self.id.expose_uuid()],
             |r| r.get(0),
         )
@@ -963,7 +1024,7 @@ fn budget_4_vizor_storing_signed_payment_again_is_idempotent_with_identical_byte
     let mut pczt =
         ::pczt::v3::Pczt::parse(&req.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
     let mut signer = SeedPqSigner::new(&w.seed, &WalletNetwork::Regtest, 21.into()).unwrap();
-    pczt.sign_bonsai(&req.funding, |r| {
+    pczt.sign_bonsai(|r| {
         let key = req
             .pq_keys
             .iter()

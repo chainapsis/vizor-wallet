@@ -4,16 +4,20 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcash_wallet/l10n/app_localizations.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
-import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/features/home/widgets/home_balance_breakdown.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 
 /// Deterministic property-style and widget boundary tests for the Flutter/Dart
 /// Bonsai layer: `QuantumSafeOperationLifecycle` concurrency invariants,
-/// default Regtest build-define gating, and hardware-account omission in
-/// `BonsaiReceiveButton`.
+/// NU8 activation gating, and hardware-account omission in
+/// `quantumSafeReceiveAvailableProvider` and `homeShowsQuantumSafe`.
 void main() {
   group('QuantumSafeOperationLifecycle randomized concurrency invariants', () {
     test('50 randomized concurrent operation / quiesce / resume sequences never deadlock or leak leases', () async {
@@ -107,115 +111,154 @@ void main() {
     });
   });
 
-  group('Bonsai Regtest build-define & config gating', () {
-    test('default test build does not claim bonsaiRegtestConfigured without defines', () {
-      expect(bonsaiRegtestConfigured, isFalse);
-      expect(kBonsaiNu71Height, -1);
-      expect(kBonsaiActivationHeight, -1);
-    });
-
-    test('bonsaiRegtestConfiguredProvider defaults to false in non-regtest builds', () {
+  group('Post-quantum capability & NU8 activation gating', () {
+    test('bonsaiConfiguredProvider reflects compiled-in SDK capability', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      expect(container.read(bonsaiRegtestConfiguredProvider), isFalse);
+      expect(bonsaiConfigured, isTrue);
+      expect(container.read(bonsaiConfiguredProvider), isTrue);
     });
 
-    testWidgets('BonsaiReceiveButton hides itself when bonsaiRegtestConfigured is false', (tester) async {
-      final swAccount = AccountInfo(
-        uuid: '00000000-0000-0000-0000-000000000001',
-        name: 'software',
-        order: 0,
-        isHardware: false,
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            bonsaiRegtestConfiguredProvider.overrideWithValue(false),
-            accountProvider.overrideWith(
-              () => _StaticAccountNotifier(
-                AccountState(
-                  accounts: [swAccount],
-                  activeAccountUuid: swAccount.uuid,
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(body: BonsaiReceiveButton()),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsNothing);
-    });
-  });
-
-  group('Hardware account omission gate in UI (device-1..8)', () {
-    testWidgets('positive control: BonsaiReceiveButton renders for software account when Bonsai is enabled', (tester) async {
-      final swAccount = AccountInfo(
-        uuid: '00000000-0000-0000-0000-000000000001',
-        name: 'software',
-        order: 0,
-        isHardware: false,
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            bonsaiRegtestConfiguredProvider.overrideWithValue(true),
-            accountProvider.overrideWith(
-              () => _StaticAccountNotifier(
-                AccountState(
-                  accounts: [swAccount],
-                  activeAccountUuid: swAccount.uuid,
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(body: BonsaiReceiveButton()),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsOneWidget);
-    });
-
-    for (final kind in HardwareSignerKind.values) {
-      testWidgets('BonsaiReceiveButton hides itself for ${kind.name} hardware account even when Bonsai is enabled', (tester) async {
-        final hwAccount = AccountInfo(
-          uuid: '00000000-0000-0000-0000-000000000002',
-          name: kind.name,
+    testWidgets(
+      'receive and home PQ surfaces stay hidden when postQuantumActiveProvider is false',
+      (tester) async {
+        final swAccount = AccountInfo(
+          uuid: '00000000-0000-0000-0000-000000000001',
+          name: 'software',
           order: 0,
-          isHardware: true,
-          hardwareSignerKind: kind,
+          isHardware: false,
         );
+        late bool receiveAvailable;
+        late bool homeVisible;
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              bonsaiRegtestConfiguredProvider.overrideWithValue(true),
+              postQuantumActiveProvider.overrideWithValue(false),
+              bonsaiHardwareEnabledProvider.overrideWithValue(false),
+              rpcEndpointProvider.overrideWith(_StaticRpcEndpointNotifier.new),
               accountProvider.overrideWith(
                 () => _StaticAccountNotifier(
                   AccountState(
-                    accounts: [hwAccount],
-                    activeAccountUuid: hwAccount.uuid,
+                    accounts: [swAccount],
+                    activeAccountUuid: swAccount.uuid,
                   ),
                 ),
               ),
             ],
-            child: const MaterialApp(
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(body: BonsaiReceiveButton()),
+            child: MaterialApp(
+              home: Consumer(
+                builder: (context, ref, _) {
+                  receiveAvailable = ref.watch(
+                    quantumSafeReceiveAvailableProvider,
+                  );
+                  homeVisible = homeShowsQuantumSafe(ref);
+                  return const SizedBox.shrink();
+                },
+              ),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('receive_quantum_safe_button')), findsNothing);
-      });
+        expect(receiveAvailable, isFalse);
+        expect(homeVisible, isFalse);
+      },
+    );
+  });
+
+  group('Hardware account omission gate in UI (device-1..8)', () {
+    testWidgets(
+      'positive control: receive and home PQ surfaces enable for software account when NU8 is active',
+      (tester) async {
+        final swAccount = AccountInfo(
+          uuid: '00000000-0000-0000-0000-000000000001',
+          name: 'software',
+          order: 0,
+          isHardware: false,
+        );
+        late bool receiveAvailable;
+        late bool homeVisible;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              postQuantumActiveProvider.overrideWithValue(true),
+              bonsaiHardwareEnabledProvider.overrideWithValue(false),
+              rpcEndpointProvider.overrideWith(_StaticRpcEndpointNotifier.new),
+              accountProvider.overrideWith(
+                () => _StaticAccountNotifier(
+                  AccountState(
+                    accounts: [swAccount],
+                    activeAccountUuid: swAccount.uuid,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              home: Consumer(
+                builder: (context, ref, _) {
+                  receiveAvailable = ref.watch(
+                    quantumSafeReceiveAvailableProvider,
+                  );
+                  homeVisible = homeShowsQuantumSafe(ref);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(receiveAvailable, isTrue);
+        expect(homeVisible, isTrue);
+      },
+    );
+
+    for (final kind in HardwareSignerKind.values) {
+      testWidgets(
+        'receive and home PQ surfaces stay hidden for ${kind.name} hardware account even when NU8 is active',
+        (tester) async {
+          final hwAccount = AccountInfo(
+            uuid: '00000000-0000-0000-0000-000000000002',
+            name: kind.name,
+            order: 0,
+            isHardware: true,
+            hardwareSignerKind: kind,
+          );
+          late bool receiveAvailable;
+          late bool homeVisible;
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                postQuantumActiveProvider.overrideWithValue(true),
+                bonsaiHardwareEnabledProvider.overrideWithValue(false),
+                rpcEndpointProvider.overrideWith(
+                  _StaticRpcEndpointNotifier.new,
+                ),
+                accountProvider.overrideWith(
+                  () => _StaticAccountNotifier(
+                    AccountState(
+                      accounts: [hwAccount],
+                      activeAccountUuid: hwAccount.uuid,
+                    ),
+                  ),
+                ),
+              ],
+              child: MaterialApp(
+                home: Consumer(
+                  builder: (context, ref, _) {
+                    receiveAvailable = ref.watch(
+                      quantumSafeReceiveAvailableProvider,
+                    );
+                    homeVisible = homeShowsQuantumSafe(ref);
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(receiveAvailable, isFalse);
+          expect(homeVisible, isFalse);
+        },
+      );
     }
   });
 }
@@ -226,4 +269,9 @@ class _StaticAccountNotifier extends AccountNotifier {
 
   @override
   Future<AccountState> build() async => _state;
+}
+
+class _StaticRpcEndpointNotifier extends RpcEndpointNotifier {
+  @override
+  RpcEndpointConfig build() => defaultRpcEndpointConfig('main');
 }

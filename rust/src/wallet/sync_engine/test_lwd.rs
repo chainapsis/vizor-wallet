@@ -455,7 +455,9 @@ impl CapturingLwd {
                                 } else if path.ends_with("/GetAddressUtxos") && pq {
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&*utxos.lock().unwrap())))
-                                } else if path.ends_with("/GetBlock") && pq {
+                                } else if path.ends_with("/GetBlock")
+                                    && (pq || matches!(network, WalletNetwork::Regtest))
+                                {
                                     // PQ discovery checks the tip hash after each key's read.
                                     let message = CompactBlock {
                                         height: tip_height,
