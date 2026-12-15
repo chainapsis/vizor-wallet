@@ -2271,7 +2271,8 @@ fn automatic_pq_refresh_requires_provisioned_keys() {
     assert!(!has_pq_keys(&conn, unknown).unwrap());
 }
 
-fn tex_address() -> String {
+/// A Regtest TEX address paying the P2PKH hash `[5; 20]`.
+pub(super) fn tex_address() -> String {
     use zcash_address::ToAddress;
     zcash_address::ZcashAddress::from_tex(zcash_protocol::consensus::NetworkType::Regtest, [5; 20])
         .to_string()

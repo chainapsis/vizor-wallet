@@ -77,6 +77,10 @@ on each OS with compatible firmware.
   the funding source in Send. Vizor proves the output locally and streams
   the complete Ironwood bundle for review before requesting PQ signatures.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
+- Quantum-Safe coins pay a TEX address through two reviews in one session.
+  The first is the Quantum-Safe payment to one of the account's ZIP 320
+  ephemeral addresses. The second is an ordinary transparent payment from that
+  address to the TEX, signed with the Zcash app's usual full signing.
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw preview the full
   balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps

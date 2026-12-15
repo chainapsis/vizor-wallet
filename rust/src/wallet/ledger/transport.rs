@@ -143,6 +143,13 @@ fn response_context(
 }
 
 impl LedgerTransport {
+    /// The operation this transport runs under, with the deadline its signatures
+    /// have extended.
+    #[cfg(feature = "bonsai-hardware")]
+    pub(super) fn operation(&self) -> OperationContext {
+        self.operation
+    }
+
     pub(super) fn connect(operation: OperationContext) -> Result<Self, String> {
         Self::connect_for(operation, TransportPurpose::Device)
     }
