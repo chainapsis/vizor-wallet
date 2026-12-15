@@ -77,9 +77,12 @@ on each OS with compatible firmware.
   the funding source in Send. Vizor proves the output locally and streams
   the complete Ironwood bundle for review before requesting PQ signatures.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
-- At most 32 Quantum-Safe inputs and 10 outputs per payment. Max spends the 32
-  largest coins. An amount that needs more is refused before review, with a
-  message saying how much the account can send now.
+- At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
+  Max quotes a signable amount. Vault Deposit and Withdraw preview the full
+  balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps
+  the draft and offers the amount the device can sign now. The user must
+  apply that suggestion explicitly. This also applies to deposits exceeding
+  the 32-action Ironwood limit and to new proposals after cancellation.
   Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/33).
   Older builds also report version `3.13.0` and reject payments above eight inputs.
 - Change stays in the selected pool. For Quantum-Safe funding the device checks the change key.

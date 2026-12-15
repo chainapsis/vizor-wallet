@@ -1,8 +1,8 @@
 //! Flutter Rust Bridge surface for the experimental Ledger integration.
 
 use crate::wallet::ledger;
-use flutter_rust_bridge::DartFnFuture;
 pub use crate::wallet::ledger::LedgerAppSupport;
+use flutter_rust_bridge::DartFnFuture;
 use sha2::{Digest, Sha256};
 
 /// Public account material approved by the user on the Ledger device.
@@ -949,10 +949,7 @@ pub fn ledger_sign_with_progress(
 
 /// BLE transport for [ledger_export_account_with_receive_key]. Commands are issued by the same Rust signer as USB.
 pub fn ledger_mobile_export_account_with_receive_key(
-    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
-        + Send
-        + Sync
-        + 'static,
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
     account_index: u32,
     network: String,
     app_version: String,
@@ -981,10 +978,7 @@ pub fn ledger_mobile_export_account_with_receive_key(
 
 /// BLE transport for [ledger_bonsai_refresh]. Commands are issued by the same Rust signer as USB.
 pub fn ledger_mobile_bonsai_refresh(
-    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
-        + Send
-        + Sync
-        + 'static,
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
     db_path: String,
     network: String,
     lightwalletd_url: String,
@@ -1026,10 +1020,7 @@ pub fn ledger_mobile_bonsai_refresh(
 
 /// BLE transport for [ledger_bonsai_execute_proposal]. Commands are issued by the same Rust signer as USB.
 pub fn ledger_mobile_bonsai_execute_proposal(
-    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>>
-        + Send
-        + Sync
-        + 'static,
+    exchange: impl Fn(LedgerApduCommand) -> DartFnFuture<Vec<u8>> + Send + Sync + 'static,
     db_path: String,
     network: String,
     lightwalletd_url: String,
