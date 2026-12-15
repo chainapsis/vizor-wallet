@@ -816,6 +816,12 @@ async fn rebroadcast_pending(
                 continue;
             }
         };
+        if crate::wallet::sync_engine::check_broadcast_branch(channel, bonsai_network(), &raw)
+            .await
+            .is_err()
+        {
+            continue;
+        }
         let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -1760,7 +1766,12 @@ async fn checked_for_broadcast(
             .pq_transparent_payment_for_broadcast(proposal, client)
             .await
         {
-            Ok(raw) => return Ok(raw),
+            Ok(raw) => {
+                crate::wallet::sync_engine::check_broadcast_branch(client, bonsai_network(), &raw)
+                    .await
+                    .map_err(error)?;
+                return Ok(raw);
+            }
             Err(e) => error(e),
         };
         let mut live = crate::wallet::sync_engine::get_latest_block(client)
@@ -2013,14 +2024,15 @@ async fn execute_in_context(
         )
         .await
         .map_err(error)?;
-        let live = crate::wallet::sync_engine::get_latest_block(&mut client)
+        let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, r.network)
             .await
             .map_err(error)?;
-        Ok::<_, String>((client, live))
+        Ok::<_, String>((client, payment))
     }
     .await;
     // Nothing is stored or sent yet, so a Keystone's signature stays usable.
-    let (mut client, live) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
+    let (mut client, payment) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
+    let live = payment.tip().clone();
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
     let (signed, durable) = tokio::task::block_in_place(move || {
@@ -2042,6 +2054,18 @@ async fn execute_in_context(
             if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
                 *on_drop = Some(RequestState::Ready);
                 return Err(SYNC_REQUIRED.into());
+            }
+            // The durable request was already reviewed. A new ID or a shorter
+            // expiry needs a new quote, never a rewrite of its signing bytes.
+            let reviewed = Pczt::parse(&r.envelope, &r.network, height)
+                .map_err(|_| "Invalid reviewed payment")?;
+            if reviewed.transaction_branch() != payment.branch()
+                || payment
+                    .checked_expiry(reviewed.expiry_height())
+                    .map_err(error)?
+                    != reviewed.expiry_height()
+            {
+                return Err("Payment branch changed. Review a new payment.".into());
             }
             let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
