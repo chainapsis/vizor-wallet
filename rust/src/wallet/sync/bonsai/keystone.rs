@@ -66,6 +66,7 @@ struct KeyRequest {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 struct KeyReply {
     seed_fingerprint: [u8; 32],
     network: Network,
@@ -93,6 +94,91 @@ pub(super) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), Stri
         );",
     )
     .map_err(error)
+}
+
+/// Receiver 0 of a Keystone account, which the device's connect export carries.
+pub(crate) struct ConnectKey {
+    pub(crate) account: u32,
+    public_key: Vec<u8>,
+}
+
+/// Stages the key a Keystone connect export carries for account `account` and `ufvk`, so
+/// its import stores the key and the account needs no key request for receiver 0. Stages
+/// nothing for a reply of another seed, account, network or receiver, or while Bonsai is
+/// off.
+pub(crate) fn stage_connect_key(seed_fingerprint: &[u8], account: u32, ufvk: &str, reply: &[u8]) {
+    let network = bonsai_network();
+    let Some((reply, rest)) = reply
+        .strip_prefix(KEY_REPLY)
+        .and_then(|body| postcard::take_from_bytes::<KeyReply>(body).ok())
+    else {
+        return;
+    };
+    let key = match reply.public_keys.as_slice() {
+        [public_key] => ConnectKey {
+            account,
+            public_key: public_key.clone(),
+        },
+        _ => return,
+    };
+    if !rest.is_empty()
+        || reply.seed_fingerprint.as_slice() != seed_fingerprint
+        || reply.network != self::network()
+        || reply.account != account
+        || reply.start != 0
+        || zcash_keys::keys::UnifiedFullViewingKey::decode(&network, ufvk).is_err()
+        || connect_receiver(network, &key).is_err()
+    {
+        return;
+    }
+    let staged = keys::stage_receive_key(keys::HardwareReceiveKey {
+        ufvk: ufvk.into(),
+        material: keys::PreparedReceiveKey::Keystone(key),
+    });
+    if let Err(e) = staged {
+        log::warn!("Keystone connect key not staged: {e}");
+    }
+}
+
+/// The Quantum-Safe receiver of `key`. Fails while Bonsai is off on `network`.
+fn connect_receiver(network: WalletNetwork, key: &ConnectKey) -> Result<BonsaiReceiver, String> {
+    let account =
+        zip32::AccountId::try_from(key.account).map_err(|_| "Invalid Keystone account")?;
+    BonsaiReceiver::from_provisioned_key(
+        &network,
+        &record(account, 0, &key.public_key)?,
+        bonsai_activation(network).ok_or("Bonsai is not configured")?,
+    )
+    .map_err(|_| "Invalid Keystone receive key for this network".to_owned())
+}
+
+/// Readies the wallet at `path` to store `key` with its account's import, and returns its
+/// receiver.
+pub(crate) fn prepare_connect_key(
+    path: &str,
+    network: WalletNetwork,
+    key: &ConnectKey,
+) -> Result<BonsaiReceiver, String> {
+    let receiver = connect_receiver(network, key)?;
+    create_device_keys(&open_wallet_raw_conn_with_timeout(
+        path,
+        READ_DB_BUSY_TIMEOUT,
+    )?)?;
+    Ok(receiver)
+}
+
+/// Stores `key` for account `id` in its import's transaction. Discovery gives it to the SDK
+/// through [`provision_stored`].
+pub(crate) fn store_connect_key(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+    id: AccountUuid,
+    key: &ConnectKey,
+) -> rusqlite::Result<()> {
+    ext.execute(
+        "INSERT INTO ext_vizor_bonsai_device_keys VALUES (?1, 0, ?2)",
+        params![id.expose_uuid(), key.public_key],
+    )?;
+    Ok(())
 }
 
 /// Writes `message` after its magic prefix.
@@ -721,6 +807,97 @@ mod tests {
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
         assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
+        assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
+    }
+
+    /// The key in a connect export is stored when its account is imported, so the
+    /// account's first key request finds every key it needs. A reply for another seed is
+    /// not staged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connect_export_key_needs_no_key_request() {
+        use crate::wallet::network::{
+            configure_bonsai, configure_regtest_nu6_3_activation_height,
+            configure_regtest_nu7_activation_height,
+        };
+        use ur_registry::zcash::{
+            zcash_accounts::ZcashAccounts,
+            zcash_unified_full_viewing_key::ZcashUnifiedFullViewingKey,
+        };
+        use zcash_client_backend::data_api::WalletWrite;
+
+        configure_regtest_nu6_3_activation_height(2).unwrap();
+        configure_regtest_nu7_activation_height(2).unwrap();
+        configure_bonsai(2, 5).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let network = WalletNetwork::Regtest;
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        let fingerprint = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+            .unwrap()
+            .to_bytes();
+        let ufvk =
+            UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+                .unwrap()
+                .to_unified_full_viewing_key()
+                .encode(&network)
+                .unwrap();
+        let public_key = SeedPqSigner::new(&seed, &network, 21.into())
+            .unwrap()
+            .keygen_public(
+                zip32::AccountId::ZERO,
+                PqKeyPolicy::first_slice(),
+                PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+            )
+            .unwrap()[0]
+            .public_key
+            .to_vec();
+        let export = |seed_fingerprint| {
+            let reply = KeyReply {
+                seed_fingerprint,
+                network: Network::Regtest,
+                account: 0,
+                start: 0,
+                public_keys: vec![public_key.clone()],
+            };
+            let account = ZcashUnifiedFullViewingKey::new(ufvk.clone(), 0, None);
+            let mut accounts = ZcashAccounts::new(fingerprint.to_vec(), vec![account]);
+            accounts.set_bonsai_keys(vec![encode(KEY_REPLY, &reply).unwrap()]);
+            let cbor: Vec<u8> = accounts.try_into().unwrap();
+            crate::api::keystone::decode_accounts_from_cbor(cbor).unwrap();
+        };
+
+        let uuid = {
+            let _staging = keys::STAGING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+            export([7; 32]);
+            assert!(!keys::with_receive_key(None, &ufvk, |key| Ok(key.is_some())).unwrap());
+            export(fingerprint);
+            crate::api::wallet::import_hardware_account(
+                path.into(),
+                "regtest".into(),
+                "Keystone".into(),
+                ufvk.clone(),
+                fingerprint.to_vec(),
+                0,
+                None,
+                "keystone".into(),
+                None,
+            )
+            .unwrap()
+            .account_uuid
+        };
+        let id = keys::parse_account_uuid(&uuid).unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
+        assert!(has_pq_keys(&conn, id).unwrap());
+        open_wallet_db_for_read(path, network)
+            .unwrap()
+            .update_chain_tip(20.into())
+            .unwrap();
+        conn.execute(
+            "INSERT INTO blocks(height,hash,time,sapling_tree) VALUES(20,?1,1000,X'000000')",
+            [vec![0u8; 32]],
+        )
+        .unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
         assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
     }
 }

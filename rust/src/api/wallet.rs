@@ -1399,7 +1399,7 @@ pub fn import_hardware_account(
         let birthday_height = restored_birthday(network, birthday_height);
         let hardware_signer_kind = keys::HardwareSignerKind::parse(&hardware_signer_kind)?;
         let (account_uuid, unified_address) =
-            keys::with_receive_key(hardware_receive_key.as_deref(), |key| {
+            keys::with_receive_key(hardware_receive_key.as_deref(), &ufvk_string, |key| {
                 keys::import_hardware_account_with_key(
                     &db_path,
                     network,
