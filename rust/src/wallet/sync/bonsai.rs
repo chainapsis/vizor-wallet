@@ -889,6 +889,7 @@ fn select_quote(
         for end in 1..=source.selected.len() {
             match quote(&source.selected[..end], PaymentAmount::Max) {
                 Ok(q) if device.signs(&q.pczt, true) => best = Some((end, q)),
+                Err(payment::PaymentError::TooLarge) if best.is_some() => break,
                 Ok(_) => break,
                 Err(payment::PaymentError::InsufficientFunds) => {}
                 Err(e) => return Err(failed(e)),
@@ -897,10 +898,17 @@ fn select_quote(
         best.ok_or_else(insufficient)
     };
     let Some(value) = amount else {
-        let all = quote(&source.selected, PaymentAmount::Max).map_err(failed)?;
-        let Some(device) = device.filter(|d| !d.signs(&all.pczt, true)) else {
-            return Ok(all);
+        let all = quote(&source.selected, PaymentAmount::Max);
+        let Some(device) = device else {
+            return all.map_err(failed);
         };
+        // A large wallet can exceed the transaction size limit before we get
+        // a PCZT to check against the device. Try smaller prefixes in that case.
+        match all {
+            Ok(q) if device.signs(&q.pczt, true) => return Ok(q),
+            Ok(_) | Err(payment::PaymentError::TooLarge) => {}
+            Err(e) => return Err(failed(e)),
+        }
         let (end, max) = signable_max(device)?;
         source.truncate(end);
         return Ok(max);
