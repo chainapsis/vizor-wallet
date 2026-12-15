@@ -190,14 +190,14 @@ fn expired_send_proposal_error<P: Parameters>(
         .unwrap_or_else(|| error.to_string())
 }
 
-fn send_proposal_lock_expiry<P: Parameters>(
+pub(super) fn send_proposal_lock_expiry<P: Parameters>(
     network: &P,
     min_target_height: BlockHeight,
 ) -> BlockHeight {
     send_expiry_height_for_target(network, min_target_height)
 }
 
-fn send_proposal_is_expired<P: Parameters>(
+pub(super) fn send_proposal_is_expired<P: Parameters>(
     network: &P,
     min_target_height: BlockHeight,
     current_target_height: BlockHeight,
@@ -291,7 +291,7 @@ fn refuse_sapling_deposit_after_nu8<P: Parameters, FR, NoteRef>(
     Ok(())
 }
 
-fn send_expiry_height_for_live_tip<P: Parameters>(
+pub(super) fn send_expiry_height_for_live_tip<P: Parameters>(
     network: &P,
     min_target_height: BlockHeight,
     live_tip: u32,
@@ -793,7 +793,7 @@ static KEYSTONE_IMMEDIATE_MIGRATION_REQUESTS: OnceLock<
     Mutex<HashMap<String, StoredImmediateMigrationPczt>>,
 > = OnceLock::new();
 
-struct RetainAllNotes;
+pub(super) struct RetainAllNotes;
 
 impl<NoteRef> NoteRetention<NoteRef> for RetainAllNotes {
     fn should_retain_sapling(&self, _: &ReceivedNote<NoteRef, sapling_crypto::Note>) -> bool {
@@ -1156,6 +1156,10 @@ fn propose_send_with_request(
             "creating a send",
         )?;
 
+        let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
+
         let needs_sapling = proposal
             .steps()
             .iter()
@@ -1167,36 +1171,16 @@ fn propose_send_with_request(
             .map(|step| u64::from(step.balance().fee_required()))
             .sum();
 
-        ensure_send_outside_upgrade_edge(
-            &network,
-            BlockHeight::from(proposal.min_target_height()),
-        )?;
-        let input_refs = proposal_input_refs(&proposal);
-        let lock_expiry_height =
-            send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
-        let (id, _) = super::reserve_proposal_inputs(
+        let id = lock_and_store_proposal(
             &mut db,
             db_path,
             network,
-            input_refs,
-            lock_expiry_height,
+            account_id,
             send_flow_id,
+            proposal,
+            stored_tx_version,
+            purpose.ovk_policy(),
         )?;
-        let mut store = PROPOSAL_STORE
-            .lock()
-            .map_err(|e| format!("Lock proposal store: {e}"))?;
-        store.proposals.insert(
-            id,
-            StoredProposal {
-                proposal_id: id,
-                proposal,
-                proposed_tx_version: stored_tx_version,
-                network,
-                account_id,
-                send_flow_id: send_flow_id.to_string(),
-                ovk_policy: purpose.ovk_policy(),
-            },
-        );
 
         Ok(ProposalResult {
             proposal_id: id,
@@ -1204,6 +1188,47 @@ fn propose_send_with_request(
             fee_zatoshi: fee,
         })
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lock_and_store_proposal(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    send_flow_id: &str,
+    proposal: Proposal<WalletFeeRule, ReceivedNoteId>,
+    stored_tx_version: Option<TxVersion>,
+    ovk_policy: StoredOvkPolicy,
+) -> Result<u64, String> {
+    ensure_send_outside_upgrade_edge(&network, BlockHeight::from(proposal.min_target_height()))?;
+    let input_refs = proposal_input_refs(&proposal);
+    let lock_expiry_height =
+        send_proposal_lock_expiry(&network, BlockHeight::from(proposal.min_target_height()));
+    let (id, _) = super::reserve_proposal_inputs(
+        db,
+        db_path,
+        network,
+        input_refs,
+        lock_expiry_height,
+        send_flow_id,
+    )?;
+    let mut store = PROPOSAL_STORE
+        .lock()
+        .map_err(|e| format!("Lock proposal store: {e}"))?;
+    store.proposals.insert(
+        id,
+        StoredProposal {
+            proposal_id: id,
+            proposal,
+            proposed_tx_version: stored_tx_version,
+            network,
+            account_id,
+            send_flow_id: send_flow_id.to_string(),
+            ovk_policy,
+        },
+    );
+    Ok(id)
 }
 
 /// Estimate the fee for a transfer without storing the proposal.
@@ -1427,6 +1452,11 @@ fn propose_request(
             .and_then(|account| crate::wallet::keys::hardware_signer_kind(account.source()));
         validate_payment_link_batch_proposal(&proposal, network, signer)?;
     }
+
+    let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
+    let _step_byte_estimates =
+        super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
+
     Ok((proposal, tx_version))
 }
 
@@ -1499,6 +1529,9 @@ pub(crate) fn estimate_send_max_for_purpose(
         &spend_pools,
         purpose.confirmations_policy(),
     )?;
+    let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
+    let _step_byte_estimates =
+        super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
     let quote = summarize_send_max_proposal(&proposal)?;
 
     // `propose_send` adds a change output that the quote does not count, so
@@ -1508,7 +1541,7 @@ pub(crate) fn estimate_send_max_for_purpose(
     let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
     let spend_policy = ordinary_send_spend_policy(orchard_reserved_for_migration);
     realizable_send_max(quote, |amount_zatoshi| {
-        send_max_attempt(select_send_proposal(
+        let proposed = select_send_proposal(
             &db,
             network,
             account_id,
@@ -1519,7 +1552,12 @@ pub(crate) fn estimate_send_max_for_purpose(
             proposed_tx_version,
             purpose.confirmations_policy(),
             None,
-        )?)
+        )?;
+        if let Ok(ref candidate_proposal) = proposed {
+            let _step_byte_estimates =
+                super::tx_limits::validate_proposal_limits(candidate_proposal, network, limits)?;
+        }
+        send_max_attempt(proposed)
     })
 }
 
@@ -1785,6 +1823,9 @@ fn create_shield_transparent_pczt_for_live_context(
         }
         let (proposal, _) =
             build_shielding_proposal(&mut db, db_path, network, account_id, shielding_threshold)?;
+        let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
         let fee_zatoshi = proposal_fee_zatoshi(&proposal);
         let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
 
@@ -1912,6 +1953,9 @@ where
                 account_id,
                 shielding_threshold,
             )?;
+            let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
+            let step_byte_estimates =
+                super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
             let fee_zatoshi = proposal_fee_zatoshi(&proposal);
             let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
 
@@ -1942,6 +1986,13 @@ where
                 Some(expiry_height),
             )
             .map_err(|e| format!("Create shielding TX failed: {e}"))?;
+            let txids_vec: Vec<TxId> = txids.iter().copied().collect();
+            verify_created_transactions_size_bytes(
+                &db,
+                &txids_vec,
+                &step_byte_estimates,
+                limits.tx_size_bytes_max,
+            )?;
 
             Ok::<_, String>((txids, fee_zatoshi, shielded_zatoshi))
         },
@@ -2136,6 +2187,9 @@ where
                 .proposal
                 .clone()
                 .with_proposed_version(stored.proposed_tx_version);
+            let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
+            let step_byte_estimates =
+                super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
 
             let txids = match (spend_params_path, output_params_path) {
                 (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
@@ -2169,6 +2223,13 @@ where
                     .map_err(|e| format!("Create TX failed: {e}"))?
                 }
             };
+            let txids_vec: Vec<TxId> = txids.iter().copied().collect();
+            verify_created_transactions_size_bytes(
+                &db,
+                &txids_vec,
+                &step_byte_estimates,
+                limits.tx_size_bytes_max,
+            )?;
             // USK and derived spending keys dropped here, before broadcast.
             Ok::<_, String>(txids)
         });
@@ -4855,7 +4916,9 @@ fn select_send_proposal(
     ))
 }
 
-fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
+pub(super) fn ordinary_send_spend_pools(
+    orchard_reserved_for_migration: bool,
+) -> Vec<ShieldedPool> {
     if orchard_reserved_for_migration {
         vec![ShieldedPool::Ironwood]
     } else {
@@ -4903,12 +4966,12 @@ pub(super) fn proposal_input_refs(
 }
 
 #[derive(Default)]
-struct SelectedOrchardNoteVersions {
-    has_v2: bool,
-    has_v3: bool,
+pub(super) struct SelectedOrchardNoteVersions {
+    pub(super) has_v2: bool,
+    pub(super) has_v3: bool,
 }
 
-fn proposal_selected_orchard_note_versions<NoteRef>(
+pub(super) fn proposal_selected_orchard_note_versions<NoteRef>(
     proposal: &Proposal<WalletFeeRule, NoteRef>,
 ) -> SelectedOrchardNoteVersions {
     let mut versions = SelectedOrchardNoteVersions::default();
@@ -4936,7 +4999,9 @@ fn proposal_selected_orchard_note_versions<NoteRef>(
 /// Orchard *change* output but not an Orchard *payment* to another party;
 /// building such a payment as V5 fails with `CrossAddressDisabled`. If this
 /// returns true the send must stay V6.
-fn proposal_has_orchard_payment<NoteRef>(proposal: &Proposal<WalletFeeRule, NoteRef>) -> bool {
+pub(super) fn proposal_has_orchard_payment<NoteRef>(
+    proposal: &Proposal<WalletFeeRule, NoteRef>,
+) -> bool {
     proposal.steps().iter().any(|step| {
         step.payment_pools()
             .values()
@@ -4958,7 +5023,7 @@ fn proposal_has_orchard_payment<NoteRef>(proposal: &Proposal<WalletFeeRule, Note
 /// [`propose_with_note_version_downgrade`]'s re-proposal fallback can catch it,
 /// so such sends must stay V6. Orchard *change* is unaffected (it is not a
 /// payment pool), so an Orchard→transparent V2 send still downgrades.
-fn should_downgrade_send_to_legacy_v5(
+pub(super) fn should_downgrade_send_to_legacy_v5(
     initial: Option<TxVersion>,
     versions: &SelectedOrchardNoteVersions,
     has_orchard_payment: bool,
@@ -5006,11 +5071,11 @@ where
     }
 }
 
-struct ReservedInputSource<'a, I: InputSource> {
-    inner: &'a I,
-    reserved: &'a BTreeSet<I::NoteRef>,
-    migration_locks: &'a BTreeSet<(String, u32)>,
-    transparent_allowlist: Option<&'a HashSet<OutPoint>>,
+pub(super) struct ReservedInputSource<'a, I: InputSource> {
+    pub(super) inner: &'a I,
+    pub(super) reserved: &'a BTreeSet<I::NoteRef>,
+    pub(super) migration_locks: &'a BTreeSet<(String, u32)>,
+    pub(super) transparent_allowlist: Option<&'a HashSet<OutPoint>>,
 }
 
 impl<I: InputSource> ReservedInputSource<'_, I> {
@@ -5306,7 +5371,7 @@ fn proposed_tx_version_for_wallet_db(
 /// Pass-1 "ceiling" tx version: `Some(V6)` once NU6.3 is active at the target
 /// height, before [`should_downgrade_send_to_legacy_v5`] is applied to the
 /// selected notes.
-fn proposed_tx_version_for_send(
+pub(super) fn proposed_tx_version_for_send(
     network: WalletNetwork,
     target_height: wallet::TargetHeight,
 ) -> Option<TxVersion> {
@@ -7375,13 +7440,13 @@ fn migration_result_from_split_broadcast(
 }
 
 #[derive(Debug)]
-struct CreatedBroadcastResult {
+pub(super) struct CreatedBroadcastResult {
     broadcast_failure_kind: Option<&'static str>,
     txids: String,
-    status: &'static str,
+    pub(super) status: &'static str,
     broadcasted_count: u32,
     total_count: u32,
-    message: Option<String>,
+    pub(super) message: Option<String>,
     notices: Vec<BroadcastNotice>,
 }
 
@@ -7389,7 +7454,7 @@ impl CreatedBroadcastResult {
     const BROADCASTED: &'static str = "broadcasted";
     const PENDING_BROADCAST: &'static str = "pending_broadcast";
     const PARTIAL_BROADCAST: &'static str = "partial_broadcast";
-    fn into_execute_result(self) -> ExecuteProposalResult {
+    pub(super) fn into_execute_result(self) -> ExecuteProposalResult {
         let failure_kind = self
             .broadcast_failure_kind
             .or_else(|| (self.status != Self::BROADCASTED).then_some("unknown"));
@@ -7421,7 +7486,42 @@ impl CreatedBroadcastResult {
     }
 }
 
-async fn broadcast_created_transactions(
+/// Verifies the serialized byte length of transactions returned by
+/// `create_proposed_transactions` against both the paired pre-prove upper-bound
+/// estimate and `tx_size_bytes_max`.
+///
+/// Note on pinned `rc5`: `create_proposed_transactions` writes created
+/// transactions to SQLite internally before returning their `TxId`s. Because of
+/// that upstream boundary, pre-prove [`super::tx_limits::validate_proposal_limits`]
+/// plus universal pre-broadcast refusal (including [`broadcast_raw_transaction`],
+/// [`broadcast_raw_transaction_isolated`], and [`resubmit_pending_transactions`])
+/// act as the `rc5` boundary guards. True pre-SQLite atomic rejection activates
+/// once the `wallet-libraries` Slice 2 crate bump is adopted.
+pub(super) fn verify_created_transactions_size_bytes(
+    db: &WalletDatabase,
+    txids: &[TxId],
+    step_byte_estimates: &[u32],
+    tx_size_bytes_max: u32,
+) -> Result<(), String> {
+    for (index, txid) in txids.iter().enumerate() {
+        let tx = db
+            .get_transaction(*txid)
+            .map_err(|e| format!("Read created transaction {txid} for size verification: {e}"))?
+            .ok_or_else(|| format!("Created transaction {txid} missing from wallet DB"))?;
+        let mut raw_tx = Vec::new();
+        tx.write(&mut raw_tx)
+            .map_err(|e| format!("Serialize created transaction {txid} for size check: {e}"))?;
+        let estimated = step_byte_estimates.get(index).copied();
+        super::tx_limits::validate_serialized_tx_bytes(
+            raw_tx.len(),
+            estimated,
+            tx_size_bytes_max,
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) async fn broadcast_created_transactions(
     db_path: &str,
     lightwalletd_url: &str,
     txids: &[TxId],
@@ -7478,6 +7578,24 @@ async fn broadcast_created_transactions(
             }
         };
 
+        if let Err(size_error) = validate_raw_tx_bytes_for_broadcast(&raw_tx) {
+            log::error!("{log_label}: refusing to broadcast oversized tx {txid}: {size_error}");
+            let notice = BroadcastNotice::text(size_error.clone());
+            return CreatedBroadcastResult {
+                broadcast_failure_kind: Some("rejected"),
+                txids: txids_joined,
+                status: if broadcast_ok.is_empty() {
+                    CreatedBroadcastResult::PENDING_BROADCAST
+                } else {
+                    CreatedBroadcastResult::PARTIAL_BROADCAST
+                },
+                broadcasted_count: broadcast_ok.len() as u32,
+                total_count,
+                message: Some(size_error),
+                notices: vec![notice],
+            };
+        }
+
         match broadcast_raw_transaction_isolated(lightwalletd_url, &raw_tx).await {
             Ok(()) => {
                 broadcast_ok.push(format!("{txid}"));
@@ -7524,11 +7642,25 @@ async fn broadcast_created_transactions(
     }
 }
 
+/// Enforces the hard serialized-transaction byte ceiling before any network
+/// broadcast. Local size violations are returned as terminal policy rejections
+/// (`"Broadcast rejected: ..."`) so callers classify them as `"rejected"` and
+/// never retry them indefinitely.
+fn validate_raw_tx_bytes_for_broadcast(raw_tx: &[u8]) -> Result<(), String> {
+    super::tx_limits::validate_serialized_tx_bytes(
+        raw_tx.len(),
+        None,
+        super::tx_limits::TX_SIZE_BYTES_MAX,
+    )
+    .map_err(|size_error| format!("Broadcast rejected: {size_error}"))
+}
+
 /// Broadcast a raw transaction using an existing gRPC client.
 async fn broadcast_raw_transaction(
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     raw_tx: &[u8],
 ) -> Result<(), String> {
+    validate_raw_tx_bytes_for_broadcast(raw_tx)?;
     let resp = crate::wallet::sync_engine::send_transaction(client, raw_tx)
         .await
         .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
@@ -7548,6 +7680,7 @@ async fn broadcast_raw_transaction_isolated(
     lightwalletd_url: &str,
     raw_tx: &[u8],
 ) -> Result<(), String> {
+    validate_raw_tx_bytes_for_broadcast(raw_tx)?;
     let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
         .await
         .map_err(|e| format!("Open isolated broadcast route: {e}"))?;
@@ -7717,6 +7850,16 @@ where
         }
 
         let txid_hex = hex::encode(&tx.txid_bytes);
+        if let Err(size_error) = validate_raw_tx_bytes_for_broadcast(&tx.raw_tx) {
+            // Terminal local policy rejection: never transmit or retry an
+            // oversized transaction on either the direct or Tor resubmit path.
+            log::error!(
+                "resubmit: refusing oversized tx {txid_hex} ({} bytes): {size_error}",
+                tx.raw_tx.len(),
+            );
+            stats.failed += 1;
+            continue;
+        }
         let first_attempt = if crate::network_privacy::is_tor_desired() {
             broadcast_raw_transaction_isolated(lightwalletd_url, &tx.raw_tx).await
         } else {
@@ -7974,7 +8117,7 @@ use sapling_crypto::{
 
 const GROTH_PROOF_SIZE: usize = 192;
 
-struct NoOpSpendProver;
+pub(super) struct NoOpSpendProver;
 
 impl SpendProver for NoOpSpendProver {
     type Proof = GrothProofBytes;
@@ -8009,7 +8152,7 @@ impl SpendProver for NoOpSpendProver {
     }
 }
 
-struct NoOpOutputProver;
+pub(super) struct NoOpOutputProver;
 
 impl OutputProver for NoOpOutputProver {
     type Proof = GrothProofBytes;

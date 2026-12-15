@@ -11,6 +11,7 @@ import '../../migration/providers/ironwood_migration_announcement_provider.dart'
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../send/services/note_consolidation_service.dart';
 
 final swapMaxAmountEstimatorProvider = Provider<SwapMaxAmountEstimator>((ref) {
   return RustSwapMaxAmountEstimator(ref);
@@ -78,7 +79,7 @@ class RustSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
                   }
                   return true;
                 } catch (e) {
-                  if (_isInsufficientFundsError(e)) return false;
+                  if (isSwapMaxProbeInsufficientFundsError(e)) return false;
                   rethrow;
                 }
               },
@@ -110,7 +111,9 @@ Future<BigInt> findMaxZecAmountByFeeProbe({
   return low;
 }
 
-bool _isInsufficientFundsError(Object error) {
+@visibleForTesting
+bool isSwapMaxProbeInsufficientFundsError(Object error) {
+  if (parseTxLimitExceededError(error) != null) return false;
   final msg = error.toString().toLowerCase();
   return msg.contains('insufficient balance') ||
       msg.contains('insufficient funds');

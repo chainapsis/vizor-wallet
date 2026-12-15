@@ -21,6 +21,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
+import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/review_info_row.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -427,6 +429,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _ => null,
     };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
+    final isConsolidation = widget.args.flowKind == SendFlowKind.consolidation;
     final isKeystoneSubmitting =
         widget.keystone != null &&
         _keystoneRecovery == null &&
@@ -544,6 +547,14 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                   context.l10n.sendStatusDonationFailed,
                                 _ => context.l10n.sendStatusDonationInProgress,
                               }
+                            : isConsolidation
+                            ? switch (_phase) {
+                                _SendStatusPhase.failed =>
+                                  'Consolidation failed',
+                                _SendStatusPhase.succeeded =>
+                                  'Consolidation sent',
+                                _ => 'Consolidating notes...',
+                              }
                             : vaultTitle,
                         amountText: _formatAmount(widget.args.amountZatoshi),
                         fiatText: fiatTextForZatoshi(
@@ -576,13 +587,33 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                 struckThrough:
                                     _phase == _SendStatusPhase.failed,
                               )
+                            : isConsolidation
+                            ? ReviewInfoRow(
+                                label: 'To',
+                                value: 'Your own wallet',
+                                leading: const ReviewInfoIconCircle(
+                                  iconName: AppIcons.wallet,
+                                ),
+                                struckThrough:
+                                    _phase == _SendStatusPhase.failed,
+                                bottomLeftIconName: AppIcons.shieldKeyhole,
+                                bottomLeftIconColor:
+                                    context.colors.text.brandCrimson,
+                                bottomLeftText: 'Shielded',
+                              )
                             : null,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
                         noticeText: _phase == _SendStatusPhase.failed
                             ? (_error ?? context.l10n.commonSendFailed)
+                            : isConsolidation &&
+                                  _phase == _SendStatusPhase.succeeded &&
+                                  widget.args.consolidationNeedsMoreBatches
+                            ? 'More consolidation batches remain. Return to Send '
+                                  'to consolidate the next batch.'
                             : _statusMessage,
-                        onShowFullAddress: isDonation || destination != null
+                        onShowFullAddress:
+                            isDonation || destination != null || isConsolidation
                             ? null
                             : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: () => setState(

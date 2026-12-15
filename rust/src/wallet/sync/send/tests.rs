@@ -5713,3 +5713,123 @@ fn send_max_quote_fails_when_no_amount_is_proposable() {
     let result = realizable_send_max(quote(), |_| Err("selector failed".to_string()));
     assert_eq!(result.err().as_deref(), Some("selector failed"));
 }
+
+#[test]
+fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("resubmit_oversized.db");
+    let db_path_str = db_path.to_str().unwrap();
+
+    let oversized_raw = vec![0xAAu8; super::super::tx_limits::TX_SIZE_BYTES_MAX as usize + 1];
+    let txid = TxId::from_bytes([0x77u8; 32]);
+
+    // Minimal schema matching `get_resubmittable_txs` and `broadcast_created_transactions`.
+    let conn = Connection::open(db_path_str).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE transactions (
+             id_tx INTEGER PRIMARY KEY,
+             txid BLOB UNIQUE,
+             mined_height INTEGER,
+             expiry_height INTEGER,
+             raw BLOB
+         );
+         CREATE TABLE v_transactions (
+             txid BLOB,
+             mined_height INTEGER,
+             expiry_height INTEGER,
+             account_balance_delta INTEGER,
+             raw BLOB
+         );
+         CREATE TABLE tx_retrieval_queue (
+             txid BLOB,
+             query_type INTEGER
+         );
+         CREATE TABLE vizor_mined_transactions (
+             txid BLOB
+         );
+         CREATE TABLE sapling_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );
+         CREATE TABLE orchard_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );
+         CREATE TABLE ironwood_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO transactions (id_tx, txid, mined_height, expiry_height, raw) VALUES (1, ?1, NULL, 1000, ?2)",
+        params![txid.as_ref(), &oversized_raw],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO v_transactions (txid, mined_height, expiry_height, account_balance_delta, raw)
+         VALUES (?1, NULL, 1000, -100000, ?2)",
+        params![txid.as_ref(), &oversized_raw],
+    )
+    .unwrap();
+    drop(conn);
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // 1. Common isolated broadcast path rejects locally with terminal "Broadcast rejected:".
+        let isolated_err = broadcast_raw_transaction_isolated("http://127.0.0.1:1", &oversized_raw)
+            .await
+            .unwrap_err();
+        assert!(
+            isolated_err.starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"),
+            "unexpected isolated error: {isolated_err}"
+        );
+
+        // 2. Common gRPC client broadcast path rejects locally before sending over the wire.
+        let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
+        let mut client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(channel);
+        let direct_err = broadcast_raw_transaction(&mut client, &oversized_raw)
+            .await
+            .unwrap_err();
+        assert!(
+            direct_err.starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"),
+            "unexpected direct error: {direct_err}"
+        );
+
+        // 3. `broadcast_created_transactions` surfaces `broadcast_failure_kind == Some("rejected")`.
+        let created = broadcast_created_transactions(
+            db_path_str,
+            "http://127.0.0.1:1",
+            &[txid],
+            "test-oversized",
+        )
+        .await;
+        assert_eq!(created.broadcast_failure_kind, Some("rejected"));
+        assert_eq!(created.status, CreatedBroadcastResult::PENDING_BROADCAST);
+        assert!(created
+            .message
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"));
+
+        // 4. `resubmit_pending_transactions` refuses oversized tx terminally without retrying.
+        let exit_checks = Cell::new(0usize);
+        let stats = resubmit_pending_transactions(
+            db_path_str,
+            "http://127.0.0.1:1",
+            &mut client,
+            100,
+            &HashSet::new(),
+            || {
+                exit_checks.set(exit_checks.get() + 1);
+                false
+            },
+        )
+        .await;
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(stats.succeeded, 0);
+        assert_eq!(stats.failed, 1);
+        // 1 initial check + 1 per-iteration check; NO retry check (which would be 3).
+        assert_eq!(exit_checks.get(), 2);
+    });
+}
