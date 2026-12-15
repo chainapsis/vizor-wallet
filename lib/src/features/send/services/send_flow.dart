@@ -163,7 +163,15 @@ class SendReviewArgs {
   final String addressType;
   final bool requiresTransparentInputs;
   final String? texAddress;
-  bool get usesTexFlow => addressType == 'tex' || requiresTransparentInputs;
+
+  /// The ordinary two-transaction TEX send. A Vault payment to TEX is a
+  /// Quantum-Safe payment instead (see [vaultTex]).
+  bool get usesTexFlow =>
+      !fromVault && (addressType == 'tex' || requiresTransparentInputs);
+
+  /// A Vault payment to a TEX address. A Keystone signs its Quantum-Safe
+  /// payment, then the transaction that pays the TEX.
+  bool get vaultTex => fromVault && addressType == 'tex';
   final BigInt amountZatoshi;
   final BigInt feeZatoshi;
   final bool needsSaplingParams;
@@ -1300,7 +1308,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               );
         broadcastMessageForFallback = result.message;
       } else if (keystone!.quantumSafe) {
-        final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+        // A TEX payment carries leg B's signed PCZT second.
+        final [first, ...payment] = keystone.pcztWithSignatures;
+        if (payment.length > 1) {
+          throw Exception('Invalid Keystone signing round count.');
+        }
+        final signed = Uint8List.fromList(first);
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
@@ -1313,6 +1326,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
               signedPczt: signed,
+              paymentPczt: payment.isEmpty
+                  ? null
+                  : Uint8List.fromList(payment.single),
             ),
             catchUp: () => syncNotifier.catchUpToTip(
               accountUuid: args.proposalAccountUuid,

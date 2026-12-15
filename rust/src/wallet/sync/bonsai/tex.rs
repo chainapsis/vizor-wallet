@@ -181,6 +181,30 @@ pub(super) fn payment_pczt(
     .map_err(|e| format!("Create TEX payment: {e}"))
 }
 
+/// Leg A as signed in `pczt`. Finalizing a copy gives its txid, which signatures
+/// don't change, before the signed PCZT is stored.
+pub(super) fn funding(pczt: &[u8], height: BlockHeight) -> Result<Transaction, String> {
+    Pczt::parse(pczt, &bonsai_network(), height)
+        .and_then(Pczt::finalize)
+        .and_then(|p| p.extract())
+        .map_err(|e| format!("Extract TEX funding: {e:?}"))
+}
+
+/// Leg B's PCZT as `payment_pczt` builds it, serialized.
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn payment_bytes(
+    path: &str,
+    id: AccountUuid,
+    leg: &Leg,
+    a: &Transaction,
+    height: BlockHeight,
+) -> Result<Vec<u8>, String> {
+    let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+    payment_pczt(&mut db, id, leg, a, height)?
+        .serialize()
+        .map_err(|e| format!("Serialize TEX payment: {e:?}"))
+}
+
 /// Signs leg B with the account's ephemeral key and returns its bytes.
 pub(super) fn sign(
     pczt: ::pczt::Pczt,

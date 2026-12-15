@@ -203,6 +203,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt proposalId,
     required String sendFlowId,
     required List<int> signedPczt,
+    Uint8List? paymentPczt,
   });
 
   Future<Uint8List?> crateApiSyncBonsaiKeystoneKeyRequest({
@@ -223,6 +224,7 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
     required BigInt proposalId,
     required String sendFlowId,
+    Uint8List? signedPczt,
   });
 
   Future<ApiKeystoneSigningTime?> crateApiSyncBonsaiKeystoneSigningTime({
@@ -2726,6 +2728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required List<int> signedPczt,
+    Uint8List? paymentPczt,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2736,6 +2739,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
           sse_encode_list_prim_u_8_loose(signedPczt, serializer);
+          sse_encode_opt_list_prim_u_8_strict(paymentPczt, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2754,6 +2758,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           proposalId,
           sendFlowId,
           signedPczt,
+          paymentPczt,
         ],
         apiImpl: this,
       ),
@@ -2769,6 +2774,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "proposalId",
           "sendFlowId",
           "signedPczt",
+          "paymentPczt",
         ],
       );
 
@@ -2855,6 +2861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dbPath,
     required BigInt proposalId,
     required String sendFlowId,
+    Uint8List? signedPczt,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2863,6 +2870,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
+          sse_encode_opt_list_prim_u_8_strict(signedPczt, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2875,7 +2883,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSyncBonsaiKeystoneSignRequestConstMeta,
-        argValues: [dbPath, proposalId, sendFlowId],
+        argValues: [dbPath, proposalId, sendFlowId, signedPczt],
         apiImpl: this,
       ),
     );
@@ -2884,7 +2892,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSyncBonsaiKeystoneSignRequestConstMeta =>
       const TaskConstMeta(
         debugName: "bonsai_keystone_sign_request",
-        argNames: ["dbPath", "proposalId", "sendFlowId"],
+        argNames: ["dbPath", "proposalId", "sendFlowId", "signedPczt"],
       );
 
   @override
