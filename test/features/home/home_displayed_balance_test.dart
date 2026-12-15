@@ -11,12 +11,28 @@ void main() {
     displayIronwoodPendingBalance: BigInt.from(2),
     displayOrchardBalance: BigInt.from(208),
     displayOrchardLockedBalance: BigInt.from(20),
+    homeHoldings: HomeHoldings(BigInt.from(20), BigInt.zero, null),
     transparentBalance: BigInt.from(100),
     displayTotalBalance: BigInt.from(370),
   );
 
-  test('is the shielded balance, without transparent or held funds', () {
-    expect(homeDisplayedBalance(sync, ironwoodOnly: false), BigInt.from(250));
+  test('includes reserved shielded notes and excludes transparent funds', () {
+    expect(homeDisplayedBalance(sync, ironwoodOnly: false), BigInt.from(270));
+  });
+
+  test('independent public reads cannot replace the Shielded headline', () {
+    expect(
+      homeDisplayedTotalBalance(sync, ironwoodOnly: false),
+      BigInt.from(270),
+    );
+    expect(
+      homeDisplayedTotalBalance(
+        sync,
+        ironwoodOnly: false,
+        quantumSafeTotal: BigInt.from(15),
+      ),
+      BigInt.from(270),
+    );
   });
 
   test('is the Ironwood pool alone once Home shows only Ironwood', () {

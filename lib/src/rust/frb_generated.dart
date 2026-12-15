@@ -15862,6 +15862,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_vault_home_balance(raw);
+  }
+
+  @protected
   VoteCommitStageKind dco_decode_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   ) {
@@ -17934,6 +17940,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_vault_home_balance(raw);
+  }
+
+  @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   ) {
@@ -19100,6 +19112,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultHomeBalance dco_decode_vault_home_balance(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return VaultHomeBalance(
+      total: dco_decode_opt_box_autoadd_u_64(arr[0]),
+      ironwoodOnly: dco_decode_opt_box_autoadd_u_64(arr[1]),
+    );
+  }
+
+  @protected
   VoteCommitStageKind dco_decode_vote_commit_stage_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return VoteCommitStageKind.values[raw as int];
@@ -19203,38 +19227,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   WalletBalance dco_decode_wallet_balance(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 27)
-      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
+    if (arr.length != 28)
+      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
     return WalletBalance(
-      availability: dco_decode_wallet_balance_availability(arr[0]),
-      transparentAuthority: dco_decode_transparent_balance_authority(arr[1]),
-      transparentLastKnown: dco_decode_opt_box_autoadd_u_64(arr[2]),
+      vaultHome: dco_decode_opt_box_autoadd_vault_home_balance(arr[0]),
+      availability: dco_decode_wallet_balance_availability(arr[1]),
+      transparentAuthority: dco_decode_transparent_balance_authority(arr[2]),
+      transparentLastKnown: dco_decode_opt_box_autoadd_u_64(arr[3]),
       transparentStop: dco_decode_opt_box_autoadd_transparent_stop_reason(
-        arr[3],
+        arr[4],
       ),
-      transparentPrivate: dco_decode_bool(arr[4]),
-      quantumSafeTotal: dco_decode_opt_box_autoadd_u_64(arr[5]),
-      quantumSafeSpendable: dco_decode_opt_box_autoadd_u_64(arr[6]),
-      transparent: dco_decode_u_64(arr[7]),
-      sapling: dco_decode_u_64(arr[8]),
-      orchard: dco_decode_u_64(arr[9]),
-      ironwood: dco_decode_u_64(arr[10]),
-      transparentLocked: dco_decode_u_64(arr[11]),
-      saplingLocked: dco_decode_u_64(arr[12]),
-      orchardLocked: dco_decode_u_64(arr[13]),
-      ironwoodLocked: dco_decode_u_64(arr[14]),
-      transparentPending: dco_decode_u_64(arr[15]),
-      saplingPending: dco_decode_u_64(arr[16]),
-      orchardPending: dco_decode_u_64(arr[17]),
-      ironwoodPending: dco_decode_u_64(arr[18]),
-      changePendingConfirmation: dco_decode_u_64(arr[19]),
-      valuePendingSpendability: dco_decode_u_64(arr[20]),
-      uneconomicValue: dco_decode_u_64(arr[21]),
-      spendable: dco_decode_u_64(arr[22]),
-      locked: dco_decode_u_64(arr[23]),
-      total: dco_decode_u_64(arr[24]),
-      pendingSpendable: dco_decode_list_pending_spendable_entry(arr[25]),
-      pendingSpendableTipHeight: dco_decode_u_32(arr[26]),
+      transparentPrivate: dco_decode_bool(arr[5]),
+      quantumSafeTotal: dco_decode_opt_box_autoadd_u_64(arr[6]),
+      quantumSafeSpendable: dco_decode_opt_box_autoadd_u_64(arr[7]),
+      transparent: dco_decode_u_64(arr[8]),
+      sapling: dco_decode_u_64(arr[9]),
+      orchard: dco_decode_u_64(arr[10]),
+      ironwood: dco_decode_u_64(arr[11]),
+      transparentLocked: dco_decode_u_64(arr[12]),
+      saplingLocked: dco_decode_u_64(arr[13]),
+      orchardLocked: dco_decode_u_64(arr[14]),
+      ironwoodLocked: dco_decode_u_64(arr[15]),
+      transparentPending: dco_decode_u_64(arr[16]),
+      saplingPending: dco_decode_u_64(arr[17]),
+      orchardPending: dco_decode_u_64(arr[18]),
+      ironwoodPending: dco_decode_u_64(arr[19]),
+      changePendingConfirmation: dco_decode_u_64(arr[20]),
+      valuePendingSpendability: dco_decode_u_64(arr[21]),
+      uneconomicValue: dco_decode_u_64(arr[22]),
+      spendable: dco_decode_u_64(arr[23]),
+      locked: dco_decode_u_64(arr[24]),
+      total: dco_decode_u_64(arr[25]),
+      pendingSpendable: dco_decode_list_pending_spendable_entry(arr[26]),
+      pendingSpendableTipHeight: dco_decode_u_32(arr[27]),
     );
   }
 
@@ -20785,6 +20810,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_64(deserializer));
+  }
+
+  @protected
+  VaultHomeBalance sse_decode_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_vault_home_balance(deserializer));
   }
 
   @protected
@@ -23730,6 +23763,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_vault_home_balance(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   ) {
@@ -25190,6 +25236,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  VaultHomeBalance sse_decode_vault_home_balance(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_total = sse_decode_opt_box_autoadd_u_64(deserializer);
+    var var_ironwoodOnly = sse_decode_opt_box_autoadd_u_64(deserializer);
+    return VaultHomeBalance(total: var_total, ironwoodOnly: var_ironwoodOnly);
+  }
+
+  @protected
   VoteCommitStageKind sse_decode_vote_commit_stage_kind(
     SseDeserializer deserializer,
   ) {
@@ -25324,6 +25378,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   WalletBalance sse_decode_wallet_balance(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_vaultHome = sse_decode_opt_box_autoadd_vault_home_balance(
+      deserializer,
+    );
     var var_availability = sse_decode_wallet_balance_availability(deserializer);
     var var_transparentAuthority = sse_decode_transparent_balance_authority(
       deserializer,
@@ -25361,6 +25418,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     );
     var var_pendingSpendableTipHeight = sse_decode_u_32(deserializer);
     return WalletBalance(
+      vaultHome: var_vaultHome,
       availability: var_availability,
       transparentAuthority: var_transparentAuthority,
       transparentLastKnown: var_transparentLastKnown,
@@ -26848,6 +26906,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_vault_home_balance(self, serializer);
   }
 
   @protected
@@ -29291,6 +29358,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_home_balance(
+    VaultHomeBalance? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_vault_home_balance(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_vote_commit_stage_kind(
     VoteCommitStageKind? self,
     SseSerializer serializer,
@@ -30391,6 +30471,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_u_64(self.total, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.ironwoodOnly, serializer);
+  }
+
+  @protected
   void sse_encode_vote_commit_stage_kind(
     VoteCommitStageKind self,
     SseSerializer serializer,
@@ -30491,6 +30581,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_wallet_balance(WalletBalance self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_vault_home_balance(self.vaultHome, serializer);
     sse_encode_wallet_balance_availability(self.availability, serializer);
     sse_encode_transparent_balance_authority(
       self.transparentAuthority,

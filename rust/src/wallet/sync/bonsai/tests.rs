@@ -401,6 +401,44 @@ fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     assert_eq!(b.quantum_safe_total, Some(1_000_000));
     assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
     assert_eq!(b.total, 0);
+    assert_eq!(b.vault_home.unwrap().total, Some(1_000_000));
+}
+
+#[test]
+fn home_does_not_double_count_a_vault_credit_before_its_debit() {
+    let f = Fixture::new();
+    schema(f.path()).unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch("INSERT INTO ext_vizor_bonsai_payments
+        (proposal_id,account_uuid,address,value,fee,owner_process,source_pool,recipient_owned,expiry_height,txid)
+        SELECT x'01',a.uuid,'self',1000000,4000,'test','ironwood',1,100,lower(hex(r.txid))
+        FROM accounts a JOIN pq_transparent_receipts r ON r.account_id=a.id").unwrap();
+    let account = keys::parse_account_uuid(&f.uuid).unwrap();
+    assert_eq!(
+        holdings::adjustment(&conn, account, 10, true).unwrap(),
+        -1_004_000
+    );
+    // That same coin is used by a second move. Only the PQ side of each
+    // is indexed. Their effects cancel, but both fees still count.
+    conn.execute_batch("UPDATE pq_transparent_receipts SET spent_by=zeroblob(32);
+        INSERT INTO ext_vizor_bonsai_payments
+        (proposal_id,account_uuid,address,value,fee,owner_process,source_pool,recipient_pool,recipient_owned,expiry_height,txid)
+        SELECT x'02',uuid,'self',990000,10000,'test','quantum_safe','ironwood',1,100,hex(zeroblob(32)) FROM accounts").unwrap();
+    assert_eq!(
+        holdings::adjustment(&conn, account, 10, true).unwrap(),
+        -14_000
+    );
+    // A rewind removes only the second effect. Its metadata alone must
+    // not cause a fee to be charged.
+    conn.execute_batch("UPDATE pq_transparent_receipts SET spent_by=NULL")
+        .unwrap();
+    assert_eq!(
+        holdings::adjustment(&conn, account, 10, true).unwrap(),
+        -1_004_000
+    );
+    conn.execute_batch("UPDATE ext_vizor_bonsai_payments SET recipient_owned=0")
+        .unwrap();
+    assert_eq!(holdings::adjustment(&conn, account, 10, true).unwrap(), 0);
 }
 
 #[test]
@@ -1789,6 +1827,9 @@ fn incomplete_pq_balance_is_unknown_even_when_partial_receipts_exist() {
     let api =
         crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
     assert_eq!(api.quantum_safe_total, None);
+    // No self-transfer exists. The direct receipt still belongs to a
+    // provisioned vault, so Home must preserve its last verified read.
+    assert_eq!(api.vault_home.unwrap().total, None);
     assert_eq!(api.quantum_safe_spendable, None);
     conn.execute(
         "UPDATE pq_transparent_keys SET scanned_hash=zeroblob(32)",

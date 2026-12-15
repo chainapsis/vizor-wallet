@@ -317,6 +317,11 @@ fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
     assert_eq!(max.0 + max.1, 1_000_000);
     assert_eq!(std::fs::read(f.path()).unwrap(), before);
     let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "ironwood-review").unwrap();
+    let balance =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    assert_eq!(balance.ironwood_locked, 1_000_000);
+    assert_eq!(balance.spendable, 0);
+    assert_eq!(balance.vault_home.unwrap().total, Some(1_000_000));
     assert_eq!(p.fee_zatoshi, exact.1);
     assert!(shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).is_err());
     assert!(propose(
@@ -340,6 +345,23 @@ fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
         .unwrap(),
         0
     );
+}
+
+#[test]
+fn vault_review_keeps_unselected_notes_spendable_and_both_notes_in_home() {
+    let f = ironwood_fixture(2);
+    let read = || {
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap()
+    };
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "two-notes").unwrap();
+    let reserved = read();
+    assert_eq!(reserved.spendable, 1_000_000);
+    assert_eq!(reserved.ironwood_locked, 1_000_000);
+    assert_eq!(reserved.vault_home.unwrap().total, Some(2_000_000));
+    super::super::super::pczt::discard_proposal(p.proposal_id, "two-notes").unwrap();
+    let released = read();
+    assert_eq!(released.spendable, 2_000_000);
+    assert_eq!(released.vault_home.unwrap().total, Some(2_000_000));
 }
 
 #[test]
@@ -752,11 +774,23 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
             .unwrap();
             db.put_received_transparent_utxo(&coin).unwrap();
         }
+        // The ordinary destination has arrived, but the PQ input is still
+        // reserved and its change has not been indexed yet.
+        let home = || {
+            crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                .unwrap()
+        };
+        let credited = home();
+        assert_eq!(credited.quantum_safe_total, Some(1_000_000), "{pool}");
+        assert_eq!(credited.total, 200_000, "{pool}");
+        let expected = Some(1_000_000 - proposal.fee_zatoshi);
+        assert_eq!(credited.vault_home.unwrap().total, expected, "{pool}");
         conn.execute(
             "UPDATE pq_transparent_receipts SET spent_by=?1",
             [tx.txid().as_ref()],
         )
         .unwrap();
+        assert_eq!(home().vault_home.unwrap().total, expected, "{pool}");
         conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
             .unwrap();
         check();

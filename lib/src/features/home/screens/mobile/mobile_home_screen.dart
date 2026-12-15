@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/post_quantum_home.dart';
+import '../../widgets/home_balance_breakdown.dart';
+import '../../services/home_displayed_balance.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../providers/home_activity_state.dart';
 import '../../providers/home_initialization_provider.dart';
@@ -1148,16 +1150,23 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     // the payment-URI drain in `app.dart` cannot drift away from what this
     // button does.
     final sendDisabled = ref.watch(migrationSendGateProvider);
-    final shieldedBalance = migrationRequired
-        ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
-        : sync.displayShieldedBalance;
+    final quantum = migrationRequired ? null : homeQuantumSafeTotal(ref);
+    final showsVaultTotal =
+        quantum != null && sync.homeHoldings?.vault?.total != null;
+    final headlineBalance = migrationRequired
+        ? sync.displayOrchardHoldingsBalance
+        : homeDisplayedTotalBalance(
+            sync,
+            ironwoodOnly: false,
+            quantumSafeTotal: quantum,
+          );
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
-        shieldedBalance > BigInt.zero ||
+        headlineBalance > BigInt.zero ||
         (transparentBalance.amount ?? BigInt.zero) > BigInt.zero;
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
-      shieldedBalance,
+      headlineBalance,
       zecUsdUnitPrice: zecUsdUnitPrice,
     );
     final shieldedFiatBalanceText =
@@ -1339,11 +1348,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         Column(
           children: [
             _BalanceCard(
+              showsVaultTotal: showsVaultTotal,
               actions: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: AppSpacing.sm),
-                  if (hasBalance || !sync.hasDisplayBalance)
+                  if (hasBalance || !sync.hasHomeTotal)
                     Row(
                       children: [
                         Expanded(
@@ -1446,14 +1456,16 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ),
                 ],
               ),
-              balanceText: !sync.hasDisplayBalance
+              balanceText: !sync.hasHomeTotal
                   ? '—'
                   : privacyModeEnabled
                   ? fixedPrivacyMask()
                   : ZecAmount.fromZatoshi(
-                      shieldedBalance,
+                      headlineBalance,
                     ).compactBalance.amountText,
-              fiatBalanceText: shieldedFiatBalanceText,
+              fiatBalanceText: sync.hasHomeTotal
+                  ? shieldedFiatBalanceText
+                  : null,
               priceChange24hPct: priceChange24hPct,
               transparentBalanceText: transparentBalance.text(
                 context.l10n,
@@ -2000,7 +2012,9 @@ String? _mobileHomeFiatTextForZatoshi(
 /// (9720:246079): 238px tall, home-card surface, chip + privacy eye on
 /// top, fiat line and serif ZEC balance at the bottom.
 class _BalanceCard extends StatelessWidget {
+  final bool showsVaultTotal;
   const _BalanceCard({
+    required this.showsVaultTotal,
     required this.balanceText,
     required this.fiatBalanceText,
     required this.priceChange24hPct,
@@ -2111,7 +2125,9 @@ class _BalanceCard extends StatelessWidget {
                               const SizedBox(width: AppSpacing.s),
                               Expanded(
                                 child: Text(
-                                  context.l10n.poolShielded,
+                                  showsVaultTotal
+                                      ? context.l10n.commonTotal
+                                      : context.l10n.poolShielded,
                                   style: _mobileHomeCardLabelStyle.copyWith(
                                     color: cardText,
                                   ),

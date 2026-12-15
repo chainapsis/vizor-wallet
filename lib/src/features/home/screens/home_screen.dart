@@ -3,6 +3,7 @@ import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../widgets/post_quantum_home.dart';
+import '../widgets/home_balance_breakdown.dart';
 // ignore_for_file: unused_element, unused_field
 
 import '../../../core/l10n/l10n.dart';
@@ -325,8 +326,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final showsIronwoodOnlyBalance =
         balancePresentation == IronwoodHomeBalancePresentationMode.ironwoodOnly;
     // Shared with the sidebar, which shows this same number.
-    final displayedShieldedBalance = homeDisplayedBalance(
+    final quantum = homeQuantumSafeTotal(ref);
+    final showsVaultTotal =
+        quantum != null && sync.homeHoldings?.vault?.total != null;
+    final headlineBalance = homeDisplayedTotalBalance(
       sync,
+      quantumSafeTotal: quantum,
       ironwoodOnly: showsIronwoodOnlyBalance,
     );
     final migratingBalance = sync.displayOrchardHoldingsBalance;
@@ -336,11 +341,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ironwoodHomeMigrationCta.status,
         );
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
-    final shieldedFiatBalanceText = _formatFiatBalance(
-      displayedShieldedBalance,
-      zecUsdUnitPrice: zecUsdUnitPrice,
-      privacyModeEnabled: privacyModeEnabled,
-    );
+    final shieldedFiatBalanceText = !sync.hasHomeTotal
+        ? null
+        : _formatFiatBalance(
+            headlineBalance,
+            zecUsdUnitPrice: zecUsdUnitPrice,
+            privacyModeEnabled: privacyModeEnabled,
+          );
     final priceChange24hPct = ref.watch(zecPriceChange24hPctProvider);
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final canShieldTransparentBalance =
@@ -421,8 +428,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 passwordRotationRecoveryFailed:
                     bootstrap.passwordRotationRecoveryFailed,
                 privacyModeEnabled: privacyModeEnabled,
-                showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
-                shieldedBalanceText: _formatZec(displayedShieldedBalance),
+                hasBalance: showsVaultTotal || showsIronwoodOnlyBalance
+                    ? headlineBalance > BigInt.zero
+                    : sync.displayTotalBalance > BigInt.zero,
+                showsVaultTotal: showsVaultTotal,
+                shieldedBalanceText: _formatZec(headlineBalance),
                 shieldedFiatBalanceText: shieldedFiatBalanceText,
                 priceChange24hPct: priceChange24hPct,
                 migratingBalanceText: formatZecAmount(migratingBalance),
@@ -502,7 +512,8 @@ class _HomePane extends ConsumerStatefulWidget {
     required this.hasActivitySyncData,
     required this.passwordRotationRecoveryFailed,
     required this.privacyModeEnabled,
-    required this.showsIronwoodOnlyBalance,
+    required this.hasBalance,
+    required this.showsVaultTotal,
     required this.shieldedBalanceText,
     required this.shieldedFiatBalanceText,
     required this.priceChange24hPct,
@@ -527,7 +538,8 @@ class _HomePane extends ConsumerStatefulWidget {
   final bool hasActivitySyncData;
   final bool passwordRotationRecoveryFailed;
   final bool privacyModeEnabled;
-  final bool showsIronwoodOnlyBalance;
+  final bool hasBalance;
+  final bool showsVaultTotal;
   final String shieldedBalanceText;
   final String? shieldedFiatBalanceText;
   final double? priceChange24hPct;
@@ -671,11 +683,6 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       homeInitializationPresentationProvider,
     );
     final isImporting = initialPresentation.showImporting;
-    final hasBalance = widget.showsIronwoodOnlyBalance
-        ? widget.sync.displayIronwoodBalance +
-                  widget.sync.displayIronwoodPendingBalance >
-              BigInt.zero
-        : widget.sync.displayTotalBalance > BigInt.zero;
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;
@@ -706,9 +713,9 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       hasSetupReminders: ref.watch(showDesktopHomeSetupCarouselProvider),
       isImporting: isImporting,
       importingAccountName: activeAccountName,
-      hasBalance: hasBalance,
-      balanceIsAvailable: widget.sync.hasDisplayBalance,
-      showsIronwoodOnlyBalance: widget.showsIronwoodOnlyBalance,
+      hasBalance: widget.hasBalance,
+      balanceIsAvailable: widget.sync.hasHomeTotal,
+      showsVaultTotal: widget.showsVaultTotal,
       shieldedBalanceText: widget.shieldedBalanceText,
       shieldedFiatBalanceText: widget.shieldedFiatBalanceText,
       priceChange24hPct: widget.priceChange24hPct,
@@ -1248,7 +1255,7 @@ class _HomeDesktopPane extends StatelessWidget {
     required this.importingAccountName,
     required this.hasBalance,
     this.balanceIsAvailable = true,
-    required this.showsIronwoodOnlyBalance,
+    required this.showsVaultTotal,
     required this.shieldedBalanceText,
     required this.shieldedFiatBalanceText,
     required this.priceChange24hPct,
@@ -1281,7 +1288,7 @@ class _HomeDesktopPane extends StatelessWidget {
   final String? importingAccountName;
   final bool hasBalance;
   final bool balanceIsAvailable;
-  final bool showsIronwoodOnlyBalance;
+  final bool showsVaultTotal;
   final String shieldedBalanceText;
   final String? shieldedFiatBalanceText;
   final double? priceChange24hPct;
@@ -1346,7 +1353,7 @@ class _HomeDesktopPane extends StatelessWidget {
                     child: _HomeDesktopBalanceCard(
                       hasBalance: hasBalance,
                       balanceIsAvailable: balanceIsAvailable,
-                      showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
+                      showsVaultTotal: showsVaultTotal,
                       shieldedBalanceText: shieldedBalanceText,
                       shieldedFiatBalanceText: shieldedFiatBalanceText,
                       priceChange24hPct: priceChange24hPct,
@@ -1583,7 +1590,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   const _HomeDesktopBalanceCard({
     required this.hasBalance,
     this.balanceIsAvailable = true,
-    required this.showsIronwoodOnlyBalance,
+    required this.showsVaultTotal,
     required this.shieldedBalanceText,
     required this.shieldedFiatBalanceText,
     required this.priceChange24hPct,
@@ -1607,7 +1614,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
 
   final bool hasBalance;
   final bool balanceIsAvailable;
-  final bool showsIronwoodOnlyBalance;
+  final bool showsVaultTotal;
   final String shieldedBalanceText;
   final String? shieldedFiatBalanceText;
   final double? priceChange24hPct;
@@ -1692,6 +1699,8 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
         : colors.text.homeCard;
     final balanceTitle = migrationRequired
         ? context.l10n.homeMigrationRequiredTitle
+        : widget.showsVaultTotal
+        ? context.l10n.commonTotal
         : context.l10n.poolShielded;
 
     final actionScale = math.max(

@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../../support/home_initialization_checks.dart';
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
@@ -92,6 +93,102 @@ void main() {
       await loader.load();
     }
   });
+  testWidgets(
+    'vault moves keep Home and sidebar totals through delayed PQ updates',
+    (tester) async {
+      var state = SyncState(
+        accountUuid: 'account-1',
+        scannedHeight: 100,
+        chainTipHeight: 100,
+      );
+      SyncState pools(
+        int shielded,
+        int? vault,
+        int? total, {
+        int locked = 0,
+        int transparent = 0,
+      }) {
+        final pq = vault == null ? null : BigInt.from(vault);
+        final home = total == null ? null : BigInt.from(total);
+        return state = state.withFetchedAccountData(
+          syncComplete: true,
+          balance: rust_sync.WalletBalance(
+            vaultHome: rust_sync.VaultHomeBalance(
+              total: home,
+              ironwoodOnly: home,
+            ),
+            quantumSafeSpendable: pq,
+            quantumSafeTotal: pq,
+            availability: rust_sync.WalletBalanceAvailability.available,
+            transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+            transparentPrivate: false,
+            transparent: BigInt.from(transparent),
+            sapling: BigInt.zero,
+            orchard: BigInt.zero,
+            ironwood: BigInt.from(shielded),
+            transparentLocked: BigInt.zero,
+            saplingLocked: BigInt.zero,
+            orchardLocked: BigInt.zero,
+            ironwoodLocked: BigInt.from(locked),
+            transparentPending: BigInt.zero,
+            saplingPending: BigInt.zero,
+            orchardPending: BigInt.zero,
+            ironwoodPending: BigInt.zero,
+            changePendingConfirmation: BigInt.zero,
+            pendingSpendable: const [],
+            pendingSpendableTipHeight: 100,
+            valuePendingSpendability: BigInt.zero,
+            uneconomicValue: BigInt.zero,
+            spendable: BigInt.from(shielded),
+            locked: BigInt.from(locked),
+            total: BigInt.from(shielded + locked + transparent),
+          ),
+        );
+      }
+
+      final sync = FakeSyncNotifier(pools(0, null, null));
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      Future<void> check(SyncState next, String hero, String sidebar) async {
+        sync.emit(next);
+        await tester.pump();
+        expect(_desktopHeroText(tester), contains(hero));
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('sidebar_account_balance')),
+              )
+              .data,
+          '$sidebar ZEC',
+        );
+      }
+
+      await check(pools(0, null, null), '—', '—');
+      await check(pools(0, 30000000, 30000000), '0.3', '0.3');
+      expect(find.text('Total'), findsOneWidget);
+      await check(pools(29945000, 30000000, 29945000), '0.29945', '0.2994');
+      await check(pools(29945000, 0, 29945000), '0.29945', '0.2994');
+      await check(pools(0, 0, 29945000, locked: 29945000), '0.29945', '0.2994');
+      expect(state.spendableBalance, BigInt.zero);
+      await check(pools(19941000, null, null), '0.29945', '0.2994');
+      await check(pools(19941000, 0, 29941000), '0.29941', '0.2994');
+      await check(
+        pools(19941000, 10000000, 49941000, transparent: 20000000),
+        '0.49941',
+        '0.4994',
+      );
+      await check(
+        pools(19941000, 29996000, 49937000, transparent: 20000000),
+        '0.49937',
+        '0.4993',
+      );
+      await check(pools(19941000, 29996000, 49937000), '0.49937', '0.4993');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   testWidgets(
     'home privacy mode masks desktop balance without duplicate ticker',
     (tester) async {
@@ -2373,6 +2470,7 @@ rust_sync.MigrationStatus _migrationStatus(
 
 Widget _appHarness(
   String initialLocation, {
+  bool quantumSafe = false,
   Map<String, ActivityEta>? etaLabels,
   GoRouter? router,
   bool? swapEnabled,
@@ -2404,6 +2502,7 @@ Widget _appHarness(
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
+      if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       nu7AnnouncementProvider.overrideWith(
         (ref) async => nu7Store.seen.contains(nu7Announcement.network)
             ? const Nu7AnnouncementState.hidden()
@@ -2764,4 +2863,11 @@ class _MemoryNu7AnnouncementStore implements Nu7AnnouncementStore {
 
   @override
   Future<void> markSeen(String network) async => seen.add(network);
+}
+
+String _desktopHeroText(WidgetTester tester) {
+  final text = tester.widget<Text>(
+    find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+  );
+  return text.data ?? text.textSpan!.toPlainText();
 }

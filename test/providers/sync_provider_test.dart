@@ -33,6 +33,80 @@ void main() {
   tearDownAll(RustLib.dispose);
   setUp(() => nativeSync.running = false);
 
+  test(
+    'cached vault total survives restart, a stale tip and a missing index',
+    () {
+      final balance = _availableBalance(
+        BigInt.from(40),
+        quantumSafe: BigInt.from(100),
+        vaultHome: rust_sync.VaultHomeBalance(
+          total: BigInt.from(99),
+          ironwoodOnly: BigInt.from(59),
+        ),
+      );
+      final cached = CachedWalletBalance(
+        balance,
+        DateTime.utc(2026),
+        quantumSafe: QuantumSafeBalanceSnapshot.fromBalance(balance),
+      );
+      final restored = SyncState(
+        accountUuid: _accountUuid,
+        chainTipHeight: 101,
+      ).withCachedBalance(CachedWalletBalance.decode(cached.encode())!);
+      expect(restored.homeHoldings!.vault!.total, BigInt.from(99));
+      expect(restored.homeHoldings!.vault!.ironwoodOnly, BigInt.from(59));
+      expect(restored.spendableBalance, BigInt.zero);
+      final stale = restored.withFetchedAccountData(
+        syncComplete: true,
+        balance: _availableBalance(
+          BigInt.zero,
+          quantumSafe: BigInt.zero,
+          vaultHome: rust_sync.VaultHomeBalance(
+            total: BigInt.zero,
+            ironwoodOnly: BigInt.zero,
+          ),
+        ),
+      );
+      expect(stale.homeHoldings!.vault!.total, BigInt.from(99));
+      final unknown = _availableBalance(
+        BigInt.zero,
+        vaultHome: const rust_sync.VaultHomeBalance(),
+      );
+      expect(
+        stale
+            .withFetchedAccountData(syncComplete: true, balance: unknown)
+            .homeHoldings!
+            .vault!
+            .total,
+        BigInt.from(99),
+      );
+      final ordinary = SyncState(accountUuid: 'ordinary')
+          .withFetchedAccountData(
+            syncComplete: true,
+            balance: _availableBalance(BigInt.from(70)),
+          );
+      expect(ordinary.homeHoldings!.vault, isNull);
+      expect(ordinary.displayShieldedBalance, BigInt.from(70));
+      final first = SyncState(
+        accountUuid: 'other',
+      ).withFetchedAccountData(syncComplete: true, balance: unknown);
+      expect(first.hasHomeTotal, isFalse);
+      final empty = first.withFetchedAccountData(
+        syncComplete: true,
+        balance: _availableBalance(
+          BigInt.zero,
+          quantumSafe: BigInt.zero,
+          vaultHome: rust_sync.VaultHomeBalance(
+            total: BigInt.zero,
+            ironwoodOnly: BigInt.zero,
+          ),
+        ),
+      );
+      expect(empty.hasHomeTotal, isTrue);
+      expect(empty.homeHoldings!.vault!.total, BigInt.zero);
+    },
+  );
+
   group('Post-quantum sync', () {
     late ProviderContainer container;
     late _BalanceRefreshTestSyncNotifier notifier;
@@ -101,6 +175,44 @@ void main() {
       );
       notifier.stopTipChecksForTesting();
     }
+
+    testWidgets(
+      'incomplete direct PQ reads cannot replace a verified disk pair',
+      (tester) async {
+        await start(height: 100);
+        notifier.balance = _availableBalance(
+          BigInt.from(40),
+          quantumSafe: BigInt.from(60),
+          vaultHome: rust_sync.VaultHomeBalance(
+            total: BigInt.from(100),
+            ironwoodOnly: BigInt.from(60),
+          ),
+        );
+        await progress(100);
+        await tester.pump(Duration.zero);
+        final saved = cache.saved.length;
+        expect(saved, greaterThan(0));
+        for (final missing in [const rust_sync.VaultHomeBalance(), null]) {
+          notifier.balance = _availableBalance(
+            BigInt.from(10),
+            vaultHome: missing,
+          );
+          await progress(101);
+          await tester.pump(Duration.zero);
+          expect(cache.saved, hasLength(saved));
+          expect(cache.cached!.balance.vaultHome!.total, BigInt.from(100));
+          expect(
+            container
+                .read(syncProvider)
+                .requireValue
+                .homeHoldings!
+                .vault!
+                .total,
+            BigInt.from(100),
+          );
+        }
+      },
+    );
 
     testWidgets('private queries skip public PQ discovery after NU8', (
       tester,
@@ -2489,7 +2601,12 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  BigInt? quantumSafe,
+  rust_sync.VaultHomeBalance? vaultHome,
 }) => rust_sync.WalletBalance(
+  vaultHome: vaultHome,
+  quantumSafeSpendable: quantumSafe,
+  quantumSafeTotal: quantumSafe,
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,
@@ -2507,7 +2624,7 @@ rust_sync.WalletBalance _availableBalance(
   ironwoodPending: BigInt.zero,
   changePendingConfirmation: BigInt.zero,
   pendingSpendable: const [],
-  pendingSpendableTipHeight: 0,
+  pendingSpendableTipHeight: quantumSafe == null ? 0 : 100,
   valuePendingSpendability: BigInt.zero,
   uneconomicValue: BigInt.zero,
   spendable: amount,
@@ -2643,7 +2760,11 @@ class _TestBalanceCacheStore extends WalletBalanceCacheStore {
   }) {
     saved.add(balance);
     cached = CachedWalletBalance.decode(
-      CachedWalletBalance(balance, DateTime.utc(2026)).encode(),
+      CachedWalletBalance(
+        balance,
+        DateTime.utc(2026),
+        quantumSafe: quantumSafe,
+      ).encode(),
     );
   }
 }
