@@ -16,6 +16,17 @@ type Read = (
 /// Reject intervening commits, even at the same height. Never starve the
 /// ordinary balance reader when sync is continuously writing.
 pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Read, String> {
+    read_checked(path, network, uuid, |inspection| {
+        inspection.still_current().map_err(error)
+    })
+}
+
+pub(super) fn read_checked(
+    path: &str,
+    network: WalletNetwork,
+    uuid: &str,
+    mut still_current: impl FnMut(&WalletReadInspection<'_>) -> Result<bool, String>,
+) -> Result<Read, String> {
     let account = keys::parse_account_uuid(uuid)?;
     for attempt in 0..2 {
         let inspection = WalletReadInspection::start(path).map_err(error)?;
@@ -63,15 +74,17 @@ pub(crate) fn read(path: &str, network: WalletNetwork, uuid: &str) -> Result<Rea
                 }
             }
         };
-        if inspection.still_current().map_err(error)? {
+        if still_current(&inspection)? {
             return Ok((b, pending, quantum, home));
         }
         if attempt == 1 {
+            // The cross-pool display and its hints need a single revision.
+            // The SDK's own tip-checked Vault read is still usable on its own.
             pending.entries.retain(|entry| entry.pool != "quantum_safe");
             return Ok((
                 b,
                 pending,
-                None,
+                quantum,
                 Some(VaultHomeBalance {
                     ironwood: None,
                     transparent: None,

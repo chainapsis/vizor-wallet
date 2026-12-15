@@ -591,6 +591,35 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
 }
 
 #[test]
+fn concurrent_commits_invalidate_home_rows_but_keep_live_vault_funds() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (p, _, _) = conversion::propose(f.path(), &f.uuid, "read-retry", "transparent").unwrap();
+    let writer = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    writer
+        .execute("CREATE TABLE read_retry_test (attempt INTEGER)", [])
+        .unwrap();
+    let mut attempts = 0;
+    let (_, _, quantum, home) =
+        holdings::read_checked(f.path(), WalletNetwork::Regtest, &f.uuid, |inspection| {
+            attempts += 1;
+            writer
+                .execute("INSERT INTO read_retry_test VALUES (?1)", [attempts])
+                .unwrap();
+            inspection.still_current().map_err(error)
+        })
+        .unwrap();
+    assert_eq!(attempts, 2);
+    assert_eq!(quantum, Some((1_000_000, 1_000_000)));
+    let rows = home.unwrap();
+    assert_eq!(
+        (rows.ironwood, rows.transparent, rows.quantum_safe),
+        (None, None, None)
+    );
+    super::super::super::pczt::discard_proposal(p.proposal_id, "read-retry").unwrap();
+}
+
+#[test]
 fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() {
     let f = Fixture::new();
     f.add_legacy(2_000_000);
