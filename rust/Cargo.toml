@@ -9,13 +9,13 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
-zakura-pq-keys = { version = "=0.2.0-rc.2", optional = true }
-zakura-pir-protocol = { version = "=0.2.0-rc.2", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { version = "=0.2.0-rc.2" }
+zakura-pq-keys = { version = "=0.2.0-rc.3", optional = true }
+zakura-pir-protocol = { version = "=0.2.0-rc.3", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { version = "=0.2.0-rc.3" }
 zakura-service-config = { version = "=0.1.0" }
-zakura-pir-client = { version = "=0.2.0-rc.2", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
-zakura-one-time-ivk = { version = "=0.2.0-rc.2" }
-zakura-near-intents = { version = "=0.2.0-rc.2" }
+zakura-pir-client = { version = "=0.2.0-rc.3", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-one-time-ivk = { version = "=0.2.0-rc.3" }
+zakura-near-intents = { version = "=0.2.0-rc.3" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.0" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
@@ -141,7 +141,7 @@ version = "=7.0.0"
 
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = [
     "orchard",
     "transparent-inputs",
@@ -154,11 +154,12 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.5.0"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "9e3ed66e67bf0683a86c2a1b5635983177a33c68"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -173,7 +174,7 @@ features = ["local-prover"]
 
 [dependencies.pczt]
 package = "zakura-pczt"
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = [
     "orchard",
     "io-finalizer",
@@ -233,39 +234,41 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.5.0"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "9e3ed66e67bf0683a86c2a1b5635983177a33c68"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
 # display publication the loop-4 tests serve, and a real shard service in
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
-version = "=0.2.0-rc.2"
+version = "=0.2.0-rc.3"
 features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]
 version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
-version = "=0.10.0"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "9e3ed66e67bf0683a86c2a1b5635983177a33c68"
 default-features = false
 features = ["zakura"]
 
