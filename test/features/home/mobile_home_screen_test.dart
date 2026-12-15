@@ -3395,6 +3395,7 @@ void main() {
     (360.0, 1.0, false),
     (360.0, 1.15, false),
     (360.0, 1.3, false),
+    (412.0, 1.3, false),
     (320.0, 1.0, false),
     (320.0, 1.4, true),
   ]) {
@@ -3437,8 +3438,16 @@ void main() {
         expect(pay.top, send.top);
         expect(pay.width, lessThan(send.width));
         expect(pay.width, lessThan(receive.width));
-        if (width == 360 && scale == 1) {
+        if (width == 412 || (width == 360 && scale == 1)) {
           expect(receive.width, closeTo(send.width, 0.01));
+          final payIcon = find.descendant(
+            of: find.byKey(const ValueKey('mobile_home_pay')),
+            matching: find.byType(AppIcon),
+          );
+          expect(
+            tester.getTopLeft(payIcon).dx - pay.left,
+            closeTo(AppSpacing.xs, 0.01),
+          );
         } else {
           expect(receive.width, greaterThan(send.width));
         }
@@ -3448,6 +3457,46 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'Pay grows after Send and Receive have room, up to equal widths',
+    (tester) async {
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _app(_syncedState(orchardBalance: BigInt.from(100000000))),
+      );
+      await tester.pumpAndSettle();
+
+      final receiveButton = find.byKey(const ValueKey('mobile_home_receive'));
+      final receiveIcon = find.descendant(
+        of: receiveButton,
+        matching: find.byType(AppIcon),
+      );
+      double? previousPay;
+      for (final width in [360.0, 393.0, 412.0, 432.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 852));
+        await tester.pump();
+        final send = tester.getRect(
+          find.byKey(const ValueKey('mobile_home_send')),
+        );
+        final receive = tester.getRect(receiveButton);
+        final pay = tester.getRect(
+          find.byKey(const ValueKey('mobile_home_pay')),
+        );
+        expect(send.width, closeTo(receive.width, 0.01));
+        if (previousPay != null) expect(pay.width, greaterThan(previousPay));
+        previousPay = pay.width;
+        if (width == 393 || width == 412) {
+          expect(
+            tester.getTopLeft(receiveIcon).dx - receive.left,
+            closeTo(AppSpacing.xs + AppSpacing.xxs, 0.01),
+          );
+          expect(pay.width, lessThan(receive.width));
+        }
+        if (width == 432) expect(pay.width, closeTo(receive.width, 0.01));
+      }
+    },
+  );
 
   testWidgets('balance actions fit on the first frame after narrowing', (
     tester,
@@ -3535,7 +3584,7 @@ void main() {
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
     expect(payRect.height, 36);
-    expect(payRect.width, lessThan(sendRect.width));
+    expect(payRect.width, closeTo(sendRect.width, 0.1));
     expect(receiveRect.width, closeTo(sendRect.width, 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));
     expect(payRect.left, greaterThan(receiveRect.right));

@@ -1961,26 +1961,35 @@ class _BalanceActions extends StatelessWidget {
     final sendWidth = contentWidth(l10n.homeSend) + 3;
     final receiveWidth = contentWidth(l10n.homeReceive);
     final payWidth = onPay == null ? 0.0 : contentWidth(l10n.navPay);
+    final longerWidth = math.max(sendWidth, receiveWidth);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Pay hugs its content and gives up padding before Send and Receive.
+        // Pay gives up padding before Send and Receive on narrow screens.
         final available =
             constraints.maxWidth - AppSpacing.xs * (onPay == null ? 1 : 2);
         final spare = available - sendWidth - receiveWidth - payWidth;
         final payInset = spare < 6 * AppSpacing.xs
             ? AppSpacing.xxs
             : AppSpacing.xs;
-        final pairWidth =
-            available - (onPay == null ? 0 : payWidth + 2 * payInset);
+        // Once both actions have an extra 4dp per side, let Pay grow
+        // until all three share the row equally.
+        final preferredWidth =
+            longerWidth + 2 * (AppSpacing.xs + AppSpacing.xxs);
+        final paySlot = onPay == null
+            ? 0.0
+            : math.max(
+                payWidth + 2 * payInset,
+                math.min(available / 3, available - 2 * preferredWidth),
+              );
+        final pairWidth = available - paySlot;
         final padding = (pairWidth - sendWidth - receiveWidth) / 4;
         final stack = padding < AppSpacing.xxs;
         final inset = padding < AppSpacing.xs ? AppSpacing.xxs : AppSpacing.xs;
 
         // Split the remaining width evenly unless the longer label needs
         // more than half. In that case the shorter action hugs its content.
-        final equal =
-            math.max(sendWidth, receiveWidth) + 2 * inset <= pairWidth / 2;
+        final equal = longerWidth + 2 * inset <= pairWidth / 2;
         Widget action(
           String id,
           String label,
@@ -1988,6 +1997,7 @@ class _BalanceActions extends StatelessWidget {
           VoidCallback? onPressed, {
           required bool fill,
           required double horizontalPadding,
+          double? minWidth,
           bool primary = false,
         }) {
           final tint = primary ? null : secondaryTint;
@@ -2011,6 +2021,7 @@ class _BalanceActions extends StatelessWidget {
             expand: stack || fill,
             constrainContent: stack || fill,
             growWithContent: stack,
+            minWidth: minWidth,
             height: height,
             onPressed: onPressed,
             leading: _ButtonIcon(icon),
@@ -2044,6 +2055,7 @@ class _BalanceActions extends StatelessWidget {
               AppIcons.paid,
               onPay,
               fill: false,
+              minWidth: paySlot,
               horizontalPadding: payInset,
             ),
         ];
