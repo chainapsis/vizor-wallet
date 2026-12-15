@@ -130,6 +130,8 @@ import 'src/features/send/services/send_flow.dart'
         resolveSendReviewRoutePayload,
         resolveSendStatusRoutePayload,
         SendStatusRoutePayloadObserver,
+        ledgerPaymentSessionProvider,
+        sendStatusRouteLocation,
         sendStatusRoutePayloadProvider,
         sendStatusTerminalProvider;
 import 'src/features/settings/screens/settings_screen.dart';
@@ -808,6 +810,16 @@ String? appRedirect({
   // `/lost-password` is intentionally part of the unlock flow: a locked
   // wallet must be able to reach its local reset path from `/unlock`.
   if (requiresUnlock && !isUnlockFlow && !isPublicLegal) return '/unlock';
+  // A refresh can return to Home while the Ledger is still signing.
+  // Never interfere with locking, onboarding, or a different account.
+  if (hasWallet && security.isUnlocked && state.matchedLocation == '/home') {
+    final active = ref.read(ledgerPaymentSessionProvider).active;
+    if (active != null &&
+        ref.read(accountProvider).value?.activeAccountUuid ==
+            active.proposalAccountUuid) {
+      return sendStatusRouteLocation(active.sendFlowId);
+    }
+  }
   if (!requiresUnlock && isUnlockFlow) {
     return hasWallet ? '/home' : '/welcome';
   }
@@ -1742,7 +1754,9 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
     path: '/send/status',
     builder: (_, state) {
       final routeArgs = state.extra;
-      final retainedArgs = ref.read(sendStatusRoutePayloadProvider);
+      final Object? retainedArgs =
+          ref.read(ledgerPaymentSessionProvider).active ??
+          ref.read(sendStatusRoutePayloadProvider);
       final args = resolveSendStatusRoutePayload(
         routePayload: routeArgs,
         retainedPayload: retainedArgs,
