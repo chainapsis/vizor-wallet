@@ -22,11 +22,20 @@ on that ID from two reviewed operators. Custom endpoints, testnet and regtest
 use the selected server alone. RPC metadata cannot prove rule compatibility.
 The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. Hardware requires a known ID. A reviewed Quantum-Safe request
-must still match the live branch and fit its expiry window.
+must still match the live branch and fit its expiry window. Vizor checks the
+selected server before showing a Keystone signing QR and checks again when
+the signed reply returns. If the branch changes while the QR is in flight,
+Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submission and retry, the broadcast connection checks the signed NU8
 or unfamiliar ID. A mismatch leaves the original bytes pending for retry.
 Vizor never rewrites a signed transaction to follow a new ID.
+
+Migration records a broadcast attempt only after the route and branch checks
+succeed. A failed check leaves any earlier attempt intact. Stopping migration
+or resubmission during these checks prevents the next submission, including a
+retry. Once a migration attempt is recorded, an uncertain network response
+still requires reconciliation before its inputs can be released.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery

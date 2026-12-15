@@ -1054,6 +1054,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_db_path = <String>::sse_decode(&mut deserializer);
+            let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -1061,6 +1062,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_sign_request(
                         api_db_path,
+                        api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
                     )?;

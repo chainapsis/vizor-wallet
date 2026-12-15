@@ -985,6 +985,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
             )
