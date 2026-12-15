@@ -98,15 +98,14 @@ use lwd::{
 };
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
-    resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
-    PendingUpgrade, ResolvedSendNetwork,
+    check_broadcast_branch, fresh_payment_target, resolve_send_network,
+    resolve_send_network_with_client, PendingUpgrade, ResolvedSendNetwork,
+};
+pub(crate) use tip_cache::{
+    get_latest_block_recorded, latest_block_for_transaction_with_client, TipRequestScope,
 };
 #[cfg(test)]
-pub(crate) use tip_cache::record_latest_block;
-pub(crate) use tip_cache::{
-    get_latest_block_recorded, latest_block_for_transaction,
-    latest_block_for_transaction_with_client, TipRequestScope,
-};
+pub(crate) use tip_cache::{latest_block_for_transaction, record_latest_block};
 
 /// What a [`SyncProgressEvent`] reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -670,6 +669,7 @@ pub(crate) async fn resubmit_released_transactions(
     // that could have mined the transaction; it supplies the expiry boundary.
     let exclusions = recovery_resubmit_exclusions(db_path, ranges)?;
     crate::wallet::sync::resubmit_pending_transactions(
+        *db.params(),
         db_path,
         lightwalletd_url,
         client,
@@ -3888,6 +3888,7 @@ async fn run_payment_link_claim_sync_once(
                             crate::wallet::sync::payment_link_resubmit_exclusions(db_data_path)
                                 .map_err(SyncError::db)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,
@@ -4392,6 +4393,7 @@ async fn run_sync_impl(
         let startup_resubmit_exclusions =
             recovery_resubmit_exclusions(db_data_path, &startup_ranges)?;
         let _ = crate::wallet::sync::resubmit_pending_transactions(
+            network,
             db_data_path,
             lightwalletd_url,
             &mut client,
@@ -6023,6 +6025,7 @@ async fn run_sync_impl(
                     if allow_resubmit {
                         complete_verified_recovery_statuses(db_data_path, &ready, relation)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,

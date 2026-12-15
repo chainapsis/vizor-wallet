@@ -308,3 +308,44 @@ opt-level = 3
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+
+# Keep voting and the wallet on the same transaction and database types.
+[patch.crates-io]
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "36b6ed066f2e079343958538beb6059ca0a852fc" }
+zakura-address = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-bellman = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-bls12-381 = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-equihash = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-halo2-gadgets = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-halo2-poseidon = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-halo2-proofs = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-jubjub = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-keys = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-orchard-legacy = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-pairing = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-pasta-curves = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-primitives = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-proofs = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-protocol = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-reddsa = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-redjubjub = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-sapling-crypto = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-sinsemilla = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-transparent = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-zcash-script = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }
+zakura-zip321 = { git = "https://github.com/zakura-core/common.git", rev = "b9a06d95d551d6e2b00ce0d023eb3bc5c1174509" }

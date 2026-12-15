@@ -51,6 +51,8 @@ use shardtree::{
     store::ShardStore,
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+#[cfg(test)]
+use zcash_client_backend::data_api::wallet::create_proposed_transactions;
 use zcash_client_backend::data_api::wallet::input_selection::{
     GreedyInputSelector, InputSelector, InputSelectorError, LockFilter, LockedInputPolicy,
     NoteSelection, ShieldingSelector, SpendPolicy,
@@ -60,8 +62,8 @@ use zcash_client_backend::{
         error::Error as WalletError,
         transparent_ledger::{TransparentAuthority, TransparentLedgerMode, TransparentLedgerRead},
         wallet::{
-            self, create_proposed_transactions, propose_send_max_transfer, propose_shielding,
-            ConfirmationsPolicy, TargetHeight,
+            self, create_proposed_transactions_on_branch, propose_send_max_transfer,
+            propose_shielding, ConfirmationsPolicy, TargetHeight,
         },
         Account as _, AccountMeta, Balance, CoinbaseFilter, ConsolidationNotes, InputSource,
         MaxSpendMode, NoteFilter, NoteRetention, OutputLockStore, ReceivedNotes, TargetValue,
@@ -206,6 +208,7 @@ fn send_proposal_is_expired<P: Parameters>(
 }
 
 pub(super) struct LiveSendContext {
+    payment: zcash_client_backend::proto::PaymentBranch,
     pub(super) network: crate::wallet::network::RuntimeNetwork,
     pub(super) expiry_height: BlockHeight,
 }
@@ -227,6 +230,7 @@ pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
     proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
+    hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
@@ -234,10 +238,18 @@ pub(super) async fn live_send_context(
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
+    if hardware {
+        resolved
+            .payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
     refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
+    let expiry_height = resolved.checked_expiry(expiry_height)?;
     Ok(LiveSendContext {
+        payment: resolved.payment,
         network: resolved.network,
         expiry_height,
     })
@@ -1721,7 +1733,7 @@ fn checked_shielding_expiry(
             return Err(network_upgrade::SEND_HOLD_MESSAGE.to_string());
         }
     }
-    Ok(expiry)
+    resolved.checked_expiry(expiry)
 }
 
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
@@ -1735,6 +1747,10 @@ pub(crate) async fn create_shield_transparent_pczt(
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
+    resolved
+        .payment
+        .require_device_support()
+        .map_err(|e| e.to_string())?;
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
@@ -1758,6 +1774,8 @@ fn create_shield_transparent_pczt_for_live_tip(
         account_uuid,
         send_flow_id,
         live_tip.map(|tip_height| sync_engine::ResolvedSendNetwork {
+            payment: consensus::BranchId::for_height(&network, tip_height.saturating_add(1).into())
+                .into(),
             network: crate::wallet::network::RuntimeNetwork::from_base(network),
             tip_height,
             skipped_pending: None,
@@ -1931,17 +1949,19 @@ where
             let spend_prover = NoOpSpendProver;
             let output_prover = NoOpOutputProver;
 
-            let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
-                &mut db,
-                &runtime_network,
-                &spend_prover,
-                &output_prover,
-                &wallet::SpendingKeys::from_unified_spending_key(usk),
-                OvkPolicy::Sender,
-                &proposal,
-                Some(expiry_height),
-            )
-            .map_err(|e| format!("Create shielding TX failed: {e}"))?;
+            let txids =
+                create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
+                    &mut db,
+                    &runtime_network,
+                    resolved.payment,
+                    &spend_prover,
+                    &output_prover,
+                    &wallet::SpendingKeys::from_unified_spending_key(usk),
+                    OvkPolicy::Sender,
+                    &proposal,
+                    Some(expiry_height),
+                )
+                .map_err(|e| format!("Create shielding TX failed: {e}"))?;
 
             Ok::<_, String>((txids, fee_zatoshi, shielded_zatoshi))
         },
@@ -1949,7 +1969,7 @@ where
 
     let txids: Vec<TxId> = txids.iter().cloned().collect();
     Ok(
-        broadcast_created_transactions(db_path, lightwalletd_url, &txids, "shield")
+        broadcast_created_transactions(db_path, lightwalletd_url, network, &txids, "shield")
             .await
             .into_shield_transparent_result(fee_zatoshi, shielded_zatoshi),
     )
@@ -2036,20 +2056,21 @@ where
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_send = match live_send_context(lightwalletd_url, network, &stored.proposal).await {
-        Ok(live_send) => live_send,
-        Err(error) => {
-            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(WalletFailure {
-                    message: format!(
+    let live_send =
+        match live_send_context(lightwalletd_url, network, &stored.proposal, false).await {
+            Ok(live_send) => live_send,
+            Err(error) => {
+                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                    Ok(()) => Err(error),
+                    Err(cleanup_error) => Err(WalletFailure {
+                        message: format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
                     ),
-                    ..error
-                }),
-            };
-        }
-    };
+                        ..error
+                    }),
+                };
+            }
+        };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 
@@ -2141,9 +2162,10 @@ where
                 (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
                     let prover =
                         LocalTxProver::new(std::path::Path::new(sp), std::path::Path::new(op));
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &runtime_network,
+                        live_send.payment,
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -2156,9 +2178,10 @@ where
                 _ => {
                     let spend_prover = NoOpSpendProver;
                     let output_prover = NoOpOutputProver;
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &runtime_network,
+                        live_send.payment,
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -2195,7 +2218,7 @@ where
 
     let txids: Vec<TxId> = txids.iter().cloned().collect();
     Ok(
-        broadcast_created_transactions(db_path, lightwalletd_url, &txids, "send")
+        broadcast_created_transactions(db_path, lightwalletd_url, network, &txids, "send")
             .await
             .into_execute_result(),
     )
@@ -6543,7 +6566,9 @@ async fn broadcast_pending_denomination_stages(
             run_id,
             &stage.expected_txid_hex,
         )?;
-        if let Err(e) = broadcast_raw_transaction_isolated(lightwalletd_url, &stage.raw_tx).await {
+        if let Err(e) =
+            broadcast_raw_transaction_isolated(lightwalletd_url, network, &stage.raw_tx).await
+        {
             if migration_broadcast_failure_requires_rebuild(&e) {
                 super::migration::clear_denomination_broadcast_attempted(
                     db_path,
@@ -6826,7 +6851,8 @@ async fn broadcast_due_scheduled_migration_txs(
             break;
         }
         super::migration::mark_pending_broadcast_attempted(db_path, run_id, &pending.txid_hex)?;
-        if let Err(e) = broadcast_raw_transaction_isolated(lightwalletd_url, &pending.raw_tx).await
+        if let Err(e) =
+            broadcast_raw_transaction_isolated(lightwalletd_url, network, &pending.raw_tx).await
         {
             log::error!(
                 "migration: broadcast rejected for {}: {}",
@@ -7424,6 +7450,7 @@ impl CreatedBroadcastResult {
 async fn broadcast_created_transactions(
     db_path: &str,
     lightwalletd_url: &str,
+    network: WalletNetwork,
     txids: &[TxId],
     log_label: &str,
 ) -> CreatedBroadcastResult {
@@ -7478,7 +7505,7 @@ async fn broadcast_created_transactions(
             }
         };
 
-        match broadcast_raw_transaction_isolated(lightwalletd_url, &raw_tx).await {
+        match broadcast_raw_transaction_isolated(lightwalletd_url, network, &raw_tx).await {
             Ok(()) => {
                 broadcast_ok.push(format!("{txid}"));
                 log::info!("{log_label}: broadcast {txid} ({} bytes)", raw_tx.len());
@@ -7526,9 +7553,13 @@ async fn broadcast_created_transactions(
 
 /// Broadcast a raw transaction using an existing gRPC client.
 async fn broadcast_raw_transaction(
+    network: WalletNetwork,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     raw_tx: &[u8],
 ) -> Result<(), String> {
+    sync_engine::check_broadcast_branch(client, network, raw_tx)
+        .await
+        .map_err(|e| format!("Check branch before broadcast: {e}"))?;
     let resp = crate::wallet::sync_engine::send_transaction(client, raw_tx)
         .await
         .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
@@ -7546,12 +7577,13 @@ async fn broadcast_raw_transaction(
 /// metadata.
 async fn broadcast_raw_transaction_isolated(
     lightwalletd_url: &str,
+    network: WalletNetwork,
     raw_tx: &[u8],
 ) -> Result<(), String> {
     let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
         .await
         .map_err(|e| format!("Open isolated broadcast route: {e}"))?;
-    broadcast_raw_transaction(&mut client, raw_tx).await
+    broadcast_raw_transaction(network, &mut client, raw_tx).await
 }
 
 // ======================== Auto-Resubmit ========================
@@ -7624,6 +7656,7 @@ pub(crate) struct ResubmitStats {
 /// can grep the live-stream log for `resubmit:` and see what the
 /// wallet is doing without enabling DEBUG everywhere.
 pub(crate) async fn resubmit_pending_transactions<ShouldExit>(
+    network: WalletNetwork,
     db_path: &str,
     lightwalletd_url: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -7653,6 +7686,7 @@ where
         }
     };
     resubmit_transactions(
+        network,
         lightwalletd_url,
         client,
         current_height,
@@ -7665,6 +7699,7 @@ where
 /// Relay an already validated candidate set. Gift Card inspection supplies its
 /// own chain-authoritative candidates; ordinary sync keeps its existing query.
 pub(crate) async fn resubmit_transactions<ShouldExit>(
+    network: WalletNetwork,
     lightwalletd_url: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     current_height: u32,
@@ -7718,9 +7753,9 @@ where
 
         let txid_hex = hex::encode(&tx.txid_bytes);
         let first_attempt = if crate::network_privacy::is_tor_desired() {
-            broadcast_raw_transaction_isolated(lightwalletd_url, &tx.raw_tx).await
+            broadcast_raw_transaction_isolated(lightwalletd_url, network, &tx.raw_tx).await
         } else {
-            broadcast_raw_transaction(client, &tx.raw_tx).await
+            broadcast_raw_transaction(network, client, &tx.raw_tx).await
         };
         match first_attempt {
             Ok(()) => {
@@ -7749,9 +7784,9 @@ where
                     break;
                 }
                 let retry = if crate::network_privacy::is_tor_desired() {
-                    broadcast_raw_transaction_isolated(lightwalletd_url, &tx.raw_tx).await
+                    broadcast_raw_transaction_isolated(lightwalletd_url, network, &tx.raw_tx).await
                 } else {
-                    broadcast_raw_transaction(client, &tx.raw_tx).await
+                    broadcast_raw_transaction(network, client, &tx.raw_tx).await
                 };
                 match retry {
                     Ok(()) => {
@@ -7815,7 +7850,7 @@ fn order_resubmittable_transactions(
         } else {
             by_txid.insert(candidate.txid_bytes.clone(), index);
         }
-        let transaction = match zcash_primitives::transaction::Transaction::read(
+        let transaction = match zcash_client_backend::data_api::read_history_transaction(
             candidate.raw_tx.as_slice(),
             BranchId::Sapling,
         ) {
@@ -8055,9 +8090,24 @@ mod tip_request_scope_tests {
     use crate::network_privacy;
 
     #[tokio::test]
+    async fn branch_change_stops_submission_on_the_broadcast_route() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
+        raw.extend_from_slice(&0x12345678u32.to_le_bytes());
+        assert!(
+            broadcast_raw_transaction_isolated(&server.url, WalletNetwork::Main, &raw)
+                .await
+                .is_err()
+        );
+        assert_eq!(server.count("/GetLightdInfo"), 1);
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
-        // With NU8 scheduled, shielding reads the tip without probing upgrade metadata.
+        // A valid tip must be checked against the branch before loading the seed.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
@@ -8077,7 +8127,7 @@ mod tip_request_scope_tests {
             assert!(result.is_err());
             assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
             assert_eq!(server.count("/GetLatestBlock"), 1);
-            assert_eq!(server.count("/GetLightdInfo"), 0);
+            assert_eq!(server.count("/GetLightdInfo"), usize::from(loaded.get()));
             assert_eq!(server.count("/SendTransaction"), 0);
         }
     }

@@ -337,6 +337,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
     let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
     let resolved = sync_engine::ResolvedSendNetwork {
+        payment: consensus::BranchId::Nu7.into(),
         network: crate::wallet::network::RuntimeNetwork::from_base(network),
         tip_height: tip,
         skipped_pending: Some(pending),
