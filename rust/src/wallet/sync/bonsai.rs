@@ -1161,57 +1161,6 @@ enum Funding {
     Pq,
 }
 
-/// Mainnet uses ZIP 317 revision 3 at NU8. Keep the previous fee floor
-/// for test networks with older relays. Common discounts PQ bytes
-/// even with a custom divisor. Set the minimum for the *selected* coins so
-/// quote, Max and signing all use the same fee. A PQ spend returns change
-/// to a spent key, so only a shielded recipient adds two padded actions.
-fn transparent_fee_rule(
-    height: BlockHeight,
-    inputs: &[SelectedCoin],
-    recipient: &Destination,
-) -> Result<FeeRule, payment::PaymentError> {
-    use zcash_primitives::transaction::{
-        fees::zip317::{
-            GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE, P2PKH_STANDARD_OUTPUT_SIZE,
-            TRANSPARENT_INPUT_BYTES_PER_ACTION,
-        },
-        pq::{pq_input_size, single_key_script_sig_len},
-    };
-
-    if bonsai_network() == WalletNetwork::Main {
-        return shielded::rule(height).map_err(|_| payment::PaymentError::Build);
-    }
-
-    let mut bytes = 0;
-    for input in inputs {
-        bytes += match input {
-            SelectedCoin::Legacy { .. } => P2PKH_STANDARD_INPUT_SIZE,
-            SelectedCoin::PqTransparent {
-                coin, public_key, ..
-            } => {
-                let body = transparent::pq::single_key::body(coin.parameters(), public_key)
-                    .map_err(|_| payment::PaymentError::InvalidInput)?;
-                pq_input_size(single_key_script_sig_len(coin.parameters(), body.0.len()))
-            }
-            _ => return Err(payment::PaymentError::InvalidInput),
-        };
-    }
-    let shielded = if matches!(recipient, Destination::Ironwood { .. }) {
-        2
-    } else {
-        0
-    };
-    let actions = bytes.div_ceil(P2PKH_STANDARD_INPUT_SIZE) + shielded;
-    FeeRule::non_standard(
-        Zatoshis::const_from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height)),
-        GRACE_ACTIONS.max(actions),
-        TRANSPARENT_INPUT_BYTES_PER_ACTION,
-        P2PKH_STANDARD_OUTPUT_SIZE,
-    )
-    .ok_or(payment::PaymentError::Build)
-}
-
 /// Vault Max previews the net balance before checking the exact amount
 /// against the device. Ordinary Send still fills a signable amount directly.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1257,6 +1206,7 @@ fn plan(
         return Err("Select a Quantum-Safe recipient for transparent funding".into());
     }
     let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
+    let fee_rule = shielded::rule(height)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
             path,
@@ -1298,7 +1248,7 @@ fn plan(
                         .is_none()
                         .then_some(change.as_ref())
                         .flatten(),
-                    &transparent_fee_rule(height, selected, &recipient)?,
+                    &fee_rule,
                 )
             },
         )?;
