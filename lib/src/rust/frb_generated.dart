@@ -16471,12 +16471,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LedgerAppSupport dco_decode_ledger_app_support(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return LedgerAppSupport(
       memoHash: dco_decode_bool(arr[0]),
       nu7Branch: dco_decode_bool(arr[1]),
       orchardToIronwood: dco_decode_bool(arr[2]),
+      nu8Branch: dco_decode_bool(arr[3]),
     );
   }
 
@@ -21511,10 +21512,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_memoHash = sse_decode_bool(deserializer);
     var var_nu7Branch = sse_decode_bool(deserializer);
     var var_orchardToIronwood = sse_decode_bool(deserializer);
+    var var_nu8Branch = sse_decode_bool(deserializer);
     return LedgerAppSupport(
       memoHash: var_memoHash,
       nu7Branch: var_nu7Branch,
       orchardToIronwood: var_orchardToIronwood,
+      nu8Branch: var_nu8Branch,
     );
   }
 
@@ -27413,6 +27416,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.memoHash, serializer);
     sse_encode_bool(self.nu7Branch, serializer);
     sse_encode_bool(self.orchardToIronwood, serializer);
+    sse_encode_bool(self.nu8Branch, serializer);
   }
 
   @protected

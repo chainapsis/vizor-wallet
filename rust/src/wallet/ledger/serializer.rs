@@ -6,6 +6,7 @@ use super::limits::ensure_count;
 use super::parse::{
     Bip32Derivation, Global, IronwoodBundle, ParsedPczt, ShieldedAction, ShieldedBundle,
     TransparentInput, TransparentOutput, LEDGER_APP_UPDATE_REQUIRED, LEDGER_MEMO_HASH_UNSUPPORTED,
+    LEDGER_NU8_APP_UPDATE_REQUIRED,
 };
 use super::LedgerAppSupport;
 
@@ -28,6 +29,10 @@ pub(super) fn serialize_pczt(
     // Older apps answer these with a generic IncorrectData; name the update instead.
     if !app_support.nu7_branch && pczt.global.consensus_branch_id == u32::from(BranchId::Nu7) {
         return Err(LEDGER_APP_UPDATE_REQUIRED.into());
+    }
+    // Before the Orchard check, so an app older than 3.10.0 is told to reach 3.12.0.
+    if !app_support.nu8_branch && pczt.global.consensus_branch_id == u32::from(BranchId::Nu8) {
+        return Err(LEDGER_NU8_APP_UPDATE_REQUIRED.into());
     }
     if !app_support.orchard_to_ironwood && spends_orchard_into_ironwood(pczt) {
         return Err(LEDGER_APP_UPDATE_REQUIRED.into());
@@ -576,6 +581,7 @@ mod tests {
             memo_hash: true,
             nu7_branch: false,
             orchard_to_ironwood: false,
+            nu8_branch: false,
         };
 
         assert_eq!(
@@ -584,6 +590,63 @@ mod tests {
         );
         assert!(serialize_pczt(&pczt(BranchId::Nu6_3), before_3_10).is_ok());
         assert!(serialize_pczt(&pczt(BranchId::Nu7), LedgerAppSupport::NEWEST).is_ok());
+    }
+
+    #[test]
+    fn nu8_branch_needs_an_app_that_accepts_it() {
+        let pczt = |branch: BranchId, orchard_spend| ParsedPczt {
+            global: Global {
+                consensus_branch_id: branch.into(),
+                ..global(6)
+            },
+            transparent_inputs: vec![],
+            transparent_outputs: vec![],
+            orchard_bundle: Some(ShieldedBundle {
+                actions: vec![ShieldedAction {
+                    spend_value: orchard_spend,
+                    value: 0,
+                    ..shielded_action()
+                }],
+                flags: 0,
+                value_balance: 0,
+                anchor: [0; 32],
+            }),
+            ironwood_bundle: Some(IronwoodBundle {
+                actions: vec![IronwoodAction {
+                    action: ShieldedAction {
+                        spend_value: 0,
+                        value: 90_000,
+                        ..shielded_action()
+                    },
+                    note_plaintext_version: 3,
+                }],
+                flags: 0,
+                value_balance: 0,
+                anchor: [0; 32],
+            }),
+            memo_reaches_hash_path: false,
+        };
+        let app_3_11_3 = LedgerAppSupport {
+            nu8_branch: false,
+            ..LedgerAppSupport::NEWEST
+        };
+        let app_3_9_4 = LedgerAppSupport {
+            memo_hash: true,
+            ..LedgerAppSupport::OLDEST
+        };
+
+        assert_eq!(
+            serialize_pczt(&pczt(BranchId::Nu8, 0), app_3_11_3).unwrap_err(),
+            LEDGER_NU8_APP_UPDATE_REQUIRED
+        );
+        assert!(serialize_pczt(&pczt(BranchId::Nu7, 0), app_3_11_3).is_ok());
+        assert!(serialize_pczt(&pczt(BranchId::Nu8, 0), LedgerAppSupport::NEWEST).is_ok());
+        // An app older than 3.10.0 is told to reach 3.12.0, not 3.10.0.
+        assert_eq!(
+            serialize_pczt(&pczt(BranchId::Nu8, 100_000), app_3_9_4).unwrap_err(),
+            LEDGER_NU8_APP_UPDATE_REQUIRED
+        );
+        assert!(serialize_pczt(&pczt(BranchId::Nu8, 100_000), LedgerAppSupport::NEWEST).is_ok());
     }
 
     #[test]
@@ -618,6 +681,7 @@ mod tests {
             memo_hash: true,
             nu7_branch: true,
             orchard_to_ironwood: false,
+            nu8_branch: false,
         };
 
         assert_eq!(

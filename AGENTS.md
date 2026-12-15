@@ -958,8 +958,9 @@ Before changing a Ledger send, Gift Card, shielding, swap, or voting flow, read
 the device can review only **4 external shielded outputs across both pools**;
 internal change is excluded. Numeric limits live in `rust/src/wallet/ledger/limits.rs`.
 Keep account-key verification before PCZT transmission. Apps before 3.10.0
-reject the NU7 branch and an Orchard spend into Ironwood; `LedgerAppSupport`
-carries what the connected app can sign, and the serializer refuses the rest.
+reject the NU7 branch and an Orchard spend into Ironwood, and apps before 3.12.0
+reject the NU8 branch; `LedgerAppSupport` carries what the connected app can
+sign, and the serializer refuses the rest.
 
 ### Signing Cancellation
 

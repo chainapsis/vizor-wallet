@@ -74,10 +74,12 @@ void main() {
   }
 
   for (final compact in [false, true]) {
-    for (final (version, memoHash, nu7Branch) in [
-      ('3.9.3', false, false),
-      ('3.9.4', true, false),
-      ('3.10.0', true, true),
+    for (final (version, memoHash, nu7Branch, nu8Branch) in [
+      ('3.9.3', false, false, false),
+      ('3.9.4', true, false, false),
+      ('3.10.0', true, true, false),
+      ('3.11.3', true, true, false),
+      ('3.12.0', true, true, true),
     ]) {
       test('USB ${compact ? "action" : "full"} signer tells Rust what '
           'app $version can sign', () async {
@@ -109,6 +111,7 @@ void main() {
             memoHash: memoHash,
             nu7Branch: nu7Branch,
             orchardToIronwood: nu7Branch,
+            nu8Branch: nu8Branch,
           ),
         );
         // The signing session is held to the app readiness verified.

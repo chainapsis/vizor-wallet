@@ -762,6 +762,12 @@ pub(super) const LEDGER_ORCHARD_CHANGE_UNSUPPORTED: &str =
 pub(super) const LEDGER_APP_UPDATE_REQUIRED: &str =
     "Update your Ledger and its Zcash app to 3.10.0 or newer in Ledger Wallet.";
 
+/// Apps before 3.12.0 reject the NU8 branch. Keep this identical to
+/// `ledgerNu8AppUpdateRequiredError` in
+/// `lib/src/features/ledger/ledger_capability.dart`.
+pub(super) const LEDGER_NU8_APP_UPDATE_REQUIRED: &str =
+    "Update your Ledger and its Zcash app to 3.12.0 or newer in Ledger Wallet.";
+
 /// Whether the Ledger Zcash app would render `memo` as a hash rather than as
 /// text. Apps before 3.9.4 reset the device on that path, so `serialize_pczt`
 /// refuses such a memo for them. Mirrors `memo_display` and

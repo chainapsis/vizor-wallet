@@ -615,8 +615,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     } else if (isLedgerMemoHashUnsupported(error)) {
       failure = ledgerMemoHashUpdateFailure(context.l10n);
       action = _LedgerSendRecoveryAction.retrySigning;
-    } else if (isLedgerAppUpdateRequired(error)) {
-      failure = ledgerAppUpdateFailure(context.l10n);
+    } else if (ledgerAppUpdateRequiredVersion(error) case final version?) {
+      failure = ledgerAppUpdateFailure(context.l10n, version: version);
       action = _LedgerSendRecoveryAction.retrySigning;
     } else if (lower.contains('sapling')) {
       failure = LedgerSigningFailurePresentation(

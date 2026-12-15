@@ -68,9 +68,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   if (isLedgerMemoHashUnsupported(error)) {
     return LedgerFailureGuidance(l10n.ledgerFailureMsgMemoHashUnsupported);
   }
-  if (isLedgerAppUpdateRequired(error)) {
+  if (ledgerAppUpdateRequiredVersion(error) case final version?) {
     return LedgerFailureGuidance(
-      l10n.ledgerFailureMsgAppUpdateRequired(kLedgerNu7AppVersion),
+      l10n.ledgerFailureMsgAppUpdateRequired(version),
     );
   }
   if (isLedgerOrchardChangeUnsupported(error)) {
