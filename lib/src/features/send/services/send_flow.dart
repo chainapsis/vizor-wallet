@@ -824,11 +824,11 @@ String friendlyBroadcastError(
   bool fromVault = false,
 }) {
   if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
-  if (raw.contains('Ledger PCZT APDU') && raw.contains('ledger_status_6a80:')) {
-    return l10n.ledgerFailureMsgRejectedNewRequest;
-  }
   if (raw.contains('ledger_shielding_unsupported:')) {
     return l10n.sendQuantumSafeLedgerUpdate;
+  }
+  if (raw.contains('ledger_status_6a80:')) {
+    return l10n.ledgerFailureMsgRejectedNewRequest;
   }
   final upgradeHold = networkUpgradeHoldMessage(l10n, raw);
   if (upgradeHold != null) return upgradeHold;
@@ -873,9 +873,7 @@ VaultReviewReturn? ledgerVaultReturn(
   }
   // The app uses 6985 both for refusal and for exceeding its review budget.
   // Never turn a transport failure or a later signing error into cancellation.
-  if (reviewing &&
-      error is String &&
-      error.startsWith('ledger_status_6985: Ledger refused the payment.')) {
+  if (reviewing && error is String && error.startsWith('ledger_status_6985:')) {
     return VaultReviewReturn.notAccepted;
   }
   return null;

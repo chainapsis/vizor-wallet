@@ -383,7 +383,7 @@ class MethodChannelLedgerMobileBleService
   Future<LedgerMobileAppInfo> requestOpenZcashApp() async {
     final generation = _operationGeneration;
     final value = await _invokeMap('openZcashApp', {
-      'testnet': ledgerZcashAppName(kZcashDefaultNetworkName) == 'Zcash Test',
+      'testnet': ledgerUsesTestApp(kZcashDefaultNetworkName),
     });
     _checkOperationActive(generation);
     return _decodeApp(value);

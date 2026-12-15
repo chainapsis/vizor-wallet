@@ -7,12 +7,14 @@ import '../../../core/widgets/app_icon.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart'
     show readBonsaiHardwareEnabled;
 
+bool ledgerUsesTestApp(String networkName) =>
+    zcashNetworkFromName(networkName) != ZcashNetwork.mainnet &&
+    readBonsaiHardwareEnabled();
+
 /// The Zcash app a Ledger pairs with on [networkName]: the distributed app, or
 /// its testnet build in a hardware vault build for a Bonsai Testnet. Keep in
 /// step with `zcash_app_name` in `rust/src/wallet/ledger/mod.rs`.
-String ledgerZcashAppName(String networkName) =>
-    zcashNetworkFromName(networkName) != ZcashNetwork.mainnet &&
-        readBonsaiHardwareEnabled()
+String ledgerZcashAppName(String networkName) => ledgerUsesTestApp(networkName)
     ? 'Zcash Test' // l10n-ignore: product name
     : 'Zcash'; // l10n-ignore: product name
 

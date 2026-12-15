@@ -8363,6 +8363,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
+  String get receivePrepareAddress => '准备地址';
+
+  @override
+  String get receivePrepareLedgerBody => '请在 Ledger 上确认，以准备 Quantum-Safe 地址。';
+
+  @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';
 
   @override
@@ -8453,6 +8459,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String receiveShowPoolAddress(String pool) {
     return '显示$pool地址';
   }
+
+  @override
+  String get receiveSyncingAddress => '正在同步地址…';
 
   @override
   String receiveTitle(String ticker) {
@@ -8966,6 +8975,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendQuantumSafeInsufficient => '后量子余额不足';
 
   @override
+  String get sendQuantumSafeIronwoodRequired =>
+      '请使用包含 Ironwood 接收器的统一地址发送 Quantum-Safe 资金。';
+
+  @override
+  String get sendQuantumSafeLedgerInsufficient => '可用的 Quantum-Safe 余额不足。';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      '请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。';
+
+  @override
   String get sendQuantumSafeMemoUnsupported => '此后量子转账不支持消息。';
 
   @override
@@ -9131,6 +9151,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount 发送给 $recipient';
   }
+
+  @override
+  String get sendStatusLedgerAlmostDone => '即将完成';
+
+  @override
+  String get sendStatusLedgerKeepConnected => '请保持 Ledger 连接';
+
+  @override
+  String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
+
+  @override
+  String get sendStatusLedgerSigning => '正在签名';
+
+  @override
+  String get sendStatusLedgerSigningDetail => '正在生成后量子签名';
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '大约还剩 $seconds 秒';
+  }
+
+  @override
+  String get sendStatusLedgerTitle => '正在发送';
 
   @override
   String get sendStatusMobileConfirmSoon => '交易即将在链上确认。可在“活动记录”中追踪。';
@@ -12549,47 +12592,4 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get windowsUpdateTorRouteUnavailable =>
       '软件更新程序未连接到 Tor。请在设置中重试更新，或关闭 Tor 后重试。';
-
-  @override
-  String get receivePrepareAddress => '准备地址';
-
-  @override
-  String get receivePrepareLedgerBody => '请在 Ledger 上确认，以准备 Quantum-Safe 地址。';
-
-  @override
-  String get receiveSyncingAddress => '正在同步地址…';
-
-  @override
-  String get sendQuantumSafeIronwoodRequired =>
-      '请使用包含 Ironwood 接收器的统一地址发送 Quantum-Safe 资金。';
-
-  @override
-  String get sendQuantumSafeLedgerInsufficient => '可用的 Quantum-Safe 余额不足。';
-
-  @override
-  String get sendQuantumSafeLedgerUpdate =>
-      '请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。';
-
-  @override
-  String get sendStatusLedgerAlmostDone => '即将完成';
-
-  @override
-  String get sendStatusLedgerKeepConnected => '请保持 Ledger 连接';
-
-  @override
-  String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
-
-  @override
-  String get sendStatusLedgerSigning => '正在签名';
-
-  @override
-  String get sendStatusLedgerSigningDetail => '正在生成后量子签名';
-
-  @override
-  String sendStatusLedgerTimeLeft(String seconds) {
-    return '大约还剩 $seconds 秒';
-  }
-
-  @override
-  String get sendStatusLedgerTitle => '正在发送';
 }
