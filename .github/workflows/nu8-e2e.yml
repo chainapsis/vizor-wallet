@@ -88,8 +88,10 @@ jobs:
           retention-days: 30
 
   macos:
-    # On 2026-12-15 GitHub assigned no arm64 runner (macos-26 twice, macos-15 once),
-    # citing capacity, so the job uses the Intel image.
+    # This job has never passed. On 2026-12-15 GitHub assigned no arm64 runner
+    # (macos-26 twice, macos-15 once), citing capacity, so it moved to the Intel
+    # image. There the chain build failed for want of protoc; the fix below has
+    # not run. The Mac lanes were then skipped.
     runs-on: macos-15-intel
     timeout-minutes: 180
     steps:
@@ -103,6 +105,8 @@ jobs:
       - name: Build chain binaries
         if: steps.chain-cache.outputs.cache-hit != 'true'
         run: |
+          # ztreamer's protocol crate runs protoc at build time.
+          brew install protobuf
           rustup toolchain install "$ZAKURA_TOOLCHAIN" --profile minimal
           mkdir -p ~/chain-bin ~/chain-src
           git clone --filter=blob:none "https://github.com/$ZAKURA_REPO" ~/chain-src/zakura
