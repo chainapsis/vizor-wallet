@@ -302,7 +302,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        // Payment and recovery of the next key must not rotate the displayed address.
+        // Settlement must neither rotate the displayed address nor provision another key.
         conn.execute(
             "INSERT INTO pq_transparent_transactions(txid,mined_height,raw)
             VALUES (?1,4,X'00')",
@@ -321,7 +321,7 @@ mod tests {
         receive(Some(mnemonic.as_bytes())).unwrap();
         assert!(!conn
             .query_row(
-                "SELECT issued FROM pq_transparent_keys WHERE scope=0 AND key_index=1",
+                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys WHERE scope=0 AND key_index>0)",
                 [],
                 |r| r.get::<_, bool>(0)
             )

@@ -246,12 +246,25 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
         [],
     )
     .unwrap();
-    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    // Emulate an earlier build that already stored a second receiver. Its
+    // checkpoint must still be tracked independently of the first receiver.
     let mut signer = SeedPqSigner::new(&f.seed, &WalletNetwork::Regtest, tip + 1).unwrap();
-    let range = db.pq_transparent_refill_range(account).unwrap().unwrap();
-    db.provision_pq_transparent_keys(account, &mut signer, range)
+    let keys = signer
+        .keygen_public(
+            zip32::AccountId::ZERO,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::new(1).unwrap()..PqKeyIndex::new(2).unwrap(),
+        )
         .unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=20,scanned_hash=zeroblob(32) WHERE scope=0 AND key_index=1", []).unwrap();
+    let receiver =
+        BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &keys[0], tip + 1).unwrap();
+    conn.execute(
+        "INSERT INTO pq_transparent_keys
+         (account_id,scope,key_index,public_key,commitment,scanned_start,scanned_height,scanned_hash)
+         SELECT id,0,1,?2,?3,2,20,zeroblob(32) FROM accounts WHERE uuid=?1",
+        params![account.expose_uuid(), keys[0].public_key.as_slice(), receiver.commitment().as_slice()],
+    )
+    .unwrap();
     // Key 1 receives from the payment, as another account's key would from an
     // internal transfer.
     conn.execute(
@@ -1436,7 +1449,7 @@ async fn another_tip_hash_is_rejected_before_signing_or_submission() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
+async fn seedless_discovery_retries_the_same_signed_bytes_after_settlement() {
     let f = Fixture::new();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "window").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
@@ -1463,10 +1476,10 @@ async fn seedless_discovery_retains_signed_bytes_while_new_keys_are_needed() {
     )
     .unwrap();
     let sent = server.count("/SendTransaction");
-    assert!(!refresh_at(f.path(), &server.url, &f.uuid, None)
+    assert!(refresh_at(f.path(), &server.url, &f.uuid, None)
         .await
         .unwrap());
-    assert_eq!(server.count("/SendTransaction"), sent);
+    assert_eq!(server.count("/SendTransaction"), sent + 1);
     let after: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
             r.get(0)
