@@ -19,7 +19,7 @@ one scenario runs on the Linux desktop, the Android emulator and the iOS simulat
 | `scripts/e2e/matrix.py` | Run the property matrix across refs and report it. |
 | `e2e/matrix/` | Matrix manifests, one per ref, and overlays for refs whose API differs. |
 | `e2e/catalog/nu8.json` | NU8 properties, in the same schema as `integration_test/bonsai/properties.json`. |
-| `.github/workflows/nu8-e2e.yml` | Nightly CI: the matrix on a self-hosted Linux runner, and the Rust upgrade-window tests and a smoke build on Windows. |
+| `.github/workflows/nu8-e2e.yml` | Nightly CI: the matrix on a self-hosted Linux runner, and the Rust upgrade-window tests and a smoke build on Windows. The Linux job runs only when the repository variable `VIZOR_E2E_RUNNER` is `true`. |
 
 ## Lanes
 

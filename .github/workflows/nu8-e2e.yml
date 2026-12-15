@@ -6,7 +6,9 @@ name: NU8 e2e
 #   same-repository PRs labelled nu8. It needs a self-hosted runner labelled
 #   vizor-e2e with fvm, the Rust toolchain, Xvfb, gnome-keyring and the chain
 #   binaries in ZAKURAD, ZTREAMERD and PQNET_SMOKE (e2e/README.md). The tested
-#   chain is Zakura v1.10.1 and ztreamer 1213606 (v0.4.4).
+#   chain is Zakura v1.10.1 and ztreamer 1213606 (v0.4.4). The job runs only
+#   when the repository variable VIZOR_E2E_RUNNER is true, so a repository
+#   without that runner leaves no job queued.
 # - windows: builds the NU8 smoke bundle and runs the Rust upgrade-window tests;
 #   the lane scripts are bash and have no Windows chain yet.
 #
@@ -39,6 +41,7 @@ env:
 
 jobs:
   linux:
+    if: vars.VIZOR_E2E_RUNNER == 'true'
     runs-on: [self-hosted, linux, vizor-e2e]
     timeout-minutes: 300
     steps:
