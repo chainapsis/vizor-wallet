@@ -954,7 +954,7 @@ abstract class RustLibApi extends BaseApi {
     required int zip32Index,
     BigInt? birthdayHeight,
     required String hardwareSignerKind,
-    HardwareReceiveKey? hardwareReceiveKey,
+    String? hardwareReceiveKey,
   });
 
   Future<SoftwareWalletImportAccount>
@@ -1167,7 +1167,7 @@ abstract class RustLibApi extends BaseApi {
     required List<Uint8List> responses,
   });
 
-  Future<HardwareReceiveKey> crateApiLedgerLedgerPrepareReceiveKey({
+  Future<String> crateApiLedgerLedgerPrepareReceiveKey({
     required String ufvk,
     required int accountIndex,
     required String network,
@@ -1901,15 +1901,6 @@ abstract class RustLibApi extends BaseApi {
     required List<ZcashBatchMessageInput> messages,
     required int maxMessages,
   });
-
-  RustArcIncrementStrongCountFnType
-  get rust_arc_increment_strong_count_HardwareReceiveKey;
-
-  RustArcDecrementStrongCountFnType
-  get rust_arc_decrement_strong_count_HardwareReceiveKey;
-
-  CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_HardwareReceiveKeyPtr;
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_VotingRoundSession;
@@ -7723,7 +7714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required int zip32Index,
     BigInt? birthdayHeight,
     required String hardwareSignerKind,
-    HardwareReceiveKey? hardwareReceiveKey,
+    String? hardwareReceiveKey,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -7737,10 +7728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_32(zip32Index, serializer);
           sse_encode_opt_box_autoadd_u_64(birthdayHeight, serializer);
           sse_encode_String(hardwareSignerKind, serializer);
-          sse_encode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
-            hardwareReceiveKey,
-            serializer,
-          );
+          sse_encode_opt_String(hardwareReceiveKey, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -9210,7 +9198,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<HardwareReceiveKey> crateApiLedgerLedgerPrepareReceiveKey({
+  Future<String> crateApiLedgerLedgerPrepareReceiveKey({
     required String ufvk,
     required int accountIndex,
     required String network,
@@ -9232,7 +9220,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_RustOpaque_HardwareReceiveKey,
+          decodeSuccessData: sse_decode_String,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiLedgerLedgerPrepareReceiveKeyConstMeta,
@@ -14226,14 +14214,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   RustArcIncrementStrongCountFnType
-  get rust_arc_increment_strong_count_HardwareReceiveKey =>
-      wire.rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey;
-
-  RustArcDecrementStrongCountFnType
-  get rust_arc_decrement_strong_count_HardwareReceiveKey =>
-      wire.rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey;
-
-  RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_VotingRoundSession => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession;
 
@@ -14263,12 +14243,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return VotingRoundSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
-  }
-
-  @protected
-  HardwareReceiveKey dco_decode_RustOpaque_HardwareReceiveKey(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return HardwareReceiveKeyImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -15070,14 +15044,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool dco_decode_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as bool;
-  }
-
-  @protected
-  HardwareReceiveKey dco_decode_box_autoadd_RustOpaque_HardwareReceiveKey(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_RustOpaque_HardwareReceiveKey(raw);
   }
 
   @protected
@@ -17090,16 +17056,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  HardwareReceiveKey? dco_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null
-        ? null
-        : dco_decode_box_autoadd_RustOpaque_HardwareReceiveKey(raw);
-  }
-
-  @protected
   ApiAppliedTransparentPolicy?
   dco_decode_opt_box_autoadd_api_applied_transparent_policy(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -18936,17 +18892,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  HardwareReceiveKey sse_decode_RustOpaque_HardwareReceiveKey(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return HardwareReceiveKeyImpl.frbInternalSseDecode(
-      sse_decode_usize(deserializer),
-      sse_decode_i_32(deserializer),
-    );
-  }
-
-  @protected
   VotingRoundSession
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     SseDeserializer deserializer,
@@ -19924,14 +19869,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
-  }
-
-  @protected
-  HardwareReceiveKey sse_decode_box_autoadd_RustOpaque_HardwareReceiveKey(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_RustOpaque_HardwareReceiveKey(deserializer));
   }
 
   @protected
@@ -22612,21 +22549,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  HardwareReceiveKey? sse_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_RustOpaque_HardwareReceiveKey(
-        deserializer,
-      ));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
   ApiAppliedTransparentPolicy?
   sse_decode_opt_box_autoadd_api_applied_transparent_policy(
     SseDeserializer deserializer,
@@ -25084,18 +25006,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_RustOpaque_HardwareReceiveKey(
-    HardwareReceiveKey self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_usize(
-      (self as HardwareReceiveKeyImpl).frbInternalSseEncode(move: null),
-      serializer,
-    );
-  }
-
-  @protected
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     VotingRoundSession self,
@@ -25893,15 +25803,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_bool(bool self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_RustOpaque_HardwareReceiveKey(
-    HardwareReceiveKey self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_RustOpaque_HardwareReceiveKey(self, serializer);
   }
 
   @protected
@@ -28166,19 +28067,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
-    HardwareReceiveKey? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_RustOpaque_HardwareReceiveKey(self, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_opt_box_autoadd_api_applied_transparent_policy(
     ApiAppliedTransparentPolicy? self,
     SseSerializer serializer,
@@ -30106,30 +29994,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_prim_u_8_strict(self.signedPcztBytes, serializer);
     sse_encode_String(self.payloadDigestHex, serializer);
   }
-}
-
-@sealed
-class HardwareReceiveKeyImpl extends RustOpaque implements HardwareReceiveKey {
-  // Not to be used by end users
-  HardwareReceiveKeyImpl.frbInternalDcoDecode(List<dynamic> wire)
-    : super.frbInternalDcoDecode(wire, _kStaticData);
-
-  // Not to be used by end users
-  HardwareReceiveKeyImpl.frbInternalSseDecode(
-    BigInt ptr,
-    int externalSizeOnNative,
-  ) : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
-
-  static final _kStaticData = RustArcStaticData(
-    rustArcIncrementStrongCount:
-        RustLib.instance.api.rust_arc_increment_strong_count_HardwareReceiveKey,
-    rustArcDecrementStrongCount:
-        RustLib.instance.api.rust_arc_decrement_strong_count_HardwareReceiveKey,
-    rustArcDecrementStrongCountPtr: RustLib
-        .instance
-        .api
-        .rust_arc_decrement_strong_count_HardwareReceiveKeyPtr,
-  );
 }
 
 @sealed

@@ -34,8 +34,6 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../figma_compare/figma_compare_font_loader.dart';
 
-class _ReceiveKey extends Fake implements rust_ledger.HardwareReceiveKey {}
-
 void main() {
   for (final outcome in ['ready', 'cancelled', 'still busy']) {
     testWidgets('USB after viewing key approval when Ledger is $outcome', (
@@ -44,7 +42,7 @@ void main() {
       await _setDesktopViewport(tester);
       var approvals = 0;
       var requests = 0;
-      final key = _ReceiveKey();
+      const key = 'test-approval';
       await tester.pumpWidget(
         _harness(
           connector: (_) async {
@@ -103,9 +101,9 @@ void main() {
     tester,
   ) async {
     await _setDesktopViewport(tester);
-    final pending = Completer<rust_ledger.HardwareReceiveKey>();
+    final pending = Completer<String>();
     var requests = 0;
-    final key = _ReceiveKey();
+    const key = 'test-approval';
     await tester.pumpWidget(
       _harness(
         connector: (_) async => const LedgerDeviceAccount(

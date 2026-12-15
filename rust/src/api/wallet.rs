@@ -1,5 +1,3 @@
-use crate::frb_generated::RustOpaque;
-use crate::wallet::keys::HardwareReceiveKey;
 use std::panic;
 
 use crate::wallet::sync_engine::transparent_ledger::import_discovery::PrivateAccountDiscovery;
@@ -1359,23 +1357,26 @@ pub fn import_hardware_account(
     zip32_index: u32,
     birthday_height: Option<u64>,
     hardware_signer_kind: String,
-    hardware_receive_key: Option<RustOpaque<HardwareReceiveKey>>,
+    hardware_receive_key: Option<String>,
 ) -> Result<AccountCreationResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let birthday_height = restored_birthday(network, birthday_height);
         let hardware_signer_kind = keys::HardwareSignerKind::parse(&hardware_signer_kind)?;
-        let (account_uuid, unified_address) = keys::import_hardware_account_with_key(
-            &db_path,
-            network,
-            &name,
-            &ufvk_string,
-            &seed_fingerprint,
-            zip32_index,
-            birthday_height,
-            hardware_signer_kind,
-            hardware_receive_key.as_deref(),
-        )?;
+        let (account_uuid, unified_address) =
+            keys::with_receive_key(hardware_receive_key.as_deref(), |key| {
+                keys::import_hardware_account_with_key(
+                    &db_path,
+                    network,
+                    &name,
+                    &ufvk_string,
+                    &seed_fingerprint,
+                    zip32_index,
+                    birthday_height,
+                    hardware_signer_kind,
+                    key,
+                )
+            })?;
         Ok(AccountCreationResult {
             account_uuid,
             unified_address,

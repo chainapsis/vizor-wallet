@@ -610,8 +610,47 @@ pub fn add_account_at_index(
     import_ufvk_account(db_path, network, name, seed, birthday_height, account_index)
 }
 
+// Onboarding imports one account at a time. A new approval replaces an abandoned
+// one, and a failed database transaction leaves the same approval available for retry.
+#[cfg(feature = "bonsai-hardware")]
+static PENDING_RECEIVE_KEY: Mutex<Option<(String, HardwareReceiveKey)>> = Mutex::new(None);
+
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn stage_receive_key(key: HardwareReceiveKey) -> Result<String, String> {
+    let handle = hex::encode(rand::random::<[u8; 32]>());
+    let mut pending = PENDING_RECEIVE_KEY
+        .lock()
+        .map_err(|_| "Ledger import unavailable")?;
+    *pending = Some((handle.clone(), key));
+    Ok(handle)
+}
+
+pub(crate) fn with_receive_key<T>(
+    handle: Option<&str>,
+    import: impl FnOnce(Option<&HardwareReceiveKey>) -> Result<T, String>,
+) -> Result<T, String> {
+    let Some(_handle) = handle else {
+        return import(None);
+    };
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        let mut pending = PENDING_RECEIVE_KEY
+            .lock()
+            .map_err(|_| "Ledger import unavailable")?;
+        let (_, key) = pending
+            .as_ref()
+            .filter(|(id, _)| id == _handle)
+            .ok_or("Ledger approval expired. Reconnect the Ledger and approve the import again.")?;
+        let result = import(Some(key))?;
+        *pending = None;
+        Ok(result)
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    Err("Ledger PQ transparent support is disabled".into())
+}
+
 /// Keep device-specific public material in Rust until the account transaction commits.
-pub struct HardwareReceiveKey {
+pub(crate) struct HardwareReceiveKey {
     #[cfg(feature = "bonsai-hardware")]
     pub(crate) ufvk: String,
     #[cfg(feature = "bonsai-hardware")]

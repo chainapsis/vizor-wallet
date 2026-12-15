@@ -1,7 +1,5 @@
 //! Flutter Rust Bridge surface for the experimental Ledger integration.
 
-use crate::frb_generated::RustOpaque;
-pub use crate::wallet::keys::HardwareReceiveKey;
 use crate::wallet::ledger;
 pub use crate::wallet::ledger::LedgerAppSupport;
 use sha2::{Digest, Sha256};
@@ -322,13 +320,13 @@ pub fn ledger_export_account(
 }
 
 /// Prepare the first PQ transparent key while the approved Ledger is still connected.
-/// Dart carries only an opaque handle until the account is saved or setup is cancelled.
+/// Dart receives a handle valid until import succeeds or another key is prepared.
 pub fn ledger_prepare_receive_key(
     ufvk: String,
     account_index: u32,
     network: String,
     app_version: String,
-) -> Result<RustOpaque<HardwareReceiveKey>, String> {
+) -> Result<String, String> {
     #[cfg(feature = "bonsai-hardware")]
     {
         let network = crate::wallet::keys::parse_network(&network)?;
@@ -338,7 +336,7 @@ pub fn ledger_prepare_receive_key(
             account_index,
             &app_version,
         )
-        .map(RustOpaque::new)
+        .and_then(crate::wallet::keys::stage_receive_key)
     }
     #[cfg(not(feature = "bonsai-hardware"))]
     {

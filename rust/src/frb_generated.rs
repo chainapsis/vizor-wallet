@@ -25,7 +25,6 @@
 
 // Section: imports
 
-use crate::api::ledger::*;
 use crate::api::voting_session::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
@@ -5957,8 +5956,7 @@ fn wire__crate__api__wallet__import_hardware_account_impl(
             let api_zip32_index = <u32>::sse_decode(&mut deserializer);
             let api_birthday_height = <Option<u64>>::sse_decode(&mut deserializer);
             let api_hardware_signer_kind = <String>::sse_decode(&mut deserializer);
-            let api_hardware_receive_key =
-                <Option<RustOpaqueMoi<HardwareReceiveKey>>>::sse_decode(&mut deserializer);
+            let api_hardware_receive_key = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -12416,7 +12414,6 @@ const _: fn() = || {
 
 // Section: related_funcs
 
-flutter_rust_bridge::frb_generated_moi_arc_impl_value!(HardwareReceiveKey);
 flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>
 );
@@ -12438,14 +12435,6 @@ impl SseDecode for VotingRoundSession {
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>,
         >>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
-    }
-}
-
-impl SseDecode for RustOpaqueMoi<HardwareReceiveKey> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <usize>::sse_decode(deserializer);
-        return decode_rust_opaque_moi(inner);
     }
 }
 
@@ -15733,19 +15722,6 @@ impl SseDecode for Option<String> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<String>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<RustOpaqueMoi<HardwareReceiveKey>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<RustOpaqueMoi<HardwareReceiveKey>>::sse_decode(
-                deserializer,
-            ));
         } else {
             return None;
         }
@@ -24186,15 +24162,6 @@ impl SseEncode for VotingRoundSession {
     }
 }
 
-impl SseEncode for RustOpaqueMoi<HardwareReceiveKey> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        let (ptr, size) = self.sse_encode_raw();
-        <usize>::sse_encode(ptr, serializer);
-        <i32>::sse_encode(size, serializer);
-    }
-}
-
 impl SseEncode
     for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>>
 {
@@ -26619,16 +26586,6 @@ impl SseEncode for Option<String> {
     }
 }
 
-impl SseEncode for Option<RustOpaqueMoi<HardwareReceiveKey>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <RustOpaqueMoi<HardwareReceiveKey>>::sse_encode(value, serializer);
-        }
-    }
-}
-
 impl SseEncode for Option<crate::api::sync::ApiAppliedTransparentPolicy> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -28562,7 +28519,6 @@ mod io {
     // Section: imports
 
     use super::*;
-    use crate::api::ledger::*;
     use crate::api::voting_session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -28573,20 +28529,6 @@ mod io {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_io!();
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey(
-        ptr: *const std::ffi::c_void,
-    ) {
-        MoiArc::<HardwareReceiveKey>::increment_strong_count(ptr as _);
-    }
-
-    #[unsafe(no_mangle)]
-    pub extern "C" fn frbgen_zcash_wallet_rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey(
-        ptr: *const std::ffi::c_void,
-    ) {
-        MoiArc::<HardwareReceiveKey>::decrement_strong_count(ptr as _);
-    }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_zcash_wallet_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
@@ -28614,7 +28556,6 @@ mod web {
     // Section: imports
 
     use super::*;
-    use crate::api::ledger::*;
     use crate::api::voting_session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
@@ -28627,20 +28568,6 @@ mod web {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_web!();
-
-    #[wasm_bindgen]
-    pub fn rust_arc_increment_strong_count_RustOpaque_HardwareReceiveKey(
-        ptr: *const std::ffi::c_void,
-    ) {
-        MoiArc::<HardwareReceiveKey>::increment_strong_count(ptr as _);
-    }
-
-    #[wasm_bindgen]
-    pub fn rust_arc_decrement_strong_count_RustOpaque_HardwareReceiveKey(
-        ptr: *const std::ffi::c_void,
-    ) {
-        MoiArc::<HardwareReceiveKey>::decrement_strong_count(ptr as _);
-    }
 
     #[wasm_bindgen]
     pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(

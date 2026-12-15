@@ -108,8 +108,8 @@ Future<LedgerAccountExport> ledgerExportAccount({
 );
 
 /// Prepare the first PQ transparent key while the approved Ledger is still connected.
-/// Dart carries only an opaque handle until the account is saved or setup is cancelled.
-Future<HardwareReceiveKey> ledgerPrepareReceiveKey({
+/// Dart receives a handle valid until import succeeds or another key is prepared.
+Future<String> ledgerPrepareReceiveKey({
   required String ufvk,
   required int accountIndex,
   required String network,
@@ -361,9 +361,6 @@ Stream<LedgerSigningEvent> ledgerSignWithProgress({
   appSupport: appSupport,
   appVersion: appVersion,
 );
-
-// Rust type: RustOpaqueMoi<HardwareReceiveKey>
-abstract class HardwareReceiveKey implements RustOpaqueInterface {}
 
 /// Public account material approved by the user on the Ledger device.
 class LedgerAccountExport {

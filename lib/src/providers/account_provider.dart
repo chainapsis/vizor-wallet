@@ -37,7 +37,6 @@ import '../features/payment_links/services/payment_link_recovery_store.dart';
 import '../features/voting/voting_flow_models.dart';
 import '../rust/api/sync.dart' as rust_sync;
 import '../rust/api/voting.dart' as rust_voting;
-import '../rust/api/ledger.dart' show HardwareReceiveKey;
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_models.dart';
 import 'wallet_balance_cache_provider.dart';
@@ -2645,7 +2644,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
-    HardwareReceiveKey? hardwareReceiveKey,
+    String? hardwareReceiveKey,
     LedgerConnectionTransport? connectionTransport,
     String? ledgerDeviceId,
     String? ledgerDeviceName,
@@ -2675,7 +2674,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     required int zip32Index,
     required int birthdayHeight,
     String profilePictureId = kDefaultProfilePictureId,
-    HardwareReceiveKey? hardwareReceiveKey,
+    String? hardwareReceiveKey,
     LedgerConnectionTransport? connectionTransport,
     String? ledgerDeviceId,
     String? ledgerDeviceName,

@@ -275,23 +275,27 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
         .hardware_ufvk
         .unwrap();
     let prepared = prepare_receive_key(network, &ufvk, 0, "test").unwrap();
+    let handle = keys::stage_receive_key(prepared).unwrap();
+    assert!(keys::with_receive_key(Some("unknown"), |_| Ok(())).is_err());
     let device = device_account(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
     LEDGERS.lock().unwrap().remove(&device.public_key);
 
     let file = tempfile::NamedTempFile::new().unwrap();
     let path = file.path().to_str().unwrap();
     let import = |index, kind| {
-        keys::import_hardware_account_with_key(
-            path,
-            network,
-            "Ledger",
-            &ufvk,
-            &[7; 32],
-            index,
-            Some(2),
-            kind,
-            Some(&prepared),
-        )
+        keys::with_receive_key(Some(&handle), |key| {
+            keys::import_hardware_account_with_key(
+                path,
+                network,
+                "Ledger",
+                &ufvk,
+                &[7; 32],
+                index,
+                Some(2),
+                kind,
+                key,
+            )
+        })
     };
     let ledger = keys::HardwareSignerKind::Ledger;
     assert!(import(1, ledger).is_err());
@@ -307,6 +311,7 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
     assert!(keys::list_accounts(path, network).unwrap().is_empty());
     conn.execute_batch("DROP TRIGGER reject_key").unwrap();
     let (uuid, _) = import(0, ledger).unwrap();
+    assert!(keys::with_receive_key(Some(&handle), |_| Ok(())).is_err());
     let id = keys::parse_account_uuid(&uuid).unwrap();
     let stored = stored_keys(path, id).unwrap();
     assert_eq!(stored.len(), 1);
