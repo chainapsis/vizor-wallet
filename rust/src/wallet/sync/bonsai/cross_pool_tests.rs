@@ -93,7 +93,7 @@ fn ironwood_fixture(notes: usize) -> Fixture {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
-fn ledger_ironwood_quotes_do_not_require_the_next_pq_key() {
+fn ledger_ironwood_quotes_do_not_require_current_pq_discovery() {
     let f = ironwood_fixture(1);
     let conn = rusqlite::Connection::open(f.path()).unwrap();
     conn.execute(
@@ -101,8 +101,11 @@ fn ledger_ironwood_quotes_do_not_require_the_next_pq_key() {
         [keys::KEY_SOURCE_LEDGER],
     )
     .unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [[9u8; 32].as_slice()],
+    )
+    .unwrap();
     let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
     assert_eq!(amount + fee, 1_000_000);
     assert_eq!(
@@ -339,6 +342,10 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
         write
             .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        // Recovery must still recognize owned and external outputs after settlement.
+        write
+            .execute("UPDATE pq_transparent_keys SET settled=1", [])
             .unwrap();
         write
             .execute(

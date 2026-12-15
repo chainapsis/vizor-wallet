@@ -17,14 +17,12 @@ pub(super) fn payments(
     conn: &rusqlite::Connection,
     account: AccountUuid,
 ) -> Result<Vec<Payment>, String> {
-    // Until the recoverable key window is provisioned and initially searched,
-    // absence of a commitment does not establish an external recipient.
+    // The initial scan covers the fixed receiver and any previously saved keys.
+    // Settlement does not change which recipients the wallet recognizes.
     let keys_known: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pq_transparent_accounts p JOIN accounts a ON a.id=p.account_id
-         WHERE a.uuid=?1 AND p.initial_scan_required=0
-         AND EXISTS (SELECT 1 FROM pq_transparent_keys k WHERE k.account_id=p.account_id
-           AND k.scope=0 AND k.settled=0 AND k.key_index=(SELECT COUNT(*) FROM pq_transparent_keys prior
-             WHERE prior.account_id=p.account_id AND prior.scope=0 AND prior.key_index<k.key_index AND prior.settled=1)))",
+         JOIN pq_transparent_keys k ON k.account_id=p.account_id
+         WHERE a.uuid=?1 AND p.initial_scan_required=0 AND k.scope=0 AND k.key_index=0)",
         [account.expose_uuid()], |r|r.get(0),
     ).map_err(error)?;
     if !keys_known {
