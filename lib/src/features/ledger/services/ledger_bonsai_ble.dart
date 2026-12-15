@@ -88,6 +88,7 @@ class LedgerBonsaiTransport {
     String account,
     LedgerBonsaiAction<T> action, {
     bool discovery = false,
+    bool inlinePicker = false,
   }) async {
     ref.read(ledgerStaticCapabilityProvider).requireSupported();
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
@@ -100,7 +101,7 @@ class LedgerBonsaiTransport {
     }
     final gate = ref.read(ledgerMobileSigningStatusGateProvider);
     final connection = ref.read(ledgerConnectionServiceProvider);
-    return LedgerConnectionScope(useBonsaiPicker: true).run(
+    return LedgerConnectionScope(useBonsaiPicker: !inlinePicker).run(
       () => connection.run(
         accountUuid: account,
         usb: () => throw UnsupportedError('Ledger USB unavailable on mobile'),

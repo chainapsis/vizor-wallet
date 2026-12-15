@@ -1456,6 +1456,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                     'Ledger Bonsai payment ended without a result',
                   ));
             },
+            inlinePicker: mobileLedgerVault,
           );
         }
         if (Platform.isMacOS && !guard.enabled) {

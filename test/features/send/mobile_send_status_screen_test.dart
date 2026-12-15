@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -484,7 +486,15 @@ void main() {
       tester.element(find.byType(MaterialApp)),
       listen: false,
     ).read(ledgerBonsaiPaymentProgressProvider.notifier);
-    expect(find.text(testL10n.ledgerSigningTitlePreparing), findsOneWidget);
+    LedgerProcedure procedure() =>
+        tester.widget<LedgerProcedure>(find.byType(LedgerProcedure));
+    expect(procedure().currentStep, 0);
+    expect(procedure().steps.map((step) => step.label), [
+      testL10n.ledgerSigningStepPrepare,
+      testL10n.ledgerSigningStepReview,
+      testL10n.ledgerSigningStepFinish,
+    ]);
+    final surface = tester.state(find.byType(LedgerProcedure));
     for (final step in [
       LedgerBonsaiPaymentStep.awaitingApproval,
       LedgerBonsaiPaymentStep.signing,
@@ -500,14 +510,13 @@ void main() {
         find.text(testL10n.sendStatusMobileSubmitting),
         sending ? findsOneWidget : findsNothing,
       );
-      if (!sending) {
+      if (sending) {
+        expect(find.byType(LedgerProcedure), findsNothing);
+      } else {
+        expect(tester.state(find.byType(LedgerProcedure)), same(surface));
         expect(
-          find.text(
-            step == LedgerBonsaiPaymentStep.signing
-                ? testL10n.sendStatusLedgerKeepConnected
-                : testL10n.sendStatusLedgerReviewAndHold,
-          ),
-          findsOneWidget,
+          procedure().currentStep,
+          step == LedgerBonsaiPaymentStep.signing ? 2 : 1,
         );
       }
     }
