@@ -117,7 +117,9 @@ class ReceiveQrCard extends StatelessWidget {
                             vertical: 24,
                           ),
                           decoration: BoxDecoration(
-                            color: keyRequest == null
+                            color:
+                                keyRequest == null ||
+                                    (!_mobile && !scanOptimized)
                                 ? background
                                 : c.surface.card,
                             borderRadius: BorderRadius.circular(32),

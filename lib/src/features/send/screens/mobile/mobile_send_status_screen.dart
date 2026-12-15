@@ -3,8 +3,7 @@ import 'dart:async';
 import '../../models/send_funding.dart';
 import '../../../ledger/ledger_bonsai.dart';
 import '../../../ledger/services/ledger_device_selection.dart';
-import '../../../ledger/widgets/ledger_signing_modal.dart';
-import '../../../ledger/services/ledger_signing_progress.dart';
+import '../../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../../ledger/widgets/mobile_ledger_signing_surface.dart';
 import '../../../../providers/pending_activity_evidence_provider.dart';
 import '../../../../rust/api/ledger.dart' show LedgerBonsaiPaymentStep;
@@ -465,21 +464,10 @@ class _MobileSendStatusScreenState
           title: context.l10n.sendSignConfirmTransaction,
           canLeave: cancel != null,
           onBack: () => cancel?.call(),
-          child: LedgerSigningModal(
+          child: LedgerBonsaiSigningModal(
             accountUuid: account,
-            phase: switch (step) {
-              LedgerBonsaiPaymentStep.awaitingApproval =>
-                LedgerSigningModalPhase.awaitingDevice,
-              LedgerBonsaiPaymentStep.signing =>
-                LedgerSigningModalPhase.finishing,
-              _ => LedgerSigningModalPhase.preparing,
-            },
-            signingStage: step == LedgerBonsaiPaymentStep.awaitingApproval
-                ? LedgerSigningStage.reviewing
-                : null,
-            failure: null,
+            progress: activeStep == null ? null : progress,
             onCancel: cancel,
-            onFailureAction: null,
           ),
         ),
       );

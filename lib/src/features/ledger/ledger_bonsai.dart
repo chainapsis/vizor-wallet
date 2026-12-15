@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../rust/api/ledger.dart' as rust_ledger;
 import '../../providers/pending_activity_evidence_provider.dart';
 import '../../providers/sync_provider.dart';
@@ -26,6 +27,12 @@ final ledgerPaymentObserved = Provider.autoDispose
 /// measured it. A Flex took 10.5 to 11.9 s a coin.
 const kLedgerBonsaiCoinSigningTime = Duration(seconds: 11);
 
+String? ledgerSigningTimeText(AppLocalizations l10n, int coins) => coins > 0
+    ? l10n.sendReviewSigningTimeSeconds(
+        '${(kLedgerBonsaiCoinSigningTime * coins).inSeconds}',
+      )
+    : null;
+
 /// How far a Ledger Bonsai payment has got, for the send status screen.
 @immutable
 class LedgerBonsaiPaymentProgress {
@@ -33,6 +40,7 @@ class LedgerBonsaiPaymentProgress {
     required this.sendFlowId,
     required this.step,
     this.isSyncing = false,
+    this.onCancel,
     this.coin = 0,
     this.coins = 0,
     this.coinStartedAt,
@@ -41,6 +49,7 @@ class LedgerBonsaiPaymentProgress {
 
   final String sendFlowId;
   final bool isSyncing;
+  final VoidCallback? onCancel;
   final rust_ledger.LedgerBonsaiPaymentStep step;
 
   /// The coin being signed, counting from 1, while [step] is `signing`.
@@ -97,9 +106,10 @@ class LedgerBonsaiPaymentProgressNotifier
   /// Forgets the last payment, so a new one shows no step until its first.
   void clear() => state = null;
 
-  void preparing(String sendFlowId) {
+  void preparing(String sendFlowId, {VoidCallback? onCancel}) {
     state = LedgerBonsaiPaymentProgress(
       sendFlowId: sendFlowId,
+      onCancel: onCancel,
       step: rust_ledger.LedgerBonsaiPaymentStep.sending,
     );
   }

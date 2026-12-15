@@ -502,13 +502,23 @@ void main() {
     ]) {
       progress.report(
         _args.sendFlowId,
-        LedgerBonsaiPaymentEvent(step: step, coin: 1, coins: 1),
+        LedgerBonsaiPaymentEvent(step: step, coin: 1, coins: 6),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       final sending = step == LedgerBonsaiPaymentStep.broadcasting;
       expect(
         find.text(testL10n.sendStatusMobileSubmitting),
         sending ? findsOneWidget : findsNothing,
+      );
+      final signing = step == LedgerBonsaiPaymentStep.signing;
+      expect(
+        find.text(testL10n.sendStatusLedgerSigningDetail),
+        signing ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('About 66 seconds left'),
+        signing ? findsOneWidget : findsNothing,
       );
       if (sending) {
         expect(find.byType(LedgerProcedure), findsNothing);

@@ -35,6 +35,8 @@ class MobileLedgerSigningContent extends StatelessWidget {
     this.roundFeeNotice,
     this.cancelling = false,
     this.resumingApproval = false,
+    this.signingProgress,
+    this.preparingMessage,
     super.key,
   });
   final String title;
@@ -58,6 +60,9 @@ class MobileLedgerSigningContent extends StatelessWidget {
   final String? roundFeeNotice;
   final bool cancelling;
   final bool resumingApproval;
+
+  final Widget? signingProgress;
+  final String? preparingMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +145,9 @@ class MobileLedgerSigningContent extends StatelessWidget {
             steps: [
               LedgerStep(
                 l10n.ledgerSigningStepPrepare,
-                message: current == 0 ? currentMessage : null,
+                message: current == 0
+                    ? preparingMessage ?? currentMessage
+                    : null,
                 note: current == 0 && opening ? l10n.ledgerKeepZcashOpen : null,
                 busy: current == 0 && active,
                 requiresDeviceAction: opening && active,
@@ -165,8 +172,15 @@ class MobileLedgerSigningContent extends StatelessWidget {
               ),
               LedgerStep(
                 l10n.ledgerSigningStepFinish,
-                message: current == 2 ? currentMessage : null,
-                note: current == 2 ? l10n.ledgerSigningKeepVizorOpen : null,
+                message: current == 2 && signingProgress == null
+                    ? currentMessage
+                    : null,
+                progress: signingProgress,
+                note: current == 2
+                    ? signingProgress == null
+                          ? l10n.ledgerSigningKeepVizorOpen
+                          : l10n.sendStatusLedgerKeepConnected
+                    : null,
                 busy: current == 2 && active,
               ),
             ],

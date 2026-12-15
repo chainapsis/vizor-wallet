@@ -859,6 +859,10 @@ String friendlyBroadcastError(
 
 enum SendBroadcastPhase { succeeded, pendingBroadcast, failed, aborted }
 
+class _LedgerPreparationCancelled implements Exception {
+  const _LedgerPreparationCancelled();
+}
+
 enum LedgerReviewReturn { cancelled, notAccepted }
 
 LedgerReviewReturn? ledgerReviewReturn(
@@ -866,6 +870,9 @@ LedgerReviewReturn? ledgerReviewReturn(
   required bool started,
   required bool reviewing,
 }) {
+  if (!started && error is _LedgerPreparationCancelled) {
+    return LedgerReviewReturn.cancelled;
+  }
   if (!started &&
       error is LedgerMobileException &&
       error.failure == LedgerMobileFailure.cancelled) {
@@ -1397,60 +1404,79 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
-          return ref.read(ledgerBonsaiTransportProvider).run(
-            args.proposalAccountUuid,
-            (appVersion, ble) async {
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
-              // Read once: the status screen may be gone before the payment ends.
-              final progress = ref.read(
-                ledgerBonsaiPaymentProgressProvider.notifier,
-              );
-              rust_sync.ExecuteProposalResult? result;
-              try {
-                final events = ble == null
-                    ? rust_ledger.ledgerBonsaiExecuteProposal(
-                        dbPath: dbPath,
-                        network: endpoint.networkName,
-                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                        proposalId: args.proposalId,
-                        sendFlowId: args.sendFlowId,
-                        appVersion: appVersion,
-                      )
-                    : rust_ledger.ledgerMobileBonsaiExecuteProposal(
-                        exchange: ble.exchange,
-                        dbPath: dbPath,
-                        network: endpoint.networkName,
-                        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                        proposalId: args.proposalId,
-                        sendFlowId: args.sendFlowId,
-                        appVersion: appVersion,
-                      );
-                await for (final event in events) {
-                  // Rust emits Sending before device review. Never replay a
-                  // stream once the device or broadcast may have been involved.
-                  ledgerStarted = true;
-                  ledgerReviewing =
-                      event.step ==
-                      rust_ledger.LedgerBonsaiPaymentStep.awaitingApproval;
-                  if (event.result case final done?) {
-                    result = done;
-                  } else {
-                    progress.report(args.sendFlowId, event);
-                  }
-                }
-              } on AnyhowException catch (error) {
-                // The message itself, as the other execute paths throw it.
-                throw error.message;
-              }
-              return result ??
-                  (throw StateError(
-                    'Ledger Bonsai payment ended without a result',
-                  ));
-            },
-            inlinePicker: kAppFormFactor == AppFormFactor.mobile,
+          // Only the USB readiness poll is cancellable here. The mobile picker
+          // owns its cancellation and the native signer owns device review.
+          var cancelled = false;
+          void checkCancelled() {
+            if (cancelled) throw const _LedgerPreparationCancelled();
+          }
+
+          final progress = ref.read(
+            ledgerBonsaiPaymentProgressProvider.notifier,
           );
+          if (kAppFormFactor == AppFormFactor.desktop) {
+            progress.preparing(
+              args.sendFlowId,
+              onCancel: () {
+                cancelled = true;
+              },
+            );
+          }
+          return ref
+              .read(ledgerBonsaiTransportProvider)
+              .run(
+                args.proposalAccountUuid,
+                (appVersion, ble) async {
+                  if (await abortRequested() || !ref.context.mounted) {
+                    throw const _SendAborted();
+                  }
+                  checkCancelled();
+                  progress.preparing(args.sendFlowId);
+                  rust_sync.ExecuteProposalResult? result;
+                  try {
+                    final events = ble == null
+                        ? rust_ledger.ledgerBonsaiExecuteProposal(
+                            dbPath: dbPath,
+                            network: endpoint.networkName,
+                            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                            proposalId: args.proposalId,
+                            sendFlowId: args.sendFlowId,
+                            appVersion: appVersion,
+                          )
+                        : rust_ledger.ledgerMobileBonsaiExecuteProposal(
+                            exchange: ble.exchange,
+                            dbPath: dbPath,
+                            network: endpoint.networkName,
+                            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                            proposalId: args.proposalId,
+                            sendFlowId: args.sendFlowId,
+                            appVersion: appVersion,
+                          );
+                    await for (final event in events) {
+                      // Rust emits Sending before device review. Never replay a
+                      // stream once the device or broadcast may have been involved.
+                      ledgerStarted = true;
+                      ledgerReviewing =
+                          event.step ==
+                          rust_ledger.LedgerBonsaiPaymentStep.awaitingApproval;
+                      if (event.result case final done?) {
+                        result = done;
+                      } else {
+                        progress.report(args.sendFlowId, event);
+                      }
+                    }
+                  } on AnyhowException catch (error) {
+                    // The message itself, as the other execute paths throw it.
+                    throw error.message;
+                  }
+                  return result ??
+                      (throw StateError(
+                        'Ledger Bonsai payment ended without a result',
+                      ));
+                },
+                checkCancelled: checkCancelled,
+                inlinePicker: kAppFormFactor == AppFormFactor.mobile,
+              );
         }
         if (Platform.isMacOS && !guard.enabled) {
           final password = ref

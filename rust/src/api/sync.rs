@@ -2021,6 +2021,36 @@ pub fn get_wallet_fee_policy(db_path: String, network: String) -> Result<WalletF
     })
 }
 
+/// Mobile Review has no proposal yet. This estimate neither reserves inputs
+/// nor asks the device for approval. Only the signed proposal is authoritative.
+pub fn estimate_ledger_pq_coins(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    to_address: String,
+    amount_zatoshi: u64,
+) -> Result<u32, ApiWalletError> {
+    catch(|| {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let network = crate::wallet::keys::parse_network(&network)?;
+            require_bonsai_funding(network, "quantum_safe_only", None)?;
+            let _pq_network = crate::wallet::network::enter_pq_network(network);
+            Ok(wallet_sync::bonsai::quote_pq_coins(
+                &db_path,
+                &account_uuid,
+                &to_address,
+                amount_zatoshi,
+            )?)
+        }
+        #[cfg(not(feature = "bonsai-hardware"))]
+        {
+            let _ = (db_path, network, account_uuid, to_address, amount_zatoshi);
+            Ok(0)
+        }
+    })
+}
+
 /// Estimate the fee for a transfer without storing a proposal.
 pub fn estimate_fee(
     db_path: String,

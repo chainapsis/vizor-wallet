@@ -421,6 +421,8 @@ void main() {
         await tester.tap(find.text('Transparent'));
         await _settle(tester);
         expect(message, findsOneWidget);
+        expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
+        expect(find.text(testL10n.commonRetry), findsNothing);
         expect(
           find
               .byKey(const ValueKey('receive_prepare_ledger_address'))

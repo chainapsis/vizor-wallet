@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
-import 'package:zcash_wallet/src/core/widgets/liquid_metal.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_progress_panel.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart';
@@ -11,16 +11,19 @@ import 'package:zcash_wallet/src/rust/api/ledger.dart';
 void main() {
   testWidgets('syncing does not prompt for Ledger approval', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        home: AppTheme(
-          data: AppThemeData.dark,
-          child: const Center(
-            child: LedgerBonsaiProgressPanel(
-              progress: LedgerBonsaiPaymentProgress(
-                sendFlowId: 'payment',
-                step: LedgerBonsaiPaymentStep.sending,
-                isSyncing: true,
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.dark,
+            child: const Center(
+              child: LedgerBonsaiSigningModal(
+                accountUuid: 'test',
+                progress: LedgerBonsaiPaymentProgress(
+                  sendFlowId: 'payment',
+                  step: LedgerBonsaiPaymentStep.sending,
+                  isSyncing: true,
+                ),
               ),
             ),
           ),
@@ -63,10 +66,9 @@ void main() {
         final strings = lookupAppLocalizations(locale);
         expect(find.text(strings.sendStatusLedgerAlmostDone), findsOneWidget);
         expect(
-          find.text(strings.sendStatusLedgerKeepConnected),
+          find.text(strings.sendStatusLedgerSigningDetail),
           findsOneWidget,
         );
-        expect(find.byType(LiquidMetal), findsOneWidget);
         final bar = find.descendant(
           of: find.byType(LedgerBonsaiProgressPanel),
           matching: find.byType(FractionallySizedBox),

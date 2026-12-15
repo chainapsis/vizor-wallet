@@ -415,6 +415,22 @@ Future<WalletFeePolicy> getWalletFeePolicy({
   network: network,
 );
 
+/// Mobile Review has no proposal yet. This estimate neither reserves inputs
+/// nor asks the device for approval. Only the signed proposal is authoritative.
+Future<int> estimateLedgerPqCoins({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String toAddress,
+  required BigInt amountZatoshi,
+}) => RustLib.instance.api.crateApiSyncEstimateLedgerPqCoins(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  toAddress: toAddress,
+  amountZatoshi: amountZatoshi,
+);
+
 /// Estimate the fee for a transfer without storing a proposal.
 Future<BigInt> estimateFee({
   required String dbPath,

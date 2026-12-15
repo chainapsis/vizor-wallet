@@ -182,8 +182,13 @@ class LedgerAppReadinessService {
 
   /// A cached version can outlive the app on the device. Only poll the
   /// read-only app query, so a late reply can never start a payment.
-  Future<String> waitForOpenApp() async {
-    final check = _requests.capture();
+  Future<String> waitForOpenApp({void Function()? checkCancelled}) async {
+    final checkRequest = _requests.capture();
+    void check() {
+      checkRequest();
+      checkCancelled?.call();
+    }
+
     var expired = false;
 
     Future<String> poll() async {

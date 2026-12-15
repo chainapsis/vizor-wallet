@@ -27,6 +27,22 @@ void main() {
       onState: (_) {},
     );
 
+    test(
+      'a cancelled USB wait cannot start signing after a late reply',
+      () async {
+        final pending = Completer<LedgerDeviceAppSnapshot>();
+        var cancelled = false;
+        final result = service(() => pending.future).waitForOpenApp(
+          checkCancelled: () {
+            if (cancelled) throw StateError('cancelled');
+          },
+        );
+        cancelled = true;
+        pending.complete(open);
+        await expectLater(result, throwsStateError);
+      },
+    );
+
     testWidgets('continues once the user connects and opens the app', (
       tester,
     ) async {

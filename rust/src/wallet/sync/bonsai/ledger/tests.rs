@@ -533,7 +533,12 @@ async fn ledger_shields_pq_coins() {
         };
         let max = quote(f.path(), &f.uuid, &address, None).unwrap().0;
         let amount = if count == 32 { max } else { max - 100_000 };
+        let estimate = super::super::quote_pq_coins(f.path(), &f.uuid, &address, amount).unwrap();
         let p = propose(f.path(), &f.uuid, &address, amount, "shield").unwrap();
+        assert_eq!(
+            super::super::pq_coins(p.proposal_id, "shield"),
+            Some(estimate as usize)
+        );
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
         let result = execute_ledger(
             f.path(),

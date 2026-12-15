@@ -17,6 +17,7 @@ import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
+import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
@@ -52,12 +53,14 @@ class SendStatusScreen extends ConsumerStatefulWidget {
   const SendStatusScreen({
     super.key,
     required this.args,
+    this.ledgerReview = false,
     this.keystone,
     this.broadcastRunner,
     this.ledger,
   });
 
   final SendReviewArgs args;
+  final bool ledgerReview;
   final KeystoneBroadcastArgs? keystone;
   final LedgerBroadcastArgs? ledger;
 
@@ -419,9 +422,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         _keystoneRecovery == null &&
         _phase == _SendStatusPhase.sending;
     final ledgerProgress = ref.watch(ledgerBonsaiPaymentProgressProvider);
+    final payment = ledgerProgress?.sendFlowId == widget.args.sendFlowId
+        ? ledgerProgress
+        : null;
     final isLedgerSigning =
         _phase == _SendStatusPhase.sending &&
-        ledgerProgress?.sendFlowId == widget.args.sendFlowId;
+        (widget.ledgerReview ||
+            ledgerProgress?.sendFlowId == widget.args.sendFlowId);
     final addressBookContacts =
         ref.watch(addressBookProvider).value?.contacts ??
         const <AddressBookContact>[];
@@ -458,12 +465,23 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
               panel: const KeystoneTransactionProgressPanel(),
             )
           : isLedgerSigning
-          ? _buildHardwareProgressScreen(
-              context,
-              title: isDonation
-                  ? context.l10n.sendStatusDonationInProgress
-                  : context.l10n.sendStatusLedgerTitle,
-              panel: LedgerBonsaiProgressPanel(progress: ledgerProgress!),
+          ? AppDesktopShell(
+              backgroundColor: Colors.transparent,
+              sidebar: const SizedBox.shrink(),
+              pane: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AppPaneModalOverlay(
+                    barrierDismissible: false,
+                    onDismiss: () {},
+                    child: LedgerBonsaiSigningModal(
+                      accountUuid: widget.args.proposalAccountUuid,
+                      progress: payment,
+                      onCancel: payment?.onCancel,
+                    ),
+                  ),
+                ],
+              ),
             )
           : widget.args.flowKind == SendFlowKind.donation &&
                 _phase == _SendStatusPhase.succeeded

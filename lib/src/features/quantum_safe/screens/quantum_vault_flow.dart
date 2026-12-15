@@ -32,6 +32,7 @@ import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../send/services/send_flow.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
@@ -1159,6 +1160,7 @@ class _QuantumVaultMoveOutRouteState
     extends ConsumerState<QuantumVaultMoveOutRoute>
     with _ProposalReview {
   SendReviewArgs? _args;
+  int _signingCoins = 0;
   Object? _error;
   Future<void>? _creation;
   bool _busy = false;
@@ -1171,7 +1173,15 @@ class _QuantumVaultMoveOutRouteState
   @override
   SendReviewArgs? get proposal => _args;
   @override
-  void replaceProposal(SendReviewArgs next) => _args = next;
+  void replaceProposal(SendReviewArgs next) {
+    // Retain the estimate under the signing sheet after native handoff.
+    _args = next;
+    _signingCoins =
+        ref.read(accountProvider).value?.activeAccount?.isLedger == true
+        ? ledgerBonsaiProposalCoins(ref, next)
+        : 0;
+  }
+
   @override
   Future<void>? get pendingCreation => _creation;
 
@@ -1285,7 +1295,7 @@ class _QuantumVaultMoveOutRouteState
             if (mounted &&
                 _current(account, generation) &&
                 ModalRoute.of(context)?.isCurrent != false) {
-              setState(() => _args = args);
+              setState(() => replaceProposal(args));
             } else {
               await _cleanup.release(args, _syncNotifier);
             }
@@ -1413,6 +1423,7 @@ class _QuantumVaultMoveOutRouteState
             ?.activeAccount
             ?.profilePictureId,
         feeText: _amount(fee, false),
+        signingTime: ledgerSigningTimeText(context.l10n, _signingCoins),
         receiveText: _amount(amount, false),
         status: switch (null) {
           _ when _error != null => l10n.quantumSafeMoveInFailed,

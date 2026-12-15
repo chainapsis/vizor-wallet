@@ -89,13 +89,16 @@ class LedgerBonsaiTransport {
     LedgerBonsaiAction<T> action, {
     bool discovery = false,
     bool inlinePicker = false,
+    void Function()? checkCancelled,
   }) async {
     ref.read(ledgerStaticCapabilityProvider).requireSupported();
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
     if (!isLedgerMobilePlatform(ref.read(ledgerTargetPlatformProvider))) {
       final version = discovery
           ? (await rust.ledgerDeviceApp()).appVersion
-          : await ref.read(ledgerAppReadinessServiceProvider).waitForOpenApp();
+          : await ref
+                .read(ledgerAppReadinessServiceProvider)
+                .waitForOpenApp(checkCancelled: checkCancelled);
       check();
       return action(version, null);
     }

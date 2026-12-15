@@ -4,15 +4,52 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_icon.dart';
-import '../../../core/widgets/liquid_metal.dart';
-import '../../../core/widgets/svg_shape_image.dart';
-import '../../../rust/api/ledger.dart' as rust_ledger;
-import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
+import '../../../rust/api/ledger.dart' show LedgerBonsaiPaymentStep;
 import '../ledger_bonsai.dart';
+import '../services/ledger_signing_progress.dart';
+import 'ledger_signing_modal.dart';
 
-/// The send status panel of a Quantum-Safe payment a Ledger signs: the review
-/// prompt, then the estimated signing time left, then the broadcast.
+/// The native payment stays on the same device procedure through signing.
+/// Only the broadcasting event switches to submission.
+class LedgerBonsaiSigningModal extends StatelessWidget {
+  const LedgerBonsaiSigningModal({
+    required this.accountUuid,
+    required this.progress,
+    this.onCancel,
+    super.key,
+  });
+  final String accountUuid;
+  final LedgerBonsaiPaymentProgress? progress;
+  final VoidCallback? onCancel;
+  @override
+  Widget build(BuildContext context) {
+    final payment = progress;
+    return LedgerSigningModal(
+      accountUuid: accountUuid,
+      phase: switch (payment?.step) {
+        LedgerBonsaiPaymentStep.awaitingApproval =>
+          LedgerSigningModalPhase.awaitingDevice,
+        LedgerBonsaiPaymentStep.signing => LedgerSigningModalPhase.finishing,
+        LedgerBonsaiPaymentStep.broadcasting =>
+          LedgerSigningModalPhase.broadcasting,
+        _ => LedgerSigningModalPhase.preparing,
+      },
+      signingStage: payment?.step == LedgerBonsaiPaymentStep.awaitingApproval
+          ? LedgerSigningStage.reviewing
+          : null,
+      preparingMessage: payment?.isSyncing == true
+          ? context.l10n.syncCatchingUp
+          : null,
+      signingProgress: payment != null && payment.isSigning
+          ? LedgerBonsaiProgressPanel(progress: payment)
+          : null,
+      failure: null,
+      onCancel: onCancel,
+      onFailureAction: null,
+    );
+  }
+}
+
 class LedgerBonsaiProgressPanel extends StatefulWidget {
   const LedgerBonsaiProgressPanel({required this.progress, super.key});
 
@@ -44,99 +81,43 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
   @override
   Widget build(BuildContext context) {
     final progress = widget.progress;
-    if (progress.step == rust_ledger.LedgerBonsaiPaymentStep.broadcasting) {
-      return const KeystoneTransactionProgressPanel();
-    }
-    final colors = context.colors;
-    final textStyle = AppTypography.bodyMediumStrong.copyWith(
-      color: colors.text.inverse,
-    );
-    return KeystoneTransactionProgressPanel(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-        child: progress.isSigning
-            ? _signing(context, progress)
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppIcon(
-                    AppIcons.ledger,
-                    size: 32,
-                    color: colors.icon.inverse,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    progress.isSyncing
-                        ? context.l10n.syncCatchingUp
-                        : context.l10n.sendStatusLedgerReviewAndHold,
-                    textAlign: TextAlign.center,
-                    style: textStyle,
-                  ),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _signing(BuildContext context, LedgerBonsaiPaymentProgress progress) {
-    final colors = context.colors;
     final now = DateTime.now();
     final seconds = (progress.timeLeft(now).inMilliseconds / 1000).ceil();
-    final muted = colors.text.inverse.withValues(alpha: 0.7);
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final colors = context.colors;
     final l10n = context.l10n;
+    final fraction = progress.signedFraction(now).clamp(0.0, 0.98);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(
-          child: SizedBox.square(
-            dimension: 56,
-            child: LiquidMetal(
-              image: const SvgShapeImage(
-                'assets/icons/${AppIcons.shieldKeyhole}.svg',
-              ),
-              colorBack: const Color(0x00000000),
-              softness: 1,
-              scale: 1,
-              speed: reduceMotion ? 0 : 1,
-            ),
+        const SizedBox(height: AppSpacing.s),
+        Text(
+          l10n.sendStatusLedgerSigningDetail,
+          style: AppTypography.bodyMedium.copyWith(
+            color: colors.text.secondary,
           ),
         ),
         const SizedBox(height: AppSpacing.s),
-        Text(
-          l10n.sendStatusLedgerSigning,
-          style: AppTypography.bodyLarge.copyWith(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: colors.text.inverse,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xxs),
-        Text(
-          l10n.sendStatusLedgerSigningDetail,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodyMedium.copyWith(
-            color: muted,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Container(
-          height: 4,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: colors.text.inverse.withValues(alpha: 0.2),
-            borderRadius: BorderRadius.circular(AppRadii.full),
-          ),
-          alignment: Alignment.centerLeft,
-          child: TweenAnimationBuilder<double>(
-            duration: reduceMotion ? Duration.zero : const Duration(seconds: 1),
-            tween: Tween(end: progress.signedFraction(now).clamp(0.0, 0.98)),
-            builder: (context, fraction, child) => FractionallySizedBox(
-              widthFactor: fraction,
-              heightFactor: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: colors.text.inverse),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.full),
+          child: SizedBox(
+            height: 4,
+            child: ColoredBox(
+              color: colors.border.regular,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TweenAnimationBuilder<double>(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(seconds: 1),
+                  tween: Tween(end: fraction),
+                  builder: (context, value, child) => FractionallySizedBox(
+                    widthFactor: value,
+                    heightFactor: 1,
+                    child: child,
+                  ),
+                  child: ColoredBox(color: colors.text.accent),
+                ),
               ),
             ),
           ),
@@ -146,14 +127,10 @@ class _LedgerBonsaiProgressPanelState extends State<LedgerBonsaiProgressPanel> {
           seconds < 10
               ? l10n.sendStatusLedgerAlmostDone
               : l10n.sendStatusLedgerTimeLeft('$seconds'),
-          textAlign: TextAlign.center,
-          style: AppTypography.bodyMedium.copyWith(color: colors.text.inverse),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          l10n.sendStatusLedgerKeepConnected,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodySmall.copyWith(color: muted),
+          style: AppTypography.bodySmall.copyWith(
+            color: colors.text.accent,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );

@@ -1222,7 +1222,7 @@ fn plan(
     reserve: Option<&str>,
     funding: Funding,
     max_scope: MaxScope,
-) -> Result<(QuotedPayment, Option<u64>), WalletFailure> {
+) -> Result<(QuotedPayment, Option<u64>, usize), WalletFailure> {
     proposal_locks::require_active_session()?;
     if reserve.is_some() {
         schema(path)?;
@@ -1317,8 +1317,9 @@ fn plan(
     {
         return Err("Keystone requires a Quantum-Safe input to send to Ironwood".into());
     }
+    let pq_count = source.pq_keys.len();
     let Some(flow) = reserve else {
-        return Ok((quote, None));
+        return Ok((quote, None, pq_count));
     };
     if flow.is_empty() {
         return Err("Send flow id is required".into());
@@ -1409,7 +1410,7 @@ fn plan(
         .map_err(error)?;
     REQUESTS.lock().map_err(error)?.insert(handle, saved);
     draft.committed = true;
-    Ok((quote, Some(handle)))
+    Ok((quote, Some(handle), pq_count))
 }
 
 pub(crate) fn quote_vault_max(
@@ -1424,7 +1425,7 @@ pub(crate) fn quote_vault_max(
         "quantum_safe_only" => Funding::Pq,
         _ => return Err("Expected an explicit vault funding pool".into()),
     };
-    let (q, _) = plan(path, uuid, to, None, None, funding, MaxScope::FullBalance)?;
+    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::FullBalance)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -1434,7 +1435,7 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(
+    let (q, _, _) = plan(
         path,
         uuid,
         to,
@@ -1452,7 +1453,7 @@ pub(crate) fn quote_transparent(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(
+    let (q, _, _) = plan(
         path,
         uuid,
         to,
@@ -1469,7 +1470,7 @@ pub(crate) fn quote_pq(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(
+    let (q, _, _) = plan(
         path,
         uuid,
         to,
@@ -1480,6 +1481,26 @@ pub(crate) fn quote_pq(
     )?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
+/// Quote the same PQ-only inputs as a Vault send without reserving them.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn quote_pq_coins(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: u64,
+) -> Result<u32, WalletFailure> {
+    let (_, _, count) = plan(
+        path,
+        uuid,
+        to,
+        Some(amount),
+        None,
+        Funding::Pq,
+        MaxScope::Signable,
+    )?;
+    Ok(u32::try_from(count).map_err(error)?)
+}
+
 pub(crate) fn propose_pq(
     path: &str,
     uuid: &str,
@@ -1518,7 +1539,7 @@ fn propose_with_source(
     funding: Funding,
 ) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
-        let (q, id) = plan(
+        let (q, id, _) = plan(
             path,
             uuid,
             to,

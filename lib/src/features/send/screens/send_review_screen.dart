@@ -1506,10 +1506,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
-                        signingTimeText: ledgerCoins > 0
-                            ? context.l10n.sendReviewSigningTimeSeconds(
-                                '${(kLedgerBonsaiCoinSigningTime * ledgerCoins).inSeconds}',
-                              )
+                        signingTimeText: isLedger
+                            ? ledgerSigningTimeText(context.l10n, ledgerCoins)
                             : _keystoneSigningTime == null
                             ? null
                             : keystoneSigningTimeText(

@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
+    show quantumSafeWalletDbPathProvider;
 import 'dart:async';
 import 'dart:ui' show CheckedState, ImageByteFormat;
 
@@ -114,8 +116,18 @@ bool _nativeSyncRunning = false;
 int _nativeBalanceReads = 0;
 
 var _ledgerPq = false;
+int _quotedCoins = 0;
 
 class _RustApiFake implements RustLibApi {
+  @override
+  Future<int> crateApiSyncEstimateLedgerPqCoins({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+  }) async => _quotedCoins;
+
   @override
   bool crateApiSyncBonsaiHardwareEnabled() => _ledgerPq;
 
@@ -667,6 +679,9 @@ Widget _app({
           privacyModeEnabled: privacyModeEnabled,
         ),
       ),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => "/tmp/zcash-test",
+      ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
@@ -1196,6 +1211,53 @@ void main() {
     },
   );
 
+  for (final count in [0, 6]) {
+    testWidgets(
+      'Ledger Vault review estimates only selected PQ inputs ($count)',
+      (tester) async {
+        _ledgerPq = true;
+        _quotedCoins = count;
+        final sync = _FundingSyncNotifier();
+
+        await tester.pumpWidget(
+          _app(
+            initialReview: true,
+            initialAmount: '1',
+            initialAmountReady: true,
+            initialFeeZatoshi: BigInt.from(10000),
+            initialFundingPool: 'quantum_safe_only',
+            initialRecipient: _transparentAddress,
+            postQuantumActive: true,
+            syncNotifier: () => sync,
+            accountState: const AccountState(
+              accounts: [
+                AccountInfo(
+                  uuid: 'account-1',
+                  name: 'Ledger',
+                  order: 0,
+                  isHardware: true,
+                  hardwareSignerKind: HardwareSignerKind.ledger,
+                ),
+              ],
+              activeAccountUuid: 'account-1',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        sync.setPqBalance(BigInt.from(300000000));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Signing time'),
+          count > 0 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('About 66 s'),
+          count > 0 ? findsOneWidget : findsNothing,
+        );
+        expect(_proposeCalls, 0);
+      },
+    );
+  }
   testWidgets('Vault Send always quotes and proposes with PQ inputs', (
     tester,
   ) async {

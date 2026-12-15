@@ -1724,7 +1724,7 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
   ),
   GoRoute(
     path: '/send/status',
-    builder: (_, state) {
+    pageBuilder: (_, state) {
       final routeArgs = state.extra;
       final retainedArgs = ref.read(sendStatusRoutePayloadProvider);
       final args = resolveSendStatusRoutePayload(
@@ -1735,14 +1735,43 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
       if (routeArgs == null && args != null) {
         log('Send status: restored route payload after router refresh');
       }
-      if (args is KeystoneBroadcastArgs) {
-        return SendStatusScreen(args: args.reviewArgs, keystone: args);
+      // A native Ledger payment signs before broadcasting. The transparent
+      // route keeps the actual review (including a Vault review) underneath.
+      if (args is SendReviewArgs &&
+          ref
+              .read(accountProvider.notifier)
+              .isLedgerAccount(args.proposalAccountUuid)) {
+        return CustomTransitionPage<Object?>(
+          key: state.pageKey,
+          name: state.path,
+          opaque: false,
+          transitionsBuilder: (_, _, _, child) => child,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          child: SendStatusScreen(args: args, ledgerReview: true),
+        );
       }
-      if (args is LedgerBroadcastArgs) {
-        return SendStatusScreen(args: args.reviewArgs, ledger: args);
-      }
-      if (args is! SendReviewArgs) return const SendScreen();
-      return SendStatusScreen(args: args);
+      return MaterialPage<void>(
+        key: state.pageKey,
+        name: state.name ?? state.path,
+        restorationId: state.pageKey.value,
+        arguments: <String, String>{
+          ...state.pathParameters,
+          ...state.uri.queryParameters,
+        },
+        child: switch (args) {
+          KeystoneBroadcastArgs() => SendStatusScreen(
+            args: args.reviewArgs,
+            keystone: args,
+          ),
+          LedgerBroadcastArgs() => SendStatusScreen(
+            args: args.reviewArgs,
+            ledger: args,
+          ),
+          SendReviewArgs() => SendStatusScreen(args: args),
+          _ => const SendScreen(),
+        },
+      );
     },
   ),
   GoRoute(

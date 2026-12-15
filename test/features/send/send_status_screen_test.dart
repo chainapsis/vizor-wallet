@@ -122,10 +122,7 @@ void main() {
       ),
     );
     await _flushBroadcast(tester);
-    expect(
-      find.text('Review the payment on your Ledger, then hold to sign'),
-      findsOneWidget,
-    );
+    expect(find.text('Review on Ledger'), findsOneWidget);
 
     payment.add(
       const LedgerBonsaiPaymentEvent(
@@ -135,7 +132,8 @@ void main() {
       ),
     );
     await _flushBroadcast(tester);
-    expect(find.text('Signing'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Finish transaction'), findsOneWidget);
     expect(find.text('Generating post-quantum signatures'), findsOneWidget);
     expect(find.text('Keep your Ledger connected'), findsOneWidget);
     expect(find.textContaining('Signing coin'), findsNothing);
@@ -149,7 +147,10 @@ void main() {
       ),
     );
     await _flushBroadcast(tester);
-    expect(find.text('Submitting the transaction'), findsOneWidget);
+    expect(
+      find.text('Submitting your transaction to the network...'),
+      findsOneWidget,
+    );
 
     payment.add(
       LedgerBonsaiPaymentEvent(
@@ -187,7 +188,7 @@ void main() {
     final router = GoRouter.of(tester.element(find.byType(SendStatusScreen)));
     await tester.binding.handlePopRoute();
     await _flushBroadcast(tester);
-    expect(find.text('Signing'), findsOneWidget);
+    expect(find.text('Finish transaction'), findsOneWidget);
     router.go('/home');
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -204,7 +205,7 @@ void main() {
       ),
     );
     await _flushBroadcast(tester);
-    expect(find.text('Signing'), findsOneWidget);
+    expect(find.text('Finish transaction'), findsOneWidget);
     payment.add(
       LedgerBonsaiPaymentEvent(
         step: LedgerBonsaiPaymentStep.done,

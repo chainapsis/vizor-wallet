@@ -394,18 +394,25 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                           ? KeystoneKeyRequestButton.receive(
                               accountUuid: account,
                             )
-                          : ledgerPrompt
+                          : null,
+                      ledgerPrompt: ledgerPrompt
                           ? LedgerReceivePrompt(
                               error: quantumAddress.error!,
-                              onPrepare: () => unawaited(
-                                ref
-                                    .read(
-                                      bonsaiReceiveAddressProvider(
-                                        account,
-                                      ).notifier,
+                              onPrepare: () =>
+                                  quantumAddress.error
+                                      is! HardwareAddressPreparationRequired
+                                  ? ref.invalidate(
+                                      bonsaiReceiveAddressProvider(account),
                                     )
-                                    .prepareAddress(),
-                              ),
+                                  : unawaited(
+                                      ref
+                                          .read(
+                                            bonsaiReceiveAddressProvider(
+                                              account,
+                                            ).notifier,
+                                          )
+                                          .prepareAddress(),
+                                    ),
                             )
                           : null,
                       errorDetails:
