@@ -1,3 +1,4 @@
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,12 +9,14 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/sync_provider.dart';
 
 /// Whether Home shows the Post-quantum row: NU8 with an active
-/// software account.
+/// supported account.
 bool homeShowsQuantumSafe(WidgetRef ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
   return ref.watch(postQuantumActiveProvider) &&
-      account != null &&
-      !account.isHardware;
+      quantumSafeAccountSupported(
+        account,
+        ref.watch(bonsaiHardwareEnabledProvider),
+      );
 }
 
 /// The active account's Quantum-Safe total when Home shows it and an

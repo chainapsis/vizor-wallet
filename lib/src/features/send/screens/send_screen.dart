@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../models/send_funding.dart';
 import '../models/payment_request_check_issue.dart';
@@ -257,8 +260,24 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   /// every gate that already refuses bad addresses keeps refusing this one;
   /// this flag changes nothing but the sentence under the field.
   bool _addressWrongNetwork = false;
-  String?
-  _amountError; // null = no error, empty string = silent invalid (empty/dot)
+  String? _amountErrorValue;
+
+  /// The hardware wallet limit the amount error reports, if any. Its message
+  /// offers an amount from the balance, so the field builds it as it draws,
+  /// to follow privacy mode.
+  rust_sync.ApiSignerLimit? _amountSignerLimit;
+
+  /// The amount error: null for none, empty for a silent invalid amount (an
+  /// empty field or a lone dot).
+  String? get _amountError => _amountErrorValue;
+
+  /// Replaces the amount error, dropping any hardware wallet limit behind the
+  /// old one.
+  set _amountError(String? value) {
+    _amountErrorValue = value;
+    _amountSignerLimit = null;
+  }
+
   // Canonical wallet amount used for validation and Rust calls. The controller
   // is only the visible text for the currently selected amount input mode.
   String _amountText = '';
@@ -267,6 +286,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _DesktopSendAmountInputMode.zec;
   bool _isMaxMode = false;
   bool _isResolvingMax = false;
+  (String, String)? _missingKeys;
+
+  bool get _needsKeys =>
+      _funding != SendFunding.shielded &&
+      _missingKeys != null &&
+      _missingKeys == (widget.activeAccountUuid, _transactionAddress);
+
+  void _keysShared() {
+    if (!mounted || !_needsKeys) return;
+    setState(() => _missingKeys = null);
+    unawaited(_isMaxMode ? _resolveMaxEstimate(++_maxSeq) : _validateAmount());
+  }
+
   bool _programmaticAmountEdit = false;
   bool _programmaticMemoEdit = false;
   bool _preserveMemoWhitespace = false;
@@ -780,7 +812,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          (widget.activeHardwareSignerKind == null &&
+          ((widget.activeHardwareSignerKind == null ||
+                  (widget.activeHardwareSignerKind ==
+                          HardwareSignerKind.keystone &&
+                      ref.read(bonsaiHardwareEnabledProvider))) &&
               ref.read(postQuantumActiveProvider)),
     );
   }
@@ -819,6 +854,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       : _isTexAddress
       ? context.l10n.sendInsufficientBalanceSentenceTex
       : context.l10n.sendInsufficientBalanceSentenceShielded;
+
+  /// The amount error as the field shows it. A hardware wallet limit's message
+  /// is built here, so the amount it offers follows privacy mode.
+  String? _amountErrorText(bool privacyModeEnabled) {
+    final limit = _amountSignerLimit;
+    if (limit == null) return _amountError;
+    return quantumSafeSignerLimitMessage(
+      context.l10n,
+      limit,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+  }
+
   bool get _showAmountError =>
       _amountError != null && _amountError!.trim().isNotEmpty;
   String? get _ctaWarningText => null;
@@ -1048,6 +1096,14 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       });
     } catch (e) {
       if (!mounted || !_isMaxMode || seq != _maxSeq) return;
+      if (e is KeystoneBonsaiKeysNeeded) {
+        setState(() {
+          _missingKeys = (accountUuid, address);
+          _isResolvingMax = false;
+          _amountError = '';
+        });
+        return;
+      }
       final msg = e.toString().toLowerCase();
       setState(() {
         _isResolvingMax = false;
@@ -1120,9 +1176,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       return;
     }
     setState(() => _amountError = null);
+    final accountUuid = widget.activeAccountUuid;
     try {
       final memo = _effectiveMemo;
-      final accountUuid = widget.activeAccountUuid;
       if (accountUuid == null) {
         setState(() => _amountError = null);
         return;
@@ -1174,6 +1230,25 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       }
     } catch (e) {
       if (!mounted || seq != _validateSeq) return;
+      if (e is KeystoneBonsaiKeysNeeded && accountUuid != null) {
+        setState(() {
+          _missingKeys = (accountUuid, _transactionAddress);
+          _amountError = '';
+        });
+        return;
+      }
+      final signerLimit = quantumSafeSignerLimit(e);
+      if (signerLimit != null) {
+        setState(() {
+          _amountError = quantumSafeSignerLimitMessage(
+            context.l10n,
+            signerLimit,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+          );
+          _amountSignerLimit = signerLimit;
+        });
+        return;
+      }
       // Lowercase first, like the max estimate above: what Rust actually
       // sends up is "Propose failed: Insufficient balance (have …, need …
       // including fee)", so a case-sensitive match on either literal never
@@ -1321,7 +1396,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       setState(() {
         _error = friendlyProposeSendError(
           context.l10n,
-          e.toString(),
+          e,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
         );
         _isSending = false;
@@ -1387,9 +1463,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final visibleSpendableText = ZecAmount.fromZatoshi(
       available,
     ).pretty(denomStyle: ZecDenomStyle.upper).toString();
+    final privacyModeEnabled = ref.watch(privacyModeProvider);
     final spendableText = hideAmountIfPrivacyMode(
       visibleSpendableText,
-      privacyModeEnabled: ref.watch(privacyModeProvider),
+      privacyModeEnabled: privacyModeEnabled,
     );
     final colors = context.colors;
     final addressBookContacts =
@@ -1543,29 +1620,34 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                       ),
                     ),
                     data: (_) => _SendComposeLayout(
-                      reviewButton: AppButton(
-                        key: const ValueKey('send_review_button'),
-                        onPressed: _canReview ? _openReview : null,
-                        variant: AppButtonVariant.primary,
-                        minWidth: _SendComposeLayout.reviewButtonWidth,
-                        constrainContent: true,
-                        trailing: _isSending
-                            ? null
-                            : const AppIcon(AppIcons.chevronForward),
-                        child: _isSending
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(
-                                _reviewButtonLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                      ),
+                      reviewButton: _needsKeys
+                          ? KeystoneKeyRequestButton(
+                              accountUuid: widget.activeAccountUuid!,
+                              onShared: _keysShared,
+                            )
+                          : AppButton(
+                              key: const ValueKey('send_review_button'),
+                              onPressed: _canReview ? _openReview : null,
+                              variant: AppButtonVariant.primary,
+                              minWidth: _SendComposeLayout.reviewButtonWidth,
+                              constrainContent: true,
+                              trailing: _isSending
+                                  ? null
+                                  : const AppIcon(AppIcons.chevronForward),
+                              child: _isSending
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : Text(
+                                      _reviewButtonLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                            ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1777,7 +1859,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                             },
                           ),
                           _SendAmountSubRows(
-                            errorText: _showAmountError ? _amountError : null,
+                            errorText: _showAmountError
+                                ? _amountErrorText(privacyModeEnabled)
+                                : null,
                             conversionText: amountConversionText,
                             conversionLoading: amountConversionLoading,
                             onConversionTap: _toggleAmountInputMode,
@@ -2465,15 +2549,15 @@ class _SendAmountSubRows extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasError = errorText != null && errorText!.trim().isNotEmpty;
-    return SizedBox(
-      height: _topGap + (hasError ? _rowHeight * 2 : _rowHeight),
+    return Padding(
+      padding: const EdgeInsets.only(top: _topGap),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: _topGap),
+          // A long error, such as a hardware wallet's coin limit, wraps.
           if (hasError)
-            SizedBox(
-              height: _rowHeight,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _rowHeight),
               child: _SendAmountErrorRow(text: errorText!),
             ),
           SizedBox(
@@ -2506,6 +2590,7 @@ class _SendAmountErrorRow extends StatelessWidget {
         padding: const EdgeInsets.only(top: AppSpacing.xxs),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AppIcon(AppIcons.warning, size: 16, color: colors.text.destructive),
             const SizedBox(width: AppSpacing.xxs),
@@ -2513,8 +2598,6 @@ class _SendAmountErrorRow extends StatelessWidget {
               child: Text(
                 text,
                 key: const ValueKey('send_amount_error_text'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: AppTypography.labelMedium.copyWith(
                   color: colors.text.destructive,
                 ),

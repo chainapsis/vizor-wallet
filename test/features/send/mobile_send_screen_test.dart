@@ -564,6 +564,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  bool privacyModeEnabled = false,
   String? initialAddressType,
   bool initialMaxMode = false,
   String? initialFundingPool,
@@ -649,7 +650,10 @@ Widget _app({
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(
-        _bootstrap(accountState: accountState),
+        _bootstrap(
+          accountState: accountState,
+          privacyModeEnabled: privacyModeEnabled,
+        ),
       ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
@@ -5355,6 +5359,85 @@ void main() {
     await _enterAmount(tester, '1.5');
     expect(find.text('Not enough ZEC'), findsNothing);
     expect(find.text('Review & finish'), findsOneWidget);
+  });
+
+  Future<BigInt> estimateWithLimit({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+    String? memo,
+  }) async {
+    if (amountZatoshi <= BigInt.from(79578000)) return BigInt.from(10000);
+    throw ApiWalletError(
+      code: ApiWalletErrorCode.quantumSafeSignerLimit,
+      message: 'Keystone signing limit',
+      signerLimit: ApiSignerLimit(
+        device: 'Keystone',
+        coins: 8,
+        needed: 9,
+        sendableZatoshi: BigInt.from(79578000),
+      ),
+    );
+  }
+
+  for (final hidden in [false, true]) {
+    testWidgets(
+      'Keystone signer limit blocks Review and respects privacy ($hidden)',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(estimateFee: estimateWithLimit, privacyModeEnabled: hidden),
+        );
+        await tester.pumpAndSettle();
+        await _toAmountStep(tester, _shieldedAddress);
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        addTearDown(tester.view.resetViewInsets);
+        await _enterAmount(tester, '0.9');
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.textContaining('Your Keystone'),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        final review = find.byKey(const ValueKey('mobile_send_review_button'));
+        expect(tester.widget<AppButton>(review).onPressed, isNull);
+        expect(
+          find.textContaining(hidden ? '•••••• ZEC now.' : '0.79578 ZEC now.'),
+          findsOneWidget,
+        );
+        if (hidden) {
+          expect(find.textContaining('0.79578'), findsNothing);
+          expect(find.bySemanticsLabel(RegExp(r'0\.79578')), findsNothing);
+        }
+        await _enterAmount(tester, '0.5');
+        expect(find.textContaining('Your Keystone'), findsNothing);
+        expect(tester.widget<AppButton>(review).onPressed, isNotNull);
+      },
+    );
+  }
+
+  testWidgets('Keystone signer limit at Review does not offer a fee retry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        initialReview: true,
+        initialRecipient: _shieldedAddress,
+        initialAmount: '0.9',
+        initialAmountReady: true,
+        refreshReviewFeeOnInit: true,
+        estimateFee: estimateWithLimit,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0.79578 ZEC now.'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(
+      tester
+          .widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')))
+          .onPressed,
+      isNull,
+    );
   });
 
   // Rust reports this as "Propose failed: Insufficient balance (have …, need …

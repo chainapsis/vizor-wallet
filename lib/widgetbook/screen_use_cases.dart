@@ -7887,6 +7887,9 @@ Widget _buildQuantumSafeUseCase(
 }) => ProviderScope(
   overrides: [
     postQuantumActiveProvider.overrideWithValue(true),
+    vaultFeeProvider.overrideWith(
+      (ref, query) => _previewQuantumSafeMove.feeZatoshi,
+    ),
     vaultCachedReceiverProvider.overrideWith(
       (ref, account) async => _vaultAddress,
     ),

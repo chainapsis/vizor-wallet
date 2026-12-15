@@ -4550,6 +4550,78 @@ abstract class AppLocalizations {
   /// **'It helps us import your wallet faster.'**
   String get keystoneBirthdaySubtitle;
 
+  /// Explanation inside the Receive folder when a Keystone address is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs a public key from your Keystone to show your vault address.'**
+  String get keystoneBonsaiAddressBody;
+
+  /// Short heading inside the post-quantum Receive folder.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your address'**
+  String get keystoneBonsaiAddressTitle;
+
+  /// Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with your Keystone. Then scan the keys it shows.'**
+  String get keystoneBonsaiKeysBody;
+
+  /// Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone\'s keys couldn\'t be saved. Scan the QR again.'**
+  String get keystoneBonsaiKeysFailed;
+
+  /// Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan keys'**
+  String get keystoneBonsaiKeysScan;
+
+  /// Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Post-quantum keys'**
+  String get keystoneBonsaiKeysTitle;
+
+  /// Desktop public key request button to scan the Keystone response.
+  ///
+  /// In en, this message translates to:
+  /// **'Open camera'**
+  String get keystoneBonsaiOpenCamera;
+
+  /// Desktop dialog heading for the selected Keystone account.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a public key'**
+  String get keystoneBonsaiRequestTitle;
+
+  /// First step of the desktop public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Point your Keystone camera at this QR code.'**
+  String get keystoneBonsaiScanRequest;
+
+  /// Second step of the desktop public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this computer’s camera and scan the QR code on your Keystone.'**
+  String get keystoneBonsaiScanResponse;
+
+  /// Second step heading in the desktop Keystone public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor'**
+  String get keystoneBonsaiScanWithVizor;
+
+  /// Receive action in place of Copy address when Keystone has not shared its public key.
+  ///
+  /// In en, this message translates to:
+  /// **'Share public key'**
+  String get keystoneBonsaiShare;
+
   /// Title when camera access was denied.
   ///
   /// In en, this message translates to:
@@ -14186,11 +14258,29 @@ abstract class AppLocalizations {
   /// **'Transparent'**
   String get poolTransparent;
 
+  /// Vault deposit and withdrawal. Label above the spendable balance.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get postQuantumAvailable;
+
+  /// Vault deposit and withdrawal. Fee estimate in progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the fee…'**
+  String get postQuantumCheckingFee;
+
   /// Post-quantum flow: postQuantumConfirm. Figma-authored copy.
   ///
   /// In en, this message translates to:
   /// **'Confirm'**
   String get postQuantumConfirm;
+
+  /// Status heading when a post-quantum vault deposit fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit failed'**
+  String get postQuantumDepositFailed;
 
   /// Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy.
   ///
@@ -14198,7 +14288,7 @@ abstract class AppLocalizations {
   /// **'Deposit from'**
   String get postQuantumDepositFrom;
 
-  /// Mobile success heading after a vault deposit is broadcast.
+  /// Success heading after a vault deposit is broadcast.
   ///
   /// In en, this message translates to:
   /// **'Deposited to\npost-quantum vault'**
@@ -14209,6 +14299,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Entire balance'**
   String get postQuantumEntireBalance;
+
+  /// Vault deposit and withdrawal. Amount fits but the fee does not.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough ZEC to cover the amount and fee.'**
+  String get postQuantumFeeShortfall;
+
+  /// Vault deposit and withdrawal. Fee estimation failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t estimate the fee. Check your connection and try again.'**
+  String get postQuantumFeeUnavailable;
+
+  /// Vault deposit and withdrawal. Wallet is catching up.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing sync…'**
+  String get postQuantumFinishingSync;
 
   /// Source above the amount on a vault transfer review.
   ///
@@ -14264,11 +14372,23 @@ abstract class AppLocalizations {
   /// **'Protected against quantum computers'**
   String get postQuantumProtectedTitle;
 
+  /// Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.'**
+  String postQuantumSignerLimit(String device, String amount);
+
   /// Destination in the vault amount card.
   ///
   /// In en, this message translates to:
   /// **'To {pool}'**
   String postQuantumToPool(String pool);
+
+  /// Vault deposit and withdrawal. Transaction size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'This transaction is too large. Try a smaller amount.'**
+  String get postQuantumTransactionTooLarge;
 
   /// Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy.
   ///
@@ -14276,11 +14396,23 @@ abstract class AppLocalizations {
   /// **'Zcash Bonsai Update'**
   String get postQuantumUpgrade;
 
+  /// Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {amount}'**
+  String postQuantumUseAmount(String amount);
+
   /// Post-quantum vault: postQuantumVisible. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
   /// **'Assets in the post-quantum vault are not shielded, and are visible onchain'**
   String get postQuantumVisible;
+
+  /// Status heading when a post-quantum vault withdrawal fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal failed'**
+  String get postQuantumWithdrawFailed;
 
   /// Compact title on the mobile vault withdrawal page.
   ///
@@ -14294,7 +14426,7 @@ abstract class AppLocalizations {
   /// **'Withdraw from post-quantum vault'**
   String get postQuantumWithdrawTitle;
 
-  /// Mobile success heading after a vault withdrawal is broadcast.
+  /// Success heading after a vault withdrawal is broadcast.
   ///
   /// In en, this message translates to:
   /// **'Withdrawn from\npost-quantum vault'**
@@ -15098,6 +15230,17 @@ abstract class AppLocalizations {
   /// **'Some parts of this transaction were sent. Open Activity to see what went through before you try again.'**
   String get sendErrorPartiallySent;
 
+  /// Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.'**
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  );
+
   /// Error when the network rejected the transaction while it was being prepared.
   ///
   /// In en, this message translates to:
@@ -15265,6 +15408,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hold the QR code steady in front of your camera'**
   String get sendKeystoneScanHoldSteady;
+
+  /// Desktop Keystone scan screen, under the title, when the signed Quantum-Safe payment's QR takes a minute or more to scan. {minutes} is the estimated scan time and {coins} how many coins (notes) the payment spends.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning takes about {minutes, plural, =1{1 minute} other{{minutes} minutes}} for {coins} coins. Hold your Keystone steady in front of the camera.'**
+  String sendKeystoneScanLongReply(int minutes, String coins);
 
   /// [security] Instruction in the desktop Keystone modal while proofs are still being prepared.
   ///
@@ -15931,6 +16080,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Requested by'**
   String get sendReviewRequestedBy;
+
+  /// Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing time'**
+  String get sendReviewSigningTime;
+
+  /// Desktop send review card. Signing time row value in whole minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes, plural, =1{About 1 min} other{About {minutes} min}}'**
+  String sendReviewSigningTimeMinutes(int minutes);
+
+  /// Desktop send review card. Signing time row value in seconds.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} s'**
+  String sendReviewSigningTimeSeconds(String seconds);
 
   /// [security] Title of the review screen shown before the user approves an irreversible send.
   ///

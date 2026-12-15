@@ -498,6 +498,63 @@ void main() {
   });
 
   for (final moveIn in [true, false]) {
+    final vaultArgs = SendReviewArgs(
+      proposalId: BigInt.one,
+      sendFlowId: 'vault-flow',
+      proposalAccountUuid: 'account-1',
+      address: _address,
+      addressType: moveIn ? 'quantum_safe' : 'unified',
+      amountZatoshi: BigInt.one,
+      feeZatoshi: BigInt.one,
+      needsSaplingParams: false,
+      flowKind: moveIn
+          ? SendFlowKind.quantumSafeMoveIn
+          : SendFlowKind.quantumSafeMoveOut,
+    );
+    final signed = KeystoneBroadcastArgs(
+      reviewArgs: vaultArgs,
+      quantumSafe: true,
+      pcztWithProofs: const [],
+      pcztWithSignatures: const [
+        [1],
+      ],
+    );
+    testWidgets('Keystone vault failure (deposit=$moveIn)', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      final failure = Completer<SendBroadcastOutcome>();
+      await tester.pumpWidget(
+        _app(
+          args: vaultArgs,
+          keystone: signed,
+          broadcastRunner: _runner(failure.future),
+        ),
+      );
+      await tester.pump();
+      final loadingCenter = tester.getCenter(
+        find.byKey(const ValueKey('mobile_send_status_icon_loader')),
+      );
+      failure.complete(
+        const SendBroadcastOutcome(
+          phase: SendBroadcastPhase.failed,
+          proposalConsumed: true,
+          error: 'Broadcast failed',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(moveIn ? 'Deposit failed' : 'Withdrawal failed'),
+        findsOneWidget,
+      );
+      expect(
+        tester.getCenter(
+          find.byKey(const ValueKey('mobile_send_status_icon_failed')),
+        ),
+        loadingCenter,
+      );
+      expect(find.text('Back'), findsOneWidget);
+      expect(_statusRouteCanPop(tester), isFalse);
+      expect(find.text('Go to activity'), findsNothing);
+    });
     testWidgets('vault success presents its own receipt (deposit=$moveIn)', (
       tester,
     ) async {
@@ -505,19 +562,8 @@ void main() {
       final outcome = Completer<SendBroadcastOutcome>();
       await tester.pumpWidget(
         _app(
-          args: SendReviewArgs(
-            proposalId: BigInt.one,
-            sendFlowId: 'vault-flow',
-            proposalAccountUuid: 'account-1',
-            address: _address,
-            addressType: 'unified',
-            amountZatoshi: BigInt.one,
-            feeZatoshi: BigInt.one,
-            needsSaplingParams: false,
-            flowKind: moveIn
-                ? SendFlowKind.quantumSafeMoveIn
-                : SendFlowKind.quantumSafeMoveOut,
-          ),
+          args: vaultArgs,
+          keystone: signed,
           broadcastRunner: _runner(outcome.future),
         ),
       );
@@ -550,6 +596,7 @@ void main() {
       );
       expect(find.text('Go to activity'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
+      expect(_statusRouteCanPop(tester), isFalse);
     });
   }
 

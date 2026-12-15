@@ -2509,6 +2509,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
+  String get keystoneBonsaiAddressBody => 'Vizor 需要 Keystone 的公钥才能显示你的金库地址。';
+
+  @override
+  String get keystoneBonsaiAddressTitle => '设置地址';
+
+  @override
+  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
+
+  @override
+  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
+
+  @override
+  String get keystoneBonsaiKeysScan => '扫描密钥';
+
+  @override
+  String get keystoneBonsaiKeysTitle => '共享 Post-quantum 密钥';
+
+  @override
+  String get keystoneBonsaiOpenCamera => '打开相机';
+
+  @override
+  String get keystoneBonsaiRequestTitle => '共享公钥';
+
+  @override
+  String get keystoneBonsaiScanRequest => '用 Keystone 的摄像头扫描此二维码。';
+
+  @override
+  String get keystoneBonsaiScanResponse => '打开电脑摄像头，扫描 Keystone 上显示的二维码。';
+
+  @override
+  String get keystoneBonsaiScanWithVizor => '使用 Vizor 扫描';
+
+  @override
+  String get keystoneBonsaiShare => '共享公钥';
+
+  @override
   String get keystoneCameraDeniedTitle => '请允许使用摄像头';
 
   @override
@@ -8003,7 +8039,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolTransparent => '公开';
 
   @override
+  String get postQuantumAvailable => '可用';
+
+  @override
+  String get postQuantumCheckingFee => '正在检查手续费…';
+
+  @override
   String get postQuantumConfirm => '确认';
+
+  @override
+  String get postQuantumDepositFailed => '存入失败';
 
   @override
   String get postQuantumDepositFrom => '存入来源';
@@ -8013,6 +8058,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumEntireBalance => '全部余额';
+
+  @override
+  String get postQuantumFeeShortfall => 'ZEC 不足以支付该金额和手续费。';
+
+  @override
+  String get postQuantumFeeUnavailable => '无法估算手续费。请检查网络连接并重试。';
+
+  @override
+  String get postQuantumFinishingSync => '正在完成同步…';
 
   @override
   String postQuantumFromPool(String pool) {
@@ -8044,15 +8098,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
+  String postQuantumSignerLimit(String device, String amount) {
+    return '$device 无法一次签署全部金额。请先转移最多 $amount，然后另行转移剩余部分。';
+  }
+
+  @override
   String postQuantumToPool(String pool) {
     return '转至$pool';
   }
 
   @override
+  String get postQuantumTransactionTooLarge => '交易过大，请减小金额。';
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
+  String postQuantumUseAmount(String amount) {
+    return '使用 $amount';
+  }
+
+  @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
+
+  @override
+  String get postQuantumWithdrawFailed => '提取失败';
 
   @override
   String get postQuantumWithdrawMobileTitle => '从后量子金库提取';
@@ -8515,6 +8585,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return '你的 $device 每笔付款最多可签署 $coins 个币，这笔付款需要 $needed 个。现在最多可以发送 $amount。';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain => '网络拒绝了此交易。请重试。';
 
   @override
@@ -8603,6 +8683,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendKeystoneScanHoldSteady => '请将二维码稳定地对准摄像头';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    return '花费 $coins 个币的付款大约需要扫描 $minutes 分钟。请将 Keystone 稳定地对准摄像头。';
+  }
 
   @override
   String get sendKeystoneScanNow => '请立即扫描。证明准备好后即可导入签名。';
@@ -8962,6 +9047,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendReviewRequestedBy => '请求方';
+
+  @override
+  String get sendReviewSigningTime => '签名时间';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    return '约 $minutes 分钟';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return '约 $seconds 秒';
+  }
 
   @override
   String get sendReviewTitle => '核对转账信息';

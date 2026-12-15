@@ -21,6 +21,7 @@ import '../../../core/formatting/zec_amount.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../models/send_funding.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/migration_send_gate_provider.dart'
     show migrationSendGateProvider;
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -514,7 +515,11 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
     // only ever disagree about the moment, never about which balance.
     postQuantumAvailable: (uuid) =>
         ref.read(postQuantumActiveProvider) &&
-        !ref.read(accountProvider.notifier).isHardwareAccount(uuid),
+        ref.read(accountProvider).value?.activeAccountUuid == uuid &&
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+        ),
     spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;
       if (sync == null) return BigInt.zero;

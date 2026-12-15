@@ -2398,6 +2398,35 @@ void main() {
     expect(route, isA<MobilePageRoute<dynamic>>());
   });
 
+  testWidgets(
+    'Keystone key sharing uses the mobile viewport and returns cancellation',
+    (tester) async {
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_app(router));
+      await tester.pumpAndSettle();
+      final result = router.push<bool>(
+        '/keystone/share-keys',
+        extra: (accountUuid: 'account-1', first: const ['ur:zcash-pczt/test']),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final cancel = find.byKey(const ValueKey('keystone_bonsai_keys_cancel'));
+      expect(
+        ModalRoute.of(tester.element(cancel)),
+        isA<MobilePageRoute<dynamic>>(),
+      );
+      expect(
+        find.ancestor(of: cancel, matching: find.byType(MobilePageViewport)),
+        findsWidgets,
+      );
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+      expect(find.byType(MobileHomeScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('swap Keystone signing route pushes a mobile page', (
     tester,
   ) async {

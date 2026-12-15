@@ -4,6 +4,7 @@ import '../../../core/widgets/app_icon.dart';
 import 'post_quantum_amount_view.dart';
 import '../../../providers/post_quantum_intro_provider.dart';
 import '../../send/models/send_prefill_args.dart';
+import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
 /// Source choices stay exclusive through native funding selection.
@@ -31,6 +32,8 @@ import '../../../providers/zec_price_change_provider.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/screens/send_review_screen.dart';
+import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
 import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
@@ -65,9 +68,17 @@ typedef QuantumVaultReceiverLoader =
 final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
-    return prepareForSend
-        ? service.prepareBonsaiReceiveAddress(account)
-        : service.loadBonsaiReceiveAddress(account);
+    if (!prepareForSend) return service.loadBonsaiReceiveAddress(account);
+    try {
+      return await service.prepareBonsaiReceiveAddress(account);
+    } on KeystoneBonsaiKeysNeeded {
+      if (!ref.context.mounted ||
+          !await shareKeystoneBonsaiKeys(ref.context, account) ||
+          !ref.context.mounted) {
+        rethrow;
+      }
+      return service.prepareBonsaiReceiveAddress(account);
+    }
   },
 );
 
@@ -125,7 +136,7 @@ final postQuantumWithdrawMaxProvider =
               .runWithAuthoritativeSpendable(
                 accountUuid: account,
                 quantumSafe: true,
-                operation: () async => (await rust_sync.estimateSendMax(
+                operation: () async => (await rust_sync.estimateVaultMax(
                   dbPath: await getWalletDbPath(),
                   network: ref.read(rpcEndpointProvider).networkName,
                   accountUuid: account,
@@ -206,6 +217,131 @@ final vaultCachedReceiverProvider = FutureProvider.autoDispose
 String _balance(BigInt? value, bool hidden) => value == null
     ? '—'
     : '${_amount(value, hidden)} $kZcashDefaultCurrencyTicker';
+
+typedef VaultFeeQuery = ({
+  String account,
+  String address,
+  String pool,
+  String network,
+  BigInt amount,
+  BigInt available,
+});
+
+/// Read-only check. A changed draft stops watching the previous result.
+/// Receiver discovery and hardware prompts remain explicit user actions.
+final vaultFeeProvider = FutureProvider.autoDispose
+    .family<BigInt, VaultFeeQuery>((ref, q) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!ref.mounted) return BigInt.zero;
+      final path = await ref.read(quantumSafeWalletDbPathProvider)();
+      if (!ref.mounted) return BigInt.zero;
+      return rust_sync.estimateFee(
+        dbPath: path,
+        network: q.network,
+        accountUuid: q.account,
+        toAddress: q.address,
+        amountZatoshi: q.amount,
+        fundingPool: q.pool,
+      );
+    }, retry: (_, _) => null);
+
+VaultAmountNotice? _amountNotice(
+  BuildContext context,
+  WidgetRef ref, {
+  required String? account,
+  required String? address,
+  required String pool,
+  required BigInt? available,
+  required BigInt? amount,
+  required TextEditingController controller,
+  required Object? error,
+  required String? insufficient,
+  required bool busy,
+  required bool hidden,
+}) {
+  final l = context.l10n;
+  if (busy) return null;
+  if (error == null && !_ready(ref)) {
+    return VaultAmountNotice(
+      l.postQuantumFinishingSync,
+      kind: VaultNoticeKind.syncing,
+    );
+  }
+  if (insufficient != null) return VaultAmountNotice(insufficient);
+  VoidCallback? retry;
+  if (error == null) {
+    if (account == null ||
+        address == null ||
+        address.isEmpty ||
+        amount == null ||
+        amount <= BigInt.zero ||
+        available == null ||
+        amount >= available) {
+      return null;
+    }
+    final query = (
+      account: account,
+      address: address,
+      pool: pool,
+      amount: amount,
+      available: available,
+      network: ref.watch(rpcEndpointProvider).networkName,
+    );
+    final fee = ref.watch(vaultFeeProvider(query));
+    if (fee.isLoading) {
+      return VaultAmountNotice(
+        l.postQuantumCheckingFee,
+        kind: VaultNoticeKind.checking,
+      );
+    }
+    if (!fee.hasError) {
+      return amount + fee.requireValue > available
+          ? VaultAmountNotice(l.postQuantumFeeShortfall)
+          : null;
+    }
+    error = fee.error!;
+    retry = () => ref.invalidate(vaultFeeProvider(query));
+  }
+  final limit = quantumSafeSignerLimit(error);
+  if (limit != null &&
+      limit.sendableZatoshi > BigInt.zero &&
+      (amount == null || limit.sendableZatoshi < amount)) {
+    final suggested = _balance(limit.sendableZatoshi, hidden);
+    return VaultAmountNotice(
+      l.postQuantumSignerLimit(limit.device, suggested),
+      action: l.postQuantumUseAmount(suggested),
+      onAction: () => _fillMax(controller, limit.sendableZatoshi),
+    );
+  }
+  final message = error.toString().toLowerCase();
+  // A cached receiver can precede the PQ index. Continue runs the
+  // authoritative discovery needed to bring it up to date.
+  if (retry != null &&
+      (message.contains('sync quantum-safe funds') ||
+          message.contains('sync before sending'))) {
+    return null;
+  }
+  if (isSendShortfall(message)) {
+    return VaultAmountNotice(l.postQuantumFeeShortfall);
+  }
+  if (limit != null ||
+      message.contains('toolarge') ||
+      message.contains('too large')) {
+    return VaultAmountNotice(l.postQuantumTransactionTooLarge);
+  }
+  if (retry != null) {
+    return VaultAmountNotice(
+      l.postQuantumFeeUnavailable,
+      kind: VaultNoticeKind.retry,
+      action: l.commonRetry,
+      onAction: retry,
+    );
+  }
+  return VaultAmountNotice(
+    l.quantumSafeMoveInFailed,
+    kind: VaultNoticeKind.retry,
+  );
+}
 
 void _fillMax(TextEditingController controller, BigInt value) {
   final text = ZecAmount.fromZatoshi(value).activityDetail.amountText;
@@ -433,7 +569,7 @@ class _QuantumVaultMoveInRouteState
           .runWithAuthoritativeSpendable(
             accountUuid: account,
             quantumSafe: !ironwoodQuote,
-            operation: () async => rust_sync.estimateSendMax(
+            operation: () async => rust_sync.estimateVaultMax(
               dbPath: await getWalletDbPath(),
               network: ref.read(rpcEndpointProvider).networkName,
               accountUuid: account,
@@ -460,15 +596,25 @@ class _QuantumVaultMoveInRouteState
     if (!mounted) return;
     final owner = ModalRoute.of(context);
     await _waitForVaultNavigation(
-      context.push<void>(
-        kQuantumSafeBeforeMoveRoute,
-        extra: QuantumVaultMoveDraft(
-          accountUuid: account,
-          source: source,
-          address: address,
-          amountZatoshi: amount,
-        ),
-      ),
+      context
+          .push<rust_sync.ApiWalletError>(
+            kQuantumSafeBeforeMoveRoute,
+            extra: QuantumVaultMoveDraft(
+              accountUuid: account,
+              source: source,
+              address: address,
+              amountZatoshi: amount,
+            ),
+          )
+          .then<void>((error) {
+            if (mounted &&
+                error != null &&
+                _account == account &&
+                _source == source &&
+                parseZecAmount(_controller.text) == amount) {
+              setState(() => _error = error);
+            }
+          }),
       owner,
     );
   });
@@ -507,20 +653,38 @@ class _QuantumVaultMoveInRouteState
         amount > BigInt.zero &&
         available != null &&
         amount < available;
-    final status = switch (null) {
-      _ when _error != null => l10n.quantumSafeMoveInFailed,
-      _ when !known || !_ready(ref) => l10n.quantumSafeMoveInSyncing,
-      _ => null,
-    };
     final wait = source == QuantumVaultSource.shielded ? shieldedWait : null;
     final short =
         amount != null &&
         available != null &&
         amount >= available &&
         amount > BigInt.zero;
-    final waitLabel = status == null && !_busy && short
+    final waitLabel = _error == null && !_busy && short
         ? wait?.label(context, amount)
         : null;
+    final receiver =
+        _preparedReceiver ??
+        (account == null
+            ? null
+            : ref.watch(vaultCachedReceiverProvider(account)).value);
+    final notice = _amountNotice(
+      context,
+      ref,
+      account: account,
+      address: receiver,
+      pool: _depositFundingPool(source),
+      available: available,
+      amount: amount,
+      controller: _controller,
+      error: _error,
+      busy: _busy,
+      hidden: hidden,
+      insufficient: short && waitLabel == null
+          ? (source == QuantumVaultSource.shielded
+                ? l10n.sendInsufficientBalanceShielded
+                : l10n.sendInsufficientBalanceTex)
+          : null,
+    );
     return QuantumVaultMoveInView(
       wait: wait,
       waitLabel: waitLabel,
@@ -533,21 +697,9 @@ class _QuantumVaultMoveInRouteState
       amountText: '',
       fiatText: _fiat(ref, amount, false),
       priceLoading: _waitingForPrice(ref),
-      vaultAddress:
-          _preparedReceiver ??
-          (account == null
-              ? null
-              : ref.watch(vaultCachedReceiverProvider(account)).value) ??
-          '',
+      vaultAddress: receiver ?? '',
       vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
-      status:
-          status ??
-          (!valid && short && waitLabel == null
-              ? (source == QuantumVaultSource.shielded
-                    ? l10n.sendInsufficientBalanceShielded
-                    : l10n.sendInsufficientBalanceTex)
-              : null),
-      statusBusy: status != null && _error == null,
+      notice: notice,
       onSourceChanged: (value) {
         if (_account != account || value == source) return;
         unawaited(AppHaptics.selection());
@@ -564,7 +716,12 @@ class _QuantumVaultMoveInRouteState
               (wait == null || available != BigInt.zero)
           ? () => unawaited(_max(account, source))
           : null,
-      onContinue: valid && account != null && !_busy
+      onContinue:
+          valid &&
+              account != null &&
+              !_busy &&
+              (notice == null ||
+                  _error != null && notice.kind == VaultNoticeKind.retry)
           ? () async => _continue(account, source, amount)
           : null,
     );
@@ -643,9 +800,18 @@ class _QuantumVaultBeforeMoveRouteState
       }
     } catch (error) {
       if (mounted) {
+        if (error is rust_sync.ApiWalletError &&
+            quantumSafeSignerLimit(error) != null &&
+            route?.isCurrent == true) {
+          context.pop(error);
+          return;
+        }
         setState(
-          () =>
-              _error = friendlyProposeSendError(context.l10n, error.toString()),
+          () => _error = friendlyProposeSendError(
+            context.l10n,
+            error,
+            privacyModeEnabled: ref.read(privacyModeProvider),
+          ),
         );
       }
     } finally {
@@ -680,24 +846,65 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   late final SyncNotifier _syncNotifier;
   late final QuantumVaultProposalCleanup _cleanup;
 
-  bool get canConfirm => !_abandoned && !_cancelling && !_released;
+  bool _desktopSigning = false;
+  bool get canConfirm =>
+      !_handedOff && !_abandoned && !_cancelling && !_released;
 
-  void confirm() {
+  Future<void> confirm() async {
     final args = proposal;
     if (!mounted ||
         args == null ||
-        _handedOff ||
         !canConfirm ||
         ModalRoute.of(context)?.isCurrent == false ||
         ref.read(accountProvider).value?.activeAccountUuid !=
             args.proposalAccountUuid) {
       return;
     }
-    setState(() => _handedOff = true);
+    final account = ref.read(accountProvider).value?.activeAccount;
+    if (account == null ||
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(bonsaiHardwareEnabledProvider),
+        )) {
+      return;
+    }
     unawaited(AppHaptics.action());
-    ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
+    // The signer owns cleanup while its QR is live. Only a signed result
+    // can transfer that responsibility to the status screen.
+    setState(() {
+      _handedOff = true;
+      _desktopSigning =
+          account.isKeystone && kAppFormFactor == AppFormFactor.desktop;
+    });
+    if (_desktopSigning) return;
+    Object payload = args;
+    if (account.isKeystone) {
+      final signed = await context.push<KeystoneBroadcastArgs>(
+        '/send/keystone-sign',
+        extra: args,
+      );
+      if (!mounted ||
+          _abandoned ||
+          !identical(proposal, args) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        await _cleanup.release(args, _syncNotifier);
+        return;
+      }
+      if (signed == null ||
+          ref.read(accountProvider).value?.activeAccountUuid !=
+              args.proposalAccountUuid) {
+        setState(() => _handedOff = false);
+        await cancel();
+        return;
+      }
+      payload = signed;
+    }
+    ref.read(sendStatusRoutePayloadProvider.notifier).retain(payload);
     unawaited(
-      context.push<void>(sendStatusRouteLocation(args.sendFlowId), extra: args),
+      context.push<void>(
+        sendStatusRouteLocation(args.sendFlowId),
+        extra: payload,
+      ),
     );
   }
 
@@ -735,20 +942,28 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (mounted && route?.isCurrent != false) context.pop();
   }
 
-  Widget guardReview(Widget child) => PopScope<Object?>(
-    canPop:
-        _released ||
-        _handedOff ||
-        (proposal == null && pendingCreation == null),
-    onPopInvokedWithResult: (didPop, _) {
-      if (didPop) {
-        unawaited(releaseAfterExit());
-      } else {
-        unawaited(cancel());
-      }
-    },
-    child: child,
-  );
+  Widget guardReview(Widget child) {
+    if (_desktopSigning && proposal != null) {
+      return SendReviewScreen.vaultKeystone(
+        args: proposal!,
+        vaultReview: child,
+      );
+    }
+    return PopScope<Object?>(
+      canPop:
+          _released ||
+          _handedOff ||
+          (proposal == null && pendingCreation == null),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          unawaited(releaseAfterExit());
+        } else {
+          unawaited(cancel());
+        }
+      },
+      child: child,
+    );
+  }
 
   @override
   void initState() {
@@ -1007,6 +1222,22 @@ class _QuantumVaultMoveOutRouteState
       final waitLabel = short && _error == null && !_busy
           ? wait?.label(context, value)
           : null;
+      final notice = _amountNotice(
+        context,
+        ref,
+        account: account,
+        address: _address,
+        pool: 'quantum_safe_only',
+        available: available,
+        amount: value,
+        controller: _amountController,
+        error: _error,
+        busy: _busy,
+        hidden: hidden,
+        insufficient: short && waitLabel == null
+            ? l10n.sendQuantumSafeInsufficient
+            : null,
+      );
       return guardReview(
         PostQuantumAmountView(
           wait: wait,
@@ -1014,7 +1245,9 @@ class _QuantumVaultMoveOutRouteState
           title: kAppFormFactor == AppFormFactor.mobile
               ? l10n.postQuantumWithdrawMobileTitle
               : l10n.postQuantumWithdrawTitle,
-          sourceLabel: l10n.quantumSafeStorageTitle,
+          sourceLabel: kAppFormFactor == AppFormFactor.mobile
+              ? l10n.poolQuantumSafe
+              : l10n.quantumSafeStorageTitle,
           sourceIcon: AppIcons.postQuantum,
           controller: _amountController,
           fiatText: _fiat(ref, value, false),
@@ -1039,16 +1272,13 @@ class _QuantumVaultMoveOutRouteState
                   value > BigInt.zero &&
                   available != null &&
                   value < available &&
+                  (notice == null ||
+                      _error != null && notice.kind == VaultNoticeKind.retry) &&
                   !_busy &&
                   canConfirm
               ? () => unawaited(_run(account, amount: value))
               : null,
-          status: _error != null
-              ? l10n.quantumSafeMoveInFailed
-              : short && waitLabel == null
-              ? l10n.sendQuantumSafeInsufficient
-              : null,
-          busy: _busy,
+          notice: notice,
         ),
       );
     }

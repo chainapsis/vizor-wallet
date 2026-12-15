@@ -1,4 +1,6 @@
 import 'dart:async';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
+
 import 'account_initialization_provider.dart';
 import 'dart:math' as math;
 
@@ -4204,8 +4206,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             !_requiresUnlock &&
             epoch == _sensitiveStateEpoch &&
             _getActiveAccountUuid() == accountUuid &&
-            ref.read(accountProvider).value?.activeAccount?.isHardware ==
-                false &&
+            quantumSafeAccountSupported(
+              ref.read(accountProvider).value?.activeAccount,
+              ref.read(bonsaiHardwareEnabledProvider),
+            ) &&
             _canDiscoverQuantumSafeAt(
               math.max(event.chainTipHeight, event.scannedHeight),
             )) {
@@ -4734,7 +4738,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
-    if (account == null || account.isHardware || _requiresUnlock) {
+    if (account == null ||
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(bonsaiHardwareEnabledProvider),
+        ) ||
+        _requiresUnlock) {
       return;
     }
     final current = state.value;
@@ -5162,7 +5171,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return addressType == 'transparent' &&
         fundingPool == null &&
         ref.read(bonsaiConfiguredProvider) &&
-        ref.read(accountProvider).value?.activeAccount?.isHardware == false &&
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+        ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }
 

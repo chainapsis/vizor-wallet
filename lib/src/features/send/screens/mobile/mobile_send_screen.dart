@@ -9,6 +9,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../../providers/quantum_safe_discovery_provider.dart';
+import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../models/send_funding.dart';
 import '../../models/payment_request_check_issue.dart';
@@ -626,10 +629,41 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   String _amountText = '';
   String _fiatAmountText = '';
   MobileSendAmountInputMode _amountInputMode = MobileSendAmountInputMode.zec;
-  String? _amountError = ''; // null = valid, '' = silently incomplete
+  String? _amountErrorValue = ''; // null = valid, '' = silently incomplete
+  rust_sync.ApiSignerLimit? _amountSignerLimit;
+
+  String? get _amountError => _amountErrorValue;
+  set _amountError(String? value) {
+    _amountErrorValue = value;
+    _amountSignerLimit = null;
+  }
+
+  // Keep the maximum numeric so flipping the phone masks it immediately.
+  String? get _signerLimitNotice {
+    final limit = _amountSignerLimit;
+    if (limit == null) return null;
+    return quantumSafeSignerLimitMessage(
+      context.l10n,
+      limit,
+      privacyModeEnabled: ref.watch(privacyModeProvider),
+    );
+  }
+
   int _validateSeq = 0;
   bool _isMaxMode = false;
   bool _isResolvingMax = false;
+  (String, String)? _missingKeys;
+
+  bool get _needsKeys =>
+      _funding != SendFunding.shielded &&
+      _missingKeys != null &&
+      _missingKeys == (_activeAccountUuid, _transactionAddress);
+
+  void _keysShared() {
+    if (!mounted || !_needsKeys) return;
+    setState(() => _missingKeys = null);
+    unawaited(_isMaxMode ? _resolveMaxEstimate() : _validateAmount());
+  }
 
   /// The total the last validation found above the spendable balance but
   /// within reach of funds still confirming; null when it fit or cannot.
@@ -1257,7 +1291,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          (_activeHardwareSignerKind == null &&
+          ((_activeHardwareSignerKind == null ||
+                  (_activeHardwareSignerKind == HardwareSignerKind.keystone &&
+                      ref.read(bonsaiHardwareEnabledProvider))) &&
               ref.read(postQuantumActiveProvider)),
     );
   }
@@ -1646,6 +1682,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     } catch (e) {
       if (!_isCurrentMaxRequest(seq, accountUuid, address, memo)) return;
       if (!mounted) return;
+      if (e is KeystoneBonsaiKeysNeeded) {
+        setState(() {
+          _missingKeys = (accountUuid, address);
+          _isResolvingMax = false;
+          _amountError = '';
+        });
+        return;
+      }
       final msg = e.toString().toLowerCase();
       _applyMaxEstimateError(
         isSendShortfall(msg)
@@ -1788,6 +1832,21 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       }
     } catch (e) {
       if (!isCurrent()) return;
+      if (e is KeystoneBonsaiKeysNeeded && accountUuid != null) {
+        setState(() {
+          _missingKeys = (accountUuid, _transactionAddress);
+          _amountError = '';
+        });
+        return;
+      }
+      final limit = quantumSafeSignerLimit(e);
+      if (limit != null) {
+        setState(() {
+          _amountError = '';
+          _amountSignerLimit = limit;
+        });
+        return;
+      }
       // Lowercase first, like the max and review estimates in this file: what
       // Rust actually sends up is "Propose failed: Insufficient balance (have
       // …, need … including fee)", so a case-sensitive match on either literal
@@ -1960,6 +2019,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _feeZatoshi = null;
       _reviewFeeQuote = null;
       _isRefreshingReviewFee = true;
+      _amountSignerLimit = null;
       _reviewFeeRetryAvailable = false;
       _reviewFeeNotice = _isUsingCompletedSpendableSnapshot
           ? context.l10n.sendFinishingSync
@@ -2046,7 +2106,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _reviewFeeNotice = null;
       });
     } catch (e) {
-      log('MobileSend: review fee estimate failed (non-blocking): $e');
+      log('MobileSend: review fee estimate failed: $e');
       if (!_isCurrentReviewFeeRequest(
         seq: seq,
         accountUuid: accountUuid,
@@ -2057,13 +2117,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         return;
       }
       final lower = e.toString().toLowerCase();
+      final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
       setState(() {
         _feeZatoshi = null;
         _reviewFeeQuote = null;
         _isRefreshingReviewFee = false;
-        _reviewFeeRetryAvailable = !insufficientFunds;
-        if (insufficientFunds) {
+        _reviewFeeRetryAvailable = limit == null && !insufficientFunds;
+        if (limit != null) {
+          _amountError = '';
+          _amountSignerLimit = limit;
+          _reviewFeeNotice = null;
+        } else if (insufficientFunds) {
           _amountError = _notEnoughZecText;
           _reviewFeeNotice = _notEnoughZecText;
         } else {
@@ -2235,7 +2300,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _phase = _SendPhase.failed;
         _error = friendlyProposeSendError(
           context.l10n,
-          e.toString(),
+          e,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
           flowKind: widget.flowKind,
         );
@@ -3204,7 +3270,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             ).pretty(denomStyle: ZecDenomStyle.upper).toString(),
             privacyModeEnabled: ref.watch(privacyModeProvider),
           );
-    final showError = _amountError != null && _amountError!.isNotEmpty;
+    final limitNotice = _signerLimitNotice;
+    final showError =
+        limitNotice != null ||
+        (_amountError != null && _amountError!.isNotEmpty);
     final amountStyle = AppTypography.displayLarge.copyWith(
       color: showError ? colors.text.destructive : colors.text.accent,
       fontSize: _kMobileSendAmountFontSize,
@@ -3363,17 +3432,27 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                   onPressed: _editRecipient,
                   child: Text(context.l10n.sendChangeRecipient),
                 ),
-              AppButton(
-                key: const ValueKey('mobile_send_review_button'),
-                expand: true,
-                constrainContent: true,
-                onPressed: _amountReady ? _continueToReview : null,
-                child: Text(
-                  _amountCtaLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (_needsKeys)
+                KeystoneKeyRequestButton(
+                  accountUuid: _activeAccountUuid!,
+                  onShared: _keysShared,
+                )
+              else
+                AppButton(
+                  key: const ValueKey('mobile_send_review_button'),
+                  expand: true,
+                  constrainContent: true,
+                  growWithContent: limitNotice != null,
+                  onPressed: _amountReady ? _continueToReview : null,
+                  child: Text(
+                    limitNotice ?? _amountCtaLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: limitNotice == null ? 1 : null,
+                    overflow: limitNotice == null
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.visible,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -3951,10 +4030,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       onFeeInfoTap: () => unawaited(_showFeeInfo()),
                     ),
                   ],
-                  if (_reviewFeeNotice != null) ...[
+                  if ((_signerLimitNotice ?? _reviewFeeNotice)
+                      case final notice?) ...[
                     const SizedBox(height: AppSpacing.s),
                     Text(
-                      _reviewFeeNotice!,
+                      notice,
                       key: const ValueKey('mobile_send_review_fee_notice'),
                       textAlign: TextAlign.center,
                       style: AppTypography.bodyMedium.copyWith(

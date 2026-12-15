@@ -7,6 +7,7 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
+postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
 zakura-pq-keys = { version = "=0.2.0-rc.3", optional = true }
@@ -303,5 +304,6 @@ opt-level = 3
 opt-level = 3
 
 [features]
-default = ["bonsai-regtest"]
+default = ["bonsai-hardware"]
+bonsai-hardware = ["bonsai-regtest", "dep:postcard"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]

@@ -21,6 +21,7 @@ import '../../features/home/screens/mobile/mobile_software_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_keystone_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_ledger_shield_screen.dart';
 import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
+import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
 import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
@@ -520,6 +521,19 @@ List<RouteBase> _walletRoutes() {
             autoSignZecDeposit:
                 state.uri.queryParameters[swapActivitySignQueryKey] ==
                 swapActivitySignZecDepositValue,
+          ),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/keystone/share-keys',
+      pageBuilder: (context, state) {
+        final args = state.extra! as KeystoneKeyRequestArgs;
+        return _mobilePage(
+          key: state.pageKey,
+          child: KeystoneBonsaiKeysDialog(
+            accountUuid: args.accountUuid,
+            first: args.first,
           ),
         );
       },

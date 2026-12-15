@@ -61,6 +61,10 @@ class MobileSendStatusScreen extends ConsumerStatefulWidget {
 
 class _MobileSendStatusScreenState
     extends ConsumerState<MobileSendStatusScreen> {
+  bool get _isVaultMove =>
+      widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+      widget.args.flowKind == SendFlowKind.quantumSafeMoveOut;
+
   bool get _isDonation => widget.args.flowKind == SendFlowKind.donation;
   var _phase = _MobileSendStatusPhase.sending;
   var _proposalConsumed = false;
@@ -234,8 +238,7 @@ class _MobileSendStatusScreenState
 
   void _handleBack() {
     if (_phase == _MobileSendStatusPhase.sending) return;
-    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
-        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
+    if (_isVaultMove) {
       exitSendFlow(context, widget.args.flowKind);
       return;
     }
@@ -285,7 +288,12 @@ class _MobileSendStatusScreenState
       _MobileSendStatusPhase.pendingBroadcast =>
         context.l10n.sendStatusMobileQueued,
       _MobileSendStatusPhase.succeeded => context.l10n.sendStatusMobileSent,
-      _MobileSendStatusPhase.failed => context.l10n.commonSendFailed,
+      _MobileSendStatusPhase.failed => switch (widget.args.flowKind) {
+        SendFlowKind.quantumSafeMoveIn => context.l10n.postQuantumDepositFailed,
+        SendFlowKind.quantumSafeMoveOut =>
+          context.l10n.postQuantumWithdrawFailed,
+        _ => context.l10n.commonSendFailed,
+      },
     };
   }
 
@@ -341,30 +349,29 @@ class _MobileSendStatusScreenState
     };
   }
 
+  String get _exitLabel => _isVaultMove
+      ? context.l10n.commonBack
+      : _isDonation
+      ? context.l10n.sendStatusMobileReturnToSettings
+      : context.l10n.commonReturnHome;
+
   String? get _buttonLabel {
     return switch (_phase) {
       _MobileSendStatusPhase.sending => null,
       _MobileSendStatusPhase.pendingBroadcast ||
       _MobileSendStatusPhase.succeeded => context.l10n.commonDone,
       _MobileSendStatusPhase.failed =>
-        _canRetryBroadcast
-            ? context.l10n.commonRetry
-            : _isDonation
-            ? context.l10n.sendStatusMobileReturnToSettings
-            : context.l10n.commonReturnHome,
+        _canRetryBroadcast ? context.l10n.commonRetry : _exitLabel,
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final vault =
-        widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
-        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut;
     return MobileSidebarExitScope(
       canNavigate: _routePopAllowed,
       canSwitchAccount: _routePopAllowed,
       onExit: () => _discardProposalIfNeeded('MobileSendStatus(sidebar)'),
-      child: _phase == _MobileSendStatusPhase.succeeded && vault
+      child: _phase == _MobileSendStatusPhase.succeeded && _isVaultMove
           ? buildMobileVaultSuccess(
               context,
               withdrawing:
@@ -374,10 +381,7 @@ class _MobileSendStatusScreenState
             )
           : MobileTransactionProgressScreen(
               phase: _presentationPhase,
-              badgeCenterFraction:
-                  vault && _phase == _MobileSendStatusPhase.sending
-                  ? _vaultBadgeCenter
-                  : null,
+              badgeCenterFraction: _isVaultMove ? _vaultBadgeCenter : null,
               title: _title,
               body: _subtitle,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
@@ -385,7 +389,7 @@ class _MobileSendStatusScreenState
                   : _isDonation && _phase == _MobileSendStatusPhase.succeeded
                   ? 260
                   : _statusSubtitleWidth,
-              canPop: _routePopAllowed && !_isDonation,
+              canPop: _routePopAllowed && !_isDonation && !_isVaultMove,
               onPopBlocked: _handleBack,
               titleKey: ValueKey('mobile_send_status_${_phase.name}'),
               progressIconKey: const ValueKey('mobile_send_status_icon_loader'),
@@ -404,11 +408,7 @@ class _MobileSendStatusScreenState
                   : _canRetryBroadcast
                   ? () => unawaited(_startBroadcast())
                   : _handleBack,
-              secondaryActionLabel: _canRetryBroadcast
-                  ? (_isDonation
-                        ? context.l10n.sendStatusMobileReturnToSettings
-                        : context.l10n.commonReturnHome)
-                  : null,
+              secondaryActionLabel: _canRetryBroadcast ? _exitLabel : null,
               onSecondaryAction: _canRetryBroadcast ? _handleBack : null,
             ),
     );
@@ -433,7 +433,7 @@ MobileTransactionProgressScreen buildMobileVaultSuccess(
   ),
   body: context.l10n.paySubmittedSucceededBody,
   bodyMaxWidth: null,
-  canPop: true,
+  canPop: false,
   onPopBlocked: onDone,
   titleKey: const ValueKey('mobile_send_status_succeeded'),
   successBadge: MobileTransactionProgressBadge(

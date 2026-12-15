@@ -351,6 +351,17 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _SendStatusPhase.succeeded => SendStatusPhase.completed,
       _SendStatusPhase.failed => SendStatusPhase.failed,
     };
+    final vaultTitle = switch ((widget.args.flowKind, _phase)) {
+      (SendFlowKind.quantumSafeMoveIn, _SendStatusPhase.succeeded) =>
+        context.l10n.postQuantumDeposited,
+      (SendFlowKind.quantumSafeMoveOut, _SendStatusPhase.succeeded) =>
+        context.l10n.postQuantumWithdrawn,
+      (SendFlowKind.quantumSafeMoveIn, _SendStatusPhase.failed) =>
+        context.l10n.postQuantumDepositFailed,
+      (SendFlowKind.quantumSafeMoveOut, _SendStatusPhase.failed) =>
+        context.l10n.postQuantumWithdrawFailed,
+      _ => null,
+    };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
     final isKeystoneSubmitting =
         widget.keystone != null &&
@@ -413,7 +424,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                     AppPaneScrollScaffold(
                       toolbar: AppPaneToolbar(
                         backLinkMinWidth: 60,
-                        leading: widget.args.fromVault
+                        leading:
+                            widget.args.fromVault ||
+                                widget.args.flowKind ==
+                                    SendFlowKind.quantumSafeMoveIn ||
+                                widget.args.flowKind ==
+                                    SendFlowKind.quantumSafeMoveOut
                             ? AppBackLink(
                                 label: context.l10n.commonBack,
                                 minWidth: 60,
@@ -433,7 +449,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                   context.l10n.sendStatusDonationFailed,
                                 _ => context.l10n.sendStatusDonationInProgress,
                               }
-                            : null,
+                            : vaultTitle,
                         amountText: _formatAmount(widget.args.amountZatoshi),
                         fiatText: fiatTextForZatoshi(
                           widget.args.amountZatoshi,
@@ -478,6 +494,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         accountUuid: widget.args.proposalAccountUuid,
                         address: widget.args.address.trim(),
                         isShieldedAddress: widget.args.isShielded,
+                        isQuantumSafeAddress:
+                            widget.args.addressType == 'quantum_safe',
                         onClose: () =>
                             setState(() => _showVerifyAddress = false),
                       ),

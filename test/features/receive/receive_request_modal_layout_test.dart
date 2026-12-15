@@ -182,10 +182,13 @@ Future<void> _openRequest(WidgetTester tester) async {
   // The Receive screen's own fixed-coordinate content is taller than the
   // minimum window, so at that size its action column sits below the fold —
   // it scrolls there, which is the pane's business, not the modal's.
-  final button = find.byKey(const ValueKey('receive_request_button'));
-  await tester.ensureVisible(button);
+  final options = find.byKey(const ValueKey('receive_options'));
+  await tester.ensureVisible(options);
   await tester.pump();
-  await tester.tap(button);
+  await tester.tap(options);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(find.byKey(const ValueKey('receive_request_button')));
   await tester.pump();
 }
 
