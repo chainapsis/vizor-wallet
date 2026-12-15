@@ -32,13 +32,17 @@ class LedgerDeviceAccount {
   final String? receiveKey;
 }
 
-final ledgerPreparingAddressProvider =
-    NotifierProvider<LedgerPreparingAddress, bool>(LedgerPreparingAddress.new);
+enum LedgerCombinedExportStep { idle, approving, preparingAddress }
 
-class LedgerPreparingAddress extends Notifier<bool> {
+final ledgerCombinedExportStepProvider =
+    NotifierProvider<LedgerCombinedExportProgress, LedgerCombinedExportStep>(
+      LedgerCombinedExportProgress.new,
+    );
+
+class LedgerCombinedExportProgress extends Notifier<LedgerCombinedExportStep> {
   @override
-  bool build() => false;
-  void setPreparing(bool value) => state = value;
+  LedgerCombinedExportStep build() => LedgerCombinedExportStep.idle;
+  void update(LedgerCombinedExportStep value) => state = value;
 }
 
 Future<rust_ledger.LedgerAccountExport> _combinedExport(
@@ -49,7 +53,8 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
   void Function() check,
   LedgerBonsaiBle? ble,
 ) async {
-  final progress = ref.read(ledgerPreparingAddressProvider.notifier);
+  final progress = ref.read(ledgerCombinedExportStepProvider.notifier);
+  progress.update(LedgerCombinedExportStep.approving);
   try {
     rust_ledger.LedgerAccountExport? result;
     final events = ble == null
@@ -67,7 +72,7 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
     await for (final event in events) {
       check();
       if (event.account == null) {
-        progress.setPreparing(true);
+        progress.update(LedgerCombinedExportStep.preparingAddress);
       } else {
         result = event.account;
       }
@@ -80,7 +85,7 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
     }
     return result;
   } finally {
-    if (ref.mounted) progress.setPreparing(false);
+    if (ref.mounted) progress.update(LedgerCombinedExportStep.idle);
   }
 }
 

@@ -3768,6 +3768,20 @@
   "@ledgerAppUpdateRequiredTitle": {
     "description": "Title shown when the Zcash app on the Ledger must be updated before signing."
   },
+  "ledgerApproveShareAccountKeys": "Approve sharing your viewing key and Bonsai public key with Vizor.",
+  "@ledgerApproveShareAccountKeys": {
+    "description": "[security] Ledger account setup. Ask for both keys named in the combined device prompt."
+  },
+  "ledgerApproveShareAccountKeysForAccount": "Approve sharing the viewing key and Bonsai public key for Account #{number}.",
+  "@ledgerApproveShareAccountKeysForAccount": {
+    "description": "[security] Ledger account setup. Both keys in the device prompt belong to the displayed account number.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "1"
+      }
+    }
+  },
   "ledgerApproveShareViewingKey": "Approve sharing your viewing key with Vizor.",
   "@ledgerApproveShareViewingKey": {
     "description": "[security] Instruction to approve on the Ledger sharing the viewing key with Vizor."
@@ -4051,6 +4065,10 @@
   "ledgerCleanupFailed": "Could not finish cleanup. Try again.",
   "@ledgerCleanupFailed": {
     "description": "Error in the desktop Bluetooth dialog when closing the Ledger session failed."
+  },
+  "ledgerCombinedExportUpdate": "Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.",
+  "@ledgerCombinedExportUpdate": {
+    "description": "Ledger account setup. The test app rejected combined key export. No minimum version is known."
   },
   "ledgerComeBackFindLedger": "Keep your Ledger unlocked, then select Find Ledger below.",
   "@ledgerComeBackFindLedger": {
@@ -5025,6 +5043,10 @@
   "ledgerStatusStillSearching": "Still searching nearby…",
   "@ledgerStatusStillSearching": {
     "description": "Status while the search continues."
+  },
+  "ledgerStepApproveAccountKeys": "Approve key sharing",
+  "@ledgerStepApproveAccountKeys": {
+    "description": "Ledger account setup step for combined export of two keys."
   },
   "ledgerStepApproveViewingKey": "Approve viewing key",
   "@ledgerStepApproveViewingKey": {

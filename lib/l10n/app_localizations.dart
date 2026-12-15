@@ -4964,6 +4964,18 @@ abstract class AppLocalizations {
   /// **'Ledger app update required'**
   String get ledgerAppUpdateRequiredTitle;
 
+  /// [security] Ledger account setup. Ask for both keys named in the combined device prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve sharing your viewing key and Bonsai public key with Vizor.'**
+  String get ledgerApproveShareAccountKeys;
+
+  /// [security] Ledger account setup. Both keys in the device prompt belong to the displayed account number.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve sharing the viewing key and Bonsai public key for Account #{number}.'**
+  String ledgerApproveShareAccountKeysForAccount(String number);
+
   /// [security] Instruction to approve on the Ledger sharing the viewing key with Vizor.
   ///
   /// In en, this message translates to:
@@ -5371,6 +5383,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not finish cleanup. Try again.'**
   String get ledgerCleanupFailed;
+
+  /// Ledger account setup. The test app rejected combined key export. No minimum version is known.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.'**
+  String get ledgerCombinedExportUpdate;
 
   /// Body of recovery step 2 in the desktop dialog. 'Find Ledger' is the button label below.
   ///
@@ -6643,6 +6661,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Still searching nearby…'**
   String get ledgerStatusStillSearching;
+
+  /// Ledger account setup step for combined export of two keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve key sharing'**
+  String get ledgerStepApproveAccountKeys;
 
   /// [security] Procedure step label: the user approves sharing the viewing key on the Ledger device.
   ///

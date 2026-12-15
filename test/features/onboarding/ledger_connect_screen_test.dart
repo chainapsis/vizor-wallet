@@ -72,14 +72,17 @@ void main() {
       final progress = ProviderScope.containerOf(
         tester.element(find.byType(AppDesktopPane)),
         listen: false,
-      ).read(ledgerPreparingAddressProvider.notifier);
-      progress.setPreparing(true);
+      ).read(ledgerCombinedExportStepProvider.notifier);
+      progress.update(LedgerCombinedExportStep.approving);
+      await tester.pump();
+      expect(find.text(testL10n.ledgerStepApproveAccountKeys), findsOneWidget);
+      progress.update(LedgerCombinedExportStep.preparingAddress);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Preparing address…'), findsOneWidget);
       expect(find.text('Keep Ledger connected.'), findsOneWidget);
       expect(find.text('birthday-approved'), findsNothing);
-      progress.setPreparing(false);
+      progress.update(LedgerCombinedExportStep.idle);
       pending.completeError('ledger_transport: Ledger disconnected');
       await tester.pumpAndSettle();
       expect(find.text('birthday-approved'), findsNothing);
@@ -638,6 +641,32 @@ void main() {
 
       pendingAccount.completeError(StateError(_deviceRejected));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'unsupported combined key sharing offers an update without retry',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          connector: (_) => Future.error('ledger_combined_export_unsupported'),
+          importer:
+              ({
+                required name,
+                required account,
+                required birthdayHeight,
+                required profilePictureId,
+              }) async => fail('unexpected import'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
+      expect(find.text(testL10n.ledgerCombinedExportUpdate), findsOneWidget);
+      expect(find.text(testL10n.commonTryAgain), findsNothing);
+      expect(find.text(testL10n.commonBack), findsWidgets);
     },
   );
 

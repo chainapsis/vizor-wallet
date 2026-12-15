@@ -2727,6 +2727,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ledgerAppUpdateRequiredTitle => '需要更新 Ledger 应用';
 
   @override
+  String get ledgerApproveShareAccountKeys => '请批准与 Vizor 共享查看密钥和 Bonsai 公钥。';
+
+  @override
+  String ledgerApproveShareAccountKeysForAccount(String number) {
+    return '请批准共享账户 #$number 的查看密钥和 Bonsai 公钥。';
+  }
+
+  @override
   String get ledgerApproveShareViewingKey => '请批准与 Vizor 共享你的查看密钥。';
 
   @override
@@ -2947,6 +2955,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerCleanupFailed => '无法完成清理。请重试。';
+
+  @override
+  String get ledgerCombinedExportUpdate =>
+      '请将 Ledger 上的 Zcash Test 应用更新至支持同时共享查看密钥和 Bonsai 公钥的版本，然后重新连接。';
 
   @override
   String get ledgerComeBackFindLedger =>
@@ -3656,6 +3668,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerStatusStillSearching => '仍在搜索附近的设备…';
+
+  @override
+  String get ledgerStepApproveAccountKeys => '批准共享密钥';
 
   @override
   String get ledgerStepApproveViewingKey => '批准共享查看密钥';

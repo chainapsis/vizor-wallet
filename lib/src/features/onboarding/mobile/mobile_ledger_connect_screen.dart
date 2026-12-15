@@ -263,6 +263,21 @@ class _MobileLedgerConnectScreenState
         purpose: LedgerBluetoothPurpose.addAccount,
       );
     }
+    if (!_cancelFailed && !_closing && guidance?.requiresAppUpdate == true) {
+      return MobileLedgerSheetContent(
+        title: context.l10n.ledgerAppUpdateRequiredTitle,
+        onClose: close,
+        action: MobileLedgerAction(context.l10n.commonBack, onPressed: close),
+        children: [
+          MobileLedgerIdentity(
+            ledgerDeviceLabel(_selectedDevice!),
+            topPadding: 0,
+          ),
+          MobileLedgerMessage(guidance!.message),
+        ],
+      );
+    }
+    final exportStep = ref.watch(ledgerCombinedExportStepProvider);
     final current = _reconnectingAccount
         ? 0
         : failure == LedgerRequestFailure.declined ||
@@ -328,7 +343,7 @@ class _MobileLedgerConnectScreenState
             if (_connectingAccount &&
                 !_closing &&
                 _error == null &&
-                ref.watch(ledgerPreparingAddressProvider))
+                exportStep == LedgerCombinedExportStep.preparingAddress)
               LedgerStep(
                 context.l10n.swapOneTimeAddressPreparing,
                 message: context.l10n.ledgerSigningKeepLedgerConnected,
@@ -345,6 +360,9 @@ class _MobileLedgerConnectScreenState
                                   context.l10n,
                                   _accountIndex,
                                   readiness.version,
+                                  combined:
+                                      exportStep ==
+                                      LedgerCombinedExportStep.approving,
                                 )
                     : null,
                 note: current == 2 && _error == null && !_closing

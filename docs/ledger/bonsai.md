@@ -30,6 +30,19 @@ The mock device checks account export, key provisioning and payment signatures.
 Physical testing still needs pairing, approval, interruption and reconnect
 on each OS with compatible firmware.
 
+## Connecting a Ledger
+
+- Mainnet and existing account verification use the viewing key flow.
+- For a new Bonsai account, ask for the viewing key and Bonsai public key
+  together. Both the approval prompt and the device must name both keys.
+  After approval, show address preparation until the full export is verified.
+- Use the reply to the first mode 2 request to detect support. Some builds
+  report the same app version with different export capabilities. On
+  `0x6B00`, ask the user to update Zcash Test and reconnect. Never retry
+  with a viewing key alone or open the birthday screen without the public key.
+  A user rejection, interrupted transfer or malformed reply is a separate
+  failure and does not establish whether the app needs an update.
+
 ## How it works
 
 - **Keys.** One on-device review covers the unchanged UFVK and the first

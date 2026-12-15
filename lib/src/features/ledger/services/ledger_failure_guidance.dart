@@ -32,6 +32,7 @@ class LedgerFailureGuidance {
     this.pairingRecovery = false,
     this.pairingInvalid = false,
     this.retryable = true,
+    this.requiresAppUpdate = false,
   });
 
   final bool bluetoothRecovery;
@@ -43,6 +44,7 @@ class LedgerFailureGuidance {
   /// False when retrying the same request fails the same way on the device;
   /// the caller must build a new request instead of offering a retry.
   final bool retryable;
+  final bool requiresAppUpdate;
 }
 
 /// A USB export or signing session found a different app than readiness
@@ -58,8 +60,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
 }) {
   if (error.toString().contains('ledger_combined_export_unsupported')) {
     return LedgerFailureGuidance(
-      l10n.ledgerFailureTitleUpdateZcash,
+      l10n.ledgerCombinedExportUpdate,
       retryable: false,
+      requiresAppUpdate: true,
     );
   }
   if (isLedgerMemoHashUnsupported(error)) {

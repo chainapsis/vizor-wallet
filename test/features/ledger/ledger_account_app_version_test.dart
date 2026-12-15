@@ -74,9 +74,13 @@ void main() {
           combined: true,
           network: 'test',
         );
+        final steps = <LedgerCombinedExportStep>[];
         final prepared = Completer<void>();
-        container.listen(ledgerPreparingAddressProvider, (_, next) {
-          if (next) prepared.complete();
+        container.listen(ledgerCombinedExportStepProvider, (_, next) {
+          steps.add(next);
+          if (next == LedgerCombinedExportStep.preparingAddress) {
+            prepared.complete();
+          }
         });
         final result = container.read(ledgerAccountConnectorProvider)(0);
         final checked = outcome == 'done'
@@ -109,8 +113,17 @@ void main() {
         } else {
           expect((await result).receiveKey, 'test-approval');
         }
+        expect(steps, [
+          LedgerCombinedExportStep.approving,
+          if (outcome != 'unsupported')
+            LedgerCombinedExportStep.preparingAddress,
+          LedgerCombinedExportStep.idle,
+        ]);
         expect(api.exportedAppVersion, isNull);
-        expect(container.read(ledgerPreparingAddressProvider), isFalse);
+        expect(
+          container.read(ledgerCombinedExportStepProvider),
+          LedgerCombinedExportStep.idle,
+        );
       },
     );
   }
@@ -132,7 +145,10 @@ void main() {
         expect(result.device, _device);
         expect(api.planRequested.isCompleted, isFalse);
         expect(api.exportedAppVersion, isNull);
-        expect(container.read(ledgerPreparingAddressProvider), isFalse);
+        expect(
+          container.read(ledgerCombinedExportStepProvider),
+          LedgerCombinedExportStep.idle,
+        );
       },
     );
   }

@@ -2886,6 +2886,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ledgerAppUpdateRequiredTitle => 'Ledger app update required';
 
   @override
+  String get ledgerApproveShareAccountKeys =>
+      'Approve sharing your viewing key and Bonsai public key with Vizor.';
+
+  @override
+  String ledgerApproveShareAccountKeysForAccount(String number) {
+    return 'Approve sharing the viewing key and Bonsai public key for Account #$number.';
+  }
+
+  @override
   String get ledgerApproveShareViewingKey =>
       'Approve sharing your viewing key with Vizor.';
 
@@ -3132,6 +3141,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerCleanupFailed => 'Could not finish cleanup. Try again.';
+
+  @override
+  String get ledgerCombinedExportUpdate =>
+      'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.';
 
   @override
   String get ledgerComeBackFindLedger =>
@@ -3912,6 +3925,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerStatusStillSearching => 'Still searching nearby…';
+
+  @override
+  String get ledgerStepApproveAccountKeys => 'Approve key sharing';
 
   @override
   String get ledgerStepApproveViewingKey => 'Approve viewing key';
