@@ -11,9 +11,22 @@ changes the block spacing, which only NU7 code handles.
 The pinned Common revision predates the [ZIP 280](https://zips.z.cash/zip-0280)
 mainnet schedule. `WalletNetwork::Main` supplies the missing height. Once the
 pinned SDK includes it, verify the height matches and remove the mainnet
-override. Keep the activation boundary tests. The wallet reads the live tip
-directly for scheduled upgrades and reserves RPC agreement for unscheduled
-upgrades on the allowlist.
+override. Keep the activation boundary tests. Even when the schedule is complete, Vizor checks
+the selected server's `GetLightdInfo` against the tip before signing. A cached
+tip is only a hint. If the heights differ, the wallet reads both again on the
+same connection. A conflicting network, branch or activation stops the send.
+
+After NU8, software sends and shielding can use an unfamiliar branch ID under
+the installed NU8 rules. Built-in public mainnet endpoints require agreement
+on that ID from two reviewed operators. Custom endpoints, testnet and regtest
+use the selected server alone. RPC metadata cannot prove rule compatibility.
+The selected ID stays local to the payment and its announced next upgrade
+bounds expiry. Hardware requires a known ID. A reviewed Quantum-Safe request
+must still match the live branch and fit its expiry window.
+
+Before submission and retry, the broadcast connection checks the signed NU8
+or unfamiliar ID. A mismatch leaves the original bytes pending for retry.
+Vizor never rewrites a signed transaction to follow a new ID.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
