@@ -1032,7 +1032,8 @@ mod keystone_payments {
 
     /// Completes one QR round and reads back the transaction accepted by the SDK.
     async fn broadcast(f: &Fixture, handle: u64, server: &CapturingLwd) -> Transaction {
-        let request = keystone::sign_request(f.path(), handle, "send")
+        let request = keystone::sign_request(f.path(), &server.url, handle, "send")
+            .await
             .unwrap()
             .unwrap();
         let signed = sign(&request, &f.seed);
@@ -1051,6 +1052,22 @@ mod keystone_payments {
             Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
         assert!(tx.ironwood_bundle().is_some());
         tx
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keystone_checks_expiry_before_releasing_the_qr() {
+        let f = as_keystone(ironwood_fixture(1));
+        let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
+        let server = CapturingLwd::start_for_bonsai(10_000).await;
+        let result = keystone::sign_request(f.path(), &server.url, p.proposal_id, "send").await;
+        assert_eq!(
+            result.unwrap_err(),
+            "The payment would expire too soon for relay"
+        );
+        assert!(server.count("/GetLightdInfo") > 0);
+        assert_eq!(server.count("/SendTransaction"), 0);
+        assert!(REQUESTS.lock().unwrap()[&p.proposal_id].state == RequestState::Ready);
+        discard(p.proposal_id, "send").unwrap();
     }
 
     /// The SDK accepts the device's Ironwood signature and Vizor's proof with change.
@@ -1104,8 +1121,8 @@ mod keystone_payments {
     }
 
     /// An oversized proposal must release its notes so the quoted Max still works.
-    #[test]
-    fn request_fits_fourteen_ironwood_notes_but_not_fifteen() {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn request_fits_fourteen_ironwood_notes_but_not_fifteen() {
         let f = as_keystone(ironwood_fixture(15));
         let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
         assert_eq!(amount + fee, 14_000_000);
@@ -1129,7 +1146,11 @@ mod keystone_payments {
             .unwrap()
             .unwrap();
         assert_eq!(time.coins, 14);
-        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let server =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let request = keystone::sign_request(f.path(), &server.url, p.proposal_id, "send")
+            .await
             .unwrap()
             .unwrap();
         let cbor: Vec<u8> = ur_registry::zcash::zcash_pczt::ZcashPczt::new(request.clone())

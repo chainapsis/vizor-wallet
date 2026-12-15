@@ -4695,19 +4695,27 @@ pub fn bonsai_keystone_provision(
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
+    lightwalletd_url: String,
     proposal_id: u64,
     send_flow_id: String,
 ) -> Result<Option<Vec<u8>>, String> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
-            wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+            let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+            rt.block_on(wallet_sync::bonsai::keystone::sign_request(
+                &db_path,
+                &lightwalletd_url,
+                proposal_id,
+                &send_flow_id,
+            ))
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (db_path, proposal_id, send_flow_id);
+            let _ = (db_path, lightwalletd_url, proposal_id, send_flow_id);
             Ok(None)
         }
     })
