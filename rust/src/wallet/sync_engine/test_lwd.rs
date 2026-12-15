@@ -389,15 +389,6 @@ impl CapturingLwd {
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
-                                } else if path.ends_with("/GetLightdInfo") && pq {
-                                    // The Bonsai fixtures speak for the Bonsai regtest chain.
-                                    grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
-                                        &LightdInfo {
-                                            chain_name: "regtest".to_string(),
-                                            pq_transparent_support: true,
-                                            ..Default::default()
-                                        },
-                                    )))
                                 } else if path.ends_with("/GetLightdInfo") {
                                     let chain_name = match network {
                                         WalletNetwork::Main => "main",
@@ -421,7 +412,16 @@ impl CapturingLwd {
                                         &LightdInfo {
                                             chain_name: chain_name.to_string(),
                                             block_height: tip_height,
-                                            consensus_branch_id,
+                                            consensus_branch_id: if pq {
+                                                format!(
+                                                    "{:08x}",
+                                                    u32::from(
+                                                        zcash_protocol::consensus::BranchId::Nu8
+                                                    )
+                                                )
+                                            } else {
+                                                consensus_branch_id
+                                            },
                                             pq_transparent_support: pq,
                                             ..Default::default()
                                         },
