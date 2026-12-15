@@ -2481,18 +2481,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keyringUnreadableTitle => '无法读取安全存储';
 
   @override
-  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
-
-  @override
-  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
-
-  @override
-  String get keystoneBonsaiKeysScan => '扫描密钥';
-
-  @override
-  String get keystoneBonsaiKeysTitle => '共享 Post-quantum 密钥';
-
-  @override
   String keystoneAccountsFound(int count) {
     return '找到 $count 个账户';
   }
@@ -2519,6 +2507,42 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
+
+  @override
+  String get keystoneBonsaiAddressBody => 'Vizor 需要 Keystone 的公钥才能显示你的金库地址。';
+
+  @override
+  String get keystoneBonsaiAddressTitle => '设置地址';
+
+  @override
+  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
+
+  @override
+  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
+
+  @override
+  String get keystoneBonsaiKeysScan => '扫描密钥';
+
+  @override
+  String get keystoneBonsaiKeysTitle => '共享 Post-quantum 密钥';
+
+  @override
+  String get keystoneBonsaiOpenCamera => '打开相机';
+
+  @override
+  String get keystoneBonsaiRequestTitle => '共享公钥';
+
+  @override
+  String get keystoneBonsaiScanRequest => '用 Keystone 的摄像头扫描此二维码。';
+
+  @override
+  String get keystoneBonsaiScanResponse => '打开电脑摄像头，扫描 Keystone 上显示的二维码。';
+
+  @override
+  String get keystoneBonsaiScanWithVizor => '使用 Vizor 扫描';
+
+  @override
+  String get keystoneBonsaiShare => '共享公钥';
 
   @override
   String get keystoneCameraDeniedTitle => '请允许使用摄像头';

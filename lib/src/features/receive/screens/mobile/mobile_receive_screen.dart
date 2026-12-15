@@ -384,7 +384,9 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                       onRenew: () => unawaited(_renewShieldedAddress()),
                       // The QR placeholder already shows the address load error.
                       keyRequest: needsKeys && account != null
-                          ? KeystoneKeyRequestButton(accountUuid: account)
+                          ? KeystoneKeyRequestButton.receive(
+                              accountUuid: account,
+                            )
                           : null,
                       errorDetails: showQuantumError && !needsKeys
                           ? quantumAddress.error?.toString()

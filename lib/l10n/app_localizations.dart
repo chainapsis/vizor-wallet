@@ -4502,30 +4502,6 @@ abstract class AppLocalizations {
   /// **'Unable to read secure storage'**
   String get keyringUnreadableTitle;
 
-  /// Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan this QR with your Keystone. Then scan the keys it shows.'**
-  String get keystoneBonsaiKeysBody;
-
-  /// Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored.
-  ///
-  /// In en, this message translates to:
-  /// **'Keystone\'s keys couldn\'t be saved. Scan the QR again.'**
-  String get keystoneBonsaiKeysFailed;
-
-  /// Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan keys'**
-  String get keystoneBonsaiKeysScan;
-
-  /// Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
-  ///
-  /// In en, this message translates to:
-  /// **'Share Post-quantum keys'**
-  String get keystoneBonsaiKeysTitle;
-
   /// Count of accounts found on the scanned Keystone QR, shown above the account list.
   ///
   /// In en, this message translates to:
@@ -4573,6 +4549,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'It helps us import your wallet faster.'**
   String get keystoneBirthdaySubtitle;
+
+  /// Explanation inside the Receive folder when a Keystone address is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Vizor needs a public key from your Keystone to show your vault address.'**
+  String get keystoneBonsaiAddressBody;
+
+  /// Short heading inside the post-quantum Receive folder.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up your address'**
+  String get keystoneBonsaiAddressTitle;
+
+  /// Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan this QR with your Keystone. Then scan the keys it shows.'**
+  String get keystoneBonsaiKeysBody;
+
+  /// Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone\'s keys couldn\'t be saved. Scan the QR again.'**
+  String get keystoneBonsaiKeysFailed;
+
+  /// Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan keys'**
+  String get keystoneBonsaiKeysScan;
+
+  /// Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Share Post-quantum keys'**
+  String get keystoneBonsaiKeysTitle;
+
+  /// Desktop public key request button to scan the Keystone response.
+  ///
+  /// In en, this message translates to:
+  /// **'Open camera'**
+  String get keystoneBonsaiOpenCamera;
+
+  /// Desktop dialog heading for the selected Keystone account.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a public key'**
+  String get keystoneBonsaiRequestTitle;
+
+  /// First step of the desktop public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Point your Keystone camera at this QR code.'**
+  String get keystoneBonsaiScanRequest;
+
+  /// Second step of the desktop public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this computer’s camera and scan the QR code on your Keystone.'**
+  String get keystoneBonsaiScanResponse;
+
+  /// Second step heading in the desktop Keystone public key request.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor'**
+  String get keystoneBonsaiScanWithVizor;
+
+  /// Receive action in place of Copy address when Keystone has not shared its public key.
+  ///
+  /// In en, this message translates to:
+  /// **'Share public key'**
+  String get keystoneBonsaiShare;
 
   /// Title when camera access was denied.
   ///

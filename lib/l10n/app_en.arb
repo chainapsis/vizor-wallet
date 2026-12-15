@@ -3431,22 +3431,6 @@
   "@keyringUnreadableTitle": {
     "description": "Title of the Linux keyring screen when the stored keyring data is unreadable."
   },
-  "keystoneBonsaiKeysBody": "Scan this QR with your Keystone. Then scan the keys it shows.",
-  "@keystoneBonsaiKeysBody": {
-    "description": "Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
-  },
-  "keystoneBonsaiKeysFailed": "Keystone's keys couldn't be saved. Scan the QR again.",
-  "@keystoneBonsaiKeysFailed": {
-    "description": "Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored."
-  },
-  "keystoneBonsaiKeysScan": "Scan keys",
-  "@keystoneBonsaiKeysScan": {
-    "description": "Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply."
-  },
-  "keystoneBonsaiKeysTitle": "Share Post-quantum keys",
-  "@keystoneBonsaiKeysTitle": {
-    "description": "Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
-  },
   "keystoneAccountsFound": "{count, plural, =1{1 account found} other{{count} accounts found}}",
   "@keystoneAccountsFound": {
     "description": "Count of accounts found on the scanned Keystone QR, shown above the account list.",
@@ -3484,6 +3468,54 @@
   "keystoneBirthdaySubtitle": "It helps us import your wallet faster.",
   "@keystoneBirthdaySubtitle": {
     "description": "Subtitle under the wallet birthday heading explaining why the date is asked."
+  },
+  "keystoneBonsaiAddressBody": "Vizor needs a public key from your Keystone to show your vault address.",
+  "@keystoneBonsaiAddressBody": {
+    "description": "Explanation inside the Receive folder when a Keystone address is unavailable."
+  },
+  "keystoneBonsaiAddressTitle": "Set up your address",
+  "@keystoneBonsaiAddressTitle": {
+    "description": "Short heading inside the post-quantum Receive folder."
+  },
+  "keystoneBonsaiKeysBody": "Scan this QR with your Keystone. Then scan the keys it shows.",
+  "@keystoneBonsaiKeysBody": {
+    "description": "Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
+  "keystoneBonsaiKeysFailed": "Keystone's keys couldn't be saved. Scan the QR again.",
+  "@keystoneBonsaiKeysFailed": {
+    "description": "Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored."
+  },
+  "keystoneBonsaiKeysScan": "Scan keys",
+  "@keystoneBonsaiKeysScan": {
+    "description": "Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply."
+  },
+  "keystoneBonsaiKeysTitle": "Share Post-quantum keys",
+  "@keystoneBonsaiKeysTitle": {
+    "description": "Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
+  "keystoneBonsaiOpenCamera": "Open camera",
+  "@keystoneBonsaiOpenCamera": {
+    "description": "Desktop public key request button to scan the Keystone response."
+  },
+  "keystoneBonsaiRequestTitle": "Share a public key",
+  "@keystoneBonsaiRequestTitle": {
+    "description": "Desktop dialog heading for the selected Keystone account."
+  },
+  "keystoneBonsaiScanRequest": "Point your Keystone camera at this QR code.",
+  "@keystoneBonsaiScanRequest": {
+    "description": "First step of the desktop public key request."
+  },
+  "keystoneBonsaiScanResponse": "Open this computer’s camera and scan the QR code on your Keystone.",
+  "@keystoneBonsaiScanResponse": {
+    "description": "Second step of the desktop public key request."
+  },
+  "keystoneBonsaiScanWithVizor": "Scan with Vizor",
+  "@keystoneBonsaiScanWithVizor": {
+    "description": "Second step heading in the desktop Keystone public key request."
+  },
+  "keystoneBonsaiShare": "Share public key",
+  "@keystoneBonsaiShare": {
+    "description": "Receive action in place of Copy address when Keystone has not shared its public key."
   },
   "keystoneCameraDeniedTitle": "You've denied the Camera access",
   "@keystoneCameraDeniedTitle": {

@@ -373,41 +373,73 @@ void main() {
       _transparent,
     );
   });
-  testWidgets('Keystone PQ key requests appear only on the selected PQ tab', (
-    tester,
-  ) async {
-    await loadAppTestFonts();
-    await _pumpReceive(
+  for (final size in [const Size(320, 568), const Size(393, 852)]) {
+    testWidgets('Keystone keeps Copy and Share aligned on $size', (
       tester,
-      _FakeReceiveAddressService(),
-      accountState: _keystoneAccountState,
-      extraOverrides: [
-        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
-        bonsaiReceiveAddressProvider.overrideWith2(
-          (id) => _RetryAddress(
-            () => AsyncError(
-              const KeystoneBonsaiKeysNeeded(),
-              StackTrace.current,
+    ) async {
+      await loadAppTestFonts();
+      var ready = false;
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        accountState: _keystoneAccountState,
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _RetryAddress(
+              () => ready
+                  ? const AsyncData('turegtest1recovered')
+                  : AsyncError(
+                      const KeystoneBonsaiKeysNeeded(),
+                      StackTrace.current,
+                    ),
             ),
           ),
+        ],
+      );
+      tester.view.physicalSize = size;
+      await _settle(tester);
+      final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+      final bounds = tester.getRect(copy);
+      expect(copy.hitTestable(), findsOneWidget);
+      expect(bounds.bottom, lessThanOrEqualTo(size.height));
+      final share = find.text(testL10n.keystoneBonsaiShare);
+      expect(share, findsNothing);
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(share.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(
+          find.ancestor(of: share, matching: find.byType(AppButton)),
         ),
-      ],
-    );
-    tester.view.physicalSize = const Size(393, 852);
-    await _settle(tester);
-    final share = find.text(testL10n.keystoneBonsaiKeysTitle);
-    expect(share, findsNothing);
-    await tester.tap(find.text('Transparent'));
-    await _settle(tester);
-    expect(share.hitTestable(), findsOneWidget);
-    expect(find.text(testL10n.commonRetry), findsNothing);
-    expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
-    await tester.tap(
-      find.byKey(const ValueKey('receive_transparent_kind_legacy')),
-    );
-    await _settle(tester);
-    expect(share, findsNothing);
-  });
+        bounds,
+      );
+      expect(copy, findsNothing);
+      expect(find.text(testL10n.commonRetry), findsNothing);
+      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.getRect(copy), bounds);
+      await _settle(tester);
+      expect(share, findsNothing);
+      expect(tester.getRect(copy), bounds);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_transparent_kind_quantum_safe')),
+      );
+      await _settle(tester);
+      ready = true;
+      ProviderScope.containerOf(
+        tester.element(share),
+        listen: false,
+      ).invalidate(bonsaiReceiveAddressProvider('account-1'));
+      await _settle(tester);
+      expect(share, findsNothing);
+      expect(tester.getRect(copy), bounds);
+    });
+  }
   testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
     tester,
   ) async {

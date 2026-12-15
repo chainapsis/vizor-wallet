@@ -27,6 +27,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
@@ -236,9 +237,10 @@ void main() {
     },
   );
 
-  testWidgets('Keystone key request fits its wrapped desktop label', (
+  testWidgets('Keystone keeps Copy and Share aligned across address tabs', (
     tester,
   ) async {
+    await loadAppTestFonts();
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -252,16 +254,23 @@ void main() {
       ),
     );
     await tester.pump();
+    final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+    final bounds = tester.getRect(copy);
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    final label = find.text('Share Post-quantum keys');
+    final label = find.text(testL10n.keystoneBonsaiShare);
     final button = find.ancestor(of: label, matching: find.byType(AppButton));
     expect(label.hitTestable(), findsOneWidget);
-    expect(
-      tester.getSize(button).height,
-      greaterThanOrEqualTo(tester.getSize(label).height),
+    expect(tester.getRect(button), bounds);
+    expect(copy, findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('receive_transparent_kind_legacy')),
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getRect(copy), bounds);
+    expect(label, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

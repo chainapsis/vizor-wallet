@@ -2610,20 +2610,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keyringUnreadableTitle => 'Unable to read secure storage';
 
   @override
-  String get keystoneBonsaiKeysBody =>
-      'Scan this QR with your Keystone. Then scan the keys it shows.';
-
-  @override
-  String get keystoneBonsaiKeysFailed =>
-      'Keystone\'s keys couldn\'t be saved. Scan the QR again.';
-
-  @override
-  String get keystoneBonsaiKeysScan => 'Scan keys';
-
-  @override
-  String get keystoneBonsaiKeysTitle => 'Share Post-quantum keys';
-
-  @override
   String keystoneAccountsFound(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2660,6 +2646,47 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get keystoneBirthdaySubtitle =>
       'It helps us import your wallet faster.';
+
+  @override
+  String get keystoneBonsaiAddressBody =>
+      'Vizor needs a public key from your Keystone to show your vault address.';
+
+  @override
+  String get keystoneBonsaiAddressTitle => 'Set up your address';
+
+  @override
+  String get keystoneBonsaiKeysBody =>
+      'Scan this QR with your Keystone. Then scan the keys it shows.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone\'s keys couldn\'t be saved. Scan the QR again.';
+
+  @override
+  String get keystoneBonsaiKeysScan => 'Scan keys';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Share Post-quantum keys';
+
+  @override
+  String get keystoneBonsaiOpenCamera => 'Open camera';
+
+  @override
+  String get keystoneBonsaiRequestTitle => 'Share a public key';
+
+  @override
+  String get keystoneBonsaiScanRequest =>
+      'Point your Keystone camera at this QR code.';
+
+  @override
+  String get keystoneBonsaiScanResponse =>
+      'Open this computer’s camera and scan the QR code on your Keystone.';
+
+  @override
+  String get keystoneBonsaiScanWithVizor => 'Scan with Vizor';
+
+  @override
+  String get keystoneBonsaiShare => 'Share public key';
 
   @override
   String get keystoneCameraDeniedTitle => 'You\'ve denied the Camera access';

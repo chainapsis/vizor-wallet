@@ -5,15 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/l10n.dart';
-import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/app_toast.dart';
 import '../../../core/layout/app_form_factor.dart';
+import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/zcash/quantum_safe_tip_retry.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
-import '../../send/services/quantum_safe_operation_lifecycle.dart';
-import 'mobile_keystone_pczt_signing_flow.dart';
-import '../../../core/zcash/quantum_safe_tip_retry.dart';
-import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -21,8 +19,10 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../send/screens/keystone_send_scan_screen.dart';
+import '../../send/services/quantum_safe_operation_lifecycle.dart';
 import '../services/keystone_qr_config.dart';
-import 'keystone_pczt_qr_stage.dart';
+import 'keystone_public_key_request.dart';
+import 'mobile_keystone_pczt_signing_flow.dart';
 
 /// Gets the Quantum-Safe receiver keys a Keystone account needs from the
 /// device. Each round shows a key request QR, scans the device's reply and
@@ -213,41 +213,14 @@ class _KeystoneBonsaiKeysDialogState
         friendlyError: (_) => l.keystoneBonsaiKeysFailed,
       );
     }
-    final error = _error;
-    return AlertDialog(
-      title: Text(context.l10n.keystoneBonsaiKeysTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(context.l10n.keystoneBonsaiKeysBody),
-            const SizedBox(height: 16),
-            KeystonePcztQrStage(
-              phase: _working
-                  ? KeystonePcztQrStagePhase.working
-                  : KeystonePcztQrStagePhase.ready,
-              urParts: _urParts,
-              error: null,
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Text(context.l10n.keystoneBonsaiKeysFailed),
-              UntranslatedDetailsButton(details: error),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(context.l10n.commonCancel),
-        ),
-        TextButton(
-          key: const ValueKey('keystone_bonsai_keys_scan'),
-          onPressed: _working ? null : _scan,
-          child: Text(context.l10n.keystoneBonsaiKeysScan),
-        ),
-      ],
+    final account = ref.watch(accountProvider).value?.activeAccount;
+    return KeystonePublicKeyRequest(
+      account: account?.uuid == widget.accountUuid ? account : null,
+      urParts: _urParts,
+      working: _working,
+      error: _error,
+      onCancel: () => Navigator.of(context).pop(false),
+      onScan: _scan,
     );
   }
 }
@@ -257,7 +230,12 @@ class KeystoneKeyRequestButton extends StatefulWidget {
     super.key,
     required this.accountUuid,
     this.onShared,
-  });
+  }) : _receive = false;
+  const KeystoneKeyRequestButton.receive({super.key, required this.accountUuid})
+    : _receive = true,
+      onShared = null;
+
+  final bool _receive;
   final VoidCallback? onShared;
   final String accountUuid;
 
@@ -282,15 +260,31 @@ class _KeystoneKeyRequestButtonState extends State<KeystoneKeyRequestButton> {
   }
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: AppButton(
-      onPressed: _busy ? null : _request,
-      constrainContent: true,
-      growWithContent: true,
-      child: Text(
-        context.l10n.keystoneBonsaiKeysTitle,
-        textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    if (widget._receive) {
+      return AppButton(
+        height: kAppFormFactor == AppFormFactor.mobile ? 44 : 36,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        constrainContent: true,
+        growWithContent: true,
+        leading: const AppIcon(AppIcons.qr, size: 16),
+        onPressed: _busy ? null : _request,
+        child: Text(
+          context.l10n.keystoneBonsaiShare,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    return Center(
+      child: AppButton(
+        onPressed: _busy ? null : _request,
+        constrainContent: true,
+        growWithContent: true,
+        child: Text(
+          context.l10n.keystoneBonsaiKeysTitle,
+          textAlign: TextAlign.center,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

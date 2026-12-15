@@ -682,7 +682,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                         : null,
                     errorText: needsKeys ? null : selectedErrorText,
                     keyRequest: needsKeys && account != null
-                        ? KeystoneKeyRequestButton(accountUuid: account)
+                        ? KeystoneKeyRequestButton.receive(accountUuid: account)
                         : null,
                     errorDetails: isShielded
                         ? _errorDetails
