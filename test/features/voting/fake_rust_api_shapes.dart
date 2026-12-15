@@ -393,3 +393,30 @@ class ApiShareBatchDeliveryReport {
           cancelled == other.cancelled &&
           legacyBestEffort == other.legacyBestEffort;
 }
+
+// Legacy witness used only by scripted voting fakes.
+/// VAN Merkle witness produced by `precompute::van_witness`.
+class VanWitness {
+  final List<Uint8List> authPath;
+  final int position;
+  final int anchorHeight;
+
+  const VanWitness({
+    required this.authPath,
+    required this.position,
+    required this.anchorHeight,
+  });
+
+  @override
+  int get hashCode =>
+      authPath.hashCode ^ position.hashCode ^ anchorHeight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VanWitness &&
+          runtimeType == other.runtimeType &&
+          authPath == other.authPath &&
+          position == other.position &&
+          anchorHeight == other.anchorHeight;
+}

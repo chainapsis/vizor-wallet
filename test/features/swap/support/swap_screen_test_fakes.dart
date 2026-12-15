@@ -362,6 +362,39 @@ class _FakeSwapProvider implements SwapProvider {
   }
 }
 
+/// Holds every deposit submission until [releaseSubmit], the way a slow
+/// provider response does.
+class _HeldSubmitDepositSwapProvider extends _FakeSwapProvider {
+  _HeldSubmitDepositSwapProvider() : super(zecDepositMemo: null);
+
+  final _submitReached = Completer<void>();
+  final _submitGate = Completer<void>();
+
+  /// Completes once a deposit submission is waiting on the provider.
+  Future<void> get submitReached => _submitReached.future;
+
+  void releaseSubmit() {
+    if (!_submitGate.isCompleted) _submitGate.complete();
+  }
+
+  @override
+  Future<SwapIntentSnapshot> submitDepositTransaction({
+    required String depositAddress,
+    required String txHash,
+    String? depositMemo,
+    String? nearSenderAccount,
+  }) async {
+    if (!_submitReached.isCompleted) _submitReached.complete();
+    await _submitGate.future;
+    return super.submitDepositTransaction(
+      depositAddress: depositAddress,
+      txHash: txHash,
+      depositMemo: depositMemo,
+      nearSenderAccount: nearSenderAccount,
+    );
+  }
+}
+
 /// Reports every deposit submission and status refresh as refunded, a terminal
 /// status.
 class _TerminalDepositSwapProvider extends _FakeSwapProvider {

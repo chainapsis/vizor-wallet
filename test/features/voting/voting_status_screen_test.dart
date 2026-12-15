@@ -61,8 +61,6 @@ import 'package:zcash_wallet/src/rust/third_party/zcash_voting/delegate.dart'
     as rust_delegate;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/share_policy.dart'
     as rust_share_policy;
-import 'package:zcash_wallet/src/rust/third_party/zcash_voting/vote.dart'
-    as rust_vote;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart'
     as rust_frb_types;
 import 'fake_rust_wire_shapes.dart' as rust_wire;
@@ -6256,7 +6254,7 @@ class _IneligibleVotingRustApi extends _VotingStatusRustApi {
     required String roundId,
     required int bundleIndex,
     required List<int> storedHotkeySecret,
-    required rust_vote.VanWitness vanWitness,
+    required rust_api.VanWitness vanWitness,
     required List<VotingDraftVote> draftVotes,
     required bool singleShare,
     required int maxProofConcurrency,
@@ -6947,14 +6945,14 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
   }
 
   @override
-  Future<rust_vote.VanWitness> generateVanWitness({
+  Future<rust_api.VanWitness> generateVanWitness({
     required String dbPath,
     required String accountUuid,
     required String roundId,
     required int bundleIndex,
     required int anchorHeight,
   }) async {
-    return rust_vote.VanWitness(
+    return rust_api.VanWitness(
       authPath: const [],
       position: bundleIndex,
       anchorHeight: anchorHeight,
@@ -6969,7 +6967,7 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
     required String roundId,
     required int bundleIndex,
     required List<int> storedHotkeySecret,
-    required rust_vote.VanWitness vanWitness,
+    required rust_api.VanWitness vanWitness,
     required List<VotingDraftVote> draftVotes,
     required bool singleShare,
     required int maxProofConcurrency,

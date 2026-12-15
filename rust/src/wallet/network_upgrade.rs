@@ -160,7 +160,10 @@ mod tests {
     #[test]
     fn next_activation_is_the_first_one_after_the_height() {
         let network = WalletNetwork::Test;
-        let activation = testnet_nu7();
+        let activation = network
+            .activation_height(NetworkUpgrade::Nu8)
+            .map(u32::from)
+            .unwrap();
         assert_eq!(
             next_activation_after(&network, BlockHeight::from_u32(activation - 1)),
             Some(BlockHeight::from_u32(activation))

@@ -31,7 +31,8 @@ pub(crate) enum SyncError {
     Network(String),
 
     /// Private Status PIR could not prove that its snapshot covered the
-    /// transaction-status decision. A later block can repair publication lag,
+    /// transaction-status decision, for a transaction the wallet does not
+    /// wait on (see `status::coverage_may_arrive`). A later block can repair publication lag,
     /// but changing lightwalletd endpoints cannot. The sync is not retried at
     /// the same tip: the reply was about one transaction, and asking again
     /// seconds later would show the service what it said.

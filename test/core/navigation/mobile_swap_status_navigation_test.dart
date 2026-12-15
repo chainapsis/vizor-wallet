@@ -10,6 +10,9 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
+import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
+import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
+import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_destinations.dart';
@@ -31,6 +34,48 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import '../../fakes/fake_sync_notifier.dart';
 
 void main() {
+  for (final origin in ['/home', '/activity']) {
+    testWidgets(
+      'hidden Swap navigation still permits expired receipt retry from $origin',
+      (tester) async {
+        final router = _router(origin);
+        await _pumpApp(
+          tester,
+          router,
+          _SwapNotifier(status: SwapIntentStatus.expired),
+          hideSwapNavigation: true,
+        );
+        expect(find.bySemanticsLabel('Swap'), findsNothing);
+        unawaited(
+          router.push<void>(
+            swapActivityDetailUri(
+              intentId: 'navigation-intent',
+              returnTarget: origin == '/home'
+                  ? SwapActivityReturnTarget.home
+                  : SwapActivityReturnTarget.activity,
+            ).toString(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(MobileSwapActivityDetailScreen), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_swap_timeout_restart')),
+        );
+        await tester.pumpAndSettle();
+        expect(mobileVisiblePath(router), '/swap');
+        expect(find.byType(MobileSwapScreen), findsOneWidget);
+        final shell = tester.widget<AppMobileShell>(
+          find.byType(AppMobileShell),
+        );
+        expect(
+          shell.nativeTabBar!.items.map((item) => item.id),
+          isNot(contains('/swap')),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final direction in SwapDirection.values) {
     for (final back in ['button', 'swipe', 'system']) {
       testWidgets(
@@ -91,7 +136,12 @@ void main() {
     tester,
   ) async {
     final router = _router('/pay');
-    await _pumpApp(tester, router, _SwapNotifier(payMode: true));
+    await _pumpApp(
+      tester,
+      router,
+      _SwapNotifier(payMode: true),
+      hideSwapNavigation: true,
+    );
     unawaited(router.push<void>('/pay/review'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -188,8 +238,9 @@ GoRouter _router(String initialLocation) {
 Future<void> _pumpApp(
   WidgetTester tester,
   GoRouter router,
-  _SwapNotifier notifier,
-) async {
+  _SwapNotifier notifier, {
+  bool hideSwapNavigation = false,
+}) async {
   tester.view.physicalSize = const Size(430, 932);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -205,6 +256,15 @@ Future<void> _pumpApp(
       overrides: [
         appBootstrapProvider.overrideWithValue(_bootstrap),
         swapFeatureEnabledProvider.overrideWithValue(true),
+        if (hideSwapNavigation) ...[
+          iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+          swapStorefrontAllowlistProvider.overrideWith(
+            FakeSwapStorefrontAllowlist.new,
+          ),
+          iosStorefrontCountryCodeProvider.overrideWith(
+            (ref) => Stream.value('KOR'),
+          ),
+        ],
         swapStateProvider.overrideWith(() => notifier),
         syncProvider.overrideWith(
           () => FakeSyncNotifier(
@@ -259,9 +319,11 @@ class _SwapNotifier extends SwapNotifier {
   _SwapNotifier({
     this.direction = SwapDirection.zecToExternal,
     this.payMode = false,
+    this.status = SwapIntentStatus.complete,
   });
   final SwapDirection direction;
   final bool payMode;
+  final SwapIntentStatus status;
 
   @override
   SwapState build() => SwapState(
@@ -296,7 +358,7 @@ class _SwapNotifier extends SwapNotifier {
     sellAmount: '0.003 ZEC',
     receiveEstimate: '0.21 USDC',
     provider: 'NEAR Intents',
-    status: SwapIntentStatus.complete,
+    status: status,
     nextAction: 'Swap completed.',
     direction: direction,
     externalAsset: SwapAsset.usdc,

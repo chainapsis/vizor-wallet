@@ -11,6 +11,8 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
+import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
+import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/swap_activity_detail_screen.dart';
@@ -35,6 +37,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'fakes/fake_sync_notifier.dart';
+import 'support/fake_swap_storefront_allowlist.dart';
 
 final _swapFeatureToggleProvider =
     NotifierProvider<_SwapFeatureToggleNotifier, bool>(
@@ -47,6 +50,28 @@ final _migrationFlowData = IronwoodMigrationFlowData(
 );
 
 void main() {
+  testWidgets(
+    'app startup initializes the allowlist outside Home before StoreKit resolves',
+    (tester) async {
+      final allowlist = FakeSwapStorefrontAllowlist();
+      await tester.pumpWidget(
+        _appHarness(
+          '/activity',
+          extraOverrides: [
+            iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
+            iosStorefrontCountryCodeProvider.overrideWith(
+              (ref) => const Stream<String?>.empty(),
+            ),
+            swapStorefrontAllowlistProvider.overrideWith(() => allowlist),
+          ],
+        ),
+      );
+      await _pumpUntilPresent(tester, find.byType(ActivityScreen));
+      expect(allowlist.builds, 1);
+      expect(find.byType(ActivityScreen), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'mobile mounted swap tab restores its session and home ends both sessions',
     (tester) async {
@@ -400,6 +425,7 @@ Widget _appHarness(
       const IronwoodPostMigrationState.inactive(),
   IronwoodMigrationFlowData? ironwoodMigrationFlowData,
   bool migrationReadyToStart = false,
+  List<Override> extraOverrides = const [],
 }) {
   return ProviderScope(
     overrides: [
@@ -443,6 +469,7 @@ Widget _appHarness(
               _readyMigrationStatus,
         ),
       ],
+      ...extraOverrides,
     ],
     child: const ZcashWalletApp(),
   );

@@ -56,7 +56,7 @@ fn fresh_process_refuses_incompatible_and_damaged_policy() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
         let first = wallet::import_wallet(
-            rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![0; 32]).unwrap(),
+            rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[0; 32]).unwrap(),
             "".into(),
             Some(1),
             "regtest".into(),
@@ -69,7 +69,7 @@ fn fresh_process_refuses_incompatible_and_damaged_policy() {
             path.clone(),
             "regtest".into(),
             "Second".into(),
-            rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![1; 32]).unwrap(),
+            rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[1; 32]).unwrap(),
             "".into(),
             Some(1),
         )
@@ -93,7 +93,7 @@ fn cleanup_failure_rolls_back_library_account_deletion() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
     let first = wallet::import_wallet(
-        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![0; 32]).unwrap(),
+        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[0; 32]).unwrap(),
         "".into(),
         Some(1),
         "regtest".into(),
@@ -106,7 +106,7 @@ fn cleanup_failure_rolls_back_library_account_deletion() {
         path.clone(),
         "regtest".into(),
         "Second".into(),
-        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![1; 32]).unwrap(),
+        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[1; 32]).unwrap(),
         "".into(),
         Some(1),
     )
@@ -131,7 +131,7 @@ fn missing_account_refuses_without_mutation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
     wallet::import_wallet(
-        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![1; 32]).unwrap(),
+        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[1; 32]).unwrap(),
         "".into(),
         Some(1),
         "regtest".into(),
@@ -143,7 +143,7 @@ fn missing_account_refuses_without_mutation() {
         path.clone(),
         "regtest".into(),
         "Second".into(),
-        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(vec![0; 32]).unwrap(),
+        rust_lib_zcash_wallet::wallet::keys::mnemonic_from_entropy(&[0; 32]).unwrap(),
         "".into(),
         Some(1),
     )

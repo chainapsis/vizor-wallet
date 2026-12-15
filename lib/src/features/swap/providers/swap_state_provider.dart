@@ -1726,15 +1726,18 @@ class SwapNotifier extends Notifier<SwapState> {
     );
 
     if (!_isAccountActive(intent.accountUuid)) {
-      var storedIntents = await ref
+      // Load, change and save as one step of the store, so a status refresh
+      // that saves in between is not overwritten by an older list.
+      await ref
           .read(swapActivityTrackerProvider)
-          .loadIntents(accountUuid: intent.accountUuid);
-      storedIntents = [
-        checkpointed,
-        for (final stored in storedIntents)
-          if (stored.id != checkpointed.id) stored,
-      ];
-      await _persistIntentsForAccount(intent.accountUuid, storedIntents);
+          .updateIntents(
+            accountUuid: intent.accountUuid,
+            transform: (saved) => [
+              checkpointed,
+              for (final stored in saved)
+                if (stored.id != checkpointed.id) stored,
+            ],
+          );
       clearPendingHardwareSigningIntent(intent.id);
       if (!submitProviderStatus) return;
 
@@ -1749,9 +1752,10 @@ class SwapNotifier extends Notifier<SwapState> {
           txHash: normalizedTxHash,
           broadcastNotice: broadcastNotice,
         );
-        await _persistIntentsForAccount(
+        await _replaceStoredIntent(
           intent.accountUuid,
-          storedIntents.replaceSwapIntent(checkpointed.id, updated),
+          checkpointed.id,
+          updated,
         );
       } catch (e) {
         // A failed submit is a missed speed-up; the checkpoint stays as saved.
@@ -1980,11 +1984,7 @@ class SwapNotifier extends Notifier<SwapState> {
       clearStatusError: statusError == null && broadcastNotice == null,
       clearBroadcastNotice: broadcastNotice == null,
     );
-    var updatedIntents = storedIntents.replaceSwapIntent(
-      intentId,
-      checkpointed,
-    );
-    await _persistIntentsForAccount(accountUuid, updatedIntents);
+    await _replaceStoredIntent(accountUuid, intentId, checkpointed);
 
     if (!submitProviderStatus) return;
 
@@ -1999,8 +1999,7 @@ class SwapNotifier extends Notifier<SwapState> {
         txHash: txHash,
         broadcastNotice: broadcastNotice,
       );
-      updatedIntents = updatedIntents.replaceSwapIntent(intentId, updated);
-      await _persistIntentsForAccount(accountUuid, updatedIntents);
+      await _replaceStoredIntent(accountUuid, intentId, updated);
     } catch (e) {
       if (!reportSubmitFailure) {
         log(
@@ -2015,8 +2014,7 @@ class SwapNotifier extends Notifier<SwapState> {
           e,
         ),
       );
-      updatedIntents = updatedIntents.replaceSwapIntent(intentId, failed);
-      await _persistIntentsForAccount(accountUuid, updatedIntents);
+      await _replaceStoredIntent(accountUuid, intentId, failed);
     }
   }
 
@@ -2046,10 +2044,7 @@ class SwapNotifier extends Notifier<SwapState> {
       txHash: txHash,
       broadcastNotice: broadcastNotice,
     );
-    await _persistIntentsForAccount(
-      accountUuid,
-      storedIntents.replaceSwapIntent(intentId, updated),
-    );
+    await _replaceStoredIntent(accountUuid, intentId, updated);
   }
 
   Future<void> _sendAndSubmitZecDeposit({
@@ -2462,6 +2457,27 @@ class SwapNotifier extends Notifier<SwapState> {
     });
     _unloadedSaves = save.catchError((Object _) {});
     await save;
+  }
+
+  /// Replaces the saved swap `intentId` with `updated`, leaving the account's
+  /// other saved swaps as the store holds them at the moment of the save.
+  ///
+  /// A caller that loads the list, awaits a network call and then saves the
+  /// whole list back would overwrite a save made in between (a status refresh
+  /// of another swap, say) with its older copy. This does the replace inside
+  /// one step of the store instead. A swap that was removed meanwhile stays
+  /// removed.
+  Future<void> _replaceStoredIntent(
+    String? accountUuid,
+    String intentId,
+    SwapIntent updated,
+  ) async {
+    await ref
+        .read(swapActivityTrackerProvider)
+        .updateIntents(
+          accountUuid: accountUuid,
+          transform: (saved) => saved.replaceSwapIntent(intentId, updated),
+        );
   }
 
   Future<void> _persistIntentsForAccount(

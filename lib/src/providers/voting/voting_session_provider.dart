@@ -2560,7 +2560,15 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       // `AllConfirmed` on what it saw, leaving the new shares untracked until
       // some later lifecycle event. Recording the request lets the finishing
       // run honour it.
+      //
+      // The live run can also be asleep, waiting up to 120 hours for the
+      // submit time of a share it already knew about. That wait ends only on
+      // cancellation or an operation-epoch change, and a cast changes
+      // neither, so the request would sit unread until the run woke. Cancelling
+      // the session ends the run through its normal finish, which reads the
+      // request and starts a fresh run that sees the new shares.
       _shareTrackingRestartRequested = true;
+      _shareTrackingSession?.cancel();
       return;
     }
     if (_automaticShareTrackingStopped) return;

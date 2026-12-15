@@ -21,15 +21,12 @@ pub(super) fn assemble_recent_history(
     bases.sort_by_cached_key(|base| Reverse(base.history_sort_key()));
 
     // A TEX matching key also contains an amount learned from details/outputs.
-    // Include the entire (created, expiry) group so competing same-amount pairs
+    // Include the entire pair group so competing same-amount pairs
     // keep their original insertion-order matching, however far apart in rank.
-    let mut peers: HashMap<(&str, i64), Vec<usize>> = HashMap::new();
+    let mut peers: HashMap<(String, i64), Vec<usize>> = HashMap::new();
     for (index, base) in bases.iter().enumerate() {
-        if let Some(created) = base.created.as_deref() {
-            peers
-                .entry((created, base.expiry_key()))
-                .or_default()
-                .push(index);
+        if let Some(group) = base.pair_group() {
+            peers.entry(group).or_default().push(index);
         }
     }
     let mut visited_groups = HashSet::new();
@@ -48,9 +45,8 @@ pub(super) fn assemble_recent_history(
                 selected[index] = true;
                 added.push(base.clone());
             }
-            if let Some(created) = base.created.as_deref() {
-                let key = (created, base.expiry_key());
-                if visited_groups.insert(key) {
+            if let Some(key) = base.pair_group() {
+                if visited_groups.insert(key.clone()) {
                     for &peer in &peers[&key] {
                         if !selected[peer] {
                             selected[peer] = true;

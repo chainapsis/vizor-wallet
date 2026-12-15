@@ -2505,6 +2505,7 @@
   "sendErrorQuantumSafeSignerLimit": "你的 {device} 每笔付款最多可签署 {coins} 个币，这笔付款需要 {needed} 个。现在最多可以发送 {amount}。",
   "sendErrorRejectedTryAgain": "网络拒绝了此交易。请重试。",
   "sendErrorRejectedTryLater": "网络拒绝了此交易。请稍后重试。",
+  "sendErrorSaplingRecipientClosed": "网络升级后，Sapling 地址无法再接收新资金。请向收款方索取统一地址。",
   "sendErrorSendFailed": "发送失败。请重试。",
   "sendErrorSyncFinishing": "正在完成钱包同步，请稍后重试。",
   "sendFeeAboutSemantics": "关于交易手续费",

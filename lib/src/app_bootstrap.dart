@@ -4,13 +4,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../main.dart' show log;
 import 'core/profile_pictures.dart';
-import 'core/config/app_version_config.dart';
 import 'core/config/rpc_endpoint_config.dart';
-import 'core/config/swap_remote_enable_config.dart';
 import 'core/config/zcash_explorer.dart';
 import 'core/l10n/app_language.dart';
 import 'core/storage/app_secure_store.dart';
@@ -63,7 +60,6 @@ class AppBootstrapState {
     required this.isPasswordConfigured,
     required this.isUnlocked,
     required this.passwordRotationRecoveryFailed,
-    this.swapEnabledOverrideCachedForRelease = false,
     this.biometricUnlockEnabled = false,
     this.syncKeepAwakeEnabled = false,
     this.syncKeepAwakePromptSeen = false,
@@ -87,7 +83,6 @@ class AppBootstrapState {
   final AppLanguage appLanguage;
   final bool privacyModeEnabled;
   final bool hideBalanceOnUnlockEnabled;
-  final bool swapEnabledOverrideCachedForRelease;
   final bool syncKeepAwakeEnabled;
   final bool syncKeepAwakePromptSeen;
 
@@ -313,8 +308,6 @@ Future<AppBootstrapState> loadAppBootstrap({
       key: kHideBalanceOnUnlockKey,
       label: 'hide balance on unlock flag', // l10n-ignore: log label
     );
-    final swapEnabledOverrideCachedForRelease =
-        await _readSwapEnabledOverrideCachedForRelease();
     final biometricUnlockEnabled = await _readBiometricUnlockEnabled(storage);
     final syncKeepAwakeEnabled = await _readPlainBool(
       storage,
@@ -530,7 +523,6 @@ Future<AppBootstrapState> loadAppBootstrap({
       appLanguage: appLanguage,
       privacyModeEnabled: privacyModeEnabled,
       hideBalanceOnUnlockEnabled: hideBalanceOnUnlockEnabled,
-      swapEnabledOverrideCachedForRelease: swapEnabledOverrideCachedForRelease,
       biometricUnlockEnabled: biometricUnlockEnabled,
       syncKeepAwakeEnabled: syncKeepAwakeEnabled,
       syncKeepAwakePromptSeen: syncKeepAwakePromptSeen,
@@ -790,17 +782,6 @@ Future<bool?> readEnhancePirEnabledPreference(
     log('bootstrap: failed to migrate private queries flag: $e');
   }
   return legacyEnabled;
-}
-
-Future<bool> _readSwapEnabledOverrideCachedForRelease() async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(swapEnabledOverrideStorageKey(kVizorReleaseVersion)) ??
-        false;
-  } catch (e) {
-    log('bootstrap: failed to read swap override cache: $e');
-    return false;
-  }
 }
 
 Future<List<AccountInfo>> _readStoredAccounts(AppSecureStore storage) async {

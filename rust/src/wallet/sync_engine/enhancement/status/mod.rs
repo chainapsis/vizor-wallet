@@ -92,6 +92,39 @@ where
     )
 }
 
+/// Blocks past a transaction's expiry during which a missing private status
+/// record is still waited for: the depth the library keeps expired status
+/// work eligible for (`PRUNING_DEPTH`).
+const EXPIRY_GRACE_BLOCKS: u32 = 100;
+
+/// Whether a private status record that is missing now can still appear or be
+/// proven absent: the wallet recorded when it built the transaction, and its
+/// expiry is at most [`EXPIRY_GRACE_BLOCKS`] behind `tip`. Decided from the
+/// wallet's own data only, so the service's reply cannot choose the outcome.
+/// Imported transactions and those without an expiry keep the feedback gate,
+/// as does status work the library revives after a rewind once it is this
+/// old, which would otherwise be asked at every block.
+fn coverage_may_arrive(
+    db: &WalletDatabase,
+    work: &TransactionStatusWork,
+    tip: Option<u32>,
+) -> bool {
+    let TransactionStatusWork::Private(request) = work else {
+        return false;
+    };
+    let (Some(_), Some(tip)) = (request.earliest_possible_inclusion(), tip) else {
+        return false;
+    };
+    // Stored bytes the library cannot parse leave the expiry unknown, which
+    // keeps the gate.
+    let expiry = db
+        .get_transaction(request.txid())
+        .ok()
+        .flatten()
+        .map_or(0, |tx| u32::from(tx.expiry_height()));
+    expiry > 0 && tip < expiry.saturating_add(EXPIRY_GRACE_BLOCKS)
+}
+
 fn is_private(work: &TransactionStatusWork) -> bool {
     matches!(work, TransactionStatusWork::Private(_))
 }
@@ -164,8 +197,18 @@ where
                 // The sync then fails without retrying at this tip (see
                 // `SyncError::recovery_strategy`).
                 super::content_failures::status_answered(db_path, txid);
-                // GetStatus work is expected to be highly unlikely in private
-                // mode. Temporarily fail visibly so this feedback gate detects
+                // A transaction this wallet built is normally absent until it
+                // is mined (a ZIP 320 payment round is one on every TEX
+                // send), so it is asked again at the next block.
+                if coverage_may_arrive(db, &work, required_through) {
+                    log::warn!(
+                        "private status has no record of a transaction this wallet created; \
+                         asking again at the next block"
+                    );
+                    continue;
+                }
+                // Other GetStatus work is expected to be highly unlikely in
+                // private mode. Fail visibly so this feedback gate detects
                 // real occurrences; if users encounter it, we will design the
                 // complete negative-coverage recovery instead of silently
                 // weakening privacy.

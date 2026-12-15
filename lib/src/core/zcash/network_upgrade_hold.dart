@@ -1,4 +1,6 @@
+import '../../rust/api/sync.dart' as rust_sync;
 import '../l10n/l10n.dart';
+import 'wallet_error_code.dart';
 
 /// Rust's network upgrade refusals.
 enum NetworkUpgradeHold {
@@ -36,6 +38,14 @@ String? networkUpgradeHoldMessage(AppLocalizations l10n, Object error) =>
 /// User copy for the hold before an upgrade.
 String networkUpgradeHoldText(AppLocalizations l10n) =>
     NetworkUpgradeHold.hold.message(l10n);
+
+/// User copy for Rust's refusal to pay into Sapling after NU8, or null for
+/// other errors. Unlike a hold, retrying cannot help.
+String? saplingRecipientClosedMessage(AppLocalizations l10n, Object error) =>
+    walletErrorCode(error) ==
+        rust_sync.ApiWalletErrorCode.saplingDepositAfterNu8
+    ? l10n.sendErrorSaplingRecipientClosed
+    : null;
 
 /// Label for an action held until the upgrade activates.
 String networkUpgradeHoldActionLabel(AppLocalizations l10n) =>

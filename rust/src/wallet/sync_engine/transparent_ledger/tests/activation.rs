@@ -1086,6 +1086,58 @@ async fn public_hardware_retry_of_own_stored_spend_reaches_submission() {
     assert_eq!(lwd.count("/SendTransaction"), 2);
 }
 
+/// A hardware round kept through chain-style storage, as every hardware TEX
+/// pair is under the private policy, has what the private status lane needs
+/// to wait for its record instead of failing the sync: a creation bound, and
+/// stored bytes that still read back with their expiry while it is unmined.
+#[test]
+fn a_fallback_stored_hardware_round_can_wait_for_private_status() {
+    use transparent::bundle::TxOut;
+    use zcash_client_backend::data_api::status::{
+        TransactionStatusMode, TransactionStatusRead, TransactionStatusWork,
+    };
+    use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
+    use zcash_client_backend::wallet::WalletTransparentOutput;
+    let mut wallet = wallet();
+    wallet
+        .db
+        .update_chain_tip(BlockHeight::from_u32(TIP))
+        .unwrap();
+    let funded = OutPoint::new([0x51; 32], 0);
+    let output = WalletTransparentOutput::from_parts(
+        funded.clone(),
+        TxOut::new(
+            Zatoshis::const_from_u64(VALUE),
+            external(&wallet, 0).script().into(),
+        ),
+        Some(BlockHeight::from_u32(150)),
+        Some(wallet.account),
+        Some(TransparentKeyScope::EXTERNAL),
+        None,
+    )
+    .unwrap();
+    wallet.db.put_received_transparent_utxo(&output).unwrap();
+    let tx = hardware_tx(vec![funded]);
+    wallet.db.set_status_mode(TransactionStatusMode::Private);
+    let bound = |db: &crate::wallet::db::WalletDatabase| {
+        db.transaction_status_work()
+            .unwrap()
+            .into_iter()
+            .find(|work| work.txid() == tx.txid())
+            .map(|work| match work {
+                TransactionStatusWork::Private(request) => request.earliest_possible_inclusion(),
+                TransactionStatusWork::Public(_) => panic!("status work is private"),
+            })
+    };
+
+    decrypt_and_store_transaction(&NETWORK, &mut wallet.db, &tx, None).unwrap();
+    assert_eq!(bound(&wallet.db), Some(None), "queued without a bound");
+    crate::wallet::sync::record_creation_of_fallback_round(&mut wallet.db, &NETWORK, &tx).unwrap();
+    assert!(matches!(bound(&wallet.db), Some(Some(_))), "now bounded");
+    let stored = wallet.db.get_transaction(tx.txid()).unwrap().unwrap();
+    assert_eq!(stored.expiry_height(), tx.expiry_height());
+}
+
 /// A Public-mode hardware TEX send dispatches leg 1 from a wallet UTXO and
 /// leg 2 from leg 1's ephemeral output, which exists only in `earlier`. An
 /// input the wallet never received is withheld in Public mode too; the

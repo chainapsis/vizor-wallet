@@ -2334,12 +2334,12 @@ impl World {
                 self.chain.tip(),
             )),
         );
-        let sent = runtime.block_on(crate::wallet::sync::execute_proposal(
+        let sent = runtime.block_on(crate::wallet::sync::execute_proposal_with_seed_loader(
             &device.wallet.path,
             &lwd.url,
             proposal.proposal_id,
             "fund",
-            account.seed(),
+            |_, _| Ok(account.seed()),
             None,
             None,
         ));

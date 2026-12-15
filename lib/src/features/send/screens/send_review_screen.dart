@@ -1085,6 +1085,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     final batchError = keystoneBatchSigningFriendlyError(context.l10n, error);
     if (batchError != null) return batchError;
+    final saplingClosed = saplingRecipientClosedMessage(context.l10n, error);
+    if (saplingClosed != null) return saplingClosed;
     if (lower.contains('sapling') || lower.contains('download')) {
       return context.l10n.commonProvingParamsFailed;
     }
