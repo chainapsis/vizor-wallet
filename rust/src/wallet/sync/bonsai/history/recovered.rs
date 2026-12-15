@@ -167,7 +167,7 @@ fn legacy_payments(
             continue;
         };
         if legacy.vin.is_empty()
-            || !legacy.vout.is_empty()
+            || legacy.vout.len() > 1
             || !pq.inputs().is_empty()
             || pq.outputs().is_empty()
         {
@@ -176,10 +176,11 @@ fn legacy_payments(
         // Every input must be an authenticated wallet output. A claimed signer
         // pubkey, a partial contribution, or an unknown parent is insufficient.
         let mut funding = Some(0u64);
+        let mut input_scripts = BTreeSet::new();
         for input in &legacy.vin {
-            let value: Option<u64> = conn
+            let coin: Option<(u64, Vec<u8>)> = conn
                 .query_row(
-                    "SELECT o.value_zat FROM transparent_received_outputs o
+                    "SELECT o.value_zat, o.script FROM transparent_received_outputs o
                 JOIN transactions p ON p.id_tx=o.transaction_id JOIN accounts a ON a.id=o.account_id
                 WHERE a.uuid=?1 AND p.txid=?2 AND o.output_index=?3",
                     params![
@@ -187,11 +188,24 @@ fn legacy_payments(
                         input.prevout().hash(),
                         input.prevout().n()
                     ],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()
                 .map_err(error)?;
-            funding = funding.zip(value).and_then(|(sum, v)| sum.checked_add(v));
+            let Some((value, script)) = coin else {
+                funding = None;
+                break;
+            };
+            input_scripts.insert(script);
+            funding = funding.and_then(|sum| sum.checked_add(value));
+        }
+        // A partial deposit returns change to an input receiver. Never count
+        // an unrelated transparent payment as change or as part of the fee.
+        if let Some(change) = legacy.vout.first() {
+            if !input_scripts.contains(&change.script_pubkey().0 .0) {
+                continue;
+            }
+            funding = funding.and_then(|sum| sum.checked_sub(change.value().into_u64()));
         }
         let Some(funding) = funding else {
             continue;
@@ -246,7 +260,8 @@ fn legacy_payments(
     Ok(result)
 }
 
-pub(super) struct Shield {
+pub(super) struct Withdrawal {
+    pub destination: &'static str,
     pub txid: String,
     pub height: u64,
     pub expiry: u64,
@@ -254,13 +269,13 @@ pub(super) struct Shield {
     pub fee: u64,
 }
 
-/// Establish the complete account effect of a restored PQ-to-Ironwood transfer.
+/// Establish the complete account effect of a restored vault withdrawal.
 /// Every public input must belong to this account, and its decrypted Ironwood
 /// receipts must explain the entire shielded value balance without own spends.
-pub(super) fn shields(
+pub(super) fn withdrawals(
     conn: &rusqlite::Connection,
     account: AccountUuid,
-) -> Result<Vec<Shield>, String> {
+) -> Result<Vec<Withdrawal>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT DISTINCT p.txid,p.raw,p.mined_height FROM transactions p
@@ -280,33 +295,49 @@ pub(super) fn shields(
         if tx.txid().as_ref() != txid.as_slice()
             || tx.sapling_bundle().is_some()
             || tx.orchard_bundle().is_some()
-            || tx
-                .transparent_bundle()
-                .is_some_and(|b| !b.vin.is_empty() || !b.vout.is_empty())
+            || tx.transparent_bundle().is_some_and(|b| !b.vin.is_empty())
         {
             continue;
         }
-        let (Some(pq), Some(ironwood)) = (tx.pq_parts(), tx.ironwood_bundle()) else {
-            continue;
-        };
-        let net = i64::from(ironwood.value_balance());
-        if pq.inputs().is_empty() || !pq.outputs().is_empty() || net >= 0 {
+        let Some(pq) = tx.pq_parts() else { continue };
+        if pq.inputs().is_empty() || pq.outputs().len() > 1 {
             continue;
         }
         let mut funding = Some(0u64);
+        let mut spent_keys = BTreeSet::new();
         for input in pq.inputs() {
-            let value: Option<u64> = conn.query_row(
-                "SELECT r.value_zat FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id
+            let coin: Option<(u64,Vec<u8>)> = conn.query_row(
+                "SELECT r.value_zat,k.commitment FROM pq_transparent_receipts r JOIN accounts a ON a.id=r.account_id
+                 JOIN pq_transparent_keys k USING(account_id,scope,key_index)
                  WHERE a.uuid=?1 AND r.txid=?2 AND r.output_index=?3 AND r.spent_by=?4",
                 params![account.expose_uuid(),input.prevout().hash(),input.prevout().n(),&txid],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?,r.get(1)?)),
             ).optional().map_err(error)?;
-            funding = funding
-                .zip(value)
-                .and_then(|(sum, value)| sum.checked_add(value));
+            let Some((value, commitment)) = coin else {
+                funding = None;
+                break;
+            };
+            spent_keys.insert(commitment);
+            funding = funding.and_then(|sum| sum.checked_add(value));
+        }
+        // The SDK returns PQ change to a spent key. Any other output
+        // could be a third-party payment.
+        if let Some(change) = pq.outputs().first() {
+            if change.format() != 0
+                || change.scheme() != 1
+                || !spent_keys.contains(change.commitment().as_slice())
+            {
+                continue;
+            }
+            funding = funding.and_then(|sum| sum.checked_sub(change.value().into_u64()));
         }
         let Some(funding) = funding else { continue };
-        let (received,spent):(u64,bool)=conn.query_row(
+        let (destination, received) = if let Some(ironwood) = tx.ironwood_bundle() {
+            let net = i64::from(ironwood.value_balance());
+            if net >= 0 || tx.transparent_bundle().is_some_and(|b| !b.vout.is_empty()) {
+                continue;
+            }
+            let (received,spent):(u64,bool)=conn.query_row(
             "SELECT COALESCE((SELECT SUM(n.value) FROM ironwood_received_notes n
                JOIN accounts a ON a.id=n.account_id WHERE a.uuid=?1 AND n.transaction_id=t.id_tx),0),
              EXISTS(SELECT 1 FROM ironwood_received_note_spends s JOIN ironwood_received_notes n
@@ -315,13 +346,33 @@ pub(super) fn shields(
              FROM transactions t WHERE t.txid=?2",
             params![account.expose_uuid(),&txid],|r|Ok((r.get(0)?,r.get(1)?)),
         ).optional().map_err(error)?.unwrap_or((0,false));
-        if spent || received == 0 || received != net.unsigned_abs() {
+            if spent || received == 0 || received != net.unsigned_abs() {
+                continue;
+            }
+            ("ironwood", received)
+        } else if let Some(legacy) = tx.transparent_bundle() {
+            let [output] = legacy.vout.as_slice() else {
+                continue;
+            };
+            let value = output.value().into_u64();
+            let owned: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM transparent_received_outputs o
+                 JOIN transactions t ON t.id_tx=o.transaction_id JOIN accounts a ON a.id=o.account_id
+                 WHERE a.uuid=?1 AND t.txid=?2 AND o.output_index=0 AND o.value_zat=?3 AND o.script=?4)",
+                params![account.expose_uuid(), &txid, value, &output.script_pubkey().0.0], |r|r.get(0)
+            ).map_err(error)?;
+            if !owned || value == 0 {
+                continue;
+            }
+            ("transparent", value)
+        } else {
             continue;
-        }
+        };
         let Some(fee) = funding.checked_sub(received) else {
             continue;
         };
-        result.push(Shield {
+        result.push(Withdrawal {
+            destination,
             txid: hex::encode(txid),
             height: row.get(2).map_err(error)?,
             expiry: u64::from(u32::from(tx.expiry_height())),

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'keystone.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
+// These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
@@ -1661,11 +1661,15 @@ class AddressValidationResult {
   /// Equivalent TEX address for a valid P2PKH recipient; absent for every other kind.
   final String? texAddress;
 
+  /// This recipient cannot be paid from a Post-quantum vault.
+  final bool vaultUnsupported;
+
   const AddressValidationResult({
     required this.isValid,
     required this.addressType,
     required this.wrongNetwork,
     this.texAddress,
+    this.vaultUnsupported = false,
   });
 
   @override
@@ -1673,7 +1677,8 @@ class AddressValidationResult {
       isValid.hashCode ^
       addressType.hashCode ^
       wrongNetwork.hashCode ^
-      texAddress.hashCode;
+      texAddress.hashCode ^
+      vaultUnsupported.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1683,7 +1688,8 @@ class AddressValidationResult {
           isValid == other.isValid &&
           addressType == other.addressType &&
           wrongNetwork == other.wrongNetwork &&
-          texAddress == other.texAddress;
+          texAddress == other.texAddress &&
+          vaultUnsupported == other.vaultUnsupported;
 }
 
 /// The durable transparent policy a reconciliation applied.
@@ -3258,9 +3264,12 @@ class PaymentLinkSpendEvidence {
           verifiedHeight == other.verifiedHeight;
 }
 
-/// Shielded funds one transaction gave the account that are short of
+/// Funds one transaction gave the account that are short of
 /// confirmations: its change, or what it received.
 class PendingSpendableEntry {
+  /// sapling, orchard, ironwood or quantum_safe.
+  final String pool;
+
   /// As [`TransactionInfo::txid_hex`].
   final String txidHex;
 
@@ -3276,6 +3285,7 @@ class PendingSpendableEntry {
   final int confirmations;
 
   const PendingSpendableEntry({
+    required this.pool,
     required this.txidHex,
     required this.isChange,
     required this.value,
@@ -3285,6 +3295,7 @@ class PendingSpendableEntry {
 
   @override
   int get hashCode =>
+      pool.hashCode ^
       txidHex.hashCode ^
       isChange.hashCode ^
       value.hashCode ^
@@ -3296,6 +3307,7 @@ class PendingSpendableEntry {
       identical(this, other) ||
       other is PendingSpendableEntry &&
           runtimeType == other.runtimeType &&
+          pool == other.pool &&
           txidHex == other.txidHex &&
           isChange == other.isChange &&
           value == other.value &&
@@ -4195,7 +4207,7 @@ class WalletBalance {
   /// Sum of spendable + locked + pending balances across all pools.
   final BigInt total;
 
-  /// The shielded pending value that waits only on confirmations, by
+  /// The pending value that waits only on confirmations, by pool and
   /// transaction, read in the same snapshot as the amounts above. Empty
   /// while the wallet still has older blocks to scan; pending value it does
   /// not list has no known wait.

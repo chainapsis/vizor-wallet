@@ -13,6 +13,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_list_row.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 
@@ -85,6 +86,7 @@ Widget _harness(
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      postQuantumActiveProvider.overrideWithValue(bonsai),
       bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       quantumSafeMoveInLoaderProvider.overrideWithValue(
         (ref, account) => load?.call() ?? Future.value(_move),
@@ -144,7 +146,7 @@ void defineQuantumSafeStorageTests() {
         ),
       );
       expect(
-        find.text("The quantum vault isn't available for this account."),
+        find.text("The post-quantum vault isn't available for this account."),
         findsOneWidget,
       );
       expect(

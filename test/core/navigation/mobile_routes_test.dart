@@ -2,6 +2,15 @@
 library;
 
 import 'dart:async';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
+import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
+import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_intro_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_vault_views.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,15 +18,11 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
-import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
-import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
-import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
-import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar_root.dart';
 import 'package:zcash_wallet/src/core/navigation/route_owned_redirect.dart';
@@ -81,6 +86,11 @@ import '../../support/test_l10n.dart';
 import '../../support/app_test_fonts.dart';
 import '../../support/ios_native_tab_bar_fixture.dart';
 
+class _HiddenPrivacy extends PrivacyModeNotifier {
+  @override
+  bool build() => true;
+}
+
 class _NativeGeometryFixture extends NativeMobileNavigationGeometry {
   _NativeGeometryFixture(this.value);
   MobileNavigationGeometry value;
@@ -136,6 +146,7 @@ Widget _app(
   String network = 'main',
   List<Override> overrides = const [],
   bool nativeRoot = false,
+  bool reduceMotion = false,
 }) => ProviderScope(
   overrides: [
     appBootstrapProvider.overrideWithValue(_bootstrap(network: network)),
@@ -159,9 +170,12 @@ Widget _app(
   child: MaterialApp.router(
     localizationsDelegates: appLocalizationsDelegates,
     routerConfig: router,
-    builder: (_, child) => AppTheme(
-      data: theme,
-      child: nativeRoot ? IosNativeTabBarRootHost(child: child!) : child!,
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: reduceMotion),
+      child: AppTheme(
+        data: theme,
+        child: nativeRoot ? IosNativeTabBarRootHost(child: child!) : child!,
+      ),
     ),
   ),
 );
@@ -215,111 +229,145 @@ List<({Color? fill, Color? label})> _sidebarPaints(WidgetTester tester) => [
     ),
 ];
 
-void runQuantumVaultNavigationTests({
-  Future<void> Function(WidgetTester tester, String name)? capture,
-}) {
-  for (final origin in ['/home', '/settings']) {
-    testWidgets(
-      'Vault keeps $origin under completed and cancelled back swipes',
-      (tester) async {
-        await loadAppTestFonts();
-        await tester.binding.setSurfaceSize(const Size(393, 852));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        final router = _router(initialLocation: origin);
-        addTearDown(router.dispose);
-        Future<void> advance() async {
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 450));
-          await tester.pump(const Duration(milliseconds: 450));
-          expect(tester.takeException(), isNull);
-        }
+class _SeenPostQuantumIntro extends PostQuantumIntro {
+  @override
+  Future<bool> build() async => true;
+}
 
-        await tester.pumpWidget(
-          _app(
-            router,
-            initialSyncState: SyncState(
-              accountUuid: 'account-1',
-              hasAccountScopedData: true,
-              hasQuantumSafeBalanceData: true,
-              isSyncComplete: true,
-              scannedHeight: 100,
-              chainTipHeight: 100,
-              transparentBalance: BigInt.from(100000000),
-              ironwoodBalance: BigInt.from(200000000),
-              quantumSafeTotalBalance: BigInt.from(50000000),
-              quantumSafeBalance: BigInt.from(50000000),
-            ),
-            overrides: [
-              bonsaiConfiguredProvider.overrideWithValue(true),
-              quantumSafeMoveInLoaderProvider.overrideWithValue(
-                (_, account) async => QuantumSafeMoveIn(
-                  accountUuid: account,
-                  address: 'turegtest1fixture',
-                  amountZatoshi: BigInt.from(99990000),
-                  feeZatoshi: BigInt.from(10000),
-                ),
-              ),
-            ],
-          ),
-        );
-        await advance();
-        unawaited(router.push<void>(kQuantumSafeStorageRoute));
-        await advance();
-        await capture?.call(tester, 'vault-${origin.substring(1)}');
-        final vaultState = tester.element(
-          find.byType(QuantumSafeStorageScreen),
-        );
-        await tester.tap(
-          find.byKey(const ValueKey('quantum_safe_storage_move_in_row')),
-        );
-        await advance();
-        final moveState = tester.state(find.byType(QuantumSafeMoveInScreen));
-        await tester.tap(
-          find.byKey(const ValueKey('quantum_safe_move_in_continue')),
-        );
-        await advance();
-        expect(find.byType(QuantumSafeBeforeMoveScreen), findsOneWidget);
+class _PostQuantumReceiveFixture implements ReceiveAddressService {
+  @override
+  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) async =>
+      'cached-$accountUuid';
 
-        // A cancelled edge swipe keeps both the current page and its draft.
-        final gesture = await tester.startGesture(const Offset(4, 300));
-        await gesture.moveBy(
-          const Offset(70, 0),
-          timeStamp: const Duration(seconds: 1),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-        await gesture.up(timeStamp: const Duration(seconds: 2));
-        await advance();
-        expect(find.byType(QuantumSafeBeforeMoveScreen), findsOneWidget);
+  @override
+  Future<String> loadBonsaiReceiveAddress(String accountUuid) =>
+      throw StateError('Synchronous receive fixture failure');
+  @override
+  Future<String> loadShieldedAddress({
+    required String accountUuid,
+    String? currentShieldedAddress,
+  }) async => 'u1fixture';
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => 't1fixture';
+  @override
+  String? getCachedTransparentAddress(String accountUuid) => 't1fixture';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
-        await tester.dragFrom(const Offset(4, 300), const Offset(330, 0));
-        await advance();
-        expect(find.byType(QuantumSafeBeforeMoveScreen), findsNothing);
-        expect(
-          tester.state(find.byType(QuantumSafeMoveInScreen)),
-          same(moveState),
-        );
-        // Flow completion/cancellation clears only the flow above this Vault.
-        returnToQuantumSafeStorage(
-          tester.element(find.byType(QuantumSafeMoveInScreen)),
-        );
-        await advance();
-        expect(
-          tester.element(find.byType(QuantumSafeStorageScreen)),
-          same(vaultState),
-        );
-        await tester.binding.handlePopRoute();
-        await advance();
-        expect(find.byType(QuantumSafeStorageScreen), findsNothing);
-        expect(mobileVisiblePath(router), origin);
-        expect(router.canPop(), isFalse);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
-  }
+Future<void> _settlePostQuantumNavigation(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 void main() {
-  runQuantumVaultNavigationTests();
+  testWidgets(
+    'Post-quantum pushes full-screen routes and Back preserves Home',
+    (tester) async {
+      await loadAppTestFonts();
+      await tester.binding.setSurfaceSize(const Size(393, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final router = _router();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _app(
+          router,
+          reduceMotion: true,
+          initialSyncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            hasBalanceData: true,
+            orchardBalance: BigInt.from(100000000),
+            transparentBalance: BigInt.from(100000000),
+            chainTipHeight: 100,
+            scannedHeight: 100,
+            quantumSafeTotalBalance: BigInt.from(100000000),
+          ),
+          overrides: [
+            postQuantumActiveProvider.overrideWithValue(true),
+            postQuantumWithdrawReceiverProvider.overrideWithValue(
+              (ref, account) async => 'u1native-account-1',
+            ),
+            postQuantumIntroProvider.overrideWith(_SeenPostQuantumIntro.new),
+            receiveAddressServiceProvider.overrideWithValue(
+              _PostQuantumReceiveFixture(),
+            ),
+          ],
+        ),
+      );
+      await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.text('Open'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      expect(find.byType(AppMobileTabBar), findsNothing);
+      await tester.tap(find.text('Receive'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(MobileReceiveScreen), findsOneWidget);
+      final receiveContainer = ProviderScope.containerOf(
+        tester.element(find.byType(MobileReceiveScreen)),
+      );
+      expect(
+        receiveContainer
+            .read(bonsaiReceiveAddressProvider('account-1'))
+            .hasError,
+        isTrue,
+      );
+      expect(find.byType(AppDesktopShell), findsNothing);
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      await tester.tap(find.text('Send'));
+      await _settlePostQuantumNavigation(tester);
+      expect(
+        tester
+            .widget<MobileSendScreen>(find.byType(MobileSendScreen))
+            .initialFundingPool,
+        'quantum_safe_only',
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      await tester.tap(find.text('Withdraw'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(QuantumVaultMoveOutRoute), findsOneWidget);
+      expect(
+        ModalRoute.of(
+          tester.element(find.byType(QuantumVaultMoveOutRoute)),
+        )!.popDisposition,
+        RoutePopDisposition.pop,
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(PostQuantumVaultView), findsOneWidget);
+      await tester.tap(find.text('Deposit'));
+      await _settlePostQuantumNavigation(tester);
+      final deposit = find.byType(QuantumVaultMoveInView);
+      expect(deposit, findsOneWidget);
+      expect(
+        tester.widget<QuantumVaultMoveInView>(deposit).vaultAddress,
+        'cached-account-1',
+      );
+      await tester.tap(find.text('Transparent'));
+      await _settlePostQuantumNavigation(tester);
+      expect(find.textContaining('Entire balance'), findsNothing);
+      expect(find.textContaining('Shielded:'), findsOneWidget);
+      expect(find.textContaining('Transparent:'), findsOneWidget);
+      await tester.tap(find.text('Confirm'));
+      await _settlePostQuantumNavigation(tester);
+      expect(
+        tester.widget<QuantumVaultMoveInView>(deposit).source,
+        QuantumVaultSource.transparent,
+      );
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      router.pop();
+      await _settlePostQuantumNavigation(tester);
+      expect(find.byType(MobileHomeScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('native Duo side selection and branch state survive a return to '
       'bottom placement', (tester) async {
     final native = NativeTabBarFixture();
@@ -1387,6 +1435,43 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('Vault acknowledgement shows a draft while holdings are hidden', (
+    tester,
+  ) async {
+    final router = _router();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _app(
+        router,
+        reduceMotion: true,
+        overrides: [privacyModeProvider.overrideWith(_HiddenPrivacy.new)],
+      ),
+    );
+    await _settlePostQuantumNavigation(tester);
+    unawaited(
+      router.push<void>(
+        kQuantumSafeBeforeMoveRoute,
+        extra: QuantumVaultMoveDraft(
+          accountUuid: 'account-1',
+          source: QuantumVaultSource.shielded,
+          address: 'fixture-only',
+          amountZatoshi: BigInt.from(123000000),
+        ),
+      ),
+    );
+    await _settlePostQuantumNavigation(tester);
+    expect(
+      tester
+          .widget<QuantumVaultBeforeMoveView>(
+            find.byType(QuantumVaultBeforeMoveView),
+          )
+          .amountText,
+      '1.23',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'wide transitions include both margins and back swipes can cancel or complete',
     (tester) async {
@@ -1431,7 +1516,10 @@ void main() {
       expect(tester.getRect(receive), receiveRect);
       final start = Offset(viewport.left + 2, viewport.center.dy);
       var drag = await tester.startGesture(start);
-      await drag.moveBy(Offset(viewport.width * .25, 0));
+      // Resolve the new scroll view's gesture arena before measuring a drag.
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(viewport.width * .25 - 20, 0));
       await tester.pump(const Duration(milliseconds: 400));
       final route = ModalRoute.of(tester.element(receive))!;
       expect(route.animation!.value, inExclusiveRange(0, 1));
@@ -1443,7 +1531,9 @@ void main() {
       expect(receive, findsOneWidget);
       expect(tester.getRect(receive), receiveRect);
       drag = await tester.startGesture(start);
-      await drag.moveBy(Offset(viewport.width * .75, 0));
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await drag.moveBy(Offset(viewport.width * .75 - 20, 0));
       await tester.pump(const Duration(milliseconds: 400));
       await drag.up();
       await tester.pump();
@@ -1830,10 +1920,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey('home_balance_breakdown_toggle')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
         find.byKey(const ValueKey('mobile_home_shield_balance_button')),
       );
       await tester.pump();
@@ -2005,185 +2091,87 @@ void main() {
     }
   });
 
-  testWidgets('storefront changes hide only Swap navigation and preserve Pay', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(430, 932);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final countries = StreamController<String?>.broadcast();
-    addTearDown(countries.close);
-    final router = _router();
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      _app(
-        router,
-        overrides: [
-          iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-          swapStorefrontAllowlistProvider.overrideWith(
-            FakeSwapStorefrontAllowlist.new,
+  for (final restricted in [true, false]) {
+    testWidgets(
+      'iOS Swap restriction=$restricted applies to both layouts and preserves Pay',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final router = _router();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _app(
+            router,
+            overrides: [
+              iosSwapNavigationRestrictedProvider.overrideWithValue(restricted),
+            ],
           ),
-          iosStorefrontCountryCodeProvider.overrideWith(
-            (ref) => countries.stream,
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-    void expectTabs(List<String> paths) {
-      final shell = tester.widget<AppMobileShell>(find.byType(AppMobileShell));
-      expect(shell.nativeTabBar!.items.map((item) => item.id), paths);
-    }
+        final shell = tester.widget<AppMobileShell>(
+          find.byType(AppMobileShell),
+        );
+        expect(shell.nativeTabBar!.items.map((item) => item.id), [
+          '/home',
+          if (!restricted) '/swap',
+          '/activity',
+          '/settings',
+        ]);
+        expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
 
-    expectTabs(['/home', '/activity', '/settings']);
-    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
-    final home = tester.element(find.byType(MobileHomeScreen));
-    countries.add('USA');
-    await tester.pumpAndSettle();
-    expectTabs(['/home', '/swap', '/activity', '/settings']);
-    countries.add('KOR');
-    await tester.pumpAndSettle();
-    expectTabs(['/home', '/activity', '/settings']);
-    expect(find.bySemanticsLabel('Swap'), findsNothing);
-    expect(tester.element(find.byType(MobileHomeScreen)), same(home));
-    // Sidebar and tab bar use the same policy when the layout expands.
-    tester.view.physicalSize = const Size(900, 720);
-    await tester.pumpAndSettle();
-    final sidebar = find.byType(MobileWalletSidebar);
-    expect(sidebar, findsOneWidget);
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsNothing,
+        tester.view.physicalSize = const Size(900, 720);
+        await tester.pumpAndSettle();
+        final sidebar = find.byType(MobileWalletSidebar);
+        expect(sidebar, findsOneWidget);
+        expect(
+          find.descendant(of: sidebar, matching: find.text('Swap')),
+          restricted ? findsNothing : findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
     );
-    countries.add('NZL');
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsOneWidget,
-    );
-    countries.add(null);
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sidebar, matching: find.text('Swap')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('mobile_home_pay')), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  }
 
-  testWidgets(
-    'storefront changes update native tabs and preserve destination identity',
-    (tester) async {
+  for (final destination in ['/home', '/activity', '/settings']) {
+    testWidgets('native tabs can leave a hidden Swap branch for $destination', (
+      tester,
+    ) async {
       final native = NativeTabBarFixture();
       addTearDown(native.dispose);
       tester.view.physicalSize = const Size(393, 852);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final countries = StreamController<String?>.broadcast();
-      addTearDown(countries.close);
-      final router = _router();
+      final router = _router(initialLocation: '/swap');
       addTearDown(router.dispose);
       await tester.pumpWidget(
         _app(
           router,
           nativeRoot: true,
           overrides: [
-            iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-            swapStorefrontAllowlistProvider.overrideWith(
-              FakeSwapStorefrontAllowlist.new,
-            ),
-            iosStorefrontCountryCodeProvider.overrideWith(
-              (ref) => countries.stream,
-            ),
+            iosSwapNavigationRestrictedProvider.overrideWithValue(true),
           ],
         ),
       );
       await tester.pumpAndSettle();
-      List<String> items() => (native.latest['items'] as List)
-          .map((item) => item['id'] as String)
-          .toList();
-      expect(items(), ['/home', '/activity', '/settings']);
-      countries.add('USA');
+      expect(mobileVisiblePath(router), '/swap');
+      expect((native.latest['items'] as List).map((item) => item['id']), [
+        '/home',
+        '/activity',
+        '/settings',
+      ]);
+      await native.send('select', {'id': destination});
       await tester.pumpAndSettle();
-      expect(items(), ['/home', '/swap', '/activity', '/settings']);
-      countries.add('KOR');
+      expect(mobileVisiblePath(router), destination);
+      expect(native.latest['selectedId'], destination);
+      // A native callback for the hidden item must be ignored.
+      await native.send('select', {'id': '/swap'});
       await tester.pumpAndSettle();
-      expect(items(), ['/home', '/activity', '/settings']);
-      await native.send('select', {'id': '/activity'});
-      await tester.pumpAndSettle();
-      expect(mobileVisiblePath(router), '/activity');
-      await native.send('select', {'id': '/settings'});
-      await tester.pumpAndSettle();
-      expect(mobileVisiblePath(router), '/settings');
-      countries.add('NZL');
-      await tester.pumpAndSettle();
-      expect(items(), ['/home', '/swap', '/activity', '/settings']);
-      expect(native.latest['selectedId'], '/settings');
+      expect(mobileVisiblePath(router), destination);
       await tester.pumpWidget(const SizedBox.shrink());
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-  );
-
-  for (final change in ['storefront', 'policy']) {
-    for (final destination in ['/home', '/activity', '/settings']) {
-      testWidgets(
-        'native tabs can leave a hidden Swap branch for $destination after $change changes',
-        (tester) async {
-          final native = NativeTabBarFixture();
-          addTearDown(native.dispose);
-          tester.view.physicalSize = const Size(393, 852);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final countries = StreamController<String?>.broadcast();
-          addTearDown(countries.close);
-          final allowlist = FakeSwapStorefrontAllowlist();
-          final router = _router();
-          addTearDown(router.dispose);
-          await tester.pumpWidget(
-            _app(
-              router,
-              nativeRoot: true,
-              overrides: [
-                iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-                swapStorefrontAllowlistProvider.overrideWith(() => allowlist),
-                iosStorefrontCountryCodeProvider.overrideWith(
-                  (ref) => countries.stream,
-                ),
-              ],
-            ),
-          );
-          await tester.pumpAndSettle();
-          countries.add('USA');
-          await tester.pumpAndSettle();
-          await native.send('select', {'id': '/swap'});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), '/swap');
-
-          if (change == 'storefront') {
-            countries.add('KOR');
-          } else {
-            allowlist.replace({});
-          }
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), '/swap');
-          expect((native.latest['items'] as List).map((item) => item['id']), [
-            '/home',
-            '/activity',
-            '/settings',
-          ]);
-          await native.send('select', {'id': destination});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), destination);
-          // A delayed callback cannot select Swap after its item is removed.
-          await native.send('select', {'id': '/swap'});
-          await tester.pumpAndSettle();
-          expect(mobileVisiblePath(router), destination);
-          await tester.pumpWidget(const SizedBox.shrink());
-        },
-        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
-      );
-    }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
   testWidgets('home error shortcut switches to the settings tab', (
@@ -2553,6 +2541,7 @@ void main() {
       _app(
         router,
         overrides: [
+          iosSwapNavigationRestrictedProvider.overrideWithValue(true),
           paySelectedAssetStoreProvider.overrideWithValue(payAssetStore),
           swapIntentProvider.overrideWithValue(swapProvider),
         ],

@@ -4282,7 +4282,8 @@ fn wire__crate__api__wallet__get_bonsai_receive_address_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
-            let api_mnemonic_bytes = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let mut api_mnemonic_bytes =
+                zeroize::Zeroizing::new(<Option<Vec<u8>>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -4290,7 +4291,7 @@ fn wire__crate__api__wallet__get_bonsai_receive_address_impl(
                         api_db_path,
                         api_network,
                         api_account_uuid,
-                        api_mnemonic_bytes,
+                        std::mem::take(&mut *api_mnemonic_bytes),
                     )?;
                     Ok(output_ok)
                 })())
@@ -9311,8 +9312,10 @@ fn wire__crate__api__sync__refresh_bonsai_account_impl(
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
-            let api_mnemonic_bytes = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
-            let api_password = <Option<String>>::sse_decode(&mut deserializer);
+            let mut api_mnemonic_bytes =
+                zeroize::Zeroizing::new(<Option<Vec<u8>>>::sse_decode(&mut deserializer));
+            let mut api_password =
+                zeroize::Zeroizing::new(<Option<String>>::sse_decode(&mut deserializer));
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -9321,8 +9324,8 @@ fn wire__crate__api__sync__refresh_bonsai_account_impl(
                         api_network,
                         api_lightwalletd_url,
                         api_account_uuid,
-                        api_mnemonic_bytes,
-                        api_password,
+                        std::mem::take(&mut *api_mnemonic_bytes),
+                        std::mem::take(&mut *api_password),
                     )?;
                     Ok(output_ok)
                 })())
@@ -12729,11 +12732,13 @@ impl SseDecode for crate::api::sync::AddressValidationResult {
         let mut var_addressType = <String>::sse_decode(deserializer);
         let mut var_wrongNetwork = <bool>::sse_decode(deserializer);
         let mut var_texAddress = <Option<String>>::sse_decode(deserializer);
+        let mut var_vaultUnsupported = <bool>::sse_decode(deserializer);
         return crate::api::sync::AddressValidationResult {
             is_valid: var_isValid,
             address_type: var_addressType,
             wrong_network: var_wrongNetwork,
             tex_address: var_texAddress,
+            vault_unsupported: var_vaultUnsupported,
         };
     }
 }
@@ -16543,12 +16548,14 @@ impl SseDecode for crate::api::sync::PaymentLinkSpendEvidence {
 impl SseDecode for crate::api::sync::PendingSpendableEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pool = <String>::sse_decode(deserializer);
         let mut var_txidHex = <String>::sse_decode(deserializer);
         let mut var_isChange = <bool>::sse_decode(deserializer);
         let mut var_value = <u64>::sse_decode(deserializer);
         let mut var_blocksUntilSpendable = <u32>::sse_decode(deserializer);
         let mut var_confirmations = <u32>::sse_decode(deserializer);
         return crate::api::sync::PendingSpendableEntry {
+            pool: var_pool,
             txid_hex: var_txidHex,
             is_change: var_isChange,
             value: var_value,
@@ -18929,6 +18936,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::AddressValidationResult
             self.address_type.into_into_dart().into_dart(),
             self.wrong_network.into_into_dart().into_dart(),
             self.tex_address.into_into_dart().into_dart(),
+            self.vault_unsupported.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -21994,6 +22002,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::PaymentLinkSpendEvidenc
 impl flutter_rust_bridge::IntoDart for crate::api::sync::PendingSpendableEntry {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.pool.into_into_dart().into_dart(),
             self.txid_hex.into_into_dart().into_dart(),
             self.is_change.into_into_dart().into_dart(),
             self.value.into_into_dart().into_dart(),
@@ -24464,6 +24473,7 @@ impl SseEncode for crate::api::sync::AddressValidationResult {
         <String>::sse_encode(self.address_type, serializer);
         <bool>::sse_encode(self.wrong_network, serializer);
         <Option<String>>::sse_encode(self.tex_address, serializer);
+        <bool>::sse_encode(self.vault_unsupported, serializer);
     }
 }
 
@@ -27292,6 +27302,7 @@ impl SseEncode for crate::api::sync::PaymentLinkSpendEvidence {
 impl SseEncode for crate::api::sync::PendingSpendableEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.pool, serializer);
         <String>::sse_encode(self.txid_hex, serializer);
         <bool>::sse_encode(self.is_change, serializer);
         <u64>::sse_encode(self.value, serializer);

@@ -2,6 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../send/models/send_funding.dart';
+import '../../../core/privacy/privacy_mask.dart';
+import '../../../providers/privacy_mode_provider.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../main.dart' show log;
@@ -15,8 +19,8 @@ import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/account_provider.dart';
-import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -46,6 +50,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
   String _usdText = '';
   String? _selectedPreset;
   String? _amountError;
+  BigInt? _feeShortfallTotal;
   String? _globalError;
   bool _submitting = false;
   int _validationSequence = 0;
@@ -151,6 +156,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
 
   void _scheduleValidation({bool immediate = false}) {
     _validationTimer?.cancel();
+    _feeShortfallTotal = null;
     final sequence = ++_validationSequence;
     if (immediate) {
       unawaited(_validateAmount(sequence));
@@ -194,7 +200,10 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       localError = context.l10n.sendInsufficientBalanceShielded;
     }
     if (!mounted || sequence != _validationSequence) return;
-    setState(() => _amountError = localError);
+    setState(() {
+      _amountError = localError;
+      _feeShortfallTotal = null;
+    });
     if (localError != null ||
         amount == null ||
         amount <= BigInt.zero ||
@@ -212,6 +221,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
               if (!mounted || sequence != _validationSequence) return null;
               final endpoint = ref.read(rpcEndpointProvider);
               return rust_sync.estimateFee(
+                fundingPool: kShieldedOnlyFundingPool,
                 dbPath: await widget.loadWalletDbPath(),
                 network: endpoint.networkName,
                 accountUuid: activeAccountUuid,
@@ -223,7 +233,8 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
           );
       if (!mounted || sequence != _validationSequence || fee == null) return;
       setState(() {
-        _amountError = amount + fee > available
+        _feeShortfallTotal = amount + fee > available ? amount + fee : null;
+        _amountError = _feeShortfallTotal != null
             ? context.l10n.sendInsufficientBalanceIncludingFeeShielded
             : null;
       });
@@ -345,6 +356,19 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
         : scoped.displaySpendableBalance;
     final price = ref.watch(zecLiveUsdUnitPriceProvider);
     final amount = _amountZatoshi(price);
+    final wait = FundingWait.watch(
+      ref,
+      accountUuid,
+      available,
+      funding: migration?.mode == IronwoodHomeMigrationCtaMode.resume
+          ? SendFunding.ironwood
+          : SendFunding.shielded,
+    );
+    final waitLabel = amount == null
+        ? null
+        : amount >= available
+        ? wait?.label(context, amount)
+        : wait?.label(context, _feeShortfallTotal, includesFee: true);
     final conversionText = _isUsd
         ? '${amount == null ? '0' : ZecAmount.fromZatoshi(amount).pretty().amountText} ZEC' // l10n-ignore: currency code/amount format
         : amount == null || amount <= BigInt.zero || price == null
@@ -352,6 +376,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
         : r'$ ' + sendUsdDisplayTextForZatoshi(amount, price);
     final canContinue =
         !_submitting &&
+        waitLabel == null &&
         _amountError == null &&
         amount != null &&
         amount > BigInt.zero &&
@@ -380,11 +405,18 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
                     conversionText: price == null && !_isUsd
                         ? context.l10n.donationPriceUnavailable
                         : conversionText,
-                    balanceText: ZecAmount.fromZatoshi(
-                      available,
-                    ).pretty(denomStyle: ZecDenomStyle.upper).toString(),
+                    balanceText: hideAmountIfPrivacyMode(
+                      ZecAmount.fromZatoshi(
+                        available,
+                      ).pretty(denomStyle: ZecDenomStyle.upper).toString(),
+                      privacyModeEnabled: ref.watch(privacyModeProvider),
+                    ),
                     selectedPreset: _selectedPreset,
-                    errorText: _amountError ?? _globalError,
+                    waitLabel: waitLabel,
+                    waitDetails: wait?.details,
+                    errorText: waitLabel == null
+                        ? _amountError ?? _globalError
+                        : _globalError,
                     onAmountChanged: _handleAmountChanged,
                     onToggleMode: _isUsd || price != null ? _toggleMode : null,
                     onPresetSelected: _selectPreset,
@@ -414,7 +446,11 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
                 mode: _mode,
                 conversionText: conversionText,
                 selectedPreset: _selectedPreset,
-                errorText: _amountError ?? _globalError,
+                waitLabel: waitLabel,
+                waitDetails: wait?.details,
+                errorText: waitLabel == null
+                    ? _amountError ?? _globalError
+                    : _globalError,
                 isSubmitting: _submitting,
                 onAmountChanged: _handleAmountChanged,
                 onToggleMode: _isUsd || price != null ? _toggleMode : null,

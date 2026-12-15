@@ -18,7 +18,7 @@ import '../../providers/privacy_mode_provider.dart';
 import '../../providers/receive_address_provider.dart';
 import '../../providers/rpc_endpoint_provider.dart';
 import '../../providers/sync_provider.dart';
-import '../../rust/api/sync.dart' as rust_sync;
+import 'post_quantum_native.dart' as rust_sync;
 import '../send/screens/mobile/mobile_send_screen.dart'
     show MobileSendReviewDraftArgs;
 import '../send/services/send_flow.dart';

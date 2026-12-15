@@ -11,8 +11,6 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
-import 'package:zcash_wallet/src/providers/swap_storefront_allowlist_provider.dart';
-import '../../support/fake_swap_storefront_allowlist.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_shell.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_destinations.dart';
@@ -256,15 +254,8 @@ Future<void> _pumpApp(
       overrides: [
         appBootstrapProvider.overrideWithValue(_bootstrap),
         swapFeatureEnabledProvider.overrideWithValue(true),
-        if (hideSwapNavigation) ...[
-          iosSwapStorefrontRestrictionProvider.overrideWithValue(true),
-          swapStorefrontAllowlistProvider.overrideWith(
-            FakeSwapStorefrontAllowlist.new,
-          ),
-          iosStorefrontCountryCodeProvider.overrideWith(
-            (ref) => Stream.value('KOR'),
-          ),
-        ],
+        if (hideSwapNavigation)
+          iosSwapNavigationRestrictedProvider.overrideWithValue(true),
         swapStateProvider.overrideWith(() => notifier),
         syncProvider.overrideWith(
           () => FakeSyncNotifier(

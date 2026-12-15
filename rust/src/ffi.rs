@@ -840,8 +840,16 @@ mod tests {
             zcash_next_upgrade_activation_height(main.as_ptr(), nu7 - 1),
             nu7
         );
-        // Nothing is scheduled after NU7.
-        assert_eq!(zcash_next_upgrade_activation_height(main.as_ptr(), nu7), 0);
+        let nu8 = 3_685_000;
+        assert_eq!(
+            zcash_next_upgrade_activation_height(main.as_ptr(), nu7),
+            nu8
+        );
+        assert_eq!(
+            zcash_next_upgrade_activation_height(main.as_ptr(), nu8 - 1),
+            nu8
+        );
+        assert_eq!(zcash_next_upgrade_activation_height(main.as_ptr(), nu8), 0);
         assert_eq!(
             zcash_next_upgrade_activation_height(main.as_ptr(), u64::MAX),
             0

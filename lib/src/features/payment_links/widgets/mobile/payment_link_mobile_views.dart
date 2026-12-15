@@ -987,6 +987,7 @@ class PaymentLinkAmountMobileView extends StatelessWidget {
     this.onContinue,
     this.supportingText,
     this.supportingTextIsError = false,
+    this.waitDetails,
     this.title,
     this.subtitle,
     this.continueLabel,
@@ -999,6 +1000,7 @@ class PaymentLinkAmountMobileView extends StatelessWidget {
   final VoidCallback? onContinue;
   final String? supportingText;
   final bool supportingTextIsError;
+  final Widget? waitDetails;
   final String? title;
   final String? subtitle;
   final String? continueLabel;
@@ -1015,6 +1017,7 @@ class PaymentLinkAmountMobileView extends StatelessWidget {
       onBack: onBack,
       card: card,
       selector: cardSelector,
+      waitDetails: waitDetails,
       supportingText: supportingText,
       supportingTextIsError: supportingTextIsError,
       action: AppButton(
@@ -1926,6 +1929,7 @@ class _MobilePaymentLinkWizardFrame extends StatelessWidget {
     this.selector,
     this.supportingText,
     this.supportingTextIsError = false,
+    this.waitDetails,
   });
 
   final String title;
@@ -1936,6 +1940,7 @@ class _MobilePaymentLinkWizardFrame extends StatelessWidget {
   final Widget? selector;
   final String? supportingText;
   final bool supportingTextIsError;
+  final Widget? waitDetails;
 
   /// The stage is laid out at fixed Figma offsets while the CTA hangs off the
   /// bottom, so below this height the two would collide. The software keyboard
@@ -1947,6 +1952,7 @@ class _MobilePaymentLinkWizardFrame extends StatelessWidget {
     return contentBottom +
         AppSpacing.md +
         (supportingText == null ? 0.0 : _supportingTextAllowance) +
+        (waitDetails == null ? 0.0 : _supportingTextAllowance) +
         _buttonHeight +
         _bottomInset(context);
   }
@@ -1996,6 +2002,7 @@ class _MobilePaymentLinkWizardFrame extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ?waitDetails,
                 if (supportingText case final message?) ...[
                   Text(
                     message,

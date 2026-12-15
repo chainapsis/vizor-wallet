@@ -10,7 +10,7 @@ import '../features/ledger/services/ledger_app_readiness_service.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import '../rust/api/ledger.dart' as rust_ledger;
-import '../rust/api/sync.dart' as rust_sync;
+import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
 import 'rpc_endpoint_failover_provider.dart';
@@ -57,6 +57,7 @@ class QuantumSafeDiscovery {
     String accountUuid, {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
+    rust_sync.ensurePostQuantumBackendAvailable();
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
     final config = ref.read(rpcEndpointProvider);

@@ -35,6 +35,19 @@ Widget buildReceiveDesktopLiveShieldedUseCase(BuildContext context) =>
 Widget buildReceiveDesktopLiveTransparentUseCase(BuildContext context) =>
     const _ReceiveDesktopLiveHarness(type: ReceiveAddressType.transparent);
 
+/// NU8 remains enabled while displaying Shielded, so captures reserve the
+/// exact same stage as the Legacy and Post-quantum fixtures.
+Widget buildReceiveDesktopNu8ShieldedUseCase(BuildContext context) =>
+    const _ReceiveDesktopLiveHarness(
+      type: ReceiveAddressType.shielded,
+      bonsai: true,
+    );
+Widget buildReceiveMobileNu8ShieldedUseCase(BuildContext context) =>
+    const _ReceiveMobileHarness(
+      type: ReceiveAddressType.shielded,
+      bonsai: true,
+    );
+
 Widget buildReceiveDesktopQuantumSafeUseCase(BuildContext context) =>
     const _ReceiveDesktopLiveHarness(
       type: ReceiveAddressType.transparent,

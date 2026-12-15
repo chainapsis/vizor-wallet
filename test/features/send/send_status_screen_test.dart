@@ -562,6 +562,21 @@ void main() {
     },
   );
 
+  testWidgets('the Vault status toolbar returns to the Vault', (tester) async {
+    rustApi.executeResult = _executeResult(status: 'broadcasted');
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(_reviewArgs(fundingPool: 'quantum_safe_only')),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('vault-route'), findsOneWidget);
+    expect(_sendStatusTerminal(tester), isFalse);
+  });
+
   testWidgets('blocked pop routes home instead of popping', (tester) async {
     rustApi.executeResult = _executeResult(status: 'broadcasted');
 
@@ -1460,6 +1475,14 @@ Widget _harness(
     initialLocation: '/send/status',
     routes: [
       GoRoute(path: '/home', builder: (_, _) => const Text('home-route')),
+      GoRoute(
+        path: '/settings',
+        builder: (_, _) => const Text('settings-route'),
+      ),
+      GoRoute(
+        path: '/settings/quantum-safe-storage',
+        builder: (_, _) => const Text('vault-route'),
+      ),
       GoRoute(path: '/send', builder: (_, _) => const Text('send-route')),
       GoRoute(
         path: '/send/status',
@@ -1568,6 +1591,7 @@ AppBootstrapState _bootstrap(bool isHardware) {
 }
 
 SendReviewArgs _reviewArgs({
+  String? fundingPool,
   String address = _address,
   String addressType = 'unified',
   String? memo,
@@ -1577,6 +1601,7 @@ SendReviewArgs _reviewArgs({
   return SendReviewArgs(
     proposalId: BigInt.one,
     sendFlowId: 'test-send-flow',
+    fundingPool: fundingPool,
     proposalAccountUuid: 'test-account',
     address: address,
     addressType: addressType,

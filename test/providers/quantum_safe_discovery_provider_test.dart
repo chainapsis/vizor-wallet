@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'dart:async';
 import 'dart:io';
@@ -56,6 +57,7 @@ void main() {
         ),
       ),
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      postQuantumActiveProvider.overrideWithValue(bonsai),
       bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
       syncProvider.overrideWith(
         () => FakeSyncNotifier(SyncState(accountUuid: 'a')),

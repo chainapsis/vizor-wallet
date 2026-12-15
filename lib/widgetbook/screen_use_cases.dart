@@ -1,12 +1,15 @@
+import '../figma_compare/figma_compare_viewport.dart';
+import '../src/features/quantum_safe/screens/post_quantum_vault_views.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../src/core/storage/wallet_balance_cache.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import '../src/features/quantum_safe/quantum_safe_move_in.dart';
 import '../src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_screens.dart';
+import '../src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import '../src/features/home/widgets/desktop_home_setup_carousel.dart'
     show quantumVaultNoticeProvider;
 import '../src/core/formatting/address_display.dart' show truncatedAddress;
-import '../src/core/config/bonsai_regtest.dart';
 import '../src/core/navigation/external_action_guard_provider.dart';
 import '../src/core/layout/mobile/mobile_adaptive_frame.dart';
 import '../src/core/layout/mobile/mobile_navigation_scope.dart';
@@ -75,6 +78,8 @@ import '../src/features/accounts/screens/mobile/mobile_accounts_screen.dart';
 import '../src/features/accounts/screens/mobile/mobile_account_removal_passcode_screen.dart';
 import '../src/features/accounts/widgets/mobile/mobile_accounts_sheet.dart';
 import '../src/features/activity/swap_activity_row_items_provider.dart';
+import '../src/features/activity/swap_activity_row_mapper.dart';
+import '../src/features/swap/models/swap_models.dart';
 import '../src/features/activity/gift_card_activity_index.dart';
 import '../src/features/activity/screens/mobile/mobile_activity_screen.dart';
 import '../src/features/home/screens/home_screen.dart';
@@ -133,7 +138,7 @@ import '../src/providers/sync_failure.dart';
 import '../src/providers/spendable_wait_provider.dart';
 import '../src/providers/sync_provider.dart';
 import '../src/providers/zec_price_change_provider.dart';
-import '../src/rust/api/sync.dart' as rust_sync;
+import '../src/features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../src/services/biometric_unlock.dart';
 import '../src/providers/pending_activity_evidence_provider.dart';
 
@@ -1091,7 +1096,7 @@ Widget _buildSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
-      if (bonsai) bonsaiConfiguredProvider.overrideWithValue(true),
+      if (bonsai) postQuantumActiveProvider.overrideWithValue(true),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
       ),
@@ -1334,6 +1339,118 @@ Widget buildMobileHomeQuantumSafeUseCase(BuildContext context) =>
     _buildMobileHomeUseCase(
       accountState: _accountsDesignState,
       syncState: _homeQuantumSafeState(),
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+
+// Mixed states expose the loader, progress ring, and both transparent pool
+// badges in the real Home layout without wallet or network access.
+SyncState _homeRecentActivityDesignState() => _homeQuantumSafeState().copyWith(
+  recentTransactions: [
+    for (final (index, kind, pool) in [
+      (3, 'receiving', 'shielded'),
+      (1, 'sent', 'transparent'),
+      (0, 'received', 'quantum_safe'),
+    ])
+      rust_sync.TransactionInfo(
+        txidHex: 'preview-recent-design-$index',
+        minedHeight: BigInt.from(kind == 'receiving' ? 0 : 1000),
+        expiredUnmined: false,
+        accountBalanceDelta: 0,
+        fee: BigInt.zero,
+        feeState: rust_sync.TransactionFeeState.notApplicable,
+        detailsComplete: true,
+        provisional: false,
+        amountIncludesFee: false,
+        blockTime: BigInt.from(1800000000 + index),
+        isTransparent: pool != 'shielded',
+        txKind: kind,
+        displayAmount: BigInt.from(3110000000),
+        displayPool: pool,
+        activityPool: pool,
+        createdTime: BigInt.from(1800000000 + index),
+      ),
+  ],
+);
+
+List<SwapActivityRowItem> _homeRecentActivityDesignSwaps() => [
+  SwapActivityRowItem(
+    intentId: 'preview-recent-design-swap',
+    providerLabel: 'NEAR Intents',
+    sellAmountText: '31.10 ZEC',
+    receiveEstimateText: '100 USDC',
+    status: SwapIntentStatus.processing,
+    direction: SwapDirection.zecToExternal,
+    activityTimestamp: DateTime.fromMillisecondsSinceEpoch(1800000002000),
+  ),
+];
+
+Widget buildDesktopHomeRecentActivityDesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeRecentActivityDesignState(),
+      swapRows: _homeRecentActivityDesignSwaps(),
+      etaLabels: const {},
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+
+Widget buildMobileHomeRecentActivityDesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeRecentActivityDesignState(),
+      swapRows: _homeRecentActivityDesignSwaps(),
+      etaLabels: const {},
+      quantumSafe: true,
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+
+// Home visual fixtures keep upgrade and balance states independent of Rust.
+Widget buildDesktopHomeNu7DesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      zecUsdPrice: 70,
+    );
+Widget buildMobileHomeNu7DesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState(),
+      votingVisible: false,
+      constrainToPreviewFrame: false,
+    );
+Widget buildDesktopHomePqEmptyDesignUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState().copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.zero,
+          spendable: BigInt.zero,
+          tipHeight: 3428143,
+        ),
+      ),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      quantumSafe: true,
+      zecUsdPrice: 70,
+    );
+Widget buildMobileHomePqEmptyDesignUseCase(BuildContext context) =>
+    _buildMobileHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeQuantumSafeState().copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.zero,
+          spendable: BigInt.zero,
+          tipHeight: 3428143,
+        ),
+      ),
       quantumSafe: true,
       votingVisible: false,
       constrainToPreviewFrame: false,
@@ -3996,6 +4113,7 @@ Widget buildMobileHomeVotingHiddenUseCase(BuildContext context) =>
     buildMobileHomeDefaultUseCase(context, votingVisible: false);
 
 Widget _buildMobileHomeUseCase({
+  List<SwapActivityRowItem> swapRows = const [],
   bool adaptive = false,
   bool sidebarLocked = false,
   NativeMobileNavigationGeometry? geometryService,
@@ -4038,7 +4156,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
-      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      postQuantumActiveProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,
@@ -4131,7 +4249,7 @@ Widget _buildMobileHomeUseCase({
       zecPriceChange24hPctProvider.overrideWithValue(marketData.change24hPct),
       swapFeatureEnabledProvider.overrideWithValue(swapEnabled),
       swapActivityRowItemsProvider.overrideWith((ref, accountUuid) async {
-        return const [];
+        return swapRows;
       }),
       if (!inheritWalletState)
         giftCardActivityIndexProvider.overrideWith(
@@ -4176,6 +4294,7 @@ Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
     );
 
 Widget _buildDesktopHomeUseCase({
+  List<SwapActivityRowItem> swapRows = const [],
   Widget? previewChild,
   Map<String, ActivityEta>? etaLabels,
   required AccountState accountState,
@@ -4199,7 +4318,7 @@ Widget _buildDesktopHomeUseCase({
 }) {
   return ProviderScope(
     overrides: [
-      bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      postQuantumActiveProvider.overrideWithValue(quantumSafe),
       if (vaultNotice) quantumVaultNoticeProvider.overrideWithValue(true),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
@@ -4250,9 +4369,9 @@ Widget _buildDesktopHomeUseCase({
       ),
       zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       zecPriceChange24hPctProvider.overrideWithValue(13.12),
-      swapFeatureEnabledProvider.overrideWithValue(false),
+      swapFeatureEnabledProvider.overrideWithValue(swapRows.isNotEmpty),
       swapActivityRowItemsProvider.overrideWith((ref, accountUuid) async {
-        return const [];
+        return swapRows;
       }),
       giftCardActivityIndexProvider.overrideWith(
         (ref, accountUuid) async => giftCardActivityIndex,
@@ -5851,13 +5970,17 @@ class _MobilePreviewFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
-    final frameSize = constrainToDesignSize ? size : mediaQuery.size;
+    final capture = FigmaCompareViewport.contains(context);
+    final preserveInsets = capture || preserveWindowPadding;
+    final frameSize = capture || !constrainToDesignSize
+        ? mediaQuery.size
+        : size;
     final frame = ClipRect(
       child: MediaQuery(
         data: mediaQuery.copyWith(
           size: frameSize,
-          padding: preserveWindowPadding ? mediaQuery.padding : safeAreaPadding,
-          viewPadding: preserveWindowPadding
+          padding: preserveInsets ? mediaQuery.padding : safeAreaPadding,
+          viewPadding: preserveInsets
               ? mediaQuery.viewPadding
               : safeAreaPadding,
         ),
@@ -5867,7 +5990,7 @@ class _MobilePreviewFrame extends StatelessWidget {
         ),
       ),
     );
-    if (!constrainToDesignSize) return frame;
+    if (capture || !constrainToDesignSize) return frame;
     return Center(
       child: SizedBox.fromSize(size: size, child: frame),
     );
@@ -7740,7 +7863,7 @@ Widget buildSettingsViewingKeyChoiceUseCase(BuildContext context) =>
 Widget buildMobileSettingsViewingKeyChoiceUseCase(BuildContext context) =>
     buildMobileSettingsViewingKeyRevealUseCase(context, type: null);
 
-// ── Quantum-Safe storage (Bonsai Regtest) ─────────────────────────────
+// ── Post-quantum storage (Bonsai Regtest) ─────────────────────────────
 
 final _previewQuantumSafeMove = QuantumSafeMoveIn(
   accountUuid: 'preview-account-1',
@@ -7767,7 +7890,17 @@ Widget _buildQuantumSafeUseCase(
   SyncState? syncState,
 }) => ProviderScope(
   overrides: [
-    bonsaiConfiguredProvider.overrideWithValue(true),
+    postQuantumActiveProvider.overrideWithValue(true),
+    vaultCachedReceiverProvider.overrideWith(
+      (ref, account) async => _vaultAddress,
+    ),
+    postQuantumWithdrawReceiverProvider.overrideWithValue(
+      (ref, account) async => _accountsDesignState.activeAddress!,
+    ),
+    postQuantumWithdrawMaxProvider.overrideWithValue(
+      (ref, account, address) async => BigInt.from(14313056200),
+    ),
+    zecHomeUsdUnitPriceProvider.overrideWithValue(70),
     quantumSafeMoveInLoaderProvider.overrideWithValue(
       (ref, account) async => _previewQuantumSafeMove,
     ),
@@ -7847,7 +7980,7 @@ Widget buildMobileQuantumSafeBeforeMoveUseCase(BuildContext context) =>
       mobile: true,
     );
 
-// ── Quantum vault v2 (Bonsai Regtest) ─────────────────────────────────
+// ── Post-quantum vault v2 (Bonsai Regtest) ─────────────────────────────────
 // Presentational pages from the v2 wireframes, shown only through capture
 // scenarios. Amounts follow the wireframes: 12.30 shielded + 0.18
 // transparent on Home; 12.00 + 0.45 on Move in; 1.20 already in the vault.
@@ -7911,7 +8044,7 @@ Widget _vaultPage(Widget page, {bool funded = false}) =>
     _buildQuantumSafeUseCase(
       kQuantumSafeStorageRoute,
       page,
-      mobile: false,
+      mobile: kAppFormFactor == AppFormFactor.mobile,
       syncState: funded ? _vaultFundedState() : _vaultBeforeState(),
     );
 
@@ -7940,7 +8073,6 @@ Widget buildQuantumVaultMoveInUseCase(
     source: source,
     shieldedText: '12.00',
     transparentText: '0.45',
-    totalText: '12.45',
     amountText: source == QuantumVaultSource.shielded ? '12.00' : '0.45',
     fiatText: source == QuantumVaultSource.shielded ? r'$3,961.56' : r'$148.56',
     vaultAddress: _vaultAddress,
@@ -7970,7 +8102,10 @@ Widget _vaultReview(QuantumVaultMoveKind kind) {
       shieldedText: '12.00',
       transparentText: '0.45',
       feeText: fee,
-      vaultAddressText: truncatedAddress(_vaultAddress),
+      vaultAddressText: _vaultAddress,
+      pictureId: _accountsDesignState.activeAccount?.profilePictureId,
+      onConfirm: () {},
+      onCancel: () {},
     ),
   );
 }
@@ -8003,12 +8138,137 @@ Widget buildQuantumVaultDoneUseCase(BuildContext context) =>
     _vaultStatus(completed: true);
 
 Widget buildQuantumVaultMoveOutUseCase(BuildContext context) => _vaultPage(
-  const QuantumVaultMoveOutView(
+  QuantumVaultMoveOutView(
     amountText: '1.20',
     fiatText: r'$396.00',
-    coins: 2,
+    address: _accountsDesignState.activeAddress!,
+    pictureId: _accountsDesignState.activeAccount?.profilePictureId,
+    onConfirm: () {},
+    onCancel: () {},
     feeText: '0.0053',
-    receiveText: '1.1947',
+    receiveText: '1.20',
   ),
   funded: true,
 );
+
+Widget buildPostQuantumIntroCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeStorageRoute,
+      PostQuantumIntroView(onContinue: () {}, onAbout: () {}),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
+Widget buildPostQuantumAboutCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeStorageRoute,
+      PostQuantumIntroView(about: true, onAbout: () {}),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
+Widget buildPostQuantumVaultCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeStorageRoute,
+      PostQuantumVaultView(
+        onSend: () {},
+        onDeposit: () {},
+        onWithdraw: () {},
+        onReceive: () {},
+        onAbout: () {},
+        amountText: '143.133312',
+        hasFunds: true,
+        phase: 0,
+      ),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
+Widget buildPostQuantumVaultPhaseCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeStorageRoute,
+      PostQuantumVaultView(
+        onSend: () {},
+        onDeposit: () {},
+        onWithdraw: () {},
+        onReceive: () {},
+        onAbout: () {},
+        amountText: '143.133312',
+        hasFunds: true,
+        phase: .5,
+      ),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
+Widget buildPostQuantumVaultEmptyCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeStorageRoute,
+      PostQuantumVaultView(
+        amountText: '0',
+        hasFunds: false,
+        phase: 0,
+        onDeposit: () {},
+        onReceive: () {},
+        onAbout: () {},
+      ),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );
+Widget buildPostQuantumDepositedCapture(BuildContext context) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(disableAnimations: false),
+  child: buildMobileVaultSuccess(
+    context,
+    withdrawing: false,
+    onDone: () {},
+    onActivity: () {},
+  ),
+);
+Widget buildPostQuantumWithdrawnCapture(BuildContext context) => MediaQuery(
+  data: MediaQuery.of(context).copyWith(disableAnimations: false),
+  child: buildMobileVaultSuccess(
+    context,
+    withdrawing: true,
+    onDone: () {},
+    onActivity: () {},
+  ),
+);
+
+Widget buildPostQuantumWithdrawCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumVaultMoveOutRoute,
+      const QuantumVaultMoveOutRoute(),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+      syncState: _homeSyncedState(ironwoodBalance: BigInt.from(1200000000))
+          .copyWith(
+            quantumSafeTotalBalance: BigInt.from(14313331200),
+            quantumSafeBalance: BigInt.from(14313331200),
+            hasQuantumSafeBalanceData: true,
+          ),
+    );
+
+Widget buildPostQuantumPickerCapture(BuildContext context) =>
+    buildPostQuantumDepositCapture(context, picker: true);
+
+Widget buildPostQuantumDepositCapture(
+  BuildContext context, {
+  bool picker = false,
+}) => _buildQuantumSafeUseCase(
+  kQuantumSafeMoveInRoute,
+  const QuantumVaultMoveInRoute(),
+  mobile: kAppFormFactor == AppFormFactor.mobile,
+  syncState:
+      _homeSyncedState(
+        ironwoodBalance: picker ? BigInt.from(12333000000) : BigInt.zero,
+        transparentBalance: BigInt.from(picker ? 123000000 : 1312331200),
+      ).copyWith(
+        quantumSafeTotalBalance: BigInt.zero,
+        quantumSafeBalance: BigInt.zero,
+        hasQuantumSafeBalanceData: true,
+      ),
+);
+
+Widget buildPostQuantumBeforeMoveCapture(BuildContext context) =>
+    _buildQuantumSafeUseCase(
+      kQuantumSafeBeforeMoveRoute,
+      QuantumVaultBeforeMoveRoute(
+        draft: QuantumVaultMoveDraft(
+          accountUuid: _accountsDesignState.activeAccountUuid!,
+          source: QuantumVaultSource.shielded,
+          address: _vaultAddress,
+          amountZatoshi: BigInt.from(1200000000),
+        ),
+      ),
+      mobile: kAppFormFactor == AppFormFactor.mobile,
+    );

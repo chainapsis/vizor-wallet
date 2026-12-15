@@ -23,6 +23,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
+import 'support/bonsai_flow.dart' show homeQuantumSafeTotalText;
 import 'support/desktop_regtest_flow.dart'
     show enterAppText, pumpUntil, tapAppButton;
 
@@ -401,9 +402,7 @@ void main() {
       );
       await _screenshot(tester, 'receipt-spendable');
       expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('home_quantum_safe_total')))
-            .data,
+        homeQuantumSafeTotalText(tester),
         '0.50 $kZcashDefaultCurrencyTicker',
       );
 

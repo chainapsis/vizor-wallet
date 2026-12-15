@@ -12,6 +12,7 @@ BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) =>
     ? sync.displayIronwoodBalance + sync.displayIronwoodPendingBalance
     : sync.displayShieldedBalance;
 
+// TODO(bonsai-merge): owners to choose the Home balance headline (shielded only vs total).
 /// The total Home's card shows: [homeDisplayedBalance] plus the transparent
 /// amount Home names and the Quantum-Safe total when it is known. An unknown
 /// amount adds nothing. The desktop sidebar shows this same value, so the two

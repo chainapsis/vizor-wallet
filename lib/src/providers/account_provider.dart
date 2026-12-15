@@ -35,7 +35,7 @@ import '../features/payment_links/services/payment_link_received_store.dart';
 import '../features/payment_links/models/vizor_payment_link.dart';
 import '../features/payment_links/services/payment_link_recovery_store.dart';
 import '../features/voting/voting_flow_models.dart';
-import '../rust/api/sync.dart' as rust_sync;
+import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../rust/api/voting.dart' as rust_voting;
 import '../rust/api/wallet.dart' as rust_wallet;
 import 'account_models.dart';

@@ -1,3 +1,4 @@
+import '../../features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,6 +56,7 @@ import '../../features/send/services/send_flow.dart'
         LedgerBroadcastArgs,
         SendReviewArgs,
         sanitisePaymentRequestLabel;
+import '../../features/send/models/send_funding.dart';
 import '../../features/send/models/send_prefill_args.dart';
 import '../../features/send/screens/mobile/mobile_send_screen.dart';
 import '../../features/send/screens/mobile/mobile_send_status_screen.dart';
@@ -237,7 +239,7 @@ List<RouteBase> _walletRoutes() {
       path: kQuantumSafeStorageRoute,
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
-        child: const QuantumSafeStorageScreen(),
+        child: const QuantumVaultStorageRoute(),
       ),
     ),
     GoRoute(
@@ -251,7 +253,7 @@ List<RouteBase> _walletRoutes() {
       path: kQuantumSafeMoveInRoute,
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
-        child: const QuantumSafeMoveInScreen(),
+        child: const QuantumVaultMoveInRoute(),
       ),
     ),
     GoRoute(
@@ -259,10 +261,34 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         child: switch (state.extra) {
-          final QuantumSafeMoveIn move => QuantumSafeBeforeMoveScreen(
-            move: move,
+          final QuantumVaultMoveDraft draft => QuantumVaultBeforeMoveRoute(
+            draft: draft,
           ),
-          _ => const QuantumSafeMoveInScreen(),
+          _ => const QuantumVaultMoveInRoute(),
+        },
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultMoveOutRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultMoveOutRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultAddressRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultAddressRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultReviewRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: switch (state.extra) {
+          final SendReviewArgs args => QuantumVaultReviewRoute(args: args),
+          _ => const QuantumVaultMoveInRoute(),
         },
       ),
     ),
@@ -292,6 +318,9 @@ List<RouteBase> _walletRoutes() {
           key: payloadScopedPageKey(state, prefill?.id),
           child: MobileSendScreen(
             useRouteSteps: true,
+            initialFundingPool: prefill?.fromVault == true
+                ? SendFunding.vault.pool
+                : null,
             initialRecipient:
                 prefill?.address ?? (extra is String ? extra : null),
             initialAmountStep: prefill?.source == kPaymentUriPrefillSource,

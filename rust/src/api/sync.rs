@@ -974,7 +974,7 @@ pub struct WalletBalance {
     pub locked: u64,
     /// Sum of spendable + locked + pending balances across all pools.
     pub total: u64,
-    /// The shielded pending value that waits only on confirmations, by
+    /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
     /// while the wallet still has older blocks to scan; pending value it does
     /// not list has no known wait.
@@ -984,9 +984,11 @@ pub struct WalletBalance {
     pub pending_spendable_tip_height: u32,
 }
 
-/// Shielded funds one transaction gave the account that are short of
+/// Funds one transaction gave the account that are short of
 /// confirmations: its change, or what it received.
 pub struct PendingSpendableEntry {
+    /// sapling, orchard, ironwood or quantum_safe.
+    pub pool: String,
     /// As [`TransactionInfo::txid_hex`].
     pub txid_hex: String,
     /// Change from the account's own transaction, not funds received.
@@ -1029,12 +1031,16 @@ pub struct BlockMetaInfo {
 /// the kind it decoded to, but its encoding belongs to a network other than
 /// the one this build talks to. For input that is not an address we can send
 /// to at all, `address_type` is `"invalid"` and `wrong_network` is false.
+#[frb]
 pub struct AddressValidationResult {
     pub is_valid: bool,
     pub address_type: String,
     pub wrong_network: bool,
     /// Equivalent TEX address for a valid P2PKH recipient; absent for every other kind.
     pub tex_address: Option<String>,
+    /// This recipient cannot be paid from a Post-quantum vault.
+    #[frb(default = false)]
+    pub vault_unsupported: bool,
 }
 
 // ======================== Panic Guard ========================
@@ -1217,7 +1223,10 @@ pub fn get_balance(
 ) -> Result<WalletBalance, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let (b, pending_spendable) =
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        #[allow(unused_mut)]
+        let (b, mut pending_spendable) =
             wallet_sync::get_wallet_balance_with_pending(&db_path, network, &account_uuid)?;
         let availability = match b.availability {
             wallet_sync::WalletBalanceAvailability::Available => {
@@ -1264,7 +1273,11 @@ pub fn get_balance(
         let mut quantum = None;
         #[cfg(feature = "bonsai-regtest")]
         if crate::wallet::network::bonsai_activation(network).is_some() {
-            quantum = wallet_sync::bonsai::balance(&db_path, &account_uuid)?;
+            quantum = wallet_sync::bonsai::balance_with_pending(
+                &db_path,
+                &account_uuid,
+                &mut pending_spendable,
+            )?;
         }
         Ok(WalletBalance {
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
@@ -1297,6 +1310,7 @@ pub fn get_balance(
                 .entries
                 .into_iter()
                 .map(|entry| PendingSpendableEntry {
+                    pool: entry.pool.into(),
                     txid_hex: hex::encode(&entry.txid),
                     is_change: entry.is_change,
                     value: entry.value,
@@ -1334,11 +1348,13 @@ pub fn validate_address(
             Ok(wallet_sync::AddressValidation::Valid {
                 address_type,
                 tex_address,
+                vault_unsupported,
             }) => Ok(AddressValidationResult {
                 is_valid: true,
                 address_type,
                 wrong_network: false,
                 tex_address,
+                vault_unsupported,
             }),
             Ok(wallet_sync::AddressValidation::WrongNetwork { address_type }) => {
                 Ok(AddressValidationResult {
@@ -1346,6 +1362,7 @@ pub fn validate_address(
                     address_type,
                     wrong_network: true,
                     tex_address: None,
+                    vault_unsupported: true,
                 })
             }
             Err(_) => Ok(AddressValidationResult {
@@ -1353,6 +1370,7 @@ pub fn validate_address(
                 address_type: "invalid".into(),
                 wrong_network: false,
                 tex_address: None,
+                vault_unsupported: true,
             }),
         }
     })
@@ -1785,13 +1803,28 @@ fn api_proposal_result(result: wallet_sync::ProposalResult) -> ProposalResult {
     }
 }
 
-/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
+// Service payments must use ordinary shielded notes even when a recipient or
+// a balance change would cause Send to switch to public inputs. This policy
+// works before NU8 and does not require the Bonsai feature.
+const SHIELDED_ONLY: &str = "shielded_only";
+
+fn api_send_max_result(r: wallet_sync::SendMaxEstimateResult) -> SendMaxEstimateResult {
+    SendMaxEstimateResult {
+        amount_zatoshi: r.amount_zatoshi,
+        fee_zatoshi: r.fee_zatoshi,
+        needs_sapling_params: r.needs_sapling_params,
+    }
+}
+
 fn require_bonsai_funding(
     network: WalletNetwork,
     pool: &str,
     memo: Option<&str>,
 ) -> Result<(), String> {
-    if !matches!(pool, "ironwood" | "quantum_safe" | "transparent") {
+    if !matches!(
+        pool,
+        "ironwood" | "quantum_safe" | "quantum_safe_only" | "transparent"
+    ) {
         return Err("Unsupported Quantum-Safe funding source".into());
     }
     if memo.is_some_and(|m| !m.is_empty()) {
@@ -1822,6 +1855,8 @@ pub fn propose_quantum_safe_shield(
 ) -> Result<QuantumSafeShieldProposal, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
         require_bonsai_funding(network, "quantum_safe", None)?;
         #[cfg(feature = "bonsai-regtest")]
         {
@@ -1855,6 +1890,8 @@ pub fn propose_quantum_safe_conversion(
             return Err("Unsupported conversion source".into());
         }
         let network = parse_network_and_migrate(&db_path, &network)?;
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
         require_bonsai_funding(network, "quantum_safe", None)?;
         #[cfg(feature = "bonsai-regtest")]
         {
@@ -1888,6 +1925,22 @@ pub fn propose_send(
 ) -> Result<ProposalResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::propose_send_for_purpose(
+                &db_path,
+                network,
+                &account_uuid,
+                &send_flow_id,
+                &to_address,
+                amount_zatoshi,
+                memo.as_deref(),
+                wallet_sync::SendPurpose::Ordinary,
+            )
+            .map(api_proposal_result)
+            .map_err(Into::into);
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -1909,13 +1962,23 @@ pub fn propose_send(
                         &send_flow_id,
                     )?
                 } else {
-                    wallet_sync::bonsai::propose(
-                        &db_path,
-                        &account_uuid,
-                        &to_address,
-                        amount_zatoshi,
-                        &send_flow_id,
-                    )?
+                    if pool == "quantum_safe_only" {
+                        wallet_sync::bonsai::propose_pq(
+                            &db_path,
+                            &account_uuid,
+                            &to_address,
+                            amount_zatoshi,
+                            &send_flow_id,
+                        )?
+                    } else {
+                        wallet_sync::bonsai::propose(
+                            &db_path,
+                            &account_uuid,
+                            &to_address,
+                            amount_zatoshi,
+                            &send_flow_id,
+                        )?
+                    }
                 };
                 return Ok(api_proposal_result(proposal));
             }
@@ -1970,6 +2033,19 @@ pub fn estimate_fee(
 ) -> Result<u64, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::estimate_shielded_fee(
+                &db_path,
+                network,
+                &account_uuid,
+                &to_address,
+                amount_zatoshi,
+                memo.as_deref(),
+            )
+            .map_err(Into::into);
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -1989,12 +2065,21 @@ pub fn estimate_fee(
                         Some(amount_zatoshi),
                     )?
                 } else {
-                    wallet_sync::bonsai::quote(
-                        &db_path,
-                        &account_uuid,
-                        &to_address,
-                        Some(amount_zatoshi),
-                    )?
+                    if pool == "quantum_safe_only" {
+                        wallet_sync::bonsai::quote_pq(
+                            &db_path,
+                            &account_uuid,
+                            &to_address,
+                            Some(amount_zatoshi),
+                        )?
+                    } else {
+                        wallet_sync::bonsai::quote(
+                            &db_path,
+                            &account_uuid,
+                            &to_address,
+                            Some(amount_zatoshi),
+                        )?
+                    }
                 };
                 return Ok(fee);
             }
@@ -2022,6 +2107,20 @@ pub fn estimate_send_max(
 ) -> Result<SendMaxEstimateResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
+        #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        if funding_pool.as_deref() == Some(SHIELDED_ONLY) {
+            return wallet_sync::estimate_send_max_for_purpose(
+                &db_path,
+                network,
+                &account_uuid,
+                &to_address,
+                memo.as_deref(),
+                wallet_sync::SendPurpose::Ordinary,
+            )
+            .map(api_send_max_result)
+            .map_err(Into::into);
+        }
         if let Some(pool) = funding_pool.as_deref() {
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
@@ -2041,7 +2140,11 @@ pub fn estimate_send_max(
                         None,
                     )?
                 } else {
-                    wallet_sync::bonsai::quote(&db_path, &account_uuid, &to_address, None)?
+                    if pool == "quantum_safe_only" {
+                        wallet_sync::bonsai::quote_pq(&db_path, &account_uuid, &to_address, None)?
+                    } else {
+                        wallet_sync::bonsai::quote(&db_path, &account_uuid, &to_address, None)?
+                    }
                 };
                 return Ok(SendMaxEstimateResult {
                     amount_zatoshi: amount,
@@ -2057,11 +2160,7 @@ pub fn estimate_send_max(
             &to_address,
             memo.as_deref(),
         )?;
-        Ok(SendMaxEstimateResult {
-            amount_zatoshi: r.amount_zatoshi,
-            fee_zatoshi: r.fee_zatoshi,
-            needs_sapling_params: r.needs_sapling_params,
-        })
+        Ok(api_send_max_result(r))
     })
 }
 
@@ -2109,11 +2208,7 @@ pub fn estimate_payment_link_claim_max(
             None,
             wallet_sync::SendPurpose::PaymentLinkClaim,
         )?;
-        Ok(SendMaxEstimateResult {
-            amount_zatoshi: r.amount_zatoshi,
-            fee_zatoshi: r.fee_zatoshi,
-            needs_sapling_params: r.needs_sapling_params,
-        })
+        Ok(api_send_max_result(r))
     })
 }
 
@@ -4420,10 +4515,13 @@ pub fn bonsai_keystone_key_request(
                 return Err("Quantum-Safe payments are not activated on this network".into());
             }
             let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-            rt.block_on(wallet_sync::bonsai::keystone::key_request(
-                &db_path,
-                &lightwalletd_url,
-                &account_uuid,
+            rt.block_on(crate::wallet::network::in_pq_network(
+                network,
+                wallet_sync::bonsai::keystone::key_request(
+                    &db_path,
+                    &lightwalletd_url,
+                    &account_uuid,
+                ),
             ))
         }
         #[cfg(not(feature = "bonsai-hardware"))]
@@ -4448,6 +4546,7 @@ pub fn bonsai_keystone_provision(
             if crate::wallet::network::bonsai_activation(network).is_none() {
                 return Err("Quantum-Safe payments are not activated on this network".into());
             }
+            let _pq_network = crate::wallet::network::enter_pq_network(network);
             wallet_sync::bonsai::keystone::provision(&db_path, &account_uuid, &reply)
         }
         #[cfg(not(feature = "bonsai-hardware"))]
@@ -4603,21 +4702,24 @@ pub fn refresh_bonsai_account(
     mnemonic_bytes: Option<Vec<u8>>,
     password: Option<String>,
 ) -> Result<bool, String> {
+    let mnemonic_bytes = mnemonic_bytes.map(Zeroizing::new);
+    let password = password.map(|password| Zeroizing::new(password.into_bytes()));
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         #[cfg(feature = "bonsai-regtest")]
+        let _pq_network = crate::wallet::network::enter_pq_network(network);
+        #[cfg(feature = "bonsai-regtest")]
         {
-            if network != crate::wallet::network::bonsai_network() {
+            if crate::wallet::network::bonsai_activation(network).is_none() {
                 return Err("Quantum-Safe payments are not configured for this network".into());
             }
             let seed = if let Some(bytes) = mnemonic_bytes {
-                let bytes = Zeroizing::new(bytes);
                 Some(keys::mnemonic_bytes_to_seed(&bytes)?)
             } else if let Some(password) = password {
                 Some(secret_store::seed_from_macos_stored_mnemonic(
                     network,
                     &account_uuid,
-                    Zeroizing::new(password.into_bytes()),
+                    password,
                 )?)
             } else {
                 None

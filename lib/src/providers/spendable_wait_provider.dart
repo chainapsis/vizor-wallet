@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/zcash/block_spacing.dart';
 import '../core/zcash/spendable_wait.dart';
 import '../features/migration/providers/ironwood_migration_announcement_provider.dart';
+import '../features/send/models/send_funding.dart';
 import 'account_provider.dart';
 import 'block_spacing_provider.dart';
 import 'sync_provider.dart';
 
 typedef _Waiting = ({
   BigInt availableNow,
+  BigInt ironwood,
+  BigInt? vault,
+  bool migrating,
   PendingSpendable pending,
   int scannedHeight,
   BlockSpacing spacing,
@@ -18,8 +22,7 @@ typedef _Waiting = ({
 /// waiting on confirmations in the same balance read.
 ///
 /// Null without a balance read this session, and after a failed sync, which
-/// no longer follows the chain tip the waits are counted to. Also null while a migration limits sends
-/// to Ironwood, where the pools are not interchangeable.
+/// no longer follows the chain tip the waits are counted to.
 final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
   ref,
   accountUuid,
@@ -32,6 +35,8 @@ final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
         readable:
             sync.hasBalanceData && sync.failure == null && sync.error == null,
         availableNow: sync.spendableBalance,
+        ironwood: sync.ironwoodBalance,
+        vault: sync.hasQuantumSafeBalanceData ? sync.quantumSafeBalance : null,
         pending: sync.pendingSpendable,
         scannedHeight: sync.scannedHeight,
       );
@@ -39,11 +44,12 @@ final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
   );
   if (!sync.readable) return null;
   final migration = ref.watch(ironwoodHomeMigrationPresentationProvider);
-  if (migration.mode == IronwoodHomeMigrationCtaMode.resume &&
-      migration.accountUuid == accountUuid) {
-    return null;
-  }
   return (
+    migrating:
+        migration.mode == IronwoodHomeMigrationCtaMode.resume &&
+        migration.accountUuid == accountUuid,
+    ironwood: sync.ironwood,
+    vault: sync.vault,
     availableNow: sync.availableNow,
     pending: sync.pending,
     scannedHeight: sync.scannedHeight,
@@ -51,15 +57,41 @@ final _waitingProvider = Provider.autoDispose.family<_Waiting?, String?>((
   );
 });
 
-/// Shielded funds [accountUuid] holds but cannot spend yet, and when they
-/// can be spent.
+/// Preserve the original provider and its overrides for ordinary sends.
 final spendableWaitProvider = Provider.autoDispose
-    .family<SpendableWait?, String?>((ref, accountUuid) {
+    .family<SpendableWait?, String?>(
+      (ref, accountUuid) =>
+          ref.watch(_fundingWaitProvider((accountUuid, SendFunding.shielded))),
+    );
+
+Provider<SpendableWait?> waitForFunding(
+  String? accountUuid,
+  SendFunding funding,
+) => funding == SendFunding.shielded
+    ? spendableWaitProvider(accountUuid)
+    : _fundingWaitProvider((accountUuid, funding));
+
+final _fundingWaitProvider = Provider.autoDispose
+    .family<SpendableWait?, (String?, SendFunding)>((ref, key) {
+      final (accountUuid, funding) = key;
       final waiting = ref.watch(_waitingProvider(accountUuid));
       if (waiting == null) return null;
+      final available = switch (funding) {
+        SendFunding.shielded => waiting.migrating ? null : waiting.availableNow,
+        SendFunding.ironwood => waiting.ironwood,
+        SendFunding.vault => waiting.vault,
+      };
+      if (available == null) return null;
       return spendableWaitOf(
-        availableNow: waiting.availableNow,
-        pending: waiting.pending,
+        availableNow: available,
+        pending: waiting.pending.wherePool(
+          (pool) => switch (funding) {
+            SendFunding.shielded =>
+              pool == 'sapling' || pool == 'orchard' || pool == 'ironwood',
+            SendFunding.ironwood => pool == 'ironwood',
+            SendFunding.vault => pool == 'quantum_safe',
+          },
+        ),
         scannedHeight: waiting.scannedHeight,
         spacing: waiting.spacing,
       );
@@ -71,7 +103,11 @@ final receivedSpendableWaitsProvider = Provider.autoDispose
       final waiting = ref.watch(_waitingProvider(accountUuid));
       if (waiting == null) return const {};
       return receivedSpendableWaits(
-        pending: waiting.pending,
+        pending: waiting.pending.wherePool(
+          (pool) => pool == 'quantum_safe'
+              ? waiting.vault != null
+              : !waiting.migrating,
+        ),
         scannedHeight: waiting.scannedHeight,
         spacing: waiting.spacing,
       );

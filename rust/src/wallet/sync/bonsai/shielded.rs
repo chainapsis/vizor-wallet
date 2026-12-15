@@ -309,6 +309,8 @@ pub(super) fn register(
     REQUESTS.lock().map_err(error)?.insert(
         handle,
         Request {
+            state: RequestState::Ready,
+            network: bonsai_network(),
             path: path.into(),
             account: id,
             flow: flow.into(),

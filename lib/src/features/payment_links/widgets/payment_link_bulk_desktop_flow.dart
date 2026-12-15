@@ -45,6 +45,8 @@ class PaymentLinkBulkDesktopFlow extends StatelessWidget {
     required this.onCreate,
     required this.onBack,
     this.onRetry,
+    this.waitDetails,
+    this.waitLabel,
     this.waitingForSync = false,
     this.isLedger = false,
     this.mixedArtworks,
@@ -82,6 +84,8 @@ class PaymentLinkBulkDesktopFlow extends StatelessWidget {
   final VoidCallback? onCreate;
   final VoidCallback onBack;
   final VoidCallback? onRetry;
+  final Widget? waitDetails;
+  final String? waitLabel;
 
   /// The fee waits for wallet sync; shown as pending rather than an error.
   final bool waitingForSync;
@@ -241,7 +245,7 @@ class PaymentLinkBulkDesktopFlow extends StatelessWidget {
       trailing: !reviewing && onPressed != null
           ? const AppIcon(AppIcons.chevronForward)
           : null,
-      child: Text(label),
+      child: Text(waitLabel ?? label),
     );
   }
 
@@ -316,6 +320,7 @@ class PaymentLinkBulkDesktopFlow extends StatelessWidget {
             ),
           ),
         ),
+        ?waitDetails,
       ],
     );
   }

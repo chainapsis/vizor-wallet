@@ -272,7 +272,7 @@ void main() {
 
     for (final prefix in ['tu1', 'tutest1', 'turegtest1']) {
       test(
-        '$prefix requests keep the Quantum-Safe label and cannot carry a memo',
+        '$prefix requests keep the Post-quantum label and cannot carry a memo',
         () {
           final address = '${prefix}samplequantumsafereceiver';
           final view = ZecRequestDraft(

@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/review_buttons_stack.dart';
 import 'package:zcash_wallet/src/core/widgets/untranslated_details.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -404,20 +405,28 @@ String quantumSafeAmountText(BigInt zatoshi) => ZecAmount.fromZatoshi(
   zatoshi,
 ).compactBalancePretty(denomStyle: ZecDenomStyle.upper).toString();
 
-/// Checks the rendered Quantum-Safe total in Home's breakdown and the live
-/// spendable balance behind it. Available funds have no separate Home label.
+/// The amount Home's Post-quantum row shows, without its pool label, or null
+/// when the row is hidden.
+String? homeQuantumSafeTotalText(WidgetTester tester) {
+  final label = find.descendant(
+    of: find.byType(PostQuantumHomeRow),
+    matching: find.byType(Text),
+  );
+  if (!tester.any(label)) return null;
+  return tester.widget<Text>(label.first).data?.split(': ').last;
+}
+
+/// Checks the rendered Post-quantum total on Home and the live spendable
+/// balance behind it. Available funds have no separate Home label.
 Future<void> waitForQuantumSafeBalance(
   WidgetTester tester, {
   required BigInt total,
   BigInt? available,
   Duration timeout = const Duration(minutes: 5),
 }) async {
-  if (!tester.any(find.byKey(const ValueKey('home_balance_breakdown_rows')))) {
-    await tapAppWidget(tester, const ValueKey('home_balance_breakdown_toggle'));
-  }
   String describe() {
     final state = _syncState(tester);
-    return 'total=${textForKey(tester, const ValueKey('home_quantum_safe_total'))} '
+    return 'total=${homeQuantumSafeTotalText(tester)} '
         'state(total=${state?.quantumSafeTotalBalance}, '
         'spendable=${state?.quantumSafeBalance}, '
         'known=${state?.hasQuantumSafeBalanceData}, '
@@ -432,10 +441,7 @@ Future<void> waitForQuantumSafeBalance(
   var polls = 0;
   while (DateTime.now().isBefore(deadline)) {
     final state = _syncState(tester);
-    final shownTotal = textForKey(
-      tester,
-      const ValueKey('home_quantum_safe_total'),
-    );
+    final shownTotal = homeQuantumSafeTotalText(tester);
     final totalOk =
         state != null &&
         state.hasQuantumSafeBalanceData &&

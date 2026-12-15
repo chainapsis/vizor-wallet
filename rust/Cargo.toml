@@ -306,6 +306,8 @@ opt-level = 3
 opt-level = 3
 
 [features]
+# Post-quantum support is always built; NU8 activation turns it on at runtime.
+default = ["bonsai-regtest"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 # Quantum vault signing with a Keystone or Ledger. Off by default, so release builds
 # leave it out; app builds turn it on with VIZOR_BONSAI_HARDWARE=1. See

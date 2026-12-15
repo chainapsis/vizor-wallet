@@ -331,6 +331,45 @@ fn live_tip_extends_expiry_without_reviving_expired_proposal() {
 }
 
 #[test]
+fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() {
+    let network = WalletNetwork::Main;
+    let tip = 3_676_059;
+    // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
+    let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
+    let resolved = sync_engine::ResolvedSendNetwork {
+        network: crate::wallet::network::RuntimeNetwork::from_base(network),
+        tip_height: tip,
+        skipped_pending: Some(pending),
+    };
+    for target in [tip - 1, tip + 1] {
+        assert!(send_precedes_upgrade(network, target.into(), pending));
+        assert_eq!(
+            checked_shielding_expiry(resolved, target.into()).unwrap(),
+            (tip + 121).into()
+        );
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    crate::wallet::keys::ensure_db_initialized(path, network).unwrap();
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip);
+    assert!(shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip + 1);
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+
+    // A wallet one block ahead cannot extend the shortcut into the upgrade.
+    assert!(!send_precedes_upgrade(network, (tip + 2).into(), pending));
+    assert_eq!(
+        checked_shielding_expiry(resolved, (tip + 2).into()).unwrap_err(),
+        network_upgrade::SEND_HOLD_MESSAGE
+    );
+    // A stale proposal must use the live target for its expiry.
+    let closer = sync_engine::PendingUpgrade::for_test(network, tip, tip + 121);
+    assert!(!send_precedes_upgrade(network, (tip - 1).into(), closer));
+}
+
+#[test]
 fn nu7_triples_the_default_expiry_delta() {
     let network = ExpiryTestNetwork { nu7: Some(1_000) };
     assert_eq!(
@@ -447,11 +486,27 @@ fn send_checks_by_tip_around_the_upgrade() {
 
 #[test]
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
-    let network = WalletNetwork::Test;
+    for network in [WalletNetwork::Main, WalletNetwork::Test] {
+        check_upgrade_holds(network);
+    }
+}
+
+fn check_upgrade_holds(network: WalletNetwork) {
     let activation = network
         .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
+    let window = network_upgrade::hold_heights(&network, activation - 30).unwrap();
+    assert_eq!(window.migration_hold_from_tip, activation - 11);
+    assert_eq!(window.send_hold_from_tip, activation - 4);
+    assert!(window.holds_migrations_at(activation - 1));
+    assert!(!window.holds_migrations_at(activation));
+    let old_target = BlockHeight::from_u32(activation - 5);
+    assert_eq!(
+        send_expiry_height_for_live_tip(&network, old_target, activation - 5).unwrap(),
+        BlockHeight::from_u32(activation - 1)
+    );
+    assert!(send_expiry_height_for_live_tip(&network, old_target, activation - 1).is_err());
     for tip in activation - 30..activation + 5 {
         let heights = network_upgrade::hold_heights(&network, tip);
         let before_upgrade = |from: fn(&network_upgrade::HoldHeights) -> u32| {
@@ -476,7 +531,7 @@ fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
     );
     assert_eq!(
         network_upgrade::hold_heights(&network, activation).map(|h| h.next_activation_height),
-        network.activation_height(consensus::NetworkUpgrade::Nu8).map(u32::from)
+        None
     );
 }
 

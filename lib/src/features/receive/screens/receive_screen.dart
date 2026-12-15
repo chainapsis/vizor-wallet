@@ -1,16 +1,13 @@
+import 'package:go_router/go_router.dart';
+import '../widgets/post_quantum_receive_content.dart';
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart'
-    show CircularProgressIndicator, Colors, ScaffoldMessenger, SnackBar;
+import 'package:flutter/material.dart' show Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../../../main.dart' show log;
-import '../../../core/config/network_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_layout.dart';
@@ -26,7 +23,7 @@ import '../../../providers/account_provider.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart'
-    show kQuantumSafeStorageRoute;
+    show kQuantumSafeHowItWorksRoute, kQuantumSafeStorageRoute;
 import '../../../providers/quantum_safe_discovery_provider.dart'
     show KeystoneBonsaiKeysNeeded;
 import '../../../providers/receive_address_provider.dart';
@@ -41,8 +38,6 @@ import '../widgets/transparent_receive_selector.dart';
 import '../widgets/receive_selection_motion.dart';
 import '../widgets/request/request_amount_card.dart';
 import '../widgets/request/request_amount_model.dart';
-import '../../../core/widgets/app_tooltip.dart';
-import '../../../core/widgets/untranslated_details.dart';
 
 bool _shouldRefreshTransparentAddressAfterSyncUpdate(
   SyncState previous,
@@ -230,9 +225,8 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       _transparentAddress = cachedTransparentAddress;
     });
 
-    if (_selectedType == ReceiveAddressType.transparent) {
-      unawaited(_loadTransparentReceiveAddress(accountUuid: accountUuid));
-    }
+    // Prepare Legacy before a first selection, independently of Shielded.
+    unawaited(_loadTransparentReceiveAddress(accountUuid: accountUuid));
 
     try {
       final shieldedAddress = await service.loadShieldedAddress(
@@ -400,18 +394,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       text: address,
       toastMessage: context.l10n.commonAddressCopied,
     );
-  }
-
-  Future<void> _shareSelectedAddress() async {
-    final address = _selectedAddress;
-    if (address.isEmpty) return;
-    try {
-      await SharePlus.instance.share(ShareParams(text: address));
-    } catch (e) {
-      log('Receive: ERROR sharing address: $e');
-      if (!mounted) return;
-      showAppToast(context, context.l10n.receiveShareFailed);
-    }
   }
 
   void _selectAddressType(ReceiveAddressType type) {
@@ -676,15 +658,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
     final quantumSafe = _usesQuantumSafe;
-    final address = _selectedAddress;
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe
         ? quantumAddress.isLoading && !quantumAddress.hasValue
         : _isLoadingTransparent ||
               (_transparentAddress == null && _transparentErrorText == null);
-    final isLoadingSelectedAddress = isShielded
-        ? _isLoading
-        : transparentLoading;
     // The pane shows this on the Transparent tab only.
     final quantumSafePrompt = quantumSafe && account != null
         ? _quantumSafePrompt(account, quantumAddress.error)
@@ -724,42 +702,63 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _ReceivePane(
-              selectedType: _selectedType,
-              quantumSafe: quantumSafe,
-              transparentSelector: supportsQuantumSafe
-                  ? Visibility(
-                      visible: !isShielded,
-                      maintainState: true,
-                      maintainAnimation: true,
-                      maintainSize: true,
-                      child: TransparentReceiveSelector(
-                        selected: _transparentKind,
-                        onChanged: (kind) =>
-                            setState(() => _transparentKind = kind),
-                      ),
-                    )
-                  : null,
-              qrPageController: _qrPageController,
-              onQrPageChanged: _handleQrPageChanged,
-              shieldedAddress: _shieldedAddress ?? '',
-              transparentAddress: _transparentReceiver,
-              isLoadingShielded: _isLoading,
-              // Not yet requested reads as loading, not as a failed load.
-              isLoadingTransparent: transparentLoading,
-              address: address,
-              errorText: selectedErrorText,
-              errorDetails: selectedErrorDetails,
-              quantumSafePrompt: quantumSafePrompt,
-              isLoading: isLoadingSelectedAddress,
-              isRenewingShielded: _isRenewingShielded,
-              scanOptimizedQr: scanOptimizedQr,
-              onTypeChanged: _selectAddressType,
-              onRenewShielded: isShielded ? _renewShieldedAddress : null,
-              onCopy: _copySelectedAddress,
-              onShare: _shareSelectedAddress,
-              onRequest: _openRequest,
-              onShowHelp: () => _showAddressInfo(_selectedType),
+            Column(
+              children: [
+                const AppPaneToolbar(
+                  leading: AppRouteBackLink(
+                    key: ValueKey('receive_pane_back_button'),
+                    minWidth: 60,
+                  ),
+                ),
+                Expanded(
+                  child: PostQuantumReceiveContent(
+                    type: _selectedType,
+                    controller: _qrPageController,
+                    onTypeChanged: _selectAddressType,
+                    onPageChanged: _handleQrPageChanged,
+                    shieldedAddress: _shieldedAddress ?? '',
+                    transparentAddress: _transparentReceiver,
+                    legacyTransparentAddress: _transparentAddress ?? '',
+                    postQuantumAddress: quantumAddress.value ?? '',
+                    loadingShielded: _isLoading,
+                    loadingTransparent: transparentLoading,
+                    quantumSafe: quantumSafe,
+                    scanOptimized: scanOptimizedQr,
+                    renewing: _isRenewingShielded,
+                    onRenew: _renewShieldedAddress,
+                    accountName:
+                        ref.watch(accountProvider).value?.activeAccount?.name ??
+                        '',
+                    pictureId: ref
+                        .watch(accountProvider)
+                        .value
+                        ?.activeAccount
+                        ?.profilePictureId,
+                    transparentSelector: supportsQuantumSafe
+                        ? TransparentReceiveSelector(
+                            width: 232,
+                            selected: _transparentKind,
+                            onChanged: (kind) =>
+                                setState(() => _transparentKind = kind),
+                          )
+                        : null,
+                    // A hardware account's missing receiver keys replace
+                    // the address with the step that sets them up.
+                    errorText: !isShielded && quantumSafePrompt != null
+                        ? quantumSafePrompt.message
+                        : selectedErrorText,
+                    errorDetails: selectedErrorDetails,
+                    onRetry: !isShielded ? quantumSafePrompt?.onPressed : null,
+                    retryLabel: quantumSafePrompt?.action,
+                    retryKey: quantumSafePrompt?.actionKey,
+                    onCopy: _copySelectedAddress,
+                    onRequest: _openRequest,
+                    onAbout: () => quantumSafe
+                        ? unawaited(context.push(kQuantumSafeHowItWorksRoute))
+                        : _showAddressInfo(_selectedType),
+                  ),
+                ),
+              ],
             ),
             if (requestDraft != null && requestView != null)
               RequestAmountSurface(
@@ -807,622 +806,6 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ReceivePane extends StatelessWidget {
-  const _ReceivePane({
-    required this.selectedType,
-    required this.quantumSafe,
-    this.transparentSelector,
-    required this.qrPageController,
-    required this.onQrPageChanged,
-    required this.shieldedAddress,
-    required this.transparentAddress,
-    required this.isLoadingShielded,
-    required this.isLoadingTransparent,
-    required this.address,
-    required this.errorText,
-    this.errorDetails,
-    this.quantumSafePrompt,
-    required this.isLoading,
-    required this.isRenewingShielded,
-    required this.scanOptimizedQr,
-    required this.onTypeChanged,
-    required this.onRenewShielded,
-    required this.onCopy,
-    required this.onShare,
-    required this.onRequest,
-    required this.onShowHelp,
-  });
-
-  final ReceiveAddressType selectedType;
-  final bool quantumSafe;
-  final Widget? transparentSelector;
-  final PageController qrPageController;
-  final ValueChanged<int> onQrPageChanged;
-  final String shieldedAddress;
-  final String transparentAddress;
-  final bool isLoadingShielded;
-  final bool isLoadingTransparent;
-  final String address;
-  final String? errorText;
-  final String? errorDetails;
-  final _QuantumSafePrompt? quantumSafePrompt;
-  final bool isLoading;
-  final bool isRenewingShielded;
-  final bool scanOptimizedQr;
-  final ValueChanged<ReceiveAddressType> onTypeChanged;
-  final VoidCallback? onRenewShielded;
-  final VoidCallback onCopy;
-  final VoidCallback onShare;
-  final VoidCallback onRequest;
-  final VoidCallback onShowHelp;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const AppPaneToolbar(
-          leading: AppRouteBackLink(
-            key: ValueKey('receive_pane_back_button'),
-            minWidth: 60,
-          ),
-        ),
-        Expanded(
-          child: _ReceiveContentLayout(
-            selectedType: selectedType,
-            quantumSafe: quantumSafe,
-            transparentSelector: transparentSelector,
-            qrPageController: qrPageController,
-            onQrPageChanged: onQrPageChanged,
-            shieldedAddress: shieldedAddress,
-            transparentAddress: transparentAddress,
-            isLoadingShielded: isLoadingShielded,
-            isLoadingTransparent: isLoadingTransparent,
-            address: address,
-            errorText: errorText,
-            errorDetails: errorDetails,
-            quantumSafePrompt: quantumSafePrompt,
-            isLoading: isLoading,
-            isRenewingShielded: isRenewingShielded,
-            scanOptimizedQr: scanOptimizedQr,
-            onTypeChanged: onTypeChanged,
-            onRenewShielded: onRenewShielded,
-            onCopy: onCopy,
-            onShare: onShare,
-            onRequest: onRequest,
-            onShowHelp: onShowHelp,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ReceiveContentLayout extends StatelessWidget {
-  const _ReceiveContentLayout({
-    required this.selectedType,
-    required this.quantumSafe,
-    this.transparentSelector,
-    required this.qrPageController,
-    required this.onQrPageChanged,
-    required this.shieldedAddress,
-    required this.transparentAddress,
-    required this.isLoadingShielded,
-    required this.isLoadingTransparent,
-    required this.address,
-    required this.errorText,
-    this.errorDetails,
-    this.quantumSafePrompt,
-    required this.isLoading,
-    required this.isRenewingShielded,
-    required this.scanOptimizedQr,
-    required this.onTypeChanged,
-    required this.onRenewShielded,
-    required this.onCopy,
-    required this.onShare,
-    required this.onRequest,
-    required this.onShowHelp,
-  });
-
-  static const _contentWidth = 420.0;
-
-  // Keep both action rows within the existing content height.
-  static const _contentHeight = 656.0;
-  static const _contentHeightWithError = 724.0;
-  static const _actionsTop = 548.0;
-  static const _actionButtonWidth = 230.0;
-  static const _actionButtonHeight = 44.0;
-  static const _shareButtonWidth = 60.0;
-  static const _actionsWidth =
-      _actionButtonWidth + AppSpacing.xs + _shareButtonWidth;
-  static const _actionsLeft = (_contentWidth - _actionsWidth) / 2;
-  // Panel inset (16) + QR block top (103.5) + tabs and their gap.
-  double get _qrTop =>
-      16 +
-      _qrBlockTop +
-      _ReceiveQrBlock._tabsHeight +
-      (transparentSelector == null ? _ReceiveQrBlock._tabsToQrGap : 56);
-  double get _qrBlockTop => transparentSelector == null ? 103.5 : 72;
-  // Narrower than the 79px margin beside a resting card.
-  static const _qrEdgeFeather = 56.0;
-
-  final ReceiveAddressType selectedType;
-  final bool quantumSafe;
-  final Widget? transparentSelector;
-  final PageController qrPageController;
-  final ValueChanged<int> onQrPageChanged;
-  final String shieldedAddress;
-  final String transparentAddress;
-  final bool isLoadingShielded;
-  final bool isLoadingTransparent;
-  final String address;
-  final String? errorText;
-  final String? errorDetails;
-  final _QuantumSafePrompt? quantumSafePrompt;
-  final bool isLoading;
-  final bool isRenewingShielded;
-  final bool scanOptimizedQr;
-  final ValueChanged<ReceiveAddressType> onTypeChanged;
-  final VoidCallback? onRenewShielded;
-  final VoidCallback onCopy;
-  final VoidCallback onShare;
-  final VoidCallback onRequest;
-  final VoidCallback onShowHelp;
-
-  bool get _isShielded => selectedType == ReceiveAddressType.shielded;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final contentHeight = errorText == null
-        ? _contentHeight
-        : _contentHeightWithError;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final viewportHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : contentHeight;
-
-        return SingleChildScrollView(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: math.max(viewportHeight, contentHeight),
-            ),
-            child: Center(
-              child: SizedBox(
-                width: _contentWidth,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(
-                      height: _contentHeight,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned(
-                            left: 12,
-                            top: 16,
-                            width: 396,
-                            height: 556,
-                            child: Stack(
-                              children: [
-                                Positioned(
-                                  left: 70,
-                                  top: transparentSelector == null ? 38.5 : 18,
-                                  width: 256,
-                                  height: 33,
-                                  child: Text(
-                                    context.l10n.receiveTitle(
-                                      kZcashDefaultCurrencyTicker,
-                                    ),
-                                    maxLines: 1,
-                                    style: AppTypography.headlineLarge.copyWith(
-                                      color: colors.text.accent,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                                Positioned(
-                                  left: 67,
-                                  top: _qrBlockTop,
-                                  width: 262,
-                                  height: transparentSelector == null
-                                      ? 414
-                                      : 450,
-                                  child: _ReceiveQrBlock(
-                                    type: selectedType,
-                                    transparentSelector: transparentSelector,
-                                    address: address,
-                                    isLoading: isLoading,
-                                    qrPageController: qrPageController,
-                                    onTypeChanged: onTypeChanged,
-                                    onShowHelp: onShowHelp,
-                                    hideAddress:
-                                        quantumSafePrompt != null &&
-                                        !_isShielded,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Positioned(
-                            left: _actionsLeft,
-                            top: _actionsTop,
-                            width: _actionsWidth,
-                            height: _actionButtonHeight * 2 + AppSpacing.xs,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (quantumSafePrompt case final prompt?
-                                    when !_isShielded)
-                                  if (prompt.onPressed == null)
-                                    const SizedBox.shrink()
-                                  else
-                                    AppButton(
-                                      key: ValueKey(prompt.actionKey),
-                                      height: _actionButtonHeight,
-                                      expand: true,
-                                      onPressed: prompt.onPressed,
-                                      child: Text(prompt.action),
-                                    )
-                                else ...[
-                                  Row(
-                                    children: [
-                                      SizedBox(
-                                        width: _actionButtonWidth,
-                                        height: _actionButtonHeight,
-                                        child: ReceiveCopyAddressButton(
-                                          key: ValueKey(
-                                            _isShielded
-                                                ? 'receive_copy_shielded_address_button'
-                                                : 'receive_copy_transparent_address_button',
-                                          ),
-                                          label: !_isShielded && quantumSafe
-                                              ? context.l10n.commonCopyAddress
-                                              : _isShielded
-                                              ? context
-                                                    .l10n
-                                                    .commonCopyShieldedAddress
-                                              : context
-                                                    .l10n
-                                                    .receiveCopyTransparentAddress,
-                                          type: selectedType,
-                                          enabled:
-                                              address.isNotEmpty && !isLoading,
-                                          onTap: onCopy,
-                                        ),
-                                      ),
-                                      const SizedBox(width: AppSpacing.xs),
-                                      AppTooltip(
-                                        message: !_isShielded && quantumSafe
-                                            ? context
-                                                  .l10n
-                                                  .receiveShareQuantumSafeAddress
-                                            : _isShielded
-                                            ? context
-                                                  .l10n
-                                                  .receiveShareShieldedAddress
-                                            : context
-                                                  .l10n
-                                                  .receiveShareTransparentAddress,
-                                        child: Semantics(
-                                          button: true,
-                                          label: !_isShielded && quantumSafe
-                                              ? context
-                                                    .l10n
-                                                    .receiveShareQuantumSafeAddress
-                                              : _isShielded
-                                              ? context
-                                                    .l10n
-                                                    .receiveShareShieldedAddress
-                                              : context
-                                                    .l10n
-                                                    .receiveShareTransparentAddress,
-                                          child: AppButton(
-                                            key: const ValueKey(
-                                              'receive_share_button',
-                                            ),
-                                            variant: AppButtonVariant.secondary,
-                                            height: _actionButtonHeight,
-                                            minWidth: _shareButtonWidth,
-                                            contentPadding: EdgeInsets.zero,
-                                            onPressed:
-                                                address.isNotEmpty && !isLoading
-                                                ? onShare
-                                                : null,
-                                            child: const ExcludeSemantics(
-                                              child: AppIcon(
-                                                AppIcons.share,
-                                                size: 20,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  AppButton(
-                                    key: const ValueKey(
-                                      'receive_request_button',
-                                    ),
-                                    variant: AppButtonVariant.ghost,
-                                    pressedBackgroundColor: const Color(
-                                      0x00000000,
-                                    ),
-                                    disabledBackgroundColor: const Color(
-                                      0x00000000,
-                                    ),
-                                    height: _actionButtonHeight,
-                                    expand: true,
-                                    onPressed: address.isNotEmpty && !isLoading
-                                        ? onRequest
-                                        : null,
-                                    child: Text(
-                                      context.l10n.receiveRequestZecButton,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          // Spans the content column; its edges feather so a
-                          // sliding card fades out instead of being cut off.
-                          Positioned(
-                            left: 0,
-                            top: _qrTop,
-                            width: _contentWidth,
-                            height: _ReceiveQrBlock._qrFrameHeight,
-                            child: ShaderMask(
-                              blendMode: BlendMode.dstIn,
-                              shaderCallback: (bounds) => LinearGradient(
-                                colors: const [
-                                  Color(0x00000000),
-                                  Color(0xFF000000),
-                                  Color(0xFF000000),
-                                  Color(0x00000000),
-                                ],
-                                stops: [
-                                  0,
-                                  _qrEdgeFeather / bounds.width,
-                                  1 - _qrEdgeFeather / bounds.width,
-                                  1,
-                                ],
-                              ).createShader(bounds),
-                              child: PageView(
-                                key: const ValueKey('receive_qr_pager'),
-                                controller: qrPageController,
-                                // Builds the other pool ahead so a slide never
-                                // waits on its bitmap.
-                                allowImplicitScrolling: true,
-                                onPageChanged: onQrPageChanged,
-                                children: [
-                                  for (final type in ReceiveAddressType.values)
-                                    Center(
-                                      child: _ReceiveQrCard(
-                                        key: ValueKey(
-                                          'receive_qr_${type.name}',
-                                        ),
-                                        type: type,
-                                        address:
-                                            type == ReceiveAddressType.shielded
-                                            ? shieldedAddress
-                                            : transparentAddress,
-                                        isLoading:
-                                            type == ReceiveAddressType.shielded
-                                            ? isLoadingShielded
-                                            : isLoadingTransparent,
-                                        renewing: isRenewingShielded,
-                                        scanOptimizedQr: scanOptimizedQr,
-                                        onRenew: onRenewShielded,
-                                        emptyText:
-                                            type ==
-                                                ReceiveAddressType.transparent
-                                            ? quantumSafePrompt?.message
-                                            : null,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // In flow below the fixed layout, so the scroll extent
-                    // grows when larger text needs more than the slot.
-                    if (errorText != null)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: _contentHeightWithError - _contentHeight,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                errorText!,
-                                textAlign: TextAlign.center,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: colors.text.warning,
-                                ),
-                              ),
-                              ...untranslatedDetailsButton(errorDetails),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ReceiveQrBlock extends StatelessWidget {
-  const _ReceiveQrBlock({
-    required this.type,
-    this.transparentSelector,
-    required this.address,
-    required this.isLoading,
-    required this.qrPageController,
-    required this.onTypeChanged,
-    required this.onShowHelp,
-    this.hideAddress = false,
-  });
-
-  static const _width = 262.0;
-  static const _height = 450.0;
-  static const _tabsHeight = 36.0;
-  static const _tabsToQrGap = 32.0;
-  static const _qrFrameHeight = 310.0;
-  static const _addressGap = 12.0;
-
-  final ReceiveAddressType type;
-  final Widget? transparentSelector;
-  final String address;
-  final bool isLoading;
-  final PageController qrPageController;
-  final ValueChanged<ReceiveAddressType> onTypeChanged;
-  final VoidCallback onShowHelp;
-
-  /// Leaves the address line empty while the QR explains why there's no
-  /// address yet.
-  final bool hideAddress;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _width,
-      height: _height,
-      child: Column(
-        children: [
-          SizedBox(
-            width: 256,
-            height: _tabsHeight,
-            // The chip follows the pager, so a slide moves both together.
-            child: AnimatedBuilder(
-              animation: qrPageController,
-              builder: (context, _) {
-                final attached =
-                    qrPageController.hasClients &&
-                    qrPageController.position.haveDimensions;
-                return ReceiveTabs(
-                  selectedType: type,
-                  position: attached
-                      ? qrPageController.page!
-                      : type.index.toDouble(),
-                  onChanged: onTypeChanged,
-                );
-              },
-            ),
-          ),
-          if (transparentSelector != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            transparentSelector!,
-            const SizedBox(height: AppSpacing.s),
-          ] else
-            const SizedBox(height: _tabsToQrGap),
-          // The pane-wide pager draws the QR over this space.
-          const SizedBox(height: _qrFrameHeight),
-          const SizedBox(height: _addressGap),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 160),
-            child: isLoading || hideAddress
-                ? const SizedBox(key: ValueKey('loading'), height: 24)
-                : ReceiveAddressLine(
-                    key: ValueKey(type),
-                    type: type,
-                    address: address,
-                    onShowHelp: onShowHelp,
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReceiveQrCard extends StatelessWidget {
-  const _ReceiveQrCard({
-    required this.type,
-    required this.address,
-    required this.isLoading,
-    required this.renewing,
-    required this.scanOptimizedQr,
-    required this.onRenew,
-    this.emptyText,
-    super.key,
-  });
-
-  static const _qrSurfaceSize = 230.0;
-  static const _qrPaddingX = 16.0;
-  static const _qrPaddingY = 24.0;
-  static const _renewTop = 262.0;
-  static const _renewSize = 48.0;
-
-  final ReceiveAddressType type;
-  final String address;
-  final bool isLoading;
-  final bool renewing;
-  final bool scanOptimizedQr;
-  final VoidCallback? onRenew;
-  final String? emptyText;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _ReceiveQrBlock._width,
-      height: _ReceiveQrBlock._qrFrameHeight,
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 160),
-        child: isLoading
-            ? const Center(
-                key: ValueKey('loading'),
-                child: CircularProgressIndicator(),
-              )
-            : Stack(
-                key: const ValueKey('ready'),
-                clipBehavior: Clip.none,
-                alignment: Alignment.topCenter,
-                children: [
-                  Positioned(
-                    top: 0,
-                    child: ReceiveQrSurface(
-                      address: address,
-                      size: _qrSurfaceSize,
-                      paddingX: _qrPaddingX,
-                      paddingY: _qrPaddingY,
-                      type: type,
-                      scanOptimized: scanOptimizedQr,
-                      emptyText: emptyText,
-                    ),
-                  ),
-                  if (type == ReceiveAddressType.shielded)
-                    Positioned(
-                      top: _renewTop,
-                      child: ReceiveRenewButton(
-                        key: const ValueKey(
-                          'receive_renew_shielded_address_button',
-                        ),
-                        renewing: renewing,
-                        size: _renewSize,
-                        onTap: onRenew,
-                      ),
-                    ),
-                ],
-              ),
       ),
     );
   }

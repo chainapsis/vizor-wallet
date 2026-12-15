@@ -7,6 +7,21 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('late vault shortfalls identify the Post-quantum balance', () {
+    expect(
+      friendlyProposeSendError(
+        testL10n,
+        'Not enough funds',
+        privacyModeEnabled: false,
+        fromVault: true,
+      ),
+      testL10n.sendQuantumSafeInsufficient,
+    );
+    expect(
+      friendlyBroadcastError(testL10n, 'InsufficientFunds', fromVault: true),
+      testL10n.sendQuantumSafeInsufficient,
+    );
+  });
   group('friendlyProposeSendError', () {
     test('key provisioning explains how to reach the Ledger', () {
       for (final entry in {

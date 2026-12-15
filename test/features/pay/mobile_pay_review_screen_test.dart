@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,6 +80,86 @@ void main() {
       expect(find.text('Not enough ZEC'), findsNothing);
     },
   );
+
+  testWidgets('private Pay review only waits for Ironwood and still expires', (
+    tester,
+  ) async {
+    tester.view.physicalSize = _phoneSize;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final router = GoRouter(
+      initialLocation: '/pay/review',
+      routes: [
+        GoRoute(
+          path: '/pay/review',
+          builder: (_, _) => const MobileSwapReviewScreen(payMode: true),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      _app(
+        router,
+        quoteLifetime: const Duration(seconds: 6),
+        swapNotifier: () => _ExpiringPayReviewNotifier(
+          const Duration(seconds: 6),
+          oneTimeZecAddress: true,
+        ),
+        privacyMode: true,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          spendableBalance: BigInt.from(10000000000),
+          totalBalance: BigInt.from(10000000000),
+          ironwoodBalance: BigInt.from(1000000),
+          pendingSpendable: PendingSpendable(
+            tipHeight: 100,
+            entries: [
+              rust_sync.PendingSpendableEntry(
+                pool: 'ironwood',
+                txidHex: 'id',
+                isChange: false,
+                value: BigInt.from(10000000000),
+                blocksUntilSpendable: 5,
+                confirmations: 1,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.byKey(
+      const ValueKey('mobile_pay_review_confirm_button'),
+    );
+    expect(tester.widget<AppButton>(button).onPressed, isNull);
+    expect(
+      find.descendant(
+        of: button,
+        matching: find.textContaining('Available in'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Not enough ZEC'), findsNothing);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppButton>(
+            find.byKey(
+              const ValueKey('mobile_pay_review_refresh_quote_button'),
+            ),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
 
   testWidgets('privacy mode masks the Ironwood balance in a private '
       'payment shortfall', (tester) async {

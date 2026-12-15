@@ -99,6 +99,7 @@ use lwd::{
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
     resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
+    PendingUpgrade, ResolvedSendNetwork,
 };
 #[cfg(test)]
 pub(crate) use tip_cache::record_latest_block;
@@ -3982,11 +3983,26 @@ async fn run_payment_link_claim_sync_once(
     }
 }
 
+/// The SDK's PQ index requires public queries. Skip it when withheld or
+/// after a rewind below activation so normal sync can still complete.
+#[cfg(feature = "bonsai-regtest")]
+fn can_discover_bonsai(
+    network: WalletNetwork,
+    tip: u64,
+    policy: enhancement::EnhancementPolicy,
+    db: &WalletDatabase,
+) -> Result<bool, SyncError> {
+    Ok(crate::wallet::network::bonsai_activation(network)
+        .is_some_and(|height| tip >= u64::from(u32::from(height)))
+        && policy.public_transparent_lookups(db)?.is_allowed())
+}
+
 /// Runs Quantum-Safe discovery for one account over the sync's channel and logs
 /// how long it took. Cancelling the sync stops it. A failure is returned for the
 /// sync hook to handle like a failed transparent UTXO refresh.
 #[cfg(feature = "bonsai-regtest")]
 async fn refresh_bonsai_account(
+    network: WalletNetwork,
     db_data_path: &str,
     client: &mut CompactTxStreamerClient<Channel>,
     lightwalletd_url: &str,
@@ -3994,7 +4010,10 @@ async fn refresh_bonsai_account(
     should_exit: &impl Fn() -> bool,
 ) -> Result<(), SyncError> {
     let started = std::time::Instant::now();
-    let refresh = sync::bonsai::refresh(db_data_path, client, lightwalletd_url, account_uuid, None);
+    let refresh = crate::wallet::network::in_pq_network(
+        network,
+        sync::bonsai::refresh(db_data_path, client, lightwalletd_url, account_uuid, None),
+    );
     let Some(result) = unless_exiting(should_exit, refresh).await else {
         log::info!(
             "[{}] sync: Quantum-Safe discovery stopped by cancellation",
@@ -6217,7 +6236,7 @@ async fn run_sync_impl(
     // to be rebroadcast, since only that account's discovery retries it.
     // Without a known active account, every account refreshes.
     #[cfg(feature = "bonsai-regtest")]
-    if crate::wallet::network::bonsai_activation(network).is_some() {
+    if can_discover_bonsai(network, final_tip_height, enhancement.policy(), &db)? {
         let active = current_active_sync_account(active_account_target);
         let tip = db.chain_height().unwrap_or_else(|e| {
             log::warn!("Quantum-Safe rebroadcast check failed: {e}");
@@ -6255,6 +6274,7 @@ async fn run_sync_impl(
                 sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if supported && has_keys && !should_exit() {
                 let refreshed = refresh_bonsai_account(
+                    network,
                     db_data_path,
                     &mut client,
                     lightwalletd_url,
@@ -6809,22 +6829,53 @@ mod tests {
     const SANDBLASTING_END: u32 = 2_050_000;
 
     #[cfg(feature = "bonsai-regtest")]
+    #[test]
+    fn mainnet_bonsai_discovery_requires_an_active_tip_and_public_lookups() {
+        use crate::wallet::{keys, sync_engine::enhancement::EnhancementPolicy};
+        let network = WalletNetwork::Main;
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        keys::init_db_and_create_account(path, network, &seed, None, "Mainnet").unwrap();
+        let mut db = sync::open_wallet_db_for_read(path, network).unwrap();
+        let public = EnhancementPolicy::for_preference(network, false);
+        let private = EnhancementPolicy::for_preference(network, true);
+        public.configure_db(&mut db);
+        assert!(!can_discover_bonsai(network, 3_684_999, public, &db).unwrap());
+        assert!(can_discover_bonsai(network, 3_685_000, public, &db).unwrap());
+        assert!(!can_discover_bonsai(network, 3_685_000, private, &db).unwrap());
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
     #[tokio::test]
     async fn a_failed_quantum_safe_discovery_is_returned_to_the_sync() {
         let url = "http://127.0.0.1:9";
         let mut client = CompactTxStreamerClient::new(
             tonic::transport::Endpoint::from_static(url).connect_lazy(),
         );
-        let refreshed =
-            refresh_bonsai_account("/nonexistent/wallet.db", &mut client, url, "x", &|| false)
-                .await;
+        let refreshed = refresh_bonsai_account(
+            WalletNetwork::Regtest,
+            "/nonexistent/wallet.db",
+            &mut client,
+            url,
+            "x",
+            &|| false,
+        )
+        .await;
         assert!(
             matches!(&refreshed, Err(SyncError::Other(message)) if message.contains("Quantum-Safe discovery failed")),
             "{refreshed:?}"
         );
         // Cancellation is not a failure.
-        let cancelled =
-            refresh_bonsai_account("/nonexistent/wallet.db", &mut client, url, "x", &|| true).await;
+        let cancelled = refresh_bonsai_account(
+            WalletNetwork::Regtest,
+            "/nonexistent/wallet.db",
+            &mut client,
+            url,
+            "x",
+            &|| true,
+        )
+        .await;
         assert!(cancelled.is_ok());
     }
 

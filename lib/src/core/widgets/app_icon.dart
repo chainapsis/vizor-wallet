@@ -95,6 +95,7 @@ abstract final class AppIcons {
   static const plane = 'plane';
   static const play = 'play';
   static const plus = 'plus';
+  static const postQuantum = 'post_quantum';
   static const qr = 'qr';
   static const qrCodeFill = 'qr_code_fill';
   static const renew = 'renew';

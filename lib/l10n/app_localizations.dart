@@ -514,11 +514,23 @@ abstract class AppLocalizations {
   /// **'From Orchard balance'**
   String get activityBalanceFromOrchard;
 
+  /// Activity. Desktop deposit receipt, source under the amount.
+  ///
+  /// In en, this message translates to:
+  /// **'From shielded balance'**
+  String get activityBalanceFromShielded;
+
   /// Sub-line under the amount of a shielding receipt: the funds came from the transparent balance.
   ///
   /// In en, this message translates to:
   /// **'From transparent balance'**
   String get activityBalanceFromTransparent;
+
+  /// Activity. Desktop withdrawal receipt, source under the amount.
+  ///
+  /// In en, this message translates to:
+  /// **'From post-quantum vault'**
+  String get activityBalanceFromVault;
 
   /// Value of the To row of a migration receipt.
   ///
@@ -1232,6 +1244,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transaction Hash Copied'**
   String get activityToastHashCopiedMobile;
+
+  /// Activity. Failed vault deposit title.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit failed'**
+  String get activityVaultDepositFailed;
+
+  /// Activity. Completed internal deposit receipt title.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposited to post-quantum vault'**
+  String get activityVaultDepositReceipt;
+
+  /// Activity. Short completed deposit title in the activity list.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposited to vault'**
+  String get activityVaultDeposited;
+
+  /// Activity. Pending vault deposit title.
+  ///
+  /// In en, this message translates to:
+  /// **'Depositing to vault...'**
+  String get activityVaultDepositing;
+
+  /// Activity. Failed vault withdrawal title.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal failed'**
+  String get activityVaultWithdrawalFailed;
+
+  /// Activity. Completed internal withdrawal receipt title.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawn from post-quantum vault'**
+  String get activityVaultWithdrawalReceipt;
+
+  /// Activity. Pending vault withdrawal title.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawing from vault...'**
+  String get activityVaultWithdrawing;
+
+  /// Activity. Short completed withdrawal title in the activity list.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawn from vault'**
+  String get activityVaultWithdrawn;
 
   /// Button and dialog title that adds a new contact.
   ///
@@ -4082,18 +4142,6 @@ abstract class AppLocalizations {
   /// **'Get to know Zcash'**
   String get homeSetupEducationTitle;
 
-  /// Desktop Home setup carousel card (Bonsai Regtest), quantum vault: one-line caption under the title.
-  ///
-  /// In en, this message translates to:
-  /// **'Optional. Uses post-quantum cryptography'**
-  String get homeSetupQuantumVaultCaption;
-
-  /// Desktop Home setup carousel card (Bonsai Regtest), quantum vault: bold title. Opens the Quantum vault page.
-  ///
-  /// In en, this message translates to:
-  /// **'Quantum vault available'**
-  String get homeSetupQuantumVaultTitle;
-
   /// Label of the mobile Home button that shields the transparent balance.
   ///
   /// In en, this message translates to:
@@ -4339,6 +4387,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Total balance'**
   String get homeTotalBalance;
+
+  /// Row on the mobile Home card showing the transparent balance. {balance} is a formatted amount such as 0.5 ZEC.
+  ///
+  /// In en, this message translates to:
+  /// **'Transparent: {balance}'**
+  String homeTransparentBalance(String balance);
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///
@@ -14213,7 +14267,7 @@ abstract class AppLocalizations {
   /// Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy.
   ///
   /// In en, this message translates to:
-  /// **'Quantum-Safe'**
+  /// **'Post-quantum'**
   String get poolQuantumSafe;
 
   /// Badge naming a shielded pool or address. See the glossary entry for shielded.
@@ -14227,6 +14281,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transparent'**
   String get poolTransparent;
+
+  /// Post-quantum flow: postQuantumConfirm. Figma-authored copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get postQuantumConfirm;
+
+  /// Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit from'**
+  String get postQuantumDepositFrom;
+
+  /// Mobile success heading after a vault deposit is broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposited to\npost-quantum vault'**
+  String get postQuantumDeposited;
+
+  /// Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Entire balance'**
+  String get postQuantumEntireBalance;
+
+  /// Source above the amount on a vault transfer review.
+  ///
+  /// In en, this message translates to:
+  /// **'From {pool}'**
+  String postQuantumFromPool(String pool);
+
+  /// Post-quantum vault: postQuantumGetStarted. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Get Started'**
+  String get postQuantumGetStarted;
+
+  /// Post-quantum vault: postQuantumLive. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum vault is live'**
+  String get postQuantumLive;
+
+  /// Post-quantum vault: postQuantumLiveBody. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Zcash, quantum-resistant'**
+  String get postQuantumLiveBody;
+
+  /// Post-quantum vault: postQuantumNav. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum'**
+  String get postQuantumNav;
+
+  /// Post-quantum vault: postQuantumOpen. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Open vault'**
+  String get postQuantumOpen;
+
+  /// Compact Open action beside the Post-quantum balance on mobile Home. Opens the vault.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get postQuantumOpenShort;
+
+  /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected by Bonsai keys'**
+  String get postQuantumProtected;
+
+  /// Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Protected against quantum computers'**
+  String get postQuantumProtectedTitle;
+
+  /// Destination in the vault amount card.
+  ///
+  /// In en, this message translates to:
+  /// **'To {pool}'**
+  String postQuantumToPool(String pool);
+
+  /// Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Zcash Bonsai Update'**
+  String get postQuantumUpgrade;
+
+  /// Post-quantum vault: postQuantumVisible. Figma-authored UI copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Assets in the post-quantum vault are not shielded, and are visible onchain'**
+  String get postQuantumVisible;
+
+  /// Compact title on the mobile vault withdrawal page.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw from post-quantum'**
+  String get postQuantumWithdrawMobileTitle;
+
+  /// Post-quantum flow: postQuantumWithdrawTitle. Figma-authored copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw from post-quantum vault'**
+  String get postQuantumWithdrawTitle;
+
+  /// Mobile success heading after a vault withdrawal is broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawn from\npost-quantum vault'**
+  String get postQuantumWithdrawn;
 
   /// [security] Mobile flip-to-hide error toast: amounts are hidden for this session, but persisting that choice failed.
   ///
@@ -14285,13 +14453,13 @@ abstract class AppLocalizations {
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the second trade-off. Do not state a number; fees depend on the network.
   ///
   /// In en, this message translates to:
-  /// **'Sending from Quantum-Safe funds later pays a higher fee for each coin.'**
+  /// **'Sending from the post-quantum vault later costs more, especially when combining multiple deposits.'**
   String get quantumSafeBeforeFeeBody;
 
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the second trade-off.
   ///
   /// In en, this message translates to:
-  /// **'Spending from the vault costs more'**
+  /// **'Higher fees due to bigger transactions'**
   String get quantumSafeBeforeFeeTitle;
 
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the fourth trade-off: this test build has no way back to the shielded pool.
@@ -14309,7 +14477,7 @@ abstract class AppLocalizations {
   /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Body of the first trade-off.
   ///
   /// In en, this message translates to:
-  /// **'Amounts and payments on a Quantum-Safe address are visible to anyone, forever.'**
+  /// **'Amounts and payments on a post-quantum address are visible to anyone, forever.'**
   String get quantumSafeBeforePublicBody;
 
   /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Title of the first trade-off.
@@ -14321,13 +14489,13 @@ abstract class AppLocalizations {
   /// Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Page title.
   ///
   /// In en, this message translates to:
-  /// **'Before you move'**
+  /// **'Before you deposit'**
   String get quantumSafeBeforeTitle;
 
   /// [security] Move-in "Before you move" page of Quantum-Safe storage (Bonsai Regtest). Acknowledgement the user must select before Continue opens Review.
   ///
   /// In en, this message translates to:
-  /// **'I understand my funds will be public'**
+  /// **'I understand that my funds will be visible to everyone, and that withdrawing assets from a post-quantum vault will be more costly.'**
   String get quantumSafeBeforeUnderstand;
 
   /// How it works page of Quantum-Safe storage: what the keys are. Keep the audit caveat.
@@ -14399,7 +14567,7 @@ abstract class AppLocalizations {
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Page title.
   ///
   /// In en, this message translates to:
-  /// **'Move to your quantum vault'**
+  /// **'Deposit to post-quantum vault'**
   String get quantumSafeMoveInTitle;
 
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Value on the Show storage address row.
@@ -14411,7 +14579,7 @@ abstract class AppLocalizations {
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and page title explaining Quantum-Safe storage.
   ///
   /// In en, this message translates to:
-  /// **'How it works'**
+  /// **'How it works?'**
   String get quantumSafeStorageHowItWorks;
 
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Caption under the Quantum-Safe total.
@@ -14429,13 +14597,13 @@ abstract class AppLocalizations {
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row and button that start moving transparent funds into storage.
   ///
   /// In en, this message translates to:
-  /// **'Move funds in'**
+  /// **'Deposit'**
   String get quantumSafeStorageMoveIn;
 
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Disabled row: moving storage funds back to shielded (the intro paragraph names shielded). Keep short; it shares the row with the not-supported label.
   ///
   /// In en, this message translates to:
-  /// **'Move funds out'**
+  /// **'Withdraw'**
   String get quantumSafeStorageMoveOut;
 
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Row that shows the account's Quantum-Safe address and QR.
@@ -14453,13 +14621,13 @@ abstract class AppLocalizations {
   /// Settings row, desktop sidebar item and page title of Quantum-Safe storage (Bonsai Regtest software accounts only).
   ///
   /// In en, this message translates to:
-  /// **'Quantum vault'**
+  /// **'Post-quantum vault'**
   String get quantumSafeStorageTitle;
 
   /// Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support.
   ///
   /// In en, this message translates to:
-  /// **'The quantum vault isn\'t available for this account.'**
+  /// **'The post-quantum vault isn\'t available for this account.'**
   String get quantumSafeStorageUnavailable;
 
   /// Quantum vault page (Bonsai Regtest). Subtitle of a Moved in row in Vault activity: where the funds came from.
@@ -14489,13 +14657,13 @@ abstract class AppLocalizations {
   /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets.
   ///
   /// In en, this message translates to:
-  /// **'Many wallets and exchanges can\'t send to this address yet.'**
+  /// **'Some wallets and exchanges may not support post-quantum addresses.'**
   String get quantumVaultBeforeWalletsBody;
 
   /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Title of the trade-off about other wallets.
   ///
   /// In en, this message translates to:
-  /// **'Other wallets may not support it yet'**
+  /// **'Some wallets may not support it yet'**
   String get quantumVaultBeforeWalletsTitle;
 
   /// Quantum vault page (Bonsai Regtest). Line under the amount on the dark balance card.
@@ -14513,13 +14681,13 @@ abstract class AppLocalizations {
   /// Move-in review of the quantum vault (Bonsai Regtest). Primary button that sends the move.
   ///
   /// In en, this message translates to:
-  /// **'Confirm & move'**
+  /// **'Confirm & deposit'**
   String get quantumVaultConfirmMove;
 
   /// Move-out review of the quantum vault (Bonsai Regtest). Primary button that sends the move out.
   ///
   /// In en, this message translates to:
-  /// **'Confirm & move out'**
+  /// **'Confirm & withdraw'**
   String get quantumVaultConfirmMoveOut;
 
   /// Move-in result of the quantum vault (Bonsai Regtest). Note under the completed move.
@@ -14531,19 +14699,19 @@ abstract class AppLocalizations {
   /// Move-in result of the quantum vault (Bonsai Regtest). Page title when the move succeeded.
   ///
   /// In en, this message translates to:
-  /// **'Moved to your quantum vault'**
+  /// **'Moved to your post-quantum vault'**
   String get quantumVaultDoneTitle;
 
   /// Quantum vault first visit (Bonsai Regtest). First paragraph explaining what the vault is.
   ///
   /// In en, this message translates to:
-  /// **'A place in your wallet that holds ZEC under Bonsai keys, a new Zcash key type built on post-quantum cryptography.'**
+  /// **'Holds your ZEC under hash-based keys designed to resist future quantum attacks.'**
   String get quantumVaultEmptyBody;
 
   /// Quantum vault first visit (Bonsai Regtest). Second paragraph: the benefit.
   ///
   /// In en, this message translates to:
-  /// **'ZEC you move here stays protected even if future quantum computers can break today\'s keys.'**
+  /// **'Built as secure, temporary storage so you can move your ZEC into a full post-quantum pool once it’s live.'**
   String get quantumVaultEmptyProtected;
 
   /// [security] Quantum vault first visit (Bonsai Regtest). Note that vault funds are public.
@@ -14555,7 +14723,7 @@ abstract class AppLocalizations {
   /// Quantum vault first visit (Bonsai Regtest). Heading above the explanation.
   ///
   /// In en, this message translates to:
-  /// **'What is a quantum vault?'**
+  /// **'What’s a post-quantum vault?'**
   String get quantumVaultEmptyTitle;
 
   /// Move-in review of the quantum vault (Bonsai Regtest). Row label for the shielded part of a Move all.
@@ -14609,7 +14777,7 @@ abstract class AppLocalizations {
   /// Quantum vault (Bonsai Regtest). Secondary button on the vault page and title of the move-out review.
   ///
   /// In en, this message translates to:
-  /// **'Move out to shielded'**
+  /// **'Review withdraw'**
   String get quantumVaultMoveOutTitle;
 
   /// Move-in progress of the quantum vault (Bonsai Regtest). Page title while the move is being sent.
@@ -14621,7 +14789,7 @@ abstract class AppLocalizations {
   /// Receive page, Transparent tab, Quantum-Safe option (Bonsai Regtest). Note under the address.
   ///
   /// In en, this message translates to:
-  /// **'ZEC sent to this tu1 address lands in your quantum vault, not your shielded balance.'**
+  /// **'ZEC sent to this address lands in your post-quantum vault, not your shielded balance.'**
   String get quantumVaultReceiveNote;
 
   /// Move-in review of the quantum vault (Bonsai Regtest). Note above the buttons.
@@ -14633,7 +14801,7 @@ abstract class AppLocalizations {
   /// Move-in and move-out review of the quantum vault (Bonsai Regtest). Page title.
   ///
   /// In en, this message translates to:
-  /// **'Review move'**
+  /// **'Review deposit'**
   String get quantumVaultReviewTitle;
 
   /// Move-in review of the quantum vault (Bonsai Regtest). Row label: how many transactions the move sends.
@@ -14654,6 +14822,18 @@ abstract class AppLocalizations {
   /// **'About this address type'**
   String get receiveAboutAddressType;
 
+  /// Receive overflow menu: receiveAboutPoolAddresses. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'About {pool} addresses'**
+  String receiveAboutPoolAddresses(String pool);
+
+  /// Receive overflow menu: opens the Post-quantum vault explanation.
+  ///
+  /// In en, this message translates to:
+  /// **'About post-quantum vault'**
+  String get receiveAboutPostQuantumVault;
+
   /// Text shown in the address line when the address is empty because loading failed.
   ///
   /// In en, this message translates to:
@@ -14669,8 +14849,14 @@ abstract class AppLocalizations {
   /// Regtest receive option for a transparent address secured by Bonsai.
   ///
   /// In en, this message translates to:
-  /// **'Quantum-Safe'**
+  /// **'Post-quantum'**
   String get receiveBonsaiTransparent;
+
+  /// Receive: accessibility label of Copy address when Post-quantum is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy post-quantum address'**
+  String get receiveCopyPostQuantumAddress;
 
   /// Button label and accessibility label that copies the transparent address.
   ///
@@ -14762,6 +14948,18 @@ abstract class AppLocalizations {
   /// **'Legacy'**
   String get receiveLegacy;
 
+  /// Button to start a user-approved Ledger address request.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare address'**
+  String get receivePrepareAddress;
+
+  /// Shown when the Ledger account has no saved receiving key.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
+  String get receivePrepareLedgerBody;
+
   /// Error toast on the Receive screen when saving the payment-request QR image fails.
   ///
   /// In en, this message translates to:
@@ -14780,23 +14978,11 @@ abstract class AppLocalizations {
   /// **'QR unavailable'**
   String get receiveQrUnavailable;
 
-  /// Button to start a user-approved Ledger address request.
+  /// Receive: receiveQuantumSafeLanding label or explanation.
   ///
   /// In en, this message translates to:
-  /// **'Prepare address'**
-  String get receivePrepareAddress;
-
-  /// A saved receiving key is awaiting wallet discovery.
-  ///
-  /// In en, this message translates to:
-  /// **'Syncing your address…'**
-  String get receiveSyncingAddress;
-
-  /// Shown when the Ledger account has no saved receiving key.
-  ///
-  /// In en, this message translates to:
-  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
-  String get receivePrepareLedgerBody;
+  /// **'ZEC sent to this address lands in your post-quantum vault.'**
+  String get receiveQuantumSafeLanding;
 
   /// Receive screen, Quantum-Safe tab. Shown under the empty QR when a Keystone hardware account hasn't shared its Quantum-Safe keys yet, so there is no address to show. Says the setup happens in the Quantum vault.
   ///
@@ -14888,6 +15074,12 @@ abstract class AppLocalizations {
   /// **'Anyone you send the link to can read this'**
   String get receiveRequestMessageHint;
 
+  /// Receive overflow menu: receiveRequestPoolZec. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'Request {pool} {ticker}'**
+  String receiveRequestPoolZec(String pool, String ticker);
+
   /// Button on the desktop payment request result that saves the QR code as an image file.
   ///
   /// In en, this message translates to:
@@ -14918,6 +15110,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share this address. Copy it instead.'**
   String get receiveShareFailed;
 
+  /// Mobile Receive address options: share the selected Post-quantum address through the system share sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Share post-quantum address'**
+  String get receiveSharePostQuantumAddress;
+
   /// Receive page. Share tooltip and accessibility label when the selected transparent receiver is Quantum-Safe.
   ///
   /// In en, this message translates to:
@@ -14941,6 +15139,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load your shielded address. Try again in a moment.'**
   String get receiveShieldedAddressLoadFailed;
+
+  /// Receive overflow menu: receiveShowPoolAddress. Uses the selected address pool.
+  ///
+  /// In en, this message translates to:
+  /// **'Show {pool} address'**
+  String receiveShowPoolAddress(String pool);
+
+  /// A saved receiving key is awaiting wallet discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing your address…'**
+  String get receiveSyncingAddress;
 
   /// Title of the Receive screen, and the card title in the mobile Home Receive sheet that opens that screen. {ticker} is the currency ticker such as ZEC.
   ///
@@ -15259,7 +15469,7 @@ abstract class AppLocalizations {
   /// **'From: {source}'**
   String sendFundingReview(String source);
 
-  /// Label above the mutually exclusive Shielded and public input funding selector in Send.
+  /// Source label on the Post-quantum vault Send review.
   ///
   /// In en, this message translates to:
   /// **'From'**
@@ -15871,6 +16081,12 @@ abstract class AppLocalizations {
   /// **'Your account'**
   String get sendPaymentRequestYourAccount;
 
+  /// The active network or hardware account cannot make a Post-quantum payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum transfers are unavailable.'**
+  String get sendPostQuantumUnavailable;
+
   /// Toast shown when the payment-request QR scanner could not be opened.
   ///
   /// In en, this message translates to:
@@ -15880,8 +16096,14 @@ abstract class AppLocalizations {
   /// Send composer error when the selected Quantum-Safe funding route cannot cover a payment.
   ///
   /// In en, this message translates to:
-  /// **'Not enough Quantum-Safe or transparent funds.'**
+  /// **'Insufficient post-quantum balance'**
   String get sendQuantumSafeInsufficient;
+
+  /// The selected recipient cannot receive a PQ transparent payment into Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.'**
+  String get sendQuantumSafeIronwoodRequired;
 
   /// Ledger cannot add legacy transparent funds to this payment.
   ///
@@ -15895,16 +16117,10 @@ abstract class AppLocalizations {
   /// **'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.'**
   String get sendQuantumSafeLedgerUpdate;
 
-  /// The selected recipient cannot receive a PQ transparent payment into Ironwood.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.'**
-  String get sendQuantumSafeIronwoodRequired;
-
   /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
   ///
   /// In en, this message translates to:
-  /// **'Messages are not supported for this Quantum-Safe transfer. Remove the message or choose Shielded funds.'**
+  /// **'Messages aren’t supported for this post-quantum transfer.'**
   String get sendQuantumSafeMemoUnsupported;
 
   /// Section header above recently used recipients on the mobile recipient step.
@@ -16183,6 +16399,12 @@ abstract class AppLocalizations {
   /// **'Your spendable balance may be lower than your total balance.'**
   String get sendSpendableTooltipTitle;
 
+  /// [security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth.
+  ///
+  /// In en, this message translates to:
+  /// **'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.'**
+  String get sendSpendableVaultTooltipBody;
+
   /// Title on the status screen when a donation failed.
   ///
   /// In en, this message translates to:
@@ -16392,6 +16614,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use maximum spendable balance'**
   String get sendUseMaxSemanticsShort;
+
+  /// Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send.
+  ///
+  /// In en, this message translates to:
+  /// **'For TEX, withdraw to Shielded first.'**
+  String get sendVaultTexUnsupported;
+
+  /// Valid recipient without an output supported by Post-quantum vault Send.
+  ///
+  /// In en, this message translates to:
+  /// **'This address can’t receive funds from the vault.'**
+  String get sendVaultUnsupported;
 
   /// Sub-line under a saved contact's name in the verify-address dialog giving how many earlier transactions were sent to them.
   ///
@@ -20269,7 +20503,7 @@ abstract class AppLocalizations {
   /// Unknown recipient title in the Send full-address verification dialog.
   ///
   /// In en, this message translates to:
-  /// **'Unknown Quantum-Safe address'**
+  /// **'Unknown post-quantum address'**
   String get unknownQuantumSafeAddress;
 
   /// Message when installing a Vizor update failed.

@@ -1,41 +1,35 @@
-/// Quantum vault (Bonsai Regtest) v2 pages as presentational desktop views.
-///
-/// Every view takes display-ready values and draws the page the v2
-/// wireframes specify, built from the shared desktop pieces (settings
-/// sub-page chrome, Send review/status layouts, Receive widgets, Pay's amount
-/// card). They hold no wallet logic: `quantum_vault_flow.dart` feeds them
-/// wallet state and routes them on desktop, and the capture scenarios show
-/// them with fixtures.
+/// Responsive Post-quantum flow views built from the shared app components.
+/// Wallet state and navigation live in `quantum_vault_flow.dart`.
 library;
 
-import 'package:flutter/material.dart'
-    show InputDecoration, TextField, TextInputType;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/config/network_config.dart';
+import '../../../core/formatting/address_display.dart';
 import '../../../core/l10n/l10n.dart';
-import '../../../core/layout/app_desktop_shell.dart';
-import '../../../core/layout/app_main_sidebar.dart';
-import '../../../core/layout/app_pane_scroll_scaffold.dart';
+import '../../../core/layout/app_form_factor.dart';
+import '../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
+import '../../../core/profile_pictures.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/address_line_text.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_loading_icon.dart';
-import '../../../core/widgets/app_segmented_control.dart';
-import '../../../core/widgets/mobile/mobile_list_row.dart';
-import '../../../core/widgets/mobile/mobile_radio_card.dart';
-import '../../../core/widgets/mobile/mobile_section.dart';
+import '../../../core/widgets/app_profile_picture.dart';
+import '../../../core/widgets/app_tappable.dart';
+import '../../../core/widgets/mobile/mobile_address_verify_sheet.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
-import '../../../core/widgets/review_buttons_stack.dart';
 import '../../../core/widgets/review_info_row.dart';
 import '../../../core/widgets/review_list_row.dart';
-import '../../../core/widgets/review_wrap_card.dart';
-import '../../activity/models/activity_row_data.dart';
-import '../../activity/widgets/activity_feed.dart';
 import '../../receive/widgets/receive_address_widgets.dart';
-import '../../send/widgets/send_review_layout.dart';
 import '../../send/widgets/send_status_content_view.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
+import '../../send/widgets/verify_address_modal.dart';
+import 'post_quantum_amount_view.dart';
+import 'post_quantum_move_page.dart';
+import 'post_quantum_vault_views.dart';
 
+const _mobile = kAppFormFactor == AppFormFactor.mobile;
 final _ticker = kZcashDefaultCurrencyTicker;
 
 /// Settings sub-page chrome (same as the live Quantum vault page): sidebar,
@@ -54,39 +48,52 @@ class QuantumVaultPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return _DesktopFrame(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          width: AppWindowSizing.contentAreaMaxWidth,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.s,
-              vertical: AppSpacing.sm,
+    final mobile = kAppFormFactor == AppFormFactor.mobile;
+    final content = Padding(
+      padding: EdgeInsets.symmetric(horizontal: mobile ? 16 : 20, vertical: 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!mobile) ...[
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: AppTypography.headlineLarge.copyWith(
+                color: context.colors.text.accent,
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.headlineLarge.copyWith(
-                    color: colors.text.accent,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.base),
-                ...children,
-                if (footer != null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  footer!,
-                ],
-              ],
-            ),
-          ),
-        ),
+            const SizedBox(height: 24),
+          ],
+          ...children,
+          if (!mobile && footer != null) ...[
+            const SizedBox(height: 24),
+            footer!,
+          ],
+        ],
       ),
+    );
+    return PostQuantumPageShell(
+      title: mobile ? title : '',
+      child: mobile
+          ? Column(
+              children: [
+                Expanded(child: SingleChildScrollView(child: content)),
+                if (footer != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      kMobileFooterGap,
+                    ),
+                    child: footer!,
+                  ),
+              ],
+            )
+          : SingleChildScrollView(
+              child: Center(child: SizedBox(width: 420, child: content)),
+            ),
     );
   }
 }
@@ -98,15 +105,9 @@ class _DesktopFrame extends StatelessWidget {
   final EdgeInsets? padding;
 
   @override
-  Widget build(BuildContext context) => AppDesktopShell(
-    sidebar: const AppMainSidebar(),
-    pane: AppDesktopPane(
-      padding: EdgeInsets.zero,
-      child: AppPaneScrollScaffold(
-        toolbar: const AppPaneToolbar(backLinkMinWidth: 60),
-        padding: padding ?? EdgeInsets.zero,
-        child: child,
-      ),
+  Widget build(BuildContext context) => PostQuantumPageShell(
+    child: SingleChildScrollView(
+      child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
     ),
   );
 }
@@ -114,64 +115,20 @@ class _DesktopFrame extends StatelessWidget {
 /// 1a · First visit: what the vault is, before anything has moved in.
 class QuantumVaultEmptyView extends StatelessWidget {
   const QuantumVaultEmptyView({this.onMoveIn, this.onHowItWorks, super.key});
-
-  final VoidCallback? onMoveIn;
-  final VoidCallback? onHowItWorks;
-
+  final VoidCallback? onMoveIn, onHowItWorks;
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return QuantumVaultPage(
-      title: l10n.quantumSafeStorageTitle,
-      children: [
-        Text(
-          l10n.quantumVaultEmptyTitle,
-          style: AppTypography.bodyLarge.copyWith(
-            color: context.colors.text.accent,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        _Note(l10n.quantumVaultEmptyBody),
-        const SizedBox(height: AppSpacing.xs),
-        _Note(l10n.quantumVaultEmptyProtected),
-        const SizedBox(height: AppSpacing.sm),
-        _Callout(icon: AppIcons.eye, text: l10n.quantumVaultEmptyPublic),
-        const SizedBox(height: AppSpacing.md),
-        AppButton(
-          expand: true,
-          onPressed: onMoveIn,
-          child: Text(l10n.quantumSafeStorageMoveIn),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _RowsCard(
-          rows: [
-            MobileListRow(
-              leading: const _RowIcon(AppIcons.help),
-              label: l10n.quantumSafeStorageHowItWorks,
-              textStyle: AppTypography.labelLarge,
-              showChevron: true,
-              onTap: onHowItWorks,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) =>
+      PostQuantumIntroView(onContinue: onMoveIn, onAbout: onHowItWorks);
 }
 
-/// One Vault activity entry.
 class QuantumVaultActivity {
   const QuantumVaultActivity({
     required this.amountText,
     required this.timestampText,
   });
-
-  final String amountText;
-  final String timestampText;
+  final String amountText, timestampText;
 }
 
-/// 1b · The vault with funds: balance card, move actions, address, activity.
 class QuantumVaultView extends StatelessWidget {
   const QuantumVaultView({
     required this.amountText,
@@ -181,220 +138,24 @@ class QuantumVaultView extends StatelessWidget {
     this.onMoveOut,
     this.onShowAddress,
     this.onHowItWorks,
+    this.onSend,
+    this.hasFunds = true,
     super.key,
   });
-
-  final String amountText;
-  final String fiatText;
+  final String amountText, fiatText;
   final List<QuantumVaultActivity> activity;
-  final VoidCallback? onMoveIn;
-  final VoidCallback? onMoveOut;
-  final VoidCallback? onShowAddress;
-  final VoidCallback? onHowItWorks;
-
+  final VoidCallback? onMoveIn, onMoveOut, onShowAddress, onHowItWorks, onSend;
+  final bool hasFunds;
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = context.colors;
-    return QuantumVaultPage(
-      title: l10n.quantumSafeStorageTitle,
-      children: [
-        _VaultBalanceCard(amountText: amountText, fiatText: fiatText),
-        const SizedBox(height: AppSpacing.s),
-        Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                expand: true,
-                onPressed: onMoveIn,
-                leading: const AppIcon(AppIcons.arrowBottomLeft),
-                child: Text(l10n.quantumVaultMoveInShort),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: AppButton(
-                variant: AppButtonVariant.secondary,
-                expand: true,
-                onPressed: onMoveOut,
-                leading: const AppIcon(AppIcons.arrowTopRight),
-                child: Text(l10n.quantumVaultMoveOutShort),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _RowsCard(
-          rows: [
-            MobileListRow(
-              leading: const _RowIcon(AppIcons.qr),
-              label: l10n.quantumSafeStorageShowAddress,
-              textStyle: AppTypography.labelLarge,
-              showChevron: true,
-              onTap: onShowAddress,
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        // Home's Recent activity card, with How it works in See all's place.
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          decoration: BoxDecoration(
-            color: context.appTheme == AppThemeData.dark
-                ? colors.surface.card
-                : const Color(0xFFFFFFFF),
-            borderRadius: BorderRadius.circular(AppRadii.large),
-            boxShadow: appSurfaceShadow(colors),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    l10n.quantumVaultActivityTitle,
-                    style: AppTypography.labelLarge.copyWith(
-                      color: colors.text.accent,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  Semantics(
-                    button: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onHowItWorks,
-                      child: Row(
-                        children: [
-                          Text(
-                            l10n.quantumSafeStorageHowItWorks,
-                            style: AppTypography.labelLarge.copyWith(
-                              color: colors.button.ghost.label,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.xxs),
-                          AppIcon(
-                            AppIcons.chevronForward,
-                            size: 16,
-                            color: colors.icon.regular,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              for (final entry in activity)
-                ActivityFeedRow(
-                  compact: true,
-                  row: ActivityRowData(
-                    title: l10n.quantumVaultActivityMovedIn,
-                    leadingIconName: AppIcons.arrowDownCircle,
-                    leadingBackgroundColor:
-                        colors.background.neutralSubtleOpacity,
-                    leadingIconColor: colors.icon.regular,
-                    subtitle: l10n.quantumVaultActivityFromTransparent,
-                    subtitleIconName: AppIcons.transparentBalance,
-                    amountText: '+${entry.amountText} $_ticker',
-                    amountColor: colors.text.accent,
-                    statusText: l10n.commonCompleted,
-                    statusIsRoutine: true,
-                    timestampText: entry.timestampText,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The Home balance card's surface and type, holding the vault total.
-class _VaultBalanceCard extends StatelessWidget {
-  const _VaultBalanceCard({required this.amountText, required this.fiatText});
-
-  final String amountText;
-  final String fiatText;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final radius = BorderRadius.circular(AppRadii.large);
-    final label = AppTypography.labelLarge.copyWith(
-      color: colors.text.homeCard,
-      fontWeight: FontWeight.w400,
-    );
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: colors.background.homeCard,
-        borderRadius: radius,
-      ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: radius,
-        border: Border.all(
-          color: const Color(0xFFFFFFFF).withValues(alpha: 0.07),
-          width: 1.5,
-        ),
-      ),
-      child: SizedBox(
-        height: 168,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                AppIcon(
-                  AppIcons.transparentBalance,
-                  size: 20,
-                  color: colors.text.homeCard,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Text(context.l10n.quantumSafeStorageInStorage, style: label),
-              ],
-            ),
-            const Spacer(),
-            Text(fiatText, style: label),
-            const SizedBox(height: AppSpacing.xs),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    amountText,
-                    style: AppTypography.displayMedium.copyWith(
-                      color: colors.text.homeCard,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    _ticker,
-                    style: AppTypography.headlineLarge.copyWith(
-                      color: colors.text.homeCard,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              context.l10n.quantumVaultCardCaption,
-              style: AppTypography.bodyMedium.copyWith(
-                color: colors.text.homeCard.withValues(alpha: 0.64),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => PostQuantumVaultView(
+    amountText: amountText,
+    hasFunds: hasFunds,
+    onDeposit: onMoveIn,
+    onWithdraw: onMoveOut,
+    onReceive: onShowAddress,
+    onAbout: onHowItWorks,
+    onSend: onSend,
+  );
 }
 
 /// 1b → Show vault address: the vault's tu1 address on Receive's layout.
@@ -472,22 +233,24 @@ class QuantumVaultReceiveView extends StatelessWidget {
 /// Which balance the move-in amount is taken from.
 enum QuantumVaultSource { shielded, transparent }
 
-/// 2 · Move in: Pay's amount card with a Shielded / Transparent source switch,
-/// plus a separate Move all.
+/// 2 · Move in: Pay's amount card with a Shielded / Transparent source switch.
 class QuantumVaultMoveInView extends StatefulWidget {
   const QuantumVaultMoveInView({
     required this.source,
     required this.shieldedText,
     required this.transparentText,
-    required this.totalText,
     required this.amountText,
     required this.fiatText,
+    this.priceLoading = false,
     required this.vaultAddress,
+    this.vaultBalance = '',
     this.controller,
     this.focusNode,
     this.onSourceChanged,
+    this.watchBalances,
     this.onMax,
-    this.onMoveAll,
+    this.wait,
+    this.waitLabel,
     this.onContinue,
     this.status,
     this.statusBusy = false,
@@ -498,10 +261,10 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final ValueChanged<QuantumVaultSource>? onSourceChanged;
+  final WatchDepositBalances? watchBalances;
+  final FundingWait? wait;
+  final String? waitLabel;
   final VoidCallback? onMax;
-
-  /// Moves both balances; the button is hidden when null.
-  final VoidCallback? onMoveAll;
   final VoidCallback? onContinue;
 
   /// A line under the title (sync, errors), with a spinner when [statusBusy].
@@ -510,12 +273,13 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final QuantumVaultSource source;
   final String shieldedText;
   final String transparentText;
-  final String totalText;
 
   /// The typed amount shown in the input.
   final String amountText;
   final String fiatText;
+  final bool priceLoading;
   final String vaultAddress;
+  final String vaultBalance;
 
   @override
   State<QuantumVaultMoveInView> createState() => _QuantumVaultMoveInViewState();
@@ -535,221 +299,50 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = context.colors;
-    final secondary = AppTypography.labelLarge.copyWith(
-      fontWeight: FontWeight.w400,
-      color: colors.text.secondary,
-    );
-    final available = widget.source == QuantumVaultSource.shielded
-        ? widget.shieldedText
-        : widget.transparentText;
-    final amountStyle = AppTypography.displayLarge.copyWith(
-      color: colors.text.accent,
-    );
-    return QuantumVaultPage(
-      title: l10n.quantumSafeMoveInTitle,
-      footer: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          AppButton(
-            size: AppButtonSize.large,
-            minWidth: 196,
-            onPressed: widget.onContinue,
-            child: Text(l10n.commonContinue),
-          ),
-          if (widget.onMoveAll != null) ...[
-            const SizedBox(height: AppSpacing.xs),
-            AppButton(
-              variant: AppButtonVariant.ghost,
-              minWidth: 196,
-              onPressed: widget.onMoveAll,
-              child: Text(
-                l10n.quantumVaultMoveAll('${widget.totalText} $_ticker'),
+    final l = context.l10n;
+    final sourceLabel = switch (widget.source) {
+      QuantumVaultSource.shielded => l.poolShielded,
+      QuantumVaultSource.transparent => l.poolTransparent,
+    };
+    final available = switch (widget.source) {
+      QuantumVaultSource.shielded => widget.shieldedText,
+      QuantumVaultSource.transparent => widget.transparentText,
+    };
+    return PostQuantumAmountView(
+      title: l.quantumSafeMoveInTitle,
+      sourceLabel: sourceLabel,
+      sourceIcon: widget.source == QuantumVaultSource.shielded
+          ? AppIcons.shieldKeyhole
+          : AppIcons.transparentBalance,
+      controller: _controller,
+      focusNode: widget.focusNode,
+      fiatText: widget.fiatText,
+      priceLoading: widget.priceLoading,
+      availableText: '$available $_ticker',
+      destinationLabel: l.quantumSafeStorageTitle,
+      destinationIcon: AppIcons.postQuantum,
+      destinationAddress: widget.vaultAddress,
+      destinationBalance: widget.vaultBalance,
+      onChooseSource: () async {
+        FocusScope.of(context).unfocus();
+        final source = await choosePostQuantumSource(
+          context,
+          selected: widget.source,
+          watchBalances:
+              widget.watchBalances ??
+              (_) => (
+                shielded: widget.shieldedText,
+                transparent: widget.transparentText,
               ),
-            ),
-          ],
-        ],
-      ),
-      children: [
-        if (widget.status != null) ...[
-          QuantumVaultStatusLine(text: widget.status!, busy: widget.statusBusy),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.md,
-          ),
-          decoration: BoxDecoration(
-            color: colors.background.ground,
-            borderRadius: BorderRadius.circular(AppRadii.xLarge),
-            boxShadow: appSurfaceShadow(colors),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(l10n.quantumVaultMoveFrom, style: secondary),
-                  const SizedBox(height: AppSpacing.xs),
-                  // Drive the indicator, colours and label mask together, as
-                  // Receive does with its pager's fractional position.
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(
-                      begin: widget.source.index.toDouble(),
-                      end: widget.source.index.toDouble(),
-                    ),
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
-                    builder: (context, position, _) =>
-                        AppSegmentedControl<QuantumVaultSource>(
-                          segments: [
-                            AppSegment(
-                              value: QuantumVaultSource.shielded,
-                              label:
-                                  '${l10n.poolShielded} · ${widget.shieldedText}',
-                              icon: AppIcons.shieldKeyhole,
-                            ),
-                            AppSegment(
-                              value: QuantumVaultSource.transparent,
-                              label:
-                                  '${l10n.poolTransparent} · ${widget.transparentText}',
-                              icon: AppIcons.transparentBalance,
-                            ),
-                          ],
-                          selected: widget.source,
-                          onChanged: widget.onSourceChanged ?? (_) {},
-                          position: position,
-                          selectedBackground: Color.lerp(
-                            colors.background.inverse,
-                            colors.background.ground,
-                            position,
-                          ),
-                          selectedForeground: Color.lerp(
-                            colors.text.inverse,
-                            colors.text.accent,
-                            position,
-                          ),
-                          height: 36,
-                        ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.s),
-              SizedBox(
-                height: 132,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      height: 64,
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            IntrinsicWidth(
-                              child: TextField(
-                                controller: _controller,
-                                focusNode: widget.focusNode,
-                                autofocus: true,
-                                style: amountStyle,
-                                cursorColor: colors.text.accent,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                decoration: InputDecoration.collapsed(
-                                  hintText: '0',
-                                  hintStyle: AppTypography.displayLarge
-                                      .copyWith(color: colors.text.muted),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Text(
-                              _ticker,
-                              style: AppTypography.displaySmall.copyWith(
-                                color: colors.text.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AppIcon(
-                          AppIcons.doubleArrowVertical,
-                          size: 20,
-                          color: colors.icon.regular,
-                        ),
-                        const SizedBox(width: AppSpacing.xxs),
-                        Text(widget.fiatText, style: secondary),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s),
-              SizedBox(
-                height: 56,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.homeQuantumSafeAvailable('$available $_ticker'),
-                        style: secondary,
-                      ),
-                    ),
-                    AppButton(
-                      variant: AppButtonVariant.secondary,
-                      size: AppButtonSize.small,
-                      onPressed: widget.onMax,
-                      child: Text(l10n.sendMaxButton),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                l10n.commonTo,
-                style: AppTypography.labelLarge.copyWith(
-                  fontWeight: FontWeight.w400,
-                  color: colors.text.primary,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              AppIcon(
-                AppIcons.transparentBalance,
-                size: 20,
-                color: colors.icon.regular,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                l10n.quantumSafeStorageTitle,
-                style: AppTypography.labelLarge.copyWith(
-                  color: colors.text.accent,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+        );
+        if (mounted && source != null) widget.onSourceChanged?.call(source);
+      },
+      wait: widget.wait,
+      waitLabel: widget.waitLabel,
+      onMax: widget.onMax,
+      onContinue: widget.onContinue,
+      status: widget.status,
+      busy: widget.statusBusy,
     );
   }
 }
@@ -761,7 +354,6 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
     this.understood = true,
     this.onUnderstoodChanged,
     this.onContinue,
-    this.onBack,
     this.error,
     super.key,
   });
@@ -770,7 +362,6 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
   final bool understood;
   final VoidCallback? onUnderstoodChanged;
   final VoidCallback? onContinue;
-  final VoidCallback? onBack;
   final String? error;
 
   @override
@@ -784,46 +375,26 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
         l10n.quantumSafeBeforePublicBody,
       ),
       (
-        AppIcons.wallet,
+        AppIcons.warningCircle,
         l10n.quantumVaultBeforeWalletsTitle,
         l10n.quantumVaultBeforeWalletsBody,
       ),
       (
-        AppIcons.coins,
+        AppIcons.zcash,
         l10n.quantumSafeBeforeFeeTitle,
         l10n.quantumSafeBeforeFeeBody,
       ),
     ];
-    return QuantumVaultPage(
+    return PostQuantumMovePage(
       title: l10n.quantumSafeBeforeTitle,
-      footer: Column(
-        children: [
-          AppButton(
-            size: AppButtonSize.large,
-            minWidth: 196,
-            onPressed: understood ? onContinue : null,
-            child: Text(l10n.commonContinue),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          AppButton(
-            variant: AppButtonVariant.ghost,
-            minWidth: 196,
-            onPressed: onBack,
-            child: Text(l10n.commonBack),
-          ),
-        ],
-      ),
+      step: 1,
+      onContinue: understood ? onContinue : null,
       children: [
-        _Note(
-          l10n.quantumVaultBeforeIntro('$amountText $_ticker'),
-          center: true,
-        ),
-        const SizedBox(height: AppSpacing.md),
         _RowsCard(
           rows: [
             for (final (icon, title, body) in risks)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -839,7 +410,7 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
                               color: colors.text.accent,
                             ),
                           ),
-                          const SizedBox(height: AppSpacing.xxs),
+                          const SizedBox(height: AppSpacing.xs),
                           Text(
                             body,
                             style: AppTypography.bodyMedium.copyWith(
@@ -854,11 +425,50 @@ class QuantumVaultBeforeMoveView extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.s),
-        MobileRadioCard(
-          title: l10n.quantumSafeBeforeUnderstand,
-          selected: understood,
-          onTap: onUnderstoodChanged,
+        Padding(
+          padding: const EdgeInsets.only(
+            top: _mobile ? AppSpacing.md + AppSpacing.xxs : AppSpacing.md,
+            left: _mobile ? AppSpacing.s : 0,
+            right: _mobile ? AppSpacing.s : 0,
+          ),
+          child: Semantics(
+            checked: understood,
+            child: AppTappable(
+              onTap: onUnderstoodChanged,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.xSmall),
+                      color: understood
+                          ? colors.background.inverse
+                          : colors.background.raised,
+                    ),
+                    child: understood
+                        ? AppIcon(
+                            AppIcons.check,
+                            size: 14,
+                            color: colors.background.ground,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: AppSpacing.s),
+                  Expanded(
+                    child: Text(
+                      l10n.quantumSafeBeforeUnderstand,
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: colors.text.secondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
         if (error != null) ...[
           const SizedBox(height: AppSpacing.sm),
@@ -882,14 +492,14 @@ class QuantumVaultReviewView extends StatelessWidget {
     required this.transparentText,
     required this.feeText,
     required this.vaultAddressText,
-    this.onCopyAddress,
+    this.pictureId,
     this.onConfirm,
     this.onCancel,
     this.cancelling = false,
     super.key,
   });
 
-  final VoidCallback? onCopyAddress;
+  final String? pictureId;
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
   final bool cancelling;
@@ -900,88 +510,23 @@ class QuantumVaultReviewView extends StatelessWidget {
   final String transparentText;
   final String feeText;
 
-  /// Shortened tu1 address.
+  /// Full receiver from the proposal, shortened only at the point of display.
   final String vaultAddressText;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = context.colors;
-    return _DesktopFrame(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      child: SendReviewContentColumn(
-        title: l10n.quantumVaultReviewTitle,
-        children: [
-          SendReviewInfoSection(
-            amountText: '$amountText $_ticker',
-            fiatText: fiatText,
-            recipient: null,
-            recipientRow: QuantumVaultRecipientRow(
-              address: vaultAddressText,
-              onCopy: onCopyAddress,
-            ),
-          ),
-          ReviewWrapCard(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ...switch (kind) {
-                    QuantumVaultMoveKind.shielded => [
-                      ReviewListRow(
-                        label: l10n.activityReceiptFrom,
-                        value: l10n.commonShieldedBalance,
-                      ),
-                    ],
-                    QuantumVaultMoveKind.transparent => [
-                      ReviewListRow(
-                        label: l10n.activityReceiptFrom,
-                        value: l10n.activityBalanceTransparent,
-                      ),
-                    ],
-                    QuantumVaultMoveKind.all => [
-                      ReviewListRow(
-                        label: l10n.quantumVaultFromShielded,
-                        value: '$shieldedText $_ticker',
-                      ),
-                      ReviewListRow(
-                        label: l10n.quantumVaultFromTransparent,
-                        value: '$transparentText $_ticker',
-                      ),
-                    ],
-                  },
-                  ReviewListRow(
-                    label: l10n.quantumVaultTransactions,
-                    value: kind == QuantumVaultMoveKind.all ? '2' : '1',
-                  ),
-                ],
-              ),
-              const ReviewWrapDivider(),
-              ReviewListRow(
-                label: l10n.txFeeInfoTitle,
-                value: '$feeText $_ticker',
-                trailingIconName: AppIcons.help,
-                trailingIconColor: colors.text.secondary,
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            child: _Note(l10n.quantumVaultReviewNote, center: true),
-          ),
-          ReviewButtonsStack(
-            primaryLabel: l10n.quantumVaultConfirmMove,
-            primaryLeadingIconName: AppIcons.arrowDownCircle,
-            onPrimaryPressed: onConfirm,
-            secondaryLabel: cancelling
-                ? l10n.commonCancelling
-                : l10n.commonCancel,
-            onSecondaryPressed: onCancel,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _MoveReview(
+    kind: kind,
+    amount: amountText,
+    fiat: fiatText,
+    address: vaultAddressText,
+    fee: feeText,
+    pictureId: pictureId,
+    shielded: shieldedText,
+    transparent: transparentText,
+    onConfirm: onConfirm,
+    onCancel: onCancel,
+    cancelling: cancelling,
+  );
 }
 
 /// The review/status "To" row for the vault: this account's tu1 address.
@@ -999,8 +544,8 @@ class QuantumVaultRecipientRow extends StatelessWidget {
   Widget build(BuildContext context) => ReviewInfoRow(
     label: context.l10n.commonTo,
     value: context.l10n.quantumSafeStorageTitle,
-    leading: const ReviewInfoIconCircle(iconName: AppIcons.transparentBalance),
-    bottomLeftIconName: AppIcons.transparentBalance,
+    leading: const ReviewInfoIconCircle(iconName: AppIcons.postQuantum),
+    bottomLeftIconName: AppIcons.postQuantum,
     bottomLeftText: context.l10n.quantumVaultInThisAccount(address),
     bottomLeftAccessory: QuantumVaultCopyAddressButton(onTap: onCopy),
   );
@@ -1089,7 +634,8 @@ class QuantumVaultMoveOutView extends StatelessWidget {
   const QuantumVaultMoveOutView({
     required this.amountText,
     required this.fiatText,
-    required this.coins,
+    required this.address,
+    this.pictureId,
     required this.feeText,
     required this.receiveText,
     this.onConfirm,
@@ -1110,82 +656,204 @@ class QuantumVaultMoveOutView extends StatelessWidget {
   final String amountText;
   final String fiatText;
 
-  /// Hidden when unknown.
-  final int? coins;
+  final String address;
+  final String? pictureId;
   final String feeText;
   final String receiveText;
 
   @override
+  Widget build(BuildContext context) => _MoveReview(
+    amount: amountText,
+    fiat: fiatText,
+    address: address,
+    fee: feeText,
+    pictureId: pictureId,
+    receive: receiveText,
+    onConfirm: onConfirm,
+    onCancel: onCancel,
+    cancelling: cancelling,
+    status: status,
+    statusBusy: statusBusy,
+  );
+}
+
+class _MoveReview extends StatelessWidget {
+  const _MoveReview({
+    required this.amount,
+    required this.fiat,
+    required this.address,
+    required this.fee,
+    required this.pictureId,
+    required this.onConfirm,
+    required this.onCancel,
+    required this.cancelling,
+    this.kind,
+    this.receive,
+    this.status,
+    this.statusBusy = false,
+    this.shielded,
+    this.transparent,
+  });
+  final String amount, fiat, address, fee;
+  final String? pictureId, receive, status, shielded, transparent;
+  final VoidCallback? onConfirm, onCancel;
+  final bool cancelling, statusBusy;
+  final QuantumVaultMoveKind? kind;
+  bool get withdrawing => kind == null;
+
+  void _showAddress(BuildContext context) {
+    if (_mobile) {
+      showMobileAddressVerifySheet(
+        context,
+        title: withdrawing
+            ? context.l10n.commonShieldedBalance
+            : context.l10n.quantumSafeStorageTitle,
+        address: address,
+        leading: AppIcon(
+          withdrawing ? AppIcons.shieldKeyhole : AppIcons.postQuantum,
+        ),
+      );
+      return;
+    }
+    showPostQuantumMoveDialog<void>(
+      context: context,
+      builder: (dialog) => VerifyAddressModal(
+        variant: VerifyAddressModalVariant.unknown,
+        address: address,
+        unknownAddressKind: withdrawing
+            ? VerifyAddressModalAddressKind.shielded
+            : VerifyAddressModalAddressKind.quantumSafe,
+        onClose: () => Navigator.of(dialog).pop(),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final colors = context.colors;
-    return _DesktopFrame(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-      child: SendReviewContentColumn(
-        title: l10n.quantumVaultMoveOutTitle,
-        children: [
-          if (status != null)
-            QuantumVaultStatusLine(text: status!, busy: statusBusy),
-          SendReviewInfoSection(
-            amountText: '$amountText $_ticker',
-            fiatText: fiatText,
-            recipient: null,
-            recipientRow: ReviewInfoRow(
-              label: l10n.commonTo,
-              value: l10n.commonShieldedBalance,
-              leading: const ReviewInfoIconCircle(
-                iconName: AppIcons.shieldKeyhole,
-              ),
-              bottomLeftIconName: AppIcons.shieldKeyhole,
-              bottomLeftIconColor: colors.text.brandCrimson,
-              bottomLeftText: l10n.sendPaymentRequestYourAccount,
-            ),
+    final l = context.l10n, c = context.colors;
+    final avatar = AppProfilePicture(
+      profilePictureId: pictureId ?? kDefaultProfilePictureId,
+      size: _mobile
+          ? AppProfilePictureSize.navLarge
+          : AppProfilePictureSize.large,
+    );
+    const vault = ReviewInfoIconCircle(iconName: AppIcons.postQuantum);
+    final source = switch (kind) {
+      QuantumVaultMoveKind.shielded => l.commonShieldedBalance,
+      QuantumVaultMoveKind.transparent => l.activityBalanceTransparent,
+      QuantumVaultMoveKind.all => l.postQuantumEntireBalance,
+      null => l.quantumSafeStorageTitle,
+    };
+    final style = AppTypography.headlineLarge.copyWith(
+      fontSize: _mobile ? 30 : null,
+      color: c.text.accent,
+    );
+    return PostQuantumMovePage(
+      title: withdrawing
+          ? l.quantumVaultMoveOutTitle
+          : l.quantumVaultReviewTitle,
+      step: withdrawing ? null : 2,
+      actionLabel: withdrawing
+          ? l.quantumVaultConfirmMoveOut
+          : l.quantumVaultConfirmMove,
+      onContinue: onConfirm,
+      cancelLabel: cancelling ? l.commonCancelling : l.commonCancel,
+      onCancel: onCancel,
+      children: [
+        if (status != null)
+          QuantumVaultStatusLine(text: status!, busy: statusBusy),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _mobile ? 0 : AppSpacing.sm,
           ),
-          ReviewWrapCard(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ReviewListRow(
-                    label: l10n.activityReceiptFrom,
-                    value: l10n.quantumSafeStorageTitle,
-                  ),
-                  if (coins != null)
-                    ReviewListRow(
-                      label: l10n.quantumVaultCoins,
-                      value: '$coins',
-                    ),
-                ],
+          child: ReviewInfoFlow(
+            connector: _mobile && !withdrawing
+                ? const SizedBox(height: AppSpacing.xs)
+                : null,
+            rows: [
+              ReviewInfoRow(
+                label: l.postQuantumFromPool(source),
+                value: '$amount $_ticker',
+                leading: withdrawing ? vault : avatar,
+                valueStyle: style,
+                valueFit: BoxFit.scaleDown,
+                bottomLeftText: fiat,
               ),
-              const ReviewWrapDivider(),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ReviewListRow(
-                    label: l10n.txFeeInfoTitle,
-                    value: '$feeText $_ticker',
-                    trailingIconName: AppIcons.help,
-                    trailingIconColor: colors.text.secondary,
-                  ),
-                  ReviewListRow(
-                    label: l10n.quantumVaultYouReceive,
-                    value: '$receiveText $_ticker',
-                  ),
-                ],
+              ReviewInfoRow(
+                label: l.commonTo,
+                value: withdrawing
+                    ? l.commonShieldedBalance
+                    : l.quantumSafeStorageTitle,
+                leading: withdrawing ? avatar : vault,
+                valueStyle: style,
+                valueFit: BoxFit.scaleDown,
+                bottomLeftIconName: withdrawing ? AppIcons.shieldKeyhole : null,
+                bottomLeftIconColor: c.text.brandCrimson,
+                bottomLeftAddress: AddressLine(
+                  address: truncatedAddress(address),
+                ),
+                trailingActionLabel: _mobile
+                    ? l.commonFullAddress
+                    : l.commonShowFullAddress,
+                onTrailingAction: () => _showAddress(context),
               ),
             ],
           ),
-          ReviewButtonsStack(
-            primaryLabel: l10n.quantumVaultConfirmMoveOut,
-            primaryLeadingIconName: AppIcons.arrowUpward,
-            onPrimaryPressed: onConfirm,
-            secondaryLabel: cancelling
-                ? l10n.commonCancelling
-                : l10n.commonCancel,
-            onSecondaryPressed: onCancel,
+        ),
+        SizedBox(height: _mobile ? (withdrawing ? 40 : 48) : AppSpacing.md),
+        MobileSurfaceCard(
+          cornerRadius: AppRadii.large,
+          shadows: appSurfaceShadow(c),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: AppSpacing.sm,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: _mobile ? AppSpacing.s : AppSpacing.xxs,
+            children: [
+              if (kind == QuantumVaultMoveKind.all) ...[
+                ReviewListRow(
+                  label: l.quantumVaultFromShielded,
+                  value: '$shielded $_ticker',
+                ),
+                ReviewListRow(
+                  label: l.quantumVaultFromTransparent,
+                  value: '$transparent $_ticker',
+                ),
+              ],
+              ReviewListRow(
+                label: l.quantumVaultTransactions,
+                value: kind == QuantumVaultMoveKind.all ? '2' : '1',
+              ),
+              ReviewListRow(
+                label: l.txFeeInfoTitle,
+                value: '$fee $_ticker',
+                scaleValueToFit: true,
+              ),
+              if (receive != null)
+                ReviewListRow(
+                  label: l.quantumVaultYouReceive,
+                  value: '$receive $_ticker',
+                  scaleValueToFit: true,
+                ),
+            ],
+          ),
+        ),
+        if (!withdrawing) ...[
+          const SizedBox(height: AppSpacing.md),
+          Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: _mobile ? 320 : 260),
+              child: Text(
+                l.quantumVaultReviewNote,
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(color: c.text.muted),
+              ),
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -1211,7 +879,15 @@ class QuantumVaultStatusLine extends StatelessWidget {
           AppLoadingIcon(size: 16, color: context.colors.icon.muted),
           const SizedBox(width: AppSpacing.xs),
         ],
-        Flexible(child: _Note(text, center: true)),
+        Flexible(
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodyMedium.copyWith(
+              color: context.colors.text.secondary,
+            ),
+          ),
+        ),
       ],
     ),
   );
@@ -1240,57 +916,19 @@ class _RowsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MobileSurfaceCard(
     cornerRadius: AppRadii.large,
-    padding: const EdgeInsets.symmetric(
-      horizontal: AppSpacing.sm,
-      vertical: AppSpacing.xs,
-    ),
-    child: MobileSectionRows(rows: rows),
-  );
-}
-
-class _Callout extends StatelessWidget {
-  const _Callout({required this.icon, required this.text});
-
-  final String icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => _RowsCard(
-    rows: [
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _RowIcon(icon),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: Text(
-                text,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: context.colors.text.accent,
-                ),
-              ),
+    shadows: appSurfaceShadow(context.colors),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0)
+            Padding(
+              padding: const EdgeInsets.only(left: AppSpacing.md),
+              child: Container(height: 1, color: context.colors.border.subtle),
             ),
-          ],
-        ),
-      ),
-    ],
-  );
-}
-
-class _Note extends StatelessWidget {
-  const _Note(this.text, {this.center = false});
-
-  final String text;
-  final bool center;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    textAlign: center ? TextAlign.center : TextAlign.start,
-    style: AppTypography.bodyMedium.copyWith(
-      color: context.colors.text.secondary,
+          row,
+        ],
+      ],
     ),
   );
 }
@@ -1301,6 +939,17 @@ class _RowIcon extends StatelessWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context) =>
-      AppIcon(name, size: 20, color: context.colors.icon.accent);
+  Widget build(BuildContext context) {
+    // warning_circle fills its viewBox. The other glyphs have a 2px inset.
+    return SizedBox.square(
+      dimension: 20,
+      child: Center(
+        child: AppIcon(
+          name,
+          size: name == AppIcons.warningCircle ? 16 : 20,
+          color: context.colors.icon.accent,
+        ),
+      ),
+    );
+  }
 }

@@ -45,6 +45,7 @@ import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
 import 'package:zcash_wallet/src/features/send/widgets/payment_request_host.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
@@ -93,6 +94,9 @@ int _estimateSendMaxCalls = 0;
 String? _lastEstimateSendMaxToAddress;
 String? _lastEstimateSendMaxMemo;
 String? _lastProposeToAddress;
+String? _lastFeePool;
+String? _lastMaxPool;
+String? _lastProposalPool;
 String? _lastProposeAccountUuid;
 String? _lastProposeMemo;
 _SendMaxEstimateBuilder? _sendMaxEstimateBuilder;
@@ -176,6 +180,7 @@ class _RustApiFake implements RustLibApi {
     String? memo,
     String? fundingPool,
   }) async {
+    _lastFeePool = fundingPool;
     // Real fee estimation crosses the FFI boundary and takes real time;
     // the timer keeps an in-flight validation window open so tests can
     // assert Continue stays blocked until the estimate lands.
@@ -193,6 +198,7 @@ class _RustApiFake implements RustLibApi {
     String? fundingPool,
   }) async {
     _estimateSendMaxCalls++;
+    _lastMaxPool = fundingPool;
     _lastEstimateSendMaxToAddress = toAddress;
     _lastEstimateSendMaxMemo = memo;
     final builder = _sendMaxEstimateBuilder;
@@ -219,6 +225,7 @@ class _RustApiFake implements RustLibApi {
   }) async {
     _proposeCalls++;
     _lastProposeToAddress = toAddress;
+    _lastProposalPool = fundingPool;
     _lastProposeAccountUuid = accountUuid;
     _lastProposeMemo = memo;
     final completer = _proposeSendCompleter;
@@ -310,6 +317,53 @@ class _PreparationDepthSyncNotifier extends _FakeSyncNotifier {
     } finally {
       depth--;
     }
+  }
+}
+
+class _FundingSyncNotifier extends _FakeSyncNotifier {
+  final discoveryRequests = <bool>[];
+
+  @override
+  Future<SyncState> build() async {
+    final initial = await super.build();
+    return initial.copyWith(
+      ironwoodBalance: initial.spendableBalance,
+      displayIronwoodBalance: initial.spendableBalance,
+    );
+  }
+
+  @override
+  Future<T> runWithAuthoritativeSpendable<T>({
+    required String accountUuid,
+    required Future<T> Function() operation,
+    bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
+  }) {
+    discoveryRequests.add(quantumSafe);
+    if (quantumSafe) return operation();
+    return super.runWithAuthoritativeSpendable(
+      accountUuid: accountUuid,
+      operation: operation,
+    );
+  }
+
+  void keepOnlyDisplayedNotes() {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        spendableBalance: BigInt.zero,
+        displaySpendableBalance: BigInt.from(500000000),
+        displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+      ),
+    );
+  }
+
+  void setPqBalance(BigInt value) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        quantumSafeBalance: value,
+        hasQuantumSafeBalanceData: true,
+      ),
+    );
   }
 }
 
@@ -546,8 +600,12 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
-  bool initialReview = false,
+  String? initialAddressType,
+  bool initialMaxMode = false,
+  String? initialFundingPool,
   bool refreshReviewFeeOnInit = false,
+  bool? postQuantumActive,
+  bool initialReview = false,
   bool useRouteSteps = false,
   SendFlowKind flowKind = SendFlowKind.send,
   ValueChanged<SendReviewArgs>? onStatusRoute,
@@ -584,6 +642,9 @@ Widget _app({
       GoRoute(
         path: '/send',
         builder: (_, _) => MobileSendScreen(
+          initialFundingPool: initialFundingPool,
+          initialAddressType: initialAddressType,
+          initialMaxMode: initialMaxMode,
           loadWalletDbPath: () async => '/tmp/zcash-test',
           openScanner:
               openScanner ?? (_, {required String networkName}) async => null,
@@ -627,6 +688,8 @@ Widget _app({
         _bootstrap(accountState: accountState),
       ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
+      if (postQuantumActive != null)
+        postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       syncProvider.overrideWith(syncNotifier ?? _FakeSyncNotifier.new),
       ironwoodHomeMigrationPresentationProvider.overrideWithValue(migrationCta),
       zecMarketDataSourceProvider.overrideWithValue(
@@ -1032,6 +1095,9 @@ void main() {
     _lastEstimateSendMaxToAddress = null;
     _lastEstimateSendMaxMemo = null;
     _lastProposeToAddress = null;
+    _lastFeePool = null;
+    _lastMaxPool = null;
+    _lastProposalPool = null;
     _lastProposeAccountUuid = null;
     _lastProposeMemo = null;
     _sendMaxEstimateBuilder = null;
@@ -1065,6 +1131,9 @@ void main() {
     (tester) async {
       await tester.pumpWidget(
         _app(
+          postQuantumActive: true,
+          // Ironwood funding quotes without waiting on PQ discovery.
+          syncNotifier: _FundingSyncNotifier.new,
           initialReview: true,
           initialRecipient:
               'turegtest1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq',
@@ -1080,12 +1149,129 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Quantum-Safe'), findsOneWidget);
+      expect(find.text('Post-quantum'), findsOneWidget);
       expect(find.text('Shielded address'), findsNothing);
       expect(find.text('Transparent address'), findsNothing);
       expect(find.byKey(const ValueKey('mobile_send_memo_row')), findsNothing);
     },
   );
+
+  testWidgets(
+    'editing a vault request with a memo stays on the recipient step',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          initialFundingPool: 'quantum_safe_only',
+          initialRecipient: _shieldedAddress,
+          initialAmount: '1',
+          isPaymentRequest: true,
+          initialMemo: 'invoice',
+          postQuantumActive: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Messages aren’t supported for this post-quantum transfer.'),
+        findsOneWidget,
+      );
+      expect(_lastProposalPool, isNull);
+    },
+  );
+
+  for (final max in [false, true]) {
+    testWidgets(
+      'Ironwood review quotes skip PQ discovery until confirm (Max: $max)',
+      (tester) async {
+        _proposeSendSucceeds = true;
+        final sync = _FundingSyncNotifier();
+        await tester.pumpWidget(
+          _app(
+            initialRecipient: 'pq-test',
+            initialAddressType: 'quantum_safe',
+            initialAmount: '4.9999',
+            initialReview: true,
+            refreshReviewFeeOnInit: true,
+            initialMaxMode: max,
+            initialFeeZatoshi: BigInt.from(10000),
+            postQuantumActive: true,
+            syncNotifier: () => sync,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(max ? _lastMaxPool : _lastFeePool, 'ironwood');
+        expect(sync.discoveryRequests, isNotEmpty);
+        expect(sync.discoveryRequests, everyElement(isFalse));
+        sync.discoveryRequests.clear();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_lastProposalPool, 'ironwood');
+        expect(sync.discoveryRequests, [true]);
+      },
+    );
+  }
+
+  testWidgets(
+    'explicit legacy deposit keeps its own source through Max and confirmation',
+    (tester) async {
+      _proposeSendSucceeds = true;
+      await tester.pumpWidget(
+        _app(
+          initialFundingPool: 'transparent',
+          initialRecipient: 'pq-test',
+          initialAddressType: 'quantum_safe',
+          initialAmount: '4.9999',
+          initialReview: true,
+          refreshReviewFeeOnInit: true,
+          initialMaxMode: true,
+          initialFeeZatoshi: BigInt.from(10000),
+          flowKind: SendFlowKind.quantumSafeMoveIn,
+          postQuantumActive: true,
+          syncNotifier: _FundingSyncNotifier.new,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Transparent'), findsOneWidget);
+      expect(_lastMaxPool, 'transparent');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_lastProposalPool, 'transparent');
+    },
+  );
+
+  testWidgets('Vault Send always quotes and proposes with PQ inputs', (
+    tester,
+  ) async {
+    _proposeSendSucceeds = true;
+    final sync = _FundingSyncNotifier();
+    SendReviewArgs? submitted;
+    await tester.pumpWidget(
+      _app(
+        initialFundingPool: 'quantum_safe_only',
+        initialRecipient: _transparentAddress,
+        postQuantumActive: true,
+        syncNotifier: () => sync,
+        onStatusRoute: (args) => submitted = args,
+      ),
+    );
+    await tester.pumpAndSettle();
+    sync.setPqBalance(BigInt.from(300000000));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+    await tester.pumpAndSettle();
+    await _enterAmount(tester, '1');
+    expect(_lastFeePool, 'quantum_safe_only');
+    await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+    await tester.pumpAndSettle();
+    expect(_lastProposalPool, 'quantum_safe_only');
+    expect(sync.discoveryRequests, everyElement(isTrue));
+    expect(submitted?.fromVault, isTrue);
+  });
 
   testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
@@ -1151,6 +1337,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
         await tester.pumpAndSettle();
         expect(_lastProposeToAddress, _texAddress);
+        // TODO(bonsai-merge): main fixes ordinary sends to shielded_only; the
+        // selector model leaves the pool to Rust's ordinary routing.
+        expect(_lastProposalPool, isNull);
         expect(submitted?.address, _transparentAddress);
         expect(submitted?.requiresTransparentInputs, isTrue);
       } finally {
@@ -1457,7 +1646,7 @@ void main() {
           initialRecipient: _shieldedAddress,
           initialAmount: '0.02',
           initialAmountReady: true,
-          initialFeeZatoshi: BigInt.from(10000),
+          refreshReviewFeeOnInit: true,
           initialMemo: 'must not be sent',
           onStatusRoute: (args) => submitted = args,
         ),
@@ -1470,6 +1659,8 @@ void main() {
       expect(find.byKey(const ValueKey('mobile_send_memo_row')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
       await tester.pumpAndSettle();
+      expect(_lastFeePool, 'shielded_only');
+      expect(_lastProposalPool, 'shielded_only');
       expect(_lastProposeToAddress, kVizorDonationAddress);
       expect(_lastProposeMemo, isNull);
       expect(submitted?.flowKind, SendFlowKind.donation);
@@ -6376,6 +6567,7 @@ PaymentRequestPrecheck _readyPaymentRequestPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => SendReviewArgs(
         proposalId: BigInt.from(77),
         sendFlowId: sendFlowId,

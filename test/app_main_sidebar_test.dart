@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'dart:async';
@@ -379,7 +380,7 @@ void main() {
     );
   });
 
-  testWidgets('Quantum-Safe storage item shows only on Bonsai Regtest', (
+  testWidgets('Post-quantum item shows only once Post-quantum is active', (
     tester,
   ) async {
     const item = ValueKey('sidebar_quantum_safe_button');
@@ -1794,6 +1795,7 @@ Widget _sidebarHarness(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap),
       bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      postQuantumActiveProvider.overrideWithValue(bonsai),
       syncProvider.overrideWith(() => _FakeSyncNotifier(syncState)),
       networkPrivacyProvider.overrideWith(
         () => _FakeNetworkPrivacyNotifier(networkPrivacyState),

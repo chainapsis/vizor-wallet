@@ -90,6 +90,7 @@ mod tests {
 
     fn make_request(change_index: Option<u32>) -> Request {
         Request {
+            state: RequestState::Ready,
             path: String::new(),
             account: AccountUuid::from_uuid(Uuid::nil()),
             flow: "test-flow".into(),
@@ -101,6 +102,7 @@ mod tests {
             change_index,
             #[cfg(feature = "bonsai-hardware")]
             shielding: None,
+            network: bonsai_network(),
         }
     }
 
@@ -156,8 +158,17 @@ mod tests {
         commitment: [u8; 32],
         key_origins: BTreeMap<Vec<u8>, KeyOrigin>,
     ) -> PqPcztOutput {
-        PqPcztOutput::parse(value, 0, 1, commitment, None, key_origins, None, BTreeMap::new())
-            .unwrap()
+        PqPcztOutput::parse(
+            value,
+            0,
+            1,
+            commitment,
+            None,
+            key_origins,
+            None,
+            BTreeMap::new(),
+        )
+        .unwrap()
     }
 
     /// The origin of external key `index` of `account` under Bonsai's first key slice.
@@ -192,7 +203,11 @@ mod tests {
         let ok_pczt = make_pczt(
             vec![
                 pq_output(50_000, recipient_commitment, BTreeMap::new()),
-                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
+                pq_output(
+                    10_000,
+                    *expected_receiver.commitment(),
+                    labelled(valid_origin.clone()),
+                ),
             ],
             height,
         );
@@ -203,11 +218,23 @@ mod tests {
             vec![pq_output(50_000, recipient_commitment, BTreeMap::new())],
             height,
         );
-        assert!(change(&make_request(None), &no_change_pczt, &mut signer, &fp, account, height).is_ok());
+        assert!(change(
+            &make_request(None),
+            &no_change_pczt,
+            &mut signer,
+            &fp,
+            account,
+            height
+        )
+        .is_ok());
 
         // 3. No-change payment with a labelled output must be rejected.
         let unexpected_labelled = make_pczt(
-            vec![pq_output(50_000, attacker_commitment, labelled(valid_origin.clone()))],
+            vec![pq_output(
+                50_000,
+                attacker_commitment,
+                labelled(valid_origin.clone()),
+            )],
             height,
         );
         assert!(
@@ -218,7 +245,11 @@ mod tests {
         // 4. Split-change attack: genuine change + hostile attacker output carrying key_origin.
         let split_hostile = make_pczt(
             vec![
-                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
+                pq_output(
+                    10_000,
+                    *expected_receiver.commitment(),
+                    labelled(valid_origin.clone()),
+                ),
                 pq_output(
                     40_000,
                     attacker_commitment,
@@ -235,7 +266,11 @@ mod tests {
         // 5. Same key_index on hostile second output must also be rejected.
         let same_index_hostile = make_pczt(
             vec![
-                pq_output(10_000, *expected_receiver.commitment(), labelled(valid_origin.clone())),
+                pq_output(
+                    10_000,
+                    *expected_receiver.commitment(),
+                    labelled(valid_origin.clone()),
+                ),
                 pq_output(40_000, attacker_commitment, labelled(valid_origin.clone())),
             ],
             height,
@@ -245,15 +280,55 @@ mod tests {
                 .is_err()
         );
 
-        // 6. Wrong seed fingerprint, account, scheme, mode, scope or key, or a second origin,
-        // must be rejected.
+        // The SDK rejects cross-network origins when constructing the PCZT.
+        // Test the earlier change-key selection check directly.
+        let other_network = KeyOrigin::new(
+            fp.to_bytes(),
+            333,
+            vec![133, u32::from(account), 0, 2],
+            scheme,
+            mode,
+        );
+        assert_eq!(external_pq_key(&other_network), None);
+        assert_eq!(
+            external_pq_key(&valid_origin),
+            Some((u32::from(account), 2))
+        );
+
+        // 6. Reject wrong fingerprints, paths, policies, keys or additional origins.
         let mut wrong_fp = fp.to_bytes();
         wrong_fp[0] ^= 0xff;
         for bad_origins in [
             labelled(origin(wrong_fp, u32::from(account), 2, scheme, mode)),
-            labelled(origin(fp.to_bytes(), u32::from(account) + 1, 2, scheme, mode)),
-            labelled(origin(fp.to_bytes(), u32::from(account), 2, scheme, mode ^ 1)),
-            labelled(origin(fp.to_bytes(), u32::from(account), 2, scheme + 1, mode)),
+            labelled(KeyOrigin::new(
+                fp.to_bytes(),
+                32,
+                vec![1, u32::from(account), 0, 2],
+                scheme,
+                mode,
+            )),
+            labelled(origin(fp.to_bytes(), u32::from(account), 3, scheme, mode)),
+            labelled(origin(
+                fp.to_bytes(),
+                u32::from(account) + 1,
+                2,
+                scheme,
+                mode,
+            )),
+            labelled(origin(
+                fp.to_bytes(),
+                u32::from(account),
+                2,
+                scheme,
+                mode ^ 1,
+            )),
+            labelled(origin(
+                fp.to_bytes(),
+                u32::from(account),
+                2,
+                scheme + 1,
+                mode,
+            )),
             labelled(KeyOrigin::new(
                 fp.to_bytes(),
                 333,
@@ -268,7 +343,11 @@ mod tests {
             ]),
         ] {
             let pczt = make_pczt(
-                vec![pq_output(10_000, *expected_receiver.commitment(), bad_origins)],
+                vec![pq_output(
+                    10_000,
+                    *expected_receiver.commitment(),
+                    bad_origins,
+                )],
                 height,
             );
             assert!(

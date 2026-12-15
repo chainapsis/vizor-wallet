@@ -9,7 +9,7 @@ import 'package:zcash_wallet/src/features/send/widgets/send_review_layout.dart';
 
 void main() {
   // Phone builds leave out assets/icons/desktop/, so an image from there
-  // shows as a broken placeholder in the Quantum-Safe conversion review.
+  // shows as a broken placeholder in the Post-quantum conversion review.
   testWidgets('a phone draws the review coin without the desktop image', (
     tester,
   ) async {

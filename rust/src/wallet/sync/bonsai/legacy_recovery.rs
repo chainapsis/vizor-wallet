@@ -23,7 +23,7 @@ pub(super) fn enqueue(
               USING(txid)
             JOIN accounts a ON a.id=r.account_id
             LEFT JOIN transactions t ON t.txid=p.txid
-            WHERE a.uuid=?1 AND p.mined_height>0 AND t.raw IS NULL",
+            WHERE a.uuid=?1 AND p.mined_height>0 AND length(p.raw)>0 AND t.raw IS NULL",
             )
             .map_err(error)?;
         let rows = stmt

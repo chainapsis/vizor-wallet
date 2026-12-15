@@ -2,17 +2,18 @@ import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
 import '../core/zcash/quantum_safe_tip_retry.dart';
 import 'sync_provider.dart';
+import 'post_quantum_activation_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
-import '../core/config/bonsai_regtest.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/storage/wallet_paths.dart';
-import '../rust/api/sync.dart' as rust_sync;
+import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../rust/api/wallet.dart' as rust_wallet;
+import '../features/quantum_safe/post_quantum_native.dart' as pq_native;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
 import 'rpc_endpoint_provider.dart';
@@ -24,7 +25,7 @@ final quantumSafeReceiveAvailableProvider = Provider<bool>((ref) {
   final account = ref.watch(
     accountProvider.select((s) => s.value?.activeAccount),
   );
-  return ref.watch(bonsaiConfiguredProvider) &&
+  return ref.watch(postQuantumActiveProvider) &&
       quantumSafeAccountSupported(
         account,
         ref.watch(bonsaiHardwareEnabledProvider),
@@ -127,7 +128,7 @@ class ReceiveAddressService {
         final ledger =
             _ref.read(accountProvider).value?.activeAccount?.isLedger == true;
         final path = await _ref.read(quantumSafeWalletDbPathProvider)();
-        final address = await rust_wallet.getCachedBonsaiReceiveAddress(
+        final address = await pq_native.getCachedBonsaiReceiveAddress(
           dbPath: path,
           network: _network,
           accountUuid: accountUuid,
@@ -144,6 +145,7 @@ class ReceiveAddressService {
       });
 
   Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
+    pq_native.ensurePostQuantumBackendAvailable();
     final cached = await readCachedBonsaiReceiveAddress(accountUuid);
     if (cached != null) return cached;
     if (_ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
@@ -157,6 +159,7 @@ class ReceiveAddressService {
     String accountUuid, {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
+    pq_native.ensurePostQuantumBackendAvailable();
     var nextPolicy = policy;
     return retryAfterQuantumSafeTipRace(
       () async {
@@ -185,7 +188,7 @@ class ReceiveAddressService {
     await _ref
         .read(quantumSafeDiscoveryProvider)
         .refresh(accountUuid, policy: policy);
-    final address = await rust_wallet.getBonsaiReceiveAddress(
+    final address = await pq_native.getBonsaiReceiveAddress(
       dbPath: await _ref.read(quantumSafeWalletDbPathProvider)(),
       network: _network,
       accountUuid: accountUuid,
@@ -316,6 +319,11 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
         !ref.watch(quantumSafeReceiveAvailableProvider)) {
       return const AsyncLoading();
     }
+    try {
+      pq_native.ensurePostQuantumBackendAvailable();
+    } catch (error, stack) {
+      return AsyncError(error, stack);
+    }
     ref.listen(syncProvider.select((s) => s.value?.isSyncComplete), (
       _,
       complete,
@@ -334,7 +342,9 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
     });
-    unawaited(_reload(generation, prepare: true));
+    // A service can fail before returning a Future. Publish the initial state
+    // before any reload path can inspect it, including its error handler.
+    unawaited(Future<void>.microtask(() => _reload(generation, prepare: true)));
     return const AsyncLoading();
   }
 

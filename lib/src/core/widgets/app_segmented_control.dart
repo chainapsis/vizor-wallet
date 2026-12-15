@@ -34,6 +34,9 @@ class AppSegmentedControl<T> extends StatelessWidget {
     this.selectedForeground,
     this.unselectedForeground,
     this.indicatorBorder = BorderSide.none,
+    this.backgroundColor,
+    this.indicatorShape,
+    this.indicatorPadding = 2,
     this.iconSize = AppIconSize.medium,
     this.iconGap = AppSpacing.xxs,
     this.labelStyle,
@@ -52,6 +55,9 @@ class AppSegmentedControl<T> extends StatelessWidget {
   final Color? selectedForeground;
   final Color? unselectedForeground;
   final BorderSide indicatorBorder;
+  final Color? backgroundColor;
+  final ShapeBorder? indicatorShape;
+  final double indicatorPadding;
   final double iconSize;
   final double iconGap;
   final TextStyle? labelStyle;
@@ -69,8 +75,14 @@ class AppSegmentedControl<T> extends StatelessWidget {
     final indicatorIndex = tracked ?? index.toDouble();
     final selectedColor = selectedForeground ?? colors.text.inverse;
     final unselectedColor = unselectedForeground ?? colors.text.accent;
-    Color labelColor(int i) =>
-        tracked == null && i == index ? selectedColor : unselectedColor;
+    // The tracking shader owns opacity as well as color. Painting a translucent
+    // base label would multiply its alpha a second time, dimming even the
+    // selected label when the unselected color is translucent.
+    Color labelColor(int i) => tracked != null
+        ? selectedColor.withAlpha(255)
+        : i == index
+        ? selectedColor
+        : unselectedColor;
     final alignment = AlignmentDirectional(
       segments.length == 1
           ? 0
@@ -80,12 +92,12 @@ class AppSegmentedControl<T> extends StatelessWidget {
     final indicator = FractionallySizedBox(
       widthFactor: 1 / segments.length,
       child: Padding(
-        padding: const EdgeInsets.all(2),
+        padding: EdgeInsets.all(indicatorPadding),
         child: DecoratedBox(
           key: indicatorKey,
           decoration: ShapeDecoration(
             color: selectedBackground ?? colors.background.inverse,
-            shape: StadiumBorder(side: indicatorBorder),
+            shape: indicatorShape ?? StadiumBorder(side: indicatorBorder),
           ),
           child: const SizedBox.expand(),
         ),
@@ -95,7 +107,7 @@ class AppSegmentedControl<T> extends StatelessWidget {
       width: width,
       child: DecoratedBox(
         decoration: ShapeDecoration(
-          color: colors.background.raised,
+          color: backgroundColor ?? colors.background.raised,
           shape: const StadiumBorder(),
         ),
         child: Stack(
@@ -207,8 +219,12 @@ class AppSegmentedControl<T> extends StatelessWidget {
             ? bounds.width - (tracked + 1) * segment
             : tracked * segment;
         // Matches the indicator's 2px inset.
-        final left = ((start + 2) / bounds.width).clamp(0.0, 1.0);
-        final right = ((start + segment - 2) / bounds.width).clamp(0.0, 1.0);
+        final left = ((start + indicatorPadding) / bounds.width).clamp(
+          0.0,
+          1.0,
+        );
+        final right = ((start + segment - indicatorPadding) / bounds.width)
+            .clamp(0.0, 1.0);
         return LinearGradient(
           colors: [
             unselected,

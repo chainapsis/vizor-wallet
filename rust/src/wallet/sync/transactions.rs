@@ -246,10 +246,11 @@ pub(crate) fn get_wallet_balance(
         .expect("get_wallet_balances returns one entry per requested account"))
 }
 
-/// One transaction's shielded outputs to an account that are waiting only on
+/// One transaction's outputs in one pool to an account that are waiting only on
 /// confirmations: its change, or the funds it received from elsewhere.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PendingSpendable {
+    pub pool: &'static str,
     pub txid: Vec<u8>,
     /// The account's own change, as opposed to funds received.
     pub is_change: bool,
@@ -1621,6 +1622,8 @@ pub(crate) fn get_transaction_detail(
     txid_hex: &str,
     tx_kind: &str,
 ) -> Result<TransactionDetail, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
     #[cfg(feature = "bonsai-regtest")]
     if crate::wallet::network::bonsai_activation(network).is_some() {
         if let Some(detail) = super::bonsai::history::detail(db_path, account_uuid, txid_hex)? {

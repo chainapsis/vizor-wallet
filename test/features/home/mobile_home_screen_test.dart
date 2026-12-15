@@ -2,6 +2,8 @@
 library;
 
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'dart:async';
 import '../../support/home_initialization_checks.dart';
@@ -396,6 +398,7 @@ Widget _app(
   return ProviderScope(
     overrides: [
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
+      postQuantumActiveProvider.overrideWithValue(quantumSafe),
       if (etaLabels != null)
         activityEtaLabelsProvider.overrideWithValue(etaLabels),
       if (participationGuards != null)
@@ -800,7 +803,7 @@ void main() {
   }
 
   testWidgets(
-    'Quantum-Safe Home fits a long balance at large text on a narrow phone',
+    'Post-quantum Home fits a long balance at large text on a narrow phone',
     (tester) async {
       tester.view.physicalSize = const Size(320, 1100);
       tester.view.devicePixelRatio = 1;
@@ -820,16 +823,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await _expandMobileBreakdown(tester);
-      expect(
-        find.byKey(const ValueKey('home_quantum_safe_row')),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Post-quantum:'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('a Quantum-Safe-only wallet retains the normal Send action', (
+  testWidgets('a Post-quantum-only wallet retains the normal Send action', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -849,31 +848,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mobile_home_send')), findsOneWidget);
-    expect(
-      tester
-          .widget<Text>(
-            find.byKey(const ValueKey('mobile_home_shielded_balance')),
-          )
-          .textSpan!
-          .toPlainText(),
-      contains('4.8'),
-    );
-    await _expandMobileBreakdown(tester);
-    expect(_inMobileBreakdown('4.80 ZEC'), findsOneWidget);
-    // Option A keeps the address behind Storage: the row opens it.
-    await tester.tap(
-      find.byKey(const ValueKey('home_quantum_safe_open_storage')),
-    );
+    expect(_mobileHeroText(tester), contains('4.8'));
+    expect(find.text('Post-quantum: 4.80 ZEC'), findsOneWidget);
+    await tester.tap(find.byType(PostQuantumHomeRow));
     await tester.pumpAndSettle();
     expect(find.text('storage route'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'Total balance adds every pool and its breakdown follows privacy mode',
+    'Total balance adds every pool and each row follows privacy mode',
     (tester) async {
       final semantics = tester.ensureSemantics();
-      final feedback = recordHaptics(tester);
       await tester.pumpWidget(
         _app(
           SyncState(
@@ -894,74 +880,23 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final hero = find.byKey(const ValueKey('mobile_home_shielded_balance'));
       expect(find.text('Total balance'), findsOneWidget);
-      expect(
-        tester.widget<Text>(hero).textSpan!.toPlainText(),
-        contains('19.67'),
-      );
-
-      final toggle = find.byKey(
-        const ValueKey('home_balance_breakdown_toggle'),
-      );
-      expect(
-        find.byKey(const ValueKey('home_balance_breakdown_rows')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
-        findsNothing,
-      );
-      expect(
-        tester.getSemantics(toggle),
-        isSemantics(
-          label: 'Breakdown',
-          isButton: true,
-          hasExpandedState: true,
-          isExpanded: false,
-        ),
-      );
-      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
-      final collapsedCardBottom = tester.getBottomLeft(toggle).dy;
-
-      await _expandMobileBreakdown(tester);
-      expect(feedback, ['HapticFeedbackType.selectionClick']);
-      expect(
-        tester.getSemantics(toggle),
-        isSemantics(isButton: true, isExpanded: true),
-      );
-      expect(_inMobileBreakdown('12.45 ZEC'), findsOneWidget);
-      expect(_inMobileBreakdown('4.80 ZEC'), findsOneWidget);
-      expect(_inMobileBreakdown('2.42 ZEC'), findsOneWidget);
-      expect(find.text('Shield'), findsOneWidget);
-      // The breakdown grows the card above the actions instead of clipping.
-      final rowsBottom = tester
-          .getBottomLeft(
-            find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
-          )
-          .dy;
-      expect(rowsBottom, greaterThan(collapsedCardBottom));
-      expect(
-        tester.getTopLeft(find.byKey(const ValueKey('mobile_home_send'))).dy,
-        greaterThan(rowsBottom),
-      );
+      expect(_mobileHeroText(tester), contains('19.67'));
+      expect(find.text('Post-quantum: 4.80 ZEC'), findsOneWidget);
+      expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
 
       await ProviderScope.containerOf(
-        tester.element(toggle),
+        tester.element(find.byType(PostQuantumHomeRow)),
       ).read(privacyModeProvider.notifier).set(true);
       await tester.pumpAndSettle();
-      for (final visible in ['12.45 ZEC', '4.80 ZEC', '2.42 ZEC']) {
-        expect(find.text(visible), findsNothing, reason: visible);
+      for (final visible in ['4.80 ZEC', '2.42 ZEC']) {
+        expect(find.textContaining(visible), findsNothing, reason: visible);
       }
-      expect(
-        tester.widget<Text>(hero).textSpan!.toPlainText(),
-        isNot(contains('19.67')),
-      );
+      expect(_mobileHeroText(tester), isNot(contains('19.67')));
       expect(
         find.bySemanticsLabel(RegExp(r'19\.67|12\.45|4\.80|4\.25|0\.55|2\.42')),
         findsNothing,
       );
-      expect(_inMobileBreakdown('•••••• ZEC'), findsNWidgets(3));
       expect(tester.takeException(), isNull);
       semantics.dispose();
     },
@@ -1003,7 +938,7 @@ void main() {
     }
     expect(find.text('Receiving...'), findsOneWidget);
     expect(find.text('Est. 1–3 min'), findsOneWidget);
-    expect(find.text('Shielded'), findsNothing);
+    expect(find.text('Total balance'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1594,7 +1529,7 @@ void main() {
       expect(tester.getRect(list).topLeft, before.topLeft);
       expect(
         tester.getRect(list).height,
-        before.height + 5 * (56 + AppSpacing.s),
+        before.height + 5 * (44 + AppSpacing.sm),
       );
       expect(find.byType(HomeActivitySkeletonRow), findsNothing);
       expect(tester.takeException(), isNull);
@@ -3341,9 +3276,7 @@ void main() {
       '0.56637 ZEC',
     );
     expect(find.textContaining('0.56637319', findRichText: true), findsNothing);
-    await _expandMobileBreakdown(tester);
-    expect(find.text('0.44291 ZEC'), findsOneWidget);
-    expect(find.text('0.12345 ZEC'), findsOneWidget);
+    expect(find.text('Transparent: 0.12345 ZEC'), findsOneWidget);
   });
 
   testWidgets('shows transparent balance tray with shield action', (
@@ -3360,13 +3293,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await _expandMobileBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(find.text('2.42 ZEC'), findsOneWidget);
+    expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('mobile_home_shield_balance_button')),
       findsOneWidget,
@@ -3386,13 +3318,12 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await _expandMobileBreakdown(tester);
 
     expect(
       find.byKey(const ValueKey('mobile_home_transparent_balance_strip')),
       findsOneWidget,
     );
-    expect(find.text('2.42 ZEC'), findsOneWidget);
+    expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
   });
 
   testWidgets('shows a stopped recovery with its reason on tap', (
@@ -3414,10 +3345,9 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await _expandMobileBreakdown(tester);
 
     expect(
-      find.text('2.42 (last known, recovery stopped) ZEC'),
+      find.text('Transparent: 2.42 (last known, recovery stopped) ZEC'),
       findsOneWidget,
     );
     expect(
@@ -3465,7 +3395,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await _expandMobileBreakdown(tester);
+    // The transparent tray enters when the asynchronous balance arrives.
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(
       find.byKey(const ValueKey('mobile_home_shield_balance_button')),
@@ -3486,17 +3417,20 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(_mobileHeroText(tester), '29.04 ZEC');
+    expect(
+      find.text('29.04 ZEC', findRichText: true, skipOffstage: false),
+      findsOneWidget,
+    );
     await tester.pumpAndSettle();
 
     syncNotifier.setSyncState(
       _syncedState(orchardBalance: BigInt.from(3004000000)),
     );
     await tester.pump();
-    expect(_mobileHeroText(tester), '30.04 ZEC');
+    expect(find.text('30.04 ZEC', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('drops the transparent row once its funds are gone', (
+  testWidgets('animates transparent balance tray away before removal', (
     tester,
   ) async {
     final syncNotifier = FakeSyncNotifier(
@@ -3511,23 +3445,62 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await _expandMobileBreakdown(tester);
+    // The transparent tray enters when the asynchronous balance arrives.
+    await tester.pump(const Duration(milliseconds: 500));
 
-    final rowFinder = find.byKey(
+    final stripFinder = find.byKey(
       const ValueKey('mobile_home_transparent_balance_strip'),
     );
-    expect(rowFinder, findsOneWidget);
+    expect(stripFinder, findsOneWidget);
+    final expandedHeight = tester.getSize(stripFinder).height;
+    expect(expandedHeight, moreOrLessEquals(57));
 
     syncNotifier.setSyncState(
       _syncedState(orchardBalance: BigInt.from(14312000000)),
     );
+    await tester.pump();
+    expect(stripFinder, findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(tester.getSize(stripFinder).height, lessThan(expandedHeight));
+
     await tester.pumpAndSettle();
-    expect(rowFinder, findsNothing);
-    expect(
-      find.byKey(const ValueKey('mobile_home_shielded_breakdown_row')),
-      findsOneWidget,
-    );
+    expect(stripFinder, findsNothing);
   });
+
+  for (final isLight in [true, false]) {
+    testWidgets(
+      'Home secondary action fills in ${isLight ? 'light' : 'dark'} mode',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _syncedState(orchardBalance: BigInt.from(14312000000)),
+            theme: isLight ? AppThemeData.light : AppThemeData.dark,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        final colors = AppThemeData.dark.colors;
+        final expected = isLight
+            ? colors.text.homeCard.withValues(alpha: 0.08)
+            : colors.button.secondary.bg;
+        for (final action in ['receive', 'pay']) {
+          final pill = tester.widget<AnimatedContainer>(
+            find.descendant(
+              of: find.byKey(ValueKey('mobile_home_$action')),
+              matching: find.byType(AnimatedContainer),
+            ),
+          );
+          expect(
+            (pill.decoration! as ShapeDecoration).color,
+            expected,
+            reason: action,
+          );
+        }
+      },
+    );
+  }
 
   testWidgets('matches the Figma balance card controls and action labels', (
     tester,
@@ -3575,19 +3548,20 @@ void main() {
     final amountSpan = balanceSpan.children![0] as TextSpan;
     final tickerSpan = balanceSpan.children![1] as TextSpan;
 
-    expect(privacyButtonRect.size, const Size(32, 32));
+    expect(privacyButtonRect.size, const Size(40, 40));
     expect(privacyIcon.size, 16);
     expect(payIcon.name, AppIcons.paid);
     expect(payIcon.size, 20);
     expect(find.bySemanticsLabel('Pay'), findsOneWidget);
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
-    expect(payRect.size, const Size(50, 50));
+    expect(payRect.height, 36);
+    expect(payRect.width, moreOrLessEquals(sendRect.width, epsilon: 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));
     expect(payRect.left, greaterThan(receiveRect.right));
     expect(find.text('NEW'), findsNothing);
     expect(find.bySemanticsLabel('New: Pay in USDC'), findsNothing);
-    expect(sendRect.height, AppButtonSizing.largeHeight);
+    expect(sendRect.height, 36);
     expect(sendLabelStyle.fontSize, AppTypography.labelLarge.fontSize);
     expect(sendLabelStyle.height, AppTypography.labelLarge.height);
     expect(sendLabelStyle.fontWeight, AppTypography.labelLarge.fontWeight);
@@ -3605,10 +3579,10 @@ void main() {
     expect(shieldedLabel.style?.fontSize, 16);
     expect(shieldedLabel.style?.height, 17 / 16);
     expect(fiatLabel.style?.fontSize, 16);
-    expect(amountSpan.style?.fontSize, 40);
-    expect(amountSpan.style?.height, 44 / 40);
+    expect(amountSpan.style?.fontSize, 36);
+    expect(amountSpan.style?.height, 1);
     expect(tickerSpan.style?.fontSize, 28);
-    expect(tickerSpan.style?.height, 31 / 28);
+    expect(tickerSpan.style?.height, 30 / 28);
   });
 
   testWidgets('zero balance offers the first-receive action', (tester) async {
@@ -4317,9 +4291,7 @@ void main() {
     expect(checked, isNot(contains(swapChainTxidToWalletTxidHex(txid(0)))));
   });
 
-  testWidgets('recent activity section shares the screen margin', (
-    tester,
-  ) async {
+  testWidgets('recent activity section uses its Home inset', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() async {
       await tester.binding.setSurfaceSize(null);
@@ -4359,8 +4331,8 @@ void main() {
     final seeAllText = tester.widget<Text>(seeAllFinder);
 
     // Rows share the screen margin with the action buttons above.
-    expect(rowRect.left, moreOrLessEquals(sendRect.left, epsilon: 0.1));
-    expect(rowRect.right, moreOrLessEquals(payRect.right, epsilon: 0.1));
+    expect(rowRect.left, moreOrLessEquals(sendRect.left - 8, epsilon: 0.1));
+    expect(rowRect.right, moreOrLessEquals(payRect.right + 8, epsilon: 0.1));
     expect(headerRect.left, rowRect.left);
     // 24px minimum target; the label's own line height may grow it.
     expect(seeAllRect.height, greaterThanOrEqualTo(24));
@@ -4410,17 +4382,6 @@ void main() {
     expect(tester.widget(activityFinder), same(activityBeforeTicks));
   });
 }
-
-Future<void> _expandMobileBreakdown(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('home_balance_breakdown_toggle')));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 300));
-}
-
-Finder _inMobileBreakdown(String text) => find.descendant(
-  of: find.byKey(const ValueKey('home_balance_breakdown_rows')),
-  matching: find.text(text),
-);
 
 String _mobileHeroText(WidgetTester tester) => tester
     .widget<Text>(

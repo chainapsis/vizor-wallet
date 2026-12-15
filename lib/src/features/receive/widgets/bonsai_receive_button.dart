@@ -4,13 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/receive_address_provider.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
-import '../../quantum_safe/quantum_safe_hardware.dart';
 
 class BonsaiReceiveButton extends ConsumerWidget {
   const BonsaiReceiveButton({this.compact = false, super.key});
@@ -19,16 +18,10 @@ class BonsaiReceiveButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(bonsaiConfiguredProvider)) {
+    if (!ref.watch(quantumSafeReceiveAvailableProvider)) {
       return const SizedBox.shrink();
     }
     final wallet = ref.watch(accountProvider).value;
-    if (!quantumSafeAccountSupported(
-      wallet?.activeAccount,
-      ref.watch(bonsaiHardwareEnabledProvider),
-    )) {
-      return const SizedBox.shrink();
-    }
     final account = wallet?.activeAccountUuid;
     final VoidCallback? onPressed = account == null
         ? null

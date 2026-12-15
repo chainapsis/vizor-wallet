@@ -1,22 +1,22 @@
-/// Desktop Quantum vault (Bonsai Regtest): the v2 views in
-/// `quantum_vault_screens.dart`, fed with wallet state and routed.
-///
-/// Move in pays an amount to this account's own Quantum-Safe address through
-/// the Send proposal (Ironwood notes with `fundingPool: 'ironwood'`, otherwise
-/// legacy transparent coins); Move out is Home's same-account conversion of
-/// everything in the vault. Confirming hands the proposal to the Send status
-/// route, which owns authentication, signing and broadcast.
-library;
+import '../../../core/layout/app_form_factor.dart';
+import '../../receive/screens/mobile/mobile_receive_screen.dart';
+import '../../../core/widgets/app_icon.dart';
+import 'post_quantum_amount_view.dart';
+import '../../../providers/post_quantum_intro_provider.dart';
+import '../../send/models/send_prefill_args.dart';
+
+/// Shared Post-quantum vault routes for desktop and mobile.
+/// Source choices stay exclusive through native funding selection.
 
 import 'dart:async';
 
-import 'package:flutter/services.dart';
+import '../../../providers/quantum_safe_discovery_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/feedback/app_haptics.dart';
-import '../../../core/formatting/address_display.dart';
+import '../../../core/config/network_config.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/privacy/privacy_mask.dart';
@@ -28,10 +28,11 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
-import '../../../rust/api/sync.dart' as rust_sync;
+import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
-import '../../home/widgets/quantum_safe_conversion_actions.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/widgets/spendable_wait_breakdown.dart';
+import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
 import 'quantum_safe_storage_screens.dart';
@@ -84,9 +85,13 @@ class QuantumVaultMoveDraft {
   final String address;
   final BigInt amountZatoshi;
 
-  String? get fundingPool =>
-      source == QuantumVaultSource.shielded ? 'ironwood' : 'transparent';
+  String get fundingPool => _depositFundingPool(source);
 }
+
+String _depositFundingPool(QuantumVaultSource source) => switch (source) {
+  QuantumVaultSource.shielded => 'ironwood',
+  QuantumVaultSource.transparent => 'transparent',
+};
 
 final quantumVaultProposeMoveProvider =
     Provider<Future<SendReviewArgs> Function(WidgetRef, QuantumVaultMoveDraft)>(
@@ -104,15 +109,47 @@ final quantumVaultProposeMoveProvider =
           ),
     );
 
-/// Uses the same native conversion path as Home, with a deterministic test seam.
-final quantumVaultProposeMoveOutProvider =
-    Provider<Future<SendReviewArgs> Function(WidgetRef, String)>(
+/// Resolve the same native, account-owned receiver for display, Max and proposal.
+final postQuantumWithdrawReceiverProvider =
+    Provider<Future<String> Function(WidgetRef, String)>(
       (_) =>
-          (ref, account) => proposeQuantumSafeConversionArgs(
-            ref,
-            account,
-            'quantum_safe',
-            newSendFlowId(),
+          (ref, account) => ref
+              .read(receiveAddressServiceProvider)
+              .loadShieldedAddress(accountUuid: account),
+    );
+
+final postQuantumWithdrawMaxProvider =
+    Provider<Future<BigInt> Function(WidgetRef, String, String)>(
+      (_) =>
+          (ref, account, address) => ref
+              .read(syncProvider.notifier)
+              .runWithAuthoritativeSpendable(
+                accountUuid: account,
+                quantumSafe: true,
+                operation: () async => (await rust_sync.estimateSendMax(
+                  dbPath: await getWalletDbPath(),
+                  network: ref.read(rpcEndpointProvider).networkName,
+                  accountUuid: account,
+                  toAddress: address,
+                  fundingPool: 'quantum_safe_only',
+                )).amountZatoshi,
+              ),
+    );
+
+final postQuantumWithdrawProposerProvider =
+    Provider<
+      Future<SendReviewArgs> Function(WidgetRef, String, String, BigInt)
+    >(
+      (_) =>
+          (ref, account, address, amount) => proposeSendTransfer(
+            ref: ref,
+            accountUuid: account,
+            sendFlowId: newSendFlowId(),
+            address: address,
+            addressType: 'unified',
+            amountZatoshi: amount,
+            fundingPool: 'quantum_safe_only',
+            flowKind: SendFlowKind.quantumSafeMoveOut,
           ),
     );
 
@@ -122,6 +159,13 @@ String _amount(BigInt? value, bool hidden) => value == null
         ZecAmount.fromZatoshi(value).activityDetail.amountText,
         privacyModeEnabled: hidden,
       );
+
+bool _waitingForPrice(WidgetRef ref) =>
+    kAppFormFactor == AppFormFactor.mobile &&
+    ref.watch(zecHomeUsdUnitPriceProvider) == null &&
+    ref.watch(
+      zecHomeMarketDataStateProvider.select((state) => state.isLoading),
+    );
 
 String _fiat(WidgetRef ref, BigInt? value, bool hidden) {
   if (value == null || hidden) return '';
@@ -150,10 +194,26 @@ bool _ready(WidgetRef ref) {
 /// Blocks a catch-up sync may trail the tip while the vault stays usable.
 const _kTipSlackBlocks = 2;
 
-void _copy(BuildContext context, String address) {
-  unawaited(Clipboard.setData(ClipboardData(text: address)));
-  unawaited(AppHaptics.copy());
-  showAppToast(context, context.l10n.commonAddressCopied);
+// Only read the persisted receiver here. Discovery, refill and the authoritative
+// choice of receiver stay on the Max/Continue path.
+final vaultCachedReceiverProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, account) {
+      ref.watch(quantumSafeDiscoveryRevisionProvider);
+      return ref
+          .watch(receiveAddressServiceProvider)
+          .readCachedBonsaiReceiveAddress(account);
+    });
+
+String _balance(BigInt? value, bool hidden) => value == null
+    ? '—'
+    : '${_amount(value, hidden)} $kZcashDefaultCurrencyTicker';
+
+void _fillMax(TextEditingController controller, BigInt value) {
+  final text = ZecAmount.fromZatoshi(value).activityDetail.amountText;
+  controller.value = TextEditingValue(
+    text: text,
+    selection: TextSelection.collapsed(offset: text.length),
+  );
 }
 
 /// Settings › Quantum vault: first visit when empty, otherwise the vault.
@@ -176,8 +236,13 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     }
 
     void howItWorks() => unawaited(context.push(kQuantumSafeHowItWorksRoute));
-    if (total == BigInt.zero) {
-      return QuantumVaultEmptyView(onMoveIn: moveIn, onHowItWorks: howItWorks);
+    final introduced = ref.watch(postQuantumIntroProvider);
+    if (introduced.value != true) {
+      return QuantumVaultEmptyView(
+        onMoveIn: () =>
+            unawaited(ref.read(postQuantumIntroProvider.notifier).complete()),
+        onHowItWorks: howItWorks,
+      );
     }
     return QuantumVaultView(
       amountText: _amount(total, hidden),
@@ -185,6 +250,17 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
       // shortcut: no per-transaction vault history from the wallet yet; add
       // entries once Activity can tell vault moves apart.
       activity: const [],
+      hasFunds: total != null && total > BigInt.zero,
+      onSend: () => unawaited(
+        context.push(
+          '/send',
+          extra: SendPrefillArgs(
+            id: newSendFlowId(),
+            source: 'post-quantum-vault',
+            address: '',
+          ),
+        ),
+      ),
       onMoveIn: moveIn,
       // The vault total, not the tip-only available amount, which a fast
       // chain's constant catch-up syncs keep unknown.
@@ -194,7 +270,7 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
               unawaited(context.push(kQuantumVaultMoveOutRoute));
             }
           : null,
-      onShowAddress: () => unawaited(context.push(kQuantumVaultAddressRoute)),
+      onShowAddress: () => unawaited(context.push('/receive?pool=transparent')),
       onHowItWorks: howItWorks,
     );
   }
@@ -205,8 +281,9 @@ class QuantumVaultAddressRoute extends StatelessWidget {
   const QuantumVaultAddressRoute({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const ReceiveScreen(initialType: ReceiveAddressType.transparent);
+  Widget build(BuildContext context) => kAppFormFactor == AppFormFactor.mobile
+      ? const MobileReceiveScreen(initialType: ReceiveAddressType.transparent)
+      : const ReceiveScreen(initialType: ReceiveAddressType.transparent);
 }
 
 /// Move in: source, amount and Max; Continue opens "Before you move".
@@ -218,6 +295,37 @@ class QuantumVaultMoveInRoute extends ConsumerStatefulWidget {
       _QuantumVaultMoveInRouteState();
 }
 
+// The amount page and the modal subscribe independently. Max and the
+// proposal still check spendability against the latest wallet state.
+({BigInt? shielded, BigInt? transparent}) _depositBalances(
+  WidgetRef ref,
+  String? account,
+) {
+  return ref.watch(
+    syncProvider.select((state) {
+      final sync = state.value;
+      if (account == null ||
+          sync == null ||
+          sync.accountUuid != account ||
+          !sync.hasDisplayBalance) {
+        return (shielded: null, transparent: null);
+      }
+      return (
+        shielded: sync.displayIronwoodBalance,
+        transparent: sync.transparentBalance,
+      );
+    }),
+  );
+}
+
+WatchDepositBalances watchDepositBalances(String? account) => (ref) {
+  final (:shielded, :transparent) = _depositBalances(ref, account);
+  return (
+    shielded: _amount(shielded, false),
+    transparent: _amount(transparent, false),
+  );
+};
+
 class _QuantumVaultMoveInRouteState
     extends ConsumerState<QuantumVaultMoveInRoute> {
   final _controller = TextEditingController();
@@ -227,6 +335,7 @@ class _QuantumVaultMoveInRouteState
   /// Discovery, then this account's Quantum-Safe address, started lazily by
   /// Max or Continue so preparing the wallet never holds up the amount form.
   Future<String>? _address;
+  String? _preparedReceiver;
   Object? _error;
   bool _busy = false;
   String? _account;
@@ -235,7 +344,7 @@ class _QuantumVaultMoveInRouteState
   @override
   void initState() {
     super.initState();
-    _controller.addListener(() => setState(() {}));
+    _controller.addListener(() => setState(() => _error = null));
     _load(ref.read(accountProvider).value?.activeAccountUuid);
     ref.listenManual(
       accountProvider.select((value) => value.value?.activeAccountUuid),
@@ -251,8 +360,7 @@ class _QuantumVaultMoveInRouteState
     _error = null;
     _controller.clear();
     _address = null;
-    if (account == null) return;
-    // Defer discovery and key issuance until Max or Continue is requested.
+    _preparedReceiver = null;
   }
 
   @override
@@ -262,7 +370,10 @@ class _QuantumVaultMoveInRouteState
     super.dispose();
   }
 
-  Future<void> _run(Future<void> Function(String address) action) async {
+  Future<void> _run(
+    Future<void> Function(String address) action, {
+    bool ironwoodQuote = false,
+  }) async {
     final account = _account;
     final generation = _accountGeneration;
     if (account == null || _busy) return;
@@ -284,15 +395,25 @@ class _QuantumVaultMoveInRouteState
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
-      final receiver = await (_address ??= ref.read(
-        quantumVaultReceiverLoaderProvider,
-      )(ref, account, prepareForSend: true));
+      // A cached receiver suffices for a shielded quote. Never promote it
+      // to the prepared address used by Continue or a transparent deposit.
+      final cached = ironwoodQuote
+          ? ref.read(vaultCachedReceiverProvider(account)).value
+          : null;
+      final receiver =
+          cached ??
+          await (_address ??= ref.read(quantumVaultReceiverLoaderProvider)(
+            ref,
+            account,
+            prepareForSend: true,
+          ));
       if (!mounted ||
           _accountGeneration != generation ||
           _account != account ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
       }
+      if (cached == null) setState(() => _preparedReceiver = receiver);
       await action(receiver);
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -308,31 +429,31 @@ class _QuantumVaultMoveInRouteState
 
   Future<void> _max(String account, QuantumVaultSource source) {
     final generation = _accountGeneration;
+    final originalText = _controller.text;
+    _source = source;
+    final ironwoodQuote = source == QuantumVaultSource.shielded;
     return _run((address) async {
       final estimate = await ref
           .read(syncProvider.notifier)
           .runWithAuthoritativeSpendable(
             accountUuid: account,
-            quantumSafe: true,
+            quantumSafe: !ironwoodQuote,
             operation: () async => rust_sync.estimateSendMax(
               dbPath: await getWalletDbPath(),
               network: ref.read(rpcEndpointProvider).networkName,
               accountUuid: account,
               toAddress: address,
-              fundingPool: source == QuantumVaultSource.shielded
-                  ? 'ironwood'
-                  : 'transparent',
+              fundingPool: _depositFundingPool(source),
             ),
           );
       if (mounted &&
           _accountGeneration == generation &&
           _account == account &&
+          _controller.text == originalText &&
           (_source ?? source) == source) {
-        _controller.text = ZecAmount.fromZatoshi(
-          estimate.amountZatoshi,
-        ).activityDetail.amountText;
+        _fillMax(_controller, estimate.amountZatoshi);
       }
-    });
+    }, ironwoodQuote: ironwoodQuote);
   }
 
   Future<void> _continue(
@@ -362,49 +483,78 @@ class _QuantumVaultMoveInRouteState
     final l10n = context.l10n;
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeMoveInScreen();
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
-    final sync = ref.watch(syncProvider).value;
     final hidden = ref.watch(privacyModeProvider);
-    // The last balances read for this account show at once; a catch-up sync
-    // need not finish first. Max and the proposal re-check spendability.
-    final known =
-        account != null &&
-        sync != null &&
-        sync.accountUuid == account &&
-        sync.hasDisplayBalance;
-    final shielded = known ? sync.displayIronwoodBalance : null;
-    final transparent = known ? sync.transparentBalance : null;
+    final (:shielded, :transparent) = _depositBalances(ref, account);
+    final known = shielded != null && transparent != null;
+    final shieldedWait = FundingWait.watch(
+      ref,
+      account,
+      shielded,
+      funding: SendFunding.ironwood,
+    );
+    // A first deposit can be confirming before either source has spendable
+    // funds. Keep the source stable when another pool becomes available.
     final source =
         _source ??
-        (shielded != null && shielded > BigInt.zero
+        (known &&
+                (shielded > BigInt.zero ||
+                    (transparent == BigInt.zero && shieldedWait != null))
             ? QuantumVaultSource.shielded
             : QuantumVaultSource.transparent);
-    final available = source == QuantumVaultSource.shielded
-        ? shielded
-        : transparent;
+    if (known && _controller.text.isNotEmpty) _source ??= source;
+    final available = switch (source) {
+      QuantumVaultSource.shielded => shielded,
+      QuantumVaultSource.transparent => transparent,
+    };
     final amount = parseZecAmount(_controller.text);
     final valid =
         amount != null &&
         amount > BigInt.zero &&
         available != null &&
-        amount <= available;
+        amount < available;
     final status = switch (null) {
       _ when _error != null => l10n.quantumSafeMoveInFailed,
       _ when !known || !_ready(ref) => l10n.quantumSafeMoveInSyncing,
       _ => null,
     };
+    final wait = source == QuantumVaultSource.shielded ? shieldedWait : null;
+    final short =
+        amount != null &&
+        available != null &&
+        amount >= available &&
+        amount > BigInt.zero;
+    final waitLabel = status == null && !_busy && short
+        ? wait?.label(context, amount)
+        : null;
     return QuantumVaultMoveInView(
+      wait: wait,
+      waitLabel: waitLabel,
+      watchBalances: watchDepositBalances(account),
       source: source,
       controller: _controller,
       focusNode: _focusNode,
       shieldedText: _amount(shielded, hidden),
       transparentText: _amount(transparent, hidden),
-      totalText: '',
       amountText: '',
-      fiatText: _fiat(ref, amount, hidden),
-      vaultAddress: '',
-      status: status,
+      fiatText: _fiat(ref, amount, false),
+      priceLoading: _waitingForPrice(ref),
+      vaultAddress:
+          _preparedReceiver ??
+          (account == null
+              ? null
+              : ref.watch(vaultCachedReceiverProvider(account)).value) ??
+          '',
+      vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
+      status:
+          status ??
+          (!valid && short && waitLabel == null
+              ? (source == QuantumVaultSource.shielded
+                    ? l10n.sendInsufficientBalanceShielded
+                    : l10n.sendInsufficientBalanceTex)
+              : null),
       statusBusy: status != null && _error == null,
       onSourceChanged: (value) {
+        if (_account != account || value == source) return;
         unawaited(AppHaptics.selection());
         setState(() {
           _source = value;
@@ -413,7 +563,10 @@ class _QuantumVaultMoveInRouteState
         // Back to the amount, which also keeps the switch free of a focus ring.
         _focusNode.requestFocus();
       },
-      onMax: account != null && !_busy
+      onMax:
+          account != null &&
+              !_busy &&
+              (wait == null || available != BigInt.zero)
           ? () => unawaited(_max(account, source))
           : null,
       onContinue: valid && account != null && !_busy
@@ -510,10 +663,7 @@ class _QuantumVaultBeforeMoveRouteState
 
   @override
   Widget build(BuildContext context) => QuantumVaultBeforeMoveView(
-    amountText: _amount(
-      widget.draft.amountZatoshi,
-      ref.watch(privacyModeProvider),
-    ),
+    amountText: _amount(widget.draft.amountZatoshi, false),
     understood: _understood,
     error: _error,
     onUnderstoodChanged: _proposing
@@ -523,7 +673,6 @@ class _QuantumVaultBeforeMoveRouteState
             setState(() => _understood = !_understood);
           },
     onContinue: _proposing ? null : _continue,
-    onBack: () => context.pop(),
   );
 }
 
@@ -651,19 +800,22 @@ class _QuantumVaultReviewRouteState
   @override
   Widget build(BuildContext context) {
     final args = widget.args;
-    final hidden = ref.watch(privacyModeProvider);
     return guardReview(
       QuantumVaultReviewView(
         kind: args.fundingPool == 'ironwood'
             ? QuantumVaultMoveKind.shielded
             : QuantumVaultMoveKind.transparent,
-        amountText: _amount(args.amountZatoshi, hidden),
-        fiatText: _fiat(ref, args.amountZatoshi, hidden),
+        amountText: _amount(args.amountZatoshi, false),
+        fiatText: _fiat(ref, args.amountZatoshi, false),
         shieldedText: '',
         transparentText: '',
-        feeText: _amount(args.feeZatoshi, hidden),
-        vaultAddressText: truncatedAddress(args.address),
-        onCopyAddress: () => _copy(context, args.address),
+        feeText: _amount(args.feeZatoshi, false),
+        vaultAddressText: args.address,
+        pictureId: ref
+            .watch(accountProvider)
+            .value
+            ?.activeAccount
+            ?.profilePictureId,
         cancelling: _cancelling,
         onConfirm: canConfirm ? confirm : null,
         onCancel: _cancelling ? null : () => unawaited(cancel()),
@@ -672,7 +824,7 @@ class _QuantumVaultReviewRouteState
   }
 }
 
-/// Move out: everything available in the vault back to shielded.
+/// Withdraw a receiver amount from the vault to this account's shielded pool.
 class QuantumVaultMoveOutRoute extends ConsumerStatefulWidget {
   const QuantumVaultMoveOutRoute({super.key});
 
@@ -687,6 +839,12 @@ class _QuantumVaultMoveOutRouteState
   SendReviewArgs? _args;
   Object? _error;
   Future<void>? _creation;
+  bool _busy = false;
+  String? _account;
+  int _generation = 0;
+  Future<String>? _receiver;
+  String? _address;
+  final _amountController = TextEditingController();
 
   @override
   SendReviewArgs? get proposal => _args;
@@ -696,38 +854,131 @@ class _QuantumVaultMoveOutRouteState
   @override
   void initState() {
     super.initState();
-    final account = ref.read(accountProvider).value?.activeAccountUuid;
-    if (account == null) return;
-    unawaited(
-      _creation = () async {
-        try {
-          if (!await _cleanup.reconcileAccount(account)) {
-            if (mounted) setState(() => _error = true);
-            return;
+    _amountController.addListener(_amountChanged);
+    _load(ref.read(accountProvider).value?.activeAccountUuid);
+    ref.listenManual(
+      accountProvider.select((value) => value.value?.activeAccountUuid),
+      (_, account) => setState(() => _load(account)),
+    );
+  }
+
+  void _load(String? account) {
+    final previous = _args;
+    if (previous != null && !_handedOff) {
+      unawaited(_cleanup.release(previous, _syncNotifier));
+    }
+    _generation++;
+    _account = account;
+    _args = null;
+    _error = null;
+    _creation = null;
+    _busy = false;
+    _address = null;
+    _receiver = null;
+    _amountController.clear();
+    if (account != null) unawaited(_loadReceiver(account, _generation));
+  }
+
+  Future<String> _loadReceiver(String account, int generation) async {
+    try {
+      final address = await (_receiver ??= ref.read(
+        postQuantumWithdrawReceiverProvider,
+      )(ref, account));
+      if (_current(account, generation)) setState(() => _address = address);
+      return address;
+    } catch (error) {
+      if (_current(account, generation)) {
+        _receiver = null;
+        setState(() => _error = error);
+      }
+      // Initial display loads are best effort; actions retry and report errors.
+      return '';
+    }
+  }
+
+  bool _current(String account, int generation) =>
+      mounted &&
+      _generation == generation &&
+      _account == account &&
+      !_abandoned &&
+      !_handedOff &&
+      ref.read(accountProvider).value?.activeAccountUuid == account;
+
+  void _amountChanged() => setState(() => _error = null);
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(String account, {BigInt? amount}) async {
+    if (_busy || !canConfirm || _args != null) return;
+    final generation = _generation;
+    final originalText = _amountController.text;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final work = () async {
+      try {
+        if (!await _cleanup.reconcileAccount(account)) {
+          throw StateError('Pending proposal cleanup');
+        }
+        if (!mounted ||
+            !_current(account, generation) ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        final address = await _loadReceiver(account, generation);
+        if (!mounted ||
+            !_current(account, generation) ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        if (address.isEmpty) throw StateError('Missing shielded receiver');
+        if (amount == null) {
+          final max = await ref.read(postQuantumWithdrawMaxProvider)(
+            ref,
+            account,
+            address,
+          );
+          if (mounted &&
+              _current(account, generation) &&
+              ModalRoute.of(context)?.isCurrent != false &&
+              _amountController.text == originalText) {
+            _fillMax(_amountController, max);
           }
-          if (!mounted ||
-              ModalRoute.of(context)?.isCurrent == false ||
-              ref.read(accountProvider).value?.activeAccountUuid != account) {
-            return;
-          }
+        } else {
           await _cleanup.trackCreation(account, () async {
-            final args = await ref.read(quantumVaultProposeMoveOutProvider)(
+            final args = await ref.read(postQuantumWithdrawProposerProvider)(
               ref,
               account,
+              address,
+              amount,
             );
             if (mounted &&
-                ModalRoute.of(context)?.isCurrent != false &&
-                ref.read(accountProvider).value?.activeAccountUuid == account) {
+                _current(account, generation) &&
+                ModalRoute.of(context)?.isCurrent != false) {
               setState(() => _args = args);
             } else {
               await _cleanup.release(args, _syncNotifier);
             }
           });
-        } catch (error) {
-          if (mounted) setState(() => _error = error);
         }
-      }(),
-    );
+      } catch (error) {
+        if (_current(account, generation)) setState(() => _error = error);
+      } finally {
+        if (mounted && _generation == generation) {
+          setState(() {
+            _busy = false;
+            _creation = null;
+          });
+        }
+      }
+    }();
+    _creation = work;
+    await work;
   }
 
   @override
@@ -735,23 +986,101 @@ class _QuantumVaultMoveOutRouteState
     final l10n = context.l10n;
     final args = _args;
     final hidden = ref.watch(privacyModeProvider);
-    final amount = args?.amountZatoshi;
-    final fee = args?.feeZatoshi;
+    if (args == null) {
+      final available = homeQuantumSafeAvailable(
+        ref,
+        homeQuantumSafeTotal(ref),
+      );
+      final account = ref.watch(accountProvider).value?.activeAccountUuid;
+      final sync = ref.watch(syncProvider).value;
+      final shielded =
+          account != null &&
+              sync != null &&
+              sync.accountUuid == account &&
+              sync.hasDisplayBalance
+          ? sync.displayShieldedBalance
+          : null;
+      final value = parseZecAmount(_amountController.text);
+      final wait = FundingWait.watch(
+        ref,
+        account,
+        available,
+        funding: SendFunding.vault,
+      );
+      final short =
+          value != null &&
+          available != null &&
+          value >= available &&
+          value > BigInt.zero;
+      final waitLabel = short && _error == null && !_busy
+          ? wait?.label(context, value)
+          : null;
+      return guardReview(
+        PostQuantumAmountView(
+          wait: wait,
+          waitLabel: waitLabel,
+          title: kAppFormFactor == AppFormFactor.mobile
+              ? l10n.postQuantumWithdrawMobileTitle
+              : l10n.postQuantumWithdrawTitle,
+          sourceLabel: l10n.quantumSafeStorageTitle,
+          sourceIcon: AppIcons.postQuantum,
+          controller: _amountController,
+          fiatText: _fiat(ref, value, false),
+          priceLoading: _waitingForPrice(ref),
+          availableText: _balance(available, hidden),
+          destinationBalance: _balance(shielded, hidden),
+          destinationLabel: kAppFormFactor == AppFormFactor.mobile
+              ? l10n.poolShielded
+              : l10n.commonShieldedBalance,
+          destinationIcon: AppIcons.shieldKeyhole,
+          destinationAddress: _address ?? '',
+          onMax:
+              account != null &&
+                  !_busy &&
+                  canConfirm &&
+                  (wait == null || available != BigInt.zero)
+              ? () => unawaited(_run(account))
+              : null,
+          onContinue:
+              account != null &&
+                  value != null &&
+                  value > BigInt.zero &&
+                  available != null &&
+                  value < available &&
+                  !_busy &&
+                  canConfirm
+              ? () => unawaited(_run(account, amount: value))
+              : null,
+          status: _error != null
+              ? l10n.quantumSafeMoveInFailed
+              : short && waitLabel == null
+              ? l10n.sendQuantumSafeInsufficient
+              : null,
+          busy: _busy,
+        ),
+      );
+    }
+    final amount = args.amountZatoshi;
+    final fee = args.feeZatoshi;
     return guardReview(
       QuantumVaultMoveOutView(
-        amountText: _amount(amount, hidden),
-        fiatText: _fiat(ref, amount, hidden),
-        coins: null,
-        feeText: _amount(fee, hidden),
-        receiveText: _amount(amount, hidden),
+        amountText: _amount(amount, false),
+        fiatText: _fiat(ref, amount, false),
+        address: args.address,
+        pictureId: ref
+            .watch(accountProvider)
+            .value
+            ?.activeAccount
+            ?.profilePictureId,
+        feeText: _amount(fee, false),
+        receiveText: _amount(amount, false),
         status: switch (null) {
           _ when _error != null => l10n.quantumSafeMoveInFailed,
-          _ when args == null => l10n.quantumVaultMoveOutPreparing,
           _ => null,
         },
-        statusBusy: _error == null && args == null,
+        statusBusy: false,
         cancelling: _cancelling,
-        onConfirm: args != null && canConfirm ? confirm : null,
+        onConfirm: canConfirm ? confirm : null,
         onCancel: _cancelling ? null : () => unawaited(cancel()),
       ),
     );

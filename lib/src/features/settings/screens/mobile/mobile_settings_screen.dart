@@ -206,7 +206,7 @@ class MobileSettingsScreen extends ConsumerWidget {
                             'mobile_settings_quantum_safe_storage_row',
                           ),
                           leading: _RowIcon(AppIcons.transparentBalance),
-                          label: context.l10n.quantumSafeStorageTitle,
+                          label: context.l10n.postQuantumNav,
                           minRowHeight: _settingsRowHeight,
                           textStyle: settingsRowStyle,
                           chevronColor: settingsChevronColor,

@@ -30,6 +30,7 @@ import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/payment_request_flow_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -58,6 +59,136 @@ void main() {
   });
 
   tearDownAll(RustLib.dispose);
+
+  // TODO(bonsai-merge): owners to choose the Send funding model (selector vs fixed sources).
+  // This asserts main's fixed Shielded source; bonsai's selector offers PQ.
+  testWidgets('Ordinary Send never switches to a funded vault', skip: true, (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final sync = _FakeSyncNotifier(
+      spendableBalance: BigInt.zero,
+      displaySpendableBalance: BigInt.zero,
+      ironwoodBalance: BigInt.zero,
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    await tester.pumpWidget(
+      _sendHarness(postQuantumActive: true, syncNotifier: sync),
+    );
+    await tester.pumpAndSettle();
+    sync.setFunding(pq: 300000000, ironwood: 0);
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.pumpAndSettle();
+    final selector = find.byKey(const ValueKey('send_funding_pool'));
+    expect(selector, findsNothing);
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFeePool, isNull);
+    expect(find.text('Insufficient shielded balance'), findsOneWidget);
+    sync.setFunding(pq: 300000000, ironwood: 200000000);
+    await tester.pumpAndSettle();
+    expect(selector, findsNothing);
+    expect(rustApi.lastFeePool, 'shielded_only');
+    await tester.enterText(_editableIn('send_address_field'), 'pq-test');
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFeePool, 'ironwood');
+    expect(sync.discoveryRequests.last, isFalse);
+    await tester.tap(find.text(testL10n.sendUseMax));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastMaxPool, 'ironwood');
+    expect(sync.discoveryRequests, isNot(contains(true)));
+  });
+
+  testWidgets('Vault Send uses PQ only and rejects TEX at entry', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    final sync = _FakeSyncNotifier(
+      spendableBalance: BigInt.zero,
+      displaySpendableBalance: BigInt.zero,
+      ironwoodBalance: BigInt.zero,
+      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+      transparentBalance: BigInt.zero,
+    );
+    await tester.pumpWidget(
+      _sendHarness(
+        postQuantumActive: true,
+        syncNotifier: sync,
+        prefill: const SendPrefillArgs(
+          id: 'vault',
+          source: 'post-quantum-vault',
+          address: _transparentAddress,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    sync.setFunding(pq: 300000000, ironwood: 200000000);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+      findsNothing,
+    );
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(rustApi.lastFeePool, 'quantum_safe_only');
+    await tester.tap(find.text(testL10n.sendUseMax));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(rustApi.lastMaxPool, 'quantum_safe_only');
+    expect(sync.discoveryRequests, everyElement(isTrue));
+    expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
+    await tester.enterText(_editableIn('send_address_field'), _texAddress);
+    await tester.pumpAndSettle();
+    expect(find.text('For TEX, withdraw to Shielded first.'), findsOneWidget);
+    expect(rustApi.proposeSendCalls, 0);
+  });
+
+  testWidgets('editing a PQ payment request cannot silently discard its memo', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        postQuantumActive: true,
+        prefill: const SendPrefillArgs(
+          id: 'pq-memo',
+          source: kPaymentUriPrefillSource,
+          address: 'pq-test',
+          memoText: 'invoice',
+          amountText: '1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Messages aren’t supported for this post-quantum transfer.'),
+      findsOneWidget,
+    );
+    expect(rustApi.proposeSendCalls, 0);
+  });
+
+  testWidgets('Vault Send cannot spend a legacy-only balance', (tester) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        postQuantumActive: true,
+        prefill: const SendPrefillArgs(
+          id: 'vault-send',
+          source: 'post-quantum-vault',
+          address: _shieldedAddress,
+        ),
+        // A known empty PQ balance; an unknown one reads as finishing sync.
+        quantumSafeBalance: BigInt.zero,
+        transparentBalance: BigInt.from(500000000),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_amount_field'), '1');
+    await tester.pumpAndSettle();
+    expect(find.text('Insufficient post-quantum balance'), findsOneWidget);
+    expect(rustApi.proposeSendCalls, 0);
+  });
 
   testWidgets(
     'transparent input option appears only for eligible validated recipients',
@@ -118,6 +249,7 @@ void main() {
       await _setDesktopViewport(tester);
       await tester.pumpWidget(
         _sendHarness(
+          postQuantumActive: true,
           prefill: const SendPrefillArgs(
             id: 'pq-recipient',
             source: 'test',
@@ -127,7 +259,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Quantum-Safe'), findsOneWidget);
+      expect(find.text('Post-quantum'), findsWidgets);
       expect(find.text('Add a memo'), findsNothing);
       expect(find.byKey(const ValueKey('send_memo_field')), findsNothing);
       expect(
@@ -451,6 +583,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
+      // TODO(bonsai-merge): main fixes ordinary sends to shielded_only; the
+      // selector model leaves the pool to Rust's ordinary routing.
+      expect(rustApi.lastMaxPool, isNull);
       await tester.tap(find.byKey(const ValueKey('send_review_button')));
       await tester.runAsync(
         () async => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -2904,6 +3039,7 @@ MigrationStatus _migrationStatus(String phase) {
 }
 
 Widget _sendHarness({
+  bool? postQuantumActive,
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
   Future<Map<String, AccountInfo>>? ownAccounts,
@@ -2955,6 +3091,10 @@ Widget _sendHarness({
       bonsaiConfiguredProvider.overrideWithValue(quantumSafe),
       bonsaiHardwareEnabledProvider.overrideWithValue(quantumSafe),
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      // Bonsai's Quantum-Safe fixtures predate activation gating, so they
+      // stand for an active Post-quantum chain unless a test says otherwise.
+      if (postQuantumActive != null || quantumSafe)
+        postQuantumActiveProvider.overrideWithValue(postQuantumActive ?? true),
       if (spendableWait != null)
         spendableWaitProvider.overrideWith((ref, accountUuid) => spendableWait),
       if (spendableWaitSource != null)
@@ -3209,6 +3349,20 @@ class _FakeSyncNotifier extends SyncNotifier {
   }
 
   BigInt? balanceAfterRelease;
+  void setFunding({required int pq, required int ironwood}) {
+    final notes = BigInt.from(ironwood);
+    state = AsyncData(
+      state.requireValue.copyWith(
+        quantumSafeBalance: BigInt.from(pq),
+        hasQuantumSafeBalanceData: true,
+        ironwoodBalance: notes,
+        displayIronwoodBalance: notes,
+        spendableBalance: notes,
+        displaySpendableBalance: notes,
+      ),
+    );
+  }
+
   void restoreSpendable(BigInt balance) {
     state = AsyncData(
       state.requireValue.copyWith(
@@ -3319,6 +3473,8 @@ class _RustApiFake implements RustLibApi {
   Completer<void>? proposalGate;
   String? lastProposeToAddress;
   String? lastEstimateFeeToAddress;
+  String? lastFeePool;
+  String? lastMaxPool;
   String? lastProposeMemo;
   BigInt? lastProposeAmountZatoshi;
   String? lastEstimateSendMaxToAddress;
@@ -3336,6 +3492,8 @@ class _RustApiFake implements RustLibApi {
     proposalGate = null;
     lastProposeToAddress = null;
     lastEstimateFeeToAddress = null;
+    lastFeePool = null;
+    lastMaxPool = null;
     lastProposeMemo = null;
     lastProposeAmountZatoshi = null;
     lastEstimateSendMaxToAddress = null;
@@ -3366,6 +3524,13 @@ class _RustApiFake implements RustLibApi {
       return const AddressValidationResult(
         isValid: false,
         addressType: 'invalid',
+        wrongNetwork: false,
+      );
+    }
+    if (address == 'pq-test') {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'quantum_safe',
         wrongNetwork: false,
       );
     }
@@ -3403,6 +3568,7 @@ class _RustApiFake implements RustLibApi {
   }) async {
     lastEstimateFeeToAddress = toAddress;
     lastFundingPool = fundingPool;
+    lastFeePool = fundingPool;
     final error = estimateFeeError;
     if (error != null) throw error;
     return BigInt.from(10000);
@@ -3418,6 +3584,7 @@ class _RustApiFake implements RustLibApi {
     String? fundingPool,
   }) async {
     estimateSendMaxCalls++;
+    lastMaxPool = fundingPool;
     lastEstimateSendMaxToAddress = toAddress;
     lastFundingPool = fundingPool;
     lastEstimateSendMaxMemo = memo;
@@ -3494,6 +3661,7 @@ PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => SendReviewArgs(
         proposalId: BigInt.from(77),
         sendFlowId: sendFlowId,

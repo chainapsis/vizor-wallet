@@ -9,9 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/bonsai_regtest.dart';
-import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/zcash/quantum_safe_tip_retry.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import 'quantum_safe_discovery_provider.dart';
+import 'post_quantum_activation_provider.dart';
 import '../features/migration/services/ironwood_migration_background_credential_store.dart';
 import '../core/config/rpc_endpoint_config.dart';
 import '../core/layout/app_process_work_policy.dart';
@@ -20,7 +21,7 @@ import '../core/platform/device_power.dart';
 import '../core/storage/wallet_paths.dart';
 import '../core/storage/wallet_balance_cache.dart';
 import '../core/zcash/spendable_wait.dart';
-import '../rust/api/sync.dart' as rust_sync;
+import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import '../rust/api/one_time_ivk.dart' as rust_swap;
 import 'account_provider.dart';
 import 'public_details_loads_provider.dart';
@@ -4198,15 +4199,18 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           network: network,
           accountUuid: accountUuid,
         );
-        if (ref.read(bonsaiConfiguredProvider) &&
-            event.isComplete &&
+        if (event.isComplete &&
             balance.quantumSafeTotal == null &&
             ref.mounted &&
             !_requiresUnlock &&
+            epoch == _sensitiveStateEpoch &&
             _getActiveAccountUuid() == accountUuid &&
             quantumSafeAccountSupported(
               ref.read(accountProvider).value?.activeAccount,
               ref.read(bonsaiHardwareEnabledProvider),
+            ) &&
+            _canDiscoverQuantumSafeAt(
+              math.max(event.chainTipHeight, event.scannedHeight),
             )) {
           try {
             await _discoverWithLockRetry(accountUuid);
@@ -4216,11 +4220,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 _getActiveAccountUuid() != accountUuid) {
               return;
             }
-            balance = await readWalletBalance(
+            final refreshed = await readWalletBalance(
               dbPath: dbPath,
               network: network,
               accountUuid: accountUuid,
             );
+            // A temporary failure of the optional second read must not
+            // discard an available summary from this same completion.
+            if (refreshed.availability ==
+                rust_sync.WalletBalanceAvailability.available) {
+              balance = refreshed;
+            }
           } catch (e) {
             log('SyncNotifier: Quantum-Safe discovery pending: $e');
           }
@@ -4687,6 +4697,19 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     return refresh;
   }
 
+  bool _canDiscoverQuantumSafeAt(int height) {
+    try {
+      // The SDK cannot discover PQ receipts through private queries.
+      return ref.read(bonsaiConfiguredProvider) &&
+          ref.read(postQuantumActiveAtHeightProvider)(height) &&
+          !ref.read(enhancePirProvider);
+    } catch (e) {
+      // The ordinary balance and history refresh can still proceed.
+      log('SyncNotifier: Post-quantum activation unavailable: $e');
+      return false;
+    }
+  }
+
   // An account switch can overlap the last block write. Without a retry the
   // newly selected account can stay unknown until another block arrives.
   Future<void> _discoverWithLockRetry(String accountUuid) async {
@@ -4714,14 +4737,20 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// opens a connection. The caller does not wait for it.
   void _discoverSelectedQuantumSafeAccount() {
     final account = ref.read(accountProvider).value?.activeAccount;
-    if (!ref.read(bonsaiConfiguredProvider) ||
-        account == null ||
+    if (account == null ||
+        _requiresUnlock ||
         !quantumSafeAccountSupported(
           account,
           ref.read(bonsaiHardwareEnabledProvider),
         )) {
       return;
     }
+    final current = state.value;
+    final tip = math.max(
+      current?.chainTipHeight ?? 0,
+      current?.scannedHeight ?? 0,
+    );
+    if (!_canDiscoverQuantumSafeAt(tip)) return;
     final accountUuid = account.uuid;
     unawaited(() async {
       try {
@@ -5127,8 +5156,14 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required String accountUuid,
     required String addressType,
     String? fundingPool,
+    bool quoteOnly = false,
   }) {
-    if (addressType == 'quantum_safe' || fundingPool == 'quantum_safe') {
+    // Ironwood quotes need only shielded notes. Review must still discover
+    // PQ keys before reserving those notes for a payment to a PQ receiver.
+    if (quoteOnly && fundingPool == 'ironwood') return false;
+    if (addressType == 'quantum_safe' ||
+        fundingPool == 'quantum_safe' ||
+        fundingPool == 'quantum_safe_only') {
       return true;
     }
     final scoped = _previousScopedState(state.value, accountUuid);

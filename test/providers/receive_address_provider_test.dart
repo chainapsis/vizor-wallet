@@ -17,6 +17,7 @@ import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/bonsai_receive_button.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import 'package:zcash_wallet/src/features/send/widgets/send_recipient_resolver.dart';
@@ -176,7 +177,7 @@ void main() {
                   (signer == HardwareSignerKind.keystone ||
                       defaultTargetPlatform == TargetPlatform.macOS));
           expect(
-            find.text('Quantum-Safe'),
+            find.text('Post-quantum'),
             shown ? findsOneWidget : findsNothing,
           );
         },
@@ -252,6 +253,7 @@ ProviderContainer _container(
 }) => ProviderContainer(
   overrides: [
     bonsaiConfiguredProvider.overrideWithValue(bonsai),
+    postQuantumActiveProvider.overrideWithValue(bonsai),
     bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
     appBootstrapProvider.overrideWithValue(
       AppBootstrapState(

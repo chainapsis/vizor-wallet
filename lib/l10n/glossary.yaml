@@ -133,7 +133,6 @@ terms:
       note: "공개 주소, 공개 잔액. Describes on-chain visibility, independently of whether Private queries is enabled."
       preserved_source_copy:
         quantumVaultActivityFromTransparent: "투명 잔액에서"
-        quantumVaultFromTransparent: "투명 잔액에서"
     zh:
       term: 公开
       status: confirmed
@@ -141,7 +140,6 @@ terms:
       note: "公开地址, 公开余额. Describes on-chain visibility, independently of whether 隐私查询 is enabled."
       preserved_source_copy:
         quantumVaultActivityFromTransparent: "来自透明余额"
-        quantumVaultFromTransparent: "来自透明余额"
   - id: shield_verb
     en: shield
     definition: Move transparent funds into a shielded pool.

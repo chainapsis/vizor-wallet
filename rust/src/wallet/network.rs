@@ -1,4 +1,3 @@
-#[cfg(test)]
 use std::cell::Cell;
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -142,18 +141,61 @@ pub(crate) fn configure_testnet_bonsai(height: u32) -> Result<(), String> {
     })
 }
 
-/// The height from which `network` accepts Bonsai payments, or `None` when this process
-/// did not configure Bonsai for that network.
+/// The height from which `network` accepts Bonsai payments: a configured fork's
+/// height, else the network's scheduled NU8, or `None` when it has neither.
 #[cfg(feature = "bonsai-regtest")]
 pub(crate) fn bonsai_activation(network: WalletNetwork) -> Option<BlockHeight> {
-    configured_bonsai(network).map(|a| a.pq)
+    configured_bonsai(network)
+        .map(|a| a.pq)
+        .or_else(|| network.activation_height(NetworkUpgrade::Nu8))
 }
 
-/// The network Bonsai was configured for, or Regtest when it was not configured. Bonsai
-/// entry points check [`bonsai_activation`] before relying on it.
+/// Whether this process serves an explicitly configured Bonsai fork of
+/// `network`, rather than only the network's scheduled NU8.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn bonsai_fork_configured(network: WalletNetwork) -> bool {
+    configured_bonsai(network).is_some()
+}
+
+#[cfg(feature = "bonsai-regtest")]
+thread_local! { static PQ_ACTIVE_NETWORK: Cell<Option<WalletNetwork>> = const { Cell::new(None) }; }
+#[cfg(feature = "bonsai-regtest")]
+tokio::task_local! { static PQ_TASK_NETWORK: WalletNetwork; }
+
+/// A synchronous native entry point's context. Never hold across an await.
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) struct PqNetworkScope(
+    Option<WalletNetwork>,
+    std::marker::PhantomData<std::rc::Rc<()>>,
+);
+#[cfg(feature = "bonsai-regtest")]
+impl Drop for PqNetworkScope {
+    fn drop(&mut self) {
+        PQ_ACTIVE_NETWORK.with(|slot| slot.set(self.0));
+    }
+}
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) fn enter_pq_network(network: WalletNetwork) -> PqNetworkScope {
+    PqNetworkScope(
+        PQ_ACTIVE_NETWORK.with(|slot| slot.replace(Some(network))),
+        std::marker::PhantomData,
+    )
+}
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) async fn in_pq_network<F: std::future::Future>(
+    network: WalletNetwork,
+    work: F,
+) -> F::Output {
+    PQ_TASK_NETWORK.scope(network, work).await
+}
 #[cfg(feature = "bonsai-regtest")]
 pub(crate) fn bonsai_network() -> WalletNetwork {
-    with_bonsai_activation(|state| state.get().map(|a| a.network)).unwrap_or(WalletNetwork::Regtest)
+    PQ_TASK_NETWORK
+        .try_with(|network| *network)
+        .ok()
+        .or_else(|| PQ_ACTIVE_NETWORK.with(Cell::get))
+        .or_else(|| with_bonsai_activation(|state| state.get().map(|a| a.network)))
+        .unwrap_or(WalletNetwork::Regtest)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -375,15 +417,37 @@ mod regtest_tests {
     }
 
     #[cfg(feature = "bonsai-regtest")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pq_context_is_isolated_between_tasks_and_restores_sync_scope() {
+        let _outer = enter_pq_network(WalletNetwork::Regtest);
+        {
+            let _inner = enter_pq_network(WalletNetwork::Test);
+            assert_eq!(bonsai_network(), WalletNetwork::Test);
+        }
+        assert_eq!(bonsai_network(), WalletNetwork::Regtest);
+        let tasks = [WalletNetwork::Test, WalletNetwork::Main].map(|network| {
+            tokio::spawn(in_pq_network(network, async move {
+                tokio::task::yield_now().await;
+                assert_eq!(bonsai_network(), network);
+                tokio::task::yield_now().await;
+                assert_eq!(bonsai_network(), network);
+            }))
+        });
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert_eq!(bonsai_network(), WalletNetwork::Regtest);
+    }
+
+    #[cfg(feature = "bonsai-regtest")]
     #[test]
-    fn testnet_bonsai_activates_only_when_configured() {
-        let main_before = WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8);
+    fn official_testnet_uses_nu8_schedule_and_fork_can_override_it() {
         let network = WalletNetwork::Test;
         assert_eq!(
             network.activation_height(NetworkUpgrade::Nu8),
             Some(BlockHeight::from_u32(4_726_000))
         );
-        assert_eq!(bonsai_activation(network), None);
+        assert_eq!(bonsai_activation(network), Some(4_726_000.into()));
 
         assert!(configure_testnet_bonsai(4_465_026).is_err());
         configure_testnet_bonsai(4_708_038).unwrap();
@@ -394,7 +458,7 @@ mod regtest_tests {
         assert_eq!(bonsai_activation(WalletNetwork::Regtest), None);
         assert_eq!(
             WalletNetwork::Main.activation_height(NetworkUpgrade::Nu8),
-            main_before
+            Some(3_685_000.into())
         );
 
         configure_testnet_bonsai(4_708_038).unwrap();

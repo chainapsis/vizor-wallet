@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'network_config.dart';
 import 'app_version_config.dart';
+import '../../features/quantum_safe/post_quantum_native.dart'
+    show postQuantumBackendAvailable;
 
 const kBonsaiNu71Height = int.fromEnvironment(
   'ZCASH_REGTEST_NU7_1_ACTIVATION_HEIGHT',
@@ -28,10 +30,10 @@ bool get bonsaiRegtestConfigured =>
 bool get bonsaiTestnetConfigured =>
     kZcashDefaultNetworkName == 'test' && kTestnetBonsaiActivationHeight > 0;
 
-/// Whether this build activates Bonsai payments on its default network.
-bool get bonsaiConfigured => bonsaiRegtestConfigured || bonsaiTestnetConfigured;
-
-/// Observable presentation gate, overridden only by deterministic UI fixtures.
+/// Internal SDK capability only. UI exposure uses postQuantumActiveProvider.
+/// The Regtest and Testnet-fork heights above only move activation; Common's
+/// NU8 height turns post-quantum support on everywhere else.
+bool get bonsaiConfigured => postQuantumBackendAvailable;
 final bonsaiConfiguredProvider = Provider<bool>((_) => bonsaiConfigured);
 
 /// Reject a mispackaged preview before any wallet storage or network is opened.

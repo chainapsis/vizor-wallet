@@ -91,7 +91,7 @@ void main() {
   });
 
   for (final (type, label) in [
-    ('quantum_safe', 'Quantum-Safe'),
+    ('quantum_safe', 'Post-quantum'),
     ('transparent', 'Transparent'),
     ('unified', 'Shielded'),
   ]) {
@@ -109,7 +109,7 @@ void main() {
       );
       expect(find.text(label), findsOneWidget);
       for (final other in [
-        'Quantum-Safe',
+        'Post-quantum',
         'Transparent',
         'Shielded',
       ].where((v) => v != label)) {

@@ -172,6 +172,7 @@ pub(crate) fn signing_time(
     let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
         return Ok(None);
     };
+    let _network = crate::wallet::network::enter_pq_network(r.network);
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }
@@ -421,6 +422,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
         return Ok(None);
     };
+    let _network = crate::wallet::network::enter_pq_network(r.network);
     if r.path != path || r.flow != flow {
         return Err("Proposal owner mismatch".into());
     }

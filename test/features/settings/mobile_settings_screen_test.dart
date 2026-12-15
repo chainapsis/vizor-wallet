@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 
-import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
@@ -458,16 +458,14 @@ void main() {
     );
   });
 
-  for (final bonsai in [false, true]) {
-    testWidgets('Quantum-Safe storage row follows Bonsai Regtest: $bonsai', (
+  for (final active in [false, true]) {
+    testWidgets('Post-quantum row follows NU8 activation: $active', (
       tester,
     ) async {
       await tester.pumpWidget(
         _app(
           networkPrivacyState: const NetworkPrivacyState.off(),
-          extraOverrides: [
-            bonsaiConfiguredProvider.overrideWithValue(bonsai),
-          ],
+          extraOverrides: [postQuantumActiveProvider.overrideWithValue(active)],
         ),
       );
       await tester.pumpAndSettle();
@@ -476,7 +474,7 @@ void main() {
           const ValueKey('mobile_settings_quantum_safe_storage_row'),
           skipOffstage: false,
         ),
-        bonsai ? findsOneWidget : findsNothing,
+        active ? findsOneWidget : findsNothing,
       );
     });
   }

@@ -366,7 +366,11 @@ class _PaymentRequestHostState extends ConsumerState<PaymentRequestHost>
       if (_location(router) != origin) return;
       final check = ref
           .read(paymentRequestFlowProvider.notifier)
-          .present(scanned, source: PaymentRequestSource.qrCode);
+          .present(
+            scanned,
+            fromVault: original.prefill.fromVault,
+            source: PaymentRequestSource.qrCode,
+          );
       // The camera is closed. Show the compact checking state while the old
       // proposal is released and the scanned request is checked.
       setState(() => _scanning = false);
@@ -401,6 +405,7 @@ class _PaymentRequestHostState extends ConsumerState<PaymentRequestHost>
   MobileSendReviewDraftArgs _mobileDraftFor(SendReviewArgs args) =>
       MobileSendReviewDraftArgs(
         sendFlowId: args.sendFlowId,
+        fundingPool: args.fundingPool,
         recipient: args.address,
         addressType: args.addressType,
         // `activityDetail` keeps all 8 fraction digits and trims trailing

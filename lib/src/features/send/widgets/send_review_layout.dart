@@ -253,10 +253,12 @@ class SendReviewContentColumn extends StatelessWidget {
   const SendReviewContentColumn({
     required this.title,
     required this.children,
+    this.titleStyle,
     super.key,
   });
 
   final String title;
+  final TextStyle? titleStyle;
 
   /// Screen sections (info block, wrap card, optional buttons stack),
   /// separated by 32px.
@@ -286,7 +288,7 @@ class SendReviewContentColumn extends StatelessWidget {
                 textAlign: TextAlign.center,
                 // Figma `Body L` SemiBold — branch pattern is the
                 // bodyLarge token with an inline weight bump.
-                style: AppTypography.bodyLarge.copyWith(
+                style: (titleStyle ?? AppTypography.bodyLarge).copyWith(
                   color: colors.text.accent,
                   fontWeight: FontWeight.w600,
                 ),

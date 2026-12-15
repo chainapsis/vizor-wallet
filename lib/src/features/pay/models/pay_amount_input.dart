@@ -45,11 +45,15 @@ bool payAmountCanContinue(SwapState state) {
 /// Whether the quote's estimated ZEC spend meets or exceeds the spendable
 /// balance (>= keeps headroom for the network fee).
 bool payAmountExceedsAvailableZec(SwapState state, BigInt availableZatoshi) {
-  if (!state.direction.sendsZec) return false;
+  final requiredZatoshi = paySpendZatoshi(state);
+  return requiredZatoshi != null && requiredZatoshi >= availableZatoshi;
+}
+
+BigInt? paySpendZatoshi(SwapState state) {
+  if (!state.direction.sendsZec) return null;
   final quote = state.quote;
   if (quote == null || quote.sellAmount <= 0 || !quote.sellAmount.isFinite) {
-    return false;
+    return null;
   }
-  final requiredZatoshi = BigInt.from((quote.sellAmount * 100000000).ceil());
-  return requiredZatoshi >= availableZatoshi;
+  return BigInt.from((quote.sellAmount * 100000000).ceil());
 }

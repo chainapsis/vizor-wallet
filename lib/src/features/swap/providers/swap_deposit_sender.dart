@@ -6,6 +6,7 @@ import '../../../../main.dart' show log;
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
@@ -68,6 +69,7 @@ class RustSwapDepositSender implements SwapDepositSender {
               );
             }
             return rust_sync.estimateFee(
+              fundingPool: kShieldedOnlyFundingPool,
               dbPath: dbPath,
               network: endpoint.networkName,
               accountUuid: accountUuid,
@@ -132,6 +134,7 @@ class RustSwapDepositSender implements SwapDepositSender {
                       refundIndex: refundIndex,
                     )
                   : await rust_sync.proposeSend(
+                      fundingPool: kShieldedOnlyFundingPool,
                       dbPath: dbPath,
                       network: endpoint.networkName,
                       accountUuid: accountUuid,

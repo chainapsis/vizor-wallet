@@ -220,6 +220,7 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       setState(
         () => _batchQuote = _BatchQuoteFailed(
           context.l10n.paymentLinkBatchOverBalance,
+          minimum: minimum + _giftFeeReserve(ref, _batchCount),
         ),
       );
       return;
@@ -560,7 +561,27 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
         !_messageExceedsByteLimit &&
         spendable != null &&
         batchQuote.draft.quote.totalDeductedZatoshi <= spendable;
+    final wait = submission is _BatchNotSent
+        ? FundingWait.watch(ref, accountUuid, spendable)
+        : null;
+    final waitLabel = _messageExceedsByteLimit
+        ? null
+        : switch (batchQuote) {
+            _BatchQuoteFailed(:final minimum) => wait?.label(
+              context,
+              minimum,
+              includesFee: true,
+            ),
+            _BatchQuoteReady(:final draft) => wait?.label(
+              context,
+              draft.quote.totalDeductedZatoshi,
+              includesFee: true,
+            ),
+            _ => null,
+          };
     return PaymentLinkBulkDesktopFlow(
+      waitLabel: waitLabel,
+      waitDetails: wait?.details,
       count: _batchCount,
       maxCount: paymentLinkBatchMaxCount(signer),
       isLedger: signer == HardwareSignerKind.ledger,
@@ -584,7 +605,9 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       retrySaving: submission is _BatchUnsaved,
       error: _messageExceedsByteLimit
           ? context.l10n.paymentLinkMessageTooLarge
-          : _batchErrorText,
+          : waitLabel == null
+          ? _batchErrorText
+          : null,
       onCountChanged: _setBatchCount,
       onAmountChanged: (_) => _scheduleBatchQuote(),
       onMessageChanged: (_) => setState(() => _batchPresentationDirty = true),
@@ -657,10 +680,11 @@ final class _BatchQuoteReady extends _BatchQuote {
 
 /// No cards could be prepared. [retryable] offers Try again.
 final class _BatchQuoteFailed extends _BatchQuote {
-  const _BatchQuoteFailed(this.message, {this.retryable = false});
+  const _BatchQuoteFailed(this.message, {this.retryable = false, this.minimum});
 
   final String message;
   final bool retryable;
+  final BigInt? minimum;
 }
 
 /// How far a group's funding has gone.

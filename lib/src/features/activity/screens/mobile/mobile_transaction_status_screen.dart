@@ -57,6 +57,7 @@ import '../../activity_row_mapper.dart'
         transactionShowsZeroAmount;
 import '../../gift_card_activity_index.dart';
 import '../../transaction_completeness.dart';
+import '../../vault_activity.dart';
 import '../../widgets/mobile/transaction_type_hero.dart';
 import '../../widgets/transparent_details_section.dart';
 import '../transaction_receipt_loading.dart';
@@ -176,6 +177,15 @@ class _MobileTransactionStatusScreenState
       );
     }
 
+    final vault = VaultActivity.forTransaction(receiptTransaction);
+    if (vault != null) {
+      return vault.title(
+        context.l10n,
+        failed: _phase == _TxPhase.failed,
+        pending: _phase == _TxPhase.pending,
+        receipt: true,
+      );
+    }
     if (_isShielding) {
       return switch (_phase) {
         _TxPhase.pending => context.l10n.commonShielding,
@@ -556,12 +566,27 @@ class _MobileTransactionStatusScreenState
                       ),
                     )
                   : null);
+    final vault = giftCard == null ? VaultActivity.forTransaction(tx) : null;
+    Widget vaultRow(String label, VaultBalance balance) => _ListRow(
+      label: label,
+      value: _ValueWithIcon(
+        leadingIconName: balance.icon,
+        leadingIconColor: balance == VaultBalance.transparent
+            ? colors.icon.muted
+            : colors.icon.brandCrimson,
+        leadingIconLabel: balance.pool(l10n),
+        text: balance.nameForReceipt(l10n),
+      ),
+    );
+
     // Self-shield (own transparent -> own shielded) and migration have no
     // external counterparty: the hero line says where the funds came from and
     // the first card row names the balance they went to, like the desktop
     // ShieldedReceiptView. No Figma frame for these states yet.
     final counterpartyRow = giftCard != null
         ? null
+        : vault != null
+        ? vaultRow(l10n.commonTo, vault.to)
         : _isMigration
         ? _ListRow(
             label: l10n.commonTo,
@@ -587,7 +612,9 @@ class _MobileTransactionStatusScreenState
         : toRow;
     // What the hero line used to say, as card rows: a net change names what
     // the amount is, and a shielding or migration says where it came from.
-    final sourceRow = _isShielding
+    final sourceRow = vault != null
+        ? vaultRow(l10n.activityReceiptFrom, vault.from)
+        : _isShielding
         ? _ListRow(
             label: l10n.activityReceiptFrom,
             value: _ValueWithIcon(
@@ -609,7 +636,7 @@ class _MobileTransactionStatusScreenState
         : null;
     final phase = _phaseFor(giftCard);
     // A receipt whose funds cannot be spent yet says when they can.
-    final spendableWait = giftCard != null
+    final spendableWait = giftCard != null || phase != _TxPhase.succeeded
         ? null
         : receivedSpendableWaitFor(
             tx,
@@ -674,7 +701,7 @@ class _MobileTransactionStatusScreenState
                 MobileTopNav.back(
                   title: _titleFor(giftCard),
                   titleStyle: AppTypography.headlineSmall,
-                  titleMaxLines: giftCard == null ? 1 : 2,
+                  titleMaxLines: giftCard == null && vault == null ? 1 : 2,
                   onBack: () => Navigator.of(context).maybePop(),
                 ),
                 Expanded(

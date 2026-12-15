@@ -9,7 +9,7 @@ void main() {
       expect(ZcashNetwork.regtest.lightwalletdUrl, 'http://127.0.0.1:9067');
       expect(
         defaultRpcEndpointConfig('test').lightwalletdUrl,
-        'https://testnet.zec.rocks:443',
+        'https://testnet.fastz.cash:443',
       );
       expect(validateBonsaiReleaseConfiguration, returnsNormally);
       return;

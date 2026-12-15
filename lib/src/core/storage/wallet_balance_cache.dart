@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import '../../rust/api/balance_cache.dart' as rust_cache;
-import '../../rust/api/sync.dart' as rust_sync;
+import '../../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 
 /// A complete PQ read retained for presentation, never spending authority.
 class QuantumSafeBalanceSnapshot {

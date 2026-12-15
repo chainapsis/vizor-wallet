@@ -53,13 +53,33 @@ void main() {
     expect(attempts, 1);
   });
 
+  test('recovery races consume the same attempt budget', () async {
+    var calls = 0;
+    var catchUps = 0;
+    await expectLater(
+      retryAfterQuantumSafeTipRace<void>(
+        () async {
+          calls++;
+          throw Exception('Sync Post-quantum funds before sending');
+        },
+        catchUp: () async {
+          catchUps++;
+          throw Exception('chain changed during discovery');
+        },
+      ),
+      throwsException,
+    );
+    expect(calls, 1);
+    expect(catchUps, 2);
+  });
+
   test('a tip race syncs to the new tip and runs the step again', () async {
     var calls = 0;
     var catchUps = 0;
     final result = await retryAfterQuantumSafeTipRace(() async {
       calls++;
       if (calls == 1) {
-        throw Exception('Sync Quantum-Safe funds before sending');
+        throw Exception('Sync Post-quantum funds before sending');
       }
       return 'sent';
     }, catchUp: () async => catchUps++);
@@ -90,7 +110,7 @@ void main() {
     await expectLater(
       retryAfterQuantumSafeTipRace<void>(() async {
         calls++;
-        throw Exception('Not enough Quantum-Safe or transparent funds');
+        throw Exception('Not enough Post-quantum or transparent funds');
       }, catchUp: () async {}),
       throwsException,
     );

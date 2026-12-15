@@ -116,7 +116,7 @@ pub(super) fn for_balance(
     Ok(entries)
 }
 
-/// One entry per transaction and kind (change or received), ordered by
+/// One entry per pool, transaction and kind (change or received), ordered by
 /// transaction id bytes. None while the wallet still has older blocks to
 /// scan.
 pub(super) fn read(
@@ -135,7 +135,7 @@ pub(super) fn read(
     if unscanned_below {
         return Ok(Vec::new());
     }
-    let mut entries = BTreeMap::<(Vec<u8>, bool), PendingSpendable>::new();
+    let mut entries = BTreeMap::<(Vec<u8>, bool, &str), PendingSpendable>::new();
     for (table, pool) in POOLS {
         let sql = waiting_note_sql(table);
         let mut after = 0i64;
@@ -183,8 +183,9 @@ pub(super) fn read(
                 .mined_height
                 .map_or(0, |height| target_height.saturating_sub(height));
             let entry = entries
-                .entry((note.txid.clone(), note.is_change))
+                .entry((note.txid.clone(), note.is_change, table))
                 .or_insert(PendingSpendable {
+                    pool: table,
                     txid: note.txid,
                     is_change: note.is_change,
                     value: 0,

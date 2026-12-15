@@ -49,7 +49,9 @@ class PoolBadge extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         AppIcon(
-          isShielded && !isQuantumSafe
+          isQuantumSafe
+              ? AppIcons.postQuantum
+              : isShielded
               ? AppIcons.shieldKeyhole
               : AppIcons.transparentBalance,
           size: AppIconSize.medium,

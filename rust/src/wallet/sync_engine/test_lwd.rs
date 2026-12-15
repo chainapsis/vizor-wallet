@@ -325,8 +325,8 @@ impl CapturingLwd {
                 let served = served.clone();
                 let tip_hash = tip_hash.clone();
                 tokio::spawn(async move {
-                    let service =
-                        service_fn(move |request: hyper::Request<hyper::body::Incoming>| {
+                    let service = service_fn(
+                        move |request: hyper::Request<hyper::body::Incoming>| {
                             let path = request.uri().path().to_owned();
                             recorded.lock().unwrap().push((path.clone(), peer));
                             on_request(&path);
@@ -422,6 +422,7 @@ impl CapturingLwd {
                                             chain_name: chain_name.to_string(),
                                             block_height: tip_height,
                                             consensus_branch_id,
+                                            pq_transparent_support: pq,
                                             ..Default::default()
                                         },
                                     )))
@@ -476,7 +477,8 @@ impl CapturingLwd {
                                 };
                                 Ok::<_, std::convert::Infallible>(response.unwrap())
                             }
-                        });
+                        },
+                    );
                     let _ = hyper::server::conn::http2::Builder::new(
                         hyper_util::rt::TokioExecutor::new(),
                     )

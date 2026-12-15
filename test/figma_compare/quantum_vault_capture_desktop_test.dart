@@ -12,36 +12,50 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 
 import 'figma_compare_capture_support.dart';
 
-/// Quantum vault v2 pages at 1280×800, light and dark, into
-/// build/quantum-vault-captures. Run with
+/// Post-quantum vault v2 pages (Vault at 1080×720), light and dark, into
+/// build/post-quantum-captures/desktop. Run with
 /// `--update-goldens --tags figma-capture --run-skipped`.
 const _pages = [
-  'qv-home',
-  'qv-home-backup',
-  'qv-home-backup-vault',
-  'qv-settings',
-  'qv-empty',
-  'qv-vault',
-  'qv-receive',
-  'qv-move-in',
-  'qv-before-move',
+  'pq-intro',
+  'pq-about',
+  'pq-vault',
+  'pq-vault-phase',
+  'pq-vault-empty',
+  'pq-withdraw',
+  'pq-deposit',
+  'pq-before-move',
   'qv-review-shielded',
-  'qv-review-transparent',
-  'qv-review-all',
-  'qv-progress',
-  'qv-done',
-  'qv-move-out',
+  'receive-desktop-quantum-safe',
+  'receive-desktop-legacy',
+  'receive-desktop-live-shielded',
   'desktop-home-quantum-safe',
-  'desktop-home-quantum-safe-breakdown',
+  'pq-picker',
+  'qv-move-out',
 ];
 
 void main() {
-  final output = '${Directory.current.path}/build/quantum-vault-captures';
-  const viewport = Size(1280, 800);
+  final output =
+      '${Directory.current.path}/build/post-quantum-captures/desktop';
+  const viewport = Size(1080, 750);
   for (final (index, id) in _pages.indexed) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       final number = '${index + 1}'.padLeft(2, '0');
+      final size =
+          id.startsWith('pq-vault') ||
+              const {
+                'pq-deposit',
+                'pq-picker',
+                'pq-withdraw',
+                'pq-before-move',
+                'qv-review-shielded',
+                'qv-move-out',
+                'pq-deposited',
+                'pq-withdrawn',
+              }.contains(id)
+          ? const Size(1080, 720)
+          : viewport;
       runFigmaCompareCaptureTest(
+        captureRootOverlay: id == 'pq-picker',
         expectedFormFactor: AppFormFactor.desktop,
         defaultLogicalSize: viewport,
         defaultPixelRatio: 2,
@@ -51,11 +65,11 @@ void main() {
           outputPath: autoUpdateGoldenFiles
               ? '$output/$number-$id-${theme.name}.png'
               : '',
-          logicalSize: viewport,
+          logicalSize: size,
           pixelRatio: 2,
         ),
         // The receive QR is rasterized off the test clock.
-        beforeCapture: id != 'qv-receive'
+        beforeCapture: id != 'receive-desktop-quantum-safe'
             ? null
             : (tester) async {
                 for (var i = 0; i < 50; i++) {

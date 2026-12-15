@@ -5,6 +5,9 @@ bool isQuantumSafeTipRace(Object error) {
       text.contains(
         'Sync Quantum-Safe funds before sending',
       ) || // l10n-ignore: native protocol error
+      text.contains(
+        'Sync Post-quantum funds before sending',
+      ) || // l10n-ignore: native protocol error
       text.contains('Quantum-Safe node and indexed wallet tips differ') ||
       text.contains('chain changed during discovery') ||
       text.contains('wallet scan changed during discovery') ||

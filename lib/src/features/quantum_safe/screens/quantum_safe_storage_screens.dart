@@ -45,6 +45,7 @@ import '../../home/widgets/quantum_safe_conversion_actions.dart';
 import '../../send/services/send_flow.dart' show SendReviewArgs;
 import '../../receive/widgets/bonsai_receive_button.dart';
 import '../quantum_safe_move_in.dart';
+import 'post_quantum_vault_views.dart' show PostQuantumIntroView;
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
@@ -63,6 +64,7 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
         homeBreakdownAmount(value, privacyModeEnabled: hidden);
     final empty = total == BigInt.zero;
     final account = ref.watch(accountProvider).value?.activeAccountUuid;
+    // TODO(bonsai-merge): owners to confirm which hardware vault actions to show.
     // Rust refuses hardware conversions: Keystone's and Ledger's reviews list
     // only transparent and Bonsai outputs, so they move value with Send and
     // Receive instead.
@@ -166,21 +168,8 @@ class QuantumSafeStorageScreen extends ConsumerWidget {
 /// Storage › How it works.
 class QuantumSafeHowItWorksScreen extends StatelessWidget {
   const QuantumSafeHowItWorksScreen({super.key});
-
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return _QuantumSafePage(
-      title: l10n.quantumSafeStorageHowItWorks,
-      children: [
-        _Note(l10n.quantumSafeHowItWorksKeys),
-        const SizedBox(height: AppSpacing.sm),
-        _Note(l10n.quantumSafeHowItWorksPublic),
-        const SizedBox(height: AppSpacing.sm),
-        _Note(l10n.quantumSafeHowItWorksLimits),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const PostQuantumIntroView(about: true);
 }
 
 /// Move-in Overview: what moves (confirmed transparent funds), what doesn't

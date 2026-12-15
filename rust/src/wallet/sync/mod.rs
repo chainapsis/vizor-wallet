@@ -105,8 +105,8 @@ pub(crate) use send::{
 };
 pub(crate) use send::{estimate_fee_with_swap_refund, propose_send, propose_send_with_swap_refund};
 pub(crate) use send::{
-    estimate_send_max_for_purpose, propose_payment_link_batch, propose_send_for_purpose,
-    SendPurpose,
+    estimate_send_max_for_purpose, estimate_shielded_fee, propose_payment_link_batch,
+    propose_send_for_purpose, SendPurpose,
 };
 pub(crate) use send::{get_orchard_migration_immediate_plan, get_orchard_migration_private_plan};
 // Internal-only re-export for `sync_engine::run_sync_impl`'s
@@ -532,6 +532,8 @@ pub enum AddressValidation {
         address_type: String,
         /// Equivalent TEX destination, only for a network-validated P2PKH address.
         tex_address: Option<String>,
+        /// A valid address without a destination supported by the PQ builder.
+        vault_unsupported: bool,
     },
     /// Parses and is a kind we can send to, but carries another network's
     /// encoding — a `utest1…` pasted into a mainnet wallet, say.
@@ -582,6 +584,19 @@ pub fn validate_address(
     match parsed.convert_if_network::<Address>(network.network_type()) {
         Ok(address) => {
             use zcash_address::ToAddress;
+            // Mirror bonsai::shielded::destination. Never reinterpret TEX as
+            // P2PKH, or fall back from a shielded receiver to a public one.
+            let vault_unsupported = match &address {
+                Address::Transparent(_) => false,
+                Address::Tex(_) | Address::Sapling(_) => true,
+                Address::Unified(ua) => {
+                    ua.expiry_height().is_some()
+                        || ua.expiry_time().is_some()
+                        || (!ua.has_orchard()
+                            && (ua.has_sapling()
+                                || (!ua.has_pq_transparent() && ua.transparent().is_none())))
+                }
+            };
             let tex_address = match address {
                 Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
                     hash,
@@ -591,6 +606,7 @@ pub fn validate_address(
             Ok(AddressValidation::Valid {
                 address_type,
                 tex_address,
+                vault_unsupported,
             })
         }
         Err(ConversionError::IncorrectNetwork { .. }) => {
@@ -1166,6 +1182,7 @@ mod tests {
                     .to_string();
             let AddressValidation::Valid {
                 tex_address: Some(tex),
+                vault_unsupported: false,
                 ..
             } = validate_address(&address, network).unwrap()
             else {
@@ -1179,6 +1196,7 @@ mod tests {
                 validate_address(&tex, network).unwrap(),
                 AddressValidation::Valid {
                     tex_address: None,
+                    vault_unsupported: true,
                     ..
                 }
             ));

@@ -1,3 +1,4 @@
+import 'src/features/quantum_safe/post_quantum_routes.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -20,8 +21,6 @@ import 'src/core/lifecycle/signing_shutdown_host.dart';
 import 'src/core/lifecycle/app_shutdown_signal.dart';
 import 'src/core/config/swap_feature_config.dart';
 import 'src/core/config/bonsai_regtest.dart';
-import 'src/core/config/swap_navigation_config.dart';
-import 'src/providers/swap_storefront_allowlist_provider.dart';
 import 'src/core/config/network_config.dart';
 import 'src/core/layout/app_layout.dart';
 import 'src/core/layout/mobile/mobile_window_policy.dart';
@@ -53,9 +52,6 @@ import 'src/core/widgets/mobile/sync_keep_awake_native_host.dart';
 import 'src/core/widgets/mobile/sync_keep_awake_privacy_lock_host.dart';
 import 'src/core/widgets/network_fallback_toast.dart';
 import 'src/core/zcash/zip321_payment_request.dart';
-import 'src/features/quantum_safe/quantum_safe_move_in.dart';
-import 'src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
-import 'src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'src/features/activity/screens/activity_screen.dart';
 import 'src/features/activity/screens/activity_transaction_status_screen.dart';
 import 'src/features/activity/screens/swap_activity_detail_screen.dart';
@@ -1798,45 +1794,10 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
     path: '/settings/endpoint',
     builder: (_, _) => const SettingsEndpointScreen(),
   ),
+  ...buildPostQuantumDesktopRoutes(),
   GoRoute(
     path: '/settings/explorer',
     builder: (_, _) => const SettingsExplorerScreen(),
-  ),
-  GoRoute(
-    path: kQuantumSafeStorageRoute,
-    builder: (_, _) => const QuantumVaultStorageRoute(),
-  ),
-  GoRoute(
-    path: kQuantumSafeHowItWorksRoute,
-    builder: (_, _) => const QuantumSafeHowItWorksScreen(),
-  ),
-  GoRoute(
-    path: kQuantumVaultAddressRoute,
-    builder: (_, _) => const QuantumVaultAddressRoute(),
-  ),
-  GoRoute(
-    path: kQuantumVaultMoveOutRoute,
-    builder: (_, _) => const QuantumVaultMoveOutRoute(),
-  ),
-  GoRoute(
-    path: kQuantumSafeMoveInRoute,
-    builder: (_, _) => const QuantumVaultMoveInRoute(),
-  ),
-  GoRoute(
-    path: kQuantumSafeBeforeMoveRoute,
-    builder: (_, state) => switch (state.extra) {
-      final QuantumVaultMoveDraft draft => QuantumVaultBeforeMoveRoute(
-        draft: draft,
-      ),
-      _ => const QuantumVaultMoveInRoute(),
-    },
-  ),
-  GoRoute(
-    path: kQuantumVaultReviewRoute,
-    builder: (_, state) => switch (state.extra) {
-      final SendReviewArgs args => QuantumVaultReviewRoute(args: args),
-      _ => const QuantumVaultMoveInRoute(),
-    },
   ),
   GoRoute(
     path: '/settings/link-mobile',
@@ -1970,12 +1931,6 @@ class ZcashWalletApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(votingShareTrackingRestorerProvider);
-    // Start even on unlock/onboarding; network refresh never blocks startup.
-    if (ref.watch(iosSwapStorefrontRestrictionProvider) &&
-        ref.watch(swapFeatureEnabledProvider) &&
-        !ref.watch(appBootstrapProvider).hasBlockingFailure) {
-      ref.watch(swapStorefrontAllowlistProvider);
-    }
     ref.watch(paymentLinkClaimCoordinatorProvider);
     ref.watch(walletPirServerActivatorProvider);
     final appRouter = ref.watch(_routerProvider);

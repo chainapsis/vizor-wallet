@@ -12,21 +12,50 @@ import 'figma_compare_capture_support.dart';
 void main() {
   const viewport = Size(393, 852);
   for (final id in [
-    'mobile-home-quantum-safe-breakdown',
-    'mobile-quantum-safe-storage-empty',
-    'mobile-quantum-safe-storage',
-    'mobile-quantum-safe-move-in',
-    'mobile-quantum-safe-before-move',
+    'pq-intro',
+    'pq-about',
+    'pq-vault',
+    'pq-vault-phase',
+    'pq-vault-empty',
+    'pq-withdraw',
+    'pq-deposit',
+    'pq-before-move',
+    'qv-review-shielded',
+    'mobile-receive-quantum-safe',
+    'mobile-receive-legacy',
+    'mobile-receive-shielded',
+    'mobile-home-quantum-safe',
+    'pq-picker',
+    'qv-move-out',
+    'pq-deposited',
+    'pq-withdrawn',
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       runFigmaCompareCaptureTest(
+        captureRootOverlay: id == 'pq-picker',
         expectedFormFactor: AppFormFactor.mobile,
+        // Match the Vault reference's frame; retain device insets elsewhere.
+        logicalSafeInsets:
+            id.startsWith('pq-vault') ||
+                const {
+                  'pq-deposit',
+                  'pq-picker',
+                  'pq-withdraw',
+                  'pq-before-move',
+                  'qv-review-shielded',
+                  'qv-move-out',
+                  'pq-deposited',
+                  'pq-withdrawn',
+                }.contains(id)
+            ? const EdgeInsets.only(top: 55, bottom: 24)
+            : const EdgeInsets.only(top: 59, bottom: 34),
         defaultLogicalSize: viewport,
         defaultPixelRatio: 3,
         overrideConfiguration: FigmaCompareConfiguration(
           scenarioId: id,
           themeMode: theme,
-          outputPath: 'build/quantum-vault-mobile-captures/$id-${theme.name}.png',
+          outputPath:
+              'build/post-quantum-captures/mobile/$id-${theme.name}.png',
           logicalSize: viewport,
           pixelRatio: 3,
         ),

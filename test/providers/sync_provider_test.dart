@@ -1,4 +1,3 @@
-import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
@@ -17,6 +16,8 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/lifecycle/app_shutdown_signal.dart';
 import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
@@ -56,6 +57,7 @@ void main() {
               _TestBalanceCacheStore(),
             ),
             bonsaiConfiguredProvider.overrideWithValue(true),
+            postQuantumScheduleProvider.overrideWithValue(0),
             quantumSafeDiscoveryProvider.overrideWith(
               (ref) => _Discovery(ref, () async {
                 discoveries++;
@@ -112,6 +114,7 @@ void main() {
               _TestBalanceCacheStore(),
             ),
             bonsaiConfiguredProvider.overrideWithValue(true),
+            postQuantumScheduleProvider.overrideWithValue(0),
             quantumSafeDiscoveryProvider.overrideWith(
               (ref) => _Discovery(ref, () async {
                 discoveries++;
@@ -147,6 +150,185 @@ void main() {
     );
   }
 
+  group('Post-quantum sync', () {
+    late ProviderContainer container;
+    late _BalanceRefreshTestSyncNotifier notifier;
+    late _TestBalanceCacheStore cache;
+    late _TestDiscovery discovery;
+
+    Future<void> start({
+      int? activation = 100,
+      int height = 99,
+      bool failSchedule = false,
+      bool privateQueries = false,
+    }) async {
+      cache = _TestBalanceCacheStore();
+      notifier = _BalanceRefreshTestSyncNotifier(
+        () async => 'wallet.db',
+        initialState: SyncState(
+          accountUuid: _accountUuid,
+          chainTipHeight: height,
+          scannedHeight: height,
+        ),
+      )..balance = _availableBalance(BigInt.from(456));
+      container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          accountProvider.overrideWith(_ExistingAccountNotifier.new),
+          syncProvider.overrideWith(() => notifier),
+          walletBalanceCacheProvider.overrideWithValue(cache),
+          if (privateQueries)
+            enhancePirProvider.overrideWith(_PrivateQueries.new),
+          if (failSchedule)
+            postQuantumScheduleProvider.overrideWith(
+              (_) => throw StateError('schedule unavailable'),
+            )
+          else
+            postQuantumScheduleProvider.overrideWithValue(activation),
+          postQuantumRuntimeActiveProvider.overrideWith((_) async => true),
+          quantumSafeDiscoveryProvider.overrideWith(_TestDiscovery.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+      discovery =
+          container.read(quantumSafeDiscoveryProvider) as _TestDiscovery;
+      if (failSchedule) return;
+      // Keep the real UI subscription alive during sync and account changes.
+      container.listen(
+        postQuantumActiveProvider,
+        (_, _) {},
+        fireImmediately: true,
+      );
+    }
+
+    Future<void> progress(int height, {bool complete = true}) async {
+      await notifier.handleSyncProgressForTesting(
+        SyncProgressEvent(
+          scannedHeight: height,
+          chainTipHeight: height,
+          percentage: complete ? 1 : 0.5,
+          displayTargetPercentage: complete ? 1 : 0.5,
+          displayTargetBlocks: 0,
+          isSyncing: !complete,
+          isComplete: complete,
+          hasNewTx: !complete,
+        ),
+      );
+      notifier.stopTipChecksForTesting();
+    }
+
+    testWidgets('private queries skip public PQ discovery after NU8', (
+      tester,
+    ) async {
+      await start(privateQueries: true);
+      await progress(100);
+      await tester.pump(Duration.zero);
+      expect(container.read(postQuantumActiveProvider), isTrue);
+      expect(discovery.accounts, isEmpty);
+      expect(container.read(syncProvider).requireValue.isSyncComplete, isTrue);
+      expect(
+        container.read(syncProvider).requireValue.orchardBalance,
+        BigInt.from(456),
+      );
+    });
+
+    testWidgets('new transactions update balances without starting discovery', (
+      tester,
+    ) async {
+      await start(height: 100);
+      await progress(101, complete: false);
+      await tester.pump(Duration.zero);
+      expect(
+        container.read(syncProvider).requireValue.orchardBalance,
+        BigInt.from(456),
+      );
+      expect(discovery.accounts, isEmpty);
+      expect(cache.saved, isEmpty);
+    });
+
+    testWidgets(
+      'completion uses the event height even when the UI is one block behind',
+      (tester) async {
+        await start();
+        await progress(99);
+        expect(discovery.accounts, isEmpty);
+        expect(container.read(postQuantumActiveProvider), isFalse);
+        await progress(100);
+        await tester.pump(Duration.zero);
+        expect(discovery.accounts, [_accountUuid]);
+        expect(container.read(postQuantumActiveProvider), isTrue);
+        final current = container.read(syncProvider).requireValue;
+        expect(current.isSyncComplete, isTrue);
+        expect(current.hasBalanceData, isTrue);
+        expect(current.orchardBalance, BigInt.from(456));
+        expect(cache.saved, hasLength(2));
+      },
+    );
+
+    testWidgets('account switch uses the active wallet height', (tester) async {
+      await start(height: 100);
+      await notifier.refreshAfterAccountSwitch();
+      await tester.pump(Duration.zero);
+      expect(discovery.accounts, [_accountUuid]);
+      expect(
+        container.read(syncProvider).requireValue.orchardBalance,
+        BigInt.from(456),
+      );
+    });
+
+    testWidgets(
+      'a failed activation check leaves balance refreshes independent',
+      (tester) async {
+        await start(height: 100, failSchedule: true);
+        await progress(100);
+        expect(cache.saved.single.orchard, BigInt.from(456));
+        notifier.balance = _availableBalance(BigInt.from(678));
+        await notifier.refreshAfterAccountSwitch();
+        await tester.pump(Duration.zero);
+        expect(discovery.accounts, isEmpty);
+        expect(
+          container.read(syncProvider).requireValue.orchardBalance,
+          BigInt.from(678),
+        );
+      },
+    );
+
+    for (final failDiscovery in [true, false]) {
+      testWidgets(
+        'keep the first balance if discovery or its reread fails (discovery=$failDiscovery)',
+        (tester) async {
+          await start(height: 100);
+          discovery.onRefresh = () {
+            if (failDiscovery) throw StateError('discovery unavailable');
+            notifier.balance = _unavailableBalance;
+          };
+          await progress(100);
+          await tester.pump(Duration.zero);
+          expect(discovery.accounts, [_accountUuid]);
+          expect(notifier.balanceReadCount, failDiscovery ? 1 : 2);
+          expect(
+            container.read(syncProvider).requireValue.orchardBalance,
+            BigInt.from(456),
+          );
+          expect(cache.saved.single.orchard, BigInt.from(456));
+        },
+      );
+    }
+
+    testWidgets('an unscheduled network uses the runtime activation result', (
+      tester,
+    ) async {
+      await start(activation: null);
+      await container.read(postQuantumRuntimeActiveProvider.future);
+      await progress(99);
+      await tester.pump(Duration.zero);
+      expect(discovery.accounts, [_accountUuid]);
+      expect(container.read(postQuantumActiveProvider), isTrue);
+    });
+  });
+
   for (final failHistory in [false, true]) {
     testWidgets(
       'initial restore completion reports actual local read outcome: failure=$failHistory',
@@ -163,6 +345,7 @@ void main() {
             appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
             accountProvider.overrideWith(_ExistingAccountNotifier.new),
             syncProvider.overrideWith(() => notifier),
+            postQuantumScheduleProvider.overrideWithValue(1000),
             walletBalanceCacheProvider.overrideWithValue(
               _TestBalanceCacheStore(),
             ),
@@ -224,6 +407,7 @@ void main() {
           appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
           accountProvider.overrideWith(_ExistingAccountNotifier.new),
           syncProvider.overrideWith(() => notifier),
+          postQuantumScheduleProvider.overrideWithValue(1000),
           walletBalanceCacheProvider.overrideWithValue(
             _TestBalanceCacheStore(),
           ),
@@ -2260,6 +2444,21 @@ class _LifecycleTestSyncNotifier extends SyncNotifier {
   }
 }
 
+class _TestDiscovery extends QuantumSafeDiscovery {
+  _TestDiscovery(super.ref);
+  void Function()? onRefresh;
+  final accounts = <String>[];
+
+  @override
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    accounts.add(accountUuid);
+    onRefresh?.call();
+  }
+}
+
 class _BalanceRefreshTestSyncNotifier extends SyncNotifier {
   _BalanceRefreshTestSyncNotifier(
     Future<String> Function() walletDbPathResolver, {
@@ -2510,6 +2709,11 @@ class _TipUpgradeNotifier extends ChainUpgradeStatusNotifier {
       ChainUpgradeStatusState.cachedActive(defaultRpcEndpointConfig('main'));
   @override
   Future<void> refreshAtTip(BigInt tipHeight) async {}
+}
+
+class _PrivateQueries extends EnhancePirNotifier {
+  @override
+  bool build() => true;
 }
 
 class _NoPrivateQueries extends EnhancePirNotifier {

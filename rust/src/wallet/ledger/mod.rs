@@ -666,8 +666,7 @@ fn wait_for_device_app(
 pub(crate) fn pairs_on_testnet() -> bool {
     #[cfg(feature = "bonsai-hardware")]
     {
-        crate::wallet::network::bonsai_activation(crate::wallet::network::WalletNetwork::Test)
-            .is_some()
+        crate::wallet::network::bonsai_fork_configured(crate::wallet::network::WalletNetwork::Test)
     }
     #[cfg(not(feature = "bonsai-hardware"))]
     {

@@ -1823,12 +1823,11 @@ mod tests {
         .unwrap();
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch("CREATE TRIGGER interrupt_outbox BEFORE UPDATE ON vizor_ledger_signed_operations WHEN NEW.state = 'result_pending_ack' BEGIN SELECT RAISE(ABORT, 'interrupted outcome write'); END").unwrap();
-        let server =
-            crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
-                WalletNetwork::Regtest,
-                200,
-            )
-            .await;
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_broadcast_on(
+            WalletNetwork::Regtest,
+            200,
+        )
+        .await;
         assert!(broadcast(
             &path,
             &server.url,

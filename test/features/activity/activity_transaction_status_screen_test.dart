@@ -1034,6 +1034,54 @@ void main() {
     expect(find.text(truncatedAddress(_recipientAddress)), findsOneWidget);
   });
 
+  for (final hidden in [false, true]) {
+    for (final (kind, pool, title, from, to) in [
+      (
+        'vault_deposit',
+        'ironwood',
+        'Deposited to post-quantum vault',
+        'From shielded balance',
+        'Post-quantum vault',
+      ),
+      (
+        'vault_withdrawal',
+        'transparent',
+        'Withdrawn from post-quantum vault',
+        'From post-quantum vault',
+        'Transparent balance',
+      ),
+    ]) {
+      testWidgets('$kind receipt shows both balances, privacy $hidden', (
+        tester,
+      ) async {
+        await _pumpScreen(
+          tester,
+          privacyEnabled: hidden,
+          args: ActivityTransactionStatusArgs(
+            txidHex: _txidHex,
+            txKind: kind,
+            initialTransaction: _transaction(
+              txKind: kind,
+              activityPool: pool,
+              displayPool: kind == 'vault_deposit' ? 'quantum_safe' : pool,
+              fee: BigInt.from(203209),
+            ),
+            initialDetail: _detail(txKind: kind),
+          ),
+        );
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(from), findsOneWidget);
+        expect(find.text(to), findsOneWidget);
+        expect(find.text('From transparent balance'), findsNothing);
+        final receipt = tester.widget<ShieldedReceiptView>(
+          find.byType(ShieldedReceiptView),
+        );
+        expect(receipt.amountText.contains('120'), !hidden);
+        expect(receipt.feeText!.contains('0.00203209'), !hidden);
+      });
+    }
+  }
+
   testWidgets('renders the redesigned receipt for a shielding transaction', (
     tester,
   ) async {
@@ -1694,6 +1742,7 @@ rust_sync.TransactionInfo _transaction({
   BigInt? displayAmount,
   int accountBalanceDelta = 0,
   String displayPool = 'shielded',
+  String? activityPool,
 }) {
   return rust_sync.TransactionInfo(
     txidHex: txidHex,
@@ -1711,6 +1760,7 @@ rust_sync.TransactionInfo _transaction({
     txKind: txKind,
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
+    activityPool: activityPool,
     createdTime: _blockTime,
   );
 }

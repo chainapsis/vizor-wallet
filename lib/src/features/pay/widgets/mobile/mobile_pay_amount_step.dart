@@ -35,6 +35,8 @@ class MobilePayAmountStep extends StatelessWidget {
     required this.focusNode,
     required this.zecAvailableZatoshi,
     this.balanceMessage,
+    this.waitLabel,
+    this.waitDetails,
     required this.onAmountChanged,
     required this.onFiatAmountChanged,
     required this.onToggleFiatInputMode,
@@ -54,6 +56,8 @@ class MobilePayAmountStep extends StatelessWidget {
   /// Why [zecAvailableZatoshi] can't fund the payment, in place of
   /// "Not enough ZEC".
   final String? balanceMessage;
+  final String? waitLabel;
+  final Widget? waitDetails;
   final ValueChanged<String> onAmountChanged;
   final ValueChanged<String> onFiatAmountChanged;
   final VoidCallback onToggleFiatInputMode;
@@ -104,7 +108,10 @@ class MobilePayAmountStep extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _EstimatedZecRow(state: state),
-                if (errorText != null || balanceExceeded) ...[
+                if (waitDetails != null)
+                  Align(alignment: Alignment.centerRight, child: waitDetails!),
+                if (errorText != null ||
+                    (balanceExceeded && waitLabel == null)) ...[
                   const SizedBox(height: AppSpacing.s),
                   SwapQuoteErrorText(
                     message: balanceExceeded
@@ -179,14 +186,14 @@ class MobilePayAmountStep extends StatelessWidget {
                 expand: true,
                 constrainContent: true,
                 onPressed: canContinue ? onContinue : null,
-                child: Text(context.l10n.commonContinue),
+                child: Text(waitLabel ?? context.l10n.commonContinue),
               );
               final neededWidth =
                   slippageWidth +
                   AppSpacing.s +
                   _scaledTextWidth(
                     context,
-                    context.l10n.commonContinue,
+                    waitLabel ?? context.l10n.commonContinue,
                     AppTypography.labelLarge,
                   ) +
                   AppSpacing.lg;

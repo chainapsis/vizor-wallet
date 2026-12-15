@@ -125,14 +125,17 @@ pub fn ledger_bonsai_refresh(
 ) -> Result<bool, String> {
     #[cfg(feature = "bonsai-hardware")]
     {
-        parse_ledger_bonsai_network(&db_path, &network)?;
+        let network = parse_ledger_bonsai_network(&db_path, &network)?;
         tokio::runtime::Runtime::new()
             .map_err(|e| e.to_string())?
-            .block_on(crate::wallet::sync::bonsai::ledger::refresh(
-                &db_path,
-                &lightwalletd_url,
-                &account_uuid,
-                app_version,
+            .block_on(crate::wallet::network::in_pq_network(
+                network,
+                crate::wallet::sync::bonsai::ledger::refresh(
+                    &db_path,
+                    &lightwalletd_url,
+                    &account_uuid,
+                    app_version,
+                ),
             ))
     }
     #[cfg(not(feature = "bonsai-hardware"))]

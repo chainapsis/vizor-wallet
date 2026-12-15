@@ -1,15 +1,14 @@
+import '../../../providers/post_quantum_activation_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/config/bonsai_regtest.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/widgets/app_carousel.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/sync_provider.dart';
-import '../../quantum_safe/quantum_safe_move_in.dart';
 import '../providers/backup_reminder_provider.dart';
 import '../providers/home_initialization_provider.dart';
 
@@ -19,7 +18,7 @@ final quantumVaultNoticeProvider = Provider<bool>((ref) {
   final account = ref.watch(accountProvider).value?.activeAccount;
   if (account == null ||
       account.isHardware ||
-      !ref.watch(bonsaiConfiguredProvider)) {
+      !ref.watch(postQuantumActiveProvider)) {
     return false;
   }
   // Home only: the importing page shares this carousel.
@@ -40,7 +39,6 @@ final showDesktopHomeSetupCarouselProvider = Provider.autoDispose<bool>(
       return false;
     }
     return account.giftEducationPending ||
-        ref.watch(quantumVaultNoticeProvider) ||
         (!account.isHardware && ref.watch(showBackupReminderProvider));
   },
   dependencies: [
@@ -63,8 +61,7 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
     }
     final backup = !account.isHardware && ref.watch(showBackupReminderProvider);
     final education = account.giftEducationPending;
-    final vault = ref.watch(quantumVaultNoticeProvider);
-    if (!backup && !education && !vault) return const SizedBox.shrink();
+    if (!backup && !education) return const SizedBox.shrink();
     return AppCarousel(
       key: ValueKey('desktop_setup_carousel_${account.uuid}'),
       showAdjacentCards: false,
@@ -87,14 +84,6 @@ class DesktopHomeSetupCarousel extends ConsumerWidget {
             icon: AppIcons.zcash,
             onTap: () =>
                 context.push('/setup/education/intro', extra: account.uuid),
-          ),
-        if (vault)
-          AppCarouselItem.icon(
-            title: context.l10n.homeSetupQuantumVaultTitle,
-            message: context.l10n.homeSetupQuantumVaultCaption,
-            tileColor: const Color(0xFF1B1F1F),
-            icon: AppIcons.transparentBalance,
-            onTap: () => context.push(kQuantumSafeStorageRoute),
           ),
       ],
     );
