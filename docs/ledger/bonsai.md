@@ -77,7 +77,7 @@ on each OS with compatible firmware.
 - Deposit moves Ironwood or legacy transparent funds into the vault. Withdraw
   moves PQ transparent funds to the account’s Ironwood receiver. Vizor proves
   the shielded output locally and streams the Ironwood bundle for review.
-  This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
+  This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/37).
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw preview the full
   balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps
