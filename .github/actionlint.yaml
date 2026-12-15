@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # The Linux NU8 e2e runner (.github/workflows/nu8-e2e.yml).
+  labels:
+    - vizor-e2e

@@ -1,0 +1,27 @@
+# The previous in-field mobile build. It shares v0.0.69's overlay: same configure API,
+# and the overlay formats execute errors with Debug, which fits v0.0.68's String error.
+# NU7 must come after NU6.3, as on v0.0.69.
+name = "v0.0.68"
+
+[app]
+ref = "mobile/v0.0.68"
+overlay = "e2e/matrix/overlays/v0.0.69"
+
+[rust.steps]
+U-FUND = 'nu8-v069: funded at tip'
+U-A12-SEND = 'nu8-v069: A-12 send \w+: branch 0x77190ad9'
+U-HOLD-A4 = ['nu8-v069: A-4 send at tip \d+: refused', 'nu8-v069: A-4 shield at tip \d+: refused']
+U-HOLD-A3 = ['nu8-v069: A-3 send at tip \d+: refused', 'nu8-v069: A-3 shield at tip \d+: refused']
+U-HOLD-A2 = ['nu8-v069: A-2 send at tip \d+: refused', 'nu8-v069: A-2 shield at tip \d+: refused']
+U-A1-EDGE = ['nu8-v069: A-1 send \w+: branch 0x42e13092 .* mined', 'nu8-v069: A-1 shield \w+: branch 0x42e13092 .* mined']
+U-AFTER-A = 'nu8-v069: A\+1 send \w+: branch 0x42e13092'
+U-RESYNC = 'nu8-v069: balance restored from seed'
+
+[chain]
+lane = 8
+nu63 = 2
+nu7 = 3
+nu8 = 300
+
+[run]
+layers = ["rust"]

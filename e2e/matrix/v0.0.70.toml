@@ -1,0 +1,15 @@
+# The mobile release that ships at activation. It enables bonsai-regtest by default,
+# so main's harness runs on it unchanged.
+name = "v0.0.70"
+
+[app]
+ref = "mobile/v0.0.70"
+
+[chain]
+lane = 4
+nu63 = 2
+nu7 = 2
+nu8 = 300
+
+[run]
+layers = ["rust", "linux"]

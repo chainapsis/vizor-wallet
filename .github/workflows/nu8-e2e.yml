@@ -1,0 +1,184 @@
+name: NU8 e2e
+
+# Runs the NU8 boundary tests (plan B9) nightly and on demand.
+#
+# - linux: the property matrix (scripts/e2e/matrix.py) on main, bonsai and open
+#   same-repository PRs labelled nu8. It needs a self-hosted runner labelled
+#   vizor-e2e with fvm, the Rust toolchain, Xvfb, gnome-keyring and the chain
+#   binaries in ZAKURAD, ZTREAMERD and PQNET_SMOKE (e2e/README.md).
+# - macos: the NU8 smoke test on the macOS desktop and an iOS simulator, with
+#   chain binaries built from pinned commits on the hosted runner.
+# - windows: builds the NU8 smoke bundle and runs the Rust upgrade-window tests;
+#   the lane scripts are bash and have no Windows chain yet.
+#
+# Fork PRs never reach the self-hosted runner: the workflow has no pull_request
+# trigger, and the manifest step skips cross-repository PRs.
+
+on:
+  # TEMPORARY: the first run, before this file is on main (workflow_dispatch needs
+  # it there). Remove this trigger and the linux job's `if` before merging.
+  push:
+    branches: [evan/e2e-env]
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      refs:
+        description: "Space-separated NAME=REF or REF; replaces main, bonsai and nu8 PRs"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: nu8-e2e
+  cancel-in-progress: false
+
+env:
+  ZAKURA_REPO: zakura-core/zakura
+  ZAKURA_SHA: 45ceb95cdca28650de91c79c4b8790d12efc29a0
+  ZTREAMER_REPO: zcashlabs/ztreamer
+  ZTREAMER_SHA: 121360607b4a5a15a5bfff57fd558a1f10d9a80e
+  ZAKURA_TOOLCHAIN: 1.100.0
+  NU8_REGTEST_NU8_HEIGHT: 300
+
+jobs:
+  linux:
+    # TEMPORARY: no vizor-e2e runner is registered yet, so a push run skips this job.
+    if: github.event_name != 'push'
+    runs-on: [self-hosted, linux, vizor-e2e]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Write manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFS: ${{ inputs.refs }}
+        run: |
+          set -f
+          scripts/e2e/matrix.py manifests --out "$RUNNER_TEMP/manifests" ${REFS:+--refs $REFS}
+      - name: Run matrix
+        env:
+          VIZOR_E2E_WORKTREES: ${{ runner.temp }}/worktrees
+        run: scripts/e2e/matrix.py run --run-dir "$RUNNER_TEMP/matrix" "$RUNNER_TEMP"/manifests/*.toml
+      - name: Report
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/matrix/report.md" ]]; then
+            cat "$RUNNER_TEMP/matrix/report.md" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          # A failing cell fails the job after the report is written.
+          ! grep -q '"status": "fail"' "$RUNNER_TEMP"/matrix/*/results.jsonl
+      - name: Remove worktrees
+        if: always()
+        run: |
+          for tree in "$RUNNER_TEMP"/worktrees/*; do
+            [[ -d "$tree" ]] && git worktree remove --force "$tree"
+          done
+          git worktree prune
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nu8-matrix-linux
+          path: ${{ runner.temp }}/matrix
+          retention-days: 30
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache chain binaries
+        id: chain-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/chain-bin
+          key: chain-${{ runner.os }}-${{ env.ZAKURA_SHA }}-${{ env.ZTREAMER_SHA }}
+      - name: Build chain binaries
+        if: steps.chain-cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install "$ZAKURA_TOOLCHAIN" --profile minimal
+          mkdir -p ~/chain-bin ~/chain-src
+          git clone --filter=blob:none "https://github.com/$ZAKURA_REPO" ~/chain-src/zakura
+          git -C ~/chain-src/zakura checkout "$ZAKURA_SHA"
+          (cd ~/chain-src/zakura && cargo +"$ZAKURA_TOOLCHAIN" build --release --locked --bin zakurad)
+          git clone --filter=blob:none "https://github.com/$ZTREAMER_REPO" ~/chain-src/ztreamer
+          git -C ~/chain-src/ztreamer checkout "$ZTREAMER_SHA"
+          (cd ~/chain-src/ztreamer && cargo +"$ZAKURA_TOOLCHAIN" build --release --locked --bin ztreamerd)
+          cp ~/chain-src/zakura/target/release/zakurad ~/chain-src/ztreamer/target/release/ztreamerd ~/chain-bin/
+      - name: Tools
+        run: |
+          # The lane scripts use bash 4 features and flock; macOS ships bash 3.2.
+          brew install bash flock grpcurl
+          echo "ZAKURAD=$HOME/chain-bin/zakurad" >>"$GITHUB_ENV"
+          echo "ZTREAMERD=$HOME/chain-bin/ztreamerd" >>"$GITHUB_ENV"
+          echo "FLUTTER_VERSION=$(sed -n 's/.*"flutter": *"\([^"]*\)".*/\1/p' .fvmrc)" >>"$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Flutter
+        run: |
+          # The scripts call `fvm flutter`; flutter-action already installed the
+          # .fvmrc version, so a shim runs the rest of the command line.
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec "$@"\n' >"$RUNNER_TEMP/bin/fvm"
+          chmod +x "$RUNNER_TEMP/bin/fvm"
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+          flutter pub get
+      - name: macOS desktop smoke
+        env:
+          FLUTTER_DEVICE: macos
+          NU8_REGTEST_LANE: 0
+        run: scripts/e2e/nu8-boundary-smoke.sh
+      - name: iOS simulator smoke
+        env:
+          NU8_REGTEST_LANE: 1
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          phones = [d for runtime, ds in sorted(devices.items()) if "iOS" in runtime for d in ds if "iPhone" in d["name"]]
+          print(phones[-1]["udid"])')"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          FLUTTER_DEVICE="$udid" scripts/e2e/nu8-boundary-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nu8-macos
+          path: |
+            .e2e-lanes/logs
+            .e2e-lanes/results
+            .nu8-regtest/*/zakurad.log
+            .nu8-regtest/*/ztreamerd.log
+          retention-days: 30
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        shell: bash
+        run: |
+          echo "FLUTTER_VERSION=$(sed -n 's/.*"flutter": *"\([^"]*\)".*/\1/p' .fvmrc)" >>"$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Rust upgrade-window tests
+        shell: bash
+        working-directory: rust
+        run: cargo test --locked --lib network_upgrade
+      - name: Build the NU8 smoke bundle
+        shell: bash
+        run: |
+          flutter build windows --debug -t integration_test/e2e/nu8_boundary_smoke_test.dart \
+            --dart-define=ZCASH_DEFAULT_NETWORK=regtest

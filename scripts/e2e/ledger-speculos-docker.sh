@@ -56,8 +56,8 @@ if [[ "$LANE" == mobile ]]; then
 fi
 docker info >/dev/null
 
-APP_COMMIT=2db9d5a900f27074ba19b90a7217dcc4318a5f24
-APP_VERSION=3.10.0
+APP_COMMIT="${VIZOR_LEDGER_APP_COMMIT:-2db9d5a900f27074ba19b90a7217dcc4318a5f24}"
+APP_VERSION="${VIZOR_LEDGER_APP_VERSION:-3.10.0}"
 if [[ "$LANE" == voting-tally ]]; then
   # 3.10.0's testnet variant is named "Zcash Test", which Vizor does not open,
   # and its mainnet build accepts coin type 133' only. Voting needs only NU6.3.
@@ -66,13 +66,30 @@ if [[ "$LANE" == voting-tally ]]; then
 fi
 BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:2e085afbe636098763e34ef6eca6069ea1a0f702805f6b14870c0f952262da6d}"
 SPECULOS_IMAGE="${VIZOR_LEDGER_SPECULOS_IMAGE:-ghcr.io/ledgerhq/speculos@sha256:6ed9eefd51cddd862b746719af4cd7a3265fe43d0588c388359753cab8d46d11}"
+# Docker cannot publish ports when the kernel's NAT modules do not load (a
+# kernel upgraded without a reboot). Probe once and fall back to socat.
+if [[ -z "${VIZOR_LEDGER_SPECULOS_SOCAT:-}" ]]; then
+  if probe="$(docker run --rm --entrypoint true -p 127.0.0.1::5000 "$SPECULOS_IMAGE" 2>&1)"; then
+    VIZOR_LEDGER_SPECULOS_SOCAT=0
+  elif [[ "$probe" == *"external connectivity"* || "$probe" == *DNAT* ]]; then
+    command -v socat >/dev/null || { echo "Docker cannot publish ports; install socat" >&2; exit 1; }
+    echo "Docker cannot publish ports here; forwarding Speculos through socat" >&2
+    VIZOR_LEDGER_SPECULOS_SOCAT=1
+  else
+    echo "$probe" >&2
+    exit 1
+  fi
+fi
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vizor-speculos.XXXXXX")"
 RESOURCE="vizor-speculos-$(basename "$RUN_DIR" | tr '[:upper:]' '[:lower:]')"
 VOLUME=""
 CONTAINERS=()
+FORWARDERS=()
 REVERSE_PORT=""
 stop_containers() {
   local id
+  for id in ${FORWARDERS[@]+"${FORWARDERS[@]}"}; do kill "$id" 2>/dev/null || true; done
+  FORWARDERS=()
   if [[ -n "$REVERSE_PORT" ]]; then
     adb -s "$ANDROID_DEVICE" reverse --remove "tcp:$REVERSE_PORT" || true
     REVERSE_PORT=""
@@ -141,10 +158,21 @@ start_instance() {
     # Same disposable mnemonic used by desktop_regtest_flow.dart for funding.
     seed_args=(--seed 'winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used')
   fi
-  docker run -d --name "$id" -p 127.0.0.1::5000 \
+  # VIZOR_LEDGER_SPECULOS_SOCAT=1 (set by the probe above, or by the caller)
+  # forwards a host loopback port to the container with socat.
+  local publish=(-p 127.0.0.1::5000)
+  if [[ "${VIZOR_LEDGER_SPECULOS_SOCAT:-}" == 1 ]]; then publish=(); fi
+  docker run -d --name "$id" ${publish[@]+"${publish[@]}"} \
     -v "$RUN_DIR/elf:/apps:ro" "$SPECULOS_IMAGE" \
     --model nanosp --display headless --api-port 5000 ${seed_args[@]+"${seed_args[@]}"} /apps/zcash-nanosplus.elf >/dev/null
-  port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "5000/tcp") 0).HostPort}}' "$id")"
+  if ((${#publish[@]})); then
+    port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "5000/tcp") 0).HostPort}}' "$id")"
+  else
+    port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    socat "TCP-LISTEN:$port,bind=127.0.0.1,reuseaddr,fork" \
+      "TCP:$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id"):5000" 2>/dev/null &
+    FORWARDERS+=("$!")
+  fi
   INSTANCE_URL="http://127.0.0.1:$port"
   for ((attempt=0; attempt<60; attempt++)); do
     if curl --max-time 2 -fsS "$INSTANCE_URL/events?currentscreenonly=true" 2>/dev/null |

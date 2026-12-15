@@ -1,0 +1,53 @@
+# NU8 boundary chain: NU5 at 1, NU6 through NU6.3 at @NU63@, NU7 at @NU7@, NU8 at @NU8@.
+# Coinbase pays the anyone-can-spend OP_TRUE address. up.sh fills in the
+# heights, paths and ports.
+[network]
+network = "Regtest"
+listen_addr = "127.0.0.1:@P2P_PORT@"
+cache_dir = false
+initial_testnet_peers = []
+
+# Zakura's own peer protocol listens on 0.0.0.0:8234 by default, so a second
+# local node would fail to bind it.
+[network.zakura]
+listen_addr = "127.0.0.1:@ZAKURA_PORT@"
+
+# The NU6.1 activation block's coinbase must pay a lockbox disbursement out of
+# that block's own lockbox deposit, so a deferred funding stream starts with it.
+# From NU8 the same stream also pays ZIP 1018's FDLDF lockbox its 8%.
+[[network.testnet_parameters.funding_streams]]
+height_range = { start = @NU63@, end = 1000000 }
+
+[[network.testnet_parameters.funding_streams.recipients]]
+receiver = "Deferred"
+numerator = 1
+
+[[network.testnet_parameters.funding_streams.recipients]]
+receiver = "FDLDF"
+numerator = 8
+
+[[network.testnet_parameters.lockbox_disbursements]]
+address = "t2RnBRiqrN1nW4ecZs1Fj3WWjNdnSs4kiX8"
+amount = 1000000
+
+[network.testnet_parameters.activation_heights]
+NU5 = 1
+NU6 = @NU63@
+"NU6.1" = @NU63@
+"NU6.2" = @NU63@
+"NU6.3" = @NU63@
+NU7 = @NU7@
+NU8 = @NU8@
+
+[state]
+cache_dir = "@STATE_DIR@"
+
+[rpc]
+listen_addr = "127.0.0.1:@RPC_PORT@"
+enable_cookie_auth = false
+
+[mining]
+miner_address = "@MINER_ADDRESS@"
+
+[tracing]
+use_color = false
