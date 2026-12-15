@@ -13,6 +13,7 @@ import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_home_entry_provider.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter/services.dart';
@@ -3390,6 +3391,96 @@ void main() {
     );
   }
 
+  for (final (width, scale, stacked) in [
+    (360.0, 1.0, false),
+    (360.0, 1.15, false),
+    (360.0, 1.3, false),
+    (320.0, 1.0, false),
+    (320.0, 1.4, true),
+  ]) {
+    testWidgets('balance actions fit at width $width and scale $scale', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 852));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        _app(_syncedState(orchardBalance: BigInt.from(100000000))),
+      );
+      await tester.pumpAndSettle();
+
+      final rects = <Rect>[];
+      for (final action in ['send', 'receive', 'pay']) {
+        final button = find.byKey(ValueKey('mobile_home_$action'));
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.byType(RichText)),
+        );
+        expect(label.didExceedMaxLines, isFalse, reason: action);
+        expect(
+          label.size.width,
+          greaterThanOrEqualTo(
+            label.getMaxIntrinsicWidth(double.infinity) - 0.01,
+          ),
+          reason: action,
+        );
+        rects.add(tester.getRect(button));
+      }
+      final [send, receive, pay] = rects;
+      expect(send.left, 2 * AppSpacing.sm);
+      expect(pay.right, closeTo(width - 2 * AppSpacing.sm, 0.01));
+      if (stacked) {
+        expect(receive.top, greaterThan(send.bottom));
+        expect(pay.top, greaterThan(receive.bottom));
+      } else {
+        expect(receive.top, send.top);
+        expect(pay.top, send.top);
+        expect(pay.width, lessThan(send.width));
+        expect(pay.width, lessThan(receive.width));
+        if (width == 360 && scale == 1) {
+          expect(receive.width, closeTo(send.width, 0.01));
+        } else {
+          expect(receive.width, greaterThan(send.width));
+        }
+        expect(receive.left - send.right, closeTo(AppSpacing.xs, 0.01));
+        expect(pay.left - receive.right, closeTo(AppSpacing.xs, 0.01));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('balance actions fit on the first frame after narrowing', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(_syncedState(orchardBalance: BigInt.from(100000000))),
+    );
+    await tester.pumpAndSettle();
+
+    for (final width in [335.0, 320.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 852));
+      await tester.pump();
+      for (final action in ['send', 'receive', 'pay']) {
+        final button = find.byKey(ValueKey('mobile_home_$action'));
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.byType(RichText)),
+        );
+        expect(
+          label.size.width,
+          closeTo(label.getMaxIntrinsicWidth(double.infinity), 0.01),
+          reason: action,
+        );
+        // Only Pay needs tighter padding on the first resize.
+        expect(
+          tester.widget<AppButton>(button).contentPadding?.left,
+          action == 'pay' || width == 320 ? AppSpacing.xxs : AppSpacing.xs,
+        );
+      }
+    }
+  });
+
   testWidgets('matches the Figma balance card controls and action labels', (
     tester,
   ) async {
@@ -3444,7 +3535,8 @@ void main() {
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
     expect(payRect.height, 36);
-    expect(payRect.width, moreOrLessEquals(sendRect.width, epsilon: 0.1));
+    expect(payRect.width, lessThan(sendRect.width));
+    expect(receiveRect.width, closeTo(sendRect.width, 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));
     expect(payRect.left, greaterThan(receiveRect.right));
     expect(find.text('NEW'), findsNothing);

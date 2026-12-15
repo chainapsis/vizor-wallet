@@ -1472,6 +1472,11 @@ change. The subsections below this list carry the detailed rules.
 
 **Controls**
 
+- On the mobile Home balance card, Pay hugs its content. Send and Receive
+  share the rest equally when possible, giving the longer label more space
+  when needed. Reduce Pay's horizontal padding first, then the other two
+  buttons' padding, before stacking. Check the rendered labels with the
+  bundled fonts at 360px and with larger text.
 - `AppButton`: one primary (black accent) action per view, secondary for
   alternatives, ghost for Cancel; full width (`expand: true`) at the bottom of
   a page. Disabled buttons are solid (`button.disabled`), so a floating button
