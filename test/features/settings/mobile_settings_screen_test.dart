@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
@@ -455,6 +457,27 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final active in [false, true]) {
+    testWidgets('Post-quantum row follows NU8 activation: $active', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          networkPrivacyState: const NetworkPrivacyState.off(),
+          extraOverrides: [postQuantumActiveProvider.overrideWithValue(active)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('mobile_settings_quantum_safe_storage_row'),
+          skipOffstage: false,
+        ),
+        active ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 
   for (final network in ['main', 'test', 'regtest']) {
     testWidgets('Support Vizor is exposed only on mainnet: $network', (
