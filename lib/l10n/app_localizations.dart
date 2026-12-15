@@ -16483,12 +16483,6 @@ abstract class AppLocalizations {
   /// **'Use maximum spendable balance'**
   String get sendUseMaxSemanticsShort;
 
-  /// Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send.
-  ///
-  /// In en, this message translates to:
-  /// **'For TEX, withdraw to Shielded first.'**
-  String get sendVaultTexUnsupported;
-
   /// Valid recipient without an output supported by Post-quantum vault Send.
   ///
   /// In en, this message translates to:

@@ -2721,7 +2721,6 @@
   "sendUseMax": "최‍대 사‍용",
   "sendUseMaxSemantics": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용, {spendable} 사‍용 가‍능",
   "sendUseMaxSemanticsShort": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용",
-  "sendVaultTexUnsupported": "TEX‍로 보‍내‍려‍면 먼‍저 비‍공‍개 잔‍액‍으‍로 출‍금‍하‍세‍요.",
   "sendVaultUnsupported": "이 주‍소‍로‍는 금‍고‍에‍서 송‍금‍할 수 없‍습‍니‍다.",
   "sendVerifyAddressPreviousTransactions": "{count, plural, other{이‍전 거‍래 {count}‍건}}",
   "sendWaitingMoreInMinutes": "+{amount} · {min}–{max}‍분 뒤",

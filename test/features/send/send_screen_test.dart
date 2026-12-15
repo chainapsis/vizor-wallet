@@ -97,7 +97,7 @@ void main() {
 
   for (final ledger in [false, true]) {
     testWidgets(
-      'Vault Send uses PQ only and rejects TEX at entry (Ledger=$ledger)',
+      'Vault Send uses PQ only, TEX included (Ledger=$ledger)',
       (tester) async {
         await _setDesktopViewport(tester);
         final sync = _FakeSyncNotifier(
@@ -138,10 +138,8 @@ void main() {
         expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
         await tester.enterText(_editableIn('send_address_field'), _texAddress);
         await tester.pumpAndSettle();
-        expect(
-          find.text('For TEX, withdraw to Shielded first.'),
-          findsOneWidget,
-        );
+        expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
+        expect(rustApi.lastMaxPool, 'quantum_safe_only');
         expect(rustApi.proposeSendCalls, 0);
       },
     );

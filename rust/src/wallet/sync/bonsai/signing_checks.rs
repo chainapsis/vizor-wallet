@@ -100,6 +100,7 @@ mod tests {
             change_index,
             #[cfg(feature = "bonsai-hardware")]
             shielding: None,
+            tex: None,
             network: bonsai_network(),
         }
     }

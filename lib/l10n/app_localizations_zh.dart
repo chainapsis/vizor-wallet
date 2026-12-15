@@ -9273,9 +9273,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendUseMaxSemanticsShort => '使用最大可用余额';
 
   @override
-  String get sendVaultTexUnsupported => '请先提取到隐私余额，再向 TEX 地址转账。';
-
-  @override
   String get sendVaultUnsupported => '无法从金库向此地址转账。';
 
   @override

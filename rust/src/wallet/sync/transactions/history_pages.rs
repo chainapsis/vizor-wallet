@@ -335,7 +335,13 @@ fn with_snapshot<T>(
         saved.id = next_snapshot_id();
         saved.refresh_on_next_index = false;
     } else if snapshot.as_ref().is_none_or(|s| s.version != version) {
-        let bases = read_history_bases_with_claim_state(&tx, path, network, account)?;
+        #[allow(unused_mut)]
+        let mut bases = read_history_bases_with_claim_state(&tx, path, network, account)?;
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let hidden = super::super::bonsai::history::tex_payments(&tx, account)?;
+            bases.retain(|b| !hidden.contains(&b.txid));
+        }
         let mut order: Vec<_> = (0..bases.len()).collect();
         order.sort_by_cached_key(|&i| std::cmp::Reverse(bases[i].history_sort_key()));
         let by_txid = bases

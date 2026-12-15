@@ -189,11 +189,9 @@ void main() {
           await run(api, request: vault) as PaymentRequestPrecheckReady;
       expect(ready.reviewArgs?.fundingPool, 'quantum_safe_only');
       api.addressType = 'tex';
-      final blocked =
-          await run(api, request: vault)
-              as PaymentRequestPrecheckInvalidAddress;
-      expect(blocked.issue, PaymentRequestCheckIssue.vaultTex);
-      expect(api.proposeCalls, 1);
+      final tex = await run(api, request: vault) as PaymentRequestPrecheckReady;
+      expect(tex.reviewArgs?.fundingPool, 'quantum_safe_only');
+      expect(api.proposeCalls, 2);
       final ordinary = await run(api) as PaymentRequestPrecheckReady;
       expect(ordinary.reviewArgs?.fundingPool, 'shielded_only');
       api.addressType = 'quantum_safe';
