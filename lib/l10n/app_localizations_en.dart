@@ -8694,6 +8694,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get poolTransparent => 'Transparent';
 
   @override
+  String get postQuantumAvailable => 'Available';
+
+  @override
+  String get postQuantumCheckingFee => 'Checking the fee…';
+
+  @override
   String get postQuantumConfirm => 'Confirm';
 
   @override
@@ -8707,6 +8713,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumEntireBalance => 'Entire balance';
+
+  @override
+  String get postQuantumFeeShortfall =>
+      'Not enough ZEC to cover the amount and fee.';
+
+  @override
+  String get postQuantumFeeUnavailable =>
+      'Couldn’t estimate the fee. Check your connection and try again.';
+
+  @override
+  String get postQuantumFinishingSync => 'Finishing sync…';
 
   @override
   String postQuantumFromPool(String pool) {
@@ -8738,12 +8755,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumProtectedTitle => 'Protected against quantum computers';
 
   @override
+  String postQuantumSignerLimit(String device, String amount) {
+    return '$device can’t sign the full amount at once. Move up to $amount now and the rest in a separate transaction.';
+  }
+
+  @override
   String postQuantumToPool(String pool) {
     return 'To $pool';
   }
 
   @override
+  String get postQuantumTransactionTooLarge =>
+      'This transaction is too large. Try a smaller amount.';
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai Update';
+
+  @override
+  String postQuantumUseAmount(String amount) {
+    return 'Use $amount';
+  }
 
   @override
   String get postQuantumVisible =>

@@ -434,6 +434,22 @@ Future<BigInt> estimateFee({
   fundingPool: fundingPool,
 );
 
+/// Read-only Vault preview. The amount includes all spendable inputs net of
+/// fees. Exact fee quotes and proposals still enforce hardware signing limits.
+Future<SendMaxEstimateResult> estimateVaultMax({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String toAddress,
+  required String fundingPool,
+}) => RustLib.instance.api.crateApiSyncEstimateVaultMax(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  toAddress: toAddress,
+  fundingPool: fundingPool,
+);
+
 /// Estimate the maximum recipient amount for the current recipient and memo.
 Future<SendMaxEstimateResult> estimateSendMax({
   required String dbPath,

@@ -8039,6 +8039,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolTransparent => '公开';
 
   @override
+  String get postQuantumAvailable => '可用';
+
+  @override
+  String get postQuantumCheckingFee => '正在检查手续费…';
+
+  @override
   String get postQuantumConfirm => '确认';
 
   @override
@@ -8052,6 +8058,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumEntireBalance => '全部余额';
+
+  @override
+  String get postQuantumFeeShortfall => 'ZEC 不足以支付该金额和手续费。';
+
+  @override
+  String get postQuantumFeeUnavailable => '无法估算手续费。请检查网络连接并重试。';
+
+  @override
+  String get postQuantumFinishingSync => '正在完成同步…';
 
   @override
   String postQuantumFromPool(String pool) {
@@ -8083,12 +8098,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
+  String postQuantumSignerLimit(String device, String amount) {
+    return '$device 无法一次签署全部金额。请先转移最多 $amount，然后另行转移剩余部分。';
+  }
+
+  @override
   String postQuantumToPool(String pool) {
     return '转至$pool';
   }
 
   @override
+  String get postQuantumTransactionTooLarge => '交易过大，请减小金额。';
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
+
+  @override
+  String postQuantumUseAmount(String amount) {
+    return '使用 $amount';
+  }
 
   @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';

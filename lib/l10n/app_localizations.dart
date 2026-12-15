@@ -14258,6 +14258,18 @@ abstract class AppLocalizations {
   /// **'Transparent'**
   String get poolTransparent;
 
+  /// Vault deposit and withdrawal. Label above the spendable balance.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get postQuantumAvailable;
+
+  /// Vault deposit and withdrawal. Fee estimate in progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the fee…'**
+  String get postQuantumCheckingFee;
+
   /// Post-quantum flow: postQuantumConfirm. Figma-authored copy.
   ///
   /// In en, this message translates to:
@@ -14287,6 +14299,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Entire balance'**
   String get postQuantumEntireBalance;
+
+  /// Vault deposit and withdrawal. Amount fits but the fee does not.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough ZEC to cover the amount and fee.'**
+  String get postQuantumFeeShortfall;
+
+  /// Vault deposit and withdrawal. Fee estimation failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t estimate the fee. Check your connection and try again.'**
+  String get postQuantumFeeUnavailable;
+
+  /// Vault deposit and withdrawal. Wallet is catching up.
+  ///
+  /// In en, this message translates to:
+  /// **'Finishing sync…'**
+  String get postQuantumFinishingSync;
 
   /// Source above the amount on a vault transfer review.
   ///
@@ -14342,17 +14372,35 @@ abstract class AppLocalizations {
   /// **'Protected against quantum computers'**
   String get postQuantumProtectedTitle;
 
+  /// Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.'**
+  String postQuantumSignerLimit(String device, String amount);
+
   /// Destination in the vault amount card.
   ///
   /// In en, this message translates to:
   /// **'To {pool}'**
   String postQuantumToPool(String pool);
 
+  /// Vault deposit and withdrawal. Transaction size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'This transaction is too large. Try a smaller amount.'**
+  String get postQuantumTransactionTooLarge;
+
   /// Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
   /// **'Zcash Bonsai Update'**
   String get postQuantumUpgrade;
+
+  /// Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {amount}'**
+  String postQuantumUseAmount(String amount);
 
   /// Post-quantum vault: postQuantumVisible. Figma-authored UI copy.
   ///

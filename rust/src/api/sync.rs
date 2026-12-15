@@ -2096,6 +2096,41 @@ pub fn estimate_fee(
     })
 }
 
+/// Read-only Vault preview. The amount includes all spendable inputs net of
+/// fees. Exact fee quotes and proposals still enforce hardware signing limits.
+pub fn estimate_vault_max(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    to_address: String,
+    funding_pool: String,
+) -> Result<SendMaxEstimateResult, ApiWalletError> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        require_bonsai_funding(network, &funding_pool, None)?;
+        #[cfg(feature = "bonsai-regtest")]
+        {
+            let _pq_network = crate::wallet::network::enter_pq_network(network);
+            let (amount, fee) = wallet_sync::bonsai::quote_vault_max(
+                &db_path,
+                &account_uuid,
+                &to_address,
+                &funding_pool,
+            )?;
+            Ok(SendMaxEstimateResult {
+                amount_zatoshi: amount,
+                fee_zatoshi: fee,
+                needs_sapling_params: false,
+            })
+        }
+        #[cfg(not(feature = "bonsai-regtest"))]
+        {
+            let _ = (account_uuid, to_address);
+            Err("This build does not include Quantum-Safe Regtest".into())
+        }
+    })
+}
+
 /// Estimate the maximum recipient amount for the current recipient and memo.
 pub fn estimate_send_max(
     db_path: String,

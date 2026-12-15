@@ -2134,6 +2134,28 @@ fn keystone_max_requotes_one_large_and_fifty_small_outputs() {
         max.recipient_value.into_u64() + max.fee.into_u64(),
         19_490_000
     );
+    // The Vault preview includes all nine inputs. Rechecking that exact
+    // draft must offer the same eight-input amount as ordinary Send Max.
+    let mut preview = source();
+    preview.truncate(9);
+    let full = select_quote(&mut preview, None, None, quote).unwrap();
+    assert_eq!(
+        full.recipient_value.into_u64() + full.fee.into_u64(),
+        20_490_000
+    );
+    let failure = select_quote(
+        &mut preview,
+        Some(full.recipient_value),
+        Some(Device::Keystone),
+        quote,
+    )
+    .err()
+    .unwrap();
+    assert!(matches!(
+        failure.code,
+        Some(FailureCode::QuantumSafeSignerLimit(limit))
+            if limit.sendable_zatoshi == max.recipient_value.into_u64()
+    ));
     let exact = select_quote(
         &mut source(),
         Some(max.recipient_value),

@@ -252,8 +252,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
     this.wait,
     this.waitLabel,
     this.onContinue,
-    this.status,
-    this.statusBusy = false,
+    this.notice,
     super.key,
   });
 
@@ -267,9 +266,7 @@ class QuantumVaultMoveInView extends StatefulWidget {
   final VoidCallback? onMax;
   final VoidCallback? onContinue;
 
-  /// A line under the title (sync, errors), with a spinner when [statusBusy].
-  final String? status;
-  final bool statusBusy;
+  final VaultAmountNotice? notice;
   final QuantumVaultSource source;
   final String shieldedText;
   final String transparentText;
@@ -341,8 +338,7 @@ class _QuantumVaultMoveInViewState extends State<QuantumVaultMoveInView> {
       waitLabel: widget.waitLabel,
       onMax: widget.onMax,
       onContinue: widget.onContinue,
-      status: widget.status,
-      busy: widget.statusBusy,
+      notice: widget.notice,
     );
   }
 }

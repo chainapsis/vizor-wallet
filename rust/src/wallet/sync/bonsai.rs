@@ -1164,6 +1164,14 @@ fn transparent_fee_rule(
     .ok_or(payment::PaymentError::Build)
 }
 
+/// Vault Max previews the net balance before checking the exact amount
+/// against the device. Ordinary Send still fills a signable amount directly.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MaxScope {
+    Signable,
+    FullBalance,
+}
+
 fn plan(
     path: &str,
     uuid: &str,
@@ -1171,6 +1179,7 @@ fn plan(
     amount: Option<u64>,
     reserve: Option<&str>,
     funding: Funding,
+    max_scope: MaxScope,
 ) -> Result<(QuotedPayment, Option<u64>), WalletFailure> {
     proposal_locks::require_active_session()?;
     if reserve.is_some() {
@@ -1216,7 +1225,11 @@ fn plan(
         let quote = select_quote(
             &mut source,
             value,
-            Device::of(&db, id)?,
+            if max_scope == MaxScope::FullBalance && value.is_none() && reserve.is_none() {
+                None
+            } else {
+                Device::of(&db, id)?
+            },
             |selected, payment_amount| {
                 payment::propose(
                     &bonsai_network(),
@@ -1337,13 +1350,37 @@ fn plan(
     Ok((quote, Some(handle)))
 }
 
+pub(crate) fn quote_vault_max(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    pool: &str,
+) -> Result<(u64, u64), WalletFailure> {
+    let funding = match pool {
+        "ironwood" => return shielded::quote_vault_max(path, uuid, to),
+        "transparent" => Funding::Legacy,
+        "quantum_safe_only" => Funding::Pq,
+        _ => return Err("Expected an explicit vault funding pool".into()),
+    };
+    let (q, _) = plan(path, uuid, to, None, None, funding, MaxScope::FullBalance)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+}
+
 pub(crate) fn quote(
     path: &str,
     uuid: &str,
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(path, uuid, to, amount, None, Funding::Automatic)?;
+    let (q, _) = plan(
+        path,
+        uuid,
+        to,
+        amount,
+        None,
+        Funding::Automatic,
+        MaxScope::Signable,
+    )?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 /// Explicit Vault funding: never re-spend the account's Quantum-Safe coins.
@@ -1353,7 +1390,15 @@ pub(crate) fn quote_transparent(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(path, uuid, to, amount, None, Funding::Legacy)?;
+    let (q, _) = plan(
+        path,
+        uuid,
+        to,
+        amount,
+        None,
+        Funding::Legacy,
+        MaxScope::Signable,
+    )?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 pub(crate) fn quote_pq(
@@ -1362,7 +1407,15 @@ pub(crate) fn quote_pq(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (q, _) = plan(path, uuid, to, amount, None, Funding::Pq)?;
+    let (q, _) = plan(
+        path,
+        uuid,
+        to,
+        amount,
+        None,
+        Funding::Pq,
+        MaxScope::Signable,
+    )?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 pub(crate) fn propose_pq(
@@ -1403,7 +1456,15 @@ fn propose_with_source(
     funding: Funding,
 ) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
-        let (q, id) = plan(path, uuid, to, Some(amount), Some(flow), funding)?;
+        let (q, id) = plan(
+            path,
+            uuid,
+            to,
+            Some(amount),
+            Some(flow),
+            funding,
+            MaxScope::Signable,
+        )?;
         Ok(send::ProposalResult {
             proposal_id: id.unwrap(),
             needs_sapling_params: false,

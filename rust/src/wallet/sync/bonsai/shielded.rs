@@ -140,7 +140,16 @@ pub(crate) fn quote(
     to: &str,
     amount: Option<u64>,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, amount)?;
+    let (_, q) = quote_payment(path, uuid, to, amount, MaxScope::Signable)?;
+    Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
+}
+
+pub(super) fn quote_vault_max(
+    path: &str,
+    uuid: &str,
+    to: &str,
+) -> Result<(u64, u64), WalletFailure> {
+    let (_, q) = quote_payment(path, uuid, to, None, MaxScope::FullBalance)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -150,6 +159,7 @@ fn quote_payment(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
+    max_scope: MaxScope,
 ) -> Result<(usize, QuotedPayment), WalletFailure> {
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
@@ -166,7 +176,10 @@ fn quote_payment(
     // PQ index before checking ownership and reserving any inputs.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
     #[cfg(feature = "bonsai-hardware")]
-    let keystone = keystone::is_keystone(&db, id)?;
+    let keystone =
+        (amount.is_some() || max_scope == MaxScope::Signable) && keystone::is_keystone(&db, id)?;
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let _ = max_scope;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -273,7 +286,7 @@ pub(super) fn register(
         if !size.fits(false) {
             // Release the SDK's reservation before quoting the same notes again.
             drop(draft);
-            let (limit, max) = quote_payment(path, uuid, to, None)?;
+            let (limit, max) = quote_payment(path, uuid, to, None, MaxScope::Signable)?;
             return Err(signer_limit(Device::Keystone, limit, size.coins, &max));
         }
     }

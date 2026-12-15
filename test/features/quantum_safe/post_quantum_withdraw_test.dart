@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/widgets/amount_price_loading_bar.dart';
@@ -72,6 +73,7 @@ class _Accounts extends AccountNotifier {
 }
 
 class _Privacy extends PrivacyModeNotifier {
+  void hide(bool value) => state = value;
   @override
   bool build() => false;
 }
@@ -138,6 +140,7 @@ void withdrawTests() {
     WidgetTester tester, {
     required _Cleanup cleanup,
     bool deposit = false,
+    FutureOr<BigInt> Function(VaultFeeQuery)? fee,
     bool keystone = false,
     _DepositSync? depositSync,
     QuantumVaultReceiverLoader? receiverLoader,
@@ -177,6 +180,9 @@ void withdrawTests() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          vaultFeeProvider.overrideWith(
+            (ref, query) => fee?.call(query) ?? BigInt.from(10000),
+          ),
           appBootstrapProvider.overrideWithValue(
             AppBootstrapState(
               initialLocation: '/withdraw',
@@ -554,7 +560,7 @@ void withdrawTests() {
       isNull,
       reason: 'must also cover the fee',
     );
-    expect(amountView(tester).status, isNotNull);
+    expect(amountView(tester).notice, isNotNull);
     input.text = '1.5';
     await tester.pumpAndSettle();
     const eta = 'Available in 1–3 min';
@@ -581,6 +587,112 @@ void withdrawTests() {
     expect(amountView(tester).onContinue, isNotNull);
     expect(input.text, '1.5');
     expect(calls, 0);
+  });
+
+  for (final deposit in [false, true]) {
+    testWidgets(
+      'Vault Max keeps full draft until the user applies a signer limit (deposit=$deposit)',
+      (tester) async {
+        final harness = await mount(
+          tester,
+          cleanup: _Cleanup(),
+          deposit: deposit,
+          depositSync: deposit ? _DepositSync() : null,
+          fee: (query) {
+            if (query.amount > BigInt.from(50000000)) {
+              throw rust_sync.ApiWalletError(
+                code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+                message: 'Native error',
+                signerLimit: rust_sync.ApiSignerLimit(
+                  device: deposit ? 'Ledger' : 'Keystone',
+                  coins: 8,
+                  needed: 9,
+                  sendableZatoshi: BigInt.from(50000000),
+                ),
+              );
+            }
+            return BigInt.from(10000);
+          },
+        );
+        amountView(tester).onMax!();
+        await tester.pumpAndSettle();
+        final view = amountView(tester);
+        expect(view.controller.text, deposit ? '0.9999' : '0.99725');
+        expect(view.onContinue, isNull);
+        expect(
+          find.textContaining(deposit ? 'Ledger can’t' : 'Keystone can’t'),
+          findsOneWidget,
+        );
+        final privacy =
+            harness.container.read(privacyModeProvider.notifier) as _Privacy;
+        privacy.hide(true);
+        await tester.pump();
+        expect(find.textContaining('0.50'), findsNothing);
+        privacy.hide(false);
+        await tester.pump();
+        await tester.tap(find.textContaining('Use 0.50'));
+        await tester.pumpAndSettle();
+        expect(view.controller.text, '0.50');
+        expect(amountView(tester).notice, isNull);
+        expect(amountView(tester).onContinue, isNotNull);
+      },
+    );
+  }
+  testWidgets('A draft waits for sync and resumes without editing', (
+    tester,
+  ) async {
+    final harness = await mount(tester, cleanup: _Cleanup());
+    final sync =
+        harness.container.read(syncProvider.notifier) as FakeSyncNotifier;
+    final ready = harness.container.read(syncProvider).requireValue;
+    sync.emit(ready.copyWith(scannedHeight: 80));
+    amountView(tester).controller.text = '0.25';
+    await tester.pump();
+    expect(amountView(tester).onContinue, isNull);
+    expect(find.text('Finishing sync…'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(VaultAmountNotice),
+        matching: find.byType(AppLoadingIcon),
+      ),
+      findsOneWidget,
+    );
+    sync.emit(ready);
+    await tester.pumpAndSettle();
+    expect(amountView(tester).notice, isNull);
+    expect(amountView(tester).onContinue, isNotNull);
+  });
+  testWidgets('Fee retry and manual edits discard stale quotes', (
+    tester,
+  ) async {
+    final lateFee = Completer<BigInt>();
+    var attempts = 0;
+    await mount(
+      tester,
+      cleanup: _Cleanup(),
+      fee: (q) {
+        if (q.amount == BigInt.from(10000000)) return lateFee.future;
+        if (attempts++ == 0) throw StateError('offline');
+        return BigInt.from(10000);
+      },
+    );
+    final input = amountView(tester).controller;
+    input.text = '0.1';
+    await tester.pump();
+    expect(amountView(tester).onContinue, isNull);
+    expect(find.text('Checking the fee…'), findsOneWidget);
+    input.text = '0.99999';
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not enough ZEC to cover'), findsOneWidget);
+    expect(amountView(tester).onContinue, isNull);
+    input.text = '0.3';
+    await tester.pumpAndSettle();
+    lateFee.completeError(StateError('stale'));
+    await tester.pumpAndSettle();
+    expect(amountView(tester).notice, isNull);
+    expect(amountView(tester).onContinue, isNotNull);
   });
 
   testWidgets('Max uses net SDK amount and exact review keeps fee separate', (
@@ -656,7 +768,10 @@ void withdrawTests() {
     await tester.pumpAndSettle();
     expect(amountView(tester).controller.text, '0.4');
     (h.container.read(accountProvider.notifier) as _Accounts).switchTo('b');
-    await tester.pumpAndSettle();
+    // Account B has no sync snapshot yet, so the loader stays animated.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Finishing sync…'), findsOneWidget);
     expect(amountView(tester).controller.text, isEmpty);
     expect(amountView(tester).destinationAddress, contains('native-b'));
     await tester.pumpWidget(const SizedBox());
@@ -733,7 +848,10 @@ void withdrawTests() {
       (h.container.read(accountProvider.notifier) as _Accounts).switchTo('b');
       await tester.pump();
       pending.complete(_proposal('a', 'native-a', BigInt.from(30000000)));
-      await tester.pumpAndSettle();
+      // Account B has no sync snapshot yet, so the loader stays animated.
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Finishing sync…'), findsOneWidget);
       expect(cleanup.released, hasLength(1));
       expect(amountView(tester).controller.text, isEmpty);
       expect(amountView(tester).destinationAddress, contains('native-b'));

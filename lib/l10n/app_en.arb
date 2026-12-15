@@ -11105,6 +11105,14 @@
   "@poolTransparent": {
     "description": "Badge naming a transparent pool or address."
   },
+  "postQuantumAvailable": "Available",
+  "@postQuantumAvailable": {
+    "description": "Vault deposit and withdrawal. Label above the spendable balance."
+  },
+  "postQuantumCheckingFee": "Checking the fee…",
+  "@postQuantumCheckingFee": {
+    "description": "Vault deposit and withdrawal. Fee estimate in progress."
+  },
   "postQuantumConfirm": "Confirm",
   "@postQuantumConfirm": {
     "description": "Post-quantum flow: postQuantumConfirm. Figma-authored copy."
@@ -11124,6 +11132,18 @@
   "postQuantumEntireBalance": "Entire balance",
   "@postQuantumEntireBalance": {
     "description": "Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy."
+  },
+  "postQuantumFeeShortfall": "Not enough ZEC to cover the amount and fee.",
+  "@postQuantumFeeShortfall": {
+    "description": "Vault deposit and withdrawal. Amount fits but the fee does not."
+  },
+  "postQuantumFeeUnavailable": "Couldn’t estimate the fee. Check your connection and try again.",
+  "@postQuantumFeeUnavailable": {
+    "description": "Vault deposit and withdrawal. Fee estimation failed."
+  },
+  "postQuantumFinishingSync": "Finishing sync…",
+  "@postQuantumFinishingSync": {
+    "description": "Vault deposit and withdrawal. Wallet is catching up."
   },
   "postQuantumFromPool": "From {pool}",
   "@postQuantumFromPool": {
@@ -11166,6 +11186,18 @@
   "@postQuantumProtectedTitle": {
     "description": "Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy."
   },
+  "postQuantumSignerLimit": "{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.",
+  "@postQuantumSignerLimit": {
+    "description": "Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "postQuantumToPool": "To {pool}",
   "@postQuantumToPool": {
     "description": "Destination in the vault amount card.",
@@ -11175,9 +11207,22 @@
       }
     }
   },
+  "postQuantumTransactionTooLarge": "This transaction is too large. Try a smaller amount.",
+  "@postQuantumTransactionTooLarge": {
+    "description": "Vault deposit and withdrawal. Transaction size limit."
+  },
   "postQuantumUpgrade": "Zcash Bonsai Update",
   "@postQuantumUpgrade": {
     "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
+  },
+  "postQuantumUseAmount": "Use {amount}",
+  "@postQuantumUseAmount": {
+    "description": "Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
   },
   "postQuantumVisible": "Assets in the post-quantum vault are not shielded, and are visible onchain",
   "@postQuantumVisible": {
