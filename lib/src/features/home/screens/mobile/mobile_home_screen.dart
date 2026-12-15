@@ -1,3 +1,4 @@
+import '../../widgets/home_balance_breakdown.dart';
 import '../../widgets/home_pool_action_label.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
@@ -1154,7 +1155,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
         shieldedBalance > BigInt.zero ||
-        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero;
+        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
       shieldedBalance,

@@ -48,6 +48,9 @@ import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
 import 'package:zcash_wallet/src/features/activity/activity_eta_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -407,6 +410,25 @@ void main() {
 
     expect(contentCenter, moreOrLessEquals(paneCenter, epsilon: 0.1));
     expect(contentTop, moreOrLessEquals(expectedContentTop, epsilon: 0.1));
+  });
+
+  testWidgets('a wallet with funds only in the vault offers Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness('/home', syncState: _vaultOnlySyncState, quantumSafe: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PostQuantumHomeRow), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_receive_first_button')),
+      findsNothing,
+    );
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -2400,10 +2422,12 @@ Widget _appHarness(
   Nu7AnnouncementState nu7Announcement = const Nu7AnnouncementState.hidden(),
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
+  bool quantumSafe = false,
 }) {
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
+      if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       nu7AnnouncementProvider.overrideWith(
         (ref) async => nu7Store.seen.contains(nu7Announcement.network)
             ? const Nu7AnnouncementState.hidden()
@@ -2604,6 +2628,17 @@ AppBootstrapState _bootstrap(
 final _syncedSyncState = SyncState(
   accountUuid: 'account-1',
   hasAccountScopedData: true,
+);
+
+/// Nothing Shielded or transparent, 4.8 ZEC in the vault.
+final _vaultOnlySyncState = SyncState(
+  accountUuid: 'account-1',
+  hasAccountScopedData: true,
+  quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+    total: BigInt.from(480000000),
+    spendable: BigInt.from(480000000),
+    tipHeight: 100,
+  ),
 );
 
 class _FakeMigrationCoordinator extends IronwoodMigrationCoordinator {

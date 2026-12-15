@@ -56,6 +56,9 @@ import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/sync_keep_awake_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
 import 'package:zcash_wallet/src/features/activity/activity_eta_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tooltip.dart';
@@ -289,6 +292,7 @@ Widget _app(
   Nu7AnnouncementState nu7Announcement = const Nu7AnnouncementState.hidden(),
   _MemoryNu7AnnouncementStore? nu7AnnouncementStore,
   bool privateQueriesEnabled = false,
+  bool quantumSafe = false,
 }) {
   final effectiveSyncNotifier = syncNotifier ?? FakeSyncNotifier(syncState);
   final ironwoodAnnouncementStore = _FakeIronwoodAnnouncementStore();
@@ -436,6 +440,7 @@ Widget _app(
         ),
       accountProvider.overrideWith(AccountNotifier.new),
       syncProvider.overrideWith(() => effectiveSyncNotifier),
+      if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       if (privateQueriesEnabled)
         enhancePirProvider.overrideWith(() => FakeEnhancePirNotifier(true)),
       if (syncKeepAwakeNotifier != null)
@@ -3471,6 +3476,28 @@ void main() {
     expect(amountSpan.style?.height, 1);
     expect(tickerSpan.style?.fontSize, 28);
     expect(tickerSpan.style?.height, 30 / 28);
+  });
+
+  testWidgets('a wallet with funds only in the vault offers Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        _syncedState().copyWith(
+          quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+            total: BigInt.from(480000000),
+            spendable: BigInt.from(480000000),
+            tipHeight: 0,
+          ),
+        ),
+        quantumSafe: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(PostQuantumHomeRow), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Receive your first ZEC'), findsNothing);
   });
 
   testWidgets('zero balance offers the first-receive action', (tester) async {
