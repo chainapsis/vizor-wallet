@@ -59,7 +59,7 @@ Widget _app({
   required MobileSendBroadcastRunner broadcastRunner,
   SendReviewArgs? args,
   double textScale = 1,
-  bool ledgerVaultReview = false,
+  bool ledgerReview = false,
   KeystoneBroadcastArgs? keystone,
   SpendableWait? spendableWait,
 }) {
@@ -87,7 +87,7 @@ Widget _app({
         data: AppThemeData.light,
         child: MobileSendStatusScreen(
           args: args ?? _args,
-          ledgerVaultReview: ledgerVaultReview,
+          ledgerReview: ledgerReview,
           keystone: keystone,
           broadcastRunner: broadcastRunner,
         ),
@@ -479,7 +479,7 @@ void main() {
   ) async {
     final broadcast = Completer<SendBroadcastOutcome>();
     await tester.pumpWidget(
-      _app(ledgerVaultReview: true, broadcastRunner: _runner(broadcast.future)),
+      _app(ledgerReview: true, broadcastRunner: _runner(broadcast.future)),
     );
     await tester.pump();
     final progress = ProviderScope.containerOf(

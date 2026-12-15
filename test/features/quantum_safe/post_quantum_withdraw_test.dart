@@ -166,13 +166,13 @@ void withdrawTests() {
         if (broadcast != null)
           GoRoute(
             path: '/send/status',
-            pageBuilder: (_, state) => CustomTransitionPage<VaultReviewReturn>(
+            pageBuilder: (_, state) => CustomTransitionPage<LedgerReviewReturn>(
               key: state.pageKey,
               opaque: false,
               transitionsBuilder: (_, _, _, child) => child,
               child: MobileSendStatusScreen(
                 args: state.extra! as SendReviewArgs,
-                ledgerVaultReview: true,
+                ledgerReview: true,
                 broadcastRunner: broadcast,
               ),
             ),
@@ -760,7 +760,7 @@ void withdrawTests() {
                 return const SendBroadcastOutcome(
                   phase: SendBroadcastPhase.aborted,
                   proposalConsumed: true,
-                  vaultReturn: VaultReviewReturn.cancelled,
+                  reviewReturn: LedgerReviewReturn.cancelled,
                 );
               },
         );
@@ -809,7 +809,7 @@ void withdrawTests() {
                 return const SendBroadcastOutcome(
                   phase: SendBroadcastPhase.aborted,
                   proposalConsumed: true,
-                  vaultReturn: VaultReviewReturn.cancelled,
+                  reviewReturn: LedgerReviewReturn.cancelled,
                 );
               },
         );

@@ -48,6 +48,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selectio
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
+        LedgerReviewReturn,
         ledgerPaymentSessionProvider,
         SendBroadcastOutcome,
         SendBroadcastPhase,
@@ -125,6 +126,44 @@ void main() {
       expect(rustApi.createPcztCalls, 1);
     });
   }
+
+  testWidgets(
+    'Ledger PQ cancellation replaces the released proposal before retry',
+    (tester) async {
+      rustApi.ledgerBonsaiCoins = 1;
+      final extras = <Object?>[];
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified'),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.ledger,
+          ),
+          statusExtras: extras,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Ledger'));
+      await tester.pumpAndSettle();
+      final first = extras.last as SendReviewArgs;
+      rustApi.discardCalls.add((first.proposalId, first.sendFlowId));
+      tester
+          .element(find.text('status-route'))
+          .pop(LedgerReviewReturn.cancelled);
+      await _flushRealAsync(tester);
+      await tester.pumpAndSettle();
+      expect(rustApi.discardCalls, hasLength(1));
+      expect(rustApi.proposedAccounts, hasLength(1));
+      await tester.tap(find.text('Confirm with Ledger'));
+      await tester.pumpAndSettle();
+      final next = extras.last as SendReviewArgs;
+      expect(next.proposalId, BigInt.two);
+      expect(next.sendFlowId, first.sendFlowId);
+      expect(next.amountZatoshi, first.amountZatoshi);
+      expect(next.feeZatoshi, BigInt.from(20000));
+    },
+  );
 
   testWidgets('a Ledger Bonsai review says how long the Ledger signs', (
     tester,
@@ -3601,6 +3640,13 @@ class _RustApiFake implements RustLibApi {
 
   @override
   bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiCoins > 0;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) =>
+      ledgerBonsaiCoins > 0 && !discardCalls.contains((proposalId, sendFlowId));
 
   @override
   int crateApiLedgerLedgerBonsaiProposalCoins({

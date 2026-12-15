@@ -113,7 +113,18 @@ int _proposeCalls = 0;
 bool _nativeSyncRunning = false;
 int _nativeBalanceReads = 0;
 
+var _ledgerPq = false;
+
 class _RustApiFake implements RustLibApi {
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => _ledgerPq;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => _ledgerPq;
+
   @override
   bool crateApiSyncIsSyncRunning() => _nativeSyncRunning;
 
@@ -920,7 +931,10 @@ Widget _sendFlowRouterApp({
         path: '/send/status',
         builder: (context, _) => TextButton(
           key: const ValueKey('mobile_send_status_pop'),
-          onPressed: context.canPop() ? () => context.pop() : null,
+          onPressed: context.canPop()
+              ? () =>
+                    context.pop(_ledgerPq ? LedgerReviewReturn.cancelled : null)
+              : null,
           child: Text(
             context.canPop() ? 'status can pop' : 'status cannot pop',
           ),
@@ -1058,6 +1072,7 @@ void main() {
     _nativeSyncRunning = false;
     _nativeBalanceReads = 0;
     _proposeSendSucceeds = false;
+    _ledgerPq = false;
     _proposeSendCompleter = null;
     _proposalFeeZatoshi = BigInt.from(10000);
     _estimateSendMaxCalls = 0;
@@ -3247,6 +3262,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('keystone sign'), findsOneWidget);
       expect(_proposeCalls, 2);
+    },
+  );
+
+  testWidgets(
+    'Ledger PQ cancellation keeps the draft and proposes only on reconfirm',
+    (tester) async {
+      _ledgerPq = true;
+      _proposeSendSucceeds = true;
+      await tester.pumpWidget(
+        _cancelRecoveryApp(
+          _CancelRecoverySyncNotifier(),
+          signerKind: HardwareSignerKind.ledger,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_proposeCalls, 1);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_status_pop')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review Send'), findsOneWidget);
+      expect(_discardCalls, 0);
+      expect(_proposeCalls, 1);
+      expect(_confirmButton(tester).onPressed, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_proposeCalls, 2);
+      expect(find.text('status can pop'), findsOneWidget);
+      expect(find.text('ledger sign'), findsNothing);
     },
   );
 

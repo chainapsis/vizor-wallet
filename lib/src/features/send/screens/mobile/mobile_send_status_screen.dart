@@ -51,12 +51,12 @@ class MobileSendStatusScreen extends ConsumerStatefulWidget {
     this.keystone,
     this.ledger,
     this.broadcastRunner,
-    this.ledgerVaultReview = false,
+    this.ledgerReview = false,
     super.key,
   });
 
   final SendReviewArgs args;
-  final bool ledgerVaultReview;
+  final bool ledgerReview;
   final KeystoneBroadcastArgs? keystone;
   final LedgerBroadcastArgs? ledger;
 
@@ -195,12 +195,12 @@ class _MobileSendStatusScreenState
     _proposalConsumed = outcome.proposalConsumed;
     if (!mounted) return;
     if (outcome.phase == SendBroadcastPhase.aborted) {
-      if (widget.ledgerVaultReview &&
+      if (widget.ledgerReview &&
           outcome.proposalConsumed &&
-          outcome.vaultReturn != null &&
+          outcome.reviewReturn != null &&
           ModalRoute.of(context)?.isCurrent == true &&
           context.canPop()) {
-        context.pop(outcome.vaultReturn);
+        context.pop(outcome.reviewReturn);
       }
       return;
     }
@@ -286,6 +286,14 @@ class _MobileSendStatusScreenState
     }
     if (_isDonation) {
       context.go('/settings');
+      return;
+    }
+    if (widget.ledgerReview) {
+      if (widget.args.fromVault) {
+        returnToQuantumSafeStorage(context);
+      } else {
+        exitSendFlow(context, widget.args.flowKind);
+      }
       return;
     }
     if (context.canPop()) {
@@ -384,9 +392,7 @@ class _MobileSendStatusScreenState
         _sendAgainSubtitle ?? context.l10n.sendStatusMobileConfirmSoon,
       _MobileSendStatusPhase.failed =>
         (_canRetryBroadcast ||
-                (widget.ledgerVaultReview &&
-                    _errorHold == null &&
-                    _error != null))
+                (widget.ledgerReview && _errorHold == null && _error != null))
             ? (_error ?? context.l10n.sendStatusRetryAfterSync)
             : _errorHold == NetworkUpgradeHold.hold
             ? networkUpgradeHoldText(context.l10n)
@@ -420,7 +426,7 @@ class _MobileSendStatusScreenState
         : null;
     final step =
         activeStep ??
-        (widget.ledgerVaultReview && _phase == _MobileSendStatusPhase.sending
+        (widget.ledgerReview && _phase == _MobileSendStatusPhase.sending
             ? LedgerBonsaiPaymentStep.sending
             : null);
     final title = switch (step) {
@@ -442,7 +448,7 @@ class _MobileSendStatusScreenState
       LedgerBonsaiPaymentStep.sending => context.l10n.ledgerSigningMsgPreparing,
       _ => _subtitle,
     };
-    if (widget.ledgerVaultReview &&
+    if (widget.ledgerReview &&
         _phase == _MobileSendStatusPhase.sending &&
         step != LedgerBonsaiPaymentStep.broadcasting) {
       final picker = ref.watch(ledgerDeviceSelectionProvider);
@@ -500,7 +506,11 @@ class _MobileSendStatusScreenState
                   : _isDonation && _phase == _MobileSendStatusPhase.succeeded
                   ? 260
                   : _statusSubtitleWidth,
-              canPop: _routePopAllowed && !_isDonation && !_isVaultMove,
+              canPop:
+                  _routePopAllowed &&
+                  !_isDonation &&
+                  !_isVaultMove &&
+                  !widget.ledgerReview,
               onPopBlocked: _handleBack,
               titleKey: ValueKey('mobile_send_status_${_phase.name}'),
               progressIconKey: const ValueKey('mobile_send_status_icon_loader'),

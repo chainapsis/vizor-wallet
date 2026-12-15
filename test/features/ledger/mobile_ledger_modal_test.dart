@@ -67,17 +67,20 @@ void main() {
     const refusal =
         'ledger_status_6985: Ledger refused the payment. It was either rejected or unverifiable.';
     expect(
-      ledgerVaultReturn(cancel, started: false, reviewing: false),
-      VaultReviewReturn.cancelled,
+      ledgerReviewReturn(cancel, started: false, reviewing: false),
+      LedgerReviewReturn.cancelled,
     );
-    expect(ledgerVaultReturn(cancel, started: true, reviewing: false), isNull);
+    expect(ledgerReviewReturn(cancel, started: true, reviewing: false), isNull);
     expect(
-      ledgerVaultReturn(refusal, started: true, reviewing: true),
-      VaultReviewReturn.notAccepted,
+      ledgerReviewReturn(refusal, started: true, reviewing: true),
+      LedgerReviewReturn.notAccepted,
     );
-    expect(ledgerVaultReturn(refusal, started: true, reviewing: false), isNull);
     expect(
-      ledgerVaultReturn('ledger_status_6a80', started: true, reviewing: true),
+      ledgerReviewReturn(refusal, started: true, reviewing: false),
+      isNull,
+    );
+    expect(
+      ledgerReviewReturn('ledger_status_6a80', started: true, reviewing: true),
       isNull,
     );
   });

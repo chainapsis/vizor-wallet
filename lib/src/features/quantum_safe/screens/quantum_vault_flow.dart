@@ -934,13 +934,13 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       sendStatusRouteLocation(args.sendFlowId),
       extra: args,
     );
-    if (!mounted || result is! VaultReviewReturn || proposal != args) return;
+    if (!mounted || result is! LedgerReviewReturn || proposal != args) return;
     // Status already discarded the old proposal and refreshed its inputs.
     setState(() {
       _handedOff = false;
       _needsProposal = true;
     });
-    if (result == VaultReviewReturn.notAccepted) {
+    if (result == LedgerReviewReturn.notAccepted) {
       showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
     }
   }

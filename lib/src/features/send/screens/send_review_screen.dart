@@ -306,10 +306,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(_reviewArgs);
     _releaseExternalActionLease();
-    await context.push(
+    final result = await context.push<Object?>(
       sendStatusRouteLocation(_reviewArgs.sendFlowId),
       extra: _reviewArgs,
     );
+    if (!mounted || result is! LedgerReviewReturn) return;
+    _externalActionLease ??= _externalActionGuard.acquire();
+    // Status already discarded this handle and refreshed the locked inputs.
+    _discardFuture = Future.value(true);
+    if (result == LedgerReviewReturn.notAccepted) {
+      showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+    }
+    await _cancelSigningAndRefreshReview();
   }
 
   void _showLedgerSigningModal() {

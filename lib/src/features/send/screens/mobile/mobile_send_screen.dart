@@ -2360,7 +2360,20 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     if (hardwareSignerKind == HardwareSignerKind.ledger &&
         isLedgerBonsaiProposal(ref, args)) {
       ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
-      _openStatusRoute(args);
+      // Keep the draft beneath the signing sheet until the device accepts.
+      final status = context.push<LedgerReviewReturn>(
+        '/send/status',
+        extra: args,
+      );
+      _releaseConfirmBusySurface();
+      final result = await status;
+      if (!mounted || result == null) return;
+      _acquireConfirmBusySurface();
+      if (result == LedgerReviewReturn.notAccepted) {
+        showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+      }
+      // The status route has already released the inputs and refreshed balances.
+      await _recoverCancelledProposal(args, releasedByStatus: true);
       return;
     }
     if (hardwareSignerKind == HardwareSignerKind.ledger) {
@@ -2398,7 +2411,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     _openStatusRoute(args);
   }
 
-  Future<void> _recoverCancelledProposal(SendReviewArgs args) async {
+  Future<void> _recoverCancelledProposal(
+    SendReviewArgs args, {
+    bool releasedByStatus = false,
+  }) async {
     if (mounted) {
       setState(() {
         _pendingCancellation = args;
@@ -2410,13 +2426,15 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _isResolvingMax = false;
       });
     }
-    final released = await discardSendProposal(
-      syncNotifier: _syncNotifier,
-      accountUuid: args.proposalAccountUuid,
-      proposalId: args.proposalId,
-      sendFlowId: args.sendFlowId,
-      logContext: 'MobileSend(cancelled proposal)',
-    );
+    final released =
+        releasedByStatus ||
+        await discardSendProposal(
+          syncNotifier: _syncNotifier,
+          accountUuid: args.proposalAccountUuid,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          logContext: 'MobileSend(cancelled proposal)',
+        );
     if (!mounted) return;
     if (!released) {
       setState(() {

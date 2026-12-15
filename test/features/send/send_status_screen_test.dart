@@ -249,6 +249,46 @@ void main() {
     expect(rustApi.discardCalls, isEmpty);
   });
 
+  testWidgets(
+    'Ledger PQ review refusal releases the payment and returns to Send',
+    (tester) async {
+      final payment = StreamController<LedgerBonsaiPaymentEvent>();
+      rustApi.ledgerBonsaiPayment = payment;
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(),
+          isHardware: true,
+          isLedger: true,
+          initialLocation: '/send',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final result = tester
+          .element(find.text('send-route'))
+          .push<LedgerReviewReturn>('/send/status');
+      await tester.pump();
+      await _flushBroadcast(tester);
+      payment.add(
+        const LedgerBonsaiPaymentEvent(
+          step: LedgerBonsaiPaymentStep.awaitingApproval,
+          coin: 1,
+          coins: 1,
+        ),
+      );
+      payment.addError(
+        AnyhowException('ledger_status_6985: Ledger refused the payment'),
+      );
+      unawaited(payment.close());
+      await _flushBroadcast(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('send-route'), findsOneWidget);
+      expect(find.text('Send failed'), findsNothing);
+      expect(await result, LedgerReviewReturn.notAccepted);
+      expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+    },
+  );
+
   testWidgets('a Ledger Bonsai payment the Ledger refuses fails', (
     tester,
   ) async {
@@ -1640,9 +1680,10 @@ Widget _harness(
   LedgerPaymentSession? session,
   LedgerSignedOperationService? ledgerOperationService,
   Locale? locale,
+  String initialLocation = '/send/status',
 }) {
   final router = GoRouter(
-    initialLocation: '/send/status',
+    initialLocation: initialLocation,
     routes: [
       GoRoute(path: '/home', builder: (_, _) => const Text('home-route')),
       GoRoute(

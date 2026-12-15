@@ -267,11 +267,21 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     _broadcast = broadcast;
     final outcome = await broadcast;
     _proposalConsumed = outcome.proposalConsumed;
+    if (mounted &&
+        outcome.reviewReturn != null &&
+        outcome.proposalConsumed &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        context.canPop()) {
+      context.pop(outcome.reviewReturn);
+      return;
+    }
     // A replacement page can join while the original is still waiting for
     // the device. If that page leaves before signing starts, its cancellation
     // is terminal for the replacement too. Never start a second payment.
     if (!mounted ||
-        (!reattaching && outcome.phase == SendBroadcastPhase.aborted)) {
+        (!reattaching &&
+            outcome.phase == SendBroadcastPhase.aborted &&
+            outcome.reviewReturn == null)) {
       return;
     }
     setState(() {

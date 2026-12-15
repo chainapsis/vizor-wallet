@@ -859,9 +859,9 @@ String friendlyBroadcastError(
 
 enum SendBroadcastPhase { succeeded, pendingBroadcast, failed, aborted }
 
-enum VaultReviewReturn { cancelled, notAccepted }
+enum LedgerReviewReturn { cancelled, notAccepted }
 
-VaultReviewReturn? ledgerVaultReturn(
+LedgerReviewReturn? ledgerReviewReturn(
   Object error, {
   required bool started,
   required bool reviewing,
@@ -869,20 +869,20 @@ VaultReviewReturn? ledgerVaultReturn(
   if (!started &&
       error is LedgerMobileException &&
       error.failure == LedgerMobileFailure.cancelled) {
-    return VaultReviewReturn.cancelled;
+    return LedgerReviewReturn.cancelled;
   }
   // The app uses 6985 both for refusal and for exceeding its review budget.
   // Never turn a transport failure or a later signing error into cancellation.
   if (reviewing && error is String && error.startsWith('ledger_status_6985:')) {
-    return VaultReviewReturn.notAccepted;
+    return LedgerReviewReturn.notAccepted;
   }
   return null;
 }
 
 class SendBroadcastOutcome {
-  final VaultReviewReturn? vaultReturn;
+  final LedgerReviewReturn? reviewReturn;
   const SendBroadcastOutcome({
-    this.vaultReturn,
+    this.reviewReturn,
     required this.phase,
     required this.proposalConsumed,
     this.txid,
@@ -1086,7 +1086,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var keystoneRustAttempted = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
-  var mobileLedgerVault = false;
+  var ledgerBonsai = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1214,17 +1214,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     String? broadcastMessageForFallback;
     // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
     // arrives here without a hardware payload and runs like a software send.
-    final ledgerBonsai =
+    ledgerBonsai =
         isHardware &&
         !hasHardwarePayload &&
         accountNotifier.isLedgerAccount(args.proposalAccountUuid) &&
         isLedgerBonsaiProposal(ref, args);
 
-    mobileLedgerVault =
-        ledgerBonsai &&
-        kAppFormFactor == AppFormFactor.mobile &&
-        (args.flowKind == SendFlowKind.quantumSafeMoveIn ||
-            args.flowKind == SendFlowKind.quantumSafeMoveOut);
     if (isHardware && !ledgerBonsai) {
       if (!hasHardwarePayload) {
         throw Exception('Missing hardware transaction signature.');
@@ -1454,7 +1449,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                     'Ledger Bonsai payment ended without a result',
                   ));
             },
-            inlinePicker: mobileLedgerVault,
+            inlinePicker: kAppFormFactor == AppFormFactor.mobile,
           );
         }
         if (Platform.isMacOS && !guard.enabled) {
@@ -1650,14 +1645,14 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       errorHold: broadcastExpired ? expiredHold : null,
     );
   } catch (e) {
-    final vaultReturn = mobileLedgerVault
-        ? ledgerVaultReturn(
+    final reviewReturn = ledgerBonsai
+        ? ledgerReviewReturn(
             e,
             started: ledgerStarted,
             reviewing: ledgerReviewing,
           )
         : null;
-    if (vaultReturn == null) log('SendBroadcast: ERROR: $e');
+    if (reviewReturn == null) log('SendBroadcast: ERROR: $e');
     // Only Rust can confirm, with its retry code, that a failed native call
     // retained the signed proposal.
     final canRetryBroadcast =
@@ -1685,11 +1680,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       );
       proposalReleased = true;
     }
-    if (vaultReturn != null && proposalConsumed) {
+    if (reviewReturn != null && proposalConsumed) {
       return SendBroadcastOutcome(
         phase: SendBroadcastPhase.aborted,
         proposalConsumed: true,
-        vaultReturn: vaultReturn,
+        reviewReturn: reviewReturn,
       );
     }
     return SendBroadcastOutcome(
