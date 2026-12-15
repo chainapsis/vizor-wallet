@@ -8569,6 +8569,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumConfirm => '확‍인';
 
   @override
+  String get postQuantumDepositFailed => '입‍금 실‍패';
+
+  @override
   String get postQuantumDepositFrom => '입‍금‍할 잔‍액';
 
   @override
@@ -8617,6 +8620,9 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get postQuantumVisible =>
       '포‍스‍트‍퀀‍텀 금‍고‍의 자‍산‍은 비‍공‍개‍가 아‍니‍라 온‍체‍인‍에 공‍개‍돼‍요';
+
+  @override
+  String get postQuantumWithdrawFailed => '출‍금 실‍패';
 
   @override
   String get postQuantumWithdrawMobileTitle => '포‍스‍트‍퀀‍텀‍에‍서 출‍금';

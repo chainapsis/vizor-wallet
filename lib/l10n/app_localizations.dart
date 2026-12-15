@@ -14264,13 +14264,19 @@ abstract class AppLocalizations {
   /// **'Confirm'**
   String get postQuantumConfirm;
 
+  /// Status heading when a post-quantum vault deposit fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit failed'**
+  String get postQuantumDepositFailed;
+
   /// Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
   /// **'Deposit from'**
   String get postQuantumDepositFrom;
 
-  /// Mobile success heading after a vault deposit is broadcast.
+  /// Success heading after a vault deposit is broadcast.
   ///
   /// In en, this message translates to:
   /// **'Deposited to\npost-quantum vault'**
@@ -14354,6 +14360,12 @@ abstract class AppLocalizations {
   /// **'Assets in the post-quantum vault are not shielded, and are visible onchain'**
   String get postQuantumVisible;
 
+  /// Status heading when a post-quantum vault withdrawal fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawal failed'**
+  String get postQuantumWithdrawFailed;
+
   /// Compact title on the mobile vault withdrawal page.
   ///
   /// In en, this message translates to:
@@ -14366,7 +14378,7 @@ abstract class AppLocalizations {
   /// **'Withdraw from post-quantum vault'**
   String get postQuantumWithdrawTitle;
 
-  /// Mobile success heading after a vault withdrawal is broadcast.
+  /// Success heading after a vault withdrawal is broadcast.
   ///
   /// In en, this message translates to:
   /// **'Withdrawn from\npost-quantum vault'**

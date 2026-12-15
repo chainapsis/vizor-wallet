@@ -4,6 +4,9 @@
 
 import '../../support/test_l10n.dart';
 import 'dart:async';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_connection_service.dart';
@@ -2928,6 +2931,43 @@ void main() {
   );
 
   testWidgets(
+    'Vault deposit signs the reviewed proposal before entering status',
+    (tester) async {
+      final extras = <Object?>[];
+      final args = _reviewArgs(
+        addressType: 'quantum_safe',
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          args,
+          bootstrap: _bootstrap(isHardware: true),
+          statusExtras: extras,
+          vault: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pump();
+      await _flushRealAsync(tester);
+      expect(extras, isEmpty);
+      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      await tester.tap(find.text('Get signature'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('keystone-scan-route'));
+      await tester.pumpAndSettle();
+      final signed = extras.last as KeystoneBroadcastArgs;
+      expect(signed.reviewArgs, same(args));
+      expect(signed.quantumSafe, isTrue);
+      expect(signed.pcztWithSignatures.single, _fakeSignatureBytes);
+      expect(rustApi.discardCalls, isEmpty);
+    },
+  );
+
+  testWidgets(
     'Keystone cancel then re-sign hands off the fresh proposal and fee',
     (tester) async {
       final statusExtras = <Object?>[];
@@ -3047,6 +3087,7 @@ Widget _harness(
   LedgerSignedOperationService? ledgerOperationService,
   _FakeSyncNotifier? syncNotifier,
   bool cancelScan = false,
+  bool vault = false,
   bool productionReviewRoute = false,
   String initialLocation = '/send/review',
   bool useFallback = false,
@@ -3079,7 +3120,10 @@ Widget _harness(
                 ).read(sendStatusRoutePayloadProvider),
                 sendFlowId: state.uri.queryParameters['flow'],
               )) {
-                SendReviewArgs resolved => SendReviewScreen(args: resolved),
+                SendReviewArgs resolved =>
+                  vault
+                      ? QuantumVaultReviewRoute(args: resolved)
+                      : SendReviewScreen(args: resolved),
                 _ => const Text('send-route'),
               },
       ),
@@ -3124,6 +3168,7 @@ Widget _harness(
         addressBookRepository: addressBookRepository,
         syncNotifier: syncNotifier,
       ),
+      if (vault) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (useFallback)
         rpcEndpointFailoverProvider.overrideWith(_FallbackRoute.new),
       if (ledgerSigner != null)
@@ -3629,6 +3674,13 @@ class _RustApiFake implements RustLibApi {
       expectedSignatureCount: 1,
     );
   }
+
+  @override
+  Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
+    required String dbPath,
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) async => Uint8List.fromList([1, 2, 3]);
 
   @override
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({

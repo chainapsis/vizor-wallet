@@ -32,6 +32,8 @@ import '../../../providers/zec_price_change_provider.dart';
 import '../post_quantum_native.dart' as rust_sync;
 import '../../home/widgets/home_balance_breakdown.dart';
 import '../../send/services/send_flow.dart';
+import '../../send/screens/send_review_screen.dart';
+import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
 import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
@@ -692,24 +694,65 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   late final SyncNotifier _syncNotifier;
   late final QuantumVaultProposalCleanup _cleanup;
 
-  bool get canConfirm => !_abandoned && !_cancelling && !_released;
+  bool _desktopSigning = false;
+  bool get canConfirm =>
+      !_handedOff && !_abandoned && !_cancelling && !_released;
 
-  void confirm() {
+  Future<void> confirm() async {
     final args = proposal;
     if (!mounted ||
         args == null ||
-        _handedOff ||
         !canConfirm ||
         ModalRoute.of(context)?.isCurrent == false ||
         ref.read(accountProvider).value?.activeAccountUuid !=
             args.proposalAccountUuid) {
       return;
     }
-    setState(() => _handedOff = true);
+    final account = ref.read(accountProvider).value?.activeAccount;
+    if (account == null ||
+        !quantumSafeAccountSupported(
+          account,
+          ref.read(bonsaiHardwareEnabledProvider),
+        )) {
+      return;
+    }
     unawaited(AppHaptics.action());
-    ref.read(sendStatusRoutePayloadProvider.notifier).retain(args);
+    // The signer owns cleanup while its QR is live. Only a signed result
+    // can transfer that responsibility to the status screen.
+    setState(() {
+      _handedOff = true;
+      _desktopSigning =
+          account.isKeystone && kAppFormFactor == AppFormFactor.desktop;
+    });
+    if (_desktopSigning) return;
+    Object payload = args;
+    if (account.isKeystone) {
+      final signed = await context.push<KeystoneBroadcastArgs>(
+        '/send/keystone-sign',
+        extra: args,
+      );
+      if (!mounted ||
+          _abandoned ||
+          !identical(proposal, args) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        await _cleanup.release(args, _syncNotifier);
+        return;
+      }
+      if (signed == null ||
+          ref.read(accountProvider).value?.activeAccountUuid !=
+              args.proposalAccountUuid) {
+        setState(() => _handedOff = false);
+        await cancel();
+        return;
+      }
+      payload = signed;
+    }
+    ref.read(sendStatusRoutePayloadProvider.notifier).retain(payload);
     unawaited(
-      context.push<void>(sendStatusRouteLocation(args.sendFlowId), extra: args),
+      context.push<void>(
+        sendStatusRouteLocation(args.sendFlowId),
+        extra: payload,
+      ),
     );
   }
 
@@ -747,20 +790,28 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (mounted && route?.isCurrent != false) context.pop();
   }
 
-  Widget guardReview(Widget child) => PopScope<Object?>(
-    canPop:
-        _released ||
-        _handedOff ||
-        (proposal == null && pendingCreation == null),
-    onPopInvokedWithResult: (didPop, _) {
-      if (didPop) {
-        unawaited(releaseAfterExit());
-      } else {
-        unawaited(cancel());
-      }
-    },
-    child: child,
-  );
+  Widget guardReview(Widget child) {
+    if (_desktopSigning && proposal != null) {
+      return SendReviewScreen.vaultKeystone(
+        args: proposal!,
+        vaultReview: child,
+      );
+    }
+    return PopScope<Object?>(
+      canPop:
+          _released ||
+          _handedOff ||
+          (proposal == null && pendingCreation == null),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          unawaited(releaseAfterExit());
+        } else {
+          unawaited(cancel());
+        }
+      },
+      child: child,
+    );
+  }
 
   @override
   void initState() {

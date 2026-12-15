@@ -8697,6 +8697,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumConfirm => 'Confirm';
 
   @override
+  String get postQuantumDepositFailed => 'Deposit failed';
+
+  @override
   String get postQuantumDepositFrom => 'Deposit from';
 
   @override
@@ -8745,6 +8748,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get postQuantumVisible =>
       'Assets in the post-quantum vault are not shielded, and are visible onchain';
+
+  @override
+  String get postQuantumWithdrawFailed => 'Withdrawal failed';
 
   @override
   String get postQuantumWithdrawMobileTitle => 'Withdraw from post-quantum';

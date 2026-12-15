@@ -8042,6 +8042,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumConfirm => '确认';
 
   @override
+  String get postQuantumDepositFailed => '存入失败';
+
+  @override
   String get postQuantumDepositFrom => '存入来源';
 
   @override
@@ -8089,6 +8092,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
+
+  @override
+  String get postQuantumWithdrawFailed => '提取失败';
 
   @override
   String get postQuantumWithdrawMobileTitle => '从后量子金库提取';

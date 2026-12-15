@@ -156,6 +156,16 @@ void withdrawTests() {
       routes: [
         GoRoute(path: '/', builder: (_, _) => const Text('Vault')),
         GoRoute(
+          path: '/deposit-review',
+          builder: (_, state) =>
+              QuantumVaultReviewRoute(args: state.extra! as SendReviewArgs),
+        ),
+        GoRoute(
+          path: '/send/keystone-sign',
+          builder: (_, _) => const Text('Keystone signing'),
+        ),
+        GoRoute(path: '/send/status', builder: (_, _) => const Text('Status')),
+        GoRoute(
           path: '/withdraw',
           builder: (_, _) => deposit
               ? const QuantumVaultMoveInRoute()
@@ -279,7 +289,125 @@ void withdrawTests() {
     });
   }
 
+  if (kAppFormFactor == AppFormFactor.desktop) {
+    testWidgets(
+      'Vault withdrawal cancels Keystone without sending or keeping inputs locked',
+      (tester) async {
+        final cleanup = _Cleanup();
+        final h = await mount(tester, cleanup: cleanup, keystone: true);
+        amountView(tester).controller.text = '0.3';
+        await tester.pump();
+        amountView(tester).onContinue!();
+        await tester.pumpAndSettle();
+        tester
+            .widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            )
+            .onConfirm!();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Confirm with Keystone'), findsOneWidget);
+        expect(h.container.read(sendStatusRoutePayloadProvider), isNull);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          cleanup.released.single.flowKind,
+          SendFlowKind.quantumSafeMoveOut,
+        );
+        expect(find.text('Vault'), findsOneWidget);
+      },
+    );
+  }
   if (kAppFormFactor == AppFormFactor.mobile) {
+    for (final deposit in [true, false]) {
+      for (final cancel in [true, false]) {
+        testWidgets(
+          'Vault waits for Keystone (deposit=$deposit, cancel=$cancel)',
+          (tester) async {
+            final cleanup = _Cleanup();
+            final h = await mount(
+              tester,
+              cleanup: cleanup,
+              keystone: true,
+              deposit: deposit,
+            );
+            if (deposit) {
+              unawaited(
+                h.router.push<void>(
+                  '/deposit-review',
+                  extra: SendReviewArgs(
+                    proposalId: BigInt.one,
+                    sendFlowId: 'deposit',
+                    proposalAccountUuid: 'a',
+                    address: 'test-receiver',
+                    addressType: 'quantum_safe',
+                    amountZatoshi: BigInt.from(30000000),
+                    feeZatoshi: BigInt.from(10000),
+                    needsSaplingParams: false,
+                    fundingPool: 'ironwood',
+                    flowKind: SendFlowKind.quantumSafeMoveIn,
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+              tester
+                  .widget<QuantumVaultReviewView>(
+                    find.byType(QuantumVaultReviewView),
+                  )
+                  .onConfirm!();
+            } else {
+              amountView(tester).controller.text = '0.3';
+              await tester.pump();
+              amountView(tester).onContinue!();
+              await tester.pumpAndSettle();
+              tester
+                  .widget<QuantumVaultMoveOutView>(
+                    find.byType(QuantumVaultMoveOutView),
+                  )
+                  .onConfirm!();
+            }
+            await tester.pumpAndSettle();
+            expect(find.text('Keystone signing'), findsOneWidget);
+            expect(h.container.read(sendStatusRoutePayloadProvider), isNull);
+            final args = h.router.state.extra! as SendReviewArgs;
+            expect(
+              args.flowKind,
+              deposit
+                  ? SendFlowKind.quantumSafeMoveIn
+                  : SendFlowKind.quantumSafeMoveOut,
+            );
+            final signed = KeystoneBroadcastArgs(
+              reviewArgs: args,
+              quantumSafe: true,
+              pcztWithProofs: const [],
+              pcztWithSignatures: const [
+                [1],
+              ],
+            );
+            h.router.pop(cancel ? null : signed);
+            await tester.pumpAndSettle();
+            if (cancel) {
+              expect(cleanup.released, [args]);
+              expect(find.text('Status'), findsNothing);
+              expect(
+                find.byType(
+                  deposit ? QuantumVaultReviewRoute : QuantumVaultMoveOutRoute,
+                ),
+                findsNothing,
+              );
+            } else {
+              expect(h.router.state.extra, same(signed));
+              expect(
+                h.container.read(sendStatusRoutePayloadProvider),
+                same(signed),
+              );
+              expect(find.text('Status'), findsOneWidget);
+              expect(cleanup.released, isEmpty);
+            }
+          },
+        );
+      }
+    }
     testWidgets('price skeleton only appears during an uncached lookup', (
       tester,
     ) async {

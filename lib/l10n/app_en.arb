@@ -11109,13 +11109,17 @@
   "@postQuantumConfirm": {
     "description": "Post-quantum flow: postQuantumConfirm. Figma-authored copy."
   },
+  "postQuantumDepositFailed": "Deposit failed",
+  "@postQuantumDepositFailed": {
+    "description": "Status heading when a post-quantum vault deposit fails."
+  },
   "postQuantumDepositFrom": "Deposit from",
   "@postQuantumDepositFrom": {
     "description": "Post-quantum vault: postQuantumDepositFrom. Figma-authored UI copy."
   },
   "postQuantumDeposited": "Deposited to\npost-quantum vault",
   "@postQuantumDeposited": {
-    "description": "Mobile success heading after a vault deposit is broadcast."
+    "description": "Success heading after a vault deposit is broadcast."
   },
   "postQuantumEntireBalance": "Entire balance",
   "@postQuantumEntireBalance": {
@@ -11179,6 +11183,10 @@
   "@postQuantumVisible": {
     "description": "Post-quantum vault: postQuantumVisible. Figma-authored UI copy."
   },
+  "postQuantumWithdrawFailed": "Withdrawal failed",
+  "@postQuantumWithdrawFailed": {
+    "description": "Status heading when a post-quantum vault withdrawal fails."
+  },
   "postQuantumWithdrawMobileTitle": "Withdraw from post-quantum",
   "@postQuantumWithdrawMobileTitle": {
     "description": "Compact title on the mobile vault withdrawal page."
@@ -11189,7 +11197,7 @@
   },
   "postQuantumWithdrawn": "Withdrawn from\npost-quantum vault",
   "@postQuantumWithdrawn": {
-    "description": "Mobile success heading after a vault withdrawal is broadcast."
+    "description": "Success heading after a vault withdrawal is broadcast."
   },
   "privacyBalanceHiddenSaveFailed": "Balance hidden, but the setting couldn't be saved.",
   "@privacyBalanceHiddenSaveFailed": {

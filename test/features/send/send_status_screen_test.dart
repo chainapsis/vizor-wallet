@@ -424,6 +424,84 @@ void main() {
     },
   );
 
+  for (final deposit in [false, true]) {
+    for (final success in [false, true]) {
+      testWidgets(
+        'Keystone Vault receipt (deposit=$deposit, success=$success)',
+        (tester) async {
+          final args = _reviewArgs(
+            addressType: deposit ? 'quantum_safe' : 'unified',
+            fundingPool: deposit ? 'ironwood' : 'quantum_safe_only',
+            flowKind: deposit
+                ? SendFlowKind.quantumSafeMoveIn
+                : SendFlowKind.quantumSafeMoveOut,
+          );
+          final signed = KeystoneBroadcastArgs(
+            reviewArgs: args,
+            quantumSafe: true,
+            pcztWithProofs: const [],
+            pcztWithSignatures: const [
+              [1],
+            ],
+          );
+          await _setDesktopViewport(tester);
+          await tester.pumpWidget(
+            _harness(
+              args,
+              isHardware: true,
+              keystone: signed,
+              broadcastRunner:
+                  ({
+                    required ref,
+                    required l10n,
+                    required args,
+                    keystone,
+                    ledger,
+                    required confirmSaplingParamsDownload,
+                    shouldAbort,
+                  }) async {
+                    expect(keystone, same(signed));
+                    return SendBroadcastOutcome(
+                      phase: success
+                          ? SendBroadcastPhase.succeeded
+                          : SendBroadcastPhase.failed,
+                      proposalConsumed: true,
+                      txid: success ? 'txid-1' : null,
+                      error: success ? null : 'Broadcast failed',
+                    );
+                  },
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              success
+                  ? (deposit
+                        ? 'Deposited to\npost-quantum vault'
+                        : 'Withdrawn from\npost-quantum vault')
+                  : (deposit ? 'Deposit failed' : 'Withdrawal failed'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(
+              ValueKey(
+                success ? 'send_status_completed' : 'send_status_failed',
+              ),
+            ),
+            findsOneWidget,
+          );
+          if (deposit) expect(find.text('Post-quantum'), findsOneWidget);
+          await tester.tap(find.text('Back'));
+          await tester.pumpAndSettle();
+          expect(find.text('vault-route'), findsOneWidget);
+        },
+      );
+    }
+  }
+
   testWidgets('the Vault status toolbar returns to the Vault', (tester) async {
     rustApi.executeResult = _executeResult(status: 'broadcasted');
     await _setDesktopViewport(tester);
