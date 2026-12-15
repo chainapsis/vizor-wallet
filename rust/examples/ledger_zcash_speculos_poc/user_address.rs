@@ -11,7 +11,7 @@ use orchard::{
     Note,
 };
 use pczt::Pczt;
-use zcash_address::unified::{Address, Encoding, Receiver};
+use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
 use zcash_primitives::transaction::builder::PcztParts;
 use zcash_protocol::consensus::{BranchId, MainNetwork};
 
@@ -345,9 +345,12 @@ fn address_fragments(screens: &[String]) -> String {
 }
 
 fn ua(receivers: Vec<Receiver>) -> String {
-    Address::try_from_items(receivers)
-        .unwrap()
-        .encode(&NetworkType::Main)
+    Address::try_from_items(
+        Revision::R0,
+        receivers.into_iter().map(Uitem::Data).collect(),
+    )
+    .unwrap()
+    .encode(&NetworkType::Main)
 }
 
 fn shielded(
@@ -418,7 +421,11 @@ fn shielded(
         consensus_branch_id: BranchId::Nu6_3,
         lock_time: 0,
         expiry_height: BlockHeight::from_u32(0),
+        // Each fixture spends 100,000 zatoshis and returns 90,000 in outputs.
+        fee: Zatoshis::const_from_u64(10_000),
+        zip233_amount: Zatoshis::ZERO,
         transparent: None,
+        pq_transparent: None,
         sapling: None,
         orchard: None,
         ironwood: Some(bundle),

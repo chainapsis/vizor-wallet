@@ -1,8 +1,11 @@
+import '../../features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../feedback/app_review.dart';
+import '../../features/quantum_safe/quantum_safe_move_in.dart';
+import '../../features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../../features/donation/donation_config.dart';
 import '../../features/donation/screens/donation_screen.dart';
 import '../../features/donation/screens/mobile/mobile_donation_review_screen.dart';
@@ -36,6 +39,7 @@ import '../../features/payment_links/providers/payment_link_cards_provider.dart'
 import '../../features/payment_links/screens/payment_links_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import '../../features/receive/screens/mobile/mobile_receive_screen.dart';
+import '../../features/receive/widgets/receive_address_widgets.dart';
 import '../../features/address_book/screens/mobile/mobile_address_book_screen.dart';
 import '../../features/activity/screens/mobile/mobile_swap_activity_detail_screen.dart';
 import '../../features/activity/screens/mobile/mobile_transaction_status_screen.dart';
@@ -52,6 +56,7 @@ import '../../features/send/services/send_flow.dart'
         LedgerBroadcastArgs,
         SendReviewArgs,
         sanitisePaymentRequestLabel;
+import '../../features/send/models/send_funding.dart';
 import '../../features/send/models/send_prefill_args.dart';
 import '../../features/send/screens/mobile/mobile_send_screen.dart';
 import '../../features/send/screens/mobile/mobile_send_status_screen.dart';
@@ -65,7 +70,7 @@ import '../../features/settings/screens/mobile/mobile_settings_screen.dart';
 import '../../features/settings/screens/mobile/mobile_viewing_key_screen.dart';
 import '../../features/swap/screens/mobile/mobile_swap_screen.dart';
 import '../../features/voting/screens/mobile/mobile_voting_screens.dart';
-import '../config/swap_feature_config.dart';
+import '../config/swap_navigation_config.dart';
 import '../l10n/l10n.dart';
 import '../layout/mobile/app_mobile_shell.dart';
 import '../layout/mobile/covered_route_keyboard_hold.dart';
@@ -230,6 +235,63 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileExplorerScreen()),
     ),
+    GoRoute(
+      path: kQuantumSafeStorageRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultStorageRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeHowItWorksRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumSafeHowItWorksScreen(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeMoveInRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultMoveInRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumSafeBeforeMoveRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: switch (state.extra) {
+          final QuantumVaultMoveDraft draft => QuantumVaultBeforeMoveRoute(
+            draft: draft,
+          ),
+          _ => const QuantumVaultMoveInRoute(),
+        },
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultMoveOutRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultMoveOutRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultAddressRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: const QuantumVaultAddressRoute(),
+      ),
+    ),
+    GoRoute(
+      path: kQuantumVaultReviewRoute,
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: switch (state.extra) {
+          final SendReviewArgs args => QuantumVaultReviewRoute(args: args),
+          _ => const QuantumVaultMoveInRoute(),
+        },
+      ),
+    ),
     // The Set New Passcode frames also drop the tab bar — same
     // full-screen push pattern.
     GoRoute(
@@ -256,6 +318,9 @@ List<RouteBase> _walletRoutes() {
           key: payloadScopedPageKey(state, prefill?.id),
           child: MobileSendScreen(
             useRouteSteps: true,
+            initialFundingPool: prefill?.fromVault == true
+                ? SendFunding.vault.pool
+                : null,
             initialRecipient:
                 prefill?.address ?? (extra is String ? extra : null),
             initialAmountStep: prefill?.source == kPaymentUriPrefillSource,
@@ -584,7 +649,11 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         maxContentWidth: MobileReceiveScreen.maximumWideWidth,
-        child: const MobileReceiveScreen(),
+        child: MobileReceiveScreen(
+          initialType: state.uri.queryParameters['pool'] == 'transparent'
+              ? ReceiveAddressType.transparent
+              : ReceiveAddressType.shielded,
+        ),
       ),
     ),
     // Opened with the address it requests to, snapshotted by the caller.
@@ -880,7 +949,7 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
   String _nativeSelectedPath() {
     final visible = [
       for (final tab in widget.tabs)
-        if (ref.read(swapFeatureEnabledProvider) || tab.path != '/swap') tab,
+        if (ref.read(swapNavigationVisibleProvider) || tab.path != '/swap') tab,
     ];
     final requested = GoRouter.of(
       context,
@@ -906,10 +975,10 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
     final tabs = widget.tabs;
     final navigationShell = widget.navigationShell;
 
-    final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
+    final swapNavigationVisible = ref.watch(swapNavigationVisibleProvider);
     final visibleTabs = [
       for (final tab in tabs)
-        if (swapFeatureEnabled || tab.path != '/swap') tab,
+        if (swapNavigationVisible || tab.path != '/swap') tab,
     ];
     final currentBranchIndex = navigationShell.currentIndex;
     final currentTab =
@@ -951,7 +1020,10 @@ class _MobileTabShellState extends ConsumerState<_MobileTabShell> {
             final requestedPath = GoRouter.of(
               context,
             ).routeInformationProvider.value.uri.path;
-            final requestedTabScope = visibleTabs.any(
+            // A policy update can hide the current Swap item without leaving
+            // its route. Let users exit that branch; native tab handlers still
+            // validate selected destinations against the visible items.
+            final requestedTabScope = tabs.any(
               (tab) => tab.path == requestedPath,
             );
             if (!requestedTabScope ||

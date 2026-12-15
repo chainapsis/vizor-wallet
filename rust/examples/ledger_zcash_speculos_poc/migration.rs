@@ -162,7 +162,7 @@ impl BlockSource for FixtureBlocks {
         mut with_block: F,
     ) -> Result<(), Error<WalletErrT, Self::Error>>
     where
-        F: FnMut(CompactBlock) -> Result<(), Error<WalletErrT, Self::Error>>,
+        F: FnMut(&CompactBlock) -> Result<(), Error<WalletErrT, Self::Error>>,
     {
         for block in self
             .0
@@ -172,7 +172,7 @@ impl BlockSource for FixtureBlocks {
             })
             .take(limit.unwrap_or(usize::MAX))
         {
-            with_block(block.clone())?;
+            with_block(block)?;
         }
         Ok(())
     }

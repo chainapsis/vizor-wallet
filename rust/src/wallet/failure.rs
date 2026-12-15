@@ -63,6 +63,9 @@ pub enum FailureCode {
     /// A Gift Card group with more actions in one pool than the Ledger can
     /// sign.
     PaymentLinkBatchLedgerTooLarge,
+    /// From NU8 a transaction cannot add value to the Sapling pool, so this
+    /// payment can never be sent. The recipient needs another address.
+    SaplingDepositAfterNu8,
 }
 
 /// An error message, and what the caller should do about it when that is

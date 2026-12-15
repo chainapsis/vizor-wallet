@@ -135,6 +135,11 @@ pub(super) fn parse_pczt_with_viewing_key(
     bytes: &[u8],
     viewing_key: Option<&FullViewingKey>,
 ) -> Result<ParsedPczt, String> {
+    // The Ledger app cannot yet derive the registered ZIP 32 keys needed to
+    // recover Bonsai receivers from the seed.
+    if crate::wallet::sync::is_bonsai_pczt(bytes) {
+        return Err("Ledger Bonsai signing is unavailable for this wallet derivation".into());
+    }
     let pczt = Pczt::parse(bytes).map_err(|e| format!("PCZT parse failed: {e:?}"))?;
 
     if !pczt.sapling().spends().is_empty() || !pczt.sapling().outputs().is_empty() {
@@ -873,7 +878,10 @@ mod tests {
             consensus_branch_id: branch,
             lock_time: 0,
             expiry_height: BlockHeight::from_u32(0),
+            fee: zcash_protocol::value::Zatoshis::ZERO,
+            zip233_amount: zcash_protocol::value::Zatoshis::ZERO,
             transparent: None,
+            pq_transparent: None,
             sapling: None,
             orchard,
             ironwood,
@@ -912,10 +920,13 @@ mod tests {
     }
 
     fn fixture_address(scope: Scope) -> String {
-        use zcash_address::unified::{Address, Encoding};
-        Address::try_from_items(vec![Receiver::Orchard(
-            fixture_key().address_at(1u32, scope).to_raw_address_bytes(),
-        )])
+        use zcash_address::unified::{Address, Encoding, Revision, Uitem};
+        Address::try_from_items(
+            Revision::R0,
+            vec![Uitem::Data(Receiver::Orchard(
+                fixture_key().address_at(1u32, scope).to_raw_address_bytes(),
+            ))],
+        )
         .unwrap()
         .encode(&zcash_protocol::consensus::NetworkType::Main)
     }
@@ -1157,6 +1168,14 @@ mod tests {
         assert_eq!(
             bundle_version_for(BranchId::Nu6_3, ValuePool::Ironwood).unwrap(),
             BundleVersion::ironwood_v3()
+        );
+    }
+
+    #[test]
+    fn refuses_bonsai_before_building_device_commands() {
+        assert_eq!(
+            parse_pczt(b"PCZT\x04\x00\x00\x00").unwrap_err(),
+            "Ledger Bonsai signing is unavailable for this wallet derivation"
         );
     }
 

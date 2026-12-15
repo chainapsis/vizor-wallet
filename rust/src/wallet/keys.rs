@@ -33,6 +33,11 @@ use crate::wallet::{
     network::WalletNetwork,
 };
 
+#[cfg(feature = "bonsai-regtest")]
+mod bonsai;
+#[cfg(feature = "bonsai-regtest")]
+pub(crate) use bonsai::{cached_bonsai_receive_address, receive_bonsai_address};
+
 pub(crate) const DUPLICATE_SOFTWARE_ACCOUNT_MESSAGE: &str =
     "This account is already in your wallet.";
 const DUPLICATE_KEYSTONE_ACCOUNT_MESSAGE: &str = "This Keystone account is already in your wallet.";
@@ -73,6 +78,14 @@ impl HardwareSignerKind {
         }
     }
 
+    pub(crate) fn from_key_source(source: Option<&str>) -> Option<Self> {
+        match source {
+            Some(KEY_SOURCE_KEYSTONE) => Some(Self::Keystone),
+            Some(KEY_SOURCE_LEDGER) => Some(Self::Ledger),
+            _ => None,
+        }
+    }
+
     fn key_source(self) -> &'static str {
         match self {
             Self::Keystone => KEY_SOURCE_KEYSTONE,
@@ -82,11 +95,7 @@ impl HardwareSignerKind {
 }
 
 pub(crate) fn hardware_signer_kind(source: &AccountSource) -> Option<HardwareSignerKind> {
-    match source.key_source() {
-        Some(KEY_SOURCE_KEYSTONE) => Some(HardwareSignerKind::Keystone),
-        Some(KEY_SOURCE_LEDGER) => Some(HardwareSignerKind::Ledger),
-        _ => None,
-    }
+    HardwareSignerKind::from_key_source(source.key_source())
 }
 
 fn map_account_import_error(
@@ -231,10 +240,32 @@ pub fn parse_network(network: &str) -> Result<WalletNetwork, String> {
     WalletNetwork::from_str(network).ok_or_else(|| format!("Unknown network: {network}"))
 }
 
+/// Common 7 changes PQ receiver encoding and fixes the recovery window at ten.
+/// The prototype used the same SDK migration UUID for incompatible tables.
+/// Preserve that database and require an explicit re-import into a fresh regtest wallet.
+fn reject_legacy_bonsai_schema(path: &str) -> Result<(), String> {
+    if !Path::new(path).exists() {
+        return Ok(());
+    }
+    let conn = open_readonly_conn_with_timeout(path, Some(READ_DB_BUSY_TIMEOUT))?;
+    let legacy: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='bonsai_keys')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if legacy {
+        return Err("This wallet uses the earlier Bonsai regtest format. Preserve its database and seed, then import into a separate wallet on the matching new regtest chain. No wallet data was deleted.".into());
+    }
+    Ok(())
+}
+
 /// Initialize the wallet database schema. Idempotent — safe to call multiple times.
 /// Called without seed to avoid SeedNotRelevant errors when only Imported accounts exist.
 pub fn ensure_db_initialized(db_path: &str, network: WalletNetwork) -> Result<(), String> {
     with_wallet_db_write_lock("keys.ensure_db_initialized", || {
+        reject_legacy_bonsai_schema(db_path)?;
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, None).map_err(|e| format!("Failed to init wallet DB: {e}"))?;
         ensure_mined_transaction_history(&open_wallet_raw_conn_with_timeout(
@@ -283,6 +314,7 @@ fn ensure_db_initialized_with_seed(
     seed: &SecretVec<u8>,
 ) -> Result<(), String> {
     with_wallet_db_write_lock("keys.ensure_db_initialized_with_seed", || {
+        reject_legacy_bonsai_schema(db_path)?;
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, Some(SecretVec::new(seed.expose_secret().to_vec())))
             .map_err(|e| format!("Failed to init wallet DB: {e}"))?;
@@ -805,7 +837,9 @@ pub fn software_account_uuid_for_seed(
     seed: &SecretVec<u8>,
     account_index: u32,
 ) -> Result<Option<String>, String> {
-    let expected = software_account_ufvk(network, seed, account_index)?.encode(&network);
+    let expected = software_account_ufvk(network, seed, account_index)?
+        .encode(&network)
+        .map_err(|e| format!("Unable to encode derived viewing key: {e:?}"))?;
     let db = open_wallet_db_for_read(db_path, network)?;
     let account_ids = db
         .get_account_ids()
@@ -817,7 +851,11 @@ pub fn software_account_uuid_for_seed(
             .ok_or_else(|| format!("Account not found: {}", id.expose_uuid()))?;
         if account
             .ufvk()
-            .is_some_and(|ufvk| ufvk.encode(&network) == expected)
+            .map(|ufvk| ufvk.encode(&network))
+            .transpose()
+            .map_err(|e| format!("Unable to encode account viewing key: {e:?}"))?
+            .as_ref()
+            == Some(&expected)
         {
             return Ok(Some(id.expose_uuid().to_string()));
         }
@@ -843,11 +881,7 @@ pub fn list_accounts(db_path: &str, _network: WalletNetwork) -> Result<Vec<Accou
         .query_map([], |row| {
             let uuid: Vec<u8> = row.get(0)?;
             let key_source: Option<String> = row.get(4)?;
-            let signer = match key_source.as_deref() {
-                Some(KEY_SOURCE_KEYSTONE) => Some(HardwareSignerKind::Keystone),
-                Some(KEY_SOURCE_LEDGER) => Some(HardwareSignerKind::Ledger),
-                _ => None,
-            };
+            let signer = HardwareSignerKind::from_key_source(key_source.as_deref());
             Ok((
                 uuid,
                 row.get::<_, Option<String>>(1)?,
@@ -985,7 +1019,11 @@ pub fn get_account_export_metadata(
 
     let is_hardware = hardware_signer_kind(account.source()).is_some();
     let hardware_ufvk = if is_hardware {
-        account.ufvk().map(|ufvk| ufvk.encode(&network))
+        account
+            .ufvk()
+            .map(|ufvk| ufvk.encode(&network))
+            .transpose()
+            .map_err(|error| format!("Unable to encode account viewing key: {error:?}"))?
     } else {
         None
     };
@@ -1153,6 +1191,8 @@ fn delete_account_rows(
             .map_err(|e| format!("Failed to delete account: {e}"))?;
     }
 
+    #[cfg(feature = "bonsai-regtest")]
+    bonsai::delete_cached_address(&tx, account_uuid_bytes)?;
     addresses::delete_account(&tx, account_uuid_bytes)?;
     crate::wallet::balance_cache::delete_account(&tx, account_uuid_bytes)?;
     crate::wallet::sync_engine::ledger_discovery::delete_account(&tx, account_uuid_bytes)?;
@@ -1388,8 +1428,11 @@ pub fn get_account_viewing_keys(
     let ufvk = account.ufvk().ok_or("Account does not have a UFVK")?;
 
     Ok((
-        ufvk.encode(&network),
-        ufvk.to_unified_incoming_viewing_key().encode(&network),
+        ufvk.encode(&network)
+            .map_err(|e| format!("Unable to encode full viewing key: {e:?}"))?,
+        ufvk.to_unified_incoming_viewing_key()
+            .encode(&network)
+            .map_err(|e| format!("Unable to encode incoming viewing key: {e:?}"))?,
     ))
 }
 
@@ -1545,6 +1588,14 @@ pub fn wallet_exists(db_path: &str) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) fn test_legacy_ufvk(
+    items: Vec<zcash_address::unified::Fvk>,
+) -> Result<zcash_address::unified::Ufvk, zcash_address::unified::ParseError> {
+    use zcash_address::unified::{Encoding, Revision, Ufvk, Uitem};
+    Ufvk::try_from_items(Revision::R0, items.into_iter().map(Uitem::Data).collect())
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1606,7 +1657,7 @@ mod tests {
     }
 
     fn hardware_style_ufvk(seed: &SecretVec<u8>, account_index: zip32::AccountId) -> String {
-        use zcash_address::unified::{Encoding, Fvk, Ufvk};
+        use zcash_address::unified::{Encoding, Fvk};
         use zcash_protocol::consensus::NetworkType;
 
         let full_ufvk = UnifiedSpendingKey::from_seed(
@@ -1623,9 +1674,12 @@ mod tests {
             .serialize()
             .try_into()
             .unwrap();
-        Ufvk::try_from_items(vec![Fvk::Orchard(orchard_fvk), Fvk::P2pkh(transparent_fvk)])
-            .unwrap()
-            .encode(&NetworkType::Main)
+        crate::wallet::keys::test_legacy_ufvk(vec![
+            Fvk::Orchard(orchard_fvk),
+            Fvk::P2pkh(transparent_fvk),
+        ])
+        .unwrap()
+        .encode(&NetworkType::Main)
     }
 
     #[test]
@@ -1824,10 +1878,13 @@ mod tests {
                 init_db_and_create_account(db_path_str, network, &seed, None, "test").unwrap();
             let (ufvk, uivk) = get_account_viewing_keys(db_path_str, network, &uuid).unwrap();
             let expected = software_account_ufvk(network, &seed, 0).unwrap();
-            assert_eq!(ufvk, expected.encode(&network));
+            assert_eq!(ufvk, expected.encode(&network).unwrap());
             assert_eq!(
                 uivk,
-                expected.to_unified_incoming_viewing_key().encode(&network)
+                expected
+                    .to_unified_incoming_viewing_key()
+                    .encode(&network)
+                    .unwrap()
             );
             assert!(uivk.starts_with(if network == WalletNetwork::Main {
                 "uivk1"
@@ -1889,7 +1946,7 @@ mod tests {
         let expected = UnifiedFullViewingKey::decode(&WalletNetwork::Main, &ufvk_string)
             .unwrap()
             .to_unified_incoming_viewing_key();
-        assert_eq!(incoming, expected.encode(&WalletNetwork::Main));
+        assert_eq!(incoming, expected.encode(&WalletNetwork::Main).unwrap());
     }
 
     #[test]
@@ -2217,7 +2274,7 @@ mod tests {
 
     #[test]
     fn test_get_next_available_address_rotates_keystone_style_imported_account() {
-        use zcash_address::unified::{Encoding, Fvk, Ufvk};
+        use zcash_address::unified::{Encoding, Fvk};
         use zcash_protocol::consensus::NetworkType;
 
         let temp_dir = tempfile::tempdir().unwrap();
@@ -2241,10 +2298,12 @@ mod tests {
             .serialize()
             .try_into()
             .unwrap();
-        let keystone_style_ufvk =
-            Ufvk::try_from_items(vec![Fvk::Orchard(orchard_fvk), Fvk::P2pkh(transparent_fvk)])
-                .unwrap()
-                .encode(&NetworkType::Main);
+        let keystone_style_ufvk = crate::wallet::keys::test_legacy_ufvk(vec![
+            Fvk::Orchard(orchard_fvk),
+            Fvk::P2pkh(transparent_fvk),
+        ])
+        .unwrap()
+        .encode(&NetworkType::Main);
         let seed_fingerprint = SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -2337,7 +2396,8 @@ mod tests {
         .unwrap();
         let ufvk_string = usk
             .to_unified_full_viewing_key()
-            .encode(&WalletNetwork::Main);
+            .encode(&WalletNetwork::Main)
+            .unwrap();
         let seed_fingerprint = SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -2428,7 +2488,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main);
+        .encode(&WalletNetwork::Main)
+        .unwrap();
         let (invalid_uuid, _) = import_hardware_account(
             db_path_str,
             WalletNetwork::Main,
@@ -2569,7 +2630,7 @@ mod tests {
         )
         .unwrap();
         let ufvk = usk.to_unified_full_viewing_key();
-        let ufvk_string = ufvk.encode(&WalletNetwork::Main);
+        let ufvk_string = ufvk.encode(&WalletNetwork::Main).unwrap();
         let seed_fingerprint = SeedFingerprint::from_seed(seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -2679,7 +2740,8 @@ mod tests {
         )
         .unwrap()
         .to_unified_full_viewing_key()
-        .encode(&WalletNetwork::Main);
+        .encode(&WalletNetwork::Main)
+        .unwrap();
         let seed_fingerprint = SeedFingerprint::from_seed(ledger_seed.expose_secret())
             .unwrap()
             .to_bytes();
@@ -3545,6 +3607,45 @@ mod tests {
             rusqlite::params![transaction_id, account_id, address, height, address_id],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn voting_and_vizor_read_the_same_funded_wallet() {
+        use zcash_voting::{SqliteWalletDbOpener, WalletDbOpener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let seed = mnemonic_to_seed(&generate_mnemonic()).unwrap();
+        let (uuid, _) =
+            init_db_and_create_account(path, WalletNetwork::Regtest, &seed, None, "Regtest")
+                .unwrap();
+        open_wallet_db_for_mutation(path, WalletNetwork::Regtest)
+            .unwrap()
+            .update_chain_tip(11.into())
+            .unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let (id, address, _) = external_transparent_address_row(&conn, &uuid, 0);
+        mark_transparent_address_received(&conn, &uuid, id, &address, 1);
+        drop(conn);
+
+        let voting = SqliteWalletDbOpener::new(path, zcash_voting::Network::Regtest)
+            .open_for_read()
+            .unwrap();
+        let wallet = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
+        let mut txid = [0u8; 32];
+        txid[0] = 0xab;
+        txid[31] = 1;
+        let txid = zcash_primitives::transaction::TxId::from_bytes(txid);
+        assert_eq!(
+            voting.get_account_ids().unwrap(),
+            vec![parse_account_uuid(&uuid).unwrap()]
+        );
+        assert_eq!(wallet.get_tx_height(txid).unwrap(), Some(11.into()));
+        assert_eq!(
+            voting.get_tx_height(txid).unwrap(),
+            wallet.get_tx_height(txid).unwrap()
+        );
     }
 
     #[test]

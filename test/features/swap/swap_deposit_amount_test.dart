@@ -1,15 +1,26 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
-import 'package:zcash_wallet/src/providers/account_provider.dart';
-import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_deposit_sender.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_hardware_signing_service.dart';
+import 'package:zcash_wallet/src/features/swap/providers/swap_max_amount_estimator.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../../fakes/fake_sync_notifier.dart';
+import '../../support/wallet_path_read_blocker.dart';
 
 void main() {
   late _RustApiFake rustApi;
@@ -102,6 +113,63 @@ void main() {
       throwsA(isA<StateError>()),
     );
   });
+
+  test(
+    'Swap and Pay use shielded notes for Max, preflight and both signers',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('swap-funding-');
+      addTearDown(() => dir.delete(recursive: true));
+      WalletPathReadBlocker().complete(dir.path);
+      FlutterSecureStorage.setMockInitialValues({kWalletDbNameKey: 'test.db'});
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrap),
+          syncProvider.overrideWith(() => FakeSyncNotifier()),
+          rpcEndpointFailoverProvider.overrideWith(_Endpoint.new),
+          receiveAddressServiceProvider.overrideWithValue(_Addresses()),
+          ironwoodMigrationAwareDisplaySpendableProvider(
+            'account-1',
+          ).overrideWithValue(BigInt.from(100000)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final amount = BigInt.from(100000);
+      final sender = container.read(swapDepositSenderProvider);
+      final quote = _quote(sellAmountBaseUnits: amount);
+      await container
+          .read(swapMaxAmountEstimatorProvider)
+          .estimateMaxZecSellAmount(accountUuid: 'account-1');
+      expect(rustApi.feePools, isNotEmpty);
+      expect(rustApi.feePools, everyElement('shielded_only'));
+      rustApi.feePools.clear();
+      await sender.estimateZecDepositFee(
+        accountUuid: 'account-1',
+        quote: quote,
+      );
+      expect(rustApi.feePools, ['shielded_only']);
+
+      // Stop before either signer is invoked.
+      final stopped = StateError('stop at proposal');
+      rustApi.proposalFailure = stopped;
+      await expectLater(
+        sender.sendZecDeposit(accountUuid: 'account-1', quote: quote),
+        throwsA(same(stopped)),
+      );
+      await expectLater(
+        container
+            .read(swapHardwareSigningServiceProvider)
+            .createZecDepositPczt(
+              accountUuid: 'account-1',
+              intent: _intent(
+                sellAmount: '0.001 ZEC',
+                sellAmountBaseUnits: amount,
+              ),
+            ),
+        throwsA(same(stopped)),
+      );
+      expect(rustApi.proposalPools, ['shielded_only', 'shielded_only']);
+    },
+  );
 
   test('hardware ZEC deposit rejects TEX before proposal', () async {
     final container = ProviderContainer(
@@ -203,7 +271,44 @@ SwapIntent _intent({
   );
 }
 
+class _Endpoint extends RpcEndpointFailoverNotifier {
+  @override
+  RpcEndpointFailoverState build() => RpcEndpointFailoverState(
+    primary: _bootstrap.rpcEndpointConfig,
+    current: _bootstrap.rpcEndpointConfig,
+    fallbackCandidates: const [],
+  );
+
+  @override
+  Future<RpcEndpointConfig> ensureReady() async => state.current;
+}
+
+class _Addresses extends Fake implements ReceiveAddressService {
+  @override
+  Future<String> loadTransparentReceiveAddress({
+    required String accountUuid,
+  }) async => 't1estimate';
+}
+
 class _RustApiFake implements RustLibApi {
+  final feePools = <String?>[];
+  final proposalPools = <String?>[];
+  StateError? proposalFailure;
+
+  @override
+  Future<BigInt> crateApiSyncEstimateFee({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+    String? memo,
+    String? fundingPool,
+  }) async {
+    feePools.add(fundingPool);
+    return BigInt.from(10000);
+  }
+
   List<String>? releaseEvents;
 
   @override
@@ -220,6 +325,9 @@ class _RustApiFake implements RustLibApi {
   String? lastValidatedNetwork;
 
   void reset() {
+    feePools.clear();
+    proposalPools.clear();
+    proposalFailure = null;
     releaseEvents = null;
     proposeSendCalls = 0;
     lastValidatedNetwork = null;
@@ -254,8 +362,11 @@ class _RustApiFake implements RustLibApi {
     required String toAddress,
     required BigInt amountZatoshi,
     String? memo,
+    String? fundingPool,
   }) async {
     proposeSendCalls++;
+    proposalPools.add(fundingPool);
+    if (proposalFailure case final failure?) throw failure;
     return ProposalResult(
       proposalId: BigInt.one,
       needsSaplingParams: false,

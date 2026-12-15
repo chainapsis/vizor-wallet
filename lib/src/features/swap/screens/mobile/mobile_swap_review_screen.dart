@@ -28,7 +28,10 @@ import '../../providers/swap_state_provider.dart';
 import '../../widgets/mobile/mobile_swap_review_content.dart';
 import '../../widgets/swap_confidential_ui.dart';
 import '../swap_review_screen.dart'
-    show swapReviewFiatTextForAsset, swapReviewQuoteExceedsAvailableZec;
+    show
+        swapReviewFiatTextForAsset,
+        swapReviewQuoteExceedsAvailableZec,
+        swapReviewWaitLabel;
 import 'mobile_swap_keystone_sign_screen.dart';
 import 'mobile_swap_ledger_sign_screen.dart';
 
@@ -337,19 +340,30 @@ class _MobileSwapReviewScreenState
       accountState,
       swapState.reviewAccountUuid,
     );
-    final startBlockedReason =
-        swapIronwoodOnlyShortfallMessage(
-          context.l10n,
-          funding,
-          exceeds,
-          payment: widget.payMode,
-          privacyModeEnabled: ref.watch(privacyModeProvider),
-        ) ??
-        (exceeds(funding.spendable)
-            ? widget.payMode
-                  ? context.l10n.commonPayInsufficientZec
-                  : context.l10n.swapReviewInsufficientZecSwap
-            : null);
+    final reviewWait =
+        (_expiryRemaining != null && _expiryRemaining! <= Duration.zero
+        ? null
+        : swapReviewWaitLabel(
+            context,
+            ref,
+            swapState,
+            accountState?.activeAccountUuid,
+            funding.spendable,
+          ));
+    final startBlockedReason = reviewWait != null || swapState.quoteExpired
+        ? null
+        : swapIronwoodOnlyShortfallMessage(
+                context.l10n,
+                funding,
+                exceeds,
+                payment: widget.payMode,
+                privacyModeEnabled: ref.watch(privacyModeProvider),
+              ) ??
+              (exceeds(funding.spendable)
+                  ? widget.payMode
+                        ? context.l10n.commonPayInsufficientZec
+                        : context.l10n.swapReviewInsufficientZecSwap
+                  : null);
     _ensureExpiryTicker(widget.payMode ? quote : null);
     final paymentQuoteExpired =
         swapState.quoteExpired ||
@@ -489,6 +503,7 @@ class _MobileSwapReviewScreenState
                 ),
                 child: widget.payMode
                     ? MobilePayReviewActions(
+                        waitLabel: reviewWait,
                         expired: paymentQuoteExpired,
                         starting:
                             !inactiveReview &&
@@ -500,6 +515,7 @@ class _MobileSwapReviewScreenState
                         onCancel: _returnToSwap,
                       )
                     : MobileSwapReviewActions(
+                        waitLabel: reviewWait,
                         expired: swapState.quoteExpired,
                         starting:
                             !inactiveReview &&

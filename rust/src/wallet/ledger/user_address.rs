@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 
 use zcash_address::{
-    unified::{self, Container, Encoding, Receiver},
+    unified::{self, Container, Encoding, Receiver, Revision, Uitem},
     ConversionError, TryFromAddress, ZcashAddress,
 };
 use zcash_protocol::consensus::NetworkType;
@@ -110,7 +110,10 @@ pub(super) fn checked_user_address(
         );
     }
     let mut receivers = ua.items();
-    // Vizor's address crate accepts R0 UAs; unknown items cannot be reproduced by the app.
+    // The Ledger extension can only reconstruct R0 addresses with known receivers.
+    if ua.revision() != Revision::R0 {
+        return Ok(None);
+    }
     if receivers.iter().any(|r| {
         !matches!(
             r,
@@ -120,9 +123,11 @@ pub(super) fn checked_user_address(
         return Ok(None);
     }
     // Check the exact reconstruction, including metadata, before claiming to display this UA.
-    let rebuilt = unified::Address::try_from_items(receivers.clone()).map_err(|_| {
-        "ledger_user_address: Ledger user address cannot be reconstructed".to_string()
-    })?;
+    let rebuilt = unified::Address::try_from_items(
+        Revision::R0,
+        receivers.iter().cloned().map(Uitem::Data).collect(),
+    )
+    .map_err(|_| "ledger_user_address: Ledger user address cannot be reconstructed".to_string())?;
     if rebuilt.encode(&network) != *original {
         return Ok(None);
     }
@@ -165,9 +170,12 @@ mod tests {
     use zcash_address::ToAddress;
 
     fn encoded(receivers: Vec<Receiver>, network: NetworkType) -> String {
-        unified::Address::try_from_items(receivers)
-            .unwrap()
-            .encode(&network)
+        unified::Address::try_from_items(
+            Revision::R0,
+            receivers.into_iter().map(Uitem::Data).collect(),
+        )
+        .unwrap()
+        .encode(&network)
     }
 
     fn extension(original: &String, paid: Receiver) -> Vec<u8> {
@@ -220,6 +228,19 @@ mod tests {
             let error = checked_user_address(Some(&original), paid.clone(), 133).unwrap_err();
             assert!(!error.contains(&original));
         }
+    }
+
+    #[test]
+    fn revision_two_keeps_the_existing_display_and_checks_the_paid_receiver() {
+        let paid = Receiver::Orchard([7; 43]);
+        let original =
+            unified::Address::try_from_items(Revision::R2, vec![Uitem::Data(paid.clone())])
+                .unwrap()
+                .encode(&NetworkType::Main);
+        assert!(checked_user_address(Some(&original), paid, 133)
+            .unwrap()
+            .is_none());
+        assert!(checked_user_address(Some(&original), Receiver::Orchard([8; 43]), 133).is_err());
     }
 
     #[test]

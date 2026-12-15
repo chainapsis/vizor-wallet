@@ -65,6 +65,7 @@ class SendVerifyAddressOverlay extends ConsumerWidget {
     required this.accountUuid,
     required this.address,
     required this.isShieldedAddress,
+    this.isQuantumSafeAddress = false,
     required this.onClose,
     super.key,
   });
@@ -77,6 +78,7 @@ class SendVerifyAddressOverlay extends ConsumerWidget {
 
   /// Whether an unknown address should render as shielded or transparent.
   final bool isShieldedAddress;
+  final bool isQuantumSafeAddress;
 
   /// Dismiss handler — scrim tap, Escape, and the Close button.
   final VoidCallback onClose;
@@ -126,7 +128,9 @@ class SendVerifyAddressOverlay extends ConsumerWidget {
             VerifyAddressModalVariant.knownContact,
           SendReviewAddressRecipient() => VerifyAddressModalVariant.unknown,
         },
-        unknownAddressKind: isShieldedAddress
+        unknownAddressKind: isQuantumSafeAddress
+            ? VerifyAddressModalAddressKind.quantumSafe
+            : isShieldedAddress
             ? VerifyAddressModalAddressKind.shielded
             : VerifyAddressModalAddressKind.transparent,
         contactName: switch (recipient) {

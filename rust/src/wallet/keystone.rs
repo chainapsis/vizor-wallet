@@ -184,8 +184,18 @@ fn decode_single_part_ur(ur_string: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Physical Keystone firmware and QR approval have not been qualified for
+/// Bonsai PCZTs; reject them before building a request.
+pub(crate) fn ensure_supported_pczt(pczt_bytes: &[u8]) -> Result<(), String> {
+    if crate::wallet::sync::is_bonsai_pczt(pczt_bytes) {
+        return Err("Keystone Bonsai signing is not supported".into());
+    }
+    Ok(())
+}
+
 /// Encode PCZT bytes as a single-part UR string for QR display.
 pub fn encode_pczt_to_ur(pczt_bytes: &[u8]) -> Result<String, String> {
+    ensure_supported_pczt(pczt_bytes)?;
     let zcash_pczt = ZcashPczt::new(pczt_bytes.to_vec());
     let cbor_bytes: Vec<u8> = zcash_pczt
         .try_into()
@@ -452,6 +462,7 @@ pub fn encode_pczt_ur_parts(
     pczt_bytes: &[u8],
     max_fragment_len: usize,
 ) -> Result<Vec<String>, String> {
+    ensure_supported_pczt(pczt_bytes)?;
     let zcash_pczt = ZcashPczt::new(pczt_bytes.to_vec());
     let cbor_bytes: Vec<u8> = zcash_pczt
         .try_into()
@@ -494,6 +505,7 @@ pub(crate) fn encode_zcash_sign_batch_postcard(
     let mut total_payload_bytes = 0usize;
     let mut total_signature_count = 0usize;
     for message in messages {
+        ensure_supported_pczt(&message.pczt_bytes)?;
         if message.id.is_empty() {
             return Err("Zcash batch message id must not be empty".to_string());
         }
@@ -573,6 +585,7 @@ fn prepare_zcash_batch_messages(
     let mut payloads = std::collections::HashSet::with_capacity(messages.len());
     let mut prepared = Vec::with_capacity(messages.len());
     for message in messages {
+        ensure_supported_pczt(&message.pczt_bytes)?;
         if message.id.is_empty() {
             return Err("Zcash batch message id must not be empty".to_string());
         }
@@ -1013,6 +1026,31 @@ mod tests {
 
     const TEST_FIRMWARE_VERSION: [u8; 3] = [1, 2, 3];
 
+    #[test]
+    fn rejects_bonsai_before_encoding_any_keystone_request() {
+        let bytes = b"PCZT\x04\x00\x00\x00";
+        let expected = "Keystone Bonsai signing is not supported";
+        assert_eq!(encode_pczt_to_ur(bytes).unwrap_err(), expected);
+        assert_eq!(encode_pczt_ur_parts(bytes, 100).unwrap_err(), expected);
+        let messages = [ZcashBatchMessageInput {
+            id: "bonsai".into(),
+            pczt_bytes: bytes.to_vec(),
+            expected_signature_count: 1,
+        }];
+        assert_eq!(
+            encode_zcash_sign_batch_postcard(&messages).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            zcash_sign_batch_round_message_counts("request", &messages, 1).unwrap_err(),
+            expected,
+        );
+        assert_eq!(
+            encode_zcash_sign_batch_ur_parts("request", &messages, 100).unwrap_err(),
+            expected,
+        );
+    }
+
     fn test_pczt(expiry_height: u32) -> pczt::Pczt {
         use pczt::roles::creator::Creator;
         use zcash_protocol::consensus::BranchId;
@@ -1269,9 +1307,8 @@ mod tests {
             })
             .collect();
 
-        let counts =
-            zcash_sign_batch_round_message_counts("request-firmware-limit", &messages, 40)
-                .expect("messages should partition");
+        let counts = zcash_sign_batch_round_message_counts("request-firmware-limit", &messages, 40)
+            .expect("messages should partition");
 
         assert!(counts.len() > 1, "expected several rounds, got {counts:?}");
         assert_eq!(counts.iter().sum::<u32>(), 5);

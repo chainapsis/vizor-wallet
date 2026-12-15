@@ -29,6 +29,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/services/incoming_uri_service.dart';
 
 import 'fakes/fake_sync_notifier.dart';
+import 'support/app_test_fonts.dart';
 
 const _address =
     'u1950915183f0fed838d6d2dd92d6f4111ed3c6dd4e3eb19a3702b'
@@ -37,6 +38,7 @@ const _address =
 const _link = 'zcash:$_address?amount=0.5&label=Coffee%20shop';
 
 void main() {
+  setUpAll(loadAppTestFonts);
   testWidgets('a delivered payment request is presented over the shell', (
     tester,
   ) async {
@@ -150,6 +152,7 @@ PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
         bool isPaymentRequest = false,
         String? requestedBy,
         BigInt? requestedAmountZatoshi,
+        required String fundingPool,
       }) async => SendReviewArgs(
         proposalId: BigInt.from(11),
         sendFlowId: sendFlowId,

@@ -63,6 +63,8 @@ class PaymentLinksMobileBody extends StatelessWidget {
     required this.maxAmountText,
     required this.canContinueAmount,
     required this.amountSupportingText,
+    this.waitLabel,
+    this.waitDetails,
     required this.amountSupportingTextIsError,
     required this.messageController,
     required this.messageFocusNode,
@@ -148,6 +150,8 @@ class PaymentLinksMobileBody extends StatelessWidget {
   final String? maxAmountText;
   final bool canContinueAmount;
   final String? amountSupportingText;
+  final Widget? waitDetails;
+  final String? waitLabel;
   final bool amountSupportingTextIsError;
 
   final TextEditingController messageController;
@@ -315,6 +319,8 @@ class PaymentLinksMobileBody extends StatelessWidget {
       onContinue: canContinueAmount
           ? () => onShowPage(PaymentLinksLocalPage.message)
           : null,
+      waitDetails: waitDetails,
+      continueLabel: waitLabel,
       supportingText: amountSupportingText,
       supportingTextIsError: amountSupportingTextIsError,
     );

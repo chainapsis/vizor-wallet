@@ -66,8 +66,10 @@ pub(crate) fn zip318_advance(
 /// `reference_blocks` reported in blocks at `height`, for screens that turn
 /// block counts into time.
 pub(crate) fn zip318_blocks_at(network: WalletNetwork, height: u32, reference_blocks: u32) -> u32 {
-    reference_blocks.saturating_mul(
-        BlockSpacing::for_network(&network).blocks_per_reference_block(BlockHeight::from_u32(height)),
+    crate::wallet::network::blocks_at_spacing(
+        network,
+        BlockHeight::from_u32(height),
+        reference_blocks,
     )
 }
 

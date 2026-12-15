@@ -221,7 +221,7 @@ pub(crate) fn orchard_projection(
     address: &UnifiedAddress,
     network: WalletNetwork,
 ) -> Result<String, String> {
-    UnifiedAddress::from_receivers(address.orchard().copied(), None, None)
+    UnifiedAddress::from_receivers(address.orchard().copied(), None, None, None, None)
         .map(|address| address.encode(&network))
         .ok_or_else(|| "Receive address does not have an Orchard receiver".into())
 }

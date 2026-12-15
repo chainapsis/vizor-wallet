@@ -1,3 +1,8 @@
+import '../../widgets/home_pool_action_label.dart';
+import 'dart:math' as math;
+import '../../widgets/home_nu8_background.dart';
+import '../../../../providers/post_quantum_activation_provider.dart';
+import '../../widgets/post_quantum_home.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../providers/home_activity_state.dart';
 import '../../providers/home_initialization_provider.dart';
@@ -32,7 +37,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/app_tooltip.dart';
-import '../../../../core/widgets/mobile/mobile_serif_amount.dart';
 import '../../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/block_spacing_provider.dart';
@@ -111,7 +115,10 @@ class MobileHomeScreen extends ConsumerWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (isImporting) const _ImportingBackground(),
+          if (isImporting)
+            const _ImportingBackground()
+          else if (ref.watch(postQuantumActiveProvider))
+            const Positioned.fill(child: HomeNu8Background()),
           SafeArea(
             bottom: false,
             child: Column(
@@ -660,17 +667,31 @@ const _mobileHomeCardLabelStyle = TextStyle(
   fontWeight: FontWeight.w400,
   fontSize: 16,
   height: 17 / 16,
-  letterSpacing: -0.06,
+  letterSpacing: -0.04,
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
 // The balance at 40 / 44 and its ticker at 28 / 31 (were 45 / 48 and
 // 32 / 33): a calmer hero that leaves the card more air. Shared with the
 // Request ZEC QR step.
-const _mobileHomeBalanceAmountStyle = kMobileSerifAmountStyle;
-const _mobileHomeBalanceTickerStyle = kMobileSerifTickerStyle;
+const _mobileHomeBalanceAmountStyle = TextStyle(
+  fontFamily: 'Young Serif',
+  fontWeight: FontWeight.w500,
+  fontSize: 36,
+  height: 1,
+  fontFeatures: [FontFeature.enable('case')],
+);
+const _mobileHomeBalanceTickerStyle = TextStyle(
+  fontFamily: 'Young Serif',
+  fontWeight: FontWeight.w500,
+  fontSize: 28,
+  height: 30 / 28,
+  letterSpacing: -0.28,
+  fontFeatures: [FontFeature.enable('case')],
+);
 
-const _mobileHomeActionButtonHeight = AppButtonSizing.largeHeight;
+double _mobileHomeActionButtonHeight(BuildContext context) =>
+    math.max(36, MediaQuery.textScalerOf(context).scale(17) + 16);
 
 class _SyncKeepAwakePromptHost extends ConsumerStatefulWidget {
   const _SyncKeepAwakePromptHost();
@@ -986,6 +1007,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           giftCard?.activityTimestamp ??
           transactionActivityTimestamp(transaction),
       row: buildTransactionActivityRow(
+        homeStyle: true,
         context: context,
         transaction: transaction,
         privateQueriesEnabled: ref.watch(privateDetailsMarkedProvider),
@@ -1282,13 +1304,22 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
           );
     final activityLoading = activityState == HomeActivityState.loading;
 
+    // The actions inherit the dark theme on both cards. Its secondary fill
+    // blends into the light theme's card, so use the desktop tint there.
+    final secondaryTint = context.appTheme == AppThemeData.light
+        ? AppThemeData.dark.colors.text.homeCard
+        : null;
+    final secondaryFill = secondaryTint?.withValues(alpha: 0.08);
+    final secondaryHover = secondaryTint?.withValues(alpha: 0.12);
+    final secondaryPressed = secondaryTint?.withValues(alpha: 0.16);
+
     final content = ListView(
       // Same insets as the other tab roots: 12px under the top nav, so the
       // header and the first card hold still when switching tabs.
       padding: EdgeInsets.fromLTRB(
-        kMobilePageMargin,
+        16,
         AppSpacing.s,
-        kMobilePageMargin,
+        16,
         MobileNavigationScope.bottomClearanceOf(
           context,
           kMobileTabBarHeight + AppSpacing.lg,
@@ -1308,6 +1339,113 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         Column(
           children: [
             _BalanceCard(
+              actions: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: AppSpacing.sm),
+                  if (hasBalance || !sync.hasDisplayBalance)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                            ),
+                            iconGap: 0,
+                            key: const ValueKey('mobile_home_send'),
+                            expand: true,
+                            constrainContent: true,
+                            onPressed: sendDisabled
+                                ? null
+                                : () {
+                                    unawaited(AppHaptics.action());
+                                    _pushUsedScreen('/send');
+                                  },
+                            leading: const _ButtonIcon(AppIcons.plane),
+                            height: _mobileHomeActionButtonHeight(context),
+                            child: Text(
+                              context.l10n.homeSend,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(
+                          child: AppButton(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                            ),
+                            iconGap: 0,
+                            key: const ValueKey('mobile_home_receive'),
+                            expand: true,
+                            constrainContent: true,
+                            variant: AppButtonVariant.secondary,
+                            enabledBackgroundColor: secondaryFill,
+                            hoverBackgroundColor: secondaryHover,
+                            pressedBackgroundColor: secondaryPressed,
+                            onPressed: () => unawaited(_openReceiveOptions()),
+                            leading: const _ButtonIcon(
+                              AppIcons.arrowDownCircle,
+                            ),
+                            height: _mobileHomeActionButtonHeight(context),
+                            child: Text(
+                              context.l10n.homeReceive,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        // Pay uses the mainnet Swap engine even when iOS
+                        // hides the Swap navigation entries.
+                        if (showPayEntry) ...[
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: AppButton(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              iconGap: 0,
+                              key: const ValueKey('mobile_home_pay'),
+                              expand: true,
+                              constrainContent: true,
+                              minWidth: _mobileHomeActionButtonHeight(context),
+                              height: _mobileHomeActionButtonHeight(context),
+                              variant: AppButtonVariant.secondary,
+                              enabledBackgroundColor: secondaryFill,
+                              hoverBackgroundColor: secondaryHover,
+                              pressedBackgroundColor: secondaryPressed,
+                              onPressed: () =>
+                                  duringAppReviewBusy(ref, _openPay),
+                              leading: const _ButtonIcon(AppIcons.paid),
+                              child: Text(
+                                context.l10n.navPay,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  else
+                    AppButton(
+                      // Same key as the funded-state Receive button — only one
+                      // of the two renders at a time.
+                      key: const ValueKey('mobile_home_receive'),
+                      expand: true,
+                      constrainContent: true,
+                      onPressed: () => unawaited(_openReceiveOptions()),
+                      leading: const _ButtonIcon(AppIcons.addNew),
+                      height: _mobileHomeActionButtonHeight(context),
+                      child: Text(
+                        context.l10n.homeReceiveFirstZec,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+              ),
               balanceText: !sync.hasDisplayBalance
                   ? '—'
                   : privacyModeEnabled
@@ -1344,89 +1482,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 duringAppReviewBusy(ref, _shieldTransparentBalance),
               ),
             ),
-            const SizedBox(height: AppSpacing.s),
-            if (hasBalance || !sync.hasDisplayBalance)
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton(
-                      key: const ValueKey('mobile_home_send'),
-                      expand: true,
-                      constrainContent: true,
-                      onPressed: sendDisabled
-                          ? null
-                          : () {
-                              unawaited(AppHaptics.action());
-                              _pushUsedScreen('/send');
-                            },
-                      leading: const _ButtonIcon(AppIcons.plane),
-                      height: _mobileHomeActionButtonHeight,
-                      child: Text(
-                        context.l10n.homeSend,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: AppButton(
-                      key: const ValueKey('mobile_home_receive'),
-                      expand: true,
-                      constrainContent: true,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: () => unawaited(_openReceiveOptions()),
-                      leading: const _ButtonIcon(AppIcons.arrowDownCircle),
-                      height: _mobileHomeActionButtonHeight,
-                      child: Text(
-                        context.l10n.homeReceive,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                  // The Pay entry follows the swap feature flag: pay
-                  // rides the swap engine, so a server-side swap disable
-                  // hides the button, mirroring desktop's `onPay == null`
-                  // gating.
-                  if (showPayEntry) ...[
-                    const SizedBox(width: AppSpacing.xs),
-                    SizedBox(
-                      width: _mobileHomeActionButtonHeight,
-                      height: _mobileHomeActionButtonHeight,
-                      child: Semantics(
-                        button: true,
-                        label: context.l10n.navPay,
-                        child: AppButton(
-                          key: const ValueKey('mobile_home_pay'),
-                          minWidth: _mobileHomeActionButtonHeight,
-                          height: _mobileHomeActionButtonHeight,
-                          contentPadding: EdgeInsets.zero,
-                          variant: AppButtonVariant.secondary,
-                          onPressed: () => duringAppReviewBusy(ref, _openPay),
-                          child: const _ButtonIcon(AppIcons.paid),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              )
-            else
-              AppButton(
-                // Same key as the funded-state Receive button — only one
-                // of the two renders at a time.
-                key: const ValueKey('mobile_home_receive'),
-                expand: true,
-                constrainContent: true,
-                onPressed: () => unawaited(_openReceiveOptions()),
-                leading: const _ButtonIcon(AppIcons.addNew),
-                height: _mobileHomeActionButtonHeight,
-                child: Text(
-                  context.l10n.homeReceiveFirstZec,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+            const PostQuantumHomeBanner(),
             const _MobileSetupCarousel(),
             const _MobileVotingEntry(),
             if (widget.ironwoodMigrationCta.visible) ...[
@@ -1467,7 +1523,10 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
             key: const ValueKey('mobile_home_activity_list'),
             // Rows and their header share the page margin with the
             // balance card and the action buttons above.
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: AppSpacing.s,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1498,15 +1557,19 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                                 : recentRows.length);
                         i++
                       ) ...[
-                        if (i > 0) const SizedBox(height: AppSpacing.s),
+                        if (i > 0) const SizedBox(height: AppSpacing.sm),
                         if (activityLoading)
                           HomeActivitySkeletonRow(
+                            homeStyle: true,
                             key: ValueKey('mobile_home_activity_skeleton_$i'),
                           )
                         else
                           KeyedSubtree(
                             key: ValueKey('mobile_home_activity_row_$i'),
-                            child: ActivityFeedRowGroup(row: recentRows[i]),
+                            child: ActivityFeedRowGroup(
+                              row: recentRows[i],
+                              homeStyle: true,
+                            ),
                           ),
                       ],
                     ],
@@ -1934,7 +1997,7 @@ String? _mobileHomeFiatTextForZatoshi(
 }
 
 /// The dark shielded-balance card — Figma `Full Width Card`
-/// (4394:88394): 200px tall, home-card surface, chip + privacy eye on
+/// (9720:246079): 238px tall, home-card surface, chip + privacy eye on
 /// top, fiat line and serif ZEC balance at the bottom.
 class _BalanceCard extends StatelessWidget {
   const _BalanceCard({
@@ -1952,8 +2015,10 @@ class _BalanceCard extends StatelessWidget {
     required this.onTogglePrivacyMode,
     required this.onIronwoodMigrationTap,
     required this.onShieldBalancePressed,
+    this.actions,
   });
 
+  final Widget? actions;
   final String balanceText;
   final String? fiatBalanceText;
   final double? priceChange24hPct;
@@ -1975,7 +2040,7 @@ class _BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final cardText = colors.text.homeCard;
-    final cardRadius = BorderRadius.circular(AppRadii.large);
+    final cardRadius = BorderRadius.circular(32);
     final roundedPriceChangePct = priceChange24hPct == null
         ? null
         : roundZecPriceChange24hPct(priceChange24hPct!);
@@ -1990,7 +2055,7 @@ class _BalanceCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.background.ground,
         borderRadius: cardRadius,
-        boxShadow: mobileSurfaceShadows(colors),
+        boxShadow: appSurfaceShadow(colors),
       ),
       child: ClipRRect(
         borderRadius: cardRadius,
@@ -1998,7 +2063,7 @@ class _BalanceCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              // 200px in Figma; grows by however much its text lines grow
+              // 238px in Figma; grows by however much its text lines grow
               // under a larger text size, so nothing clips.
               height:
                   _mobileHomeBalanceCardHeight +
@@ -2008,7 +2073,9 @@ class _BalanceCard extends StatelessWidget {
                   _mobileHomeBalanceCardTextHeight,
               // No outline: the card's own fill separates it in both themes.
               decoration: BoxDecoration(
-                color: colors.background.homeCard,
+                color: context.appTheme == AppThemeData.dark
+                    ? colors.surface.card
+                    : colors.background.homeCard,
                 borderRadius: cardRadius,
               ),
               child: Stack(
@@ -2021,7 +2088,7 @@ class _BalanceCard extends StatelessWidget {
                       AppSpacing.sm,
                       AppSpacing.sm,
                       AppSpacing.sm,
-                      AppSpacing.md,
+                      AppSpacing.sm,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2044,7 +2111,7 @@ class _BalanceCard extends StatelessWidget {
                               const SizedBox(width: AppSpacing.s),
                               Expanded(
                                 child: Text(
-                                  context.l10n.commonShieldedBalance,
+                                  context.l10n.poolShielded,
                                   style: _mobileHomeCardLabelStyle.copyWith(
                                     color: cardText,
                                   ),
@@ -2119,12 +2186,16 @@ class _BalanceCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if (actions != null)
+                          AppTheme(data: AppThemeData.dark, child: actions!),
                       ],
                     ),
                   ),
                 ],
               ),
             ),
+            const PostQuantumHomeRow(),
+            if (hasTransparentBalance) const PostQuantumHomeDivider(),
             _AnimatedMobileTransparentBalanceStrip(
               visible: hasTransparentBalance,
               balanceText: transparentBalanceText,
@@ -2212,9 +2283,8 @@ class _MobileIronwoodMigrationPill extends StatelessWidget {
 
 const _mobileTransparentBalanceStripHeight = 57.0;
 
-/// 216px (Figma's 200 plus 16): with the smaller balance and the deeper
-/// bottom padding, the gap under the "Shielded balance" label grows by 12px.
-const _mobileHomeBalanceCardHeight = 216.0;
+/// The updated Home balance area, including its actions (Figma 9720:246079).
+const _mobileHomeBalanceCardHeight = 238.0;
 
 /// Line heights of the card's text at 1x: the label row (17), the fiat line
 /// (17) and the balance (44).
@@ -2406,7 +2476,7 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: _mobileHomeCardLabelStyle.copyWith(
         color: colors.text.primary,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
       ),
     );
 
@@ -2487,29 +2557,12 @@ class _MobileShieldBalanceButton extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: isInteractive ? onPressed : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.xxs,
-            vertical: AppSpacing.s,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                isLoading
-                    ? context.l10n.commonShielding
-                    : context.l10n.homeShield,
-                // An action: same label token as "See all" and the buttons.
-                style: AppTypography.labelLarge.copyWith(color: contentColor),
-              ),
-              const SizedBox(width: AppSpacing.xxs),
-              AppIcon(
-                isLoading ? AppIcons.loader : AppIcons.chevronForward,
-                size: 16,
-                color: contentColor,
-              ),
-            ],
-          ),
+        child: HomePoolActionLabel(
+          label: isLoading
+              ? context.l10n.commonShielding
+              : context.l10n.homeShield,
+          color: contentColor,
+          isLoading: isLoading,
         ),
       ),
     );
@@ -2537,8 +2590,8 @@ class _PrivacyEyeButton extends StatelessWidget {
         },
         child: Container(
           key: const ValueKey('mobile_home_privacy_button'),
-          width: 32,
-          height: 32,
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
             color: const Color(0xFFFFFFFF).withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(AppRadii.full),

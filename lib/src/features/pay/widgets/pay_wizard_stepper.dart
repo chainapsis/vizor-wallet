@@ -11,6 +11,7 @@ class PayWizardStepper extends StatelessWidget {
   const PayWizardStepper({
     required this.currentIndex,
     this.onStepSelected,
+    this.middleLabel,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class PayWizardStepper extends StatelessWidget {
 
   /// 0-based index of the active step.
   final int currentIndex;
+  final String? middleLabel;
 
   /// Called with the tapped step index; only completed (earlier) steps are
   /// tappable.
@@ -32,6 +34,7 @@ class PayWizardStepper extends StatelessWidget {
     final colors = context.colors;
     final children = <Widget>[];
     final labels = PayWizardStepper.labels(context.l10n);
+    if (middleLabel != null) labels[1] = middleLabel!;
     for (var i = 0; i < labels.length; i++) {
       if (i > 0) {
         children

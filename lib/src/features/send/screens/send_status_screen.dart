@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/sync_provider.dart';
 
@@ -195,10 +196,17 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     completer.complete(confirmed);
   }
 
-  Future<void> _goHome() async {
+  Future<void> _exitStatus() async {
     if (!mounted) return;
     ref.read(sendStatusRoutePayloadProvider.notifier).clear();
-    context.go('/home');
+    if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
+        widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
+      exitSendFlow(context, widget.args.flowKind);
+    } else if (widget.args.fromVault) {
+      returnToQuantumSafeStorage(context);
+    } else {
+      context.go('/home');
+    }
   }
 
   void _copyTransactionHash() {
@@ -374,7 +382,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          unawaited(_goHome());
+          unawaited(_exitStatus());
         }
       },
       child: isKeystoneSubmitting
@@ -388,7 +396,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
               ),
               pane: AppDesktopPane(
                 padding: EdgeInsets.zero,
-                child: DonationSuccessView(onDone: () => unawaited(_goHome())),
+                child: DonationSuccessView(
+                  onDone: () => unawaited(_exitStatus()),
+                ),
               ),
             )
           : AppDesktopShell(
@@ -401,7 +411,16 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                   fit: StackFit.expand,
                   children: [
                     AppPaneScrollScaffold(
-                      toolbar: const AppPaneToolbar(backLinkMinWidth: 60),
+                      toolbar: AppPaneToolbar(
+                        backLinkMinWidth: 60,
+                        leading: widget.args.fromVault
+                            ? AppBackLink(
+                                label: context.l10n.commonBack,
+                                minWidth: 60,
+                                onTap: _exitStatus,
+                              )
+                            : null,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.md,
                       ),

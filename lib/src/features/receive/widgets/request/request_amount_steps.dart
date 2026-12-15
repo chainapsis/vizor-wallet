@@ -231,7 +231,10 @@ class RequestAmountResultStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.md),
                         _RequestHeroAmount(amount: amount),
                         const SizedBox(height: AppSpacing.xs),
-                        PoolBadge(isShielded: request.isShielded),
+                        PoolBadge(
+                          isShielded: request.isShielded,
+                          isQuantumSafe: request.isQuantumSafe,
+                        ),
                       ],
                       const SizedBox(height: AppSpacing.sm),
                     ],

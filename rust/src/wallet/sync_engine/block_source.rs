@@ -187,7 +187,7 @@ impl chain::BlockSource for MemoryBlockSource {
         mut with_block: F,
     ) -> Result<(), ChainError<WalletErrT, Self::Error>>
     where
-        F: FnMut(CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
+        F: FnMut(&CompactBlock) -> Result<(), ChainError<WalletErrT, Self::Error>>,
     {
         let start = from_height.map(u32::from).unwrap_or(0);
         let mut count = 0usize;
@@ -200,7 +200,7 @@ impl chain::BlockSource for MemoryBlockSource {
                     break;
                 }
             }
-            with_block(block.decode().map_err(ChainError::BlockSource)?)?;
+            with_block(&block.decode().map_err(ChainError::BlockSource)?)?;
             count += 1;
         }
         Ok(())
@@ -235,7 +235,7 @@ mod tests {
 
         let mut read = Vec::new();
         chain::BlockSource::with_blocks::<_, ()>(&source, None, None, |block| {
-            read.push(block);
+            read.push(block.clone());
             Ok(())
         })
         .unwrap();

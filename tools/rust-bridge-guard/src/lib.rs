@@ -1,4 +1,4 @@
-//! Structural checks for the five FRB secret-input boundaries. Not linked into the app.
+//! Structural checks for registered FRB secret-input boundaries. Not linked into the app.
 use proc_macro2::Span;
 use quote::ToTokens;
 use serde::Deserialize;
@@ -12,6 +12,8 @@ struct Input {
     parameter: String,
     rust_type: String,
     index: usize,
+    #[serde(default)]
+    normal: bool,
 }
 fn inputs() -> Vec<Input> {
     serde_json::from_str(include_str!(
@@ -138,7 +140,16 @@ fn inspect(source: &str, guarded: bool) -> Result<Vec<Edit>> {
             format!("Unexpected wire body: {name}"),
         )?;
         let wrap = match last_expr(&f.block)? {
-            Expr::MethodCall(m) if m.method == "wrap_async" => m,
+            Expr::MethodCall(m)
+                if m.method
+                    == if input.normal {
+                        "wrap_normal"
+                    } else {
+                        "wrap_async"
+                    } =>
+            {
+                m
+            }
             _ => return Err(format!("Expected wrap_async: {name}")),
         };
         let codec = wrap
@@ -171,7 +182,8 @@ fn inspect(source: &str, guarded: bool) -> Result<Vec<Edit>> {
             _ => return Err(format!("Expected queued async closure: {name}")),
         };
         let queue_block = match &*queue.body {
-            Expr::Async(a) if a.capture.is_some() => &a.block,
+            Expr::Async(a) if !input.normal && a.capture.is_some() => &a.block,
+            Expr::Block(b) if input.normal => &b.block,
             _ => return Err(format!("Expected owned async body: {name}")),
         };
         let variable = format!("api_{}", input.parameter);
@@ -257,7 +269,7 @@ pub fn guard(source: &str) -> Result<String> {
     check(&output)?;
     Ok(output)
 }
-/// Project only the five known signatures in cargo-expand inspection text.
+/// Project only registered future-factory signatures in cargo-expand inspection text.
 pub fn project(source: &str) -> Result<String> {
     let file = syn::parse_file(source).map_err(|e| format!("Invalid expanded Rust: {e}"))?;
     let mut edits = vec![];
@@ -310,6 +322,9 @@ pub fn project(source: &str) -> Result<String> {
             text(&param.ty) == input.rust_type,
             format!("Unexpected factory type: {}", input.name),
         )?;
+        if input.normal {
+            continue;
+        }
         let result = match &f.sig.output {
             syn::ReturnType::Type(_, ty) => match &**ty {
                 syn::Type::ImplTrait(t) if t.bounds.len() == 1 => match t.bounds.first().unwrap() {

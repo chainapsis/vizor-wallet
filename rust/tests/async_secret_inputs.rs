@@ -6,7 +6,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use rust_lib_zcash_wallet::api::{sync, voting};
+use rust_lib_zcash_wallet::api::{sync, voting, wallet};
 
 struct ObservingAllocator;
 
@@ -198,6 +198,33 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
             poll,
         );
     }
+    // PQ normal handlers guard decoded inputs before queueing too; API errors
+    // must erase both optional inputs, including one not selected for use.
+    for use_password in [false, true] {
+        let (mnemonic, credential) = if use_password {
+            (None, Some(password()))
+        } else {
+            (Some(hotkey()), None)
+        };
+        assert!(sync::refresh_bonsai_account(
+            db_path.into(),
+            "invalid-network".into(),
+            String::new(),
+            String::new(),
+            mnemonic,
+            credential
+        )
+        .is_err());
+        assert_erased();
+    }
+    assert!(wallet::get_bonsai_receive_address(
+        db_path.into(),
+        "invalid-network".into(),
+        String::new(),
+        Some(hotkey())
+    )
+    .is_err());
+    assert_erased();
     assert!(!std::path::Path::new(db_path).exists());
 }
 

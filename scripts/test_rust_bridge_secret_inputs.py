@@ -16,37 +16,45 @@ from rust_bridge_secret_inputs import (
 )
 
 
+def registry():
+    return json.loads((Path(__file__).parent / 'rust_bridge_secret_inputs.json').read_text())
+
+
 def factories():
-    def factory(name, parameter, rust_type):
-        return (f"pub fn {name}({parameter}: {rust_type}) -> "
-        "impl std::future::Future<Output = Result<Vec<String>, Error>> "
-        "{ async move { todo!() } }")
-    return 'mod api {\n' + '\n'.join(
-        'pub mod ' + namespace + ' {\n' + '\n'.join(
-            factory(name, parameter, rust_type)
-            for ns, name, parameter, rust_type in INPUTS if ns == namespace
-        ) + '\n}' for namespace in ['voting', 'sync']
-    ) + '\n}'
+    groups = {}
+    for entry in registry():
+        groups.setdefault((entry['namespace'], entry['name']), []).append(entry)
+    modules = {}
+    for (namespace, name), entries in groups.items():
+        args = ', '.join(f"{entry['parameter']}: {entry['rust_type']}" for entry in entries)
+        result = 'Result<Vec<String>, Error>'
+        output = result if entries[0].get('normal') else f'impl std::future::Future<Output = {result}>'
+        modules.setdefault(namespace, []).append(f'pub fn {name}({args}) -> {output} {{ async move {{ todo!() }} }}')
+    return 'mod api {\n' + '\n'.join('pub mod ' + ns + ' {\n' + '\n'.join(items) + '\n}' for ns, items in modules.items()) + '\n}'
 
 
 def bindings():
-    registry = json.loads((Path(__file__).parent / 'rust_bridge_secret_inputs.json').read_text())
-    return "\n".join(
-        f"""fn wire__crate__api__{namespace}__{name}_impl() {{
-    HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        move || {{
-            let api_{parameter} = <{rust_type}>::sse_decode(&mut deserializer);
-            move |context| async move {{
-                let output = crate::api::{namespace}::{name}(
-                    {', '.join(['other'] * entry['index'] + ['api_' + parameter])},
-                ).await;
-            }}
+    groups = {}
+    for entry in registry():
+        groups.setdefault((entry['namespace'], entry['name']), []).append(entry)
+    parts = []
+    for (namespace, name), entries in groups.items():
+        normal = entries[0].get('normal')
+        decoders = '\n'.join(f"let api_{e['parameter']} = <{e['rust_type']}>::sse_decode(&mut deserializer);" for e in entries)
+        args = ['other'] * (max(e['index'] for e in entries) + 1)
+        for e in entries:
+            args[e['index']] = 'api_' + e['parameter']
+        wrapper = 'wrap_normal' if normal else 'wrap_async'
+        body = '' if normal else 'async move'
+        parts.append(f"""fn wire__crate__api__{namespace}__{name}_impl() {{
+    HANDLER.{wrapper}::<flutter_rust_bridge::for_generated::SseCodec, _, _>(move || {{
+        {decoders}
+            move |context| {body} {{
+            let output = crate::api::{namespace}::{name}({', '.join(args)});
         }}
-    );
-}}"""
-        for entry in registry
-        for namespace, name, parameter, rust_type in [(entry['namespace'], entry['name'], entry['parameter'], entry['rust_type'])]
-    ) + "\nfn next_function() {}\n"
+    }});
+}}""")
+    return '\n'.join(parts) + '\nfn next_function() {}\n'
 
 
 class SecretInputGenerationTests(unittest.TestCase):
@@ -54,9 +62,10 @@ class SecretInputGenerationTests(unittest.TestCase):
         projected = project_future_factories(factories())
         self.assertNotIn("impl std::future::Future", projected)
         compact = ''.join(projected.split())
-        for _, name, parameter, rust_type in INPUTS:
-            self.assertIn(f"pubasyncfn{name}({parameter}:{rust_type})", compact)
-        self.assertEqual(compact.count("->Result<Vec<String>,Error>"), 5)
+        for entry in registry():
+            if not entry.get("normal"):
+                self.assertIn(f"pubasyncfn{entry['name']}({entry['parameter']}:{entry['rust_type']})", compact)
+        self.assertEqual(compact.count("->Result<Vec<String>,Error>"), len({(e["namespace"], e["name"]) for e in registry()}))
 
     def test_missing_or_duplicate_factory_fails(self):
         for source in [factories().split("\n", 1)[1], factories() + factories()]:
@@ -77,8 +86,8 @@ class SecretInputGenerationTests(unittest.TestCase):
     def test_all_guards_precede_capture_and_transfer_the_original_allocation(self):
         guarded = guard_generated_inputs(bindings())
         check_generated_inputs(guarded)
-        self.assertEqual(guarded.count("zeroize::Zeroizing::new("), 5)
-        self.assertEqual(guarded.count("std::mem::take("), 5)
+        self.assertEqual(guarded.count("zeroize::Zeroizing::new("), len(registry()))
+        self.assertEqual(guarded.count("std::mem::take("), len(registry()))
         self.assertNotIn("unimplemented!", guarded)
 
     def test_raw_capture_fails_validation(self):
@@ -142,7 +151,7 @@ class SecretInputGenerationTests(unittest.TestCase):
         check_generated_inputs(protected)
         self.assertTrue(protected.startswith('/* 비밀 🔑 */ '))
 
-    def test_checked_in_bindings_have_all_five_guards(self):
+    def test_checked_in_bindings_have_all_secret_guards(self):
         root = Path(__file__).resolve().parent.parent
         check_generated_inputs((root / "rust/src/frb_generated.rs").read_text())
 

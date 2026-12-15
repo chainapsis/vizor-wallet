@@ -1,0 +1,613 @@
+use super::*;
+use zcash_client_backend::data_api::testing::{
+    orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, IronwoodFvk, TestBuilder,
+};
+use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+use zcash_primitives::block::BlockHash;
+use zcash_protocol::{
+    consensus::{NetworkType, Parameters},
+    local_consensus::LocalNetwork,
+};
+
+fn ironwood_fixture() -> Fixture {
+    use crate::wallet::network::{
+        configure_bonsai, configure_regtest_nu6_3_activation_height,
+        configure_regtest_nu7_activation_height,
+    };
+    configure_regtest_nu6_3_activation_height(2).unwrap();
+    configure_regtest_nu7_activation_height(2).unwrap();
+    configure_bonsai(2, 5).unwrap();
+    let n = WalletNetwork::Regtest;
+    use zcash_protocol::consensus::NetworkUpgrade::*;
+    let network = LocalNetwork {
+        overwinter: n.activation_height(Overwinter),
+        sapling: n.activation_height(Sapling),
+        blossom: n.activation_height(Blossom),
+        heartwood: n.activation_height(Heartwood),
+        canopy: n.activation_height(Canopy),
+        nu5: n.activation_height(Nu5),
+        nu6: n.activation_height(Nu6),
+        nu6_1: n.activation_height(Nu6_1),
+        nu6_2: n.activation_height(Nu6_2),
+        nu6_3: n.activation_height(Nu6_3),
+        nu7: n.activation_height(Nu7),
+        nu8: n.activation_height(Nu8),
+    };
+    let mut st = TestBuilder::new()
+        .with_network(network)
+        .with_data_store_factory(TestDbFactory::default())
+        .with_block_cache(BlockCache::new())
+        .with_account_from_sapling_activation(BlockHash([0; 32]))
+        .build();
+    for _ in 0..10 {
+        let (h, _) = st.generate_empty_block();
+        st.scan_cached_blocks(h, 1);
+    }
+    let fvk = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
+    let (height, _, _) = st.generate_next_block(
+        &fvk,
+        AddressType::DefaultExternal,
+        Zatoshis::const_from_u64(1_000_000),
+    );
+    st.scan_cached_blocks(height, 1);
+    let mut tip = height;
+    for _ in 0..12 {
+        let (h, _) = st.generate_empty_block();
+        st.scan_cached_blocks(h, 1);
+        tip = h;
+    }
+    let id = st.test_account().unwrap().id();
+    let seed = SecretVec::new(st.test_seed().unwrap().expose_secret().clone());
+    let mut signer = SeedPqSigner::new(&seed, &network, tip + 1).unwrap();
+    let db = st.wallet_mut().db_mut();
+    let range = db.pq_transparent_refill_range(id).unwrap().unwrap();
+    db.provision_pq_transparent_keys(id, &mut signer, range)
+        .unwrap();
+    let conn = st.wallet().conn();
+    conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=?1,target_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
+    conn.execute("UPDATE pq_transparent_keys SET scanned_start=2,scanned_height=?1,scanned_hash=(SELECT hash FROM blocks WHERE height=?1)",[u32::from(tip)]).unwrap();
+    let address = match st
+        .wallet_mut()
+        .db_mut()
+        .issue_pq_transparent_receiver(id)
+        .unwrap()
+    {
+        IssuedReceiver::Fresh(a) => a,
+        _ => panic!(),
+    };
+    let file = tempfile::NamedTempFile::new().unwrap();
+    st.wallet()
+        .conn()
+        .execute("VACUUM INTO ?1", [file.path().to_str().unwrap()])
+        .unwrap();
+    Fixture {
+        file,
+        uuid: id.expose_uuid().to_string(),
+        seed,
+        address,
+    }
+}
+
+#[test]
+fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
+    use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
+    use zcash_keys::address::Address;
+
+    let f = ironwood_fixture();
+    f.add_legacy(2_000_000);
+    let to = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
+        [7; 20],
+    ))
+    .to_zcash_address(&WalletNetwork::Regtest)
+    .to_string();
+    let policy = || Some("shielded_only".to_string());
+    let max = estimate_send_max(
+        f.path().into(),
+        "regtest".into(),
+        f.uuid.clone(),
+        to.clone(),
+        None,
+        policy(),
+    )
+    .unwrap();
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 1_000_000);
+
+    let fee = estimate_fee(
+        f.path().into(),
+        "regtest".into(),
+        f.uuid.clone(),
+        to.clone(),
+        100_000,
+        None,
+        policy(),
+    )
+    .unwrap();
+    let propose = || {
+        propose_send(
+            f.path().into(),
+            "regtest".into(),
+            f.uuid.clone(),
+            "service".into(),
+            to.clone(),
+            100_000,
+            None,
+            policy(),
+        )
+    };
+    let first = propose().unwrap();
+    assert_eq!(first.fee_zatoshi, fee);
+    // The reviewed note is locked. The remaining public funds cannot replace it.
+    let error = propose().err().expect("reserved note must not be replaced");
+    assert!(error.contains("Insufficient balance"), "{error}");
+    super::super::super::pczt::discard_proposal(first.proposal_id, "service").unwrap();
+}
+
+#[test]
+fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
+    let f = ironwood_fixture();
+    let quote = |amount| shielded::quote(f.path(), &f.uuid, &f.address, amount).unwrap();
+    let exact = quote(Some(300_000));
+    let max = quote(None);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
+        .unwrap();
+    assert_eq!(quote(Some(300_000)), exact);
+    assert_eq!(quote(None), max);
+    let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
+        panic!("Proposal must still require complete PQ discovery");
+    };
+    assert_eq!(e, SYNC_REQUIRED);
+    assert!(super::quote(f.path(), &f.uuid, &f.address, None).is_err());
+}
+
+#[test]
+fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
+    let f = ironwood_fixture();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let before = std::fs::read(f.path()).unwrap();
+    let exact = shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).unwrap();
+    let max = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max.0 + max.1, 1_000_000);
+    assert_eq!(std::fs::read(f.path()).unwrap(), before);
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "ironwood-review").unwrap();
+    assert_eq!(p.fee_zatoshi, exact.1);
+    assert!(shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).is_err());
+    assert!(propose(
+        f.path(),
+        &f.uuid,
+        &f.address,
+        300_000,
+        "public-cannot-use-notes"
+    )
+    .is_err());
+    super::super::super::pczt::discard_proposal(p.proposal_id, "ironwood-review").unwrap();
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).unwrap(),
+        exact
+    );
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM pq_transparent_proposals", [], |r| r
+            .get::<_, u32>(
+            0
+        ))
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn self_shield_review_uses_only_pq_coins_and_has_no_change_key() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (p, amount, to) = shielded::shield(f.path(), &f.uuid, "self-shield").unwrap();
+    assert_eq!(amount + p.fee_zatoshi, 1_000_000);
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .unwrap()
+        .clone();
+    let pczt = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+    assert!(pczt.transparent().inputs().is_empty());
+    assert!(request.change_index.is_none());
+    assert!(
+        matches!(zcash_keys::address::Address::decode(&WalletNetwork::Regtest,&to),Some(zcash_keys::address::Address::Unified(a)) if a.has_orchard())
+    );
+    super::super::super::pczt::discard_proposal(p.proposal_id, "self-shield").unwrap();
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
+    let f = ironwood_fixture();
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "ironwood-sign").unwrap();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let (height, hash): (u64, [u8; 32]) = conn
+        .query_row(
+            "SELECT height,hash FROM blocks ORDER BY height DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_rejecting_at_tip(
+            height, hash,
+        )
+        .await;
+    // The node rejects the submission. The signed transaction must remain recoverable, and the
+    // result reports the node's rejection rather than a transport failure.
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "ironwood-sign",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    assert_eq!(result.broadcast_failure_kind.as_deref(), Some("rejected"));
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    assert_eq!(result.txids, tx.txid().to_string());
+    assert!(tx.ironwood_bundle().is_some());
+    assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+    assert!(shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "double-spend").is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_delta() {
+    for owned in [false, true] {
+        let f = ironwood_fixture();
+        let address = if owned {
+            f.address.clone()
+        } else {
+            zcash_keys::address::UnifiedAddress::from_pq_transparent_receiver(
+                zcash_address::unified::PqScheme::Bonsai,
+                [42; 32],
+                None,
+                None,
+            )
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string()
+        };
+        let p =
+            shielded::propose(f.path(), &f.uuid, &address, 300_000, "restore-ironwood").unwrap();
+        let conn = open_readonly_conn(f.path()).unwrap();
+        let (height, hash): (u64, [u8; 32]) = conn
+            .query_row(
+                "SELECT height,hash FROM blocks ORDER BY height DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_at_tip(
+            height, hash,
+        )
+        .await;
+        let result = execute(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "restore-ironwood",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "broadcasted");
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+        zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+            &WalletNetwork::Regtest,
+            &mut db,
+            &tx,
+            Some(BlockHeight::from_u32(height as u32)),
+        )
+        .unwrap();
+        let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        write
+            .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        write
+            .execute(
+                "UPDATE pq_transparent_accounts SET initial_scan_required=1",
+                [],
+            )
+            .unwrap();
+        assert!(history::rows(f.path(), &f.uuid).unwrap().is_empty());
+        write
+            .execute(
+                "UPDATE pq_transparent_accounts SET initial_scan_required=0",
+                [],
+            )
+            .unwrap();
+        let storage_txid = hex::encode(tx.txid().as_ref());
+        let info = history::rows(f.path(), &f.uuid)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.txid_hex == storage_txid)
+            .unwrap();
+        assert_eq!(info.tx_kind, if owned { "vault_deposit" } else { "sent" });
+        assert_eq!(
+            info.activity_pool.as_deref(),
+            Some(if owned { "ironwood" } else { "quantum_safe" })
+        );
+        assert_eq!(info.display_pool, "quantum_safe");
+        assert_eq!(info.display_amount, 300_000);
+        assert_eq!(
+            info.account_balance_delta,
+            -(((if owned { 0 } else { 300_000 }) + p.fee_zatoshi) as i64)
+        );
+        assert_eq!(info.fee, p.fee_zatoshi);
+        let detail = history::detail(f.path(), &f.uuid, &storage_txid)
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.source_pool.as_deref(), Some("ironwood"));
+        assert_eq!(detail.outputs[0].address.as_deref(), Some(address.as_str()));
+        assert_eq!(detail.outputs[0].amount_zatoshi, 300_000);
+        assert_eq!(detail.account_balance_delta, info.account_balance_delta);
+        // An account contribution that no longer explains the public value must
+        // not be promoted to a complete recovered payment.
+        write.execute("UPDATE ironwood_received_notes SET value=value-1 WHERE id IN (SELECT ironwood_received_note_id FROM ironwood_received_note_spends)",[]).unwrap();
+        assert!(history::rows(f.path(), &f.uuid).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "convert-legacy", "transparent").unwrap();
+    assert_eq!(amount + p.fee_zatoshi, 2_000_000);
+    assert!(to.starts_with("turegtest1"));
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .unwrap()
+        .clone();
+    assert!(request.pq_keys.is_empty());
+    assert_eq!(request.legacy.len(), 1);
+    assert!(request.change_index.is_none());
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
+    assert!(conversion::propose(f.path(), &f.uuid, "cannot-double-spend", "transparent").is_err());
+    super::super::super::pczt::discard_proposal(p.proposal_id, "convert-legacy").unwrap();
+    let (retry, _, _) =
+        conversion::propose(f.path(), &f.uuid, "legacy-retry", "transparent").unwrap();
+    super::super::super::pczt::discard_proposal(retry.proposal_id, "legacy-retry").unwrap();
+}
+
+#[test]
+fn ironwood_conversion_excludes_legacy_and_uses_an_owned_pq_receiver() {
+    let f = ironwood_fixture();
+    f.add_legacy(2_000_000);
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "convert-ironwood", "ironwood").unwrap();
+    assert_eq!(amount + p.fee_zatoshi, 1_000_000);
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .unwrap()
+        .clone();
+    assert!(request.pq_keys.is_empty());
+    assert!(request.legacy.is_empty());
+    let row = history::rows(f.path(), &f.uuid).unwrap();
+    // Unsigned proposals do not appear as completed Activity.
+    assert!(row.is_empty());
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let (owned, source): (bool, String) = conn
+        .query_row(
+            "SELECT recipient_owned,source_pool FROM ext_vizor_bonsai_payments",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(owned);
+    assert_eq!(source, "ironwood");
+    assert!(to.starts_with("turegtest1"));
+    super::super::super::pczt::discard_proposal(p.proposal_id, "convert-ironwood").unwrap();
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &to, None).unwrap().0 + p.fee_zatoshi,
+        1_000_000
+    );
+}
+
+#[test]
+fn unavailable_source_never_borrows_or_issues_a_conversion_receiver() {
+    let f = Fixture::new();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let before: u32 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    for source in ["transparent", "ironwood", "mixed", "invalid"] {
+        assert!(conversion::propose(f.path(), &f.uuid, "no-source", source).is_err());
+    }
+    let after: u32 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
+    let f = Fixture::new();
+    let (p, amount, to) =
+        conversion::propose(f.path(), &f.uuid, "restore-shield-output", "quantum_safe").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "restore-shield-output",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+        &WalletNetwork::Regtest,
+        &mut db,
+        &tx,
+        Some(20.into()),
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_receipts SET spent_by=?1",
+        [tx.txid().as_ref()],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
+        .unwrap();
+    let detail = history::detail(f.path(), &f.uuid, &hex::encode(tx.txid().as_ref()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(detail.source_pool.as_deref(), Some("quantum_safe"));
+    assert_eq!(detail.outputs.len(), 1);
+    assert_eq!(detail.outputs[0].amount_zatoshi, amount);
+    assert_eq!(detail.outputs[0].address.as_deref(), Some(to.as_str()));
+    assert_eq!(detail.account_balance_delta, -(p.fee_zatoshi as i64));
+    assert_eq!(detail.network_fee, Some(p.fee_zatoshi));
+    assert!(detail.details_complete);
+    assert!(!detail.provisional);
+    let rows = history::rows(f.path(), &f.uuid).unwrap();
+    let row = rows.iter().find(|r| r.txid_hex == detail.txid_hex).unwrap();
+    assert_eq!(row.tx_kind, "vault_withdrawal");
+    assert_eq!(row.activity_pool.as_deref(), Some("ironwood"));
+    assert_eq!(detail.tx_kind, row.tx_kind);
+    assert!(row.details_complete);
+    assert!(!row.provisional);
+    assert_eq!(row.display_amount, amount);
+    // Missing ownership evidence must never promote an unexplained movement.
+    conn.execute("UPDATE pq_transparent_receipts SET spent_by=NULL", [])
+        .unwrap();
+    assert!(history::detail(f.path(), &f.uuid, &detail.txid_hex)
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() {
+    use zcash_client_backend::wallet::WalletTransparentOutput;
+    use zcash_keys::address::Address;
+    for pool in ["transparent", "ironwood"] {
+        let f = Fixture::new();
+        let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+        let id = keys::parse_account_uuid(&f.uuid).unwrap();
+        let to = if pool == "transparent" {
+            let receiver = *db
+                .get_transparent_receivers(id, true, false)
+                .unwrap()
+                .keys()
+                .next()
+                .unwrap();
+            Address::Transparent(receiver)
+                .to_zcash_address(&WalletNetwork::Regtest)
+                .to_string()
+        } else {
+            let address = shielded::fvk(&db, id)
+                .unwrap()
+                .address_at(0u32, orchard::keys::Scope::External);
+            zcash_keys::address::UnifiedAddress::from_receivers(
+                Some(address),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .to_zcash_address(NetworkType::Regtest)
+            .to_string()
+        };
+        let proposal = propose_pq(f.path(), &f.uuid, &to, 200_000, "partial").unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        execute(
+            f.path(),
+            &server.url,
+            proposal.proposal_id,
+            "partial",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await
+        .unwrap();
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let txid = hex::encode(tx.txid().as_ref());
+        assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+        let check = || {
+            let rows = history::rows(f.path(), &f.uuid).unwrap();
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.tx_kind, "vault_withdrawal", "{pool}");
+            assert_eq!(row.display_pool, pool);
+            assert_eq!(row.display_amount, 200_000);
+            assert_eq!(row.account_balance_delta, -(proposal.fee_zatoshi as i64));
+            let detail = history::detail(f.path(), &f.uuid, &txid).unwrap().unwrap();
+            assert_eq!(detail.source_pool.as_deref(), Some("quantum_safe"));
+            assert_eq!(detail.outputs.len(), 1);
+            assert_eq!(detail.outputs[0].amount_zatoshi, 200_000);
+            assert_eq!(detail.outputs[0].pool, pool);
+        };
+        check();
+        zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+            &WalletNetwork::Regtest,
+            &mut db,
+            &tx,
+            Some(20.into()),
+        )
+        .unwrap();
+        if pool == "transparent" {
+            let output = tx.transparent_bundle().unwrap().vout[0].clone();
+            let coin = WalletTransparentOutput::from_parts(
+                OutPoint::new(*tx.txid().as_ref(), 0),
+                output,
+                Some(20.into()),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            db.put_received_transparent_utxo(&coin).unwrap();
+        }
+        conn.execute(
+            "UPDATE pq_transparent_receipts SET spent_by=?1",
+            [tx.txid().as_ref()],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        check();
+    }
+}

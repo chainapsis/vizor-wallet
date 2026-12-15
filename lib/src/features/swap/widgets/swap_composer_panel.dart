@@ -45,6 +45,8 @@ class SwapComposerPanel extends StatefulWidget {
     this.oneTimeZecAddress = false,
     this.preparingOneTimeAddress = false,
     this.balanceMessage,
+    this.waitDetails,
+    this.waitingForFunds = false,
     this.onViewSwaps,
     super.key,
   });
@@ -62,6 +64,8 @@ class SwapComposerPanel extends StatefulWidget {
 
   /// Why the ZEC amount can't be funded, shown where quote errors go.
   final String? balanceMessage;
+  final Widget? waitDetails;
+  final bool waitingForFunds;
 
   /// Opens Activity from a quote error about swaps holding every address.
   final VoidCallback? onViewSwaps;
@@ -225,12 +229,21 @@ class _SwapComposerPanelState extends State<SwapComposerPanel> {
                 onTap: widget.onOpenExternalAssetPicker,
               ),
         titleTrailing: sendsZec
-            ? _MaxAmountTrigger(
-                availableText: widget.zecAvailableText,
-                loading: state.maxAmountLoading,
-                errorText: state.maxAmountError?.text(context.l10n),
-                balanceExceeded: zecAmountOverAvailable,
-                onTap: widget.onUseMaxZecAmount,
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: _MaxAmountTrigger(
+                      availableText: widget.zecAvailableText,
+                      loading: state.maxAmountLoading,
+                      errorText: state.maxAmountError?.text(context.l10n),
+                      balanceExceeded:
+                          zecAmountOverAvailable && !widget.waitingForFunds,
+                      onTap: widget.onUseMaxZecAmount,
+                    ),
+                  ),
+                  if (widget.waitDetails != null) widget.waitDetails!,
+                ],
               )
             : null,
         footer: sendsZec

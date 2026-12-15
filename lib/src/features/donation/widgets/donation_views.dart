@@ -23,6 +23,8 @@ class DonationComposeView extends StatelessWidget {
     required this.onToggleMode,
     required this.onPresetSelected,
     required this.onContinue,
+    this.waitLabel,
+    this.waitDetails,
     this.errorText,
     this.isSubmitting = false,
     super.key,
@@ -36,6 +38,8 @@ class DonationComposeView extends StatelessWidget {
   final VoidCallback? onToggleMode;
   final ValueChanged<String> onPresetSelected;
   final VoidCallback? onContinue;
+  final String? waitLabel;
+  final Widget? waitDetails;
   final String? errorText;
   final bool isSubmitting;
 
@@ -118,6 +122,7 @@ class DonationComposeView extends StatelessWidget {
                             color: colors.text.accent,
                           ),
                         ),
+                        ?waitDetails,
                       ],
                     ),
                   ),
@@ -141,7 +146,7 @@ class DonationComposeView extends StatelessWidget {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Text(context.l10n.commonContinue),
+                  : Text(waitLabel ?? context.l10n.commonContinue),
             ),
           ),
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart';
 import '../../support/test_l10n.dart';
 
 void main() {
@@ -28,6 +29,23 @@ void main() {
       ),
       testL10n.sendPaymentRequestCheckUpgradeScheduleChanged,
     );
+  });
+
+  test('maps the coded Sapling refusal, not its text, to its own copy', () {
+    const message =
+        "Sapling addresses can't receive new funds after NU8. "
+        'Ask the recipient for a Unified address.';
+    expect(
+      saplingRecipientClosedMessage(
+        testL10n,
+        const ApiWalletError(
+          code: ApiWalletErrorCode.saplingDepositAfterNu8,
+          message: message,
+        ),
+      ),
+      testL10n.sendErrorSaplingRecipientClosed,
+    );
+    expect(saplingRecipientClosedMessage(testL10n, message), isNull);
   });
 
   test('leaves other errors to the caller', () {

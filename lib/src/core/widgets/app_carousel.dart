@@ -19,6 +19,7 @@ class AppCarouselItem {
     required this.message,
     required this.tileColor,
     required this.icon,
+    this.title,
     this.iconSize = 20,
     this.onTap,
   }) : imageAsset = null;
@@ -27,11 +28,17 @@ class AppCarouselItem {
     required this.message,
     required this.tileColor,
     required this.imageAsset,
+    this.title,
     this.onTap,
   }) : icon = null,
        iconSize = 0;
 
+  /// A tappable card shows a trailing chevron.
   final VoidCallback? onTap;
+
+  /// Optional bold first line; [message] then sits under it as a
+  /// one-line secondary caption.
+  final String? title;
   final String message;
   final Color tileColor;
   final String? icon;
@@ -335,7 +342,9 @@ class _AppCarouselState extends State<AppCarousel> with WidgetsBindingObserver {
                 _semanticLabel(context),
                 logicalPage + 1,
                 widget.items.length,
-                item.message,
+                item.title == null
+                    ? item.message
+                    : '${item.title}. ${item.message}',
               ),
               child: ExcludeSemantics(child: card),
             );
@@ -503,15 +512,48 @@ class _AppCarouselCard extends StatelessWidget {
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
-                      child: Text(
-                        item.message,
-                        maxLines: 2,
-                        overflow: TextOverflow.clip,
-                        style: AppTypography.bodyMedium.copyWith(
-                          color: context.colors.text.accent,
-                        ),
-                      ),
+                      child: item.title == null
+                          ? Text(
+                              item.message,
+                              maxLines: 2,
+                              overflow: TextOverflow.clip,
+                              style: AppTypography.bodyMedium.copyWith(
+                                color: context.colors.text.accent,
+                              ),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.labelLarge.copyWith(
+                                    color: context.colors.text.accent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.xxs),
+                                Text(
+                                  item.message,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: context.colors.text.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                     ),
+                    if (item.onTap != null) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      AppIcon(
+                        AppIcons.chevronForward,
+                        size: 20,
+                        color: context.colors.icon.muted,
+                      ),
+                    ],
                   ],
                 ),
               ),

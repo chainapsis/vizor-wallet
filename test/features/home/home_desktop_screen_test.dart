@@ -248,7 +248,7 @@ void main() {
     final fiatText = tester.widget<Text>(
       find.byKey(const ValueKey('home_desktop_balance_fiat_text')),
     );
-    expect(fiatText.style?.color, colors.text.homeCard);
+    expect(fiatText.style?.color, colors.text.homeCard.withValues(alpha: 0.8));
     expect(fiatText.style?.fontSize, 14);
 
     final shieldIcon = tester.widget<AppIcon>(
@@ -260,6 +260,51 @@ void main() {
       find.byKey(const ValueKey('home_desktop_balance_price_change_text')),
       findsNothing,
     );
+  });
+
+  testWidgets('home desktop keeps the balance and actions still without fiat', (
+    tester,
+  ) async {
+    final balance = BigInt.from(14_312_000_000);
+    final state = SyncState(
+      accountUuid: 'account-1',
+      hasAccountScopedData: true,
+      orchardBalance: balance,
+      spendableBalance: balance,
+      totalBalance: balance,
+    );
+    Future<List<Rect>> layout({required bool priced}) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          syncState: state,
+          swapEnabled: priced,
+          priceChange24hPct: 1.25,
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['fiat_text', 'price_change_text']) {
+        expect(
+          find.byKey(ValueKey('home_desktop_balance_$key')),
+          priced ? findsOneWidget : findsNothing,
+        );
+      }
+      return [
+        for (final key in [
+          'balance_amount_text',
+          'send_button',
+          'receive_button',
+        ])
+          tester.getRect(find.byKey(ValueKey('home_desktop_$key'))),
+      ];
+    }
+
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final scale in [1.0, 1.3]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      expect(await layout(priced: false), await layout(priced: true));
+    }
   });
 
   testWidgets('home desktop shows a green positive 24h price change', (
@@ -421,6 +466,59 @@ void main() {
       AppThemeData.dark.colors.button.primary.labelHover,
     );
   });
+
+  for (final theme in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('home secondary actions brighten on hover and press ($theme)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          themeMode: theme,
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            orchardBalance: BigInt.from(100000000),
+            spendableBalance: BigInt.from(100000000),
+            totalBalance: BigInt.from(100000000),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      for (final action in ['receive', 'pay']) {
+        final button = find.byKey(ValueKey('home_desktop_${action}_button'));
+        final pill = find.descendant(
+          of: button,
+          matching: find.byType(AnimatedContainer),
+        );
+        Color fill() {
+          final box = tester.widget<AnimatedContainer>(pill);
+          return (box.decoration! as ShapeDecoration).color!;
+        }
+
+        final idle = fill();
+        expect(
+          idle,
+          AppThemeData.dark.colors.text.homeCard.withValues(alpha: 0.08),
+        );
+        final center = tester.getCenter(button);
+        await mouse.moveTo(center);
+        await tester.pumpAndSettle();
+        final hover = fill();
+        expect(hover.a, greaterThan(idle.a));
+        await mouse.down(center);
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(fill().a, greaterThan(hover.a));
+        await mouse.moveTo(Offset.zero);
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(fill(), idle);
+      }
+    });
+  }
 
   testWidgets('home desktop receive action opens receive screen', (
     tester,
@@ -834,7 +932,7 @@ void main() {
 
       expect(find.text('100 ZEC still migrating'), findsOneWidget);
       expect(find.text('40.11'), findsOneWidget);
-      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.text('Shielded'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('Migration Required'), findsNothing);
       expect(
@@ -1020,7 +1118,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('143.12'), findsOneWidget);
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     expect(find.text('0'), findsNothing);
   });
@@ -1097,7 +1195,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.text('Shielded'), findsOneWidget);
       expect(find.text('Shielded balance (Ironwood)'), findsNothing);
       expect(find.text('40.11'), findsOneWidget);
       expect(find.text('40.12'), findsNothing);
@@ -1121,7 +1219,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Shielded balance'), findsOneWidget);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(find.text('Shielded balance (Ironwood)'), findsNothing);
     final sendRect = tester.getRect(
       find.byKey(const ValueKey('home_desktop_send_button')),
@@ -1138,8 +1236,8 @@ void main() {
         matching: find.byType(AppIcon),
       ),
     );
-    // Icon-only 60px pay entry per Figma 5407:152492.
-    expect(payIcon.size, 20);
+    // Home now shows the Figma labelled 90px Pay pill.
+    expect(payIcon.size, 16);
     expect(
       find.ancestor(
         of: find.byKey(const ValueKey('home_desktop_pay_button')),
@@ -1147,7 +1245,7 @@ void main() {
       ),
       findsNothing,
     );
-    expect(payRect.width, moreOrLessEquals(60, epsilon: 0.1));
+    expect(payRect.width, moreOrLessEquals(90, epsilon: 0.1));
     expect(payRect.top, moreOrLessEquals(sendRect.top, epsilon: 0.1));
     expect(payRect.bottom, moreOrLessEquals(sendRect.bottom, epsilon: 0.1));
     expect(receiveRect.left, greaterThan(sendRect.right));
@@ -1251,7 +1349,7 @@ void main() {
     );
     await _pumpUntilPresent(tester, find.text('Receiving ...'));
     expect(find.text('Est. 1–3 min'), findsOneWidget);
-    expect(find.text('Shielded'), findsNothing);
+    expect(find.text('Shielded'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1560,7 +1658,7 @@ void main() {
       find.byKey(const ValueKey('home_shield_balance_button')),
       findsOneWidget,
     );
-    expect(find.text('Shield now'), findsOneWidget);
+    expect(find.text('Shield'), findsOneWidget);
   });
 
   testWidgets('home desktop shows a stopped recovery with its reason', (
@@ -1591,7 +1689,7 @@ void main() {
       find.textContaining('Transparent: Recovery stopped'),
       findsOneWidget,
     );
-    expect(find.text('Shield now'), findsNothing);
+    expect(find.text('Shield'), findsNothing);
     final hint = tester.widget<AppTooltip>(
       find.byKey(const ValueKey('home_transparent_balance_hint')),
     );

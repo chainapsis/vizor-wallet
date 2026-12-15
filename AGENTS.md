@@ -165,6 +165,18 @@ Untagged tests may run in either lane and must be lane-agnostic:
   `fvm flutter run -t lib/widgetbook.dart --dart-define=VIZOR_FORM_FACTOR=mobile`.
   Only `lib/main.dart` asserts the match.
 
+## iOS Swap navigation (VIZOR_FORCE_DISABLE_IOS_MOBILE_SWAP)
+
+`VIZOR_FORCE_DISABLE_IOS_MOBILE_SWAP=true` hides the ordinary mobile Swap
+navigation entries (tab bar and wide-layout sidebar) on non-debug iOS builds
+in every region. Debug builds bypass this restriction. Fastlane forwards the
+environment variable to Dart, defaulting to false. Deployment sets it to true
+for stable builds and false for prereleases. Do not query StoreKit or a
+remote policy to decide visibility.
+The existing mainnet-only feature policy still applies. Pay, activity receipts,
+and restarting expired swaps remain available on mainnet. Keep route and API
+access independent of the navigation flag.
+
 ## Google Play opt-out (VIZOR_DEGOOGLED)
 
 Android builds include Google Play integrations by default. Direct APK and

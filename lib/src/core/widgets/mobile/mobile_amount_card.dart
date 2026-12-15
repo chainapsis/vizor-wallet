@@ -20,8 +20,15 @@ class MobileAmountCard extends StatelessWidget {
     required this.amount,
     required this.conversion,
     this.header,
+    this.minimumHeight = height,
+    this.radius = cornerRadius,
+    this.shadows,
     super.key,
   });
+
+  final double minimumHeight;
+  final double radius;
+  final List<BoxShadow>? shadows;
 
   static const cornerRadius = 28.0;
   static const headerHeight = 56.0;
@@ -48,10 +55,11 @@ class MobileAmountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MobileSurfaceCard(
-      cornerRadius: cornerRadius,
+      cornerRadius: radius,
+      shadows: shadows,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: height - AppSpacing.sm * 2,
+        constraints: BoxConstraints(
+          minHeight: minimumHeight - AppSpacing.sm * 2,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

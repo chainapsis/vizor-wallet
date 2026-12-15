@@ -475,12 +475,18 @@ mod tests {
 
     #[test]
     fn shielded_user_address_tail_follows_rcv_and_the_ironwood_version_byte() {
-        use zcash_address::unified::{Address, Encoding, Receiver};
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
         use zcash_protocol::consensus::NetworkType;
         let paid = Receiver::Orchard([7; 43]);
-        let original = Address::try_from_items(vec![paid.clone(), Receiver::Sapling([8; 43])])
-            .unwrap()
-            .encode(&NetworkType::Main);
+        let original = Address::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(paid.clone()),
+                Uitem::Data(Receiver::Sapling([8; 43])),
+            ],
+        )
+        .unwrap()
+        .encode(&NetworkType::Main);
         let mut action = shielded_action();
         action.value = 1;
         action.recipient = [7; 43];
@@ -514,12 +520,18 @@ mod tests {
 
     #[test]
     fn transparent_user_address_is_version_gated_and_never_attached_to_change() {
-        use zcash_address::unified::{Address, Encoding, Receiver};
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
         use zcash_protocol::consensus::NetworkType;
         let paid = Receiver::P2pkh([9; 20]);
-        let original = Address::try_from_items(vec![paid.clone(), Receiver::Orchard([7; 43])])
-            .unwrap()
-            .encode(&NetworkType::Main);
+        let original = Address::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(paid.clone()),
+                Uitem::Data(Receiver::Orchard([7; 43])),
+            ],
+        )
+        .unwrap()
+        .encode(&NetworkType::Main);
         let mut output = transparent_output();
         output.user_address =
             super::super::user_address::checked_user_address(Some(&original), paid, 133).unwrap();

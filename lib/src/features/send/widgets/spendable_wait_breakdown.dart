@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/layout/app_form_factor.dart';
+import '../../../core/widgets/app_tappable.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
@@ -18,6 +20,114 @@ import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../core/zcash/spendable_wait.dart';
 import '../../../providers/privacy_mode_provider.dart';
 import '../../../providers/spendable_wait_provider.dart';
+import '../models/send_funding.dart';
+
+String? spendableWaitLine(
+  BuildContext context,
+  WidgetRef ref,
+  SpendableWait? spendableWait,
+) {
+  final wait = spendableWait?.wait;
+  if (spendableWait == null || wait == null) return null;
+  final amount = hideAmountIfPrivacyMode(
+    ZecAmount.fromZatoshi(spendableWait.waiting)
+        .compactBalancePretty(
+          minFractionDigits: 0,
+          denomStyle: ZecDenomStyle.upper,
+        )
+        .toString(),
+    privacyModeEnabled: ref.watch(privacyModeProvider),
+  );
+  return wait.isUnderMinute
+      ? context.l10n.sendWaitingMoreInUnderMinute(amount)
+      : context.l10n.sendWaitingMoreInMinutes(
+          amount,
+          wait.minMinutes.toString(),
+          wait.maxMinutes.toString(),
+        );
+}
+
+/// A display hint only. The action still needs its own fresh fee quote and
+/// spendable check. Keep the balance and the details on the same source.
+class FundingWait {
+  const FundingWait._(this.account, this.funding, this.wait);
+  final String account;
+  final SendFunding funding;
+  final SpendableWait wait;
+
+  static FundingWait? watch(
+    WidgetRef ref,
+    String? account,
+    BigInt? available, {
+    SendFunding funding = SendFunding.shielded,
+  }) {
+    if (account == null || available == null) return null;
+    final wait = ref.watch(waitForFunding(account, funding));
+    if (wait == null || !wait.hasWait || wait.availableNow != available) {
+      return null;
+    }
+    return FundingWait._(account, funding, wait);
+  }
+
+  String? label(
+    BuildContext context,
+    BigInt? amount, {
+    bool includesFee = false,
+  }) {
+    if (amount == null || amount <= BigInt.zero) return null;
+    final eta = wait.waitFor(amount, includesFee: includesFee);
+    return eta == null ? null : availableInLabel(context.l10n, eta);
+  }
+
+  Widget get details => kAppFormFactor == AppFormFactor.mobile
+      ? Consumer(
+          builder: (context, ref, _) => AppTappable(
+            onTap: () => showMobileSpendableWaitSheet(
+              context,
+              accountUuid: account,
+              funding: funding,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppIcon(
+                    AppIcons.time,
+                    size: 16,
+                    color: context.colors.icon.accent,
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                  Flexible(
+                    child: Text(
+                      spendableWaitLine(context, ref, wait)!,
+                      style: AppTypography.labelLarge.copyWith(
+                        color: context.colors.text.secondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        )
+      : SendSpendableWaitButton(accountUuid: account, funding: funding);
+
+  Widget beside(Widget balance) => kAppFormFactor == AppFormFactor.mobile
+      ? Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [balance, details],
+        )
+      : Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: balance),
+            const SizedBox(width: AppSpacing.xxs),
+            details,
+          ],
+        );
+}
 
 /// What the account can send now, then each amount it cannot spend yet with
 /// its wait, then their total. Only the spendable amount is emphasized.
@@ -266,18 +376,23 @@ class SpendableWaitBreakdown extends StatelessWidget {
 Future<void> showMobileSpendableWaitSheet(
   BuildContext context, {
   required String accountUuid,
+  SendFunding funding = SendFunding.shielded,
 }) {
   return showAppMobileSheet<void>(
     context: context,
     builder: (sheetContext) =>
-        _SpendableWaitSheetBody(accountUuid: accountUuid),
+        _SpendableWaitSheetBody(accountUuid: accountUuid, funding: funding),
   );
 }
 
 class _SpendableWaitSheetBody extends ConsumerStatefulWidget {
-  const _SpendableWaitSheetBody({required this.accountUuid});
+  const _SpendableWaitSheetBody({
+    required this.accountUuid,
+    required this.funding,
+  });
 
   final String accountUuid;
+  final SendFunding funding;
 
   @override
   ConsumerState<_SpendableWaitSheetBody> createState() =>
@@ -292,7 +407,8 @@ class _SpendableWaitSheetBodyState
 
   @override
   Widget build(BuildContext context) {
-    final wait = ref.watch(spendableWaitProvider(widget.accountUuid)) ?? _last;
+    final wait =
+        ref.watch(waitForFunding(widget.accountUuid, widget.funding)) ?? _last;
     _last = wait;
     return SpendableWaitSheetContent(
       wait: wait,
@@ -347,7 +463,11 @@ class SpendableWaitSheetContent extends StatelessWidget {
 /// be spent yet. Opens the breakdown in a popover anchored to it; the
 /// popover follows the balance while it is open.
 class SendSpendableWaitButton extends ConsumerStatefulWidget {
-  const SendSpendableWaitButton({required this.accountUuid, super.key});
+  const SendSpendableWaitButton({
+    required this.accountUuid,
+    this.funding = SendFunding.shielded,
+    super.key,
+  });
 
   static const popoverWidth = 288.0;
 
@@ -366,6 +486,7 @@ class SendSpendableWaitButton extends ConsumerStatefulWidget {
   static const _gap = AppSpacing.xs;
 
   final String accountUuid;
+  final SendFunding funding;
 
   @override
   ConsumerState<SendSpendableWaitButton> createState() =>
@@ -381,6 +502,15 @@ class _SendSpendableWaitButtonState
   void dispose() {
     _hide(rebuild: false);
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(SendSpendableWaitButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.accountUuid != widget.accountUuid ||
+        oldWidget.funding != widget.funding) {
+      _hide(rebuild: false);
+    }
   }
 
   void _toggle() => _entry == null ? _show() : _hide();
@@ -418,6 +548,7 @@ class _SendSpendableWaitButtonState
               data: appTheme,
               child: _SpendableWaitPopover(
                 accountUuid: widget.accountUuid,
+                funding: widget.funding,
                 tailBelow: above,
               ),
             ),
@@ -476,10 +607,12 @@ class _SendSpendableWaitButtonState
 class _SpendableWaitPopover extends ConsumerStatefulWidget {
   const _SpendableWaitPopover({
     required this.accountUuid,
+    required this.funding,
     required this.tailBelow,
   });
 
   final String accountUuid;
+  final SendFunding funding;
   final bool tailBelow;
 
   @override
@@ -492,7 +625,8 @@ class _SpendableWaitPopoverState extends ConsumerState<_SpendableWaitPopover> {
 
   @override
   Widget build(BuildContext context) {
-    final wait = ref.watch(spendableWaitProvider(widget.accountUuid)) ?? _last;
+    final wait =
+        ref.watch(waitForFunding(widget.accountUuid, widget.funding)) ?? _last;
     _last = wait;
     if (wait == null) return const SizedBox.shrink();
     return SpendableWaitPopoverSurface(

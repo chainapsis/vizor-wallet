@@ -11,6 +11,7 @@ import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
+import 'package:zcash_wallet/src/core/config/swap_navigation_config.dart';
 import 'package:zcash_wallet/src/features/activity/screens/activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_activity_screen.dart';
 import 'package:zcash_wallet/src/features/activity/screens/swap_activity_detail_screen.dart';
@@ -35,6 +36,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'fakes/fake_sync_notifier.dart';
+import 'support/app_test_fonts.dart';
 
 final _swapFeatureToggleProvider =
     NotifierProvider<_SwapFeatureToggleNotifier, bool>(
@@ -47,6 +49,8 @@ final _migrationFlowData = IronwoodMigrationFlowData(
 );
 
 void main() {
+  setUpAll(loadAppTestFonts);
+
   testWidgets(
     'mobile mounted swap tab restores its session and home ends both sessions',
     (tester) async {
@@ -346,11 +350,16 @@ void main() {
     expect(find.byType(SwapActivityDetailScreen), findsNothing);
   });
 
-  testWidgets('activity swap detail back returns to activity', (tester) async {
+  testWidgets('hidden Swap navigation preserves activity receipts and back', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       _appHarness(
         '/activity',
         swapEnabled: true,
+        extraOverrides: [
+          iosSwapNavigationRestrictedProvider.overrideWithValue(true),
+        ],
         swapActivityStore: _FakeSwapActivityStore([
           _swapActivityRecord(id: 'swap-activity-1'),
         ]),
@@ -400,6 +409,7 @@ Widget _appHarness(
       const IronwoodPostMigrationState.inactive(),
   IronwoodMigrationFlowData? ironwoodMigrationFlowData,
   bool migrationReadyToStart = false,
+  List<Override> extraOverrides = const [],
 }) {
   return ProviderScope(
     overrides: [
@@ -443,6 +453,7 @@ Widget _appHarness(
               _readyMigrationStatus,
         ),
       ],
+      ...extraOverrides,
     ],
     child: const ZcashWalletApp(),
   );

@@ -520,6 +520,36 @@
       "name": "empty string",
       "input": "",
       "expected": ""
+    },
+    {
+      "name": "Quantum-Safe tu address lowercase",
+      "input": "recipient=tu1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ok",
+      "expected": "recipient=<address> ok"
+    },
+    {
+      "name": "Quantum-Safe tu address uppercase",
+      "input": "recipient=TU1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ ok",
+      "expected": "recipient=<address> ok"
+    },
+    {
+      "name": "Quantum-Safe tutest address lowercase",
+      "input": "recipient=tutest1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ok",
+      "expected": "recipient=<address> ok"
+    },
+    {
+      "name": "Quantum-Safe tutest address uppercase",
+      "input": "recipient=TUTEST1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ ok",
+      "expected": "recipient=<address> ok"
+    },
+    {
+      "name": "Quantum-Safe turegtest address lowercase",
+      "input": "recipient=turegtest1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ok",
+      "expected": "recipient=<address> ok"
+    },
+    {
+      "name": "Quantum-Safe turegtest address uppercase",
+      "input": "recipient=TUREGTEST1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ ok",
+      "expected": "recipient=<address> ok"
     }
   ]
 }

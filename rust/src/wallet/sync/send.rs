@@ -88,7 +88,7 @@ use zcash_primitives::transaction::{
     fees::{
         transparent::InputSize as TransparentInputSize,
         zip317::{
-            FeeRule as PrimitiveZip317FeeRule, GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE,
+            FeeRule as PrimitiveZip317FeeRule, P2PKH_STANDARD_INPUT_SIZE,
             P2PKH_STANDARD_OUTPUT_SIZE,
         },
         FeeRule,
@@ -166,7 +166,7 @@ fn send_expiry_height_for_target<P: Parameters>(
 
 /// Refuses a transaction whose expiry the next upgrade cuts so short that
 /// nodes would reject it as expiring soon.
-fn ensure_send_outside_upgrade_edge<P: Parameters>(
+pub(super) fn ensure_send_outside_upgrade_edge<P: Parameters>(
     network: &P,
     target_height: BlockHeight,
 ) -> Result<(), String> {
@@ -210,20 +210,85 @@ pub(super) struct LiveSendContext {
     pub(super) expiry_height: BlockHeight,
 }
 
+fn send_precedes_upgrade(
+    network: WalletNetwork,
+    min_target: BlockHeight,
+    pending: sync_engine::PendingUpgrade,
+) -> bool {
+    send_expiry_height_for_live_tip(&network, min_target, pending.tip_height).is_ok_and(|expiry| {
+        pending.allows(
+            consensus::BranchId::for_height(&network, min_target),
+            expiry,
+        )
+    })
+}
+
 pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
-    min_target_height: BlockHeight,
-) -> Result<LiveSendContext, String> {
-    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
-        .await
-        .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
+    proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
+) -> Result<LiveSendContext, WalletFailure> {
+    let min_target_height = BlockHeight::from(proposal.min_target_height());
+    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
+        send_precedes_upgrade(network, min_target_height, pending)
+    })
+    .await
+    .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
+    refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
     Ok(LiveSendContext {
         network: resolved.network,
         expiry_height,
     })
+}
+
+/// ZIP 219: from NU8, a transaction may not add value to the Sapling pool.
+/// Refuses a proposal when NU8 is active at its target height and a step pays
+/// more into Sapling (payments plus change) than it spends from Sapling.
+fn refuse_sapling_deposit_after_nu8<P: Parameters, FR, NoteRef>(
+    network: &P,
+    proposal: &Proposal<FR, NoteRef>,
+) -> Result<(), WalletFailure> {
+    let target_height = BlockHeight::from(proposal.min_target_height());
+    if !network.is_nu_active(
+        zcash_protocol::consensus::NetworkUpgrade::Nu8,
+        target_height,
+    ) {
+        return Ok(());
+    }
+    let sapling = PoolType::Shielded(ShieldedPool::Sapling);
+    for step in proposal.steps() {
+        let spent: u64 = step
+            .shielded_inputs()
+            .into_iter()
+            .flat_map(|inputs| inputs.notes().iter())
+            .filter(|note| note.note().pool() == ShieldedPool::Sapling)
+            .map(|note| u64::from(note.note().value()))
+            .sum();
+        let paid: u64 = step
+            .payment_pools()
+            .iter()
+            .filter(|(_, pool)| **pool == sapling)
+            .filter_map(|(index, _)| step.transaction_request().payments().get(index))
+            .filter_map(|payment| payment.amount())
+            .map(u64::from)
+            .sum();
+        let change: u64 = step
+            .balance()
+            .proposed_change()
+            .iter()
+            .filter(|change| change.output_pool() == sapling)
+            .map(|change| u64::from(change.value()))
+            .sum();
+        if paid + change > spent {
+            return Err(WalletFailure::coded(
+                FailureCode::SaplingDepositAfterNu8,
+                "Sapling addresses can't receive new funds after NU8. Ask the recipient for a Unified address.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn send_expiry_height_for_live_tip<P: Parameters>(
@@ -759,13 +824,8 @@ impl ConservativeZip317FeeRule {
     }
 
     fn primitive(self) -> PrimitiveZip317FeeRule {
-        PrimitiveZip317FeeRule::non_standard(
-            Zatoshis::const_from_u64(self.marginal_fee),
-            GRACE_ACTIONS,
-            P2PKH_STANDARD_INPUT_SIZE,
-            P2PKH_STANDARD_OUTPUT_SIZE,
-        )
-        .expect("ZIP-317 standard input and output sizes are nonzero")
+        PrimitiveZip317FeeRule::standard()
+            .with_marginal_fee(Zatoshis::const_from_u64(self.marginal_fee))
     }
 }
 
@@ -946,6 +1006,22 @@ pub(crate) fn propose_send(
     amount_zatoshi: u64,
     memo_str: Option<&str>,
 ) -> Result<ProposalResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::propose(
+            db_path,
+            account_uuid,
+            to_address,
+            amount_zatoshi,
+            send_flow_id,
+        )
+        .map_err(Into::into);
+    }
     propose_send_for_purpose(
         db_path,
         network,
@@ -1134,6 +1210,36 @@ fn propose_send_with_request(
 /// Used for validation only — does not consume resources in
 /// `PROPOSAL_STORE`.
 pub fn estimate_fee(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    to_address: &str,
+    amount_zatoshi: u64,
+    memo_str: Option<&str>,
+) -> Result<u64, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, Some(amount_zatoshi))
+            .map(|(_, fee)| fee)
+            .map_err(Into::into);
+    }
+    estimate_shielded_fee(
+        db_path,
+        network,
+        account_uuid,
+        to_address,
+        amount_zatoshi,
+        memo_str,
+    )
+}
+
+/// Single-payment fee using the same shielded inputs as propose_send_for_purpose.
+pub(crate) fn estimate_shielded_fee(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
@@ -1338,6 +1444,21 @@ pub(crate) fn estimate_send_max(
     to_address: &str,
     memo_str: Option<&str>,
 ) -> Result<SendMaxEstimateResult, String> {
+    #[cfg(feature = "bonsai-regtest")]
+    let _pq_network = crate::wallet::network::enter_pq_network(network);
+    #[cfg(feature = "bonsai-regtest")]
+    if super::bonsai::should_route(db_path, network, account_uuid, to_address)? {
+        if memo_str.is_some_and(|m| !m.is_empty()) {
+            return Err("Quantum-Safe recipients do not support memos".into());
+        }
+        return super::bonsai::quote(db_path, account_uuid, to_address, None).map(
+            |(amount_zatoshi, fee_zatoshi)| SendMaxEstimateResult {
+                amount_zatoshi,
+                fee_zatoshi,
+                needs_sapling_params: false,
+            },
+        );
+    }
     estimate_send_max_for_purpose(
         db_path,
         network,
@@ -1559,6 +1680,50 @@ fn ledger_shielding_progress(
     Ok(progress)
 }
 
+// Only read the wallet target for a pending public upgrade. The wallet can
+// be ahead of the server, or advance again before we take the write lock.
+fn shielding_precedes_upgrade(
+    db_path: &str,
+    network: WalletNetwork,
+    pending: sync_engine::PendingUpgrade,
+) -> bool {
+    let target = open_wallet_db_for_read(db_path, network).and_then(|db| wallet_target_height(&db));
+    let Ok(Some(target)) = target else {
+        return false;
+    };
+    let target = BlockHeight::from(target);
+    shielding_expiry_for_proposal(&network, target, pending.tip_height).is_ok_and(|expiry| {
+        pending.allows(consensus::BranchId::for_height(&network, target), expiry)
+    })
+}
+
+async fn resolve_shielding_network(
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+) -> Result<sync_engine::ResolvedSendNetwork, sync_engine::SyncError> {
+    sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
+        shielding_precedes_upgrade(db_path, network, pending)
+    })
+    .await
+}
+
+fn checked_shielding_expiry(
+    resolved: sync_engine::ResolvedSendNetwork,
+    min_target: BlockHeight,
+) -> Result<BlockHeight, String> {
+    let expiry = shielding_expiry_for_proposal(&resolved.network, min_target, resolved.tip_height)?;
+    if let Some(pending) = resolved.skipped_pending {
+        if !pending.allows(
+            consensus::BranchId::for_height(&resolved.network, min_target),
+            expiry,
+        ) {
+            return Err(network_upgrade::SEND_HOLD_MESSAGE.to_string());
+        }
+    }
+    Ok(expiry)
+}
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 pub(crate) async fn create_shield_transparent_pczt(
     db_path: &str,
@@ -1567,16 +1732,15 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
-    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
+    let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
-        resolved.network,
         account_uuid,
         send_flow_id,
-        Some(resolved.tip_height),
+        Some(resolved),
     )
 }
 
@@ -1591,20 +1755,22 @@ fn create_shield_transparent_pczt_for_live_tip(
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
-        crate::wallet::network::RuntimeNetwork::from_base(network),
         account_uuid,
         send_flow_id,
-        live_tip,
+        live_tip.map(|tip_height| sync_engine::ResolvedSendNetwork {
+            network: crate::wallet::network::RuntimeNetwork::from_base(network),
+            tip_height,
+            skipped_pending: None,
+        }),
     )
 }
 
 fn create_shield_transparent_pczt_for_live_context(
     db_path: &str,
     network: WalletNetwork,
-    runtime_network: crate::wallet::network::RuntimeNetwork,
     account_uuid: &str,
     send_flow_id: &str,
-    live_tip: Option<u32>,
+    resolved: Option<sync_engine::ResolvedSendNetwork>,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
     use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
 
@@ -1636,13 +1802,13 @@ fn create_shield_transparent_pczt_for_live_context(
         // The transaction version rides on the proposal. Expiry is raised to
         // at least the live-tip policy computed before entering the DB lock.
         let proposal = proposal.with_proposed_version(proposed_tx_version);
-        let expiry_height = live_tip
-            .map(|tip| {
-                shielding_expiry_for_proposal(
-                    &runtime_network,
-                    BlockHeight::from(proposal.min_target_height()),
-                    tip,
-                )
+        let runtime_network = resolved.map_or_else(
+            || crate::wallet::network::RuntimeNetwork::from_base(network),
+            |live| live.network,
+        );
+        let expiry_height = resolved
+            .map(|live| {
+                checked_shielding_expiry(live, BlockHeight::from(proposal.min_target_height()))
             })
             .transpose()?;
         let lock_expiry = expiry_height.unwrap_or_else(|| {
@@ -1722,11 +1888,10 @@ where
     F: FnOnce() -> Result<SecretVec<u8>, String>,
 {
     let shielding_threshold = shielding_threshold()?;
-    let resolved = sync_engine::resolve_send_network(lightwalletd_url, network)
+    let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
     let runtime_network = resolved.network;
-    let live_tip = resolved.tip_height;
 
     let seed = load_seed()?;
 
@@ -1750,6 +1915,10 @@ where
             let fee_zatoshi = proposal_fee_zatoshi(&proposal);
             let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
 
+            let expiry_height = checked_shielding_expiry(
+                resolved,
+                BlockHeight::from(proposal.min_target_height()),
+            )?;
             let zip32_index = account
                 .source()
                 .key_derivation()
@@ -1761,11 +1930,7 @@ where
 
             let spend_prover = NoOpSpendProver;
             let output_prover = NoOpOutputProver;
-            let expiry_height = shielding_expiry_for_proposal(
-                &runtime_network,
-                BlockHeight::from(proposal.min_target_height()),
-                live_tip,
-            )?;
+
             let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
                 &mut db,
                 &runtime_network,
@@ -1793,7 +1958,8 @@ where
 /// Execute a previously proposed transfer, then broadcast to the
 /// network.
 ///
-/// Consume-on-entry: the proposal is removed from `PROPOSAL_STORE`
+/// PQ execution exclusively claims its request before seed access and can
+/// retry a pre-signing tip race. Ordinary proposals are removed from `PROPOSAL_STORE`
 /// before any fallible work, mirroring `create_pczt_from_proposal`
 /// in `sync/pczt.rs`. A second call with the same id returns
 /// "Proposal not found".
@@ -1805,10 +1971,17 @@ pub async fn execute_proposal_with_seed_loader<F>(
     load_seed: F,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String>
+) -> Result<ExecuteProposalResult, WalletFailure>
 where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
+    #[cfg(feature = "bonsai-regtest")]
+    if let Some(claim) = super::bonsai::claim_execution(db_path, proposal_id, send_flow_id)? {
+        return claim
+            .execute(lightwalletd_url, load_seed)
+            .await
+            .map_err(Into::into);
+    }
     let stored = consume_stored_proposal(
         proposal_id,
         send_flow_id,
@@ -1832,7 +2005,7 @@ async fn execute_stored_proposal<F>(
     load_seed: F,
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
-) -> Result<ExecuteProposalResult, String>
+) -> Result<ExecuteProposalResult, WalletFailure>
 where
     F: FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
 {
@@ -1843,32 +2016,37 @@ where
         Ok(proposal_lock) => proposal_lock,
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
     if proposal_lock.db_path != db_path {
         let error = "Proposal belongs to a different wallet database".to_string();
         return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-            Ok(()) => Err(error),
+            Ok(()) => Err(error.into()),
             Err(cleanup_error) => Err(format!(
                 "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-            )),
+            )
+            .into()),
         };
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_send = match live_send_context(lightwalletd_url, network, min_target_height).await {
+    let live_send = match live_send_context(lightwalletd_url, network, &stored.proposal).await {
         Ok(live_send) => live_send,
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
                 Ok(()) => Err(error),
-                Err(cleanup_error) => Err(format!(
-                    "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                Err(cleanup_error) => Err(WalletFailure {
+                    message: format!(
+                        "{error}; additionally failed to release proposal inputs: {cleanup_error}"
+                    ),
+                    ..error
+                }),
             };
         }
     };
@@ -1890,10 +2068,11 @@ where
         Ok(seed) => seed,
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
@@ -2005,10 +2184,11 @@ where
         }
         Err(error) => {
             return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
+                Ok(()) => Err(error.into()),
                 Err(cleanup_error) => Err(format!(
                     "{error}; additionally failed to release proposal inputs: {cleanup_error}"
-                )),
+                )
+                .into()),
             };
         }
     };
@@ -4489,9 +4669,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
 
     if proposal.steps().len() != 1 {
         return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchNotOneTransaction,
-                    format_args!("can’t be funded in one transaction."),
-                ));
+            FailureCode::PaymentLinkBatchNotOneTransaction,
+            format_args!("can’t be funded in one transaction."),
+        ));
     }
     let Some(signer) = signer else { return Ok(()) };
     let step = proposal.steps().first();
@@ -4500,7 +4680,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
             if step.input_count_in_pool(PoolType::SAPLING) > 0 {
                 return Err(payment_link_batch_rejection(
                     FailureCode::PaymentLinkBatchKeystoneSapling,
-                    format_args!("would spend older Sapling funds, which your Keystone can’t sign."),
+                    format_args!(
+                        "would spend older Sapling funds, which your Keystone can’t sign."
+                    ),
                 ));
             }
             let signatures = step.input_count_in_pool(PoolType::ORCHARD)
@@ -4552,9 +4734,9 @@ fn validate_payment_link_batch_proposal<NoteRef>(
                 let max = crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL;
                 if actions > max {
                     return Err(payment_link_batch_rejection(
-                    FailureCode::PaymentLinkBatchLedgerTooLarge,
-                    format_args!("is too large for your Ledger to sign."),
-                ));
+                        FailureCode::PaymentLinkBatchLedgerTooLarge,
+                        format_args!("is too large for your Ledger to sign."),
+                    ));
                 }
             }
         }
@@ -7276,10 +7458,8 @@ async fn broadcast_created_transactions(
         ) {
             Ok(raw_tx) => raw_tx,
             Err(e) => {
-                let notice = BroadcastNotice::raw_transaction_unavailable(
-                    txid.to_string(),
-                    e.to_string(),
-                );
+                let notice =
+                    BroadcastNotice::raw_transaction_unavailable(txid.to_string(), e.to_string());
                 let message = notice.sentence();
                 log::warn!("{log_label}: {message}");
                 return CreatedBroadcastResult {
@@ -7877,7 +8057,7 @@ mod tip_request_scope_tests {
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
-        // Mainnet resolves the live tip through upgrade metadata before loading secrets.
+        // With NU8 scheduled, shielding reads the tip without probing upgrade metadata.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
@@ -7889,14 +8069,15 @@ mod tip_request_scope_tests {
                 "unused-account",
                 || {
                     loaded.set(true);
-                    assert_eq!(server.count("/GetLightdInfo"), 1);
+                    assert_eq!(server.count("/GetLatestBlock"), 1);
                     Err("synthetic seed loading failure".into())
                 },
             )
             .await;
             assert!(result.is_err());
             assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
-            assert_eq!(server.count("/GetLightdInfo"), 1);
+            assert_eq!(server.count("/GetLatestBlock"), 1);
+            assert_eq!(server.count("/GetLightdInfo"), 0);
             assert_eq!(server.count("/SendTransaction"), 0);
         }
     }

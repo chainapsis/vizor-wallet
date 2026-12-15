@@ -43,6 +43,7 @@ Rules for new code:
 | `invalidUr`, `unexpectedUrType`, `urSessionReset` (new) | `wallet/keystone.rs` `decode_ur_part` | `decode_ur_part` | `services/qr_scanner.dart` (skip the frame, reset the session); `isUnexpectedUrTypeError` on the Keystone scan screens below |
 | `keystoneBatchSignatureLimit`, `keystoneBatchUnsupportedInput` (new) | `sync/pczt.rs` `prepare_pczt_for_keystone_batch`, `checked_keystone_batch_signature_count` | `prepare_pczt_for_keystone_batch` | `keystoneBatchSigningFriendlyError` (send review, mobile Keystone send, swap desktop and mobile) |
 | `paymentLinkBatchNotOneTransaction`, `paymentLinkBatchKeystoneSapling`, `paymentLinkBatchKeystoneSignatureLimit`, `paymentLinkBatchLedgerRecipientLimit`, `paymentLinkBatchLedgerSapling`, `paymentLinkBatchLedgerTooLarge` (new) | `sync/send.rs` `validate_payment_link_batch_proposal` | `estimate_payment_link_batch_fee`, `propose_payment_link_batch` | `PaymentLinkBatchRejected.text` (`payment_links_batch_creation.dart`, `payment_links_screen.dart`) |
+| `saplingDepositAfterNu8` | `sync/send.rs` `refuse_sapling_deposit_after_nu8` (live tip check before a send is built) | `execute_proposal`, `execute_proposal_with_macos_stored_mnemonic`, `create_pczt_from_proposal` | `saplingRecipientClosedMessage` (software send, Keystone send on desktop and mobile). Ledger keeps its own Sapling recipient copy. |
 
 `ExecuteProposalResult.broadcastFailureKind` (`rejected` / `unknown`) is a
 result code too. `_broadcastStatusMessage` in `send_flow.dart` reads it

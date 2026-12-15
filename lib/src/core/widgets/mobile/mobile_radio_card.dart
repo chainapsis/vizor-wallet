@@ -30,6 +30,7 @@ class MobileRadioCard extends StatelessWidget {
     this.titleTrailing,
     this.actions = const [],
     this.enabled = true,
+    this.compact = false,
     this.titleLocale,
     this.semanticsLabel,
     super.key,
@@ -62,6 +63,9 @@ class MobileRadioCard extends StatelessWidget {
   /// False for a choice that is unavailable: the card dims to half and
   /// ignores taps.
   final bool enabled;
+
+  /// Compact desktop choice rows in a modal.
+  final bool compact;
 
   /// The language [title] is written in when it differs from the UI's, such
   /// as a language's own name in a picker; its glyphs come first.
@@ -170,9 +174,10 @@ class MobileRadioCard extends StatelessWidget {
                   : null,
             ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: _minHeight),
+              constraints: BoxConstraints(minHeight: compact ? 40 : _minHeight),
               child: MobileSurfaceCard(
                 cornerRadius: AppRadii.medium,
+                shadows: compact ? appSurfaceShadow(colors) : null,
                 padding: EdgeInsets.only(
                   left: iconName == null ? AppSpacing.sm : AppSpacing.xs,
                   right: AppSpacing.s,
@@ -219,7 +224,7 @@ class MobileRadioCard extends StatelessWidget {
                       padding: EdgeInsets.only(
                         top: topAligned ? AppSpacing.xxs : 0,
                       ),
-                      child: _RadioCheck(selected: selected),
+                      child: _RadioCheck(selected: selected, compact: compact),
                     ),
                   ],
                 ),
@@ -235,7 +240,8 @@ class MobileRadioCard extends StatelessWidget {
 /// The trailing round check: filled with a check when selected, an empty
 /// raised circle otherwise.
 class _RadioCheck extends StatelessWidget {
-  const _RadioCheck({required this.selected});
+  const _RadioCheck({required this.selected, required this.compact});
+  final bool compact;
 
   final bool selected;
 
@@ -244,8 +250,8 @@ class _RadioCheck extends StatelessWidget {
     final colors = context.colors;
     return ExcludeSemantics(
       child: Container(
-        width: 24,
-        height: 24,
+        width: compact ? 16 : 24,
+        height: compact ? 16 : 24,
         decoration: BoxDecoration(
           color: selected
               ? colors.background.inverse
@@ -256,7 +262,7 @@ class _RadioCheck extends StatelessWidget {
             ? Center(
                 child: AppIcon(
                   AppIcons.check,
-                  size: 14,
+                  size: compact ? 12 : 14,
                   color: colors.text.inverse,
                 ),
               )

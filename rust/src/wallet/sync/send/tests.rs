@@ -331,6 +331,45 @@ fn live_tip_extends_expiry_without_reviving_expired_proposal() {
 }
 
 #[test]
+fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() {
+    let network = WalletNetwork::Main;
+    let tip = 3_676_059;
+    // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
+    let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
+    let resolved = sync_engine::ResolvedSendNetwork {
+        network: crate::wallet::network::RuntimeNetwork::from_base(network),
+        tip_height: tip,
+        skipped_pending: Some(pending),
+    };
+    for target in [tip - 1, tip + 1] {
+        assert!(send_precedes_upgrade(network, target.into(), pending));
+        assert_eq!(
+            checked_shielding_expiry(resolved, target.into()).unwrap(),
+            (tip + 121).into()
+        );
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    crate::wallet::keys::ensure_db_initialized(path, network).unwrap();
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip);
+    assert!(shielding_precedes_upgrade(path, network, pending));
+    seed_chain_tip(path, tip + 1);
+    assert!(!shielding_precedes_upgrade(path, network, pending));
+
+    // A wallet one block ahead cannot extend the shortcut into the upgrade.
+    assert!(!send_precedes_upgrade(network, (tip + 2).into(), pending));
+    assert_eq!(
+        checked_shielding_expiry(resolved, (tip + 2).into()).unwrap_err(),
+        network_upgrade::SEND_HOLD_MESSAGE
+    );
+    // A stale proposal must use the live target for its expiry.
+    let closer = sync_engine::PendingUpgrade::for_test(network, tip, tip + 121);
+    assert!(!send_precedes_upgrade(network, (tip - 1).into(), closer));
+}
+
+#[test]
 fn nu7_triples_the_default_expiry_delta() {
     let network = ExpiryTestNetwork { nu7: Some(1_000) };
     assert_eq!(
@@ -447,11 +486,27 @@ fn send_checks_by_tip_around_the_upgrade() {
 
 #[test]
 fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
-    let network = WalletNetwork::Test;
+    for network in [WalletNetwork::Main, WalletNetwork::Test] {
+        check_upgrade_holds(network);
+    }
+}
+
+fn check_upgrade_holds(network: WalletNetwork) {
     let activation = network
-        .activation_height(consensus::NetworkUpgrade::Nu7)
+        .activation_height(consensus::NetworkUpgrade::Nu8)
         .map(u32::from)
         .unwrap();
+    let window = network_upgrade::hold_heights(&network, activation - 30).unwrap();
+    assert_eq!(window.migration_hold_from_tip, activation - 11);
+    assert_eq!(window.send_hold_from_tip, activation - 4);
+    assert!(window.holds_migrations_at(activation - 1));
+    assert!(!window.holds_migrations_at(activation));
+    let old_target = BlockHeight::from_u32(activation - 5);
+    assert_eq!(
+        send_expiry_height_for_live_tip(&network, old_target, activation - 5).unwrap(),
+        BlockHeight::from_u32(activation - 1)
+    );
+    assert!(send_expiry_height_for_live_tip(&network, old_target, activation - 1).is_err());
     for tip in activation - 30..activation + 5 {
         let heights = network_upgrade::hold_heights(&network, tip);
         let before_upgrade = |from: fn(&network_upgrade::HoldHeights) -> u32| {
@@ -474,7 +529,10 @@ fn upgrade_hold_heights_match_the_send_and_migration_refusals() {
         network_upgrade::hold_heights(&network, activation - 1).map(|h| h.next_activation_height),
         Some(activation)
     );
-    assert!(network_upgrade::hold_heights(&network, activation).is_none());
+    assert_eq!(
+        network_upgrade::hold_heights(&network, activation).map(|h| h.next_activation_height),
+        None
+    );
 }
 
 #[test]
@@ -2830,6 +2888,8 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
                 Some(orchard_recipient),
                 None,
                 None,
+                None,
+                None,
             )
             .expect("UA with an Orchard receiver is valid");
             Address::from(ua).to_zcash_address(&network)
@@ -2873,6 +2933,34 @@ fn fabricated_proposal_with_payment_pool(payment_pool: PoolType) -> Proposal<Wal
         false,
     )
     .expect("fabricated payment-pool proposal should build")
+}
+
+#[test]
+fn sapling_deposits_are_refused_once_nu8_is_active() {
+    use zcash_protocol::consensus::NetworkUpgrade;
+
+    let sapling = fabricated_proposal_with_payment_pool(PoolType::SAPLING);
+    let orchard = fabricated_proposal_with_payment_pool(PoolType::ORCHARD);
+    let target = BlockHeight::from(sapling.min_target_height());
+    let nu8_active = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target,
+    );
+    let nu8_pending = crate::wallet::network::RuntimeNetwork::with_upgrade_activation(
+        WalletNetwork::Regtest,
+        NetworkUpgrade::Nu8,
+        target + 1,
+    );
+
+    assert_eq!(
+        refuse_sapling_deposit_after_nu8(&nu8_active, &sapling)
+            .unwrap_err()
+            .code,
+        Some(crate::wallet::failure::FailureCode::SaplingDepositAfterNu8)
+    );
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_pending, &sapling).is_ok());
+    assert!(refuse_sapling_deposit_after_nu8(&nu8_active, &orchard).is_ok());
 }
 
 #[test]
@@ -4504,7 +4592,7 @@ fn execute_result_distinguishes_rejection_without_asserting_finality() {
 fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
     let path = path.to_str().unwrap();
@@ -4517,7 +4605,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4694,7 +4782,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
 fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
-    use zcash_address::unified::{Encoding, Fvk, Ufvk};
+    use zcash_address::unified::{Encoding, Fvk};
     const DISCOVERY_FORBIDDEN: &str = "Public transparent discovery is forbidden";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db");
@@ -4711,7 +4799,7 @@ fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
     )
     .unwrap()
     .to_unified_full_viewing_key();
-    let encoded = Ufvk::try_from_items(vec![
+    let encoded = crate::wallet::keys::test_legacy_ufvk(vec![
         Fvk::Orchard(ufvk.orchard().unwrap().to_bytes()),
         Fvk::P2pkh(ufvk.transparent().unwrap().serialize().try_into().unwrap()),
     ])
@@ -4871,6 +4959,8 @@ fn gift_card_batch_address(index: u32) -> String {
         Some(gift_card_batch_orchard_receiver(index)),
         None,
         None,
+        None,
+        None,
     )
     .expect("UA with an Orchard receiver is valid");
     Address::from(ua)
@@ -4945,6 +5035,8 @@ fn fabricated_batch_step(
         .map(|index| {
             let ua = zcash_keys::address::UnifiedAddress::from_receivers(
                 Some(gift_card_batch_orchard_receiver(index + 1)),
+                None,
+                None,
                 None,
                 None,
             )
@@ -5023,7 +5115,9 @@ fn validate_batch(
     let result = validate_payment_link_batch_proposal(proposal, WalletNetwork::Regtest, signer);
     if let Err(error) = &result {
         assert!(
-            error.message.starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
+            error
+                .message
+                .starts_with(PAYMENT_LINK_BATCH_REJECTION_PREFIX),
             "older builds show only prefixed batch errors: {}",
             error.message
         );

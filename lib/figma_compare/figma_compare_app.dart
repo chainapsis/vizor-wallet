@@ -9,6 +9,7 @@ import '../src/core/theme/app_theme.dart';
 import '../src/core/theme/app_theme_host.dart';
 import '../src/core/theme/legacy_material_theme.dart';
 import 'figma_compare_scenarios.dart';
+import 'figma_compare_viewport.dart';
 
 class FigmaCompareApp extends StatelessWidget {
   const FigmaCompareApp({
@@ -40,7 +41,9 @@ class FigmaCompareApp extends StatelessWidget {
         descendantsAreFocusable: scenario.allowFocus,
         child: IgnorePointer(
           ignoring: !scenario.allowPointer,
-          child: Builder(builder: scenario.builder),
+          child: FigmaCompareViewport(
+            child: Builder(builder: scenario.builder),
+          ),
         ),
       ),
     );

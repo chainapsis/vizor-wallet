@@ -10,10 +10,15 @@ import '../../../providers/account_models.dart';
 /// An address the account sent ZEC to from the Send flow on this device,
 /// shown under "Recents" in the mobile Send recipient step.
 class SendRecentRecipient {
-  const SendRecentRecipient({required this.address, required this.isShielded});
+  const SendRecentRecipient({
+    required this.address,
+    required this.isShielded,
+    this.addressType,
+  });
 
   final String address;
   final bool isShielded;
+  final String? addressType;
 }
 
 const kSendRecentRecipientLimit = 5;
@@ -115,7 +120,11 @@ class AppSecureStoreSendRecentRecipientStore
     // A newer version's list is left for that version to read.
     if (current == null) return;
     final next = [
-      SendRecentRecipient(address: address, isShielded: recipient.isShielded),
+      SendRecentRecipient(
+        address: address,
+        isShielded: recipient.isShielded,
+        addressType: recipient.addressType,
+      ),
       for (final existing in current)
         if (existing.address != address) existing,
     ].take(_storedRecipientLimit);
@@ -125,7 +134,11 @@ class AppSecureStoreSendRecentRecipientStore
         'version': _storageVersion,
         'recipients': [
           for (final recent in next)
-            {'address': recent.address, 'shielded': recent.isShielded},
+            {
+              'address': recent.address,
+              'shielded': recent.isShielded,
+              if (recent.addressType != null) 'type': recent.addressType,
+            },
         ],
       }),
     );
@@ -157,7 +170,11 @@ class AppSecureStoreSendRecentRecipientStore
           'address': final String address,
           'shielded': final bool shielded,
         } when address.trim().isNotEmpty)
-          SendRecentRecipient(address: address.trim(), isShielded: shielded),
+          SendRecentRecipient(
+            address: address.trim(),
+            isShielded: shielded,
+            addressType: item['type'] is String ? item['type'] as String : null,
+          ),
     ];
   }
 }

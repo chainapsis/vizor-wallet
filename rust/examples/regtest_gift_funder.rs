@@ -47,12 +47,13 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
             let flow = "gift-e2e-funding".to_string();
             let proposal = sync::propose_send(
                 db.clone(), NETWORK.into(), accounts[0].uuid.clone(), flow.clone(),
-                destination.clone(), amount, None,
+                destination.clone(), amount, None, None,
             )?;
             let result = sync::execute_proposal(
                 db.clone(), url.clone(), proposal.proposal_id, flow,
                 MNEMONIC.as_bytes().to_vec(), None, None,
-            )?;
+            )
+            .map_err(|error| error.message)?;
             if result.status != "broadcasted" || result.broadcasted_count != result.total_count {
                 return Err(format!("Gift funding did not fully broadcast: {} {:?}", result.status, result.message));
             }

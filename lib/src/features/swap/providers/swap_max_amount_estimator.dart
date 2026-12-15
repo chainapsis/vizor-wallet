@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/storage/wallet_paths.dart';
+import '../../../core/zcash/send_funding.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/enhance_pir_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -66,6 +67,7 @@ class RustSwapMaxAmountEstimator implements SwapMaxAmountEstimator {
                     );
                   } else {
                     await rust_sync.estimateFee(
+                      fundingPool: kShieldedOnlyFundingPool,
                       dbPath: dbPath,
                       network: endpoint.networkName,
                       accountUuid: accountUuid,
