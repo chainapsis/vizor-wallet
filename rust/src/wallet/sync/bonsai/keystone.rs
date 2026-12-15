@@ -12,12 +12,6 @@ const SIGN_REQUEST: &[u8] = b"ZBRQ\x01";
 const KEY_REQUEST: &[u8] = b"ZBKQ\x01";
 const KEY_REPLY: &[u8] = b"ZBKR\x01";
 
-/// Receiver keys asked of the Keystone per round: the one discovery needs and the next.
-/// The SDK takes one key at a time (ZIP 333's window of one), and the next only once a
-/// payment to the last one settles. Until then the spare waits in
-/// `ext_vizor_bonsai_device_keys`, so that payment needs no second round.
-const KEYS_PER_ROUND: u32 = 2;
-
 /// The most bytes a Keystone signs into one reply, `REPLY_CAPACITY` in the firmware's
 /// signer crate. The reply leaves the device as an animated QR, so this also bounds the
 /// time it takes to scan.
@@ -89,7 +83,7 @@ fn network() -> Network {
     }
 }
 
-/// Creates the table that keeps each round's spare receiver keys (see [`KEYS_PER_ROUND`]).
+/// Stores device replies until the wallet can provision the requested key.
 pub(super) fn create_device_keys(conn: &rusqlite::Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_device_keys (
@@ -225,9 +219,7 @@ fn keystone(
     Ok((*derivation.seed_fingerprint(), derivation.account_index()))
 }
 
-/// Runs discovery, which takes stored spare keys first, and returns the request for the
-/// receiver keys it or the next receive address still needs, with a spare (see
-/// [`KEYS_PER_ROUND`]). Returns `None` when the account has every key it needs.
+/// Ask Keystone for exactly the missing receiver range, if any.
 pub(crate) async fn key_request(
     path: &str,
     url: &str,
@@ -253,7 +245,7 @@ pub(crate) async fn key_request(
             network: network(),
             account: account.into(),
             start: range.start.index(),
-            count: (range.end.index() - range.start.index()).max(KEYS_PER_ROUND),
+            count: range.end.index() - range.start.index(),
         },
     )
     .map(Some)
@@ -581,9 +573,8 @@ mod tests {
         );
     }
 
-    /// One round's spare key finishes discovery once a payment to the first key settles.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_spare_key_saves_the_next_round() {
+    async fn settlement_needs_no_second_keystone_key() {
         use crate::wallet::network::{
             configure_bonsai, configure_regtest_nu6_3_activation_height,
             configure_regtest_nu7_activation_height,
@@ -651,7 +642,7 @@ mod tests {
             network: Network::Regtest,
             account: 0,
             start: 0,
-            count: 2,
+            count: 1,
         };
         assert_eq!(
             key_request(path, &server.url, &uuid).await.unwrap(),
@@ -662,7 +653,7 @@ mod tests {
             .keygen_public(
                 zip32::AccountId::ZERO,
                 PqKeyPolicy::first_slice(),
-                PqKeyIndex::ZERO..PqKeyIndex::new(2).unwrap(),
+                PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
             )
             .unwrap();
         let reply = |seed_fingerprint| {
@@ -680,7 +671,7 @@ mod tests {
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         provision(path, &uuid, &reply(fingerprint)).unwrap();
         assert_eq!(indices("pq_transparent_keys"), [0]);
-        assert_eq!(indices("ext_vizor_bonsai_device_keys"), [1]);
+        assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
 
         conn.execute(
@@ -689,7 +680,7 @@ mod tests {
         )
         .unwrap();
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
-        assert_eq!(indices("pq_transparent_keys"), [0, 1]);
+        assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
     }
