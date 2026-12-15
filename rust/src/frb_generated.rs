@@ -1226,7 +1226,8 @@ fn wire__crate__api__voting__build_keystone_delegation_requests_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_indices = <Vec<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1234,7 +1235,7 @@ fn wire__crate__api__voting__build_keystone_delegation_requests_impl(
                     (move || async move {
                         let output_ok = crate::api::voting::build_keystone_delegation_requests(
                             api_ctx,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_indices,
                         )
                         .await?;
@@ -1666,7 +1667,7 @@ fn wire__crate__api__sync__complete_orchard_migration_denominations_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             let api_approved_schedule =
                 <Vec<crate::api::sync::MigrationScheduledTransfer>>::sse_decode(&mut deserializer);
@@ -1682,7 +1683,7 @@ fn wire__crate__api__sync__complete_orchard_migration_denominations_pczt_impl(
                                 api_account_uuid,
                                 api_request_id,
                                 api_signed_messages,
-                                api_password,
+                                std::mem::take(&mut *api_password),
                                 api_salt_base64,
                                 api_approved_schedule,
                             )
@@ -1779,7 +1780,7 @@ fn wire__crate__api__sync__complete_orchard_migration_single_qr_pczt_impl(
                 <Vec<crate::api::sync::KeystoneSignedMigrationMessage>>::sse_decode(
                     &mut deserializer,
                 );
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_salt_base64 = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1793,7 +1794,7 @@ fn wire__crate__api__sync__complete_orchard_migration_single_qr_pczt_impl(
                                 api_account_uuid,
                                 api_request_id,
                                 api_signed_messages,
-                                api_password,
+                                std::mem::take(&mut *api_password),
                                 api_salt_base64,
                             )
                             .await?;
@@ -2131,7 +2132,7 @@ fn wire__crate__api__sync__create_pczt_from_proposal_impl(
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::create_pczt_from_proposal(
                         api_db_path,
                         api_lightwalletd_url,
@@ -3607,7 +3608,7 @@ fn wire__crate__api__sync__execute_proposal_impl(
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::execute_proposal(
                         api_db_path,
                         api_lightwalletd_url,
@@ -3654,7 +3655,7 @@ fn wire__crate__api__sync__execute_proposal_with_macos_stored_mnemonic_impl(
             let api_output_params_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::execute_proposal_with_macos_stored_mnemonic(
                         api_db_path,
                         api_lightwalletd_url,
@@ -8084,7 +8085,8 @@ fn wire__crate__api__voting__precompute_delegation_proof_impl(
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
             let api_pir_server_urls = <Vec<String>>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -8093,7 +8095,7 @@ fn wire__crate__api__voting__precompute_delegation_proof_impl(
                         let output_ok = crate::api::voting::precompute_delegation_proof(
                             api_ctx,
                             api_pir_server_urls,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_index,
                         )
                         .await?;
@@ -9227,7 +9229,8 @@ fn wire__crate__api__voting__recover_rejected_ledger_delegation_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_ctx =
                 <crate::api::voting::ApiVotingRoundContext>::sse_decode(&mut deserializer);
-            let api_stored_hotkey_secret = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_stored_hotkey_secret =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_bundle_index = <u32>::sse_decode(&mut deserializer);
             let api_rejected_sighash = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -9236,7 +9239,7 @@ fn wire__crate__api__voting__recover_rejected_ledger_delegation_impl(
                     (move || async move {
                         let output_ok = crate::api::voting::recover_rejected_ledger_delegation(
                             api_ctx,
-                            api_stored_hotkey_secret,
+                            std::mem::take(&mut *api_stored_hotkey_secret),
                             api_bundle_index,
                             api_rejected_sighash,
                         )
@@ -13366,7 +13369,8 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             14 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerRecipientLimit,
             15 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling,
             16 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge,
-            17 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            17 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
+            18 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -19796,7 +19800,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchLedgerRecipientLimit => 14.into_dart(),
             Self::PaymentLinkBatchLedgerSapling => 15.into_dart(),
             Self::PaymentLinkBatchLedgerTooLarge => 16.into_dart(),
-            Self::QuantumSafeSignerLimit => 17.into_dart(),
+            Self::SaplingDepositAfterNu8 => 17.into_dart(),
+            Self::QuantumSafeSignerLimit => 18.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -24896,7 +24901,8 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerRecipientLimit => 14,
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerSapling => 15,
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge => 16,
-                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 17,
+                crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 17,
+                crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 18,
                 _ => {
                     unimplemented!("");
                 }
