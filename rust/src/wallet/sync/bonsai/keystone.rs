@@ -869,8 +869,10 @@ mod tests {
         let uuid = {
             let _staging = keys::STAGING_TEST.lock().unwrap_or_else(|e| e.into_inner());
             export([7; 32]);
-            assert!(!keys::with_receive_key(None, &ufvk, |key| Ok(key.is_some())).unwrap());
+            assert!(!keys::with_receive_key(None, Some(&ufvk), |key| Ok(key.is_some())).unwrap());
             export(fingerprint);
+            // A Ledger import of the same seed doesn't pick up the Keystone key.
+            assert!(!keys::with_receive_key(None, None, |key| Ok(key.is_some())).unwrap());
             crate::api::wallet::import_hardware_account(
                 path.into(),
                 "regtest".into(),

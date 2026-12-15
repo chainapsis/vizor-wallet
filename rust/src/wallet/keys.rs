@@ -628,10 +628,11 @@ pub(crate) fn stage_receive_key(key: HardwareReceiveKey) -> Result<String, Strin
 }
 
 /// Runs `import` with the key staged under `handle`, or without a handle, with a key a
-/// Keystone connect export staged for `ufvk`. The key is spent once `import` succeeds.
+/// Keystone connect export staged for `keystone_ufvk`, the UFVK of a Keystone import. The
+/// key is spent once `import` succeeds.
 pub(crate) fn with_receive_key<T>(
     handle: Option<&str>,
-    ufvk: &str,
+    keystone_ufvk: Option<&str>,
     import: impl FnOnce(Option<&HardwareReceiveKey>) -> Result<T, String>,
 ) -> Result<T, String> {
     let Some(_handle) = handle else {
@@ -641,14 +642,15 @@ pub(crate) fn with_receive_key<T>(
                 .lock()
                 .map_err(|_| "Keystone import unavailable")?;
             if let Some((_, key)) = pending.as_ref().filter(|(_, key)| {
-                key.ufvk == ufvk && matches!(key.material, PreparedReceiveKey::Keystone(_))
+                Some(key.ufvk.as_str()) == keystone_ufvk
+                    && matches!(key.material, PreparedReceiveKey::Keystone(_))
             }) {
                 let result = import(Some(key))?;
                 *pending = None;
                 return Ok(result);
             }
         }
-        let _ = ufvk;
+        let _ = keystone_ufvk;
         return import(None);
     };
     #[cfg(feature = "bonsai-hardware")]
