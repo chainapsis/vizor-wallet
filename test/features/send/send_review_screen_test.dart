@@ -3229,6 +3229,7 @@ void main() {
           args,
           bootstrap: _bootstrap(isHardware: true),
           statusExtras: extras,
+          useFallback: true,
           vault: true,
         ),
       );
@@ -3238,6 +3239,7 @@ void main() {
           .onConfirm!();
       await tester.pump();
       await _flushRealAsync(tester);
+      expect(rustApi.pcztUrls, ['https://fallback.example:443']);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
       // Without a Material the text falls back to the debug underline.
@@ -4086,10 +4088,12 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
     Uint8List? signedPczt,
   }) async {
+    pcztUrls.add(lightwalletdUrl);
     if (signedPczt == null) return Uint8List.fromList([1, 2, 3]);
     texRequests.add(signedPczt);
     return Uint8List.fromList([4, 5, 6]);

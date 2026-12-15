@@ -25,7 +25,10 @@ The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
 wallet's target and the server's next block. Hardware requires a known ID.
 A reviewed Quantum-Safe request must still match the live branch and fit
-its expiry window.
+its expiry window. Vizor checks the
+selected server before showing a Keystone signing QR and checks again when
+the signed reply returns. If the branch changes while the QR is in flight,
+Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
