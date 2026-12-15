@@ -37,18 +37,14 @@ Future<bool> shareKeystoneBonsaiKeys(
   if (!context.mounted || !_active(container, accountUuid)) return false;
   if (first != null) {
     final shared = kAppFormFactor == AppFormFactor.mobile
-        ? await Navigator.of(context, rootNavigator: true).push<bool>(
-            MaterialPageRoute(
-              builder: (_) => _KeystoneBonsaiKeysDialog(
-                accountUuid: accountUuid,
-                first: first,
-              ),
-            ),
+        ? await context.push<bool>(
+            '/keystone/share-keys',
+            extra: (accountUuid: accountUuid, first: first),
           )
         : await showDialog<bool>(
             context: context,
             barrierDismissible: false,
-            builder: (_) => _KeystoneBonsaiKeysDialog(
+            builder: (_) => KeystoneBonsaiKeysDialog(
               accountUuid: accountUuid,
               first: first,
             ),
@@ -110,8 +106,11 @@ Future<List<String>?> _keyRequest(
   );
 }
 
-class _KeystoneBonsaiKeysDialog extends ConsumerStatefulWidget {
-  const _KeystoneBonsaiKeysDialog({
+typedef KeystoneKeyRequestArgs = ({String accountUuid, List<String> first});
+
+class KeystoneBonsaiKeysDialog extends ConsumerStatefulWidget {
+  const KeystoneBonsaiKeysDialog({
+    super.key,
     required this.accountUuid,
     required this.first,
   });
@@ -120,12 +119,12 @@ class _KeystoneBonsaiKeysDialog extends ConsumerStatefulWidget {
   final List<String> first;
 
   @override
-  ConsumerState<_KeystoneBonsaiKeysDialog> createState() =>
+  ConsumerState<KeystoneBonsaiKeysDialog> createState() =>
       _KeystoneBonsaiKeysDialogState();
 }
 
 class _KeystoneBonsaiKeysDialogState
-    extends ConsumerState<_KeystoneBonsaiKeysDialog> {
+    extends ConsumerState<KeystoneBonsaiKeysDialog> {
   late List<String> _urParts = widget.first;
   var _working = false;
   String? _error;
