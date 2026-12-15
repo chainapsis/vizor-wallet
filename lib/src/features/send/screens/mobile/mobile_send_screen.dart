@@ -9,8 +9,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../../../providers/quantum_safe_discovery_provider.dart';
+import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../models/send_funding.dart';
+import '../../../ledger/ledger_bonsai.dart';
 import '../../models/payment_request_check_issue.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/formatting/address_display.dart';
@@ -78,6 +82,27 @@ enum _SendStep { recipient, amount, review }
 enum _SendPhase { compose, failed }
 
 enum MobileSendAmountInputMode { zec, usd }
+
+// Only Vault inputs need PQ signatures. Quoting never reserves coins or
+// requests the Ledger. A missing estimate must not block an otherwise valid send.
+final _ledgerReviewCoinsProvider = FutureProvider.autoDispose
+    .family<int, ({String account, String address, BigInt amount})>((
+      ref,
+      request,
+    ) async {
+      final network = ref.watch(
+        rpcEndpointProvider.select((value) => value.networkName),
+      );
+      final path = await ref.watch(quantumSafeWalletDbPathProvider)();
+      if (!ref.mounted) return 0;
+      return rust_sync.estimateLedgerPqCoins(
+        dbPath: path,
+        network: network,
+        accountUuid: request.account,
+        toAddress: request.address,
+        amountZatoshi: request.amount,
+      );
+    }, retry: (_, _) => null);
 
 final _mobileSendSpendableStateProvider = Provider.autoDispose
     .family<
@@ -626,10 +651,41 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   String _amountText = '';
   String _fiatAmountText = '';
   MobileSendAmountInputMode _amountInputMode = MobileSendAmountInputMode.zec;
-  String? _amountError = ''; // null = valid, '' = silently incomplete
+  String? _amountErrorValue = ''; // null = valid, '' = silently incomplete
+  rust_sync.ApiSignerLimit? _amountSignerLimit;
+
+  String? get _amountError => _amountErrorValue;
+  set _amountError(String? value) {
+    _amountErrorValue = value;
+    _amountSignerLimit = null;
+  }
+
+  // Keep the maximum numeric so flipping the phone masks it immediately.
+  String? get _signerLimitNotice {
+    final limit = _amountSignerLimit;
+    if (limit == null) return null;
+    return quantumSafeSignerLimitMessage(
+      context.l10n,
+      limit,
+      privacyModeEnabled: ref.watch(privacyModeProvider),
+    );
+  }
+
   int _validateSeq = 0;
   bool _isMaxMode = false;
   bool _isResolvingMax = false;
+  (String, String)? _missingKeys;
+
+  bool get _needsKeys =>
+      _funding != SendFunding.shielded &&
+      _missingKeys != null &&
+      _missingKeys == (_activeAccountUuid, _transactionAddress);
+
+  void _keysShared() {
+    if (!mounted || !_needsKeys) return;
+    setState(() => _missingKeys = null);
+    unawaited(_isMaxMode ? _resolveMaxEstimate() : _validateAmount());
+  }
 
   /// The total the last validation found above the spendable balance but
   /// within reach of funds still confirming; null when it fit or cannot.
@@ -1257,8 +1313,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          (_activeHardwareSignerKind == null &&
-              ref.read(postQuantumActiveProvider)),
+          (ref.read(postQuantumActiveProvider) &&
+              quantumSafeAccountSupported(
+                ref.read(accountProvider).value?.activeAccount,
+                ref.read(bonsaiHardwareEnabledProvider),
+                networkName: ref.read(rpcEndpointProvider).networkName,
+              )),
     );
   }
 
@@ -1646,6 +1706,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     } catch (e) {
       if (!_isCurrentMaxRequest(seq, accountUuid, address, memo)) return;
       if (!mounted) return;
+      if (e is KeystoneBonsaiKeysNeeded) {
+        setState(() {
+          _missingKeys = (accountUuid, address);
+          _isResolvingMax = false;
+          _amountError = '';
+        });
+        return;
+      }
       final msg = e.toString().toLowerCase();
       _applyMaxEstimateError(
         isSendShortfall(msg)
@@ -1788,6 +1856,21 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       }
     } catch (e) {
       if (!isCurrent()) return;
+      if (e is KeystoneBonsaiKeysNeeded && accountUuid != null) {
+        setState(() {
+          _missingKeys = (accountUuid, _transactionAddress);
+          _amountError = '';
+        });
+        return;
+      }
+      final limit = quantumSafeSignerLimit(e);
+      if (limit != null) {
+        setState(() {
+          _amountError = '';
+          _amountSignerLimit = limit;
+        });
+        return;
+      }
       // Lowercase first, like the max and review estimates in this file: what
       // Rust actually sends up is "Propose failed: Insufficient balance (have
       // …, need … including fee)", so a case-sensitive match on either literal
@@ -1960,6 +2043,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _feeZatoshi = null;
       _reviewFeeQuote = null;
       _isRefreshingReviewFee = true;
+      _amountSignerLimit = null;
       _reviewFeeRetryAvailable = false;
       _reviewFeeNotice = _isUsingCompletedSpendableSnapshot
           ? context.l10n.sendFinishingSync
@@ -2046,7 +2130,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _reviewFeeNotice = null;
       });
     } catch (e) {
-      log('MobileSend: review fee estimate failed (non-blocking): $e');
+      log('MobileSend: review fee estimate failed: $e');
       if (!_isCurrentReviewFeeRequest(
         seq: seq,
         accountUuid: accountUuid,
@@ -2057,13 +2141,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         return;
       }
       final lower = e.toString().toLowerCase();
+      final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
       setState(() {
         _feeZatoshi = null;
         _reviewFeeQuote = null;
         _isRefreshingReviewFee = false;
-        _reviewFeeRetryAvailable = !insufficientFunds;
-        if (insufficientFunds) {
+        _reviewFeeRetryAvailable = limit == null && !insufficientFunds;
+        if (limit != null) {
+          _amountError = '';
+          _amountSignerLimit = limit;
+          _reviewFeeNotice = null;
+        } else if (insufficientFunds) {
           _amountError = _notEnoughZecText;
           _reviewFeeNotice = _notEnoughZecText;
         } else {
@@ -2206,6 +2295,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     SendReviewArgs args;
     try {
       args = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,
@@ -2235,7 +2325,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _phase = _SendPhase.failed;
         _error = friendlyProposeSendError(
           context.l10n,
-          e.toString(),
+          e,
+          privacyModeEnabled: ref.read(privacyModeProvider),
           fromVault: _fromVault,
           flowKind: widget.flowKind,
         );
@@ -2289,6 +2380,25 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _reviewFeeNotice = null;
     });
 
+    if (hardwareSignerKind == HardwareSignerKind.ledger &&
+        isLedgerBonsaiProposal(ref, args)) {
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
+      // Keep the draft beneath the signing sheet until the device accepts.
+      final status = context.push<LedgerReviewReturn>(
+        '/send/status',
+        extra: args,
+      );
+      _releaseConfirmBusySurface();
+      final result = await status;
+      if (!mounted || result == null) return;
+      _acquireConfirmBusySurface();
+      if (result == LedgerReviewReturn.notAccepted) {
+        showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+      }
+      // The status route has already released the inputs and refreshed balances.
+      await _recoverCancelledProposal(args, releasedByStatus: true);
+      return;
+    }
     if (hardwareSignerKind == HardwareSignerKind.ledger) {
       final ledger = await context.push<LedgerBroadcastArgs>(
         '/send/ledger-sign',
@@ -2324,7 +2434,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     _openStatusRoute(args);
   }
 
-  Future<void> _recoverCancelledProposal(SendReviewArgs args) async {
+  Future<void> _recoverCancelledProposal(
+    SendReviewArgs args, {
+    bool releasedByStatus = false,
+  }) async {
     if (mounted) {
       setState(() {
         _pendingCancellation = args;
@@ -2336,13 +2449,15 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _isResolvingMax = false;
       });
     }
-    final released = await discardSendProposal(
-      syncNotifier: _syncNotifier,
-      accountUuid: args.proposalAccountUuid,
-      proposalId: args.proposalId,
-      sendFlowId: args.sendFlowId,
-      logContext: 'MobileSend(cancelled proposal)',
-    );
+    final released =
+        releasedByStatus ||
+        await discardSendProposal(
+          syncNotifier: _syncNotifier,
+          accountUuid: args.proposalAccountUuid,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          logContext: 'MobileSend(cancelled proposal)',
+        );
     if (!mounted) return;
     if (!released) {
       setState(() {
@@ -3204,7 +3319,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             ).pretty(denomStyle: ZecDenomStyle.upper).toString(),
             privacyModeEnabled: ref.watch(privacyModeProvider),
           );
-    final showError = _amountError != null && _amountError!.isNotEmpty;
+    final limitNotice = _signerLimitNotice;
+    final showError =
+        limitNotice != null ||
+        (_amountError != null && _amountError!.isNotEmpty);
     final amountStyle = AppTypography.displayLarge.copyWith(
       color: showError ? colors.text.destructive : colors.text.accent,
       fontSize: _kMobileSendAmountFontSize,
@@ -3363,17 +3481,27 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                   onPressed: _editRecipient,
                   child: Text(context.l10n.sendChangeRecipient),
                 ),
-              AppButton(
-                key: const ValueKey('mobile_send_review_button'),
-                expand: true,
-                constrainContent: true,
-                onPressed: _amountReady ? _continueToReview : null,
-                child: Text(
-                  _amountCtaLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (_needsKeys)
+                KeystoneKeyRequestButton(
+                  accountUuid: _activeAccountUuid!,
+                  onShared: _keysShared,
+                )
+              else
+                AppButton(
+                  key: const ValueKey('mobile_send_review_button'),
+                  expand: true,
+                  constrainContent: true,
+                  growWithContent: limitNotice != null,
+                  onPressed: _amountReady ? _continueToReview : null,
+                  child: Text(
+                    limitNotice ?? _amountCtaLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: limitNotice == null ? 1 : null,
+                    overflow: limitNotice == null
+                        ? TextOverflow.ellipsis
+                        : TextOverflow.visible,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -3846,6 +3974,24 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final isKeystone = hardwareSignerKind == HardwareSignerKind.keystone;
     final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
 
+    final account = _activeAccountUuid;
+    final coins =
+        isLedger &&
+            _funding == SendFunding.vault &&
+            account != null &&
+            amountZatoshi != null &&
+            _hasCurrentReviewFeeQuote
+        ? ref
+              .watch(
+                _ledgerReviewCoinsProvider((
+                  account: account,
+                  address: _transactionAddress,
+                  amount: amountZatoshi,
+                )),
+              )
+              .asData
+              ?.value
+        : null;
     return Padding(
       // The bottom gap is the shared footer gap above the safe area.
       padding: const EdgeInsets.only(
@@ -3943,6 +4089,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         _fundingPool,
                       ),
                       memo: _effectiveMemo,
+                      signingTime: ledgerSigningTimeText(
+                        context.l10n,
+                        coins ?? 0,
+                      ),
                       feeText: feeText,
                       onMemoTap:
                           _isConfirmingSend || _pendingCancellation != null
@@ -3951,10 +4101,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       onFeeInfoTap: () => unawaited(_showFeeInfo()),
                     ),
                   ],
-                  if (_reviewFeeNotice != null) ...[
+                  if ((_signerLimitNotice ?? _reviewFeeNotice)
+                      case final notice?) ...[
                     const SizedBox(height: AppSpacing.s),
                     Text(
-                      _reviewFeeNotice!,
+                      notice,
                       key: const ValueKey('mobile_send_review_fee_notice'),
                       textAlign: TextAlign.center,
                       style: AppTypography.bodyMedium.copyWith(
@@ -4424,6 +4575,7 @@ class _ReviewWrap extends StatelessWidget {
   const _ReviewWrap({
     required this.isShielded,
     this.fundingSource,
+    this.signingTime,
     required this.memo,
     required this.feeText,
     required this.onMemoTap,
@@ -4431,7 +4583,7 @@ class _ReviewWrap extends StatelessWidget {
   });
 
   final bool isShielded;
-  final String? fundingSource;
+  final String? fundingSource, signingTime;
   final String memo;
   final String feeText;
   final VoidCallback? onMemoTap;
@@ -4444,7 +4596,8 @@ class _ReviewWrap extends StatelessWidget {
       key: const ValueKey('mobile_send_review_wrap'),
       height:
           (isShielded ? _kMobileSendReviewWrapHeight : 96) +
-          (fundingSource == null ? 0 : 48),
+          (fundingSource == null ? 0 : 48) +
+          (signingTime == null ? 0 : 48),
       child: MobileSurfaceCard(
         cornerRadius: AppRadii.xLarge - AppSpacing.xs,
         padding: const EdgeInsets.symmetric(
@@ -4488,6 +4641,13 @@ class _ReviewWrap extends StatelessWidget {
               onTap: onFeeInfoTap,
               semanticLabel: context.l10n.sendFeeAboutSemantics,
             ),
+            if (signingTime != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _ReviewListRow(
+                leftLabel: context.l10n.sendReviewSigningTime,
+                rightLabel: signingTime!,
+              ),
+            ],
           ],
         ),
       ),

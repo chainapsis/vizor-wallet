@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/network_config.dart';
 import '../../../providers/account_models.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../ledger_capability.dart';
 import '../ledger_error_codes.dart';
+import '../widgets/ledger_device_app_prompt.dart' show ledgerZcashAppName;
 import 'ledger_device_request.dart';
 import 'ledger_mobile_ble_service.dart';
 
@@ -176,6 +180,52 @@ class LedgerAppReadinessService {
   final LedgerAppReadinessDevice _device;
   final void Function(LedgerAppReadinessState state) _onState;
 
+  /// A cached version can outlive the app on the device. Only poll the
+  /// read-only app query, so a late reply can never start a payment.
+  Future<String> waitForOpenApp({void Function()? checkCancelled}) async {
+    final checkRequest = _requests.capture();
+    void check() {
+      checkRequest();
+      checkCancelled?.call();
+    }
+
+    var expired = false;
+
+    Future<String> poll() async {
+      while (!expired) {
+        check();
+        try {
+          final snapshot = await _device.queryZcashApp();
+          check();
+          if (snapshot.status == LedgerDeviceAppStatus.open) {
+            return _requireOpenAndSupported(snapshot);
+          }
+        } catch (error) {
+          check();
+          final kind = classifyLedgerError(error);
+          if (kind != LedgerFailureKind.transportLost &&
+              kind != LedgerFailureKind.deviceLocked &&
+              kind != LedgerFailureKind.wrongApp) {
+            rethrow;
+          }
+        }
+        if (!expired) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+      throw TimeoutException('Ledger app readiness');
+    }
+
+    return poll().timeout(
+      const Duration(seconds: 15),
+      onTimeout: () {
+        expired = true;
+        check();
+        throw TimeoutException('Ledger app readiness');
+      },
+    );
+  }
+
   Future<String> ensureReady() async {
     final check = _requests.beginReadiness();
     _onState(
@@ -346,13 +396,16 @@ class _RustLedgerAppReadinessDevice implements LedgerAppReadinessDevice {
 
   @override
   Future<LedgerDeviceAppSnapshot> requestOpenZcashApp() async {
-    final app = await rust_ledger.ledgerOpenZcashApp();
+    final app = await rust_ledger.ledgerOpenZcashApp(
+      network: kZcashDefaultNetworkName,
+    );
     return _snapshotFromRust(app);
   }
 
   LedgerDeviceAppSnapshot _snapshotFromRust(rust_ledger.LedgerDeviceApp app) {
+    final zcashApp = ledgerZcashAppName(kZcashDefaultNetworkName);
     final status = switch (app.appName) {
-      'Zcash' => LedgerDeviceAppStatus.open,
+      final name when name == zcashApp => LedgerDeviceAppStatus.open,
       'BOLOS' || 'OLOS' || 'OLOS\u0000' => LedgerDeviceAppStatus.dashboard,
       _ => LedgerDeviceAppStatus.other,
     };
@@ -377,7 +430,8 @@ class _MobileLedgerAppReadinessDevice implements LedgerAppReadinessDevice {
 
   LedgerDeviceAppSnapshot _snapshot(LedgerMobileAppInfo app) {
     final status = switch (app.name) {
-      'Zcash' => LedgerDeviceAppStatus.open,
+      final name when name == ledgerZcashAppName(kZcashDefaultNetworkName) =>
+        LedgerDeviceAppStatus.open,
       'BOLOS' || 'OLOS' || 'OLOS\u0000' => LedgerDeviceAppStatus.dashboard,
       _ => LedgerDeviceAppStatus.other,
     };

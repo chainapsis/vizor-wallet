@@ -87,6 +87,14 @@ pub(super) fn checked_user_address(
             )
         }
     };
+    checked_user_address_for_network(original, paid, network)
+}
+
+pub(super) fn checked_user_address_for_network(
+    original: &str,
+    paid: Receiver,
+    network: NetworkType,
+) -> Result<Option<UserAddress>, String> {
     let address = ZcashAddress::try_from_encoded(original)
         .map_err(|_| "ledger_user_address: Ledger user address is invalid".to_string())?
         .convert_if_network::<AddressKind>(network)
@@ -128,7 +136,7 @@ pub(super) fn checked_user_address(
         receivers.iter().cloned().map(Uitem::Data).collect(),
     )
     .map_err(|_| "ledger_user_address: Ledger user address cannot be reconstructed".to_string())?;
-    if rebuilt.encode(&network) != *original {
+    if rebuilt.encode(&network) != original {
         return Ok(None);
     }
     receivers.retain(|r| *r != paid);

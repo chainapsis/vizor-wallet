@@ -79,7 +79,7 @@ pub(crate) fn propose(
         schema(path)?;
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-        account(&db, id)?;
+        software_account(&db, id)?;
         let height = target(&db)?;
         require_index(path, id, height)?;
         // Preflight with an already provisioned key before issuing a receiver.

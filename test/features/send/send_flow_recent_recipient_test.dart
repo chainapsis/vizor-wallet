@@ -45,6 +45,7 @@ void main() {
     WidgetTester tester, {
     String status = 'broadcasted',
     bool keystone = false,
+    bool quantumSafe = false,
     bool software = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
@@ -104,6 +105,7 @@ void main() {
                 pcztWithSignatures: const [
                   [9, 9],
                 ],
+                quantumSafe: quantumSafe,
               )
             : null,
         ledger: keystone || software
@@ -138,6 +140,23 @@ void main() {
       expect(store.records, isEmpty);
     });
   }
+
+  testWidgets(
+    'a Quantum-Safe Keystone send that a block interrupts catches up and '
+    'submits the same signature again',
+    (tester) async {
+      rustApi.tipRaces = 1;
+      _catchUps = 0;
+      final store = await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(_catchUps, 1);
+      expect(rustApi.finished, [
+        [9, 9],
+        [9, 9],
+      ]);
+      expect(store.records, [(_account, _recipient, true)]);
+    },
+  );
 
   testWidgets('a completed software send records its recipient', (
     tester,
@@ -223,6 +242,8 @@ class _FakeAppSecurityNotifier extends AppSecurityNotifier {
   String requireSessionPasswordForNativeSecretUse() => 'test-password';
 }
 
+var _catchUps = 0;
+
 class _FakeSyncNotifier extends SyncNotifier {
   @override
   Future<SyncState> build() async =>
@@ -236,6 +257,9 @@ class _FakeSyncNotifier extends SyncNotifier {
 
   @override
   Future<void> restartSync() async {}
+
+  @override
+  Future<void> catchUpToTip({required String accountUuid}) async => _catchUps++;
 }
 
 class _FakeLedgerSignedOperationService
@@ -328,6 +352,26 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     broadcastedCount: status == 'broadcasted' ? 1 : 0,
     totalCount: 1,
   );
+
+  /// Quantum-Safe Keystone finishes still to fail with the tip race.
+  int tipRaces = 0;
+  final finished = <List<int>>[];
+
+  @override
+  Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required List<int> signedPczt,
+  }) async {
+    finished.add(signedPczt);
+    if (tipRaces > 0) {
+      tipRaces--;
+      throw Exception('Sync Quantum-Safe funds before sending');
+    }
+    return _executed;
+  }
 
   @override
   Future<void> crateApiSyncDiscardProposal({

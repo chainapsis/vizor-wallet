@@ -257,6 +257,7 @@ class LedgerConnectionService {
           LedgerDeviceSelectionRequest(
             accountUuid: account.uuid,
             check: guard,
+            useBonsaiPicker: scope.useBonsaiPicker,
             canChooseTransport: canChoose,
             initialTransport: canChoose
                 ? scope.transport

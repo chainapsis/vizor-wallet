@@ -16,6 +16,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
+    show quantumSafeWalletDbPathProvider;
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -113,7 +115,28 @@ int _proposeCalls = 0;
 bool _nativeSyncRunning = false;
 int _nativeBalanceReads = 0;
 
+var _ledgerPq = false;
+int _quotedCoins = 0;
+
 class _RustApiFake implements RustLibApi {
+  @override
+  Future<int> crateApiSyncEstimateLedgerPqCoins({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+  }) async => _quotedCoins;
+
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => _ledgerPq;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => _ledgerPq;
+
   @override
   bool crateApiSyncIsSyncRunning() => _nativeSyncRunning;
 
@@ -263,6 +286,7 @@ class _TestZecUsdPriceNotifier extends Notifier<double?> {
 }
 
 AppBootstrapState _bootstrap({
+  String network = 'main',
   AccountState? accountState,
   bool privacyModeEnabled = false,
 }) => AppBootstrapState(
@@ -275,8 +299,8 @@ AppBootstrapState _bootstrap({
         activeAddress: 'u1activeaddress',
       ),
   initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: defaultRpcEndpointConfig('main'),
+  network: network,
+  rpcEndpointConfig: defaultRpcEndpointConfig(network),
   themeMode: ThemeMode.light,
   privacyModeEnabled: privacyModeEnabled,
   isPasswordConfigured: true,
@@ -314,6 +338,7 @@ class _FundingSyncNotifier extends _FakeSyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) {
     discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();
@@ -564,6 +589,8 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 }
 
 Widget _app({
+  String network = 'main',
+  bool privacyModeEnabled = false,
   String? initialAddressType,
   bool initialMaxMode = false,
   String? initialFundingPool,
@@ -649,7 +676,14 @@ Widget _app({
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(
-        _bootstrap(accountState: accountState),
+        _bootstrap(
+          network: network,
+          accountState: accountState,
+          privacyModeEnabled: privacyModeEnabled,
+        ),
+      ),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => "/tmp/zcash-test",
       ),
       sendProvingKeyWarmupProvider.overrideWithValue(warmProvingKey ?? () {}),
       if (postQuantumActive != null)
@@ -915,7 +949,10 @@ Widget _sendFlowRouterApp({
         path: '/send/status',
         builder: (context, _) => TextButton(
           key: const ValueKey('mobile_send_status_pop'),
-          onPressed: context.canPop() ? () => context.pop() : null,
+          onPressed: context.canPop()
+              ? () =>
+                    context.pop(_ledgerPq ? LedgerReviewReturn.cancelled : null)
+              : null,
           child: Text(
             context.canPop() ? 'status can pop' : 'status cannot pop',
           ),
@@ -1053,6 +1090,7 @@ void main() {
     _nativeSyncRunning = false;
     _nativeBalanceReads = 0;
     _proposeSendSucceeds = false;
+    _ledgerPq = false;
     _proposeSendCompleter = null;
     _proposalFeeZatoshi = BigInt.from(10000);
     _estimateSendMaxCalls = 0;
@@ -1176,6 +1214,76 @@ void main() {
     },
   );
 
+  for (final count in [0, 6]) {
+    testWidgets(
+      'Ledger Vault review estimates only selected PQ inputs ($count)',
+      (tester) async {
+        _ledgerPq = true;
+        _proposeSendSucceeds = true;
+        SendReviewArgs? submitted;
+        _quotedCoins = count;
+        final sync = _FundingSyncNotifier();
+
+        await tester.pumpWidget(
+          _app(
+            network: 'test',
+            onStatusRoute: (args) => submitted = args,
+            initialFundingPool: 'quantum_safe_only',
+            initialRecipient: _transparentAddress,
+            postQuantumActive: true,
+            syncNotifier: () => sync,
+            accountState: const AccountState(
+              accounts: [
+                AccountInfo(
+                  uuid: 'account-1',
+                  name: 'Ledger',
+                  order: 0,
+                  isHardware: true,
+                  hardwareSignerKind: HardwareSignerKind.ledger,
+                ),
+              ],
+              activeAccountUuid: 'account-1',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        sync.setPqBalance(BigInt.from(300000000));
+        await tester.pumpAndSettle();
+        // The testnet price placeholder animates while entering the amount.
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pump();
+        }
+
+        await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+        await advance();
+        await tester.enterText(
+          find.byKey(const ValueKey('mobile_send_amount_input')),
+          '1',
+        );
+        await advance();
+        await tester.tap(
+          find.byKey(const ValueKey('mobile_send_review_button')),
+        );
+        await advance();
+        expect(_confirmButton(tester).onPressed, isNotNull);
+        expect(
+          find.text('Signing time'),
+          count > 0 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('About 66 s'),
+          count > 0 ? findsOneWidget : findsNothing,
+        );
+        expect(_proposeCalls, 0);
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        expect(_proposeCalls, 1);
+        expect(submitted?.fromVault, isTrue);
+      },
+    );
+  }
   testWidgets('Vault Send always quotes and proposes with PQ inputs', (
     tester,
   ) async {
@@ -3242,6 +3350,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('keystone sign'), findsOneWidget);
       expect(_proposeCalls, 2);
+    },
+  );
+
+  testWidgets(
+    'Ledger PQ cancellation keeps the draft and proposes only on reconfirm',
+    (tester) async {
+      _ledgerPq = true;
+      _proposeSendSucceeds = true;
+      await tester.pumpWidget(
+        _cancelRecoveryApp(
+          _CancelRecoverySyncNotifier(),
+          signerKind: HardwareSignerKind.ledger,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_proposeCalls, 1);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_status_pop')));
+      await tester.pumpAndSettle();
+      expect(find.text('Review Send'), findsOneWidget);
+      expect(_discardCalls, 0);
+      expect(_proposeCalls, 1);
+      expect(_confirmButton(tester).onPressed, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_proposeCalls, 2);
+      expect(find.text('status can pop'), findsOneWidget);
+      expect(find.text('ledger sign'), findsNothing);
     },
   );
 
@@ -5355,6 +5492,85 @@ void main() {
     await _enterAmount(tester, '1.5');
     expect(find.text('Not enough ZEC'), findsNothing);
     expect(find.text('Review & finish'), findsOneWidget);
+  });
+
+  Future<BigInt> estimateWithLimit({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String toAddress,
+    required BigInt amountZatoshi,
+    String? memo,
+  }) async {
+    if (amountZatoshi <= BigInt.from(79578000)) return BigInt.from(10000);
+    throw ApiWalletError(
+      code: ApiWalletErrorCode.quantumSafeSignerLimit,
+      message: 'Keystone signing limit',
+      signerLimit: ApiSignerLimit(
+        device: 'Keystone',
+        coins: 8,
+        needed: 9,
+        sendableZatoshi: BigInt.from(79578000),
+      ),
+    );
+  }
+
+  for (final hidden in [false, true]) {
+    testWidgets(
+      'Keystone signer limit blocks Review and respects privacy ($hidden)',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(estimateFee: estimateWithLimit, privacyModeEnabled: hidden),
+        );
+        await tester.pumpAndSettle();
+        await _toAmountStep(tester, _shieldedAddress);
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        addTearDown(tester.view.resetViewInsets);
+        await _enterAmount(tester, '0.9');
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.textContaining('Your Keystone'),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        final review = find.byKey(const ValueKey('mobile_send_review_button'));
+        expect(tester.widget<AppButton>(review).onPressed, isNull);
+        expect(
+          find.textContaining(hidden ? '•••••• ZEC now.' : '0.79578 ZEC now.'),
+          findsOneWidget,
+        );
+        if (hidden) {
+          expect(find.textContaining('0.79578'), findsNothing);
+          expect(find.bySemanticsLabel(RegExp(r'0\.79578')), findsNothing);
+        }
+        await _enterAmount(tester, '0.5');
+        expect(find.textContaining('Your Keystone'), findsNothing);
+        expect(tester.widget<AppButton>(review).onPressed, isNotNull);
+      },
+    );
+  }
+
+  testWidgets('Keystone signer limit at Review does not offer a fee retry', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        initialReview: true,
+        initialRecipient: _shieldedAddress,
+        initialAmount: '0.9',
+        initialAmountReady: true,
+        refreshReviewFeeOnInit: true,
+        estimateFee: estimateWithLimit,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0.79578 ZEC now.'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(
+      tester
+          .widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')))
+          .onPressed,
+      isNull,
+    );
   });
 
   // Rust reports this as "Propose failed: Insufficient balance (have …, need …

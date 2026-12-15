@@ -2509,6 +2509,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
+  String get keystoneBonsaiAddressBody => 'Vizor 需要 Keystone 的公钥才能显示你的金库地址。';
+
+  @override
+  String get keystoneBonsaiAddressTitle => '设置地址';
+
+  @override
+  String get keystoneBonsaiKeysBody => '使用你的 Keystone 扫描此二维码，然后扫描它显示的密钥。';
+
+  @override
+  String get keystoneBonsaiKeysFailed => '无法保存 Keystone 的密钥。请重新扫描二维码。';
+
+  @override
+  String get keystoneBonsaiKeysScan => '扫描密钥';
+
+  @override
+  String get keystoneBonsaiKeysTitle => '共享 Post-quantum 密钥';
+
+  @override
+  String get keystoneBonsaiOpenCamera => '打开相机';
+
+  @override
+  String get keystoneBonsaiRequestTitle => '共享公钥';
+
+  @override
+  String get keystoneBonsaiScanRequest => '用 Keystone 的摄像头扫描此二维码。';
+
+  @override
+  String get keystoneBonsaiScanResponse => '打开电脑摄像头，扫描 Keystone 上显示的二维码。';
+
+  @override
+  String get keystoneBonsaiScanWithVizor => '使用 Vizor 扫描';
+
+  @override
+  String get keystoneBonsaiShare => '共享公钥';
+
+  @override
   String get keystoneCameraDeniedTitle => '请允许使用摄像头';
 
   @override
@@ -2689,6 +2725,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerAppUpdateRequiredTitle => '需要更新 Ledger 应用';
+
+  @override
+  String get ledgerApproveShareAccountKeys => '请批准与 Vizor 共享查看密钥和 Bonsai 公钥。';
+
+  @override
+  String ledgerApproveShareAccountKeysForAccount(String number) {
+    return '请批准共享账户 #$number 的查看密钥和 Bonsai 公钥。';
+  }
 
   @override
   String get ledgerApproveShareViewingKey => '请批准与 Vizor 共享你的查看密钥。';
@@ -2911,6 +2955,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerCleanupFailed => '无法完成清理。请重试。';
+
+  @override
+  String get ledgerCombinedExportUpdate =>
+      '请将 Ledger 上的 Zcash Test 应用更新至支持同时共享查看密钥和 Bonsai 公钥的版本，然后重新连接。';
 
   @override
   String get ledgerComeBackFindLedger =>
@@ -3624,6 +3672,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerStatusStillSearching => '仍在搜索附近的设备…';
+
+  @override
+  String get ledgerStepApproveAccountKeys => '批准共享密钥';
 
   @override
   String get ledgerStepApproveViewingKey => '批准共享查看密钥';
@@ -8007,7 +8058,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolTransparent => '公开';
 
   @override
+  String get postQuantumAvailable => '可用';
+
+  @override
+  String get postQuantumCheckingFee => '正在检查手续费…';
+
+  @override
   String get postQuantumConfirm => '确认';
+
+  @override
+  String get postQuantumDepositFailed => '存入失败';
 
   @override
   String get postQuantumDepositFrom => '存入来源';
@@ -8017,6 +8077,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get postQuantumEntireBalance => '全部余额';
+
+  @override
+  String get postQuantumFeeShortfall => 'ZEC 不足以支付该金额和手续费。';
+
+  @override
+  String get postQuantumFeeUnavailable => '无法估算手续费。请检查网络连接并重试。';
+
+  @override
+  String get postQuantumFinishingSync => '正在完成同步…';
 
   @override
   String postQuantumFromPool(String pool) {
@@ -8048,15 +8117,31 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
+  String postQuantumSignerLimit(String device, String amount) {
+    return '$device 无法一次签署全部金额。请先转移最多 $amount，然后另行转移剩余部分。';
+  }
+
+  @override
   String postQuantumToPool(String pool) {
     return '转至$pool';
   }
 
   @override
+  String get postQuantumTransactionTooLarge => '交易过大，请减小金额。';
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
+  String postQuantumUseAmount(String amount) {
+    return '使用 $amount';
+  }
+
+  @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
+
+  @override
+  String get postQuantumWithdrawFailed => '提取失败';
 
   @override
   String get postQuantumWithdrawMobileTitle => '从后量子金库提取';
@@ -8297,6 +8382,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
+  String get receivePrepareAddress => '准备地址';
+
+  @override
+  String get receivePrepareLedgerBody => '请在 Ledger 上确认，以准备 Quantum-Safe 地址。';
+
+  @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';
 
   @override
@@ -8387,6 +8478,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String receiveShowPoolAddress(String pool) {
     return '显示$pool地址';
   }
+
+  @override
+  String get receiveSyncingAddress => '正在同步地址…';
 
   @override
   String receiveTitle(String ticker) {
@@ -8519,6 +8613,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendErrorPartiallySent => '此交易的部分内容已发送。重试前，请在“活动记录”中查看已完成的部分。';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return '你的 $device 每笔付款最多可签署 $coins 个币，这笔付款需要 $needed 个。现在最多可以发送 $amount。';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain => '网络拒绝了此交易。请重试。';
 
   @override
@@ -8607,6 +8711,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendKeystoneScanHoldSteady => '请将二维码稳定地对准摄像头';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    return '花费 $coins 个币的付款大约需要扫描 $minutes 分钟。请将 Keystone 稳定地对准摄像头。';
+  }
 
   @override
   String get sendKeystoneScanNow => '请立即扫描。证明准备好后即可导入签名。';
@@ -8885,6 +8994,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendQuantumSafeInsufficient => '后量子余额不足';
 
   @override
+  String get sendQuantumSafeIronwoodRequired =>
+      '请使用包含 Ironwood 接收器的统一地址发送 Quantum-Safe 资金。';
+
+  @override
+  String get sendQuantumSafeLedgerInsufficient => '可用的 Quantum-Safe 余额不足。';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      '请将 Ledger 上的 Zcash Test 应用更新到支持 Ironwood 隐私转入的版本。';
+
+  @override
   String get sendQuantumSafeMemoUnsupported => '此后量子转账不支持消息。';
 
   @override
@@ -8968,6 +9088,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendReviewRequestedBy => '请求方';
 
   @override
+  String get sendReviewSigningTime => '签名时间';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    return '约 $minutes 分钟';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return '约 $seconds 秒';
+  }
+
+  @override
   String get sendReviewTitle => '核对转账信息';
 
   @override
@@ -9037,6 +9170,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount 发送给 $recipient';
   }
+
+  @override
+  String get sendStatusLedgerAlmostDone => '即将完成';
+
+  @override
+  String get sendStatusLedgerKeepConnected => '请保持 Ledger 连接';
+
+  @override
+  String get sendStatusLedgerReviewAndHold => '请在 Ledger 上核对付款，然后长按签名';
+
+  @override
+  String get sendStatusLedgerSigning => '正在签名';
+
+  @override
+  String get sendStatusLedgerSigningDetail => '正在生成后量子签名';
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return '大约还剩 $seconds 秒';
+  }
+
+  @override
+  String get sendStatusLedgerTitle => '正在发送';
 
   @override
   String get sendStatusMobileConfirmSoon => '交易即将在链上确认。可在“活动记录”中追踪。';

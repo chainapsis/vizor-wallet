@@ -32,6 +32,8 @@ class DesktopLedgerSigningContent extends StatelessWidget {
     this.roundCount = 1,
     this.roundFeeNotice,
     this.cancelLabel,
+    this.signingProgress,
+    this.preparingMessage,
     super.key,
   });
   final LedgerSigningStage stage;
@@ -48,6 +50,9 @@ class DesktopLedgerSigningContent extends StatelessWidget {
   final VoidCallback? onCancel, onAction, onChangeConnection;
   final String? actionLabel, identity, roundFeeNotice;
   final int roundNumber, roundCount;
+
+  final Widget? signingProgress;
+  final String? preparingMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -146,8 +151,17 @@ class DesktopLedgerSigningContent extends StatelessWidget {
                       l10n.ledgerSigningStepReview,
                       l10n.ledgerSigningStepFinish,
                     ][i],
-                    message: i == current ? instruction : null,
-                    note: i == current && !declined ? note : null,
+                    message: i != current || signingProgress != null
+                        ? null
+                        : i == 0
+                        ? preparingMessage ?? instruction
+                        : instruction,
+                    progress: i == 2 ? signingProgress : null,
+                    note: i == current && !declined
+                        ? signingProgress == null
+                              ? note
+                              : l10n.sendStatusLedgerKeepConnected
+                        : null,
                     detail: i == 1 && roundCount > 1
                         ? l10n.ledgerSigningTransactionProgress(
                             '$roundNumber',
@@ -164,7 +178,11 @@ class DesktopLedgerSigningContent extends StatelessWidget {
             )
           else ...[
             Text(
-              cancelling ? l10n.ledgerSigningKeepOpenWhileCancelling : message,
+              cancelling
+                  ? l10n.ledgerSigningKeepOpenWhileCancelling
+                  : broadcasting
+                  ? l10n.sendStatusMobileSubmitting
+                  : message,
               style: AppTypography.bodyMedium.copyWith(
                 color: context.colors.text.secondary,
               ),

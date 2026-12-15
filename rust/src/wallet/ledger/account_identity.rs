@@ -4,15 +4,40 @@ use zcash_address::unified::{Container, Encoding, Fvk, Ufvk};
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_protocol::consensus::NetworkType;
 
+/// Zcash Test emits Testnet UFVKs even when the wallet runs Regtest.
+/// Both use coin type 1. Preserve the original ZIP 316 container and change
+/// only its network encoding, never the stored account or a mainnet export.
+pub(crate) fn wallet_export(
+    network: crate::wallet::network::WalletNetwork,
+    encoded: String,
+) -> Result<String, String> {
+    use crate::wallet::network::WalletNetwork;
+    if network != WalletNetwork::Regtest {
+        return Ok(encoded);
+    }
+    let invalid = || "Invalid Ledger testnet viewing key".to_owned();
+    let (source, revision, key) = Ufvk::decode(&encoded).map_err(|_| invalid())?;
+    if source != NetworkType::Test || revision != zcash_address::unified::Revision::R0 {
+        return Err(invalid());
+    }
+    UnifiedFullViewingKey::parse(&key).map_err(|_| invalid())?;
+    Ok(key.encode(&NetworkType::Regtest))
+}
+
 /// Ledger exports Orchard and transparent keys. A stored account can additionally
 /// hold Sapling material that the device cannot export. Permit only that omission;
-/// every other item (including unknown items) must match in full.
-pub(crate) fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool, String> {
+/// every other item (including unknown items) must match in full. Both keys must
+/// be encoded for `network`.
+pub(crate) fn viewing_keys_match(
+    expected: &str,
+    exported: &str,
+    network: NetworkType,
+) -> Result<bool, String> {
     let decode = |encoded: &str| {
         // Decoder errors can contain key bytes. Return no key material to callers.
         let invalid = || "Invalid Ledger account viewing key".to_owned();
-        let (network, revision, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
-        if network != NetworkType::Main || revision != zcash_address::unified::Revision::R0 {
+        let (encoded_for, revision, key) = Ufvk::decode(encoded).map_err(|_| invalid())?;
+        if encoded_for != network || revision != zcash_address::unified::Revision::R0 {
             return Err(invalid());
         }
         UnifiedFullViewingKey::parse(&key).map_err(|_| invalid())?;
@@ -64,6 +89,28 @@ mod tests {
         crate::wallet::keys::test_legacy_ufvk(items)
             .unwrap()
             .encode(&NetworkType::Main)
+    }
+
+    /// Compares on mainnet, which every other case here encodes for.
+    fn viewing_keys_match(expected: &str, exported: &str) -> Result<bool, String> {
+        super::viewing_keys_match(expected, exported, NetworkType::Main)
+    }
+
+    #[test]
+    fn regtest_import_preserves_testnet_ledger_items_and_rejects_mainnet() {
+        use crate::wallet::network::WalletNetwork;
+        let key = crate::wallet::keys::test_legacy_ufvk(ledger(&full(1, 0))).unwrap();
+        let wire = key.encode(&NetworkType::Test);
+        assert!(UnifiedFullViewingKey::decode(&WalletNetwork::Regtest, &wire).is_err());
+        let local = wallet_export(WalletNetwork::Regtest, wire.clone()).unwrap();
+        assert_eq!(local, key.encode(&NetworkType::Regtest));
+        assert!(UnifiedFullViewingKey::decode(&WalletNetwork::Regtest, &local).is_ok());
+        assert_eq!(
+            wallet_export(WalletNetwork::Test, wire.clone()).unwrap(),
+            wire
+        );
+        assert!(wallet_export(WalletNetwork::Regtest, key.encode(&NetworkType::Main)).is_err());
+        assert!(wallet_export(WalletNetwork::Regtest, "invalid".into()).is_err());
     }
 
     #[test]
@@ -159,6 +206,16 @@ mod tests {
             data: vec![43; 32],
         };
         assert!(!viewing_keys_match(&encode(stored), &encode(device)).unwrap());
+    }
+
+    #[test]
+    fn keys_match_only_on_the_network_they_are_encoded_for() {
+        let items = ledger(&full(1, 0));
+        let testnet = crate::wallet::keys::test_legacy_ufvk(items.clone())
+            .unwrap()
+            .encode(&NetworkType::Test);
+        assert!(super::viewing_keys_match(&testnet, &testnet, NetworkType::Test).unwrap());
+        assert!(super::viewing_keys_match(&encode(items), &testnet, NetworkType::Test).is_err());
     }
 
     #[test]

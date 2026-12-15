@@ -132,6 +132,8 @@ import '../src/providers/biometric_unlock_provider.dart';
 import '../src/providers/network_privacy_provider.dart';
 import '../src/providers/privacy_mode_provider.dart';
 import '../src/providers/receive_address_provider.dart';
+import '../src/providers/quantum_safe_discovery_provider.dart'
+    show HardwareKeyPolicy;
 import '../src/providers/sync_failure.dart';
 import '../src/providers/spendable_wait_provider.dart';
 import '../src/providers/sync_provider.dart';
@@ -7371,8 +7373,10 @@ class _PreviewReceiveAddressService implements ReceiveAddressService {
       null;
 
   @override
-  Future<String> prepareBonsaiReceiveAddress(String accountUuid) =>
-      loadBonsaiReceiveAddress(accountUuid);
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) => loadBonsaiReceiveAddress(accountUuid);
 
   @override
   String? getCachedTransparentAddress(String accountUuid) =>
@@ -7887,6 +7891,9 @@ Widget _buildQuantumSafeUseCase(
 }) => ProviderScope(
   overrides: [
     postQuantumActiveProvider.overrideWithValue(true),
+    vaultFeeProvider.overrideWith(
+      (ref, query) => _previewQuantumSafeMove.feeZatoshi,
+    ),
     vaultCachedReceiverProvider.overrideWith(
       (ref, account) async => _vaultAddress,
     ),

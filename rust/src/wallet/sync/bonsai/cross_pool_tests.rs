@@ -9,7 +9,8 @@ use zcash_protocol::{
     local_consensus::LocalNetwork,
 };
 
-fn ironwood_fixture() -> Fixture {
+/// Funds the account with `notes` Ironwood notes of 1,000,000 zatoshis each.
+fn ironwood_fixture(notes: usize) -> Fixture {
     use crate::wallet::network::{
         configure_bonsai, configure_regtest_nu6_3_activation_height,
         configure_regtest_nu7_activation_height,
@@ -44,13 +45,15 @@ fn ironwood_fixture() -> Fixture {
         st.scan_cached_blocks(h, 1);
     }
     let fvk = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
-    let (height, _, _) = st.generate_next_block(
-        &fvk,
-        AddressType::DefaultExternal,
-        Zatoshis::const_from_u64(1_000_000),
-    );
-    st.scan_cached_blocks(height, 1);
-    let mut tip = height;
+    for _ in 0..notes {
+        let (height, _, _) = st.generate_next_block(
+            &fvk,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(1_000_000),
+        );
+        st.scan_cached_blocks(height, 1);
+    }
+    let mut tip = BlockHeight::from(0);
     for _ in 0..12 {
         let (h, _) = st.generate_empty_block();
         st.scan_cached_blocks(h, 1);
@@ -88,12 +91,153 @@ fn ironwood_fixture() -> Fixture {
     }
 }
 
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() {
+    let f = ironwood_fixture(33);
+    rusqlite::Connection::open(f.path())
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET key_source=?1",
+            [keys::KEY_SOURCE_LEDGER],
+        )
+        .unwrap();
+    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
+    assert_eq!(full + full_fee, 33_000_000);
+    let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(amount + fee, 32_000_000);
+    let failure = shielded::quote(f.path(), &f.uuid, &f.address, Some(full)).unwrap_err();
+    assert_eq!(
+        failure.code,
+        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+            device: "Ledger",
+            coins: 32,
+            needed: 33,
+            sendable_zatoshi: amount,
+        }))
+    );
+    let Err(refused) = shielded::propose(f.path(), &f.uuid, &f.address, full, "oversize") else {
+        panic!("Oversized proposal accepted")
+    };
+    assert_eq!(refused, failure);
+    // A failed attempt must release every note before the user applies the suggestion.
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+        (amount, fee)
+    );
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn ledger_ironwood_quotes_do_not_require_current_pq_discovery() {
+    let f = ironwood_fixture(1);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute(
+        "UPDATE accounts SET key_source=?1",
+        [keys::KEY_SOURCE_LEDGER],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [[9u8; 32].as_slice()],
+    )
+    .unwrap();
+    let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(amount + fee, 1_000_000);
+    assert_eq!(
+        shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+        (amount, fee)
+    );
+    let Err(error) = shielded::propose(f.path(), &f.uuid, &f.address, amount, "needs-discovery")
+    else {
+        panic!("Review must still require complete discovery")
+    };
+    assert!(error.message.contains("Sync Quantum-Safe funds"), "{error}");
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_independent_ironwood_funding() {
+    let f = ironwood_fixture(1);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    conn.execute(
+        "UPDATE accounts SET key_source=?1",
+        [keys::KEY_SOURCE_LEDGER],
+    )
+    .unwrap();
+    ledger::tests::connect(f.path(), &f.uuid, &f.seed);
+    let (height, hash): (u64, [u8; 32]) = conn
+        .query_row(
+            "SELECT height,hash FROM blocks ORDER BY height DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_at_tip(height, hash)
+            .await;
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "shielded").unwrap();
+    let result = execute_ledger(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "shielded",
+        "test".into(),
+        Box::new(|_| {}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_independent_transparent_funding() {
+    check_transparent_funding("test").await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_ble_transparent_deposit_with_remainder() {
+    check_transparent_funding("ble-test").await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+async fn check_transparent_funding(version: &str) {
+    let f = Fixture::ledger();
+    f.add_legacy(500_000);
+    let (max, fee) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
+    assert_eq!(max + fee, 500_000);
+    let p = propose_transparent(f.path(), &f.uuid, &f.address, 100_000, "legacy").unwrap();
+    let r = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&p.proposal_id)
+        .cloned()
+        .unwrap();
+    assert!(r.pq_keys.is_empty());
+    let server = serve_legacy_funding(&r).await;
+    let result = execute_ledger(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "legacy",
+        version.into(),
+        Box::new(|_| {}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+}
+
 #[test]
 fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     use crate::api::sync::{estimate_fee, estimate_send_max, propose_send};
     use zcash_keys::address::Address;
 
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     f.add_legacy(2_000_000);
     let to = Address::Transparent(transparent::address::TransparentAddress::PublicKeyHash(
         [7; 20],
@@ -138,31 +282,34 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
     assert_eq!(first.fee_zatoshi, fee);
     // The reviewed note is locked. The remaining public funds cannot replace it.
     let error = propose().err().expect("reserved note must not be replaced");
-    assert!(error.contains("Insufficient balance"), "{error}");
+    assert!(error.message.contains("Insufficient balance"), "{error:?}");
     super::super::super::pczt::discard_proposal(first.proposal_id, "service").unwrap();
 }
 
 #[test]
 fn ironwood_quotes_skip_stale_pq_discovery_but_review_requires_it() {
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     let quote = |amount| shielded::quote(f.path(), &f.uuid, &f.address, amount).unwrap();
     let exact = quote(Some(300_000));
     let max = quote(None);
     let conn = rusqlite::Connection::open(f.path()).unwrap();
-    conn.execute("UPDATE pq_transparent_keys SET settled=1", [])
-        .unwrap();
+    conn.execute(
+        "UPDATE pq_transparent_keys SET scanned_hash=?1",
+        [[9u8; 32].as_slice()],
+    )
+    .unwrap();
     assert_eq!(quote(Some(300_000)), exact);
     assert_eq!(quote(None), max);
     let Err(e) = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "stale-index") else {
         panic!("Proposal must still require complete PQ discovery");
     };
-    assert_eq!(e, SYNC_REQUIRED);
+    assert_eq!(e, SYNC_REQUIRED.into());
     assert!(super::quote(f.path(), &f.uuid, &f.address, None).is_err());
 }
 
 #[test]
 fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     let conn = open_readonly_conn(f.path()).unwrap();
     let before = std::fs::read(f.path()).unwrap();
     let exact = shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).unwrap();
@@ -219,7 +366,7 @@ fn self_shield_review_uses_only_pq_coins_and_has_no_change_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "ironwood-sign").unwrap();
     let conn = open_readonly_conn(f.path()).unwrap();
     let (height, hash): (u64, [u8; 32]) = conn
@@ -262,7 +409,7 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_delta() {
     for owned in [false, true] {
-        let f = ironwood_fixture();
+        let f = ironwood_fixture(1);
         let address = if owned {
             f.address.clone()
         } else {
@@ -317,6 +464,10 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
         write
             .execute("DELETE FROM ext_vizor_bonsai_payments", [])
+            .unwrap();
+        // Recovery must still recognize owned and external outputs after settlement.
+        write
+            .execute("UPDATE pq_transparent_keys SET settled=1", [])
             .unwrap();
         write
             .execute(
@@ -390,7 +541,7 @@ fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() 
 
 #[test]
 fn ironwood_conversion_excludes_legacy_and_uses_an_owned_pq_receiver() {
-    let f = ironwood_fixture();
+    let f = ironwood_fixture(1);
     f.add_legacy(2_000_000);
     let (p, amount, to) =
         conversion::propose(f.path(), &f.uuid, "convert-ironwood", "ironwood").unwrap();
@@ -609,5 +760,196 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
         conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
             .unwrap();
         check();
+    }
+}
+
+#[cfg(feature = "bonsai-hardware")]
+mod keystone_payments {
+    use super::*;
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    use zakura_pq_keys::{PqKeyOrigin, PqKeyScope};
+
+    /// Uses the fixture seed as the device seed.
+    fn as_keystone(f: Fixture) -> Fixture {
+        rusqlite::Connection::open(f.path())
+            .unwrap()
+            .execute(
+                "UPDATE accounts SET key_source=?1",
+                [keys::KEY_SOURCE_KEYSTONE],
+            )
+            .unwrap();
+        f
+    }
+
+    /// Signs the request on the host. Only this stand-in accepts the fixture's Regtest network.
+    fn sign(request: &[u8], seed: &SecretVec<u8>) -> Vec<u8> {
+        #[derive(serde::Deserialize)]
+        struct Request {
+            envelope: Vec<u8>,
+            network: u8,
+            seed_fingerprint: [u8; 32],
+            account: u32,
+            legacy_keys: Vec<(bool, u32)>,
+            pq_keys: Vec<u32>,
+        }
+        let (r, rest) =
+            postcard::take_from_bytes::<Request>(request.strip_prefix(b"ZBRQ\x01").unwrap())
+                .unwrap();
+        assert!(rest.is_empty());
+        assert_eq!(r.network, 2);
+        assert_eq!(
+            r.seed_fingerprint,
+            zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret())
+                .unwrap()
+                .to_bytes()
+        );
+        let account = zip32::AccountId::try_from(r.account).unwrap();
+        let mut pczt = Pczt::parse_on_device(&r.envelope, NetworkType::Regtest).unwrap();
+        assert_eq!(r.legacy_keys.len(), pczt.transparent().inputs().len());
+        assert_eq!(r.pq_keys.len(), pczt.pq_transparent().inputs().len());
+        let usk =
+            UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed.expose_secret(), account)
+                .unwrap();
+        pczt.sign_ironwood(&orchard::keys::SpendAuthorizingKey::from(usk.orchard()))
+            .unwrap();
+        for (i, (internal, index)) in r.legacy_keys.into_iter().enumerate() {
+            let scope = if internal {
+                TransparentKeyScope::INTERNAL
+            } else {
+                TransparentKeyScope::EXTERNAL
+            };
+            let key = usk
+                .transparent()
+                .derive_secret_key(scope, NonHardenedChildIndex::from_index(index).unwrap())
+                .unwrap();
+            pczt.sign_legacy(i, &key).unwrap();
+        }
+        let mut signer = SeedPqSigner::new(seed, &WalletNetwork::Regtest, 21.into()).unwrap();
+        pczt.sign_bonsai(|request| {
+            let origin = PqKeyOrigin {
+                network: NetworkType::Regtest,
+                account,
+                policy: PqKeyPolicy::first_slice(),
+                scope: PqKeyScope::External,
+                index: PqKeyIndex::new(r.pq_keys[request.pq_input()]).unwrap(),
+            };
+            let mut signature = signer.sign(&[PqSignRequest {
+                origin,
+                message: request.digest().to_vec(),
+                ctx: request.signing_context().into(),
+            }])?;
+            Ok::<_, zakura_pq_keys::PqSignerError>(Some(signature.pop().unwrap().0))
+        })
+        .unwrap();
+        pczt.serialize()
+    }
+
+    /// Completes one QR round and reads back the transaction accepted by the SDK.
+    async fn broadcast(f: &Fixture, handle: u64, server: &CapturingLwd) -> Transaction {
+        let request = keystone::sign_request(f.path(), handle, "send")
+            .unwrap()
+            .unwrap();
+        let signed = sign(&request, &f.seed);
+        let result = keystone::finish(f.path(), &server.url, handle, "send", signed)
+            .await
+            .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!(server.count("/SendTransaction"), 1);
+        let raw: Vec<u8> = open_readonly_conn(f.path())
+            .unwrap()
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let tx =
+            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        assert!(tx.ironwood_bundle().is_some());
+        tx
+    }
+
+    /// The SDK accepts the device's Ironwood signature and Vizor's proof with change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pays_a_quantum_safe_recipient_from_ironwood() {
+        let f = as_keystone(ironwood_fixture(1));
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let server =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
+        let tx = broadcast(&f, p.proposal_id, &server).await;
+        assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+    }
+
+    /// Public funding spends a PQ coin alone or with a legacy coin, with PQ change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn shields_public_coins_into_ironwood() {
+        for legacy in [false, true] {
+            let f = as_keystone(Fixture::new());
+            if legacy {
+                f.add_legacy(2_000_000);
+            }
+            let amount = if legacy { 1_500_000 } else { 500_000 };
+            let p = propose(f.path(), &f.uuid, &f.ironwood_address(), amount, "send").unwrap();
+            let r = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+            let server = serve_legacy_funding(&r).await;
+            let tx = broadcast(&f, p.proposal_id, &server).await;
+            assert_eq!(tx.transparent_bundle().is_some(), legacy);
+            assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
+            assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+        }
+    }
+
+    /// The shielding reply also carries the Ironwood signatures, so it fits seven PQ coins.
+    #[test]
+    fn shielding_caps_max_at_seven_pq_coins() {
+        let f = as_keystone(Fixture::with_coins(false, 8));
+        let to = f.ironwood_address();
+        let (amount, fee) = quote(f.path(), &f.uuid, &to, None).unwrap();
+        assert_eq!(amount + fee, 7_000_000);
+        let failure = quote(f.path(), &f.uuid, &to, Some(7_500_000)).unwrap_err();
+        assert_eq!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: "Keystone",
+                coins: 7,
+                needed: 8,
+                sendable_zatoshi: amount,
+            }))
+        );
+    }
+
+    /// An oversized proposal must release its notes so the quoted Max still works.
+    #[test]
+    fn request_fits_fourteen_ironwood_notes_but_not_fifteen() {
+        let f = as_keystone(ironwood_fixture(15));
+        let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+        assert_eq!(amount + fee, 14_000_000);
+        let failure = shielded::quote(f.path(), &f.uuid, &f.address, Some(14_500_000)).unwrap_err();
+        assert_eq!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: "Keystone",
+                coins: 14,
+                needed: 15,
+                sendable_zatoshi: amount,
+            }))
+        );
+        let Err(refused) = shielded::propose(f.path(), &f.uuid, &f.address, 14_500_000, "oversize")
+        else {
+            panic!("Oversized proposal accepted")
+        };
+        assert_eq!(refused, failure);
+        let p = shielded::propose(f.path(), &f.uuid, &f.address, amount, "send").unwrap();
+        let time = keystone::signing_time(f.path(), p.proposal_id, "send")
+            .unwrap()
+            .unwrap();
+        assert_eq!(time.coins, 14);
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+            .unwrap()
+            .unwrap();
+        let cbor: Vec<u8> = ur_registry::zcash::zcash_pczt::ZcashPczt::new(request.clone())
+            .try_into()
+            .unwrap();
+        assert!(cbor.len() <= 32 * 1024);
+        assert!(sign(&request, &f.seed).len() <= 64 * 1024);
     }
 }

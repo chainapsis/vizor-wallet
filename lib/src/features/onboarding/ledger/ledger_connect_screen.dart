@@ -518,9 +518,15 @@ class _LedgerConnectScreenState extends ConsumerState<LedgerConnectScreen> {
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      if (ledgerSupportsBluetooth(
-                        ref.watch(ledgerTargetPlatformProvider),
-                      )) ...[
+                      if (ref.watch(
+                                rpcEndpointProvider.select(
+                                  (endpoint) => endpoint.networkName,
+                                ),
+                              ) ==
+                              'main' &&
+                          ledgerSupportsBluetooth(
+                            ref.watch(ledgerTargetPlatformProvider),
+                          )) ...[
                         IntrinsicHeight(
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,

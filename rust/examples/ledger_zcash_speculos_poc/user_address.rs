@@ -46,6 +46,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         0,
         None,
         "ledger".into(),
+        None,
     )?;
     let key = UnifiedFullViewingKey::decode(&WalletNetwork::Main, &export.ufvk)
         .map_err(|e| e.to_string())?

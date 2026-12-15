@@ -160,6 +160,7 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
         export.account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let plan = ledger_build_pczt_full_signing_apdu_plan(
@@ -308,6 +309,7 @@ fn prepare_fixture_wallet(
         account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(ufvk, seed_fingerprint)?;
     let mut db = WalletDb::for_path(db_path, WalletNetwork::Main, SystemClock, OsRng)
@@ -463,6 +465,7 @@ fn run_smoke(config: Config) -> Result<(), String> {
         export.account_index,
         None,
         "ledger".into(),
+        None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let plan = ledger_build_pczt_full_signing_apdu_plan(
@@ -526,7 +529,7 @@ fn export_account_from_speculos(
     ),
     String,
 > {
-    let ufvk_plan = ledger_build_ufvk_apdu_plan(0)?;
+    let ufvk_plan = ledger_build_ufvk_apdu_plan(0, network.into())?;
     let approval = auto_approve.then(|| ApprovalWorker::start(client.clone()));
     let first = client.exchange_apdu(&ufvk_plan.first);
     let automated_review = approval

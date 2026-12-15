@@ -1392,21 +1392,26 @@ pub fn import_hardware_account(
     zip32_index: u32,
     birthday_height: Option<u64>,
     hardware_signer_kind: String,
+    hardware_receive_key: Option<String>,
 ) -> Result<AccountCreationResult, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
         let birthday_height = restored_birthday(network, birthday_height);
         let hardware_signer_kind = keys::HardwareSignerKind::parse(&hardware_signer_kind)?;
-        let (account_uuid, unified_address) = keys::import_hardware_account(
-            &db_path,
-            network,
-            &name,
-            &ufvk_string,
-            &seed_fingerprint,
-            zip32_index,
-            birthday_height,
-            hardware_signer_kind,
-        )?;
+        let (account_uuid, unified_address) =
+            keys::with_receive_key(hardware_receive_key.as_deref(), |key| {
+                keys::import_hardware_account_with_key(
+                    &db_path,
+                    network,
+                    &name,
+                    &ufvk_string,
+                    &seed_fingerprint,
+                    zip32_index,
+                    birthday_height,
+                    hardware_signer_kind,
+                    key,
+                )
+            })?;
         Ok(AccountCreationResult {
             account_uuid,
             unified_address,
@@ -1601,6 +1606,25 @@ pub fn ensure_wallet_db_migrated(db_path: String, network: String) -> Result<(),
 pub fn validate_mnemonic(mnemonic: String) -> bool {
     let mnemonic = Zeroizing::new(mnemonic);
     keys::mnemonic_to_seed(&mnemonic).is_ok()
+}
+
+/// On a receive cache miss, distinguish a stored key awaiting discovery
+/// from a missing key. This never connects to a device. Database errors propagate.
+pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result<bool, String> {
+    #[cfg(feature = "bonsai-hardware")]
+    {
+        catch(|| {
+            crate::wallet::sync::bonsai::ledger::has_receive_key(
+                &db_path,
+                keys::parse_account_uuid(&account_uuid)?,
+            )
+        })
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    {
+        let _ = (db_path, account_uuid);
+        Ok(false)
+    }
 }
 
 /// Read the last SDK-issued Bonsai receive address without waiting for sync or issuing a key.
@@ -1943,6 +1967,7 @@ mod tests {
             0,
             Some(2_345_678),
             "keystone".into(),
+            None,
         )
         .unwrap();
         assert_eq!(

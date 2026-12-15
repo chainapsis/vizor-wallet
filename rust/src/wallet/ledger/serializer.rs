@@ -76,7 +76,9 @@ pub(super) fn serialize_pczt(
     Ok(commands)
 }
 
-fn serialize_transparent_inputs(inputs: &[TransparentInput]) -> Result<Vec<Vec<u8>>, String> {
+pub(super) fn serialize_transparent_inputs(
+    inputs: &[TransparentInput],
+) -> Result<Vec<Vec<u8>>, String> {
     ensure_count(
         "transparent inputs",
         inputs.len(),
@@ -113,10 +115,16 @@ fn spends_orchard_into_ironwood(pczt: &ParsedPczt) -> bool {
             .is_some_and(|bundle| bundle.actions.iter().any(|action| action.action.value != 0))
 }
 
-fn serialize_header(global: &Global) -> Vec<u8> {
+pub(super) fn serialize_header(global: &Global) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(34);
     bytes.extend_from_slice(b"PCZT");
-    push_u32_le(&mut bytes, if global.tx_version >= 6 { 2 } else { 1 });
+    // The device's PCZT format version follows the transaction version.
+    let version = match global.tx_version {
+        7.. => 3,
+        6 => 2,
+        _ => 1,
+    };
+    push_u32_le(&mut bytes, version);
     push_u32_le(&mut bytes, global.tx_version);
     push_u32_le(&mut bytes, global.version_group_id);
     push_u32_le(&mut bytes, global.consensus_branch_id);
@@ -133,7 +141,7 @@ fn serialize_header(global: &Global) -> Vec<u8> {
     bytes
 }
 
-fn serialize_transparent_outputs(
+pub(super) fn serialize_transparent_outputs(
     outputs: &[TransparentOutput],
     user_address: bool,
 ) -> Result<Vec<Vec<u8>>, String> {
@@ -179,7 +187,7 @@ fn serialize_orchard_bundle(
     )
 }
 
-fn serialize_ironwood_bundle(
+pub(super) fn serialize_ironwood_bundle(
     bundle: Option<&IronwoodBundle>,
     user_address: bool,
 ) -> Result<Vec<Vec<u8>>, String> {
@@ -322,7 +330,7 @@ fn field_packets(field: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         .collect())
 }
 
-fn compact_size(value: usize) -> Result<Vec<u8>, String> {
+pub(super) fn compact_size(value: usize) -> Result<Vec<u8>, String> {
     if value < 253 {
         return Ok(vec![value as u8]);
     }

@@ -111,7 +111,7 @@ class LedgerMobileHandler(
             "connect" -> connect(call, result)
             "disconnect" -> disconnect(result)
             "currentApp" -> currentApp(result)
-            "openZcashApp" -> openZcashApp(result)
+            "openZcashApp" -> openZcashApp(result, call.argument<Boolean>("testnet") == true)
             "exchangeUfvk" -> exchangeUfvk(call, result)
             "exchangeApdus" -> exchangeApdus(call, result)
             "cancelSigning" -> cancelSigning(result)
@@ -458,11 +458,11 @@ class LedgerMobileHandler(
         }
     }
 
-    private fun openZcashApp(result: MethodChannel.Result) {
+    private fun openZcashApp(result: MethodChannel.Result, testnet: Boolean) {
         launchOperation(result) { request ->
             val device = requireConnected(request) ?: return@launchOperation
             request.device = device
-            val terminal = dmk.executeDeviceAction(device.uid, OpenApplicationDeviceAction("Zcash"))
+            val terminal = dmk.executeDeviceAction(device.uid, OpenApplicationDeviceAction(if (testnet) "Zcash Test" else "Zcash"))
                 .first { it is DeviceActionResult.Success || it is DeviceActionResult.Failure }
             currentCoroutineContext().ensureActive()
             when (terminal) {

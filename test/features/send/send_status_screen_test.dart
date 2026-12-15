@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -26,12 +28,16 @@ import 'package:zcash_wallet/src/features/address_book/providers/address_book_pr
 import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
 import 'package:zcash_wallet/src/features/donation/widgets/donation_views.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart'
+    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep, LedgerDeviceApp;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -93,6 +99,217 @@ void main() {
     expect(rustApi.macosExecuteCalls, Platform.isMacOS ? 1 : 0);
     expect(rustApi.mnemonicExecuteCalls, Platform.isMacOS ? 0 : 1);
     expect(_sendStatusTerminal(tester), isTrue);
+  });
+
+  testWidgets('a Ledger Bonsai payment shows each step of the Ledger', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.awaitingApproval,
+        coin: 0,
+        coins: 0,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(find.text('Review on Ledger'), findsOneWidget);
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 1,
+        coins: 6,
+      ),
+    );
+    await _flushBroadcast(tester);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Finish transaction'), findsOneWidget);
+    expect(find.text('Generating post-quantum signatures'), findsOneWidget);
+    expect(find.text('Keep your Ledger connected'), findsOneWidget);
+    expect(find.textContaining('Signing coin'), findsNothing);
+    expect(find.text('About 66 seconds left'), findsOneWidget);
+
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.broadcasting,
+        coin: 0,
+        coins: 0,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(
+      find.text('Submitting your transaction to the network...'),
+      findsOneWidget,
+    );
+
+    payment.add(
+      LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.done,
+        coin: 0,
+        coins: 0,
+        result: _executeResult(status: 'broadcasted'),
+      ),
+    );
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(rustApi.discardCalls, isEmpty);
+  });
+
+  testWidgets('Ledger signing survives Back and a rebuilt status route', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 1,
+        coins: 32,
+      ),
+    );
+    await _flushBroadcast(tester);
+    final router = GoRouter.of(tester.element(find.byType(SendStatusScreen)));
+    await tester.binding.handlePopRoute();
+    await _flushBroadcast(tester);
+    expect(find.text('Finish transaction'), findsOneWidget);
+    router.go('/home');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SendStatusScreen), findsNothing);
+    expect(rustApi.discardCalls, isEmpty);
+    router.go('/send/status');
+    await tester.pump();
+    await _flushBroadcast(tester);
+    payment.add(
+      const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 32,
+        coins: 32,
+      ),
+    );
+    await _flushBroadcast(tester);
+    expect(find.text('Finish transaction'), findsOneWidget);
+    payment.add(
+      LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.done,
+        coin: 0,
+        coins: 0,
+        result: _executeResult(status: 'broadcasted'),
+      ),
+    );
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(rustApi.discardCalls, isEmpty);
+    expect(rustApi.ledgerExecutions, 1);
+  });
+
+  testWidgets('restored Ledger status finishes if preparation was cancelled', (
+    tester,
+  ) async {
+    final args = _reviewArgs();
+    final session = LedgerPaymentSession();
+    final preparation = Completer<SendBroadcastOutcome>();
+    final first = session.run(args, () => preparation.future);
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_harness(args, isHardware: true, session: session));
+    await tester.pump();
+    await _flushBroadcast(tester);
+    preparation.complete(
+      const SendBroadcastOutcome(
+        phase: SendBroadcastPhase.aborted,
+        proposalConsumed: true,
+      ),
+    );
+    await first;
+    await _flushBroadcast(tester);
+    expect(find.text('Send failed'), findsOneWidget);
+    expect(
+      find.text('Request cancelled. Try again when ready.'),
+      findsOneWidget,
+    );
+    expect(_sendStatusTerminal(tester), isTrue);
+    expect(rustApi.ledgerExecutions, 0);
+    expect(rustApi.discardCalls, isEmpty);
+  });
+
+  testWidgets(
+    'Ledger PQ review refusal releases the payment and returns to Send',
+    (tester) async {
+      final payment = StreamController<LedgerBonsaiPaymentEvent>();
+      rustApi.ledgerBonsaiPayment = payment;
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(),
+          isHardware: true,
+          isLedger: true,
+          initialLocation: '/send',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final result = tester
+          .element(find.text('send-route'))
+          .push<LedgerReviewReturn>('/send/status');
+      await tester.pump();
+      await _flushBroadcast(tester);
+      payment.add(
+        const LedgerBonsaiPaymentEvent(
+          step: LedgerBonsaiPaymentStep.awaitingApproval,
+          coin: 1,
+          coins: 1,
+        ),
+      );
+      payment.addError(
+        AnyhowException('ledger_status_6985: Ledger refused the payment'),
+      );
+      unawaited(payment.close());
+      await _flushBroadcast(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('send-route'), findsOneWidget);
+      expect(find.text('Send failed'), findsNothing);
+      expect(await result, LedgerReviewReturn.notAccepted);
+      expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+    },
+  );
+
+  testWidgets('a Ledger Bonsai payment the Ledger refuses fails', (
+    tester,
+  ) async {
+    final payment = StreamController<LedgerBonsaiPaymentEvent>();
+    rustApi.ledgerBonsaiPayment = payment;
+
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(_reviewArgs(), isHardware: true, isLedger: true),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+
+    payment.addError(AnyhowException('The Ledger refused the payment'));
+    unawaited(payment.close());
+    await _flushBroadcast(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Send failed'), findsOneWidget);
+    expect(find.textContaining("couldn't be sent"), findsOneWidget);
   });
 
   testWidgets('a whitespace-only memo keeps its Message row on the receipt', (
@@ -200,6 +417,58 @@ void main() {
     expect(find.text('Transparent'), findsNothing);
     expect(find.text('Shielded'), findsNothing);
   });
+
+  for (final mined in [false, true]) {
+    testWidgets(
+      'a queued Ledger payment recovers on ${mined ? "mining" : "mempool observation"}',
+      (tester) async {
+        final payment = StreamController<LedgerBonsaiPaymentEvent>();
+        rustApi.ledgerBonsaiPayment = payment;
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(_reviewArgs(), isHardware: true, isLedger: true),
+        );
+        await tester.pump();
+        await _flushBroadcast(tester);
+        payment.add(
+          LedgerBonsaiPaymentEvent(
+            step: LedgerBonsaiPaymentStep.done,
+            coin: 0,
+            coins: 0,
+            result: _executeResult(status: 'pending_broadcast'),
+          ),
+        );
+        unawaited(payment.close());
+        await _flushBroadcast(tester);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+        final sync = container.read(syncProvider.notifier) as _FakeSyncNotifier;
+        final evidence = container.read(
+          pendingActivityEvidenceProvider.notifier,
+        );
+        evidence.observe(accountUuid: 'another-account', txids: [_txid]);
+        evidence.observe(accountUuid: 'test-account', txids: [_secondTxid]);
+        sync.reportPayment(BigInt.zero);
+        await tester.pump();
+        expect(find.text('In progress'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isFalse);
+        if (mined) {
+          sync.reportPayment(BigInt.from(42));
+        } else {
+          final reversed = [
+            for (var i = 62; i >= 0; i -= 2) _txid.substring(i, i + 2),
+          ].join();
+          evidence.observe(accountUuid: 'test-account', txids: [reversed]);
+        }
+        await _flushBroadcast(tester);
+        expect(find.text('Sent successfully'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isTrue);
+        expect(rustApi.discardCalls, isEmpty);
+      },
+    );
+  }
 
   testWidgets('pending broadcast keeps in-progress visuals with the notice', (
     tester,
@@ -423,6 +692,84 @@ void main() {
       expect(published, [true, false]);
     },
   );
+
+  for (final deposit in [false, true]) {
+    for (final success in [false, true]) {
+      testWidgets(
+        'Keystone Vault receipt (deposit=$deposit, success=$success)',
+        (tester) async {
+          final args = _reviewArgs(
+            addressType: deposit ? 'quantum_safe' : 'unified',
+            fundingPool: deposit ? 'ironwood' : 'quantum_safe_only',
+            flowKind: deposit
+                ? SendFlowKind.quantumSafeMoveIn
+                : SendFlowKind.quantumSafeMoveOut,
+          );
+          final signed = KeystoneBroadcastArgs(
+            reviewArgs: args,
+            quantumSafe: true,
+            pcztWithProofs: const [],
+            pcztWithSignatures: const [
+              [1],
+            ],
+          );
+          await _setDesktopViewport(tester);
+          await tester.pumpWidget(
+            _harness(
+              args,
+              isHardware: true,
+              keystone: signed,
+              broadcastRunner:
+                  ({
+                    required ref,
+                    required l10n,
+                    required args,
+                    keystone,
+                    ledger,
+                    required confirmSaplingParamsDownload,
+                    shouldAbort,
+                  }) async {
+                    expect(keystone, same(signed));
+                    return SendBroadcastOutcome(
+                      phase: success
+                          ? SendBroadcastPhase.succeeded
+                          : SendBroadcastPhase.failed,
+                      proposalConsumed: true,
+                      txid: success ? 'txid-1' : null,
+                      error: success ? null : 'Broadcast failed',
+                    );
+                  },
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              success
+                  ? (deposit
+                        ? 'Deposited to\npost-quantum vault'
+                        : 'Withdrawn from\npost-quantum vault')
+                  : (deposit ? 'Deposit failed' : 'Withdrawal failed'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(
+              ValueKey(
+                success ? 'send_status_completed' : 'send_status_failed',
+              ),
+            ),
+            findsOneWidget,
+          );
+          if (deposit) expect(find.text('Post-quantum'), findsOneWidget);
+          await tester.tap(find.text('Back'));
+          await tester.pumpAndSettle();
+          expect(find.text('vault-route'), findsOneWidget);
+        },
+      );
+    }
+  }
 
   testWidgets('the Vault status toolbar returns to the Vault', (tester) async {
     rustApi.executeResult = _executeResult(status: 'broadcasted');
@@ -1329,12 +1676,15 @@ Widget _harness(
   KeystoneBroadcastArgs? keystone,
   LedgerBroadcastArgs? ledger,
   bool isHardware = false,
+  bool isLedger = false,
   SendStatusBroadcastRunner? broadcastRunner,
+  LedgerPaymentSession? session,
   LedgerSignedOperationService? ledgerOperationService,
   Locale? locale,
+  String initialLocation = '/send/status',
 }) {
   final router = GoRouter(
-    initialLocation: '/send/status',
+    initialLocation: initialLocation,
     routes: [
       GoRoute(path: '/home', builder: (_, _) => const Text('home-route')),
       GoRoute(
@@ -1360,7 +1710,11 @@ Widget _harness(
 
   return ProviderScope(
     overrides: [
-      appBootstrapProvider.overrideWithValue(_bootstrap(isHardware)),
+      if (session != null)
+        ledgerPaymentSessionProvider.overrideWithValue(session),
+      appBootstrapProvider.overrideWithValue(
+        _bootstrap(isHardware, isLedger: isLedger),
+      ),
       zecMarketDataSourceProvider.overrideWithValue(
         const _FakeMarketDataSource(),
       ),
@@ -1371,6 +1725,7 @@ Widget _harness(
       accountProvider.overrideWith(_FakeAccountNotifier.new),
       appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
+      ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.macOS),
       ledgerSignedOperationServiceProvider.overrideWithValue(
         ledgerOperationService ?? _FakeLedgerSignedOperationService(),
       ),
@@ -1425,7 +1780,7 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
-AppBootstrapState _bootstrap(bool isHardware) {
+AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -1435,6 +1790,7 @@ AppBootstrapState _bootstrap(bool isHardware) {
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
+          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
         ),
       ],
       activeAccountUuid: 'test-account',
@@ -1532,6 +1888,32 @@ class _FakeAccountNotifier extends AccountNotifier {
 }
 
 class _FakeSyncNotifier extends SyncNotifier {
+  void reportPayment(BigInt height) {
+    state = AsyncData(
+      state.requireValue.copyWith(
+        recentTransactions: [
+          TransactionInfo(
+            txidHex: _txid,
+            minedHeight: height,
+            expiredUnmined: false,
+            accountBalanceDelta: 0,
+            fee: BigInt.zero,
+            feeState: TransactionFeeState.known,
+            blockTime: BigInt.zero,
+            isTransparent: true,
+            txKind: 'sent',
+            displayAmount: BigInt.one,
+            displayPool: 'transparent',
+            createdTime: BigInt.zero,
+            detailsComplete: true,
+            provisional: false,
+            amountIncludesFee: false,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Future<SyncState> build() async => SyncState(
     accountUuid: 'test-account',
@@ -1567,6 +1949,10 @@ class _RustApiFake implements RustLibApi {
   Completer<void>? discardGate;
   int macosExecuteCalls = 0;
   int mnemonicExecuteCalls = 0;
+
+  /// The steps of a Ledger Bonsai payment, which makes the proposal one.
+  int ledgerExecutions = 0;
+  StreamController<LedgerBonsaiPaymentEvent>? ledgerBonsaiPayment;
   String unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
   String transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
 
@@ -1583,6 +1969,8 @@ class _RustApiFake implements RustLibApi {
     discardGate = null;
     macosExecuteCalls = 0;
     mnemonicExecuteCalls = 0;
+    ledgerExecutions = 0;
+    ledgerBonsaiPayment = null;
     unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
     transparentAddress = 't1ownaccountaddressnotmatchingrecipient';
   }
@@ -1591,6 +1979,32 @@ class _RustApiFake implements RustLibApi {
     final error = executeError;
     if (error != null) throw error;
     return executeResult!;
+  }
+
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiPayment != null;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => ledgerBonsaiPayment != null;
+
+  @override
+  Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async =>
+      const LedgerDeviceApp(appName: 'Zcash', appVersion: '3.12.0');
+
+  @override
+  Stream<LedgerBonsaiPaymentEvent> crateApiLedgerLedgerBonsaiExecuteProposal({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required String appVersion,
+  }) {
+    ledgerExecutions++;
+    return ledgerBonsaiPayment!.stream;
   }
 
   @override

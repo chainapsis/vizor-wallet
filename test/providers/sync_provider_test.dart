@@ -2324,7 +2324,10 @@ class _TestDiscovery extends QuantumSafeDiscovery {
   final accounts = <String>[];
 
   @override
-  Future<void> refresh(String accountUuid) async {
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
     accounts.add(accountUuid);
     onRefresh?.call();
   }

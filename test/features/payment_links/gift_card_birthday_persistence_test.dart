@@ -404,6 +404,7 @@ class ReviewSync extends FakeSyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) async {
     if (!feeEntered.isCompleted) feeEntered.complete();
     await feeGate?.future;

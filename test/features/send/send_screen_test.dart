@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:ui' show CheckedState;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -93,50 +95,57 @@ void main() {
     expect(sync.discoveryRequests, isNot(contains(true)));
   });
 
-  testWidgets('Vault Send uses PQ only and rejects TEX at entry', (
-    tester,
-  ) async {
-    await _setDesktopViewport(tester);
-    final sync = _FakeSyncNotifier(
-      spendableBalance: BigInt.zero,
-      displaySpendableBalance: BigInt.zero,
-      ironwoodBalance: BigInt.zero,
-      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
-      transparentBalance: BigInt.zero,
+  for (final ledger in [false, true]) {
+    testWidgets(
+      'Vault Send uses PQ only and rejects TEX at entry (Ledger=$ledger)',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final sync = _FakeSyncNotifier(
+          spendableBalance: BigInt.zero,
+          displaySpendableBalance: BigInt.zero,
+          ironwoodBalance: BigInt.zero,
+          displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+          transparentBalance: BigInt.zero,
+        );
+        await tester.pumpWidget(
+          _sendHarness(
+            bootstrap: ledger ? _ledgerBootstrap('test') : null,
+            bonsaiHardware: ledger,
+            postQuantumActive: true,
+            syncNotifier: sync,
+            prefill: const SendPrefillArgs(
+              id: 'vault',
+              source: 'post-quantum-vault',
+              address: _transparentAddress,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        sync.setFunding(pq: 300000000, ironwood: 200000000);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+          findsNothing,
+        );
+        await tester.enterText(_editableIn('send_amount_field'), '1');
+        await tester.pumpAndSettle();
+        expect(rustApi.lastFeePool, 'quantum_safe_only');
+        await tester.tap(find.text(testL10n.sendUseMax));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expect(rustApi.lastMaxPool, 'quantum_safe_only');
+        expect(sync.discoveryRequests, everyElement(isTrue));
+        expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
+        await tester.enterText(_editableIn('send_address_field'), _texAddress);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('For TEX, withdraw to Shielded first.'),
+          findsOneWidget,
+        );
+        expect(rustApi.proposeSendCalls, 0);
+      },
     );
-    await tester.pumpWidget(
-      _sendHarness(
-        postQuantumActive: true,
-        syncNotifier: sync,
-        prefill: const SendPrefillArgs(
-          id: 'vault',
-          source: 'post-quantum-vault',
-          address: _transparentAddress,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    sync.setFunding(pq: 300000000, ironwood: 200000000);
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
-      findsNothing,
-    );
-    await tester.enterText(_editableIn('send_amount_field'), '1');
-    await tester.pumpAndSettle();
-    expect(rustApi.lastFeePool, 'quantum_safe_only');
-    await tester.tap(find.text(testL10n.sendUseMax));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
-    expect(rustApi.lastMaxPool, 'quantum_safe_only');
-    expect(sync.discoveryRequests, everyElement(isTrue));
-    expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
-    await tester.enterText(_editableIn('send_address_field'), _texAddress);
-    await tester.pumpAndSettle();
-    expect(find.text('For TEX, withdraw to Shielded first.'), findsOneWidget);
-    expect(rustApi.proposeSendCalls, 0);
-  });
-
+  }
   testWidgets('editing a PQ payment request cannot silently discard its memo', (
     tester,
   ) async {
@@ -2100,6 +2109,61 @@ void main() {
     expect(rustApi.proposeSendCalls, 0);
   });
 
+  testWidgets('a hardware wallet limit masks what fits while hidden', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    rustApi.estimateFeeError = ApiWalletError(
+      code: ApiWalletErrorCode.quantumSafeSignerLimit,
+      message: 'Your Keystone can sign up to 8 coins in one payment.',
+      signerLimit: ApiSignerLimit(
+        device: 'Keystone',
+        coins: 8,
+        needed: 9,
+        sendableZatoshi: BigInt.from(79578000),
+      ),
+    );
+
+    await tester.pumpWidget(
+      _sendHarness(
+        spendableBalance: BigInt.from(100000000),
+        privacyModeEnabled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(_editableIn('send_address_field'), _shieldedAddress);
+    await tester.pumpAndSettle();
+    await tester.enterText(_editableIn('send_amount_field'), '0.9');
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('You can send up to •••••• ZEC now.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('0.79578'), findsNothing);
+    // The message runs past one line, so it wraps instead of being cut off.
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const ValueKey('send_amount_error_text')),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+
+    // Showing amounts again redraws the same error with its amount.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SendScreen)),
+    );
+    await container.read(privacyModeProvider.notifier).set(false);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('You can send up to 0.79578 ZEC now.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('USD amount error stays below the amount field', (tester) async {
     await _setDesktopViewport(tester);
 
@@ -2494,6 +2558,7 @@ MigrationStatus _migrationStatus(String phase) {
 }
 
 Widget _sendHarness({
+  bool bonsaiHardware = false,
   bool? postQuantumActive,
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
@@ -2542,6 +2607,7 @@ Widget _sendHarness({
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       if (spendableWait != null)
@@ -2686,6 +2752,11 @@ class _FixedPrivacy extends PrivacyModeNotifier {
 
   @override
   bool build() => enabled;
+
+  /// Applies the change at once, without the secure storage a real toggle
+  /// writes.
+  @override
+  Future<void> set(bool hidden) async => state = hidden;
 }
 
 Finder _editableIn(String keyValue) {
@@ -2751,7 +2822,8 @@ final _hardwareBootstrap = AppBootstrapState(
   passwordRotationRecoveryFailed: false,
 );
 
-final _ledgerHardwareBootstrap = AppBootstrapState(
+final _ledgerHardwareBootstrap = _ledgerBootstrap(kZcashDefaultNetworkName);
+AppBootstrapState _ledgerBootstrap(String network) => AppBootstrapState(
   initialLocation: '/send',
   initialAccountState: const AccountState(
     accounts: [
@@ -2767,8 +2839,8 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
     activeAddress: 'u1activeaddress',
   ),
   initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: kZcashDefaultNetworkName,
-  rpcEndpointConfig: defaultRpcEndpointConfig(kZcashDefaultNetworkName),
+  network: network,
+  rpcEndpointConfig: defaultRpcEndpointConfig(network),
   themeMode: ThemeMode.system,
   privacyModeEnabled: false,
   isPasswordConfigured: true,
@@ -2847,6 +2919,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) {
     discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();
@@ -2892,6 +2965,7 @@ class _RustApiFake implements RustLibApi {
   int estimateSendMaxCalls = 0;
   BigInt maxAmountZatoshi = BigInt.from(499990000);
   Object? proposalError;
+  Object? estimateFeeError;
   Completer<void>? proposalGate;
   String? lastProposeToAddress;
   String? lastEstimateFeeToAddress;
@@ -2909,6 +2983,7 @@ class _RustApiFake implements RustLibApi {
     estimateSendMaxCalls = 0;
     maxAmountZatoshi = BigInt.from(499990000);
     proposalError = null;
+    estimateFeeError = null;
     proposalGate = null;
     lastProposeToAddress = null;
     lastEstimateFeeToAddress = null;
@@ -2981,6 +3056,8 @@ class _RustApiFake implements RustLibApi {
   }) async {
     lastEstimateFeeToAddress = toAddress;
     lastFeePool = fundingPool;
+    final error = estimateFeeError;
+    if (error != null) throw error;
     return BigInt.from(10000);
   }
 
