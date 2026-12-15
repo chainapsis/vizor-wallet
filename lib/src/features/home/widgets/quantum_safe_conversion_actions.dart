@@ -56,6 +56,7 @@ Future<SendReviewArgs> proposeQuantumSafeConversionArgs(
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
     accountUuid: uuid,
     quantumSafe: true,
+    prepareHardwareKeys: true,
     operation: () =>
         ref.read(quantumSafeOperationLifecycleProvider).run(() async {
           final path = await getWalletDbPath();

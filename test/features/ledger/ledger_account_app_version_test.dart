@@ -18,8 +18,6 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 const _device = LedgerBleDevice(id: 'device', name: 'Ledger', model: 'Flex');
 
-class _Key extends Fake implements HardwareReceiveKey {}
-
 void main() {
   final api = _Api();
   setUpAll(() => RustLib.initMock(api: api));
@@ -89,7 +87,7 @@ void main() {
                   ufvk: 'approved',
                   seedFingerprint: Uint8List(32),
                   accountIndex: 0,
-                  receiveKey: _Key(),
+                  receiveKey: 'test-approval',
                 ),
               ),
             );
@@ -99,7 +97,7 @@ void main() {
         if (checked != null) {
           await checked;
         } else {
-          expect((await result).receiveKey, isA<_Key>());
+          expect((await result).receiveKey, 'test-approval');
         }
         expect(api.exportedAppVersion, isNull);
         expect(container.read(ledgerPreparingAddressProvider), isFalse);

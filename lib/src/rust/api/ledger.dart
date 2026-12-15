@@ -360,12 +360,9 @@ Stream<LedgerSigningEvent> ledgerSignWithProgress({
   appVersion: appVersion,
 );
 
-// Rust type: RustOpaqueMoi<HardwareReceiveKey>
-abstract class HardwareReceiveKey implements RustOpaqueInterface {}
-
 /// Public account material approved by the user on the Ledger device.
 class LedgerAccountExport {
-  final HardwareReceiveKey? receiveKey;
+  final String? receiveKey;
   final String ufvk;
   final Uint8List seedFingerprint;
   final int accountIndex;

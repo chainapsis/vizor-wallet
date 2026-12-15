@@ -14220,8 +14220,7 @@ impl SseDecode for zcash_voting::delegate::KeystoneSigningRequest {
 impl SseDecode for crate::api::ledger::LedgerAccountExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_receiveKey =
-            <Option<RustOpaqueMoi<HardwareReceiveKey>>>::sse_decode(deserializer);
+        let mut var_receiveKey = <Option<String>>::sse_decode(deserializer);
         let mut var_ufvk = <String>::sse_decode(deserializer);
         let mut var_seedFingerprint = <Vec<u8>>::sse_decode(deserializer);
         let mut var_accountIndex = <u32>::sse_decode(deserializer);
@@ -25554,7 +25553,7 @@ impl SseEncode for zcash_voting::delegate::KeystoneSigningRequest {
 impl SseEncode for crate::api::ledger::LedgerAccountExport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<RustOpaqueMoi<HardwareReceiveKey>>>::sse_encode(self.receive_key, serializer);
+        <Option<String>>::sse_encode(self.receive_key, serializer);
         <String>::sse_encode(self.ufvk, serializer);
         <Vec<u8>>::sse_encode(self.seed_fingerprint, serializer);
         <u32>::sse_encode(self.account_index, serializer);

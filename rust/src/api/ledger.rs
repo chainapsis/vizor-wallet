@@ -1,14 +1,12 @@
 //! Flutter Rust Bridge surface for the experimental Ledger integration.
 
-use crate::frb_generated::RustOpaque;
-pub use crate::wallet::keys::HardwareReceiveKey;
 use crate::wallet::ledger;
 pub use crate::wallet::ledger::LedgerAppSupport;
 use sha2::{Digest, Sha256};
 
 /// Public account material approved by the user on the Ledger device.
 pub struct LedgerAccountExport {
-    pub receive_key: Option<RustOpaque<HardwareReceiveKey>>,
+    pub receive_key: Option<String>,
     pub ufvk: String,
     pub seed_fingerprint: Vec<u8>,
     pub account_index: u32,
@@ -375,7 +373,7 @@ fn export_account_to_stream(
                     seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
                     ufvk,
                     account_index,
-                    receive_key: Some(RustOpaque::new(prepared)),
+                    receive_key: Some(crate::wallet::keys::stage_receive_key(prepared)?),
                 }),
             })
             .map_err(|_| "Ledger export cancelled".into());
