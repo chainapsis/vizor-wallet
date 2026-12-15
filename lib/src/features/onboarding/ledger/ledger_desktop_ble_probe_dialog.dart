@@ -11,7 +11,6 @@ import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../ledger/ledger_onboarding_policy.dart';
 import '../../ledger/ledger_device_label.dart';
-import '../../ledger/ledger_error_codes.dart';
 import '../../ledger/services/ledger_account_service.dart';
 import '../../ledger/services/ledger_app_readiness_service.dart';
 import '../../ledger/services/ledger_bluetooth_access.dart';
@@ -32,7 +31,6 @@ enum _Phase {
   devices,
   connecting,
   reading,
-  preparingAddress,
   empty,
   failed,
   cancelling,
@@ -204,10 +202,7 @@ class _LedgerDesktopConnectModalState
   }
 
   void _read([LedgerBleDevice? device]) {
-    if (_closing ||
-        _phase == _Phase.connecting ||
-        _phase == _Phase.reading ||
-        _phase == _Phase.preparingAddress) {
+    if (_closing || _phase == _Phase.connecting || _phase == _Phase.reading) {
       return;
     }
     final generation = ++_generation;
@@ -247,36 +242,9 @@ class _LedgerDesktopConnectModalState
         );
       }
       setState(() => _phase = _Phase.reading);
-      var account = _bluetooth
+      final account = _bluetooth
           ? await widget.bluetoothConnector(widget.accountIndex, _device!)
           : await widget.usbConnector(widget.accountIndex);
-      if (!_current(generation)) return;
-      final prepare = _bluetooth
-          ? null
-          : ref.read(ledgerReceiveKeyLoaderProvider);
-      if (prepare != null) {
-        final check = ref.read(ledgerDeviceRequestsProvider).capture();
-        setState(() => _phase = _Phase.preparingAddress);
-        // Ledger can keep showing the approval screen for several seconds.
-        // Retry only the receive key read, never the viewing key approval.
-        const maxRetries = 10;
-        for (var retries = 0; ; retries++) {
-          if (!_current(generation)) return;
-          check();
-          try {
-            final key = await prepare(account);
-            check();
-            account = account.withReceiveKey(key);
-            break;
-          } catch (error) {
-            if (retries >= maxRetries ||
-                classifyLedgerError(error) != LedgerFailureKind.deviceBusy) {
-              rethrow;
-            }
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-          }
-        }
-      }
       if (_current(generation)) widget.onConnected(account);
     } catch (error) {
       _fail(generation, error);
@@ -491,7 +459,10 @@ class _LedgerDesktopConnectModalState
         ),
       );
     }
-    final preparingAddress = _phase == _Phase.preparingAddress;
+    final preparingAddress =
+        !_bluetooth &&
+        _phase == _Phase.reading &&
+        ref.watch(ledgerPreparingAddressProvider);
     final procedure = !failed || (_declined && !_cleanupFailed);
     final opening = readiness.phase == LedgerAppReadinessPhase.confirmOpening;
     final current = preparingAddress

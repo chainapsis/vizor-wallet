@@ -180,6 +180,21 @@ impl CapturingLwd {
         Self::start_for_bonsai_at_tip(tip_height, [0; 32]).await
     }
 
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) async fn start_for_bonsai_receipt(history_tx: Vec<u8>, tip_height: u64) -> Self {
+        Self::start_inner_config(
+            history_tx,
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
     pub(crate) async fn start_for_bonsai_at_tip(tip_height: u64, tip_hash: [u8; 32]) -> Self {
         Self::start_inner_config(
             Vec::new(),
@@ -344,12 +359,13 @@ impl CapturingLwd {
                                 }
                                 let grpc = hyper::Response::builder()
                                     .header("content-type", "application/grpc");
-                                let response = if path.ends_with("/GetTaddressTxids")
+                                let response = if (path.ends_with("/GetTaddressTxids")
+                                    || (pq && path.ends_with("/GetTaddressTransactions")))
                                     && !history_tx.is_empty()
                                 {
                                     let message = RawTransaction {
                                         data: history_tx,
-                                        height: 150,
+                                        height: if pq { tip_height } else { 150 },
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))

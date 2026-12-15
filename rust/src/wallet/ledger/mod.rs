@@ -726,7 +726,7 @@ pub fn get_ufvk(
     if let Some(version) = expected_app_version {
         require_readiness_app(&transport.current_app()?, version)?;
     }
-    transport.ufvk(account_index, coin_type)
+    transport.run_export(|device| device.ufvk(account_index, coin_type))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]

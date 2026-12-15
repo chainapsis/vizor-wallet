@@ -149,8 +149,20 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
             unawaited(context.push<void>(kQuantumSafeStorageRoute)),
       );
     }
-    // A Ledger sets up its keys while this address loads, so a device problem
-    // gets the device's own instruction and another try.
+    void prepare() => unawaited(
+      ref.read(bonsaiReceiveAddressProvider(account).notifier).prepareAddress(),
+    );
+    if (error is HardwareAddressSyncPending) {
+      return _QuantumSafePrompt.syncing(l10n.receiveSyncingAddress);
+    }
+    if (error is HardwareAddressPreparationRequired) {
+      return _QuantumSafePrompt(
+        message: l10n.receivePrepareLedgerBody,
+        action: l10n.receivePrepareAddress,
+        actionKey: 'receive_prepare_ledger_address',
+        onPressed: prepare,
+      );
+    }
     if (error == null ||
         ref.read(accountProvider).value?.activeAccount?.isLedger != true) {
       return null;
@@ -165,12 +177,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
             ref.read(rpcEndpointProvider).networkName,
           ),
         );
-    if (message == null) return null;
     return _QuantumSafePrompt(
-      message: message,
+      message: message ?? l10n.receiveAddressLoadFailed,
       action: l10n.commonTryAgain,
       actionKey: 'receive_quantum_safe_ledger_retry',
-      onPressed: () => ref.invalidate(bonsaiReceiveAddressProvider(account)),
+      onPressed: prepare,
     );
   }
 
@@ -1050,13 +1061,16 @@ class _ReceiveContentLayout extends StatelessWidget {
                               children: [
                                 if (quantumSafePrompt case final prompt?
                                     when !_isShielded)
-                                  AppButton(
-                                    key: ValueKey(prompt.actionKey),
-                                    height: _actionButtonHeight,
-                                    expand: true,
-                                    onPressed: prompt.onPressed,
-                                    child: Text(prompt.action),
-                                  )
+                                  if (prompt.onPressed == null)
+                                    const SizedBox.shrink()
+                                  else
+                                    AppButton(
+                                      key: ValueKey(prompt.actionKey),
+                                      height: _actionButtonHeight,
+                                      expand: true,
+                                      onPressed: prompt.onPressed,
+                                      child: Text(prompt.action),
+                                    )
                                 else ...[
                                   Row(
                                     children: [
@@ -1638,8 +1652,13 @@ class _QuantumSafePrompt {
     required this.onPressed,
   });
 
+  const _QuantumSafePrompt.syncing(this.message)
+    : action = '',
+      actionKey = '',
+      onPressed = null;
+
   final String message;
   final String action;
   final String actionKey;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 }

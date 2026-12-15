@@ -29,37 +29,50 @@ class LedgerDeviceAccount {
   final LedgerConnectionTransport transport;
   final LedgerBleDevice? device;
   final String? receiveKey;
-
-  LedgerDeviceAccount withReceiveKey(String key) => LedgerDeviceAccount(
-    ufvk: ufvk,
-    seedFingerprint: seedFingerprint,
-    accountIndex: accountIndex,
-    appVersion: appVersion,
-    transport: transport,
-    device: device,
-    receiveKey: key,
-  );
 }
 
-typedef LedgerReceiveKeyLoader =
-    Future<String> Function(LedgerDeviceAccount account);
+final ledgerPreparingAddressProvider =
+    NotifierProvider<LedgerPreparingAddress, bool>(LedgerPreparingAddress.new);
 
-/// Only desktop USB onboarding prepares a key. Pairing an existing account
-/// must never start a new key request.
-final ledgerReceiveKeyLoaderProvider = Provider<LedgerReceiveKeyLoader?>((ref) {
-  if (!ref.watch(bonsaiConfiguredProvider) ||
-      !ref.watch(bonsaiHardwareEnabledProvider) ||
-      !ledgerSupportsUsb(ref.watch(ledgerTargetPlatformProvider))) {
-    return null;
+class LedgerPreparingAddress extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void setPreparing(bool value) => state = value;
+}
+
+Future<rust_ledger.LedgerAccountExport> _combinedExport(
+  Ref ref,
+  int accountIndex,
+  String network,
+  String appVersion,
+  void Function() check,
+) async {
+  final progress = ref.read(ledgerPreparingAddressProvider.notifier);
+  try {
+    rust_ledger.LedgerAccountExport? result;
+    await for (final event in rust_ledger.ledgerExportAccountWithReceiveKey(
+      accountIndex: accountIndex,
+      network: network,
+      appVersion: appVersion,
+    )) {
+      check();
+      if (event.account == null) {
+        progress.setPreparing(true);
+      } else {
+        result = event.account;
+      }
+    }
+    check();
+    if (result == null ||
+        result.receiveKey == null ||
+        result.accountIndex != accountIndex) {
+      throw StateError('Incomplete Ledger account export');
+    }
+    return result;
+  } finally {
+    if (ref.mounted) progress.setPreparing(false);
   }
-  final network = ref.watch(rpcEndpointProvider.select((s) => s.networkName));
-  return (account) => rust_ledger.ledgerPrepareReceiveKey(
-    ufvk: account.ufvk,
-    accountIndex: account.accountIndex,
-    network: network,
-    appVersion: account.appVersion,
-  );
-});
+}
 
 typedef LedgerAccountConnector =
     Future<LedgerDeviceAccount> Function(int accountIndex);
@@ -164,6 +177,11 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
           accountIndex: accountIndex,
           networkName: networkName,
         )
+      : newAccount &&
+            ref.read(bonsaiConfiguredProvider) &&
+            ref.read(bonsaiHardwareEnabledProvider) &&
+            ledgerSupportsUsb(ref.read(ledgerTargetPlatformProvider))
+      ? await _combinedExport(ref, accountIndex, networkName, appVersion, check)
       : await rust_ledger.ledgerExportAccount(
           accountIndex: accountIndex,
           network: networkName,
@@ -177,6 +195,7 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
     appVersion: appVersion,
     transport: transport,
     device: bluetoothDevice,
+    receiveKey: account.receiveKey,
   );
 }
 

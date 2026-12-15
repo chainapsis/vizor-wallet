@@ -8,7 +8,7 @@ import '../wallet/ledger.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'sync.dart';
 
-// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
+// These functions are ignored because they are not marked as `pub`: `expected_ledger_account`, `export_account_to_stream`, `ledger_account_fingerprint`, `ledger_coin_type`, `parse_ledger_db_network`, `require_mainnet`, `to_action_sigs`, `to_apdu_command`, `to_device_app`, `to_signed_operation`
 
 /// Read the application currently running on the connected Ledger device.
 Future<LedgerDeviceApp> ledgerDeviceApp() =>
@@ -107,15 +107,13 @@ Future<LedgerAccountExport> ledgerExportAccount({
   appVersion: appVersion,
 );
 
-/// Prepare the first PQ transparent key while the approved Ledger is still connected.
-/// Dart receives a handle valid until import succeeds or another key is prepared.
-Future<String> ledgerPrepareReceiveKey({
-  required String ufvk,
+/// Exports a Ledger account with its first receive key. The stream carries
+/// both progress and failures because Flutter does not await the task itself.
+Stream<LedgerExportEvent> ledgerExportAccountWithReceiveKey({
   required int accountIndex,
   required String network,
   required String appVersion,
-}) => RustLib.instance.api.crateApiLedgerLedgerPrepareReceiveKey(
-  ufvk: ufvk,
+}) => RustLib.instance.api.crateApiLedgerLedgerExportAccountWithReceiveKey(
   accountIndex: accountIndex,
   network: network,
   appVersion: appVersion,
@@ -364,11 +362,13 @@ Stream<LedgerSigningEvent> ledgerSignWithProgress({
 
 /// Public account material approved by the user on the Ledger device.
 class LedgerAccountExport {
+  final String? receiveKey;
   final String ufvk;
   final Uint8List seedFingerprint;
   final int accountIndex;
 
   const LedgerAccountExport({
+    this.receiveKey,
     required this.ufvk,
     required this.seedFingerprint,
     required this.accountIndex,
@@ -376,13 +376,17 @@ class LedgerAccountExport {
 
   @override
   int get hashCode =>
-      ufvk.hashCode ^ seedFingerprint.hashCode ^ accountIndex.hashCode;
+      receiveKey.hashCode ^
+      ufvk.hashCode ^
+      seedFingerprint.hashCode ^
+      accountIndex.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is LedgerAccountExport &&
           runtimeType == other.runtimeType &&
+          receiveKey == other.receiveKey &&
           ufvk == other.ufvk &&
           seedFingerprint == other.seedFingerprint &&
           accountIndex == other.accountIndex;
@@ -518,6 +522,23 @@ class LedgerDeviceApp {
           runtimeType == other.runtimeType &&
           appName == other.appName &&
           appVersion == other.appVersion;
+}
+
+/// The first event marks approval. Only the final event carries a complete account.
+class LedgerExportEvent {
+  final LedgerAccountExport? account;
+
+  const LedgerExportEvent({this.account});
+
+  @override
+  int get hashCode => account.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LedgerExportEvent &&
+          runtimeType == other.runtimeType &&
+          account == other.account;
 }
 
 /// Complete ordered APDU exchange for one PCZT signing operation.

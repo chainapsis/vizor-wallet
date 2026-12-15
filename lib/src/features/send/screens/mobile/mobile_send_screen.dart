@@ -2229,6 +2229,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     SendReviewArgs args;
     try {
       args = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,

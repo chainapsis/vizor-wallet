@@ -1,4 +1,4 @@
-//! Cache the single external PQ receiver issued by the SDK.
+//! Cache the fixed external PQ receiver. Ledger imports can display it before discovery.
 use super::*;
 use rusqlite::{params, Connection};
 use zakura_pq_keys::SeedPqSigner;
@@ -51,13 +51,7 @@ pub(crate) fn receive_bonsai_address(
     // or completion callbacks must publish the same address.
     with_wallet_db_write_lock("prepare current PQ receiver", || {
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_receive (
-            account_uuid BLOB NOT NULL, network TEXT NOT NULL,
-            commitment BLOB NOT NULL, address TEXT NOT NULL,
-            PRIMARY KEY(account_uuid, network))",
-        )
-        .map_err(|e| e.to_string())?;
+        ensure_receive_table(&conn)?;
         if let Some(address) = current(&conn, network, id)? {
             return Ok(Some(address));
         }
@@ -73,9 +67,8 @@ pub(crate) fn receive_bonsai_address(
             return Err("SDK returned an invalid PQ address".into());
         };
         let (_, commitment) = ua.pq_transparent().ok_or("SDK returned no PQ receiver")?;
-        // The SDK has committed the issued key before we publish it. A failed
-        // cache write leaves the previous address intact and never exposes a key
-        // that recovery does not watch.
+        // Reconcile the display cache with the SDK after discovery. A failed
+        // write leaves the imported Ledger address intact.
         conn.execute(
             "INSERT INTO ext_vizor_bonsai_receive VALUES (?1,?2,?3,?4)
             ON CONFLICT(account_uuid,network) DO UPDATE SET
@@ -90,6 +83,36 @@ pub(crate) fn receive_bonsai_address(
         .map_err(|e| e.to_string())?;
         Ok(Some(address))
     })
+}
+
+pub(super) fn ensure_receive_table(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS ext_vizor_bonsai_receive (
+            account_uuid BLOB NOT NULL, network TEXT NOT NULL,
+            commitment BLOB NOT NULL, address TEXT NOT NULL,
+            PRIMARY KEY(account_uuid, network))",
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn record_import(
+    ext: &zcash_client_sqlite::ExtensionTransaction<'_>,
+    id: AccountUuid,
+    network: WalletNetwork,
+    receiver: &zcash_client_backend::pq_transparent::PqTransparentReceiver,
+) -> rusqlite::Result<()> {
+    ext.execute(
+        "INSERT INTO ext_vizor_bonsai_receive (account_uuid, network, commitment, address)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            id.expose_uuid(),
+            network_label(network),
+            receiver.commitment(),
+            receiver.address()
+        ],
+    )?;
+    Ok(())
 }
 
 fn network_label(network: WalletNetwork) -> &'static str {
@@ -143,7 +166,14 @@ pub(crate) fn cached_bonsai_receive_address(
     }
     let id = parse_account_uuid(uuid)?;
     let conn = open_readonly_conn_with_timeout(path, Some(READ_DB_BUSY_TIMEOUT))?;
-    current(&conn, network, id)
+    let issued = current(&conn, network, id)?;
+    #[cfg(feature = "bonsai-hardware")]
+    if issued.is_none() {
+        // Display only. Discovery must still issue index zero through the SDK
+        // before its scan and balance can be considered complete.
+        return crate::wallet::sync::bonsai::ledger::imported_address(&conn, network, id);
+    }
+    Ok(issued)
 }
 
 pub(super) fn delete_cached_address(conn: &Connection, uuid: &[u8]) -> Result<(), String> {

@@ -40,16 +40,22 @@ Bonsai only on desktop, where a Ledger connects over USB.
 - Desktop USB, or Speculos through `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` in a
   debug build (see [Speculos](speculos.md)). Bluetooth and mobile are not
   supported.
-- Pairing works as on mainnet: the device shares the account's UFVK, now on
-  Regtest and a Bonsai Testnet fork too.
+- New desktop USB imports require the Testnet app with combined account
+  export (GET_VK mode 2). Older apps may report the same version. If the
+  device rejects this mode, Vizor asks for an update and stops the import.
 
 ## How it works
 
-- **Keys.** After viewing key approval, desktop USB onboarding asks the Ledger
-  for external index 0. Vizor checks the connected account and saves the key
-  with the account in one transaction. Cancelling before import discards
-  the prepared key. Sync can check this address after disconnection. It may
-  still need the device if a settled payment extends the recovery window.
+- **Keys.** One on-device review covers the unchanged UFVK and the first
+  external PQ transparent public key at index 0. Vizor checks the network,
+  account, index and tree root, then saves the key with the account in one
+  transaction. Flutter receives a temporary identifier. Rust retains one
+  pending public key in memory until import succeeds, a new key replaces
+  it or the process exits. Cancelling setup leaves the database unchanged.
+  Background sync uses stored keys only. A settled payment keeps the
+  discovery window at index 0, so sync can check the balance after
+  disconnection. For older accounts missing this key, an explicit receive,
+  send or conversion can request approval on Ledger.
   The device returns the public key, a tag and its 512 top-tree leaves, which takes
   about 11 seconds per key on a Nano S Plus. Vizor checks the leaves against
   the public key's root and keeps them in `ext_vizor_ledger_bonsai_keys`,

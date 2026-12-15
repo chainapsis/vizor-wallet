@@ -110,6 +110,7 @@ Future<String?> openQuantumSafeMoveInReview(
   var openedReview = false;
   try {
     final args = await proposeSendTransfer(
+      prepareHardwareKeys: true,
       ref: ref,
       accountUuid: move.accountUuid,
       sendFlowId: flowId,

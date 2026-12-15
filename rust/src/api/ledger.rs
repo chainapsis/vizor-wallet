@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 /// Public account material approved by the user on the Ledger device.
 pub struct LedgerAccountExport {
+    pub receive_key: Option<String>,
     pub ufvk: String,
     pub seed_fingerprint: Vec<u8>,
     pub account_index: u32,
@@ -313,34 +314,76 @@ pub fn ledger_export_account(
     let coin_type = ledger_coin_type(&network)?;
     let ufvk = ledger::get_ufvk(account_index, coin_type, Some(&app_version))?;
     Ok(LedgerAccountExport {
+        receive_key: None,
         seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
         ufvk,
         account_index,
     })
 }
 
-/// Prepare the first PQ transparent key while the approved Ledger is still connected.
-/// Dart receives a handle valid until import succeeds or another key is prepared.
-pub fn ledger_prepare_receive_key(
-    ufvk: String,
+/// The first event marks approval. Only the final event carries a complete account.
+pub struct LedgerExportEvent {
+    pub account: Option<LedgerAccountExport>,
+}
+
+/// Exports a Ledger account with its first receive key. The stream carries
+/// both progress and failures because Flutter does not await the task itself.
+pub fn ledger_export_account_with_receive_key(
     account_index: u32,
     network: String,
     app_version: String,
-) -> Result<String, String> {
-    #[cfg(feature = "bonsai-hardware")]
-    {
-        let network = crate::wallet::keys::parse_network(&network)?;
-        crate::wallet::sync::bonsai::ledger::prepare_receive_key(
-            network,
-            &ufvk,
-            account_index,
-            &app_version,
-        )
-        .and_then(crate::wallet::keys::stage_receive_key)
+    sink: crate::frb_generated::StreamSink<LedgerExportEvent>,
+) -> Result<(), String> {
+    if let Err(error) = export_account_to_stream(account_index, network, app_version, &sink) {
+        let _ = sink.add_error(error);
     }
-    #[cfg(not(feature = "bonsai-hardware"))]
+    Ok(())
+}
+
+fn export_account_to_stream(
+    account_index: u32,
+    network: String,
+    app_version: String,
+    sink: &crate::frb_generated::StreamSink<LedgerExportEvent>,
+) -> Result<(), String> {
+    #[cfg(all(
+        feature = "bonsai-hardware",
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    ))]
     {
-        let _ = (ufvk, account_index, network, app_version);
+        let coin_type = ledger_coin_type(&network)?;
+        let network = crate::wallet::keys::parse_network(&network)?;
+        if crate::wallet::network::bonsai_activation(network).is_none() || coin_type != 1 {
+            return Err("PQ transparent payments are not enabled on this network".into());
+        }
+        let prepared = ledger::bonsai::export_account(
+            network,
+            account_index,
+            coin_type,
+            &app_version,
+            || {
+                sink.add(LedgerExportEvent { account: None })
+                    .map_err(|_| "Ledger export cancelled".to_owned())
+            },
+        )?;
+        let ufvk = prepared.ufvk.clone();
+        return sink
+            .add(LedgerExportEvent {
+                account: Some(LedgerAccountExport {
+                    seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
+                    ufvk,
+                    account_index,
+                    receive_key: Some(crate::wallet::keys::stage_receive_key(prepared)?),
+                }),
+            })
+            .map_err(|_| "Ledger export cancelled".into());
+    }
+    #[cfg(not(all(
+        feature = "bonsai-hardware",
+        any(target_os = "macos", target_os = "linux", target_os = "windows")
+    )))]
+    {
+        let _ = (account_index, network, app_version, sink);
         Err("Ledger PQ transparent support is disabled".into())
     }
 }
@@ -368,6 +411,7 @@ pub fn ledger_parse_mobile_ufvk_responses(
     zcash_keys::keys::UnifiedFullViewingKey::decode(&network, &ufvk)
         .map_err(|error| format!("Failed to parse Ledger UFVK: {error}"))?;
     Ok(LedgerAccountExport {
+        receive_key: None,
         seed_fingerprint: ledger_account_fingerprint(&ufvk, account_index).to_vec(),
         ufvk,
         account_index,

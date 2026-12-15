@@ -300,6 +300,7 @@ class _PreparationDepthSyncNotifier extends _FakeSyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) async {
     preparations++;
     depth++;
@@ -433,6 +434,7 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) async {
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);
     await waitForAuthoritativeSpendable(accountUuid: accountUuid);

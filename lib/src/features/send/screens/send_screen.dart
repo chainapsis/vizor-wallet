@@ -1393,6 +1393,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // request named. Retype the address and this is an ordinary send again.
       final request = _activePaymentRequest(address);
       final reviewArgs = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: ref.read(sendWalletDbPathProvider),
         accountUuid: accountUuid,
