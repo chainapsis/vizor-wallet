@@ -17,6 +17,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../rust/api/one_time_ivk.dart'
     show ReceiveError, ReceiveErrorKind;
 import '../../../rust/api/sync.dart' show BroadcastNotice;
+import '../../send/services/note_consolidation_service.dart';
 import 'swap_activity_tracker.dart';
 import 'swap_address_wait_provider.dart';
 import 'swap_deposit_sender.dart';
@@ -667,14 +668,17 @@ class SwapNotifier extends Notifier<SwapState> {
         state = state.copyWith(maxAmountLoading: false);
         return;
       }
+      final txLimit = parseTxLimitExceededError(e);
       final msg = e.toString().toLowerCase();
       state = state.copyWith(
         maxAmountLoading: false,
-        maxAmountError: SwapNotice(
-          msg.contains('insufficient')
-              ? SwapNoticeKind.insufficientShieldedBalanceForFee
-              : SwapNoticeKind.maxAmountUnavailable,
-        ),
+        maxAmountError: txLimit != null
+            ? SwapLiteralMessage(friendlyTxLimitExceededMessage(txLimit))
+            : SwapNotice(
+                msg.contains('insufficient')
+                    ? SwapNoticeKind.insufficientShieldedBalanceForFee
+                    : SwapNoticeKind.maxAmountUnavailable,
+              ),
       );
       log('SwapMaxAmount: estimate failed error=$e');
     }

@@ -71,9 +71,10 @@ import 'package:zcash_wallet/src/rust/api/sync.dart'
     show
         ApiWalletError,
         ApiWalletErrorCode,
+        ConsolidationBatchProposalResult,
         KeystoneBatchPczt,
-        TexPcztPairResult,
-        ProposalResult;
+        ProposalResult,
+        TexPcztPairResult;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/wallet/keystone.dart'
     show ZcashBatchMessageInput;
@@ -331,6 +332,52 @@ void main() {
     expect(find.text('Coinbase Support'), findsNothing);
     expect(find.text('Label from link'), findsNothing);
   });
+
+  testWidgets(
+    'consolidation review re-proposes via proposeConsolidationBatch on hardware cancel',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(
+            addressType: 'unified',
+            flowKind: SendFlowKind.consolidation,
+            amountZatoshi: BigInt.from(1520000),
+            consolidationTargetNotesMax: 29,
+            consolidationPriorPendingOutputsCount: 1,
+          ),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.keystone,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Consolidate notes'), findsOneWidget);
+      expect(find.text('Your own wallet'), findsOneWidget);
+      expect(find.text('Show full address'), findsNothing);
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(of: find.byType(KeystoneSigningModal), matching: find.text('Cancel')),
+      );
+      await _flushRealAsync(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+      expect(rustApi.proposedAccounts, isEmpty);
+      expect(rustApi.proposedConsolidationCalls, [('test-account', 1, 29)]);
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      expect(rustApi.createdProposalIds, [BigInt.one, BigInt.from(99)]);
+    },
+  );
 
   testWidgets('donation review links back to Support Vizor', (tester) async {
     await _setDesktopViewport(tester);
@@ -3485,6 +3532,8 @@ SendReviewArgs _reviewArgs({
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
+  int? consolidationTargetNotesMax,
+  int consolidationPriorPendingOutputsCount = 0,
 }) {
   return SendReviewArgs(
     proposalId: BigInt.one,
@@ -3502,6 +3551,9 @@ SendReviewArgs _reviewArgs({
     requestedBy: requestedBy,
     requestedAmountZatoshi: requestedAmountZatoshi,
     flowKind: flowKind,
+    consolidationTargetNotesMax: consolidationTargetNotesMax,
+    consolidationPriorPendingOutputsCount:
+        consolidationPriorPendingOutputsCount,
   );
 }
 
@@ -3597,6 +3649,7 @@ class _FakeMigrationCoordinator extends IronwoodMigrationCoordinator {
 class _RustApiFake implements RustLibApi {
   final discardCalls = <(BigInt, String)>[];
   final proposedAccounts = <String>[];
+  final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
   int createPcztCalls = 0;
   final createdProposalIds = <BigInt>[];
@@ -3624,6 +3677,7 @@ class _RustApiFake implements RustLibApi {
     ledgerBonsaiCoins = 0;
     discardCalls.clear();
     proposedAccounts.clear();
+    proposedConsolidationCalls.clear();
     pcztUrls.clear();
     createPcztCalls = 0;
     createdProposalIds.clear();
@@ -3677,6 +3731,32 @@ class _RustApiFake implements RustLibApi {
       proposalId: BigInt.two,
       feeZatoshi: BigInt.from(20000),
       needsSaplingParams: false,
+    );
+  }
+
+  @override
+  Future<ConsolidationBatchProposalResult>
+  crateApiSyncProposeConsolidationBatch({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String sendFlowId,
+    required int priorPendingOutputsCount,
+    int? targetNotesMax,
+  }) async {
+    proposedConsolidationCalls.add((
+      accountUuid,
+      priorPendingOutputsCount,
+      targetNotesMax,
+    ));
+    return ConsolidationBatchProposalResult(
+      proposalId: BigInt.from(99),
+      poolName: 'ironwood',
+      inputsCount: 16,
+      outputZatoshi: BigInt.from(1440000),
+      feeZatoshi: BigInt.from(80000),
+      remainingSpendableNoteCount: 31,
+      needsMoreBatches: true,
     );
   }
 

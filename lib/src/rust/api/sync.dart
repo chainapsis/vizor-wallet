@@ -387,6 +387,7 @@ Future<QuantumSafeShieldProposal> proposeQuantumSafeConversion({
   sourcePool: sourcePool,
 );
 
+/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
 Future<ProposalResult> proposeSend({
   required String dbPath,
   required String network,
@@ -555,6 +556,80 @@ Future<ExecuteProposalResult> executeProposalWithMacosStoredMnemonic({
   spendParamsPath: spendParamsPath,
   outputParamsPath: outputParamsPath,
 );
+
+/// Inspect authoritative spendable Orchard/Ironwood note counts and plan how
+/// many single-tx consolidation batches are needed to fit within transaction
+/// limits.
+Future<NoteConsolidationStatus> getNoteConsolidationStatus({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  int? requiredActionReduction,
+}) => RustLib.instance.api.crateApiSyncGetNoteConsolidationStatus(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  requiredActionReduction: requiredActionReduction,
+);
+
+/// Propose one single-transaction consolidation batch and store it in the
+/// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
+Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api.crateApiSyncProposeConsolidationBatch(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+  priorPendingOutputsCount: priorPendingOutputsCount,
+  targetNotesMax: targetNotesMax,
+);
+
+/// Execute and broadcast one software-signed note consolidation batch.
+Future<ConsolidationBatchResult> executeConsolidationBatch({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required List<int> mnemonicBytes,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api.crateApiSyncExecuteConsolidationBatch(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  network: network,
+  accountUuid: accountUuid,
+  mnemonicBytes: mnemonicBytes,
+  priorPendingOutputsCount: priorPendingOutputsCount,
+  targetNotesMax: targetNotesMax,
+);
+
+/// macOS-only software consolidation path that loads and decrypts the stored
+/// mnemonic inside Rust, derives the seed, and zeroizes intermediate material.
+Future<ConsolidationBatchResult>
+executeConsolidationBatchWithMacosStoredMnemonic({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required String password,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api
+    .crateApiSyncExecuteConsolidationBatchWithMacosStoredMnemonic(
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+      network: network,
+      accountUuid: accountUuid,
+      password: password,
+      priorPendingOutputsCount: priorPendingOutputsCount,
+      targetNotesMax: targetNotesMax,
+    );
 
 Future<IronwoodMigrationResult> migrateOrchardToIronwood({
   required String dbPath,
@@ -2256,6 +2331,100 @@ class BroadcastNotice {
           chainHeight == other.chainHeight;
 }
 
+class ConsolidationBatchProposalResult {
+  final BigInt proposalId;
+  final String poolName;
+  final int inputsCount;
+  final BigInt outputZatoshi;
+  final BigInt feeZatoshi;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreBatches;
+
+  const ConsolidationBatchProposalResult({
+    required this.proposalId,
+    required this.poolName,
+    required this.inputsCount,
+    required this.outputZatoshi,
+    required this.feeZatoshi,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreBatches,
+  });
+
+  @override
+  int get hashCode =>
+      proposalId.hashCode ^
+      poolName.hashCode ^
+      inputsCount.hashCode ^
+      outputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreBatches.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConsolidationBatchProposalResult &&
+          runtimeType == other.runtimeType &&
+          proposalId == other.proposalId &&
+          poolName == other.poolName &&
+          inputsCount == other.inputsCount &&
+          outputZatoshi == other.outputZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreBatches == other.needsMoreBatches;
+}
+
+class ConsolidationBatchResult {
+  final String txid;
+  final String status;
+  final int inputsConsolidatedCount;
+  final BigInt outputZatoshi;
+  final BigInt feeZatoshi;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreBatches;
+  final String? message;
+  final String? broadcastFailureKind;
+
+  const ConsolidationBatchResult({
+    required this.txid,
+    required this.status,
+    required this.inputsConsolidatedCount,
+    required this.outputZatoshi,
+    required this.feeZatoshi,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreBatches,
+    this.message,
+    this.broadcastFailureKind,
+  });
+
+  @override
+  int get hashCode =>
+      txid.hashCode ^
+      status.hashCode ^
+      inputsConsolidatedCount.hashCode ^
+      outputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreBatches.hashCode ^
+      message.hashCode ^
+      broadcastFailureKind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConsolidationBatchResult &&
+          runtimeType == other.runtimeType &&
+          txid == other.txid &&
+          status == other.status &&
+          inputsConsolidatedCount == other.inputsConsolidatedCount &&
+          outputZatoshi == other.outputZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreBatches == other.needsMoreBatches &&
+          message == other.message &&
+          broadcastFailureKind == other.broadcastFailureKind;
+}
+
 /// Durable pending work, including obligations that cannot currently be retried.
 class EnhanceRecoveryStatus {
   final int queries;
@@ -3145,6 +3314,65 @@ class MigrationStatusEntry {
           accountUuid == other.accountUuid &&
           status == other.status &&
           error == other.error;
+}
+
+class NoteConsolidationStatus {
+  final int spendableNoteCount;
+  final int orchardSpendableNoteCount;
+  final int ironwoodSpendableNoteCount;
+  final int txActionsCountMax;
+  final int targetNotesMax;
+  final int maxInputsPerBatch;
+  final int batchesNeededCount;
+  final int notesToConsolidateCount;
+  final BigInt estimatedTotalFeeZatoshi;
+  final bool canConsolidate;
+  final String poolName;
+
+  const NoteConsolidationStatus({
+    required this.spendableNoteCount,
+    required this.orchardSpendableNoteCount,
+    required this.ironwoodSpendableNoteCount,
+    required this.txActionsCountMax,
+    required this.targetNotesMax,
+    required this.maxInputsPerBatch,
+    required this.batchesNeededCount,
+    required this.notesToConsolidateCount,
+    required this.estimatedTotalFeeZatoshi,
+    required this.canConsolidate,
+    required this.poolName,
+  });
+
+  @override
+  int get hashCode =>
+      spendableNoteCount.hashCode ^
+      orchardSpendableNoteCount.hashCode ^
+      ironwoodSpendableNoteCount.hashCode ^
+      txActionsCountMax.hashCode ^
+      targetNotesMax.hashCode ^
+      maxInputsPerBatch.hashCode ^
+      batchesNeededCount.hashCode ^
+      notesToConsolidateCount.hashCode ^
+      estimatedTotalFeeZatoshi.hashCode ^
+      canConsolidate.hashCode ^
+      poolName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NoteConsolidationStatus &&
+          runtimeType == other.runtimeType &&
+          spendableNoteCount == other.spendableNoteCount &&
+          orchardSpendableNoteCount == other.orchardSpendableNoteCount &&
+          ironwoodSpendableNoteCount == other.ironwoodSpendableNoteCount &&
+          txActionsCountMax == other.txActionsCountMax &&
+          targetNotesMax == other.targetNotesMax &&
+          maxInputsPerBatch == other.maxInputsPerBatch &&
+          batchesNeededCount == other.batchesNeededCount &&
+          notesToConsolidateCount == other.notesToConsolidateCount &&
+          estimatedTotalFeeZatoshi == other.estimatedTotalFeeZatoshi &&
+          canConsolidate == other.canConsolidate &&
+          poolName == other.poolName;
 }
 
 class OrchardMigrationImmediatePlan {

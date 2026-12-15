@@ -55,6 +55,7 @@ import '../../ledger/services/ledger_mobile_ble_service.dart'
 import '../../ledger/services/ledger_operation_lifecycle.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
+import 'note_consolidation_service.dart';
 import 'recent_send_recipients.dart';
 import 'sapling_params.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
@@ -97,6 +98,7 @@ String? sanitisePaymentRequestLabel(String? raw) {
 enum SendFlowKind {
   send,
   donation,
+  consolidation,
 
   /// Moving transparent funds into Quantum-Safe storage: a Send to the own
   /// Quantum-Safe address that starts and ends on the storage page.
@@ -121,7 +123,7 @@ String? reviewFundingSource(
 
 /// Where a send flow returns when it ends; ordinary sends go Home.
 String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
-  SendFlowKind.send => '/home',
+  SendFlowKind.send || SendFlowKind.consolidation => '/home',
   SendFlowKind.donation => '/settings',
   SendFlowKind.quantumSafeMoveIn ||
   SendFlowKind.quantumSafeMoveOut => '/settings/quantum-safe-storage',
@@ -154,6 +156,9 @@ class SendReviewArgs {
     this.flowKind = SendFlowKind.send,
     this.requiresTransparentInputs = false,
     this.texAddress,
+    this.consolidationTargetNotesMax,
+    this.consolidationPriorPendingOutputsCount = 0,
+    this.consolidationNeedsMoreBatches = false,
   });
 
   final BigInt proposalId;
@@ -172,6 +177,17 @@ class SendReviewArgs {
   final SendFlowKind flowKind;
   bool get fromVault =>
       flowKind == SendFlowKind.send && fundingPool == SendFunding.vault.pool;
+
+  /// Effective post-consolidation target note count preserved across hardware
+  /// cancel-and-repropose in [SendReviewScreen].
+  final int? consolidationTargetNotesMax;
+
+  /// Count of prior unconfirmed consolidation outputs already broadcast before
+  /// this batch in the same run.
+  final int consolidationPriorPendingOutputsCount;
+
+  /// Whether additional consolidation batches are still needed after this batch.
+  final bool consolidationNeedsMoreBatches;
 
   /// This send answers a ZIP-321 payment request rather than being composed
   /// from scratch. The review framing reads it, and a completed broadcast
@@ -575,7 +591,8 @@ Future<SendReviewArgs> proposeSendTransferWith({
   // Re-resolve at the shared boundary, including review retries. Only the
   // explicit Vault deposit/withdraw flows may choose their own input pools.
   final nativeFundingPool = switch (flowKind) {
-    SendFlowKind.donation => SendFunding.shielded.pool,
+    SendFlowKind.donation ||
+    SendFlowKind.consolidation => SendFunding.shielded.pool,
     SendFlowKind.send => SendFunding.resolve(
       fromVault: fundingPool == SendFunding.vault.pool,
       addressType: addressType,
@@ -696,6 +713,12 @@ Future<void> retainSendProposalLockUntilExpiry({
 
 /// Classifies a propose-time failure for the payment-request card.
 PaymentRequestCheckIssue paymentRequestCheckIssueFor(String raw) {
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return txLimit.consolidatable
+        ? PaymentRequestCheckIssue.txLimitConsolidatable
+        : PaymentRequestCheckIssue.txLimitTooLarge;
+  }
   switch (networkUpgradeHoldKind(raw)) {
     case NetworkUpgradeHold.hold:
       return PaymentRequestCheckIssue.networkUpgradeHold;
@@ -776,6 +799,10 @@ String friendlyProposeSendError(
     );
   }
   final raw = error.toString();
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return friendlyTxLimitExceededMessage(txLimit);
+  }
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
   }
@@ -823,6 +850,10 @@ String friendlyBroadcastError(
   String raw, {
   bool fromVault = false,
 }) {
+  final txLimit = parseTxLimitExceededError(raw);
+  if (txLimit != null) {
+    return friendlyTxLimitExceededMessage(txLimit);
+  }
   if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   if (raw.contains('ledger_shielding_unsupported:')) {
     return l10n.sendQuantumSafeLedgerUpdate;

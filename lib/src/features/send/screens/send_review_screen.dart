@@ -21,6 +21,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
+import '../../../core/widgets/review_info_row.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -45,6 +46,7 @@ import '../../ledger/services/ledger_device_selection.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import '../../ledger/widgets/ledger_signing_modal.dart';
+import '../services/note_consolidation_service.dart';
 import '../services/sapling_params.dart';
 import '../services/send_flow.dart';
 import 'keystone_send_scan_screen.dart';
@@ -880,7 +882,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
               SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
                 _reviewArgs.flowKind,
               ),
-              SendFlowKind.send => '/send',
+              SendFlowKind.send || SendFlowKind.consolidation => '/send',
             }),
     ),
   );
@@ -1168,23 +1170,25 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final previous = _reviewArgs;
     try {
       // Rebuilding a cancelled review must not request another Ledger approval.
-      final refreshed = await proposeSendTransfer(
-        prepareHardwareKeys: false,
-        ref: ref,
-        accountUuid: previous.proposalAccountUuid,
-        sendFlowId: previous.sendFlowId,
-        address: previous.address,
-        addressType: previous.addressType,
-        requiresTransparentInputs: previous.requiresTransparentInputs,
-        texAddress: previous.texAddress,
-        amountZatoshi: previous.amountZatoshi,
-        memo: previous.memo,
-        isPaymentRequest: previous.isPaymentRequest,
-        requestedBy: previous.requestedBy,
-        requestedAmountZatoshi: previous.requestedAmountZatoshi,
-        flowKind: previous.flowKind,
-        fundingPool: previous.fundingPool,
-      );
+      final refreshed = previous.flowKind == SendFlowKind.consolidation
+          ? await _reproposeConsolidationBatch(previous)
+          : await proposeSendTransfer(
+              prepareHardwareKeys: false,
+              ref: ref,
+              accountUuid: previous.proposalAccountUuid,
+              sendFlowId: previous.sendFlowId,
+              address: previous.address,
+              addressType: previous.addressType,
+              requiresTransparentInputs: previous.requiresTransparentInputs,
+              texAddress: previous.texAddress,
+              amountZatoshi: previous.amountZatoshi,
+              memo: previous.memo,
+              isPaymentRequest: previous.isPaymentRequest,
+              requestedBy: previous.requestedBy,
+              requestedAmountZatoshi: previous.requestedAmountZatoshi,
+              flowKind: previous.flowKind,
+              fundingPool: previous.fundingPool,
+            );
       if (!mounted) {
         await discardSendProposal(
           proposalId: refreshed.proposalId,
@@ -1212,16 +1216,47 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(
-          context.l10n,
-          error,
-          privacyModeEnabled: ref.read(privacyModeProvider),
-          fromVault: previous.fromVault,
-        ),
+        previous.flowKind == SendFlowKind.consolidation
+            ? friendlyConsolidationError(error)
+            : friendlyProposeSendError(
+                context.l10n,
+                error,
+                privacyModeEnabled: ref.read(privacyModeProvider),
+                fromVault: previous.fromVault,
+              ),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
     }
+  }
+
+  Future<SendReviewArgs> _reproposeConsolidationBatch(
+    SendReviewArgs previous,
+  ) async {
+    final proposal = await ref
+        .read(noteConsolidationServiceProvider)
+        .proposeBatch(
+          accountUuid: previous.proposalAccountUuid,
+          sendFlowId: previous.sendFlowId,
+          priorPendingOutputsCount:
+              previous.consolidationPriorPendingOutputsCount,
+          targetNotesMax: previous.consolidationTargetNotesMax,
+        );
+    return SendReviewArgs(
+      proposalId: proposal.proposalId,
+      sendFlowId: previous.sendFlowId,
+      proposalAccountUuid: previous.proposalAccountUuid,
+      address: previous.address,
+      addressType: previous.addressType,
+      amountZatoshi: proposal.outputZatoshi,
+      feeZatoshi: proposal.feeZatoshi,
+      needsSaplingParams: false,
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: previous.consolidationTargetNotesMax,
+      consolidationPriorPendingOutputsCount:
+          previous.consolidationPriorPendingOutputsCount,
+      consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+    );
   }
 
   Future<void> _getKeystoneSignature() async {
@@ -1492,6 +1527,24 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           _reviewArgs.fundingPool,
                         ),
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
+                        titleOverride:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? 'Consolidate notes'
+                            : null,
+                        recipientRow:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? ReviewInfoRow(
+                                label: 'To',
+                                value: 'Your own wallet',
+                                leading: const ReviewInfoIconCircle(
+                                  iconName: AppIcons.wallet,
+                                ),
+                                bottomLeftIconName: AppIcons.shieldKeyhole,
+                                bottomLeftIconColor:
+                                    context.colors.text.brandCrimson,
+                                bottomLeftText: 'Shielded',
+                              )
+                            : null,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null
                             : _formatAmount(requestedAmountZatoshi),
@@ -1532,8 +1585,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             ? null
                             : () => unawaited(_handleSend()),
                         onCancel: _cancelling ? null : _handleCancel,
-                        onShowFullAddress: () =>
-                            setState(() => _showVerifyAddress = true),
+                        onShowFullAddress:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? null
+                            : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: _toggleMessageExpanded,
                       ),
               ),
