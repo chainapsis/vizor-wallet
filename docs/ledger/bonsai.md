@@ -67,15 +67,13 @@ on each OS with compatible firmware.
 
 ## Limits
 
-- For a Quantum-Safe recipient, choose one funding source in Send. Quantum-Safe
-  is the default. Shielded spends Ironwood notes and Transparent spends legacy
-  transparent coins. Each choice has its own balance, fee and Max. Vizor
-  generates Ironwood proofs locally and checks each device signature before
-  broadcast. These payments skip the empty PQ input command.
-- Quantum-Safe coins can also pay a transparent or unified address with an
-  Ironwood receiver. For shielding, choose Quantum-Safe as
-  the funding source in Send. Vizor proves the output locally and streams
-  the complete Ironwood bundle for review before requesting PQ signatures.
+- Ordinary Send pays a PQ transparent recipient from Ironwood. To spend
+  PQ transparent funds, start Send in the vault. The vault can pay a PQ
+  transparent or legacy transparent address, or a unified address with an
+  Ironwood receiver. Each entry point keeps its funding source through review.
+- Deposit moves Ironwood or legacy transparent funds into the vault. Withdraw
+  moves PQ transparent funds to the account’s Ironwood receiver. Vizor proves
+  the shielded output locally and streams the Ironwood bundle for review.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw preview the full
