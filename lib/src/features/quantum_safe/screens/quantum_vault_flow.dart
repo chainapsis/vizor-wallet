@@ -263,7 +263,7 @@ VaultAmountNotice? _amountNotice(
   required String pool,
   required BigInt? available,
   required BigInt? amount,
-  required TextEditingController controller,
+  required ValueChanged<BigInt> applySuggestion,
   required Object? error,
   required String? insufficient,
   required bool busy,
@@ -277,7 +277,11 @@ VaultAmountNotice? _amountNotice(
       kind: VaultNoticeKind.syncing,
     );
   }
-  if (insufficient != null) return VaultAmountNotice(insufficient);
+  // Max asks about the entire balance, independently of the current draft.
+  final maxLimit = error is rust_sync.ApiSignerLimit ? error : null;
+  if (insufficient != null && maxLimit == null) {
+    return VaultAmountNotice(insufficient);
+  }
   VoidCallback? retry;
   if (error == null) {
     if (account == null ||
@@ -312,15 +316,15 @@ VaultAmountNotice? _amountNotice(
     error = fee.error!;
     retry = () => ref.invalidate(vaultFeeProvider(query));
   }
-  final limit = quantumSafeSignerLimit(error);
+  final limit = maxLimit ?? quantumSafeSignerLimit(error);
   if (limit != null &&
       limit.sendableZatoshi > BigInt.zero &&
-      (amount == null || limit.sendableZatoshi < amount)) {
+      (maxLimit != null || amount == null || limit.sendableZatoshi < amount)) {
     final suggested = _balance(limit.sendableZatoshi, hidden);
     return VaultAmountNotice(
       l.postQuantumSignerLimit(limit.device, suggested),
       action: l.postQuantumUseAmount(suggested),
-      onAction: () => _fillMax(controller, limit.sendableZatoshi),
+      onAction: () => applySuggestion(limit.sendableZatoshi),
     );
   }
   final message = error.toString().toLowerCase();
@@ -514,7 +518,7 @@ class _QuantumVaultMoveInRouteState
 
   Future<void> _run(
     Future<void> Function(String address) action, {
-    bool ironwoodQuote = false,
+    QuantumVaultSource? maxSource,
   }) async {
     final account = _account;
     final generation = _accountGeneration;
@@ -543,7 +547,7 @@ class _QuantumVaultMoveInRouteState
       }
       // A cached receiver suffices for a shielded quote. Never promote it
       // to the prepared address used by Continue or a transparent deposit.
-      final cached = ironwoodQuote
+      final cached = maxSource == QuantumVaultSource.shielded
           ? ref.read(vaultCachedReceiverProvider(account)).value
           : null;
       final receiver =
@@ -565,7 +569,13 @@ class _QuantumVaultMoveInRouteState
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
         _address = null;
-        if (sameDraft()) setState(() => _error = error);
+        if (sameDraft()) {
+          setState(
+            () => _error = maxSource == null
+                ? error
+                : quantumSafeSignerLimit(error) ?? error,
+          );
+        }
       }
     } finally {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -600,7 +610,7 @@ class _QuantumVaultMoveInRouteState
           (_source ?? source) == source) {
         _fillMax(_controller, estimate.amountZatoshi);
       }
-    }, ironwoodQuote: ironwoodQuote);
+    }, maxSource: source);
   }
 
   Future<void> _continue(
@@ -691,7 +701,10 @@ class _QuantumVaultMoveInRouteState
       pool: _depositFundingPool(source),
       available: available,
       amount: amount,
-      controller: _controller,
+      applySuggestion: (value) => setState(() {
+        _error = null;
+        _fillMax(_controller, value);
+      }),
       error: _error,
       busy: _busy,
       hidden: hidden,
@@ -1344,7 +1357,13 @@ class _QuantumVaultMoveOutRouteState
           });
         }
       } catch (error) {
-        if (currentDraft()) setState(() => _error = error);
+        if (currentDraft()) {
+          setState(
+            () => _error = amount == null
+                ? quantumSafeSignerLimit(error) ?? error
+                : error,
+          );
+        }
       } finally {
         if (mounted && _generation == generation) {
           setState(() {
@@ -1400,7 +1419,10 @@ class _QuantumVaultMoveOutRouteState
         pool: 'quantum_safe_only',
         available: available,
         amount: value,
-        controller: _amountController,
+        applySuggestion: (value) => setState(() {
+          _error = null;
+          _fillMax(_amountController, value);
+        }),
         error: _error,
         busy: _busy,
         hidden: hidden,

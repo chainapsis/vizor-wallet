@@ -175,11 +175,11 @@ fn quote_payment(
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
-    let device = if amount.is_some() || max_scope == MaxScope::Signable {
-        Device::of(&db, id)?
-    } else {
-        None
-    };
+    let device = Device::of(&db, id)?;
+    // A Vault preview may exceed the device limit, but a payment beyond
+    // the SDK relay budget cannot be quoted even without a device.
+    let oversized_preview =
+        max_scope == MaxScope::FullBalance && coins.len() > payment::MAX_IRONWOOD_PAYMENT_NOTES;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -205,7 +205,9 @@ fn quote_payment(
             if matches!(amount, PaymentAmount::Exact(_)) {
                 return Ok((count, q));
             }
-            if device.is_some_and(|d| !d.signs(&q.pczt, true)) {
+            if (max_scope == MaxScope::Signable || oversized_preview)
+                && device.is_some_and(|d| !d.signs(&q.pczt, true))
+            {
                 break;
             }
             if best
@@ -218,6 +220,9 @@ fn quote_payment(
         best.ok_or_else(|| "Not enough spendable Ironwood funds".into())
     };
     let (count, q) = select(amount)?;
+    if let Some(device) = device.filter(|_| oversized_preview) {
+        return Err(signer_limit(device, count, coins.len(), &q));
+    }
     if let Some(device) =
         device.filter(|d| matches!(amount, PaymentAmount::Exact(_)) && !d.signs(&q.pczt, false))
     {

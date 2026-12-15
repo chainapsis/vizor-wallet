@@ -872,6 +872,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
         &mut source,
         Some(Zatoshis::const_from_u64(100_000)),
         None,
+        MaxScope::Signable,
         |coins, _| {
             payment::propose(
                 &WalletNetwork::Regtest,
@@ -2121,18 +2122,26 @@ fn hardware_payments_spend_only_the_coins_the_device_signs() {
         let device = Some(device);
         let total = u64::from(limit) * 10_000_000;
         let mut max_source = source();
-        let max = select_quote(&mut max_source, None, device, quote).unwrap();
+        let max = select_quote(&mut max_source, None, device, MaxScope::Signable, quote).unwrap();
         assert_eq!(max_source.selected.len(), usize::from(limit), "{name}");
         assert_eq!(max.recipient_value.into_u64() + max.fee.into_u64(), total);
 
         let mut covered = source();
-        select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
+        select_quote(
+            &mut covered,
+            Some(max.recipient_value),
+            device,
+            MaxScope::Signable,
+            quote,
+        )
+        .unwrap();
         assert_eq!(covered.selected.len(), usize::from(limit), "{name}");
 
         let Err(refused) = select_quote(
             &mut source(),
             Some(Zatoshis::from_u64(total).unwrap()),
             device,
+            MaxScope::Signable,
             quote,
         ) else {
             panic!("{name} should refuse a payment above its input limit");
@@ -2222,17 +2231,69 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
     let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
     for (device, limit) in [(Device::Keystone, 8), (Device::Ledger, 32)] {
         let mut inputs = source();
-        let max = select_quote(&mut inputs, None, Some(device), quote).unwrap();
+        let max = select_quote(&mut inputs, None, Some(device), MaxScope::Signable, quote).unwrap();
         assert_eq!(inputs.selected.len(), limit);
         assert_eq!(
             max.recipient_value.into_u64() + max.fee.into_u64(),
             12_490_000 + (limit as u64 - 1) * 1_000_000
         );
+        let mut at_limit = source();
+        at_limit.truncate(limit);
+        let full = select_quote(
+            &mut at_limit,
+            None,
+            Some(device),
+            MaxScope::FullBalance,
+            quote,
+        )
+        .unwrap();
+        assert_eq!(full.recipient_value, max.recipient_value);
+
+        // The SDK rejects all 51 inputs before the device can inspect a payment.
+        let mut oversized = source();
+        assert!(matches!(
+            quote(&oversized.selected, PaymentAmount::Max),
+            Err(payment::PaymentError::TooLarge)
+        ));
+        let failure = select_quote(
+            &mut oversized,
+            None,
+            Some(device),
+            MaxScope::FullBalance,
+            quote,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(oversized.selected.len(), 51);
+        assert_eq!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: device.name(),
+                coins: limit as u32,
+                needed: 51,
+                sendable_zatoshi: max.recipient_value.into_u64(),
+            }))
+        );
+        assert!(
+            select_quote(&mut oversized, None, None, MaxScope::FullBalance, quote)
+                .err()
+                .unwrap()
+                .code
+                .is_none()
+        );
+
         // Vault Max includes one more input than the signer allows. The exact
         // draft must offer the same amount as ordinary Send Max.
         let mut preview = source();
         preview.truncate(limit + 1);
-        let full = select_quote(&mut preview, None, None, quote).unwrap();
+        let full = select_quote(
+            &mut preview,
+            None,
+            Some(device),
+            MaxScope::FullBalance,
+            quote,
+        )
+        .unwrap();
         assert_eq!(
             full.recipient_value.into_u64() + full.fee.into_u64(),
             12_490_000 + limit as u64 * 1_000_000
@@ -2241,6 +2302,7 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             &mut preview,
             Some(full.recipient_value),
             Some(device),
+            MaxScope::Signable,
             quote,
         )
         .err()
@@ -2254,6 +2316,7 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             &mut source(),
             Some(max.recipient_value),
             Some(device),
+            MaxScope::Signable,
             quote,
         )
         .unwrap();

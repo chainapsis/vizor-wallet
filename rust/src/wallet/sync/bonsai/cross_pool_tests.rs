@@ -129,6 +129,34 @@ fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() 
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
+fn oversized_ironwood_vault_preview_offers_a_signable_deposit() {
+    let notes = payment::MAX_IRONWOOD_PAYMENT_NOTES + 1;
+    let f = ironwood_fixture(notes);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    for (source, device) in [
+        (keys::KEY_SOURCE_LEDGER, "Ledger"),
+        (keys::KEY_SOURCE_KEYSTONE, "Keystone"),
+    ] {
+        conn.execute("UPDATE accounts SET key_source=?1", [source])
+            .unwrap();
+        let failure = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap_err();
+        let Some(FailureCode::QuantumSafeSignerLimit(limit)) = failure.code else {
+            panic!("Missing {device} suggestion: {failure:?}");
+        };
+        assert_eq!(limit.device, device);
+        assert_eq!(limit.needed as usize, notes);
+        let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+        assert_eq!(limit.sendable_zatoshi, amount);
+        assert_eq!(amount + fee, u64::from(limit.coins) * 1_000_000);
+        assert_eq!(
+            shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+            (amount, fee)
+        );
+    }
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
 fn ledger_ironwood_quotes_do_not_require_current_pq_discovery() {
     let f = ironwood_fixture(1);
     let conn = rusqlite::Connection::open(f.path()).unwrap();

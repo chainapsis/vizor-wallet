@@ -735,6 +735,71 @@ void withdrawTests() {
         expect(cleanup.released, hasLength(deposit ? 0 : 1));
       },
     );
+    for (final draft in [deposit ? '0.3' : '', '0.50']) {
+      testWidgets(
+        'Oversized Max offers a fresh quote without replacing the draft (deposit=$deposit, draft=$draft)',
+        (tester) async {
+          final pending = Completer<void>();
+          final sync = _DepositSync()..maxWait = pending.future;
+          final quotes = <BigInt>[];
+          final harness = await mount(
+            tester,
+            cleanup: _Cleanup(),
+            deposit: deposit,
+            depositSync: deposit ? sync : null,
+            fee: (q) {
+              quotes.add(q.amount);
+              return BigInt.from(10000);
+            },
+            max: (_, _, _) async {
+              await pending.future;
+              return BigInt.one;
+            },
+          );
+          final input = amountView(tester).controller;
+
+          input.value = TextEditingValue(
+            text: draft,
+            selection: TextSelection.collapsed(offset: draft.length),
+          );
+          await tester.pumpAndSettle();
+          quotes.clear();
+          amountView(tester).onMax!();
+          await tester.pump();
+          final suggestion = BigInt.from(50000000);
+          pending.completeError(
+            rust_sync.ApiWalletError(
+              code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+              message: 'Native error',
+              signerLimit: rust_sync.ApiSignerLimit(
+                device: deposit ? 'Ledger' : 'Keystone',
+                coins: deposit ? 32 : 8,
+                needed: deposit ? 101 : 51,
+                sendableZatoshi: suggestion,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(input.text, draft);
+          expect(amountView(tester).onContinue, isNull);
+          expect(quotes, isNot(contains(suggestion)));
+          final privacy =
+              harness.container.read(privacyModeProvider.notifier) as _Privacy;
+          privacy.hide(true);
+          await tester.pump();
+          expect(find.textContaining('Use 0.50'), findsNothing);
+          expect(find.textContaining('Move up to 0.50'), findsNothing);
+          privacy.hide(false);
+          await tester.pump();
+          await tester.tap(find.textContaining('Use 0.50'));
+          await tester.pumpAndSettle();
+          expect(input.text, '0.50');
+          expect(quotes.last, suggestion);
+          expect(amountView(tester).notice, isNull);
+          expect(amountView(tester).onContinue, isNotNull);
+        },
+      );
+    }
     testWidgets('An edited amount ignores late Max errors (deposit=$deposit)', (
       tester,
     ) async {

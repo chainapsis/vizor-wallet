@@ -81,8 +81,10 @@ on each OS with compatible firmware.
   Max quotes a signable amount. Vault Deposit and Withdraw preview the full
   balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps
   the draft and offers the amount the device can sign now. The user must
-  apply that suggestion explicitly. This also applies to deposits exceeding
-  the 32-action Ironwood limit and to new proposals after cancellation.
+  apply that suggestion explicitly. If the full transaction is too large
+  to quote, Max offers the signable amount directly and leaves the amount
+  field unchanged. Accepting the offer checks the fee again. The same
+  device limits apply to Ironwood deposits and retries after cancellation.
   Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/33).
   Older builds also report version `3.13.0` and reject payments above eight inputs.
 - Change stays in the selected pool. For Quantum-Safe funding the device checks the change key.

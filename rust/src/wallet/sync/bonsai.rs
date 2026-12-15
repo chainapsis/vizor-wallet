@@ -921,13 +921,15 @@ impl Device {
 /// Quotes a payment of `amount` from the shortest prefix of `source` that covers it, or
 /// a Max payment (`None`) from every coin, and drops the coins it leaves unspent.
 ///
-/// When a `device` signs, Max spends the longest prefix whose payment the device signs
+/// Vault Max previews the full balance when it fits the relay budget.
+/// When a `device` signs, ordinary Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
 /// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
 fn select_quote(
     source: &mut Inputs,
     amount: Option<Zatoshis>,
     device: Option<Device>,
+    max_scope: MaxScope,
     quote: impl Fn(&[SelectedCoin], PaymentAmount) -> Result<QuotedPayment, payment::PaymentError>,
 ) -> Result<QuotedPayment, WalletFailure> {
     let failed = |e: payment::PaymentError| format!("Quantum-Safe payment: {e:?}").into();
@@ -955,11 +957,18 @@ fn select_quote(
         // A large wallet can exceed the transaction size limit before we get
         // a PCZT to check against the device. Try smaller prefixes in that case.
         match all {
-            Ok(q) if device.signs(&q.pczt, true) => return Ok(q),
+            Ok(q) if max_scope == MaxScope::FullBalance || device.signs(&q.pczt, true) => {
+                return Ok(q)
+            }
             Ok(_) | Err(payment::PaymentError::TooLarge) => {}
             Err(e) => return Err(failed(e)),
         }
         let (end, max) = signable_max(device)?;
+        if max_scope == MaxScope::FullBalance {
+            // The preview itself exceeded the relay budget. Offer the smaller
+            // payment without changing the draft or reserving its inputs.
+            return Err(signer_limit(device, end, source.selected.len(), &max));
+        }
         source.truncate(end);
         return Ok(max);
     };
@@ -1282,11 +1291,8 @@ fn plan(
         let quote = select_quote(
             &mut source,
             value,
-            if max_scope == MaxScope::FullBalance && value.is_none() && reserve.is_none() {
-                None
-            } else {
-                device
-            },
+            device,
+            max_scope,
             |selected, payment_amount| {
                 payment::propose(
                     &bonsai_network(),
