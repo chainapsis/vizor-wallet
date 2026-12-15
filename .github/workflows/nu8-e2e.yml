@@ -88,7 +88,8 @@ jobs:
           retention-days: 30
 
   macos:
-    runs-on: macos-26
+    # macos-26 jobs went unassigned twice for lack of arm64 capacity on 2026-12-15.
+    runs-on: macos-15
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
