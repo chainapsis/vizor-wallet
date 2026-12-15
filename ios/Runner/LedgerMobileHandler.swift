@@ -139,7 +139,7 @@ final class LedgerMobileHandler: NSObject, FlutterStreamHandler {
     case "currentApp":
       currentApp(result)
     case "openZcashApp":
-      openZcashApp(result)
+      openZcashApp(result, testnet: (call.arguments as? [String: Any])?["testnet"] as? Bool == true)
     case "exchangeUfvk":
       exchangeUfvk(call, result: result)
     case "exchangeApdus":
@@ -678,15 +678,17 @@ final class LedgerMobileHandler: NSObject, FlutterStreamHandler {
     }
   }
 
-  private func openZcashApp(_ result: @escaping FlutterResult) {
+  private func openZcashApp(_ result: @escaping FlutterResult, testnet: Bool) {
+    let appName = testnet ? "Zcash Test" : "Zcash"
     guard let device = requireConnected(result) else { return }
     let transport = ensureTransport()
     let generation = appPreparationGeneration
     startExchange(result: result, recoversFromDisconnect: true) { [self] in
       let app = try await LedgerMobileAppSwitchCoordinator().openZcashApp(
+        appName: appName,
         openApplication: {
           let response = try await exchangeRaw(
-            LedgerMobileProtocol.openZcashAppCommand
+            LedgerMobileProtocol.openAppCommand(testnet: testnet)
           )
           try LedgerMobileProtocol.requireSuccess(response)
         },
@@ -805,6 +807,8 @@ final class LedgerMobileHandler: NSObject, FlutterStreamHandler {
       result(invalidApduError())
       return
     }
+    // Bonsai streams use one call per packet. Dart owns the cooldown for the entire operation.
+    let streamPacket = arguments["bonsaiPacket"] as? Bool == true
     let progressId = (call.arguments as? [String: Any])?["progressId"] as? String
     startExchange(result: result) { [self] in
       let report: (String) -> Void = { phase in
@@ -816,7 +820,7 @@ final class LedgerMobileHandler: NSObject, FlutterStreamHandler {
       let isSilentAccountProbe = commands.count == 1
         && commands[0].cla == 0xe0 && commands[0].ins == 0x40 && commands[0].p1 == 0
       defer {
-        if !isSilentAccountProbe { signingReadyAt = Date().addingTimeInterval(4) }
+        if !isSilentAccountProbe && !streamPacket { signingReadyAt = Date().addingTimeInterval(4) }
       }
       var responses: [[UInt8]] = []
       for command in commands {
@@ -1198,6 +1202,7 @@ struct LedgerMobileAppSwitchCoordinator {
   }
 
   func openZcashApp(
+    appName: String = "Zcash",
     openApplication: () async throws -> Void,
     isConnected: () -> Bool,
     reconnect: () async throws -> Void,
@@ -1246,7 +1251,7 @@ struct LedgerMobileAppSwitchCoordinator {
           try checkCancellation()
           lastAppName = app.name
           lastError = nil
-          if app.name == "Zcash" { return app }
+          if app.name == appName { return app }
         } catch {
           try checkCancellation()
           guard Self.isTransientTransitionError(error) else { throw error }
@@ -1296,13 +1301,16 @@ enum LedgerMobileProtocolError: Error, Equatable {
 enum LedgerMobileProtocol {
   static let statusSize = 2
   static let maxUfvkResponse = 8 * 1024
-  static let openZcashAppCommand = LedgerMobileApduCommand(
-    cla: 0xe0,
-    ins: 0xd8,
-    p1: 0,
-    p2: 0,
-    data: Array("Zcash".utf8)
-  ).encoded
+  static let openZcashAppCommand = openAppCommand(testnet: false)
+  static func openAppCommand(testnet: Bool) -> [UInt8] {
+    LedgerMobileApduCommand(
+      cla: 0xe0,
+      ins: 0xd8,
+      p1: 0,
+      p2: 0,
+      data: Array((testnet ? "Zcash Test" : "Zcash").utf8)
+    ).encoded
+  }
 
   static func command(from value: Any?) throws -> LedgerMobileApduCommand {
     guard let map = value as? [String: Any],

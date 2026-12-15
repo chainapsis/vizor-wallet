@@ -102,8 +102,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
     final walletAsync = ref.watch(walletProvider);
     final accountState = ref.watch(accountProvider).value;
     final activeAccountUuid = accountState?.activeAccountUuid;
-    final activeHardwareSignerKind =
-        accountState?.activeAccount?.hardwareSignerKind;
     final sync = ref.watch(
       syncProvider.select(
         (value) =>
@@ -126,7 +124,6 @@ class _SendScreenState extends ConsumerState<SendScreen> {
       key: ValueKey('$activeAccountUuid:${prefill?.fingerprint ?? ''}'),
       walletAsync: walletAsync,
       activeAccountUuid: activeAccountUuid,
-      activeHardwareSignerKind: activeHardwareSignerKind,
       spendableBalance: spendableBalance,
       displaySpendableBalance: displaySpendableBalance,
       poolBalances: ref.watch(postQuantumActiveProvider)
@@ -144,7 +141,6 @@ class _SendComposeBody extends ConsumerStatefulWidget {
     super.key,
     required this.walletAsync,
     required this.activeAccountUuid,
-    required this.activeHardwareSignerKind,
     required this.spendableBalance,
     required this.displaySpendableBalance,
     required this.poolBalances,
@@ -155,7 +151,6 @@ class _SendComposeBody extends ConsumerStatefulWidget {
 
   final AsyncValue<WalletState> walletAsync;
   final String? activeAccountUuid;
-  final HardwareSignerKind? activeHardwareSignerKind;
   final BigInt spendableBalance;
   final BigInt displaySpendableBalance;
   final (BigInt, BigInt?)? poolBalances;
@@ -812,11 +807,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          ((widget.activeHardwareSignerKind == null ||
-                  (widget.activeHardwareSignerKind ==
-                          HardwareSignerKind.keystone &&
-                      ref.read(bonsaiHardwareEnabledProvider))) &&
-              ref.read(postQuantumActiveProvider)),
+          (ref.read(postQuantumActiveProvider) &&
+              quantumSafeAccountSupported(
+                ref.read(accountProvider).value?.activeAccount,
+                ref.read(bonsaiHardwareEnabledProvider),
+                networkName: ref.read(rpcEndpointProvider).networkName,
+              )),
     );
   }
 
@@ -1355,6 +1351,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       // request named. Retype the address and this is an ordinary send again.
       final request = _activePaymentRequest(address);
       final reviewArgs = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: ref.read(sendWalletDbPathProvider),
         accountUuid: accountUuid,

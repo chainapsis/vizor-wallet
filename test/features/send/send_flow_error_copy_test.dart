@@ -7,6 +7,18 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('Ledger shielding guidance takes precedence over a rejected packet', () {
+    const code = 'ledger_status_6a80:';
+    expect(
+      friendlyBroadcastError(testL10n, 'ledger_shielding_unsupported: $code'),
+      testL10n.sendQuantumSafeLedgerUpdate,
+    );
+    expect(
+      friendlyBroadcastError(testL10n, 'packet 4/4 failed: $code'),
+      testL10n.ledgerFailureMsgRejectedNewRequest,
+    );
+  });
+
   test('late vault shortfalls identify the Post-quantum balance', () {
     expect(
       friendlyProposeSendError(

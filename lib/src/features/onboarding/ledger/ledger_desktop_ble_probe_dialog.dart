@@ -75,6 +75,7 @@ class _LedgerDesktopConnectModalState
       _closing = false,
       _stoppingSearch = false,
       _cleanupFailed = false,
+      _requiresAppUpdate = false,
       _retryable = true,
       _reselectAfterCleanup = false,
       _requestStarted = false;
@@ -131,6 +132,7 @@ class _LedgerDesktopConnectModalState
       _devices = const [];
       _device = null;
       _error = null;
+      _requiresAppUpdate = false;
       _retryable = true;
       _accessRecovery = false;
       _declinedStep = null;
@@ -260,6 +262,7 @@ class _LedgerDesktopConnectModalState
     );
     setState(() {
       _phase = _Phase.failed;
+      _requiresAppUpdate = guidance?.requiresAppUpdate ?? false;
       _retryable =
           guidance?.retryable ??
           LedgerRequestFailure.fromError(error).retryable;
@@ -459,9 +462,17 @@ class _LedgerDesktopConnectModalState
         ),
       );
     }
+    final exportStep = ref.watch(ledgerCombinedExportStepProvider);
+    final combined = exportStep == LedgerCombinedExportStep.approving;
+    final preparingAddress =
+        !_bluetooth &&
+        _phase == _Phase.reading &&
+        exportStep == LedgerCombinedExportStep.preparingAddress;
     final procedure = !failed || (_declined && !_cleanupFailed);
     final opening = readiness.phase == LedgerAppReadinessPhase.confirmOpening;
-    final current = _bluetooth && _phase == _Phase.connecting
+    final current = preparingAddress
+        ? 2
+        : _bluetooth && _phase == _Phase.connecting
         ? 0
         : _declinedStep ??
               (opening
@@ -472,6 +483,8 @@ class _LedgerDesktopConnectModalState
     return LedgerModalContent(
       title: procedure
           ? context.l10n.commonConnectLedger
+          : _requiresAppUpdate && !_cleanupFailed
+          ? context.l10n.ledgerAppUpdateRequiredTitle
           : context.l10n.ledgerCouldNotConnect,
       identity:
           '${_device == null ? 'Ledger' /* l10n-ignore: product name */ : ledgerDeviceLabel(_device!)} · ${_bluetooth ? context.l10n.ledgerTransportBluetooth : context.l10n.ledgerTransportUsb}',
@@ -518,18 +531,28 @@ class _LedgerDesktopConnectModalState
                   busy: current == 1 && !failed,
                   requiresDeviceAction: opening && !failed,
                 ),
-                LedgerStep(
-                  context.l10n.ledgerStepApproveViewingKey,
-                  message: _declinedStep == 2
-                      ? _error
-                      : ledgerViewingKeyApprovalMessage(
-                          context.l10n,
-                          widget.accountIndex,
-                          readiness.version,
-                        ),
-                  busy: current == 2 && !failed,
-                  requiresDeviceAction: !failed,
-                ),
+                if (preparingAddress)
+                  LedgerStep(
+                    context.l10n.swapOneTimeAddressPreparing,
+                    message: context.l10n.ledgerSigningKeepLedgerConnected,
+                    busy: true,
+                  )
+                else
+                  LedgerStep(
+                    combined
+                        ? context.l10n.ledgerStepApproveAccountKeys
+                        : context.l10n.ledgerStepApproveViewingKey,
+                    message: _declinedStep == 2
+                        ? _error
+                        : ledgerViewingKeyApprovalMessage(
+                            context.l10n,
+                            widget.accountIndex,
+                            readiness.version,
+                            combined: combined,
+                          ),
+                    busy: current == 2 && !failed,
+                    requiresDeviceAction: !failed,
+                  ),
               ],
             )
           : _message(_error!),

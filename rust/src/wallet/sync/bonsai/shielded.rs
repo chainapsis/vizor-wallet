@@ -175,11 +175,11 @@ fn quote_payment(
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
-    #[cfg(feature = "bonsai-hardware")]
-    let keystone =
-        (amount.is_some() || max_scope == MaxScope::Signable) && keystone::is_keystone(&db, id)?;
-    #[cfg(not(feature = "bonsai-hardware"))]
-    let _ = max_scope;
+    let device = if amount.is_some() || max_scope == MaxScope::Signable {
+        Device::of(&db, id)?
+    } else {
+        None
+    };
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -205,8 +205,7 @@ fn quote_payment(
             if matches!(amount, PaymentAmount::Exact(_)) {
                 return Ok((count, q));
             }
-            #[cfg(feature = "bonsai-hardware")]
-            if keystone && !keystone::signs(&q.pczt, true) {
+            if device.is_some_and(|d| !d.signs(&q.pczt, true)) {
                 break;
             }
             if best
@@ -219,10 +218,11 @@ fn quote_payment(
         best.ok_or_else(|| "Not enough spendable Ironwood funds".into())
     };
     let (count, q) = select(amount)?;
-    #[cfg(feature = "bonsai-hardware")]
-    if keystone && matches!(amount, PaymentAmount::Exact(_)) && !keystone::signs(&q.pczt, false) {
+    if let Some(device) =
+        device.filter(|d| matches!(amount, PaymentAmount::Exact(_)) && !d.signs(&q.pczt, false))
+    {
         let (limit, max) = select(PaymentAmount::Max)?;
-        return Err(signer_limit(Device::Keystone, limit, count, &max));
+        return Err(signer_limit(device, limit, count, &max));
     }
     Ok((count, q))
 }
@@ -281,6 +281,22 @@ pub(super) fn register(
     };
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
     #[cfg(feature = "bonsai-hardware")]
+    if source == "ironwood" && ledger::account_index(&db, id)?.is_some() {
+        let actions = q
+            .pczt
+            .ironwood_bundle()
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("Missing Ironwood bundle")?
+            .actions()
+            .len();
+        if actions > crate::wallet::ledger::limits::MAX_SHIELDED_ACTIONS_PER_POOL {
+            // Release the SDK reservation before re-quoting the same notes.
+            drop(draft);
+            let (limit, max) = quote_payment(path, uuid, to, None, MaxScope::Signable)?;
+            return Err(signer_limit(Device::Ledger, limit, actions, &max));
+        }
+    }
+    #[cfg(feature = "bonsai-hardware")]
     if source == "ironwood" && keystone::is_keystone(&db, id)? {
         let size = keystone::signing_sizes(&q.pczt).ok_or("Invalid Keystone proposal")?;
         if !size.fits(false) {
@@ -320,6 +336,8 @@ pub(super) fn register(
             legacy: vec![],
             pq_keys: vec![],
             change_index: None,
+            #[cfg(feature = "bonsai-hardware")]
+            shielding: None,
         },
     );
     draft.committed = true;

@@ -38,6 +38,7 @@ import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/ledger_capability.dart';
 import '../../ledger/services/ledger_signing_service.dart';
 import '../../ledger/services/ledger_device_selection.dart';
@@ -111,6 +112,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   ExternalActionLease? _externalActionLease;
   late final SyncNotifier _syncNotifier;
   QuantumVaultProposalCleanup? _vaultCleanup;
+  late final LedgerPaymentSession _ledgerPayment;
   Future<bool>? _discardFuture;
   bool _cancelling = false;
   bool _proposalAbandoned = false;
@@ -163,6 +165,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     _externalActionGuard = ref.read(externalActionGuardProvider.notifier);
     _syncNotifier = ref.read(syncProvider.notifier);
+    _ledgerPayment = ref.read(ledgerPaymentSessionProvider);
     _cancelLedgerOperation = ref.read(ledgerOperationCancellerProvider);
     _ledgerOperationId =
         'send:${widget.args.proposalAccountUuid}:${widget.args.sendFlowId}';
@@ -215,7 +218,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     // Approval alone does not transfer the proposal. Once saving starts, a
     // native commit may succeed after disposal, so preserve its reservation.
-    final discard = _handoffToHardware || _ledgerCheckpointStarted
+    final discard =
+        _handoffToHardware ||
+            _ledgerCheckpointStarted ||
+            _ledgerPayment.owns(_reviewArgs)
         ? null
         : _scheduleDiscard();
     _releaseExternalActionLease(after: discard);
@@ -284,7 +290,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final signerKind = ref
         .read(accountProvider.notifier)
         .hardwareSignerKindForAccount(_reviewArgs.proposalAccountUuid);
-    if (signerKind == HardwareSignerKind.ledger) {
+    if (signerKind == HardwareSignerKind.ledger &&
+        !isLedgerBonsaiProposal(ref, _reviewArgs)) {
       _showLedgerSigningModal();
       return;
     }
@@ -292,13 +299,25 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       _showKeystoneSigningModal();
       return;
     }
+    if (signerKind == HardwareSignerKind.ledger) {
+      // A retried payment keeps its flow id; its status starts from no step.
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
+    }
 
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(_reviewArgs);
     _releaseExternalActionLease();
-    await context.push(
+    final result = await context.push<Object?>(
       sendStatusRouteLocation(_reviewArgs.sendFlowId),
       extra: _reviewArgs,
     );
+    if (!mounted || result is! LedgerReviewReturn) return;
+    _externalActionLease ??= _externalActionGuard.acquire();
+    // Status already discarded this handle and refreshed the locked inputs.
+    _discardFuture = Future.value(true);
+    if (result == LedgerReviewReturn.notAccepted) {
+      showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+    }
+    await _cancelSigningAndRefreshReview();
   }
 
   void _showLedgerSigningModal() {
@@ -1148,7 +1167,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     });
     final previous = _reviewArgs;
     try {
+      // Rebuilding a cancelled review must not request another Ledger approval.
       final refreshed = await proposeSendTransfer(
+        prepareHardwareKeys: false,
         ref: ref,
         accountUuid: previous.proposalAccountUuid,
         sendFlowId: previous.sendFlowId,
@@ -1378,6 +1399,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final hasMemo = memo != null && memo.isNotEmpty;
     final requestedAmountZatoshi = _reviewArgs.differingRequestedAmountZatoshi;
     final backTarget = AppBackResolver.resolve(context);
+    final ledgerCoins = isLedger
+        ? ledgerBonsaiProposalCoins(ref, _reviewArgs)
+        : 0;
     final backToVault = _reviewArgs.fromVault && !context.canPop();
     void goBack() {
       if (backToVault) {
@@ -1482,7 +1506,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         recipientAddressType: _reviewArgs.addressType,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
-                        signingTimeText: _keystoneSigningTime == null
+                        signingTimeText: isLedger
+                            ? ledgerSigningTimeText(context.l10n, ledgerCoins)
+                            : _keystoneSigningTime == null
                             ? null
                             : keystoneSigningTimeText(
                                 context.l10n,

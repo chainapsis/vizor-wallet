@@ -1,6 +1,12 @@
 import 'dart:async';
 
 import '../../models/send_funding.dart';
+import '../../../ledger/ledger_bonsai.dart';
+import '../../../ledger/services/ledger_device_selection.dart';
+import '../../../ledger/widgets/ledger_bonsai_progress_panel.dart';
+import '../../../ledger/widgets/mobile_ledger_signing_surface.dart';
+import '../../../../providers/pending_activity_evidence_provider.dart';
+import '../../../../rust/api/ledger.dart' show LedgerBonsaiPaymentStep;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,10 +50,12 @@ class MobileSendStatusScreen extends ConsumerStatefulWidget {
     this.keystone,
     this.ledger,
     this.broadcastRunner,
+    this.ledgerReview = false,
     super.key,
   });
 
   final SendReviewArgs args;
+  final bool ledgerReview;
   final KeystoneBroadcastArgs? keystone;
   final LedgerBroadcastArgs? ledger;
 
@@ -88,12 +96,14 @@ class _MobileSendStatusScreenState
   /// from `ref` after the element is gone.
   late final SendStatusTerminalNotifier _sendStatusTerminal;
   late final SyncNotifier _syncNotifier;
+  late final LedgerPaymentSession _ledgerPayment;
 
   @override
   void initState() {
     super.initState();
     _sendStatusTerminal = ref.read(sendStatusTerminalProvider.notifier);
     _syncNotifier = ref.read(syncProvider.notifier);
+    _ledgerPayment = ref.read(ledgerPaymentSessionProvider);
     _proposalConsumed = widget.keystone != null || widget.ledger != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_startBroadcast());
@@ -106,7 +116,7 @@ class _MobileSendStatusScreenState
     // owns the proposal, so release it here.
     final broadcastOwnsProposal =
         _phase == _MobileSendStatusPhase.sending && _broadcast != null;
-    if (!broadcastOwnsProposal) {
+    if (!broadcastOwnsProposal && !_ledgerPayment.owns(widget.args)) {
       unawaited(_discardProposalIfNeeded('MobileSendStatus(dispose)'));
     }
     _sendStatusTerminal.resetAfterNavigation(
@@ -182,7 +192,17 @@ class _MobileSendStatusScreenState
     _broadcast = broadcast;
     final outcome = await broadcast;
     _proposalConsumed = outcome.proposalConsumed;
-    if (outcome.phase == SendBroadcastPhase.aborted || !mounted) return;
+    if (!mounted) return;
+    if (outcome.phase == SendBroadcastPhase.aborted) {
+      if (widget.ledgerReview &&
+          outcome.proposalConsumed &&
+          outcome.reviewReturn != null &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          context.canPop()) {
+        context.pop(outcome.reviewReturn);
+      }
+      return;
+    }
 
     setState(() {
       _canRetryBroadcast = outcome.canRetryBroadcast;
@@ -211,6 +231,27 @@ class _MobileSendStatusScreenState
     // A retained signed batch still owns recovery; keep incoming payment
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
+    final txid = outcome.txid;
+    if (outcome.pendingLedgerPayment &&
+        txid != null &&
+        txid.isNotEmpty &&
+        _phase == _MobileSendStatusPhase.pendingBroadcast) {
+      final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
+      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
+        if (!observed ||
+            !mounted ||
+            _phase != _MobileSendStatusPhase.pendingBroadcast) {
+          return;
+        }
+        setState(() {
+          _phase = _MobileSendStatusPhase.succeeded;
+          _statusMessage = null;
+          unawaited(AppHaptics.sendSuccess());
+        });
+        _sendStatusTerminal.markTerminal();
+      }, fireImmediately: true);
+      return;
+    }
     if (_phase == _MobileSendStatusPhase.succeeded ||
         _phase == _MobileSendStatusPhase.failed) {
       if (_phase == _MobileSendStatusPhase.failed) {
@@ -244,6 +285,14 @@ class _MobileSendStatusScreenState
     }
     if (_isDonation) {
       context.go('/settings');
+      return;
+    }
+    if (widget.ledgerReview) {
+      if (widget.args.fromVault) {
+        returnToQuantumSafeStorage(context);
+      } else {
+        exitSendFlow(context, widget.args.flowKind);
+      }
       return;
     }
     if (context.canPop()) {
@@ -341,7 +390,8 @@ class _MobileSendStatusScreenState
       _MobileSendStatusPhase.succeeded =>
         _sendAgainSubtitle ?? context.l10n.sendStatusMobileConfirmSoon,
       _MobileSendStatusPhase.failed =>
-        _canRetryBroadcast
+        (_canRetryBroadcast ||
+                (widget.ledgerReview && _errorHold == null && _error != null))
             ? (_error ?? context.l10n.sendStatusRetryAfterSync)
             : _errorHold == NetworkUpgradeHold.hold
             ? networkUpgradeHoldText(context.l10n)
@@ -367,6 +417,61 @@ class _MobileSendStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    final progress = ref.watch(ledgerBonsaiPaymentProgressProvider);
+    final activeStep =
+        _phase == _MobileSendStatusPhase.sending &&
+            progress?.sendFlowId == widget.args.sendFlowId
+        ? progress?.step
+        : null;
+    final step =
+        activeStep ??
+        (widget.ledgerReview && _phase == _MobileSendStatusPhase.sending
+            ? LedgerBonsaiPaymentStep.sending
+            : null);
+    final title = switch (step) {
+      LedgerBonsaiPaymentStep.sending =>
+        context.l10n.ledgerSigningTitlePreparing,
+      LedgerBonsaiPaymentStep.awaitingApproval =>
+        context.l10n.ledgerSigningTitleReviewing,
+      LedgerBonsaiPaymentStep.signing => context.l10n.sendStatusLedgerSigning,
+      _ => _title,
+    };
+    final body = switch (step) {
+      LedgerBonsaiPaymentStep.awaitingApproval =>
+        context.l10n.sendStatusLedgerReviewAndHold,
+      LedgerBonsaiPaymentStep.signing =>
+        context.l10n.sendStatusLedgerKeepConnected,
+      LedgerBonsaiPaymentStep.sending
+          when activeStep != null && progress?.isSyncing == true =>
+        context.l10n.syncCatchingUp,
+      LedgerBonsaiPaymentStep.sending => context.l10n.ledgerSigningMsgPreparing,
+      _ => _subtitle,
+    };
+    if (widget.ledgerReview &&
+        _phase == _MobileSendStatusPhase.sending &&
+        step != LedgerBonsaiPaymentStep.broadcasting) {
+      final picker = ref.watch(ledgerDeviceSelectionProvider);
+      final account = widget.args.proposalAccountUuid;
+      final cancel =
+          picker != null &&
+              picker.accountUuid == account &&
+              !picker.useBonsaiPicker
+          ? picker.cancel
+          : null;
+      return MobileSidebarExitScope(
+        canNavigate: false,
+        child: MobileLedgerSigningSurface(
+          title: context.l10n.sendSignConfirmTransaction,
+          canLeave: cancel != null,
+          onBack: () => cancel?.call(),
+          child: LedgerBonsaiSigningModal(
+            accountUuid: account,
+            progress: activeStep == null ? null : progress,
+            onCancel: cancel,
+          ),
+        ),
+      );
+    }
     return MobileSidebarExitScope(
       canNavigate: _routePopAllowed,
       canSwitchAccount: _routePopAllowed,
@@ -382,14 +487,18 @@ class _MobileSendStatusScreenState
           : MobileTransactionProgressScreen(
               phase: _presentationPhase,
               badgeCenterFraction: _isVaultMove ? _vaultBadgeCenter : null,
-              title: _title,
-              body: _subtitle,
+              title: title,
+              body: body,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
                   ? null
                   : _isDonation && _phase == _MobileSendStatusPhase.succeeded
                   ? 260
                   : _statusSubtitleWidth,
-              canPop: _routePopAllowed && !_isDonation && !_isVaultMove,
+              canPop:
+                  _routePopAllowed &&
+                  !_isDonation &&
+                  !_isVaultMove &&
+                  !widget.ledgerReview,
               onPopBlocked: _handleBack,
               titleKey: ValueKey('mobile_send_status_${_phase.name}'),
               progressIconKey: const ValueKey('mobile_send_status_icon_loader'),

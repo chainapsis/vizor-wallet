@@ -4209,6 +4209,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             quantumSafeAccountSupported(
               ref.read(accountProvider).value?.activeAccount,
               ref.read(bonsaiHardwareEnabledProvider),
+              networkName: _endpointConfig.networkName,
             ) &&
             _canDiscoverQuantumSafeAt(
               math.max(event.chainTipHeight, event.scannedHeight),
@@ -4742,6 +4743,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         !quantumSafeAccountSupported(
           account,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: _endpointConfig.networkName,
         ) ||
         _requiresUnlock) {
       return;
@@ -5174,6 +5176,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: _endpointConfig.networkName,
         ) &&
         (scoped?.displayQuantumSafeTotalBalance ?? BigInt.zero) > BigInt.zero;
   }
@@ -5185,7 +5188,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) async {
+    var mayPrepare = prepareHardwareKeys;
     Future<T> attempt() async {
       final timing = Stopwatch()..start();
       await waitForAuthoritativeSpendable(
@@ -5196,7 +5201,13 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       // which prevents that scan from starting, nor borrow a display snapshot.
       if (quantumSafe) {
         final scannedAt = timing.elapsedMilliseconds;
-        await ref.read(quantumSafeDiscoveryProvider).refresh(accountUuid);
+        final policy = mayPrepare
+            ? HardwareKeyPolicy.userInitiated
+            : HardwareKeyPolicy.storedOnly;
+        mayPrepare = false;
+        await ref
+            .read(quantumSafeDiscoveryProvider)
+            .refresh(accountUuid, policy: policy);
         log(
           'Quantum-Safe preparation: scan wait=${scannedAt}ms, discovery=${timing.elapsedMilliseconds - scannedAt}ms',
         );

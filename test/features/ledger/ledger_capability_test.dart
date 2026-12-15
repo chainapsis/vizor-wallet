@@ -26,6 +26,37 @@ void main() {
   });
 
   test(
+    'only a hardware vault build pairs off mainnet, over USB or mobile BLE',
+    () {
+      for (final platform in TargetPlatform.values) {
+        for (final bonsaiHardware in [false, true]) {
+          for (final (networkName, bonsaiTestnet, pairs) in [
+            ('test', true, true),
+            ('test', false, false),
+            ('regtest', false, true),
+          ]) {
+            expect(
+              ledgerStaticCapability(
+                platform: platform,
+                networkName: networkName,
+                bonsaiTestnet: bonsaiTestnet,
+                bonsaiHardware: bonsaiHardware,
+              ).supported,
+              pairs &&
+                  bonsaiHardware &&
+                  (ledgerSupportsUsb(platform) ||
+                      isLedgerMobilePlatform(platform)),
+              reason:
+                  '$platform $networkName, Bonsai Testnet $bonsaiTestnet, '
+                  'hardware vault $bonsaiHardware',
+            );
+          }
+        }
+      }
+    },
+  );
+
+  test(
     'Windows and Linux never advertise Bluetooth, even for unknown models',
     () {
       for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {

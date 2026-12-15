@@ -68,6 +68,20 @@ const _keystoneAccountState = AccountState(
   activeAddress: _shielded,
 );
 
+const _ledgerAccountState = AccountState(
+  accounts: [
+    AccountInfo(
+      uuid: 'account-1',
+      name: 'Ledger Vault',
+      order: 0,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.ledger,
+    ),
+  ],
+  activeAccountUuid: 'account-1',
+  activeAddress: _shielded,
+);
+
 AppBootstrapState _bootstrap(AccountState accountState) => AppBootstrapState(
   initialLocation: '/receive',
   initialAccountState: accountState,
@@ -372,6 +386,88 @@ void main() {
           .address,
       _transparent,
     );
+  });
+  for (final pending in [false, true]) {
+    testWidgets(
+      'Ledger PQ receive distinguishes sync from first setup (pending=$pending)',
+      (tester) async {
+        await loadAppTestFonts();
+        await _pumpReceive(
+          tester,
+          _FakeReceiveAddressService(),
+          accountState: _ledgerAccountState,
+          extraOverrides: [
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+            bonsaiReceiveAddressProvider.overrideWith2(
+              (id) => _RetryAddress(
+                () => AsyncError(
+                  pending
+                      ? const HardwareAddressSyncPending()
+                      : const HardwareAddressPreparationRequired(),
+                  StackTrace.current,
+                ),
+              ),
+            ),
+          ],
+        );
+        tester.view.physicalSize = const Size(375, 812);
+        await _settle(tester);
+        final message = find.text(
+          pending
+              ? testL10n.receiveSyncingAddress
+              : testL10n.receivePrepareLedgerBody,
+        );
+        expect(message, findsNothing);
+        await tester.tap(find.text('Transparent'));
+        await _settle(tester);
+        expect(message, findsOneWidget);
+        expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
+        expect(find.text(testL10n.commonRetry), findsNothing);
+        expect(
+          find
+              .byKey(const ValueKey('receive_prepare_ledger_address'))
+              .hitTestable(),
+          pending ? findsNothing : findsOneWidget,
+        );
+        expect(find.text(testL10n.keystoneBonsaiKeysTitle), findsNothing);
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+        );
+        await _settle(tester);
+        expect(message, findsNothing);
+      },
+    );
+  }
+  testWidgets('Ledger PQ transport errors offer a retry in place of the QR', (
+    tester,
+  ) async {
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: _ledgerAccountState,
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (id) => _RetryAddress(
+            () => AsyncError(
+              StateError('address unavailable'),
+              StackTrace.current,
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.tap(find.text('Transparent'));
+    await _settle(tester);
+    expect(
+      find
+          .byKey(const ValueKey('receive_quantum_safe_ledger_retry'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
+    expect(find.text(testL10n.receivePrepareAddress), findsNothing);
   });
   for (final size in [const Size(320, 568), const Size(393, 852)]) {
     testWidgets('Keystone keeps Copy and Share aligned on $size', (

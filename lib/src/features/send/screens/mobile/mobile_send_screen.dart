@@ -14,6 +14,7 @@ import '../../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../models/send_funding.dart';
+import '../../../ledger/ledger_bonsai.dart';
 import '../../models/payment_request_check_issue.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/formatting/address_display.dart';
@@ -81,6 +82,27 @@ enum _SendStep { recipient, amount, review }
 enum _SendPhase { compose, failed }
 
 enum MobileSendAmountInputMode { zec, usd }
+
+// Only Vault inputs need PQ signatures. Quoting never reserves coins or
+// requests the Ledger. A missing estimate must not block an otherwise valid send.
+final _ledgerReviewCoinsProvider = FutureProvider.autoDispose
+    .family<int, ({String account, String address, BigInt amount})>((
+      ref,
+      request,
+    ) async {
+      final network = ref.watch(
+        rpcEndpointProvider.select((value) => value.networkName),
+      );
+      final path = await ref.watch(quantumSafeWalletDbPathProvider)();
+      if (!ref.mounted) return 0;
+      return rust_sync.estimateLedgerPqCoins(
+        dbPath: path,
+        network: network,
+        accountUuid: request.account,
+        toAddress: request.address,
+        amountZatoshi: request.amount,
+      );
+    }, retry: (_, _) => null);
 
 final _mobileSendSpendableStateProvider = Provider.autoDispose
     .family<
@@ -1291,10 +1313,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       vaultUnsupported: _vaultUnsupported,
       available:
           _funding == SendFunding.shielded ||
-          ((_activeHardwareSignerKind == null ||
-                  (_activeHardwareSignerKind == HardwareSignerKind.keystone &&
-                      ref.read(bonsaiHardwareEnabledProvider))) &&
-              ref.read(postQuantumActiveProvider)),
+          (ref.read(postQuantumActiveProvider) &&
+              quantumSafeAccountSupported(
+                ref.read(accountProvider).value?.activeAccount,
+                ref.read(bonsaiHardwareEnabledProvider),
+                networkName: ref.read(rpcEndpointProvider).networkName,
+              )),
     );
   }
 
@@ -2271,6 +2295,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     SendReviewArgs args;
     try {
       args = await proposeSendTransfer(
+        prepareHardwareKeys: true,
         ref: ref,
         loadDbPath: widget.loadWalletDbPath,
         accountUuid: accountUuid,
@@ -2355,6 +2380,25 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _reviewFeeNotice = null;
     });
 
+    if (hardwareSignerKind == HardwareSignerKind.ledger &&
+        isLedgerBonsaiProposal(ref, args)) {
+      ref.read(ledgerBonsaiPaymentProgressProvider.notifier).clear();
+      // Keep the draft beneath the signing sheet until the device accepts.
+      final status = context.push<LedgerReviewReturn>(
+        '/send/status',
+        extra: args,
+      );
+      _releaseConfirmBusySurface();
+      final result = await status;
+      if (!mounted || result == null) return;
+      _acquireConfirmBusySurface();
+      if (result == LedgerReviewReturn.notAccepted) {
+        showAppToast(context, context.l10n.ledgerFailureMsgRejectedNewRequest);
+      }
+      // The status route has already released the inputs and refreshed balances.
+      await _recoverCancelledProposal(args, releasedByStatus: true);
+      return;
+    }
     if (hardwareSignerKind == HardwareSignerKind.ledger) {
       final ledger = await context.push<LedgerBroadcastArgs>(
         '/send/ledger-sign',
@@ -2390,7 +2434,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     _openStatusRoute(args);
   }
 
-  Future<void> _recoverCancelledProposal(SendReviewArgs args) async {
+  Future<void> _recoverCancelledProposal(
+    SendReviewArgs args, {
+    bool releasedByStatus = false,
+  }) async {
     if (mounted) {
       setState(() {
         _pendingCancellation = args;
@@ -2402,13 +2449,15 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         _isResolvingMax = false;
       });
     }
-    final released = await discardSendProposal(
-      syncNotifier: _syncNotifier,
-      accountUuid: args.proposalAccountUuid,
-      proposalId: args.proposalId,
-      sendFlowId: args.sendFlowId,
-      logContext: 'MobileSend(cancelled proposal)',
-    );
+    final released =
+        releasedByStatus ||
+        await discardSendProposal(
+          syncNotifier: _syncNotifier,
+          accountUuid: args.proposalAccountUuid,
+          proposalId: args.proposalId,
+          sendFlowId: args.sendFlowId,
+          logContext: 'MobileSend(cancelled proposal)',
+        );
     if (!mounted) return;
     if (!released) {
       setState(() {
@@ -3925,6 +3974,24 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final isKeystone = hardwareSignerKind == HardwareSignerKind.keystone;
     final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
 
+    final account = _activeAccountUuid;
+    final coins =
+        isLedger &&
+            _funding == SendFunding.vault &&
+            account != null &&
+            amountZatoshi != null &&
+            _hasCurrentReviewFeeQuote
+        ? ref
+              .watch(
+                _ledgerReviewCoinsProvider((
+                  account: account,
+                  address: _transactionAddress,
+                  amount: amountZatoshi,
+                )),
+              )
+              .asData
+              ?.value
+        : null;
     return Padding(
       // The bottom gap is the shared footer gap above the safe area.
       padding: const EdgeInsets.only(
@@ -4022,6 +4089,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                         _fundingPool,
                       ),
                       memo: _effectiveMemo,
+                      signingTime: ledgerSigningTimeText(
+                        context.l10n,
+                        coins ?? 0,
+                      ),
                       feeText: feeText,
                       onMemoTap:
                           _isConfirmingSend || _pendingCancellation != null
@@ -4504,6 +4575,7 @@ class _ReviewWrap extends StatelessWidget {
   const _ReviewWrap({
     required this.isShielded,
     this.fundingSource,
+    this.signingTime,
     required this.memo,
     required this.feeText,
     required this.onMemoTap,
@@ -4511,7 +4583,7 @@ class _ReviewWrap extends StatelessWidget {
   });
 
   final bool isShielded;
-  final String? fundingSource;
+  final String? fundingSource, signingTime;
   final String memo;
   final String feeText;
   final VoidCallback? onMemoTap;
@@ -4524,7 +4596,8 @@ class _ReviewWrap extends StatelessWidget {
       key: const ValueKey('mobile_send_review_wrap'),
       height:
           (isShielded ? _kMobileSendReviewWrapHeight : 96) +
-          (fundingSource == null ? 0 : 48),
+          (fundingSource == null ? 0 : 48) +
+          (signingTime == null ? 0 : 48),
       child: MobileSurfaceCard(
         cornerRadius: AppRadii.xLarge - AppSpacing.xs,
         padding: const EdgeInsets.symmetric(
@@ -4568,6 +4641,13 @@ class _ReviewWrap extends StatelessWidget {
               onTap: onFeeInfoTap,
               semanticLabel: context.l10n.sendFeeAboutSemantics,
             ),
+            if (signingTime != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _ReviewListRow(
+                leftLabel: context.l10n.sendReviewSigningTime,
+                rightLabel: signingTime!,
+              ),
+            ],
           ],
         ),
       ),

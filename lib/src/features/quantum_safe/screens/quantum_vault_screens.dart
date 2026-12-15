@@ -634,6 +634,7 @@ class QuantumVaultMoveOutView extends StatelessWidget {
     this.pictureId,
     required this.feeText,
     required this.receiveText,
+    this.signingTime,
     this.onConfirm,
     this.onCancel,
     this.cancelling = false,
@@ -656,6 +657,7 @@ class QuantumVaultMoveOutView extends StatelessWidget {
   final String? pictureId;
   final String feeText;
   final String receiveText;
+  final String? signingTime;
 
   @override
   Widget build(BuildContext context) => _MoveReview(
@@ -665,6 +667,7 @@ class QuantumVaultMoveOutView extends StatelessWidget {
     fee: feeText,
     pictureId: pictureId,
     receive: receiveText,
+    signingTime: signingTime,
     onConfirm: onConfirm,
     onCancel: onCancel,
     cancelling: cancelling,
@@ -685,13 +688,14 @@ class _MoveReview extends StatelessWidget {
     required this.cancelling,
     this.kind,
     this.receive,
+    this.signingTime,
     this.status,
     this.statusBusy = false,
     this.shielded,
     this.transparent,
   });
   final String amount, fiat, address, fee;
-  final String? pictureId, receive, status, shielded, transparent;
+  final String? pictureId, receive, status, shielded, transparent, signingTime;
   final VoidCallback? onConfirm, onCancel;
   final bool cancelling, statusBusy;
   final QuantumVaultMoveKind? kind;
@@ -827,6 +831,12 @@ class _MoveReview extends StatelessWidget {
                 value: '$fee $_ticker',
                 scaleValueToFit: true,
               ),
+              if (signingTime != null)
+                ReviewListRow(
+                  label: l.sendReviewSigningTime,
+                  value: signingTime!,
+                  scaleValueToFit: true,
+                ),
               if (receive != null)
                 ReviewListRow(
                   label: l.quantumVaultYouReceive,

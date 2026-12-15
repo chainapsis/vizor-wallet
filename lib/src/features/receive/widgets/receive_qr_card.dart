@@ -74,6 +74,7 @@ class ReceiveQrCard extends StatelessWidget {
             ),
     );
     if (!shielded && selector != null) {
+      final singleCard = scanOptimized || keyRequest != null;
       final tabHeight = TransparentReceiveSelector.preferredHeight(
         context,
         width,
@@ -105,9 +106,9 @@ class ReceiveQrCard extends StatelessWidget {
                   child: tabs,
                 ),
                 Positioned(
-                  left: scanOptimized ? 0 : 16,
-                  top: scanOptimized ? tabHeight : tabHeight + 24,
-                  child: scanOptimized
+                  left: singleCard ? 0 : 16,
+                  top: singleCard ? tabHeight : tabHeight + 24,
+                  child: singleCard
                       ? Container(
                           width: width,
                           height: bodyHeight,
@@ -116,7 +117,9 @@ class ReceiveQrCard extends StatelessWidget {
                             vertical: 24,
                           ),
                           decoration: BoxDecoration(
-                            color: keyRequest == null
+                            color:
+                                keyRequest == null ||
+                                    (!_mobile && !scanOptimized)
                                 ? background
                                 : c.surface.card,
                             borderRadius: BorderRadius.circular(32),

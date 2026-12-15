@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -94,50 +95,57 @@ void main() {
     expect(sync.discoveryRequests, isNot(contains(true)));
   });
 
-  testWidgets('Vault Send uses PQ only and rejects TEX at entry', (
-    tester,
-  ) async {
-    await _setDesktopViewport(tester);
-    final sync = _FakeSyncNotifier(
-      spendableBalance: BigInt.zero,
-      displaySpendableBalance: BigInt.zero,
-      ironwoodBalance: BigInt.zero,
-      displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
-      transparentBalance: BigInt.zero,
+  for (final ledger in [false, true]) {
+    testWidgets(
+      'Vault Send uses PQ only and rejects TEX at entry (Ledger=$ledger)',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final sync = _FakeSyncNotifier(
+          spendableBalance: BigInt.zero,
+          displaySpendableBalance: BigInt.zero,
+          ironwoodBalance: BigInt.zero,
+          displaySpendableFreshness: SpendableBalanceFreshness.authoritative,
+          transparentBalance: BigInt.zero,
+        );
+        await tester.pumpWidget(
+          _sendHarness(
+            bootstrap: ledger ? _ledgerBootstrap('test') : null,
+            bonsaiHardware: ledger,
+            postQuantumActive: true,
+            syncNotifier: sync,
+            prefill: const SendPrefillArgs(
+              id: 'vault',
+              source: 'post-quantum-vault',
+              address: _transparentAddress,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        sync.setFunding(pq: 300000000, ironwood: 200000000);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+          findsNothing,
+        );
+        await tester.enterText(_editableIn('send_amount_field'), '1');
+        await tester.pumpAndSettle();
+        expect(rustApi.lastFeePool, 'quantum_safe_only');
+        await tester.tap(find.text(testL10n.sendUseMax));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+        expect(rustApi.lastMaxPool, 'quantum_safe_only');
+        expect(sync.discoveryRequests, everyElement(isTrue));
+        expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
+        await tester.enterText(_editableIn('send_address_field'), _texAddress);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('For TEX, withdraw to Shielded first.'),
+          findsOneWidget,
+        );
+        expect(rustApi.proposeSendCalls, 0);
+      },
     );
-    await tester.pumpWidget(
-      _sendHarness(
-        postQuantumActive: true,
-        syncNotifier: sync,
-        prefill: const SendPrefillArgs(
-          id: 'vault',
-          source: 'post-quantum-vault',
-          address: _transparentAddress,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    sync.setFunding(pq: 300000000, ironwood: 200000000);
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
-      findsNothing,
-    );
-    await tester.enterText(_editableIn('send_amount_field'), '1');
-    await tester.pumpAndSettle();
-    expect(rustApi.lastFeePool, 'quantum_safe_only');
-    await tester.tap(find.text(testL10n.sendUseMax));
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
-    expect(rustApi.lastMaxPool, 'quantum_safe_only');
-    expect(sync.discoveryRequests, everyElement(isTrue));
-    expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
-    await tester.enterText(_editableIn('send_address_field'), _texAddress);
-    await tester.pumpAndSettle();
-    expect(find.text('For TEX, withdraw to Shielded first.'), findsOneWidget);
-    expect(rustApi.proposeSendCalls, 0);
-  });
-
+  }
   testWidgets('editing a PQ payment request cannot silently discard its memo', (
     tester,
   ) async {
@@ -2550,6 +2558,7 @@ MigrationStatus _migrationStatus(String phase) {
 }
 
 Widget _sendHarness({
+  bool bonsaiHardware = false,
   bool? postQuantumActive,
   SendPrefillArgs? prefill,
   AddressBookRepository? addressBookRepository,
@@ -2598,6 +2607,7 @@ Widget _sendHarness({
   return ProviderScope(
     overrides: [
       appBootstrapProvider.overrideWithValue(bootstrap ?? _bootstrap),
+      if (bonsaiHardware) bonsaiHardwareEnabledProvider.overrideWithValue(true),
       if (postQuantumActive != null)
         postQuantumActiveProvider.overrideWithValue(postQuantumActive),
       if (spendableWait != null)
@@ -2812,7 +2822,8 @@ final _hardwareBootstrap = AppBootstrapState(
   passwordRotationRecoveryFailed: false,
 );
 
-final _ledgerHardwareBootstrap = AppBootstrapState(
+final _ledgerHardwareBootstrap = _ledgerBootstrap(kZcashDefaultNetworkName);
+AppBootstrapState _ledgerBootstrap(String network) => AppBootstrapState(
   initialLocation: '/send',
   initialAccountState: const AccountState(
     accounts: [
@@ -2828,8 +2839,8 @@ final _ledgerHardwareBootstrap = AppBootstrapState(
     activeAddress: 'u1activeaddress',
   ),
   initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: kZcashDefaultNetworkName,
-  rpcEndpointConfig: defaultRpcEndpointConfig(kZcashDefaultNetworkName),
+  network: network,
+  rpcEndpointConfig: defaultRpcEndpointConfig(network),
   themeMode: ThemeMode.system,
   privacyModeEnabled: false,
   isPasswordConfigured: true,
@@ -2908,6 +2919,7 @@ class _FakeSyncNotifier extends SyncNotifier {
     required String accountUuid,
     required Future<T> Function() operation,
     bool quantumSafe = false,
+    bool prepareHardwareKeys = false,
   }) {
     discoveryRequests.add(quantumSafe);
     if (quantumSafe) return operation();

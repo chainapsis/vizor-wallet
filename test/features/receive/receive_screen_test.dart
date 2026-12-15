@@ -237,6 +237,39 @@ void main() {
     },
   );
 
+  testWidgets('Ledger missing its key offers only the Ledger action', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: _ledgerBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(_MissingLedgerKey.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(testL10n.receivePrepareLedgerBody), findsOneWidget);
+    expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
+    expect(
+      find
+          .byKey(const ValueKey('receive_prepare_ledger_address'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(copy, findsNothing);
+  });
+
   testWidgets('Keystone keeps Copy and Share aligned across address tabs', (
     tester,
   ) async {
@@ -1807,6 +1840,16 @@ const _freshTransparentAddress =
     't1freshtransparentaddress222222222222222222222222222222222222';
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
+
+class _MissingLedgerKey extends BonsaiReceiveAddressNotifier {
+  _MissingLedgerKey(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    const HardwareAddressPreparationRequired(),
+    StackTrace.current,
+  );
+}
 
 class _MissingKeystoneKeys extends BonsaiReceiveAddressNotifier {
   _MissingKeystoneKeys(super.accountUuid);

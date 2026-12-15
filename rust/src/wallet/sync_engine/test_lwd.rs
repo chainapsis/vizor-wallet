@@ -39,7 +39,7 @@ pub(crate) struct CapturingLwd {
     /// The transport `client` uses, for calls that layer services over it.
     pub(crate) channel: Channel,
     pub(crate) url: String,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -194,6 +194,22 @@ impl CapturingLwd {
         Self::start_for_bonsai_at_tip(tip_height, [0; 32]).await
     }
 
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) async fn start_for_bonsai_receipt(history_tx: Vec<u8>, tip_height: u64) -> Self {
+        Self::start_inner_config(
+            WalletNetwork::Regtest,
+            history_tx,
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
     pub(crate) async fn start_for_bonsai_at_tip(tip_height: u64, tip_hash: [u8; 32]) -> Self {
         Self::start_inner_config(
             WalletNetwork::Regtest,
@@ -299,7 +315,7 @@ impl CapturingLwd {
         let endpoint = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
             loop {
-                let (stream, _) = listener.accept().await.unwrap();
+                let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
@@ -312,7 +328,7 @@ impl CapturingLwd {
                     let service = service_fn(
                         move |request: hyper::Request<hyper::body::Incoming>| {
                             let path = request.uri().path().to_owned();
-                            recorded.lock().unwrap().push(path.clone());
+                            recorded.lock().unwrap().push((path.clone(), peer));
                             on_request(&path);
                             let response_gate = response_gates
                                 .lock()
@@ -363,15 +379,25 @@ impl CapturingLwd {
                                 }
                                 let grpc = hyper::Response::builder()
                                     .header("content-type", "application/grpc");
-                                let response = if path.ends_with("/GetTaddressTxids")
+                                let response = if (path.ends_with("/GetTaddressTxids")
+                                    || (pq && path.ends_with("/GetTaddressTransactions")))
                                     && !history_tx.is_empty()
                                 {
                                     let message = RawTransaction {
                                         data: history_tx,
-                                        height: 150,
+                                        height: if pq { tip_height } else { 150 },
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
+                                } else if path.ends_with("/GetLightdInfo") && pq {
+                                    // The Bonsai fixtures speak for the Bonsai regtest chain.
+                                    grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
+                                        &LightdInfo {
+                                            chain_name: "regtest".to_string(),
+                                            pq_transparent_support: true,
+                                            ..Default::default()
+                                        },
+                                    )))
                                 } else if path.ends_with("/GetLightdInfo") {
                                     let chain_name = match network {
                                         WalletNetwork::Main => "main",
@@ -487,7 +513,22 @@ impl CapturingLwd {
     }
 
     pub(crate) fn requests(&self) -> Vec<String> {
-        self.requests.lock().unwrap().clone()
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    #[cfg(feature = "bonsai-hardware")]
+    pub(crate) fn peers_for(&self, rpc: &str) -> Vec<std::net::SocketAddr> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(path, peer)| path.ends_with(rpc).then_some(*peer))
+            .collect()
     }
 
     /// How many recorded requests called `rpc`, such as `"/GetTransaction"`.

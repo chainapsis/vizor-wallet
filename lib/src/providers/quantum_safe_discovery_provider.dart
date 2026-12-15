@@ -1,4 +1,3 @@
-import '../features/quantum_safe/quantum_safe_hardware.dart';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/ledger/services/ledger_bonsai_ble.dart';
+import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
+import '../rust/api/ledger.dart' as rust_ledger;
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
@@ -40,14 +42,20 @@ class KeystoneBonsaiKeysNeeded implements Exception {
   String toString() => 'Share Quantum-Safe keys from the Keystone.'; // l10n-ignore: internal error
 }
 
+/// A device review requires a fresh action in Receive or Send.
+enum HardwareKeyPolicy { storedOnly, userInitiated }
+
 /// Share key provisioning when foreground sync, Receive and Send overlap.
 class QuantumSafeDiscovery {
   QuantumSafeDiscovery(this.ref);
 
   final Ref ref;
-  final _inFlight = <(String, int, String, String), Future<void>>{};
+  final _inFlight = <(String, int, String, String, bool), Future<void>>{};
 
-  Future<void> refresh(String accountUuid) {
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) {
     rust_sync.ensurePostQuantumBackendAvailable();
     final store = ref.read(linuxSecretOperationStoreProvider);
     final generation = store.authenticationGeneration;
@@ -57,19 +65,25 @@ class QuantumSafeDiscovery {
       generation,
       config.networkName,
       config.normalizedLightwalletdUrl,
+      policy == HardwareKeyPolicy.userInitiated ||
+          ref.read(accountProvider).value?.activeAccount?.isLedger != true,
     );
     return _inFlight.putIfAbsent(
       key,
       () => ref
           .read(quantumSafeOperationLifecycleProvider)
-          .run(() => _refresh(accountUuid, generation))
+          .run(() => _refresh(accountUuid, generation, policy))
           .whenComplete(() {
             _inFlight.remove(key);
           }),
     );
   }
 
-  Future<void> _refresh(String accountUuid, int generation) async {
+  Future<void> _refresh(
+    String accountUuid,
+    int generation,
+    HardwareKeyPolicy policy,
+  ) async {
     final store = ref.read(linuxSecretOperationStoreProvider);
     bool current() =>
         ref.mounted &&
@@ -79,6 +93,7 @@ class QuantumSafeDiscovery {
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: ref.read(rpcEndpointProvider).networkName,
         );
     void check() {
       if (!current()) {
@@ -103,6 +118,8 @@ class QuantumSafeDiscovery {
 
     final path = await ref.read(quantumSafeWalletDbPathProvider)();
     checkEndpoint();
+    // Discovery can check receipts and spends with the stored public keys.
+    // Only an uncovered key range needs a signer, even after a cold start.
     final ready = await rust_sync.refreshBonsaiAccount(
       dbPath: path,
       network: endpoint.networkName,
@@ -110,6 +127,36 @@ class QuantumSafeDiscovery {
       accountUuid: accountUuid,
     );
     checkEndpoint();
+    if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      // Background discovery can consume stored public keys only.
+      if (ready || policy == HardwareKeyPolicy.storedOnly) return;
+      final completed = await ref.read(ledgerBonsaiTransportProvider).run(
+        accountUuid,
+        (version, ble) {
+          checkEndpoint();
+          return ble == null
+              ? rust_ledger.ledgerBonsaiRefresh(
+                  dbPath: path,
+                  network: endpoint.networkName,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  accountUuid: accountUuid,
+                  appVersion: version,
+                )
+              : rust_ledger.ledgerMobileBonsaiRefresh(
+                  exchange: ble.exchange,
+                  dbPath: path,
+                  network: endpoint.networkName,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  accountUuid: accountUuid,
+                  appVersion: version,
+                );
+        },
+        discovery: true,
+      );
+      checkEndpoint();
+      if (!completed) throw StateError('Bonsai key refill is incomplete.');
+      return;
+    }
     if (!ready &&
         ref.read(accountProvider).value?.activeAccount?.isKeystone == true) {
       throw const KeystoneBonsaiKeysNeeded();

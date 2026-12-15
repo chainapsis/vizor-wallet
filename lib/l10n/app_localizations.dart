@@ -4964,6 +4964,18 @@ abstract class AppLocalizations {
   /// **'Ledger app update required'**
   String get ledgerAppUpdateRequiredTitle;
 
+  /// [security] Ledger account setup. Ask for both keys named in the combined device prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve sharing your viewing key and Bonsai public key with Vizor.'**
+  String get ledgerApproveShareAccountKeys;
+
+  /// [security] Ledger account setup. Both keys in the device prompt belong to the displayed account number.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve sharing the viewing key and Bonsai public key for Account #{number}.'**
+  String ledgerApproveShareAccountKeysForAccount(String number);
+
   /// [security] Instruction to approve on the Ledger sharing the viewing key with Vizor.
   ///
   /// In en, this message translates to:
@@ -5371,6 +5383,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not finish cleanup. Try again.'**
   String get ledgerCleanupFailed;
+
+  /// Ledger account setup. The test app rejected combined key export. No minimum version is known.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.'**
+  String get ledgerCombinedExportUpdate;
 
   /// Body of recovery step 2 in the desktop dialog. 'Find Ledger' is the button label below.
   ///
@@ -6643,6 +6661,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Still searching nearby…'**
   String get ledgerStatusStillSearching;
+
+  /// Ledger account setup step for combined export of two keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve key sharing'**
+  String get ledgerStepApproveAccountKeys;
 
   /// [security] Procedure step label: the user approves sharing the viewing key on the Ledger device.
   ///
@@ -14822,6 +14846,18 @@ abstract class AppLocalizations {
   /// **'Legacy'**
   String get receiveLegacy;
 
+  /// Button to start a user-approved Ledger address request.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare address'**
+  String get receivePrepareAddress;
+
+  /// Shown when the Ledger account has no saved receiving key.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
+  String get receivePrepareLedgerBody;
+
   /// Error toast on the Receive screen when saving the payment-request QR image fails.
   ///
   /// In en, this message translates to:
@@ -14989,6 +15025,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show {pool} address'**
   String receiveShowPoolAddress(String pool);
+
+  /// A saved receiving key is awaiting wallet discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing your address…'**
+  String get receiveSyncingAddress;
 
   /// Title of the Receive screen, and the card title in the mobile Home Receive sheet that opens that screen. {ticker} is the currency ticker such as ZEC.
   ///
@@ -15925,6 +15967,24 @@ abstract class AppLocalizations {
   /// **'Insufficient post-quantum balance'**
   String get sendQuantumSafeInsufficient;
 
+  /// The selected recipient cannot receive a PQ transparent payment into Ironwood.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.'**
+  String get sendQuantumSafeIronwoodRequired;
+
+  /// Ledger cannot add legacy transparent funds to this payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough spendable Quantum-Safe funds.'**
+  String get sendQuantumSafeLedgerInsufficient;
+
+  /// The Ledger app rejected a shielded bundle command on Testnet.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.'**
+  String get sendQuantumSafeLedgerUpdate;
+
   /// Explains why a previously entered message cannot accompany a cross-pool PQ payment.
   ///
   /// In en, this message translates to:
@@ -16230,6 +16290,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{amount} to {recipient}'**
   String sendStatusFailureSummary(String amount, String recipient);
+
+  /// Time estimate during the last few seconds of signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost done'**
+  String get sendStatusLedgerAlmostDone;
+
+  /// Reminder to leave the Ledger connected while signing.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your Ledger connected'**
+  String get sendStatusLedgerKeepConnected;
+
+  /// [security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign.
+  ///
+  /// In en, this message translates to:
+  /// **'Review the payment on your Ledger, then hold to sign'**
+  String get sendStatusLedgerReviewAndHold;
+
+  /// Heading while the Ledger signs a payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Signing'**
+  String get sendStatusLedgerSigning;
+
+  /// Subtitle describing the signatures the Ledger is generating.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating post-quantum signatures'**
+  String get sendStatusLedgerSigningDetail;
+
+  /// Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.
+  ///
+  /// In en, this message translates to:
+  /// **'About {seconds} seconds left'**
+  String sendStatusLedgerTimeLeft(String seconds);
+
+  /// Desktop heading during a Ledger payment.
+  ///
+  /// In en, this message translates to:
+  /// **'Send in progress'**
+  String get sendStatusLedgerTitle;
 
   /// Subtitle on the mobile status screen after a successful send.
   ///

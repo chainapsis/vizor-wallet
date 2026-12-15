@@ -519,6 +519,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
         quantumSafeAccountSupported(
           ref.read(accountProvider).value?.activeAccount,
           ref.read(bonsaiHardwareEnabledProvider),
+          networkName: ref.read(rpcEndpointProvider).networkName,
         ),
     spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;

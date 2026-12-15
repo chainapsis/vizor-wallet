@@ -22,9 +22,15 @@ int? parseLedgerOnboardingAccountIndex(String text) {
 String ledgerViewingKeyApprovalMessage(
   AppLocalizations l10n,
   int accountIndex,
-  String? appVersion,
-) {
+  String? appVersion, {
+  bool combined = false,
+}) {
   final number = ledgerDeviceAccountNumber(accountIndex, appVersion);
+  if (combined) {
+    return number == null
+        ? l10n.ledgerApproveShareAccountKeys
+        : l10n.ledgerApproveShareAccountKeysForAccount('$number');
+  }
   return number == null
       ? l10n.ledgerApproveShareViewingKey
       : l10n.ledgerApproveShareViewingKeyForAccount('$number');

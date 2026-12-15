@@ -10,6 +10,7 @@ class LedgerStep {
     this.message,
     this.note,
     this.detail,
+    this.progress,
     this.busy = false,
     this.requiresDeviceAction = false,
   });
@@ -17,6 +18,7 @@ class LedgerStep {
   final String? message;
   final String? note;
   final String? detail;
+  final Widget? progress;
   final bool busy;
   final bool requiresDeviceAction;
 }
@@ -266,6 +268,7 @@ class _LedgerStepBodyState extends State<_LedgerStepBody> {
                     ),
             ),
           ),
+        ?content?.progress,
         if (content?.note != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.s),

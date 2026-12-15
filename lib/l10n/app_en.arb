@@ -3768,6 +3768,20 @@
   "@ledgerAppUpdateRequiredTitle": {
     "description": "Title shown when the Zcash app on the Ledger must be updated before signing."
   },
+  "ledgerApproveShareAccountKeys": "Approve sharing your viewing key and Bonsai public key with Vizor.",
+  "@ledgerApproveShareAccountKeys": {
+    "description": "[security] Ledger account setup. Ask for both keys named in the combined device prompt."
+  },
+  "ledgerApproveShareAccountKeysForAccount": "Approve sharing the viewing key and Bonsai public key for Account #{number}.",
+  "@ledgerApproveShareAccountKeysForAccount": {
+    "description": "[security] Ledger account setup. Both keys in the device prompt belong to the displayed account number.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "1"
+      }
+    }
+  },
   "ledgerApproveShareViewingKey": "Approve sharing your viewing key with Vizor.",
   "@ledgerApproveShareViewingKey": {
     "description": "[security] Instruction to approve on the Ledger sharing the viewing key with Vizor."
@@ -4051,6 +4065,10 @@
   "ledgerCleanupFailed": "Could not finish cleanup. Try again.",
   "@ledgerCleanupFailed": {
     "description": "Error in the desktop Bluetooth dialog when closing the Ledger session failed."
+  },
+  "ledgerCombinedExportUpdate": "Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.",
+  "@ledgerCombinedExportUpdate": {
+    "description": "Ledger account setup. The test app rejected combined key export. No minimum version is known."
   },
   "ledgerComeBackFindLedger": "Keep your Ledger unlocked, then select Find Ledger below.",
   "@ledgerComeBackFindLedger": {
@@ -5025,6 +5043,10 @@
   "ledgerStatusStillSearching": "Still searching nearby…",
   "@ledgerStatusStillSearching": {
     "description": "Status while the search continues."
+  },
+  "ledgerStepApproveAccountKeys": "Approve key sharing",
+  "@ledgerStepApproveAccountKeys": {
+    "description": "Ledger account setup step for combined export of two keys."
   },
   "ledgerStepApproveViewingKey": "Approve viewing key",
   "@ledgerStepApproveViewingKey": {
@@ -11524,6 +11546,14 @@
   "@receiveLegacy": {
     "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
   },
+  "receivePrepareAddress": "Prepare address",
+  "@receivePrepareAddress": {
+    "description": "Button to start a user-approved Ledger address request."
+  },
+  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "@receivePrepareLedgerBody": {
+    "description": "Shown when the Ledger account has no saved receiving key."
+  },
   "receiveQrSaveFailed": "We couldn't save the QR image. Try another folder, or copy the request link instead.",
   "@receiveQrSaveFailed": {
     "description": "Error toast on the Receive screen when saving the payment-request QR image fails."
@@ -11658,6 +11688,10 @@
         "type": "String"
       }
     }
+  },
+  "receiveSyncingAddress": "Syncing your address…",
+  "@receiveSyncingAddress": {
+    "description": "A saved receiving key is awaiting wallet discovery."
   },
   "receiveTitle": "Receive {ticker}",
   "@receiveTitle": {
@@ -12369,6 +12403,18 @@
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
   },
+  "sendQuantumSafeIronwoodRequired": "Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.",
+  "@sendQuantumSafeIronwoodRequired": {
+    "description": "The selected recipient cannot receive a PQ transparent payment into Ironwood."
+  },
+  "sendQuantumSafeLedgerInsufficient": "Not enough spendable Quantum-Safe funds.",
+  "@sendQuantumSafeLedgerInsufficient": {
+    "description": "Ledger cannot add legacy transparent funds to this payment."
+  },
+  "sendQuantumSafeLedgerUpdate": "Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.",
+  "@sendQuantumSafeLedgerUpdate": {
+    "description": "The Ledger app rejected a shielded bundle command on Testnet."
+  },
   "sendQuantumSafeMemoUnsupported": "Messages aren’t supported for this post-quantum transfer.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
@@ -12608,6 +12654,40 @@
         "type": "String"
       }
     }
+  },
+  "sendStatusLedgerAlmostDone": "Almost done",
+  "@sendStatusLedgerAlmostDone": {
+    "description": "Time estimate during the last few seconds of signing."
+  },
+  "sendStatusLedgerKeepConnected": "Keep your Ledger connected",
+  "@sendStatusLedgerKeepConnected": {
+    "description": "Reminder to leave the Ledger connected while signing."
+  },
+  "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
+  "@sendStatusLedgerReviewAndHold": {
+    "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
+  },
+  "sendStatusLedgerSigning": "Signing",
+  "@sendStatusLedgerSigning": {
+    "description": "Heading while the Ledger signs a payment."
+  },
+  "sendStatusLedgerSigningDetail": "Generating post-quantum signatures",
+  "@sendStatusLedgerSigningDetail": {
+    "description": "Subtitle describing the signatures the Ledger is generating."
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} seconds left",
+  "@sendStatusLedgerTimeLeft": {
+    "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "35"
+      }
+    }
+  },
+  "sendStatusLedgerTitle": "Send in progress",
+  "@sendStatusLedgerTitle": {
+    "description": "Desktop heading during a Ledger payment."
   },
   "sendStatusMobileConfirmSoon": "It will confirm on-chain shortly. Track it in Activity.",
   "@sendStatusMobileConfirmSoon": {

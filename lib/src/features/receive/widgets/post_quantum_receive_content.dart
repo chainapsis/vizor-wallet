@@ -14,6 +14,7 @@ import '../../../core/widgets/untranslated_details.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
 import 'receive_qr_card.dart';
+import 'ledger_receive_prompt.dart';
 
 /// NU7 and NU8 share the Receive layout. Only the inner public-address choice
 /// is conditional. QR paging and the pool label-mask transition stay paired.
@@ -37,6 +38,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.errorDetails,
     this.onRetry,
     this.keyRequest,
+    this.ledgerPrompt,
     this.onRenew,
     this.legacyTransparentAddress,
     this.postQuantumAddress,
@@ -67,6 +69,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final VoidCallback? onRenew;
   final VoidCallback? onRetry;
   final Widget? keyRequest;
+  final LedgerReceivePrompt? ledgerPrompt;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
   final ValueChanged<BuildContext>? onMobileOptions;
@@ -85,6 +88,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ? AppTypography.labelLarge
         : AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w600);
     final addressHeight = addressStyle.fontSize! * addressStyle.height!;
+    final prompt = pq ? ledgerPrompt : null;
     final identity = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -111,10 +115,11 @@ class PostQuantumReceiveContent extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: mobile ? AppSpacing.s : AppSpacing.xs),
-        if (address.isEmpty)
+        if (prompt == null)
+          const SizedBox(height: mobile ? AppSpacing.s : AppSpacing.xs),
+        if (prompt == null && address.isEmpty)
           SizedBox(height: addressHeight)
-        else
+        else if (prompt == null)
           ReceiveAddressLine(
             key: ValueKey(
               '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${type.name}',
@@ -150,7 +155,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
     // while the public key is being loaded or the address is refreshed.
     final keystone = scanOptimized && transparentSelector != null;
     final split = mobile && box.maxWidth >= 560;
-    final dock = keystone && !split && box.maxHeight < (mobile ? 720 : 650);
+    final dock =
+        (keystone || prompt != null) &&
+        !split &&
+        box.maxHeight < (mobile ? 720 : 650);
     final primary =
         keyRequest ??
         (mobile
@@ -194,47 +202,49 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 compact: true,
                 quantumSafe: quantumSafe,
               ));
-    final actions = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: SizedBox(
-            width: keystone ? (mobile ? 192 : 172) : null,
-            child: primary,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        if (mobile)
-          Builder(
-            builder: (anchor) => AppButton(
-              key: const ValueKey('receive_options'),
-              variant: AppButtonVariant.secondary,
-              height: 44,
-              minWidth: 44,
-              contentPadding: EdgeInsets.zero,
-              onPressed: address.isEmpty
-                  ? null
-                  : () => onMobileOptions!(anchor),
-              child: const RotatedBox(
-                quarterTurns: 1,
-                child: AppIcon(AppIcons.options),
+    final actions = prompt != null
+        ? prompt.action(context)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SizedBox(
+                  width: keystone ? (mobile ? 192 : 172) : null,
+                  child: primary,
+                ),
               ),
-            ),
-          )
-        else
-          _ReceiveOptions(
-            address: address,
-            poolName: type == ReceiveAddressType.shielded
-                ? l.poolShielded
-                : quantumSafe
-                ? l.poolQuantumSafe
-                : l.poolTransparent,
-            quantumSafe: quantumSafe,
-            onRequest: onRequest!,
-            onAbout: onAbout,
-          ),
-      ],
-    );
+              const SizedBox(width: AppSpacing.xs),
+              if (mobile)
+                Builder(
+                  builder: (anchor) => AppButton(
+                    key: const ValueKey('receive_options'),
+                    variant: AppButtonVariant.secondary,
+                    height: 44,
+                    minWidth: 44,
+                    contentPadding: EdgeInsets.zero,
+                    onPressed: address.isEmpty
+                        ? null
+                        : () => onMobileOptions!(anchor),
+                    child: const RotatedBox(
+                      quarterTurns: 1,
+                      child: AppIcon(AppIcons.options),
+                    ),
+                  ),
+                )
+              else
+                _ReceiveOptions(
+                  address: address,
+                  poolName: type == ReceiveAddressType.shielded
+                      ? l.poolShielded
+                      : quantumSafe
+                      ? l.poolQuantumSafe
+                      : l.poolTransparent,
+                  quantumSafe: quantumSafe,
+                  onRequest: onRequest!,
+                  onAbout: onAbout,
+                ),
+            ],
+          );
     // Reserve the same information and action slots for all three receivers.
     // A PQ explanation rearranges content inside them, not the whole page.
     final bottom = TweenAnimationBuilder<double>(
@@ -246,7 +256,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
       builder: (context, progress, _) => ConstrainedBox(
         key: const ValueKey('receive_details_slot'),
         constraints: BoxConstraints(
-          minHeight: dock
+          minHeight: prompt != null && mobile
+              ? 164
+              : dock
               ? 0
               : mobile
               ? 210
@@ -255,10 +267,13 @@ class PostQuantumReceiveContent extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (mobile) SizedBox(height: keystone ? 9.5 : 16 - 6.5 * progress),
+            if (mobile && prompt == null)
+              SizedBox(height: keystone ? 9.5 : 16 - 6.5 * progress),
             ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: mobile
+                minHeight: prompt != null && mobile
+                    ? 88
+                    : mobile
                     ? keystone
                           ? 123
                           : 110 + 13 * progress
@@ -306,7 +321,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                   child: Text(l.commonRetry),
                 ),
             ],
-            const SizedBox(height: 24),
+            SizedBox(height: prompt != null && mobile ? 14 : 24),
             if (!dock) actions,
             SizedBox(
               height: mobile
@@ -365,7 +380,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     postQuantumAddress: postQuantumAddress,
                     selector: transparentSelector,
                     keyRequest: keyRequest == null
-                        ? null
+                        ? prompt
                         : const _KeystoneAddressSetup(),
                     renewing: renewing,
                     onRenew: onRenew,
@@ -406,7 +421,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (mobile)
-                        SizedBox(height: dock ? 0 : 15.5)
+                        SizedBox(height: dock || prompt != null ? 0 : 15.5)
                       else ...[
                         Text(
                           l.receiveTitle(kZcashDefaultCurrencyTicker),
