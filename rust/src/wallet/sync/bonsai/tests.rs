@@ -1519,3 +1519,65 @@ fn a_ledger_account_signs_with_its_device() {
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
 }
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn ledger_max_requotes_one_large_and_fifty_small_outputs() {
+    use transparent::pq::{single_key, ParameterSet};
+    let f = Fixture::new();
+    let source = || {
+        let mut selected = pq_coins(51);
+        for (index, input) in selected.iter_mut().enumerate() {
+            let SelectedCoin::PqTransparent {
+                coin,
+                public_key,
+                outpoint,
+                origin,
+            } = input
+            else {
+                unreachable!()
+            };
+            *public_key = [7; 40];
+            *origin = zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+                [1; 32],
+                333,
+                vec![bonsai_network().coin_type(), 2, 0, 0],
+                1,
+                0,
+            );
+            if index > 0 {
+                *outpoint = OutPoint::new([2; 32], index as u32 - 1);
+            }
+            *coin = PqTxOut::new(
+                Zatoshis::const_from_u64(if index == 0 { 12_490_000 } else { 1_000_000 }),
+                ParameterSet::Bonsai,
+                single_key::commitment(ParameterSet::Bonsai, public_key).unwrap(),
+            );
+        }
+        Inputs {
+            selected,
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        }
+    };
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    let mut inputs = source();
+    let max = select_quote(&mut inputs, None, Some(Device::Ledger), quote).unwrap();
+    assert_eq!(max.fee.into_u64(), 317_000);
+    assert_eq!(max.recipient_value.into_u64(), 43_173_000);
+    assert_eq!(inputs.selected.len(), 32);
+    assert_eq!(
+        max.recipient_value.into_u64() + max.fee.into_u64(),
+        43_490_000
+    );
+    let exact = select_quote(
+        &mut source(),
+        Some(max.recipient_value),
+        Some(Device::Ledger),
+        quote,
+    )
+    .unwrap();
+    assert_eq!(max.fee, exact.fee);
+}
