@@ -2238,15 +2238,9 @@ fn oversized_withdrawal_offers_the_highest_net_amount_that_requotes() {
                 *coin.commitment(),
             );
         }
-        let error = select_quote(
-            &mut inputs,
-            None,
-            Some(device),
-            MaxScope::FullBalance,
-            quote,
-        )
-        .err()
-        .unwrap();
+        let error = select_quote(&mut inputs, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
         let Some(FailureCode::QuantumSafeSignerLimit(limit)) = error.code else {
             panic!("missing withdrawal suggestion: {error:?}");
         };
@@ -2320,14 +2314,7 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
         );
         let mut at_limit = source();
         at_limit.truncate(limit);
-        let full = select_quote(
-            &mut at_limit,
-            None,
-            Some(device),
-            MaxScope::FullBalance,
-            quote,
-        )
-        .unwrap();
+        let full = select_quote(&mut at_limit, None, Some(device), MaxScope::Vault, quote).unwrap();
         assert_eq!(full.recipient_value, max.recipient_value);
 
         // The SDK rejects all 51 inputs before the device can inspect a payment.
@@ -2336,15 +2323,9 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             quote(&oversized.selected, PaymentAmount::Max),
             Err(payment::PaymentError::TooLarge)
         ));
-        let failure = select_quote(
-            &mut oversized,
-            None,
-            Some(device),
-            MaxScope::FullBalance,
-            quote,
-        )
-        .err()
-        .unwrap();
+        let failure = select_quote(&mut oversized, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
         assert_eq!(oversized.selected.len(), 51);
         assert_eq!(
             failure.code,
@@ -2356,25 +2337,21 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             }))
         );
         assert!(
-            select_quote(&mut oversized, None, None, MaxScope::FullBalance, quote)
+            select_quote(&mut oversized, None, None, MaxScope::Vault, quote)
                 .err()
                 .unwrap()
                 .code
                 .is_none()
         );
 
-        // Vault Max includes one more input than the signer allows. The exact
-        // draft must offer the same amount as ordinary Send Max.
+        // The network can quote the full payment, but the device cannot sign it.
         let mut preview = source();
         preview.truncate(limit + 1);
-        let full = select_quote(
-            &mut preview,
-            None,
-            Some(device),
-            MaxScope::FullBalance,
-            quote,
-        )
-        .unwrap();
+        let full = quote(&preview.selected, PaymentAmount::Max).unwrap();
+        let capped = select_quote(&mut preview, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
+        assert_eq!(preview.selected.len(), limit + 1);
         assert_eq!(
             full.recipient_value.into_u64() + full.fee.into_u64(),
             12_490_000 + limit as u64 * 1_000_000
@@ -2388,6 +2365,7 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
         )
         .err()
         .unwrap();
+        assert_eq!(capped.code, failure.code);
         assert!(matches!(
             failure.code,
             Some(FailureCode::QuantumSafeSignerLimit(limit))

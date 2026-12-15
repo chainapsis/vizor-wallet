@@ -921,7 +921,7 @@ impl Device {
 /// Quotes a payment of `amount` from the shortest prefix of `source` that covers it, or
 /// a Max payment (`None`) from every coin, and drops the coins it leaves unspent.
 ///
-/// Vault Max previews the full balance when it fits the relay budget. Otherwise
+/// Vault Max previews the full balance when it fits both the device and relay limits. Otherwise
 /// it offers the highest net amount the device can sign, preferring fewer inputs on ties.
 /// When a `device` signs, ordinary Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
@@ -969,16 +969,13 @@ fn select_quote(
         // A large wallet can exceed the transaction size limit before we get
         // a PCZT to check against the device. Try smaller prefixes in that case.
         match all {
-            Ok(q) if max_scope == MaxScope::FullBalance || device.signs(&q.pczt, true) => {
-                return Ok(q)
-            }
+            Ok(q) if device.signs(&q.pczt, max_scope == MaxScope::Signable) => return Ok(q),
             Ok(_) | Err(payment::PaymentError::TooLarge) => {}
             Err(e) => return Err(failed(e)),
         }
         let (end, max) = signable_max(device)?;
-        if max_scope == MaxScope::FullBalance {
-            // The preview itself exceeded the relay budget. Offer the smaller
-            // payment without changing the draft or reserving its inputs.
+        if max_scope == MaxScope::Vault {
+            // Include the device name so Vault can explain the cap before review.
             return Err(signer_limit(device, end, source.selected.len(), &max));
         }
         source.truncate(end);
@@ -1233,12 +1230,12 @@ fn transparent_fee_rule(
     .ok_or(payment::PaymentError::Build)
 }
 
-/// Vault Max previews the net balance before checking the exact amount
-/// against the device. Ordinary Send still fills a signable amount directly.
+/// Vault reports a capped quote with its signer limit. Ordinary Send
+/// returns the signable quote directly and reserves room for change.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MaxScope {
     Signable,
-    FullBalance,
+    Vault,
 }
 
 fn plan(
@@ -1449,7 +1446,7 @@ pub(crate) fn quote_vault_max(
         "quantum_safe_only" => Funding::Pq,
         _ => return Err("Expected an explicit vault funding pool".into()),
     };
-    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::FullBalance)?;
+    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::Vault)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 

@@ -450,8 +450,8 @@ Future<BigInt> estimateFee({
   fundingPool: fundingPool,
 );
 
-/// Read-only Vault preview. The amount includes all spendable inputs net of
-/// fees. Exact fee quotes and proposals still enforce hardware signing limits.
+/// Read-only Vault Max after fees. When hardware cannot sign the full payment,
+/// the signer limit carries the amount to fill and the device to name in the warning.
 Future<SendMaxEstimateResult> estimateVaultMax({
   required String dbPath,
   required String network,

@@ -93,8 +93,10 @@ fn ironwood_fixture(notes: usize) -> Fixture {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
-fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() {
+fn ledger_ironwood_vault_max_caps_a_quotable_deposit() {
     let f = ironwood_fixture(33);
+    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
+    assert_eq!(full + full_fee, 33_000_000);
     rusqlite::Connection::open(f.path())
         .unwrap()
         .execute(
@@ -102,11 +104,11 @@ fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() 
             [keys::KEY_SOURCE_LEDGER],
         )
         .unwrap();
-    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
-    assert_eq!(full + full_fee, 33_000_000);
+    let capped = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap_err();
     let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
     assert_eq!(amount + fee, 32_000_000);
     let failure = shielded::quote(f.path(), &f.uuid, &f.address, Some(full)).unwrap_err();
+    assert_eq!(capped.code, failure.code);
     assert_eq!(
         failure.code,
         Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
@@ -120,7 +122,7 @@ fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() 
         panic!("Oversized proposal accepted")
     };
     assert_eq!(refused, failure);
-    // A failed attempt must release every note before the user applies the suggestion.
+    // A failed attempt must release every note before Max can be quoted again.
     assert_eq!(
         shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
         (amount, fee)
