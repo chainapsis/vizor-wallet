@@ -8,11 +8,18 @@
 // history.
 //
 // Phase "resume" runs in a new process on the same lane and desktop state. It
-// unlocks the wallet, syncs, checks that the balance and history match what
-// prepare recorded, and checks that the A-1 send was mined in block A.
+// unlocks the wallet, syncs, and checks that the balance, the history and each
+// transaction's block match the latest phase's record.
+//
+// Phase "after" uses the wallet after A. It receives a transparent payment,
+// shields it and sends through the UI, and each transaction must mine after A.
+// A second "resume" then checks that a restart keeps all of it.
+//
+// A different build may run each phase on the same state, for example a release
+// for prepare and the next build for resume and after (an app update across NU8).
 //
 // NU8_E2E_PHASE (environment, else dart-define) picks the phase.
-// scripts/e2e/nu8-boundary-send.sh runs both phases.
+// scripts/e2e/nu8-boundary-send.sh runs the phases.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -26,6 +33,7 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import '../support/desktop_regtest_flow.dart' as desktop;
 import '../support/mobile_regtest_flow.dart' as mobile;
 import 'support/nu8_lane.dart';
+import 'support/nu8_wallet.dart';
 
 const _definedPhase = String.fromEnvironment('NU8_E2E_PHASE');
 final _phase =
@@ -35,7 +43,7 @@ final _phase =
 /// The Dart copy for Rust's send hold (`sendPaymentRequestCheckUpgradeHold`).
 const _holdCopy = 'Paused for the network upgrade';
 const _sendAmount = '0.01';
-const _prepareProperty = 'U-A3-PREPARE';
+const _receiveZatoshi = 50000000;
 
 late final LaneProfile _profile;
 
@@ -51,6 +59,12 @@ void main() {
       'balances and history survive a restart after NU8',
       _resume,
       timeout: const Timeout(Duration(minutes: 10)),
+    );
+  } else if (_phase == 'after') {
+    testWidgets(
+      'receive, shield and send work after NU8',
+      _after,
+      timeout: const Timeout(Duration(minutes: 20)),
     );
   } else {
     testWidgets(
@@ -116,9 +130,9 @@ Future<void> _prepare(WidgetTester tester) async {
     accountUuid,
     atLeastHeight: a - 1,
   );
-  final before = await _historyTxids(dbPath, accountUuid);
+  final before = await historyTxids(dbPath, accountUuid);
   await _sendFromCompose(tester);
-  final sent = (await _historyTxids(dbPath, accountUuid)).difference(before);
+  final sent = (await historyTxids(dbPath, accountUuid)).difference(before);
   expect(sent, hasLength(1), reason: 'the A-1 send adds one transaction');
   final txid = sent.single;
   await record('U-A3-EDGE-SEND', 'pass', {'tip': a - 1, 'txid': txid});
@@ -133,12 +147,13 @@ Future<void> _prepare(WidgetTester tester) async {
     accountUuid,
     atLeastHeight: a + 2,
   );
-  final mined = await _minedHeight(dbPath, accountUuid, txid);
+  final mined = await minedHeight(dbPath, accountUuid, txid);
   expect(mined, a, reason: 'the A-1 send mines in block A');
-  final history = await _historyTxids(dbPath, accountUuid);
-  await record(_prepareProperty, 'pass', {
+  final history = await historyTxids(dbPath, accountUuid);
+  await record(kPrepareProperty, 'pass', {
     'txid': txid,
     'mined': mined,
+    'minedByTxid': {txid: mined},
     'balance': balance,
     'history': history.toList()..sort(),
   });
@@ -146,46 +161,248 @@ Future<void> _prepare(WidgetTester tester) async {
 }
 
 Future<void> _resume(WidgetTester tester) async {
-  final prepared = (await driver('GET', '/records'))['records']! as List;
-  final last = prepared.cast<Map<String, Object?>>().lastWhere(
-    (record) => record['property'] == _prepareProperty,
-    orElse: () => fail('run the prepare phase on this lane first'),
-  );
-  final evidence = last['evidence']! as Map<String, Object?>;
+  final state = await latestState();
+  final evidence = state['evidence']! as Map<String, Object?>;
+  final minedByTxid = minedByTxidOf(state);
 
-  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-  if (isMobileFormFactor) {
-    await mobile.enterPasscode(tester, mobile.mobileE2ePasscode);
-    await mobile.waitForHome(tester);
-  } else {
-    await desktop.unlockDesktopRegtestWallet(tester);
-  }
+  await openLaneWallet(tester);
   final dbPath = await getWalletDbPath();
   final accountUuid = await desktop.firstDesktopRegtestAccountUuid();
-  final a = _profile.nu8;
+  final highest = minedByTxid.values.reduce((x, y) => x > y ? x : y);
   final balance = await waitForSyncedBalance(
+    tester,
+    _profile,
+    dbPath,
+    accountUuid,
+    atLeastHeight: highest,
+  );
+  final history = (await historyTxids(dbPath, accountUuid)).toList()..sort();
+  expect(balance, evidence['balance'], reason: 'balance after restart');
+  expect(history, evidence['history'], reason: 'history after restart');
+  for (final MapEntry(key: txid, value: height) in minedByTxid.entries) {
+    expect(
+      await minedHeight(dbPath, accountUuid, txid),
+      height,
+      reason: '$txid after restart',
+    );
+  }
+  final afterPhase = state['property'] == kAfterProperty;
+  await record(afterPhase ? 'U-AFTER-RESTART' : 'U-A3-RESTART', 'pass', {
+    'balance': balance,
+    'transactions': history.length,
+  });
+  desktop.e2eLog(
+    'nu8-send: PASS resume after ${state['property']}; balance $balance, '
+    '${history.length} transactions',
+  );
+}
+
+Future<void> _after(WidgetTester tester) async {
+  final minedByTxid = minedByTxidOf(await latestState());
+  final a = _profile.nu8;
+
+  await openLaneWallet(tester);
+  final dbPath = await getWalletDbPath();
+  final accountUuid = await desktop.firstDesktopRegtestAccountUuid();
+  await waitForSyncedBalance(
     tester,
     _profile,
     dbPath,
     accountUuid,
     atLeastHeight: a + 2,
   );
-  final history = (await _historyTxids(dbPath, accountUuid)).toList()..sort();
-  expect(balance, evidence['balance'], reason: 'balance after restart');
-  expect(history, evidence['history'], reason: 'history after restart');
-  final txid = evidence['txid']! as String;
-  expect(await _minedHeight(dbPath, accountUuid, txid), a);
-  await record('U-A3-RESTART', 'pass', {
+
+  // Receive: a transparent payment from the lane's funder, mined after A.
+  final transparent = await rust_wallet.getTransparentReceiveAddress(
+    dbPath: dbPath,
+    network: 'regtest',
+    accountUuid: accountUuid,
+  );
+  final funding = await driver('POST', '/fund', {
+    'address': transparent,
+    'zatoshi': _receiveZatoshi,
+    'confirmations': 2,
+  });
+  final received = await waitForMined(
+    tester,
+    dbPath,
+    accountUuid,
+    funding['txid']! as String,
+    'the transparent payment',
+  );
+  expect(received.height, greaterThan(a));
+  minedByTxid[received.txid] = received.height;
+  await record('U-AFTER-RECEIVE', 'pass', {
+    'txid': received.txid,
+    'mined': received.height,
+    'zatoshi': _receiveZatoshi,
+  });
+  desktop.e2eLog('nu8-send: received ${received.txid} at ${received.height}');
+
+  // Shield: the received funds move into the shielded pool after A.
+  await _waitUntilShieldable(tester, dbPath, accountUuid);
+  var before = await historyTxids(dbPath, accountUuid);
+  await _shieldFromHome(tester);
+  final shieldTxid = await waitForNewTxid(tester, dbPath, accountUuid, before);
+  await driver('POST', '/mine', {'blocks': 2});
+  final shielded = await waitForMined(
+    tester,
+    dbPath,
+    accountUuid,
+    shieldTxid,
+    'the shielding transaction',
+  );
+  expect(shielded.height, greaterThan(a));
+  minedByTxid[shielded.txid] = shielded.height;
+  await record('U-AFTER-SHIELD', 'pass', {
+    'txid': shielded.txid,
+    'mined': shielded.height,
+  });
+  desktop.e2eLog('nu8-send: shielded ${shielded.txid} at ${shielded.height}');
+
+  // Send: the Send screen pays the wallet's own address after A.
+  final address = await rust_wallet.getUnifiedAddress(
+    dbPath: dbPath,
+    network: 'regtest',
+    accountUuid: accountUuid,
+  );
+  await waitForSyncedBalance(
+    tester,
+    _profile,
+    dbPath,
+    accountUuid,
+    atLeastHeight: shielded.height,
+  );
+  before = await historyTxids(dbPath, accountUuid);
+  await _composeSend(tester, address);
+  await _sendFromCompose(tester);
+  final sendTxid = await waitForNewTxid(tester, dbPath, accountUuid, before);
+  await driver('POST', '/mine', {'blocks': 2});
+  final sent = await waitForMined(
+    tester,
+    dbPath,
+    accountUuid,
+    sendTxid,
+    'the send after A',
+  );
+  expect(sent.height, greaterThan(a));
+  minedByTxid[sent.txid] = sent.height;
+  await record('U-AFTER-SEND', 'pass', {
+    'txid': sent.txid,
+    'mined': sent.height,
+  });
+  desktop.e2eLog('nu8-send: sent ${sent.txid} at ${sent.height}');
+
+  final balance = await waitForSyncedBalance(
+    tester,
+    _profile,
+    dbPath,
+    accountUuid,
+    atLeastHeight: sent.height,
+  );
+  final history = await historyTxids(dbPath, accountUuid);
+  await record(kAfterProperty, 'pass', {
+    'minedByTxid': minedByTxid,
     'balance': balance,
-    'transactions': history.length,
+    'history': history.toList()..sort(),
   });
   desktop.e2eLog(
-    'nu8-send: PASS resume; balance $balance, ${history.length} transactions',
+    'nu8-send: PASS after; balance $balance, ${history.length} transactions',
   );
+}
+
+Future<void> _waitUntilShieldable(
+  WidgetTester tester,
+  String dbPath,
+  String accountUuid,
+) async {
+  final deadline = DateTime.now().add(const Duration(minutes: 3));
+  var reason = '';
+  while (DateTime.now().isBefore(deadline)) {
+    final status = await rust_sync.getShieldTransparentStatus(
+      dbPath: dbPath,
+      network: 'regtest',
+      accountUuid: accountUuid,
+    );
+    if (status.canShield) return;
+    reason = status.reason;
+    await tester.pump(const Duration(milliseconds: 200));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+  fail('the received funds never became shieldable: $reason');
+}
+
+/// Shields the transparent balance from Home. Desktop has a button; mobile opens
+/// a scene with a slider.
+Future<void> _shieldFromHome(WidgetTester tester) async {
+  if (!isMobileFormFactor) {
+    // Bonsai's home folds the transparent balance and its Shield button into a
+    // balance breakdown that opens with Expand. Main's home shows them.
+    const toggle = ValueKey('home_balance_breakdown_toggle');
+    if (tester.any(find.byKey(toggle)) &&
+        !tester.any(find.byKey(const ValueKey('home_balance_breakdown_rows')))) {
+      await tapUncovered(tester, toggle);
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+    // Wait for the button to enable rather than for its copy, which changes.
+    try {
+      await desktop.pumpUntil(
+        tester,
+        () {
+          final button = find.byKey(
+            const ValueKey('home_shield_balance_button'),
+          );
+          return tester.any(button) &&
+              tester.widget<Semantics>(button).properties.enabled == true;
+        },
+        description: 'the Shield button to enable',
+        timeout: const Duration(minutes: 2),
+      );
+    } on TestFailure {
+      logScreenText(tester, 'the Shield button stayed disabled');
+      rethrow;
+    }
+    await tapUncovered(tester, const ValueKey('home_shield_balance_button'));
+    return;
+  }
+  await mobile.tapAppButton(
+    tester,
+    const ValueKey('mobile_home_shield_balance_button'),
+    timeout: const Duration(minutes: 2),
+  );
+  const slide = ValueKey('mobile_shield_slide');
+  const complete = ValueKey('mobile_shield_complete');
+  await mobile.pumpUntil(
+    tester,
+    () => tester.any(find.byKey(slide)),
+    description: 'the shield slider',
+    timeout: const Duration(minutes: 1),
+  );
+  // The slider ignores input until the review state settles, so drag until the
+  // scene leaves it.
+  final deadline = DateTime.now().add(const Duration(minutes: 1));
+  while (tester.any(find.byKey(slide)) && DateTime.now().isBefore(deadline)) {
+    final box = tester.getRect(find.byKey(slide));
+    await tester.timedDragFrom(
+      Offset(box.left + 24, box.center.dy),
+      Offset(box.width, 0),
+      const Duration(milliseconds: 400),
+    );
+    await mobile.settle(tester, const Duration(seconds: 2));
+  }
+  await mobile.pumpUntil(
+    tester,
+    () => tester.any(find.byKey(complete)),
+    description: 'the shield to complete',
+    timeout: const Duration(minutes: 4),
+  );
+  await mobile.tapAppButton(tester, complete);
+  await mobile.waitForHome(tester);
 }
 
 /// Opens Send and fills in the recipient and amount.
 Future<void> _composeSend(WidgetTester tester, String address) async {
+  await dismissUpgradeAnnouncement(tester);
   if (isMobileFormFactor) {
     await mobile.tapAppButton(tester, const ValueKey('mobile_home_send'));
     await mobile.enterText(
@@ -319,28 +536,4 @@ Future<void> _sendFromCompose(WidgetTester tester) async {
       timeout: const Duration(minutes: 4),
     );
   }
-}
-
-Future<Set<String>> _historyTxids(String dbPath, String accountUuid) async {
-  final history = await rust_sync.getTransactionHistory(
-    dbPath: dbPath,
-    network: 'regtest',
-    accountUuid: accountUuid,
-  );
-  return history.map((tx) => tx.txidHex).toSet();
-}
-
-Future<int?> _minedHeight(
-  String dbPath,
-  String accountUuid,
-  String txid,
-) async {
-  final history = await rust_sync.getTransactionHistory(
-    dbPath: dbPath,
-    network: 'regtest',
-    accountUuid: accountUuid,
-  );
-  final tx = history.where((tx) => tx.txidHex == txid).firstOrNull;
-  if (tx == null || tx.minedHeight == BigInt.zero) return null;
-  return tx.minedHeight.toInt();
 }

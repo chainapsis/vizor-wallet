@@ -3,6 +3,8 @@ name = "bonsai"
 
 [app]
 ref = "origin/bonsai"
+# Adds the Quantum-Safe vault phase (nu8_pq_after_test.dart), which needs bonsai's API.
+overlay = "e2e/matrix/overlays/bonsai"
 
 [chain]
 lane = 6

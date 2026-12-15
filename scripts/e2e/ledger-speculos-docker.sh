@@ -56,6 +56,8 @@ if [[ "$LANE" == mobile ]]; then
 fi
 docker info >/dev/null
 
+# VIZOR_LEDGER_APP_REPO builds a fork, for example Valar's app with Bonsai support.
+APP_REPO="${VIZOR_LEDGER_APP_REPO:-https://github.com/LedgerHQ/app-zcash.git}"
 APP_COMMIT="${VIZOR_LEDGER_APP_COMMIT:-2db9d5a900f27074ba19b90a7217dcc4318a5f24}"
 APP_VERSION="${VIZOR_LEDGER_APP_VERSION:-3.10.0}"
 if [[ "$LANE" == voting-tally ]]; then
@@ -112,7 +114,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$RUN_DIR/elf"
 echo "Ledger Speculos artifacts: $RUN_DIR"
-printf 'app_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
+printf 'app_repo=%s\napp_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_REPO" "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
 ELF="${VIZOR_LEDGER_SPECULOS_ELF:-}"
 if [[ "$LANE" == voting-tally ]]; then
   ELF="${VIZOR_LEDGER_SPECULOS_TESTNET_ELF:-}"
@@ -121,7 +123,7 @@ if [[ -n "$ELF" ]]; then
   cp "$ELF" "$RUN_DIR/elf/zcash-nanosplus.elf"
   printf 'external_elf=%s\n' "$ELF" >> "$RUN_DIR/versions.txt"
 else
-  git clone https://github.com/LedgerHQ/app-zcash.git "$RUN_DIR/app-zcash" > "$RUN_DIR/clone.log" 2>&1
+  git clone "$APP_REPO" "$RUN_DIR/app-zcash" > "$RUN_DIR/clone.log" 2>&1
   git -C "$RUN_DIR/app-zcash" checkout --detach "$APP_COMMIT" >> "$RUN_DIR/clone.log" 2>&1
   build_features=()
   if [[ "$LANE" == voting-tally ]]; then

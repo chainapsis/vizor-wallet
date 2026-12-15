@@ -23,7 +23,9 @@ output="$("$PQNET_SMOKE" --rpc "http://127.0.0.1:$NU8_REGTEST_RPC_PORT" --to "$a
   echo "$output" >&2
   exit 1
 }
-txid="$(grep -oE '[0-9a-f]{64}' <<<"$output" | head -1)"
+# pqnet-smoke prints one JSON object with sorted keys, so the spent coin
+# ("funded_outpoint") comes before the new transaction's "txid".
+txid="$(grep -oE '"txid": ?"[0-9a-f]{64}"' <<<"$output" | grep -oE '[0-9a-f]{64}' | tail -1)"
 if [[ -z "$txid" ]]; then
   echo "pqnet-smoke printed no txid:" >&2
   echo "$output" >&2
