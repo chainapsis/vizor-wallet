@@ -1960,6 +1960,14 @@ async fn store_and_broadcast_pczts_inner(
                     PcztBroadcastStep::Fail(_) => unreachable!(),
                 }
             }
+            // If this round never leaves the wallet, only the accepted prefix
+            // needs storage. Already mined rounds count toward the result too.
+            let partial = move |notice| PcztBroadcastPlan {
+                persisted_prefix_len: index,
+                broadcasted_count: mined_count + newly_broadcasted,
+                status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
+                notice: Some(notice),
+            };
             let transport = if let Some(transport) = first_transport.take() {
                 Ok(transport)
             } else {
@@ -1982,12 +1990,7 @@ async fn store_and_broadcast_pczts_inner(
                             break 'broadcast plan;
                         }
                         PcztBroadcastStep::Fail(error) if mined_count > 0 => {
-                            break 'broadcast PcztBroadcastPlan {
-                                persisted_prefix_len: index,
-                                broadcasted_count: mined_count + newly_broadcasted,
-                                status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
-                                notice: Some(BroadcastNotice::text(error.message)),
-                            };
+                            break 'broadcast partial(BroadcastNotice::text(error.message));
                         }
                         PcztBroadcastStep::Fail(error) => {
                             return release_signed_pczt_operation_after_failure(proposal, error);
@@ -2030,9 +2033,9 @@ async fn store_and_broadcast_pczts_inner(
                     }
                 }
             }
-            // Once a round is out, a node refusing the next one ends the batch
-            // the same way, so only the first submission is checked again.
-            let first_submission = newly_broadcasted == 0;
+            // Each round opens its own connection, which may see a different
+            // branch. Check all remaining rounds before sending this one.
+            let remaining = &unmined[newly_broadcasted as usize..];
             let attempt = match super::hardware_authority::dispatch(
                 db_path,
                 network,
@@ -2040,25 +2043,23 @@ async fn store_and_broadcast_pczts_inner(
                 earlier,
                 latest_height,
                 |dispatched| async move {
-                    if first_submission {
-                        let tip = ensure_pczt_submission_unexpired(
-                            &transport,
-                            lightwalletd_url,
+                    let tip = ensure_pczt_submission_unexpired(
+                        &transport,
+                        lightwalletd_url,
+                        network,
+                        tip_scope,
+                        remaining,
+                    )
+                    .await?;
+                    if tip > latest_height {
+                        super::hardware_authority::confirm_at_network_tip(
+                            db_path,
                             network,
-                            tip_scope,
-                            unmined,
+                            batch,
+                            mined_rounds,
+                            tip,
                         )
-                        .await?;
-                        if tip > latest_height {
-                            super::hardware_authority::confirm_at_network_tip(
-                                db_path,
-                                network,
-                                batch,
-                                mined_rounds,
-                                tip,
-                            )
-                            .map_err(PcztSubmissionError::Authority)?;
-                        }
+                        .map_err(PcztSubmissionError::Authority)?;
                     }
                     crate::wallet::sync_engine::send_transaction_signalling(
                         transport,
@@ -2087,8 +2088,18 @@ async fn store_and_broadcast_pczts_inner(
                 Ok(Err(PcztSubmissionError::Transport(error))) => {
                     PcztBroadcastAttempt::TransportUnknown(error.to_string())
                 }
-                Ok(Err(PcztSubmissionError::Expired(error))) => return refuse_expired(error),
-                Ok(Err(PcztSubmissionError::TipUnavailable(error))) => return rpc_failure(error),
+                Ok(Err(PcztSubmissionError::Expired(notice))) => {
+                    if newly_broadcasted == 0 {
+                        return refuse_expired(notice);
+                    }
+                    break 'broadcast partial(notice);
+                }
+                Ok(Err(PcztSubmissionError::TipUnavailable(error))) => {
+                    if newly_broadcasted == 0 {
+                        return rpc_failure(error);
+                    }
+                    break 'broadcast partial(BroadcastNotice::text(error));
+                }
                 Ok(Err(PcztSubmissionError::Authority(_))) => {
                     unreachable!("a fresh-tip refusal is mapped to a dispatch refusal")
                 }
@@ -2124,12 +2135,7 @@ async fn store_and_broadcast_pczts_inner(
                     break 'broadcast plan;
                 }
                 PcztBroadcastStep::Fail(error) if mined_count > 0 => {
-                    break 'broadcast PcztBroadcastPlan {
-                        persisted_prefix_len: index,
-                        broadcasted_count: mined_count + newly_broadcasted,
-                        status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
-                        notice: Some(BroadcastNotice::text(error.message)),
-                    };
+                    break 'broadcast partial(BroadcastNotice::text(error.message));
                 }
                 PcztBroadcastStep::Fail(error) => {
                     return release_signed_pczt_operation_after_failure(proposal, error);
@@ -2556,9 +2562,8 @@ fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool
             .all(|tx| pending.allows(tx.consensus_branch_id(), tx.expiry_height()))
 }
 
-/// Check all unmined rounds against one fresh tip as the first request leaves,
-/// and return that tip. The authority and wallet waits before it, and the
-/// cached tip the first check can use, let a block land after that check.
+/// Recheck the remaining rounds on the current submission connection after
+/// waiting for authority and the wallet. A block may have landed meanwhile.
 pub(super) async fn ensure_pczt_submission_unexpired(
     transport: &tonic::transport::Channel,
     lightwalletd_url: &str,
