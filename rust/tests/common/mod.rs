@@ -9,6 +9,8 @@ use rust_lib_zcash_wallet::api::{sync as sync_api, wallet as wallet_api};
 use tempfile::TempDir;
 use uuid::Uuid;
 
+pub mod sends;
+
 pub const REGTEST_NETWORK: &str = "regtest";
 pub const LIGHTWALLETD_URL: &str = "http://127.0.0.1:9067";
 static REGTEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -244,67 +246,6 @@ pub fn inject_orphaned_scanned_below(db_path: &Path, birthday: i64) {
         [mid, birthday],
     )
     .expect("inject ignored gap");
-}
-
-pub fn execute_send(
-    db_path: &Path,
-    sender_account_uuid: &str,
-    sender_mnemonic: &str,
-    to_address: &str,
-    amount_zatoshi: u64,
-) -> String {
-    execute_send_via(
-        LIGHTWALLETD_URL,
-        db_path,
-        sender_account_uuid,
-        sender_mnemonic,
-        to_address,
-        amount_zatoshi,
-    )
-}
-
-pub fn execute_send_via(
-    lightwalletd_url: &str,
-    db_path: &Path,
-    sender_account_uuid: &str,
-    sender_mnemonic: &str,
-    to_address: &str,
-    amount_zatoshi: u64,
-) -> String {
-    let send_flow_id = "regtest-send-flow";
-    let proposal = sync_api::propose_send(
-        path_str(db_path),
-        REGTEST_NETWORK.into(),
-        sender_account_uuid.into(),
-        send_flow_id.into(),
-        to_address.into(),
-        amount_zatoshi,
-        None,
-        None,
-    )
-    .expect("propose_send");
-
-    let sapling_params = if proposal.needs_sapling_params {
-        Some(
-            sapling_params().expect(
-                "proposal needs Sapling params, but REGTEST_SAPLING_PARAMS_DIR is missing or incomplete",
-            ),
-        )
-    } else {
-        None
-    };
-
-    sync_api::execute_proposal(
-        path_str(db_path),
-        lightwalletd_url.into(),
-        proposal.proposal_id,
-        send_flow_id.into(),
-        sender_mnemonic.as_bytes().to_vec(),
-        sapling_params.as_ref().map(|p| p.spend_path.clone()),
-        sapling_params.as_ref().map(|p| p.output_path.clone()),
-    )
-    .expect("execute_proposal")
-    .txids
 }
 
 pub fn positive_history_count(history: &[sync_api::TransactionInfo]) -> usize {

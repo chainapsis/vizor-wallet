@@ -1,13 +1,23 @@
 mod common;
-use common::*;
+use common::{
+    create_wallet, create_wallet_with_birthday, exclusive_regtest, get_transaction_history,
+    has_pending_scan_below, path_str,
+    sends::{
+        current_tip_height, ensure_send_chain, execute_send, fund_exact, lightwalletd_url,
+        mine_blocks, sync_wallet,
+    },
+};
 use rust_lib_zcash_wallet::api::gift_card_tracking as tracking;
+
+const FUNDED_VALUE: u64 = 50_000_000 + common::sends::CLAIM_FEE;
+const SMALL_CARD_VALUE: u64 = 10_000_000 + common::sends::CLAIM_FEE;
 
 /// Explicit opt-in: shares the Docker regtest chain and mines blocks.
 #[test]
 #[ignore = "requires explicitly requested Docker regtest execution"]
 fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
     let _guard = exclusive_regtest();
-    ensure_regtest_up();
+    ensure_send_chain();
     let birthday = current_tip_height();
     assert!(birthday > 1);
     let (card_dir, card) = create_wallet_with_birthday("Card", Some(birthday));
@@ -23,13 +33,13 @@ fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
         birthday,
     )
     .unwrap();
-    fund_wallet(&card.unified_address, "0.5001");
-    fund_wallet(&other.unified_address, "0.5001");
+    fund_exact(&card.unified_address, FUNDED_VALUE);
+    fund_exact(&other.unified_address, FUNDED_VALUE);
     let scan = || {
         tracking::sync_gift_card_observers(
             observer_path.clone(),
             "regtest".into(),
-            LIGHTWALLETD_URL.into(),
+            lightwalletd_url(),
         )
         .unwrap()
     };
@@ -50,12 +60,12 @@ fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
     sync_wallet(&other_db);
     let funding = get_transaction_history(&card_db, &card.account_uuid)
         .into_iter()
-        .find(|tx| tx.account_balance_delta == 50_010_000)
+        .find(|tx| tx.account_balance_delta == FUNDED_VALUE as i64)
         .unwrap()
         .txid_hex;
     let other_funding = get_transaction_history(&other_db, &other.account_uuid)
         .into_iter()
-        .find(|tx| tx.account_balance_delta == 50_010_000)
+        .find(|tx| tx.account_balance_delta == FUNDED_VALUE as i64)
         .unwrap()
         .txid_hex;
     let inspect = |account: &String, funding: &String| {
@@ -65,7 +75,7 @@ fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
                 observer_path.clone(),
                 account.clone(),
                 funding.clone(),
-                50_010_000,
+                FUNDED_VALUE,
             ))
             .unwrap()
     };
@@ -99,7 +109,7 @@ fn observer_scans_multiple_view_only_accounts_and_retires_only_used_card() {
 #[ignore = "requires explicitly requested Docker regtest execution"]
 fn observer_reuses_empty_db_without_scanning_idle_gap() {
     let _guard = exclusive_regtest();
-    ensure_regtest_up();
+    ensure_send_chain();
     let observer = tempfile::tempdir().unwrap();
     let path = observer.path().join("observer.db");
     let register = |card: &rust_lib_zcash_wallet::api::wallet::WalletCreationResult, birthday| {
@@ -113,12 +123,8 @@ fn observer_reuses_empty_db_without_scanning_idle_gap() {
         .unwrap()
     };
     let scan = || {
-        tracking::sync_gift_card_observers(
-            path_str(&path),
-            "regtest".into(),
-            LIGHTWALLETD_URL.into(),
-        )
-        .unwrap()
+        tracking::sync_gift_card_observers(path_str(&path), "regtest".into(), lightwalletd_url())
+            .unwrap()
     };
     let inspect = |uuid: &str, funding: &str| {
         tokio::runtime::Runtime::new()
@@ -127,7 +133,7 @@ fn observer_reuses_empty_db_without_scanning_idle_gap() {
                 path_str(&path),
                 uuid.into(),
                 funding.into(),
-                10_010_000,
+                SMALL_CARD_VALUE,
             ))
             .unwrap()
     };
@@ -135,7 +141,7 @@ fn observer_reuses_empty_db_without_scanning_idle_gap() {
     let first_birthday = current_tip_height();
     let (first_dir, first) = create_wallet_with_birthday("First", Some(first_birthday));
     let first_uuid = register(&first, first_birthday);
-    let funding = fund_wallet(&first.unified_address, "0.1001");
+    let funding = fund_exact(&first.unified_address, SMALL_CARD_VALUE);
     scan();
     assert_eq!(inspect(&first_uuid, &funding).status, "unused");
     let first_db = first_dir.path().join("zcash_wallet.db");
@@ -172,13 +178,13 @@ fn observer_reuses_empty_db_without_scanning_idle_gap() {
     mine_blocks(20);
     let older_birthday = current_tip_height();
     let (_older_dir, older) = create_wallet_with_birthday("Recovered older", Some(older_birthday));
-    let older_funding = fund_wallet(&older.unified_address, "0.1001");
+    let older_funding = fund_exact(&older.unified_address, SMALL_CARD_VALUE);
     mine_blocks(200);
     let birthday = current_tip_height();
     assert!(birthday > old_tip + 200);
     let (second_dir, second) = create_wallet_with_birthday("Second", Some(birthday));
     let second_uuid = register(&second, birthday);
-    let second_funding = fund_wallet(&second.unified_address, "0.1001");
+    let second_funding = fund_exact(&second.unified_address, SMALL_CARD_VALUE);
     scan();
     assert_eq!(inspect(&second_uuid, &second_funding).status, "unused");
     let conn = rusqlite::Connection::open(&path).unwrap();

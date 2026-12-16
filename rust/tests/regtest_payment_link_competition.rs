@@ -1,8 +1,15 @@
 mod common;
 
-use common::*;
+use common::{
+    create_wallet, exclusive_regtest, get_balance, import_wallet_with_birthday, path_str,
+    sapling_params,
+    sends::{ensure_send_chain, fund_exact, lightwalletd_url, mine_blocks, sync_wallet},
+    REGTEST_NETWORK,
+};
 use rust_lib_zcash_wallet::api::sync as api;
 use std::path::Path;
+
+const FUNDED_VALUE: u64 = 50_000_000 + common::sends::CLAIM_FEE;
 
 fn claim(
     db: &Path,
@@ -27,7 +34,7 @@ fn claim(
         .then(|| sapling_params().expect("Sapling params"));
     api::execute_proposal(
         path_str(db),
-        LIGHTWALLETD_URL.into(),
+        lightwalletd_url(),
         proposal.proposal_id,
         flow.into(),
         mnemonic.as_bytes().to_vec(),
@@ -44,14 +51,14 @@ fn claim(
 #[ignore = "requires explicitly requested Docker regtest execution"]
 fn one_card_two_claimants_preserve_and_resolve_losing_transaction() {
     let _guard = exclusive_regtest();
-    ensure_regtest_up();
+    ensure_send_chain();
     let (a_dir, card) = create_wallet("Card A");
     let (b_dir, b_card) = import_wallet_with_birthday(&card.mnemonic, "Card B", Some(1));
     let a_db = a_dir.path().join("zcash_wallet.db");
     let b_db = b_dir.path().join("zcash_wallet.db");
     let (winner_dir, winner) = create_wallet("Winner");
     let (loser_dir, loser) = create_wallet("Loser");
-    fund_wallet(&card.unified_address, "0.5001");
+    fund_exact(&card.unified_address, FUNDED_VALUE);
     sync_wallet(&a_db);
     sync_wallet(&b_db);
     let a = claim(
@@ -85,7 +92,7 @@ fn one_card_two_claimants_preserve_and_resolve_losing_transaction() {
     api::run_payment_link_claim_sync(
         "loser-read-only".into(),
         path_str(&b_db),
-        LIGHTWALLETD_URL.into(),
+        lightwalletd_url(),
         REGTEST_NETWORK.into(),
         false,
     )

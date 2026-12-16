@@ -45,18 +45,18 @@ pub(super) fn run_harness(script: &str, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
-pub(super) fn lightwalletd_url() -> String {
+pub(crate) fn lightwalletd_url() -> String {
     let port =
         std::env::var("NU7_REGTEST_LIGHTWALLETD_PORT").unwrap_or_else(|_| "49067".to_string());
     format!("http://127.0.0.1:{port}")
 }
 
-pub(super) fn latest_height() -> u64 {
+pub(crate) fn latest_height() -> u64 {
     wallet_api::get_latest_block_height(lightwalletd_url(), NETWORK.into())
         .expect("read NU7 regtest tip")
 }
 
-pub(super) fn mine(blocks: u64) {
+pub(crate) fn mine(blocks: u64) {
     run_harness("mine.sh", &[&blocks.to_string()]);
 }
 

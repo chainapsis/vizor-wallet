@@ -17,7 +17,9 @@ compose up -d lightwalletd
 wait_for_lightwalletd
 
 tip="$(current_height)"
-if [[ "$tip" -ge "$NU7_REGTEST_NU63_HEIGHT" ]]; then
+# Send and Gift Card test binaries can share a chain after both upgrades.
+# Migration scenarios must still start before NU6.3.
+if [[ "${1:-}" != --allow-upgraded && "$tip" -ge "$NU7_REGTEST_NU63_HEIGHT" ]]; then
   echo "existing chain is already at or past NU6.3; reset to start before the upgrades" >&2
   exit 1
 fi
