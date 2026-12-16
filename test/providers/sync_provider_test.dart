@@ -807,6 +807,104 @@ void main() {
     expect(cache.amounts, [BigInt.one, BigInt.from(6)]);
   });
 
+  test(
+    'first Vault move keeps all previous rows while sync holds Shielded',
+    () {
+      final previous = SyncState(
+        accountUuid: 'a',
+        hasBalanceData: true,
+        displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+        ironwoodBalance: BigInt.from(10),
+        transparentBalance: BigInt.from(3),
+        quantumSafeTotalBalance: BigInt.zero,
+      );
+      final incoming = _availableBalance(
+        BigInt.from(2),
+        vaultHome: rust_sync.VaultHomeBalance(
+          ironwood: BigInt.zero,
+          transparent: BigInt.zero,
+          quantumSafe: BigInt.from(9),
+        ),
+        vault: BigInt.from(9),
+      );
+      final partial = previous.withFetchedAccountData(
+        balance: incoming,
+        syncComplete: false,
+      );
+      expect(partial.homeBalances.shielded, BigInt.from(10));
+      expect(partial.spendableBalance, BigInt.from(2));
+      expect(partial.displayQuantumSafeBalance, BigInt.zero);
+      final demoted = partial.carryingTransparentAuthority(
+        privatePolicyMayApply: true,
+        crossesTip: false,
+      );
+      expect(demoted.homeBalances.transparent, BigInt.from(3));
+      expect(demoted.transparentBalance, BigInt.zero);
+      final other = partial.scopedToAccount('b');
+      expect(other.homeBalances.vault, isNull);
+      expect(other.homeBalances.shielded, BigInt.zero);
+      expect(partial.displayQuantumSafeTotalBalance, BigInt.from(9));
+      expect(partial.homeBalances.vault, BigInt.zero);
+      expect(partial.homeBalances.transparent, BigInt.from(3));
+      final complete = partial.withFetchedAccountData(
+        balance: incoming,
+        syncComplete: true,
+      );
+      expect(complete.homeBalances.vault, BigInt.from(9));
+      expect(complete.homeBalances.shielded, BigInt.from(2));
+      expect(complete.homeBalances.transparent, BigInt.zero);
+    },
+  );
+
+  test(
+    'cached Vault rows retain no spending authority and clear on cancellation',
+    () {
+      final rows = rust_sync.VaultHomeBalance(
+        ironwood: BigInt.from(10),
+        transparent: BigInt.from(7),
+        quantumSafe: BigInt.from(25),
+        quantumSafeConfirming: BigInt.from(5),
+      );
+      final cached = CachedWalletBalance(
+        _availableBalance(BigInt.from(4), vaultHome: rows),
+        DateTime.utc(2026),
+        quantumSafe: QuantumSafeBalanceSnapshot(
+          total: BigInt.from(25),
+          spendable: BigInt.zero,
+          tipHeight: 0,
+        ),
+      );
+      final restored = SyncState(
+        accountUuid: 'a',
+      ).withCachedBalance(CachedWalletBalance.decode(cached.encode())!);
+      expect(restored.homeHoldings, rows);
+      expect(restored.spendableBalance, BigInt.zero);
+      expect(
+        restored.transparentAuthority,
+        rust_sync.TransparentBalanceAuthority.lastKnown,
+      );
+      expect(restored.transparentLastKnownBalance, BigInt.from(7));
+      final gap = restored.withFetchedAccountData(
+        balance: _availableBalance(
+          BigInt.from(6),
+          vaultHome: rust_sync.VaultHomeBalance(
+            ironwood: BigInt.zero,
+            transparent: BigInt.zero,
+          ),
+        ),
+        syncComplete: true,
+      );
+      expect(gap.homeHoldings, rows);
+      expect(gap.spendableBalance, BigInt.from(6));
+      final current = gap.withFetchedAccountData(
+        balance: _availableBalance(BigInt.from(14)),
+        syncComplete: true,
+      );
+      expect(current.homeHoldings?.ironwood, isNull);
+      expect(current.spendableBalance, BigInt.from(14));
+    },
+  );
+
   test('cached balance decode tolerates damaged and future rows', () {
     expect(CachedWalletBalance.decode('{"version":2}'), isNull);
     expect(CachedWalletBalance.decode('broken'), isNull);
@@ -2324,7 +2422,10 @@ class _TestDiscovery extends QuantumSafeDiscovery {
   final accounts = <String>[];
 
   @override
-  Future<void> refresh(String accountUuid) async {
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
     accounts.add(accountUuid);
     onRefresh?.call();
   }
@@ -2486,7 +2587,12 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  rust_sync.VaultHomeBalance? vaultHome,
+  BigInt? vault,
 }) => rust_sync.WalletBalance(
+  quantumSafeTotal: vault,
+  quantumSafeSpendable: vault == null ? null : BigInt.zero,
+  vaultHome: vaultHome,
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,

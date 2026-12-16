@@ -58,6 +58,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<Uint8List> Function(LedgerApduCommand)
+  dco_decode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
+  Object dco_decode_DartOpaque(dynamic raw);
+
+  @protected
   VotingRoundSession
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     dynamic raw,
@@ -86,6 +95,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   RustStreamSink<ApiVotingObservability>
   dco_decode_StreamSink_api_voting_observability_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<LedgerBonsaiPaymentEvent>
+  dco_decode_StreamSink_ledger_bonsai_payment_event_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<LedgerExportEvent>
+  dco_decode_StreamSink_ledger_export_event_Sse(dynamic raw);
 
   @protected
   RustStreamSink<LedgerSigningEvent>
@@ -156,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiKeystoneSigningTime dco_decode_api_keystone_signing_time(dynamic raw);
+
+  @protected
   ApiMempoolTxEvent dco_decode_api_mempool_tx_event(dynamic raw);
 
   @protected
@@ -195,6 +215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ApiShareTrackingRunEvent dco_decode_api_share_tracking_run_event(dynamic raw);
+
+  @protected
+  ApiSignerLimit dco_decode_api_signer_limit(dynamic raw);
 
   @protected
   ApiSnapshotBundlePirResult dco_decode_api_snapshot_bundle_pir_result(
@@ -273,6 +296,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiKeystoneSigningTime dco_decode_box_autoadd_api_keystone_signing_time(
+    dynamic raw,
+  );
+
+  @protected
   ApiRoundDrivePolicy dco_decode_box_autoadd_api_round_drive_policy(
     dynamic raw,
   );
@@ -288,6 +316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy
   dco_decode_box_autoadd_api_share_tracking_drive_policy(dynamic raw);
+
+  @protected
+  ApiSignerLimit dco_decode_box_autoadd_api_signer_limit(dynamic raw);
 
   @protected
   ApiSyncCheckingProgress dco_decode_box_autoadd_api_sync_checking_progress(
@@ -333,6 +364,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExecuteProposalResult dco_decode_box_autoadd_execute_proposal_result(
+    dynamic raw,
+  );
+
+  @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -340,6 +376,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey dco_decode_box_autoadd_immediate_share_key(dynamic raw);
+
+  @protected
+  LedgerAccountExport dco_decode_box_autoadd_ledger_account_export(dynamic raw);
 
   @protected
   LedgerAppSupport dco_decode_box_autoadd_ledger_app_support(dynamic raw);
@@ -463,6 +502,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw);
+
+  @protected
   VoteCommitStageKind dco_decode_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
@@ -583,6 +625,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   IronwoodMigrationResult dco_decode_ironwood_migration_result(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
   KeystoneAccountInfo dco_decode_keystone_account_info(dynamic raw);
 
   @protected
@@ -634,7 +679,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LedgerAppSupport dco_decode_ledger_app_support(dynamic raw);
 
   @protected
+  LedgerBonsaiPaymentEvent dco_decode_ledger_bonsai_payment_event(dynamic raw);
+
+  @protected
+  LedgerBonsaiPaymentStep dco_decode_ledger_bonsai_payment_step(dynamic raw);
+
+  @protected
   LedgerDeviceApp dco_decode_ledger_device_app(dynamic raw);
+
+  @protected
+  LedgerExportEvent dco_decode_ledger_export_event(dynamic raw);
 
   @protected
   LedgerPcztApduPlan dco_decode_ledger_pczt_apdu_plan(dynamic raw);
@@ -1015,6 +1069,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_api_delegation_signer_input(dynamic raw);
 
   @protected
+  ApiKeystoneSigningTime? dco_decode_opt_box_autoadd_api_keystone_signing_time(
+    dynamic raw,
+  );
+
+  @protected
   ApiRoundDrivePolicy? dco_decode_opt_box_autoadd_api_round_drive_policy(
     dynamic raw,
   );
@@ -1027,6 +1086,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy?
   dco_decode_opt_box_autoadd_api_share_tracking_drive_policy(dynamic raw);
+
+  @protected
+  ApiSignerLimit? dco_decode_opt_box_autoadd_api_signer_limit(dynamic raw);
 
   @protected
   ApiSyncCheckingProgress?
@@ -1066,6 +1128,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_delegation_setup_field_view(dynamic raw);
 
   @protected
+  ExecuteProposalResult? dco_decode_opt_box_autoadd_execute_proposal_result(
+    dynamic raw,
+  );
+
+  @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
@@ -1073,6 +1140,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey? dco_decode_opt_box_autoadd_immediate_share_key(
+    dynamic raw,
+  );
+
+  @protected
+  LedgerAccountExport? dco_decode_opt_box_autoadd_ledger_account_export(
     dynamic raw,
   );
 
@@ -1188,6 +1260,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw);
 
   @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
@@ -1486,6 +1561,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
+  VaultHomeBalance dco_decode_vault_home_balance(dynamic raw);
+
+  @protected
   VoteCommitStageKind dco_decode_vote_commit_stage_kind(dynamic raw);
 
   @protected
@@ -1552,6 +1630,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Object sse_decode_DartOpaque(SseDeserializer deserializer);
+
+  @protected
   VotingRoundSession
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     SseDeserializer deserializer,
@@ -1588,6 +1669,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   sse_decode_StreamSink_api_voting_observability_Sse(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RustStreamSink<LedgerBonsaiPaymentEvent>
+  sse_decode_StreamSink_ledger_bonsai_payment_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<LedgerExportEvent>
+  sse_decode_StreamSink_ledger_export_event_Sse(SseDeserializer deserializer);
 
   @protected
   RustStreamSink<LedgerSigningEvent>
@@ -1680,6 +1771,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiKeystoneSigningTime sse_decode_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiMempoolTxEvent sse_decode_api_mempool_tx_event(
     SseDeserializer deserializer,
   );
@@ -1741,6 +1837,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiShareTrackingRunEvent sse_decode_api_share_tracking_run_event(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ApiSignerLimit sse_decode_api_signer_limit(SseDeserializer deserializer);
 
   @protected
   ApiSnapshotBundlePirResult sse_decode_api_snapshot_bundle_pir_result(
@@ -1847,6 +1946,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiKeystoneSigningTime sse_decode_box_autoadd_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy sse_decode_box_autoadd_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -1864,6 +1968,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy
   sse_decode_box_autoadd_api_share_tracking_drive_policy(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiSignerLimit sse_decode_box_autoadd_api_signer_limit(
     SseDeserializer deserializer,
   );
 
@@ -1919,6 +2028,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExecuteProposalResult sse_decode_box_autoadd_execute_proposal_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -1926,6 +2040,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey sse_decode_box_autoadd_immediate_share_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerAccountExport sse_decode_box_autoadd_ledger_account_export(
     SseDeserializer deserializer,
   );
 
@@ -2081,6 +2200,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  VaultHomeBalance sse_decode_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VoteCommitStageKind sse_decode_box_autoadd_vote_commit_stage_kind(
@@ -2239,6 +2363,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
   KeystoneAccountInfo sse_decode_keystone_account_info(
     SseDeserializer deserializer,
   );
@@ -2308,7 +2435,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LedgerAppSupport sse_decode_ledger_app_support(SseDeserializer deserializer);
 
   @protected
+  LedgerBonsaiPaymentEvent sse_decode_ledger_bonsai_payment_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerBonsaiPaymentStep sse_decode_ledger_bonsai_payment_step(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LedgerDeviceApp sse_decode_ledger_device_app(SseDeserializer deserializer);
+
+  @protected
+  LedgerExportEvent sse_decode_ledger_export_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   LedgerPcztApduPlan sse_decode_ledger_pczt_apdu_plan(
@@ -2791,6 +2933,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiKeystoneSigningTime? sse_decode_opt_box_autoadd_api_keystone_signing_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ApiRoundDrivePolicy? sse_decode_opt_box_autoadd_api_round_drive_policy(
     SseDeserializer deserializer,
   );
@@ -2803,6 +2950,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   ApiShareTrackingDrivePolicy?
   sse_decode_opt_box_autoadd_api_share_tracking_drive_policy(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiSignerLimit? sse_decode_opt_box_autoadd_api_signer_limit(
     SseDeserializer deserializer,
   );
 
@@ -2856,6 +3008,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ExecuteProposalResult? sse_decode_opt_box_autoadd_execute_proposal_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
@@ -2863,6 +3020,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ImmediateShareKey? sse_decode_opt_box_autoadd_immediate_share_key(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LedgerAccountExport? sse_decode_opt_box_autoadd_ledger_account_export(
     SseDeserializer deserializer,
   );
 
@@ -3008,6 +3170,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
@@ -3386,6 +3553,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
+  VaultHomeBalance sse_decode_vault_home_balance(SseDeserializer deserializer);
+
+  @protected
   VoteCommitStageKind sse_decode_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
@@ -3484,6 +3654,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_DartFn_Inputs_ledger_apdu_command_Output_list_prim_u_8_strict_AnyhowException(
+    FutureOr<Uint8List> Function(LedgerApduCommand) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_DartOpaque(Object self, SseSerializer serializer);
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVotingRoundSession(
     VotingRoundSession self,
     SseSerializer serializer,
@@ -3522,6 +3702,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_StreamSink_api_voting_observability_Sse(
     RustStreamSink<ApiVotingObservability> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_ledger_bonsai_payment_event_Sse(
+    RustStreamSink<LedgerBonsaiPaymentEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_ledger_export_event_Sse(
+    RustStreamSink<LedgerExportEvent> self,
     SseSerializer serializer,
   );
 
@@ -3640,6 +3832,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_keystone_signing_time(
+    ApiKeystoneSigningTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_api_mempool_tx_event(
     ApiMempoolTxEvent self,
     SseSerializer serializer,
@@ -3714,6 +3912,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_share_tracking_run_event(
     ApiShareTrackingRunEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_signer_limit(
+    ApiSignerLimit self,
     SseSerializer serializer,
   );
 
@@ -3844,6 +4048,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_api_keystone_signing_time(
+    ApiKeystoneSigningTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_api_round_drive_policy(
     ApiRoundDrivePolicy self,
     SseSerializer serializer,
@@ -3864,6 +4074,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_api_share_tracking_drive_policy(
     ApiShareTrackingDrivePolicy self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_api_signer_limit(
+    ApiSignerLimit self,
     SseSerializer serializer,
   );
 
@@ -3925,6 +4141,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_execute_proposal_result(
+    ExecuteProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -3933,6 +4155,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_immediate_share_key(
     ImmediateShareKey self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ledger_account_export(
+    LedgerAccountExport self,
     SseSerializer serializer,
   );
 
@@ -4112,6 +4340,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_vote_commit_stage_kind(
@@ -4309,6 +4543,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
   void sse_encode_keystone_account_info(
     KeystoneAccountInfo self,
     SseSerializer serializer,
@@ -4399,8 +4636,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_ledger_bonsai_payment_event(
+    LedgerBonsaiPaymentEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_bonsai_payment_step(
+    LedgerBonsaiPaymentStep self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ledger_device_app(
     LedgerDeviceApp self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ledger_export_event(
+    LedgerExportEvent self,
     SseSerializer serializer,
   );
 
@@ -4990,6 +5245,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_api_keystone_signing_time(
+    ApiKeystoneSigningTime? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_api_round_drive_policy(
     ApiRoundDrivePolicy? self,
     SseSerializer serializer,
@@ -5004,6 +5265,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_api_share_tracking_drive_policy(
     ApiShareTrackingDrivePolicy? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_api_signer_limit(
+    ApiSignerLimit? self,
     SseSerializer serializer,
   );
 
@@ -5059,6 +5326,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_execute_proposal_result(
+    ExecuteProposalResult? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
@@ -5067,6 +5340,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_immediate_share_key(
     ImmediateShareKey? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ledger_account_export(
+    LedgerAccountExport? self,
     SseSerializer serializer,
   );
 
@@ -5228,6 +5507,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_vault_home_balance(
+    VaultHomeBalance? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_vote_commit_stage_kind(
@@ -5696,6 +5981,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_vote_commit_stage_kind(

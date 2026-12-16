@@ -3,12 +3,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/core/zcash/transparent_ledger_errors.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('Ledger shielding guidance takes precedence over a rejected packet', () {
+    const code = 'ledger_status_6a80:';
+    expect(
+      friendlyBroadcastError(testL10n, 'ledger_shielding_unsupported: $code'),
+      testL10n.sendQuantumSafeLedgerUpdate,
+    );
+    expect(
+      friendlyBroadcastError(testL10n, 'packet 4/4 failed: $code'),
+      testL10n.ledgerFailureMsgRejectedNewRequest,
+    );
+  });
+
   test('late vault shortfalls identify the Post-quantum balance', () {
     expect(
-      friendlyProposeSendError(testL10n, 'Not enough funds', fromVault: true),
+      friendlyProposeSendError(
+        testL10n,
+        'Not enough funds',
+        privacyModeEnabled: false,
+        fromVault: true,
+      ),
       testL10n.sendQuantumSafeInsufficient,
     );
     expect(
@@ -22,12 +40,17 @@ void main() {
         friendlyProposeSendError(
           testL10n,
           'proposal failed',
+          privacyModeEnabled: false,
           flowKind: SendFlowKind.donation,
         ),
         'Donation failed. Try again.',
       );
       expect(
-        friendlyProposeSendError(testL10n, 'proposal failed'),
+        friendlyProposeSendError(
+          testL10n,
+          'proposal failed',
+          privacyModeEnabled: false,
+        ),
         'Send failed. Try again.',
       );
     });
@@ -43,11 +66,30 @@ void main() {
           friendlyProposeSendError(
             testL10n,
             raw,
+            privacyModeEnabled: false,
             flowKind: SendFlowKind.donation,
           ),
-          friendlyProposeSendError(testL10n, raw),
+          friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
         );
       }
+    });
+
+    test('names the hardware wallet limit and what fits now', () {
+      final error = rust_sync.ApiWalletError(
+        code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+        message: 'Your Keystone can sign up to 8 coins in one payment.',
+        signerLimit: rust_sync.ApiSignerLimit(
+          device: 'Keystone',
+          coins: 8,
+          needed: 9,
+          sendableZatoshi: BigInt.from(79578000),
+        ),
+      );
+      expect(
+        friendlyProposeSendError(testL10n, error, privacyModeEnabled: false),
+        'Your Keystone can sign up to 8 coins in one payment. This one needs '
+        '9. You can send up to 0.79578 ZEC now.',
+      );
     });
 
     test("maps Rust's own no-tip wording onto the sync message", () {
@@ -55,6 +97,7 @@ void main() {
         friendlyProposeSendError(
           testL10n,
           'Propose failed: Wallet must sync before sending max',
+          privacyModeEnabled: false,
         ),
         'Finishing wallet sync. Try again shortly.',
       );
@@ -67,6 +110,7 @@ void main() {
           'Propose failed: Transparent ledger mode Some(Public) is weaker '
           "than the wallet's applied policy PrivateRequired; this build "
           "cannot operate on this wallet's transparent funds",
+          privacyModeEnabled: false,
         ),
         transparentLedgerNeedsNewerBuildMessage(testL10n),
       );
@@ -77,7 +121,7 @@ void main() {
           "Propose failed: Transactions can't be sent this close to the "
           'network upgrade. Try again after it activates.';
       expect(
-        friendlyProposeSendError(testL10n, raw),
+        friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
         networkUpgradeHoldText(testL10n),
       );
       expect(
@@ -96,6 +140,7 @@ void main() {
           testL10n,
           'Propose failed: Transparent funds are unavailable: private '
           'transparent authority is required but not available',
+          privacyModeEnabled: false,
         ),
         transparentRecoveryIncompleteMessage(testL10n),
       );

@@ -1527,22 +1527,22 @@ fn validate_complete_tip_hash(
 // Compare data_version on the same autocommit connection across the whole
 // inspection. Any other connection's commit invalidates the result, even if
 // unrelated to witnesses. A replacement file has its own version sequence.
-struct WitnessInspection<'a> {
+pub(crate) struct WalletReadInspection<'a> {
     path: &'a str,
     file: crate::wallet::db::WalletFileId,
     observer: rusqlite::Connection,
     version: i64,
 }
 
-impl<'a> WitnessInspection<'a> {
+impl<'a> WalletReadInspection<'a> {
     fn version(conn: &rusqlite::Connection) -> Result<i64, SyncError> {
         conn.query_row("PRAGMA data_version", [], |row| row.get(0))
             .map_err(|e| SyncError::db(format!("read wallet change counter: {e}")))
     }
 
-    fn start(path: &'a str) -> Result<Self, SyncError> {
+    pub(crate) fn start(path: &'a str) -> Result<Self, SyncError> {
         let file = crate::wallet::db::wallet_file_id(path)
-            .map_err(|e| SyncError::db(format!("identify wallet for witness check: {e}")))?;
+            .map_err(|e| SyncError::db(format!("identify wallet for read inspection: {e}")))?;
         let observer = open_readonly_conn_with_timeout(path, Some(SYNC_DB_BUSY_TIMEOUT))
             .map_err(SyncError::db)?;
         let version = Self::version(&observer)?;
@@ -1554,11 +1554,11 @@ impl<'a> WitnessInspection<'a> {
         })
     }
 
-    fn still_current(&self) -> Result<bool, SyncError> {
+    pub(crate) fn still_current(&self) -> Result<bool, SyncError> {
         let file = crate::wallet::db::wallet_file_id(self.path)
             .map_err(|e| SyncError::db(format!("recheck wallet identity: {e}")))?;
         if file != self.file {
-            return Err(SyncError::db("wallet replaced during witness check"));
+            return Err(SyncError::db("wallet replaced during read inspection"));
         }
         Ok(Self::version(&self.observer)? == self.version)
     }
@@ -1596,7 +1596,7 @@ fn queue_witness_repairs_if_needed(
         }
     }
 
-    let inspection = WitnessInspection::start(db_data_path)?;
+    let inspection = WalletReadInspection::start(db_data_path)?;
     let mut snapshot =
         open_wallet_db_readonly_with_timeout(db_data_path, *db.params(), SYNC_DB_BUSY_TIMEOUT)
             .map_err(SyncError::db)?;
@@ -6260,10 +6260,19 @@ async fn run_sync_impl(
             if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
-            if !should_exit()
-                && sync::bonsai::should_refresh_pq_account(conn, id)
-                    .map_err(|e| SyncError::db(e.to_string()))?
-            {
+            // Skip an account this build doesn't support, such as a Keystone account
+            // whose keys a `bonsai-hardware` build stored, so its sync still completes.
+            let supported = db
+                .get_account(id)
+                .map_err(|e| SyncError::db(e.to_string()))?
+                .is_some_and(|a| {
+                    sync::bonsai::supports(keys::hardware_signer_kind(
+                        zcash_client_backend::data_api::Account::source(&a),
+                    ))
+                });
+            let has_keys =
+                sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
+            if supported && has_keys && !should_exit() {
                 let refreshed = refresh_bonsai_account(
                     network,
                     db_data_path,
@@ -9479,7 +9488,7 @@ mod tests {
         writer
             .execute_batch("CREATE TABLE notes (id INTEGER)")
             .unwrap();
-        let check = WitnessInspection::start(path).unwrap();
+        let check = WalletReadInspection::start(path).unwrap();
         writer
             .execute_batch("BEGIN; INSERT INTO notes VALUES (1); ROLLBACK;")
             .unwrap();

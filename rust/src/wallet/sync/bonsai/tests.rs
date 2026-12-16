@@ -1,20 +1,88 @@
 use super::*;
+use transparent::bundle::OutPoint;
 use zcash_client_backend::data_api::WalletWrite;
 use zcash_primitives::transaction::{
     v7::{PqParts, PqTxOut, V7Fields},
     Authorized, TransactionData,
 };
 
-struct Fixture {
+#[test]
+fn only_external_zip333_paths_select_a_wallet_key() {
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+
+    let coin = bonsai_network().coin_type();
+    let key = |zip, path| external_pq_key(&KeyOrigin::new([1; 32], zip, path, 1, 0));
+    assert_eq!(key(333, vec![coin, 2, 0, 7]), Some((2, 7)));
+    assert_eq!(key(333, vec![coin, 2, 1, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 7]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 7, 0]), None);
+    assert_eq!(key(333, vec![coin, 2, 0, 1 << 31]), None);
+    assert_eq!(key(333, vec![coin + 1, 2, 0, 7]), None);
+    assert_eq!(key(48, vec![coin, 2, 133273, 0, 7]), None);
+    assert_eq!(key(999, vec![coin, 2, 0, 7]), None);
+}
+
+pub(super) struct Fixture {
     file: tempfile::NamedTempFile,
-    uuid: String,
+    pub(super) uuid: String,
     seed: SecretVec<u8>,
-    address: String,
+    pub(super) address: String,
 }
 impl Fixture {
-    fn path(&self) -> &str {
+    pub(super) fn funding(receiver: &BonsaiReceiver, coins: u32) -> Transaction {
+        // A synthetic ancestor: the spent output is fully encoded and checked. Its earlier
+        // input's consensus validity belongs to the node, outside these wallet unit tests.
+        TransactionData::<Authorized>::from_parts_v7_with_pq(
+            zcash_protocol::consensus::BranchId::Nu8,
+            0,
+            0.into(),
+            Some(transparent::bundle::Bundle {
+                vin: vec![transparent::bundle::TxIn::from_parts(
+                    OutPoint::new([7; 32], 0),
+                    transparent::address::Script::default(),
+                    u32::MAX,
+                )],
+                vout: vec![],
+                authorization: transparent::bundle::Authorized,
+            }),
+            None,
+            None,
+            None,
+            V7Fields::default(),
+            Some(PqParts::from_parts(
+                vec![],
+                (0..coins)
+                    .map(|_| {
+                        PqTxOut::new(
+                            Zatoshis::const_from_u64(1_000_000),
+                            transparent::pq::ParameterSet::Bonsai,
+                            *receiver.commitment(),
+                        )
+                    })
+                    .collect(),
+            )),
+        )
+        .unwrap()
+        .freeze()
+        .unwrap()
+    }
+
+    pub(super) fn path(&self) -> &str {
         self.file.path().to_str().unwrap()
     }
+    /// Encodes the account's first external Ironwood receiver.
+    fn ironwood_address(&self) -> String {
+        let id = keys::parse_account_uuid(&self.uuid).unwrap();
+        let db = open_wallet_db_for_read(self.path(), WalletNetwork::Regtest).unwrap();
+        let address = shielded::fvk(&db, id)
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
+            .unwrap()
+            .to_zcash_address(bonsai_network().network_type())
+            .to_string()
+    }
+
     fn add_legacy(&self, value: u64) {
         self.add_legacy_spending(value, OutPoint::new([9; 32], 0));
     }
@@ -70,6 +138,21 @@ impl Fixture {
         .unwrap();
     }
     fn new() -> Self {
+        Self::build(false)
+    }
+
+    /// The same coin held by a Ledger account, its keys set up by the
+    /// stand-in device in `ledger::tests`.
+    #[cfg(feature = "bonsai-hardware")]
+    pub(super) fn ledger() -> Self {
+        Self::build(true)
+    }
+
+    fn build(ledger: bool) -> Self {
+        Self::with_coins(ledger, 1)
+    }
+
+    pub(super) fn with_coins(ledger: bool, coins: u32) -> Self {
         use crate::wallet::network::{
             configure_bonsai, configure_regtest_nu6_3_activation_height,
             configure_regtest_nu7_activation_height,
@@ -81,9 +164,31 @@ impl Fixture {
         let path = file.path().to_str().unwrap();
         let mnemonic = keys::generate_mnemonic();
         let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
-        let (uuid, _) =
+        let (uuid, _) = if ledger {
+            let ufvk = UnifiedSpendingKey::from_seed(
+                &WalletNetwork::Regtest,
+                seed.expose_secret(),
+                zip32::AccountId::ZERO,
+            )
+            .unwrap()
+            .to_unified_full_viewing_key()
+            .encode(&WalletNetwork::Regtest)
+            .unwrap();
+            keys::import_hardware_account(
+                path,
+                WalletNetwork::Regtest,
+                "Ledger",
+                &ufvk,
+                &[7; 32],
+                0,
+                Some(2),
+                keys::HardwareSignerKind::Ledger,
+            )
+            .unwrap()
+        } else {
             keys::init_db_and_create_account(path, WalletNetwork::Regtest, &seed, None, "Test")
-                .unwrap();
+                .unwrap()
+        };
         let id = keys::parse_account_uuid(&uuid).unwrap();
         let mut db = open_wallet_db_for_read(path, WalletNetwork::Regtest).unwrap();
         db.update_chain_tip(20.into()).unwrap();
@@ -96,8 +201,16 @@ impl Fixture {
                 range.clone(),
             )
             .unwrap();
-        db.provision_pq_transparent_keys(id, &mut signer, range)
-            .unwrap();
+        if ledger {
+            #[cfg(feature = "bonsai-hardware")]
+            {
+                super::ledger::tests::connect(path, &uuid, &seed);
+                super::ledger::provision(path, &mut db, id, range, Some("test")).unwrap();
+            }
+        } else {
+            db.provision_pq_transparent_keys(id, &mut signer, range)
+                .unwrap();
+        }
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
         conn.execute("UPDATE pq_transparent_accounts SET initial_scan_required=0,target_height=20,target_hash=?1",[vec![0u8;32]]).unwrap();
         let address = match db.issue_pq_transparent_receiver(id).unwrap() {
@@ -107,37 +220,7 @@ impl Fixture {
         let receiver =
             BonsaiReceiver::from_provisioned_key(&WalletNetwork::Regtest, &keys[0], 21.into())
                 .unwrap();
-        // A synthetic ancestor: the spent output is fully encoded and checked. Its earlier
-        // input's consensus validity belongs to the node, outside these wallet unit tests.
-        let funding = TransactionData::<Authorized>::from_parts_v7_with_pq(
-            zcash_protocol::consensus::BranchId::Nu8,
-            0,
-            0.into(),
-            Some(transparent::bundle::Bundle {
-                vin: vec![transparent::bundle::TxIn::from_parts(
-                    OutPoint::new([7; 32], 0),
-                    transparent::address::Script::default(),
-                    u32::MAX,
-                )],
-                vout: vec![],
-                authorization: transparent::bundle::Authorized,
-            }),
-            None,
-            None,
-            None,
-            V7Fields::default(),
-            Some(PqParts::from_parts(
-                vec![],
-                vec![PqTxOut::new(
-                    Zatoshis::const_from_u64(1_000_000),
-                    transparent::pq::ParameterSet::Bonsai,
-                    *receiver.commitment(),
-                )],
-            )),
-        )
-        .unwrap()
-        .freeze()
-        .unwrap();
+        let funding = Self::funding(&receiver, coins);
         let mut raw = vec![];
         funding.write(&mut raw).unwrap();
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).unwrap();
@@ -156,7 +239,9 @@ impl Fixture {
             params![funding.txid().as_ref(), raw],
         )
         .unwrap();
-        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,0,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref()]).unwrap();
+        for index in 0..coins {
+            conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat) SELECT ?2,?3,id,0,0,1000000 FROM accounts WHERE uuid=?1",params![id.expose_uuid(),funding.txid().as_ref(),index]).unwrap();
+        }
         Self {
             file,
             uuid,
@@ -164,25 +249,6 @@ impl Fixture {
             address,
         }
     }
-}
-
-#[test]
-fn automatic_pq_refresh_only_runs_for_provisioned_software_accounts() {
-    let f = Fixture::new();
-    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
-    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
-    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
-    assert!(!should_refresh_pq_account(&conn, unknown).unwrap());
-
-    for source in ["vizor.hardware.keystone.v1", "vizor.hardware.ledger.v1"] {
-        conn.execute("UPDATE accounts SET key_source=?1", [source])
-            .unwrap();
-        assert!(!should_refresh_pq_account(&conn, provisioned).unwrap());
-    }
-    conn.execute("UPDATE accounts SET key_source=NULL", [])
-        .unwrap();
-    assert!(should_refresh_pq_account(&conn, provisioned).unwrap());
 }
 
 /// The sync refreshes an inactive account only while this holds, so it must find
@@ -646,6 +712,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("funding"));
     conn.execute(
         "UPDATE pq_transparent_keys SET scanned_hash=?1",
@@ -654,6 +721,7 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     .unwrap();
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
+        .message
         .contains("Sync"));
 }
 
@@ -800,17 +868,22 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
     let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
         .unwrap()
         .unwrap();
-    let quote = select_quote(&mut source, true, |coins| {
-        payment::propose(
-            &WalletNetwork::Regtest,
-            21.into(),
-            coins,
-            &to,
-            PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
-            None,
-            &transparent_fee_rule(21.into(), coins, &to)?,
-        )
-    })
+    let quote = select_quote(
+        &mut source,
+        Some(Zatoshis::const_from_u64(100_000)),
+        None,
+        |coins, _| {
+            payment::propose(
+                &WalletNetwork::Regtest,
+                21.into(),
+                coins,
+                &to,
+                PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+                None,
+                &transparent_fee_rule(21.into(), coins, &to)?,
+            )
+        },
+    )
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
     assert_eq!(quote.fee.into_u64(), 53_000);
@@ -967,13 +1040,13 @@ fn shielded_only_never_falls_back_to_public_inputs() {
         let max_error = max(policy()).err().expect("public Max forbidden");
         if to == &legacy {
             assert!(
-                max_error.contains("Insufficient shielded balance"),
-                "{max_error}"
+                max_error.message.contains("Insufficient shielded balance"),
+                "{max_error:?}"
             );
-            assert!(error.contains("Insufficient balance"), "{error}");
+            assert!(error.message.contains("Insufficient balance"), "{error:?}");
             assert!(
-                proposal_error.contains("Insufficient balance"),
-                "{proposal_error}"
+                proposal_error.message.contains("Insufficient balance"),
+                "{proposal_error:?}"
             );
         }
     }
@@ -1045,6 +1118,7 @@ fn failed_metadata_commit_unwinds_the_complete_draft() {
     assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "fail")
         .err()
         .unwrap()
+        .message
         .contains("injected"));
     assert_eq!(
         conn.query_row(
@@ -1142,6 +1216,44 @@ fn activity_snapshot_rejects_changed_quantum_safe_effects() {
     assert!(page.transactions.is_empty());
 }
 
+async fn serve_legacy_funding(r: &Request) -> crate::wallet::sync_engine::test_lwd::CapturingLwd {
+    let served = r
+        .funding
+        .iter()
+        .map(|tx| {
+            let mut raw = vec![];
+            tx.write(&mut raw).unwrap();
+            (*tx.txid().as_ref(), raw, 10)
+        })
+        .collect();
+    let server =
+        crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(20, served)
+            .await;
+    use zcash_client_backend::proto::service::GetAddressUtxosReply;
+    let replies = r
+        .funding
+        .iter()
+        .flat_map(|tx| {
+            tx.transparent_bundle().into_iter().flat_map(move |b| {
+                b.vout
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, out)| GetAddressUtxosReply {
+                        address: String::new(),
+                        txid: tx.txid().as_ref().to_vec(),
+                        index: i as i32,
+                        script: out.script_pubkey().0 .0.clone(),
+                        value_zat: out.value().into_u64() as i64,
+                        height: 10,
+                        pq: None,
+                    })
+            })
+        })
+        .collect();
+    server.set_utxos(replies);
+    server
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
     for (legacy_only, explicit_transparent) in [(false, false), (true, false), (false, true)] {
@@ -1176,41 +1288,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             r.pq_keys.len(),
             usize::from(!legacy_only && !explicit_transparent)
         );
-        let served = r
-            .funding
-            .iter()
-            .map(|tx| {
-                let mut raw = vec![];
-                tx.write(&mut raw).unwrap();
-                (*tx.txid().as_ref(), raw, 10)
-            })
-            .collect();
-        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(
-            20, served,
-        )
-        .await;
-        use zcash_client_backend::proto::service::GetAddressUtxosReply;
-        let replies = r
-            .funding
-            .iter()
-            .flat_map(|tx| {
-                tx.transparent_bundle().into_iter().flat_map(move |b| {
-                    b.vout
-                        .iter()
-                        .enumerate()
-                        .map(move |(i, out)| GetAddressUtxosReply {
-                            address: String::new(),
-                            txid: tx.txid().as_ref().to_vec(),
-                            index: i as i32,
-                            script: out.script_pubkey().0 .0.clone(),
-                            value_zat: out.value().into_u64() as i64,
-                            height: 10,
-                            pq: None,
-                        })
-                })
-            })
-            .collect();
-        server.set_utxos(replies);
+        let server = serve_legacy_funding(&r).await;
         let result = execute(
             f.path(),
             &server.url,
@@ -1249,6 +1327,16 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         };
         check_history();
         if explicit_transparent {
+            // Existing Vault funds stay spendable while the newly submitted
+            // deposit is only a display credit. Debit the source just once.
+            let balance =
+                crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                    .unwrap();
+            let home = balance.vault_home.unwrap();
+            assert_eq!(home.transparent, Some(2_000_000 - amount - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe, Some(1_000_000 + amount));
+            assert_eq!(home.quantum_safe_confirming, Some(amount));
+            assert_eq!(balance.quantum_safe_spendable, Some(1_000_000));
             let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
             zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
                 &WalletNetwork::Regtest,
@@ -1933,4 +2021,262 @@ async fn wrong_database_is_rejected_before_loading_pq_seed() {
     assert!(result.is_err());
     assert!(!loaded.load(std::sync::atomic::Ordering::SeqCst));
     discard(p.proposal_id, "owner").unwrap();
+}
+
+/// PQ transparent coins of 0.1 TAZ each, with fixed test keys the wallet doesn't hold.
+#[cfg(feature = "bonsai-hardware")]
+fn pq_coins(count: u8) -> Vec<SelectedCoin> {
+    use transparent::pq::{single_key, ParameterSet};
+    use zcash_primitives::transaction::pq::pczt::KeyOrigin;
+    (0..count)
+        .map(|index| {
+            let public_key = [index + 7; 40];
+            SelectedCoin::PqTransparent {
+                outpoint: OutPoint::new([index + 1; 32], 0),
+                coin: PqTxOut::new(
+                    Zatoshis::const_from_u64(10_000_000),
+                    ParameterSet::Bonsai,
+                    single_key::commitment(ParameterSet::Bonsai, &public_key).unwrap(),
+                ),
+                public_key,
+                origin: KeyOrigin::new(
+                    [1; 32],
+                    333,
+                    vec![bonsai_network().coin_type(), 2, 0, index.into()],
+                    1,
+                    0,
+                ),
+            }
+        })
+        .collect()
+}
+
+/// Quotes a payment of `coins` to the fixture's address at the fee rule [`plan`] uses.
+#[cfg(feature = "bonsai-hardware")]
+fn quote_coins(
+    f: &Fixture,
+    coins: &[SelectedCoin],
+    amount: PaymentAmount,
+) -> Result<QuotedPayment, payment::PaymentError> {
+    let to = Destination::from_payment_address(&WalletNetwork::Regtest, 21.into(), &f.address)
+        .unwrap()
+        .unwrap();
+    payment::propose(
+        &WalletNetwork::Regtest,
+        21.into(),
+        coins,
+        &to,
+        amount,
+        None,
+        &transparent_fee_rule(21.into(), coins, &to)?,
+    )
+}
+
+/// A Keystone signs eight Quantum-Safe coins in one 64 KiB reply, as the firmware's own
+/// tests find, with or without change. Nine don't fit.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn keystone_signs_eight_quantum_safe_coins_but_not_nine() {
+    let f = Fixture::new();
+    let coins = pq_coins(9);
+    let quote = |count, amount| quote_coins(&f, &coins[..count], amount).unwrap();
+    let with_change = quote(
+        8,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(70_000_001)),
+    );
+    assert!(with_change.change_value.is_positive());
+    // Each coin reserves its 40-byte public key and 7,812-byte signature.
+    let max = quote(8, PaymentAmount::Max).pczt;
+    assert_eq!(
+        keystone::signing_sizes(&max).map(|size| size.reply),
+        Some(8 * 7_852 + max.serialize().len())
+    );
+    assert!(keystone::signs(&quote(8, PaymentAmount::Max).pczt, true));
+    assert!(keystone::signs(&with_change.pczt, false));
+    assert!(!keystone::signs(&quote(9, PaymentAmount::Max).pczt, false));
+}
+
+/// Only a `bonsai-hardware` build supports a Keystone or Ledger account, so another
+/// build's sync skips discovery for one whose keys a build with the switch stored.
+#[test]
+fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
+    assert!(supports(None));
+    assert_eq!(
+        supports(Some(keys::HardwareSignerKind::Keystone)),
+        cfg!(feature = "bonsai-hardware")
+    );
+    assert_eq!(
+        supports(Some(keys::HardwareSignerKind::Ledger)),
+        cfg!(feature = "bonsai-hardware")
+    );
+}
+
+/// Max and exact payments use the same device limit. The next coin triggers a coded refusal.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn hardware_payments_spend_only_the_coins_the_device_signs() {
+    let f = Fixture::new();
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    for (device, name, limit) in [
+        (Device::Keystone, "Keystone", 8u8),
+        (Device::Ledger, "Ledger", 32),
+    ] {
+        let source = || Inputs {
+            selected: pq_coins(limit + 1),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
+        let device = Some(device);
+        let total = u64::from(limit) * 10_000_000;
+        let mut max_source = source();
+        let max = select_quote(&mut max_source, None, device, quote).unwrap();
+        assert_eq!(max_source.selected.len(), usize::from(limit), "{name}");
+        assert_eq!(max.recipient_value.into_u64() + max.fee.into_u64(), total);
+
+        let mut covered = source();
+        select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
+        assert_eq!(covered.selected.len(), usize::from(limit), "{name}");
+
+        let Err(refused) = select_quote(
+            &mut source(),
+            Some(Zatoshis::from_u64(total).unwrap()),
+            device,
+            quote,
+        ) else {
+            panic!("{name} should refuse a payment above its input limit");
+        };
+        assert_eq!(
+            refused.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: name,
+                coins: u32::from(limit),
+                needed: u32::from(limit) + 1,
+                sendable_zatoshi: max.recipient_value.into_u64(),
+            }))
+        );
+        assert!(refused.message.starts_with(&format!(
+            "Your {name} can sign up to {limit} coins in one payment. This one needs {}. You can send up to ",
+            limit + 1
+        )));
+        let displayed = refused
+            .message
+            .split("send up to ")
+            .last()
+            .unwrap()
+            .strip_suffix(" TAZ now.")
+            .unwrap();
+        let (whole, fraction) = displayed.split_once('.').unwrap_or((displayed, ""));
+        assert!(fraction.len() <= 8);
+        assert_eq!(
+            format!("{whole}{fraction:0<8}").parse::<u64>().unwrap(),
+            max.recipient_value.into_u64()
+        );
+    }
+}
+
+/// `plan()` finds a Ledger account's device, so its payments spend only the coins the
+/// Ledger signs.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn a_ledger_account_signs_with_its_device() {
+    let f = Fixture::ledger();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
+    use transparent::pq::{single_key, ParameterSet};
+    let f = Fixture::new();
+    let source = || {
+        let mut selected = pq_coins(51);
+        for (index, input) in selected.iter_mut().enumerate() {
+            let SelectedCoin::PqTransparent {
+                coin,
+                public_key,
+                outpoint,
+                origin,
+            } = input
+            else {
+                unreachable!()
+            };
+            *public_key = [7; 40];
+            *origin = zcash_primitives::transaction::pq::pczt::KeyOrigin::new(
+                [1; 32],
+                333,
+                vec![bonsai_network().coin_type(), 2, 0, 0],
+                1,
+                0,
+            );
+            if index > 0 {
+                *outpoint = OutPoint::new([2; 32], index as u32 - 1);
+            }
+            *coin = PqTxOut::new(
+                Zatoshis::const_from_u64(if index == 0 { 12_490_000 } else { 1_000_000 }),
+                ParameterSet::Bonsai,
+                single_key::commitment(ParameterSet::Bonsai, public_key).unwrap(),
+            );
+        }
+        Inputs {
+            selected,
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        }
+    };
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    for (device, limit) in [(Device::Keystone, 8), (Device::Ledger, 32)] {
+        let mut inputs = source();
+        let max = select_quote(&mut inputs, None, Some(device), quote).unwrap();
+        assert_eq!(inputs.selected.len(), limit);
+        assert_eq!(
+            max.recipient_value.into_u64() + max.fee.into_u64(),
+            12_490_000 + (limit as u64 - 1) * 1_000_000
+        );
+        // Vault Max includes one more input than the signer allows. The exact
+        // draft must offer the same amount as ordinary Send Max.
+        let mut preview = source();
+        preview.truncate(limit + 1);
+        let full = select_quote(&mut preview, None, None, quote).unwrap();
+        assert_eq!(
+            full.recipient_value.into_u64() + full.fee.into_u64(),
+            12_490_000 + limit as u64 * 1_000_000
+        );
+        let failure = select_quote(
+            &mut preview,
+            Some(full.recipient_value),
+            Some(device),
+            quote,
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(limit))
+                if limit.sendable_zatoshi == max.recipient_value.into_u64()
+        ));
+        let exact = select_quote(
+            &mut source(),
+            Some(max.recipient_value),
+            Some(device),
+            quote,
+        )
+        .unwrap();
+        assert_eq!(max.fee, exact.fee);
+    }
+}
+
+#[test]
+fn automatic_pq_refresh_requires_provisioned_keys() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let provisioned = keys::parse_account_uuid(&f.uuid).unwrap();
+    let unknown = keys::parse_account_uuid(&Uuid::new_v4().to_string()).unwrap();
+    assert!(has_pq_keys(&conn, provisioned).unwrap());
+    assert!(!has_pq_keys(&conn, unknown).unwrap());
 }

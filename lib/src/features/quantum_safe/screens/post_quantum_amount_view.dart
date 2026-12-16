@@ -16,6 +16,7 @@ import '../../../core/widgets/address_line_text.dart';
 import '../../../core/widgets/amount_price_loading_bar.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/app_loading_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/comma_to_dot_input_formatter.dart';
@@ -26,10 +27,77 @@ import '../../../providers/privacy_mode_provider.dart';
 import '../../pay/models/pay_amount_input.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
 import 'post_quantum_move_page.dart';
-import 'quantum_vault_screens.dart'
-    show QuantumVaultSource, QuantumVaultStatusLine;
+import 'quantum_vault_screens.dart' show QuantumVaultSource;
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
+
+enum VaultNoticeKind { invalid, retry, syncing, checking }
+
+class VaultAmountNotice extends StatelessWidget {
+  const VaultAmountNotice(
+    this.message, {
+    this.kind = VaultNoticeKind.invalid,
+    this.action,
+    this.onAction,
+    super.key,
+  });
+  final String message;
+  final VaultNoticeKind kind;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final color = kind == VaultNoticeKind.invalid
+        ? c.text.destructive
+        : c.text.secondary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 14, 6, 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: switch (kind) {
+              VaultNoticeKind.syncing || VaultNoticeKind.checking =>
+                AppLoadingIcon(size: 17, color: c.icon.muted),
+              _ => AppIcon(AppIcons.warningCircle, size: 17, color: color),
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  message,
+                  style: AppTypography.bodyMedium.copyWith(color: color),
+                ),
+                if (action != null)
+                  AppTappable(
+                    onTap: onAction,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Text(
+                        action!,
+                        style: AppTypography.labelLarge.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: c.text.accent,
+                          decoration: TextDecoration.underline,
+                          decorationColor: c.text.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class PostQuantumAmountView extends StatelessWidget {
   const PostQuantumAmountView({
@@ -50,8 +118,7 @@ class PostQuantumAmountView extends StatelessWidget {
     this.onContinue,
     this.wait,
     this.waitLabel,
-    this.status,
-    this.busy = false,
+    this.notice,
     super.key,
   });
   final String title,
@@ -69,8 +136,7 @@ class PostQuantumAmountView extends StatelessWidget {
   final VoidCallback? onChooseSource, onMax, onContinue;
   final FundingWait? wait;
   final String? waitLabel;
-  final String? status;
-  final bool busy;
+  final VaultAmountNotice? notice;
   @override
   Widget build(BuildContext context) {
     final c = context.colors, l = context.l10n;
@@ -97,22 +163,39 @@ class PostQuantumAmountView extends StatelessWidget {
         Text(sourceLabel, style: label),
       ],
     );
-    final maxButton = AppTappable(
-      onTap: onMax,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-        child: _mobile
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(l.sendMaxButton, style: secondary),
-                  const SizedBox(height: AppSpacing.xxs),
-                  Text(availableText, style: label),
-                ],
-              )
-            : Text(l.swapComposerMaxAmount(availableText), style: label),
-      ),
+    final maxButton = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(l.postQuantumAvailable, style: secondary),
+              const SizedBox(height: 4),
+              Text(availableText, textAlign: TextAlign.end, style: label),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        AppTappable(
+          onTap: onMax,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: c.text.accent.withValues(alpha: .07),
+                borderRadius: BorderRadius.circular(30),
+              ),
+              child: Text(
+                l.sendMaxButton,
+                style: AppTypography.labelMedium.copyWith(color: c.text.accent),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
     final header = _PoolLine(
       icon: sourceIcon,
@@ -138,6 +221,7 @@ class PostQuantumAmountView extends StatelessWidget {
     final amount = _MoveAmountInput(
       controller: controller,
       focusNode: focusNode,
+      invalid: notice?.kind == VaultNoticeKind.invalid,
     );
     return PostQuantumMovePage(
       title: title,
@@ -145,10 +229,6 @@ class PostQuantumAmountView extends StatelessWidget {
       actionLabel: waitLabel,
       onContinue: waitLabel == null ? onContinue : null,
       children: [
-        if (status != null) ...[
-          QuantumVaultStatusLine(text: status!, busy: busy),
-          const SizedBox(height: AppSpacing.sm),
-        ],
         if (_mobile)
           MobileAmountCard(
             header: wait?.beside(header) ?? header,
@@ -193,6 +273,7 @@ class PostQuantumAmountView extends StatelessWidget {
               ],
             ),
           ),
+        ?notice,
         const SizedBox(height: AppSpacing.sm),
         Container(
           decoration: BoxDecoration(
@@ -291,7 +372,12 @@ class _PoolLine extends StatelessWidget {
 }
 
 class _MoveAmountInput extends StatelessWidget {
-  const _MoveAmountInput({required this.controller, this.focusNode});
+  const _MoveAmountInput({
+    required this.controller,
+    required this.invalid,
+    this.focusNode,
+  });
+  final bool invalid;
 
   final TextEditingController controller;
   final FocusNode? focusNode;
@@ -299,7 +385,9 @@ class _MoveAmountInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     const cursorWidth = _mobile ? 3.0 : 2.0;
-    final style = AppTypography.displayLarge.copyWith(color: c.text.accent);
+    final style = AppTypography.displayLarge.copyWith(
+      color: invalid ? c.text.destructive : c.text.accent,
+    );
     final hintStyle = style.copyWith(color: c.text.muted);
     // A centered RenderEditable reserves the caret and its 1px gap and
     // includes trailing letter spacing. The centered hint does neither.

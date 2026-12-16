@@ -522,11 +522,14 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       homeInitializationPresentationProvider,
     );
     final isImporting = initialPresentation.showImporting;
-    final hasBalance = widget.showsIronwoodOnlyBalance
-        ? widget.sync.displayIronwoodBalance +
-                  widget.sync.displayIronwoodPendingBalance >
-              BigInt.zero
-        : widget.sync.displayTotalBalance > BigInt.zero;
+    final hasBalance =
+        homeDisplayedBalance(
+              widget.sync,
+              ironwoodOnly: widget.showsIronwoodOnlyBalance,
+            ) >
+            BigInt.zero ||
+        (!widget.showsIronwoodOnlyBalance &&
+            widget.sync.displayTotalBalance > BigInt.zero);
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;

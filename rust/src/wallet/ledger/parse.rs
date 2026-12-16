@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use orchard::{
     bundle::BundleVersion,
+    keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
     note::{NoteVersion, Rho},
     note_encryption::{IronwoodDomain, OrchardDomain},
     Note, ValuePool,
@@ -13,12 +14,17 @@ use pczt::{
     roles::verifier::{OrchardError, TransparentError, Verifier},
     Pczt,
 };
-use zcash_note_encryption::{try_output_recovery_with_pkd_esk, Domain};
+use zcash_address::unified::Receiver;
+use zcash_note_encryption::{
+    try_note_decryption, try_output_recovery_with_ovk, try_output_recovery_with_pkd_esk, Domain,
+};
 use zcash_primitives::transaction::components::orchard::bundle_version_for_branch;
 use zcash_protocol::consensus::BranchId;
 use zcash_script::script::Evaluable;
 
 const V6_TX_VERSION: u32 = 6;
+
+use super::user_address::{checked_user_address, UserAddress};
 
 #[derive(Debug, Clone)]
 pub(super) struct Bip32Derivation {
@@ -43,6 +49,7 @@ pub(super) struct TransparentOutput {
     pub value: u64,
     pub script_pubkey: Vec<u8>,
     pub derivation: Option<Bip32Derivation>,
+    pub user_address: Option<UserAddress>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,6 +83,7 @@ pub(super) struct ShieldedAction {
     pub value: u64,
     pub rseed: [u8; 32],
     pub rcv: [u8; 32],
+    pub user_address: Option<UserAddress>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +128,13 @@ pub(super) struct ParsedPczt {
 }
 
 pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
+    parse_pczt_with_viewing_key(bytes, None)
+}
+
+pub(super) fn parse_pczt_with_viewing_key(
+    bytes: &[u8],
+    viewing_key: Option<&FullViewingKey>,
+) -> Result<ParsedPczt, String> {
     // The Ledger app cannot yet derive the registered ZIP 32 keys needed to
     // recover Bonsai receivers from the seed.
     if crate::wallet::sync::is_bonsai_pczt(bytes) {
@@ -154,8 +169,10 @@ pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
                     .push(convert_transparent_input(input).map_err(TransparentError::Custom)?);
             }
             for output in bundle.outputs() {
-                transparent_outputs
-                    .push(convert_transparent_output(output).map_err(TransparentError::Custom)?);
+                transparent_outputs.push(
+                    convert_transparent_output(output, global.coin_type)
+                        .map_err(TransparentError::Custom)?,
+                );
             }
             Ok(())
         })
@@ -170,6 +187,8 @@ pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
                 branch,
                 ValuePool::Orchard,
                 shielded_derivation.as_ref(),
+                global.coin_type,
+                viewing_key,
             )
             .map_err(OrchardError::Custom)?;
             Ok(())
@@ -181,9 +200,14 @@ pub(super) fn parse_pczt(bytes: &[u8]) -> Result<ParsedPczt, String> {
             .with_ironwood::<String, _>(|bundle| {
                 memo_reaches_hash_path |=
                     bundle_memo_reaches_hash_path(bundle).map_err(OrchardError::Custom)?;
-                ironwood_bundle =
-                    convert_ironwood_bundle(bundle, branch, shielded_derivation.as_ref())
-                        .map_err(OrchardError::Custom)?;
+                ironwood_bundle = convert_ironwood_bundle(
+                    bundle,
+                    branch,
+                    shielded_derivation.as_ref(),
+                    global.coin_type,
+                    viewing_key,
+                )
+                .map_err(OrchardError::Custom)?;
                 Ok(())
             })
             .map_err(|e| map_orchard_error("Ironwood", e))?;
@@ -258,13 +282,24 @@ fn parse_global(pczt: &Pczt) -> Result<Global, String> {
     })
 }
 
-fn convert_transparent_output(
+pub(super) fn convert_transparent_output(
     output: &transparent::pczt::Output,
+    coin_type: u32,
 ) -> Result<TransparentOutput, String> {
+    let paid = transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
+        .ok_or("Ledger transparent output has an unsupported script")?;
+    let paid = match paid {
+        transparent::address::TransparentAddress::PublicKeyHash(hash) => Receiver::P2pkh(hash),
+        transparent::address::TransparentAddress::ScriptHash(hash) => Receiver::P2sh(hash),
+    };
+    let user_address = checked_user_address(output.user_address().as_ref(), paid, coin_type)?;
+    let derivation = single_derivation(output.bip32_derivation())?;
     Ok(TransparentOutput {
         value: output.value().into_u64(),
         script_pubkey: output.script_pubkey().to_bytes(),
-        derivation: single_derivation(output.bip32_derivation())?,
+        user_address: user_address
+            .filter(|_| derivation.is_none() && output.value().into_u64() != 0),
+        derivation,
     })
 }
 
@@ -440,6 +475,8 @@ fn convert_shielded_bundle(
     branch: BranchId,
     pool: ValuePool,
     fallback_derivation: Option<&ShieldedDerivation>,
+    coin_type: u32,
+    viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<ShieldedBundle>, String> {
     if bundle.actions().is_empty() {
         return Ok(None);
@@ -449,10 +486,43 @@ fn convert_shielded_bundle(
     if pool == ValuePool::Orchard && bundle.actions().iter().any(needs_zero_value_signature) {
         return Err(LEDGER_ORCHARD_CHANGE_UNSUPPORTED.into());
     }
+    let address_keys = viewing_key.map(|key| {
+        (
+            PreparedIncomingViewingKey::new(&key.to_ivk(Scope::Internal)),
+            key.to_ovk(Scope::External),
+        )
+    });
     let actions = bundle
         .actions()
         .iter()
-        .map(|action| convert_shielded_action(action, fallback_derivation))
+        .map(|action| -> Result<ShieldedAction, String> {
+            let mut parsed = convert_shielded_action(action, fallback_derivation)?;
+            let address = checked_user_address(action.output().user_address().as_ref(), Receiver::Orchard(parsed.recipient), coin_type)?;
+            if parsed.value != 0 && address.is_some() {
+                if let Some((internal, ovk)) = &address_keys {
+                    let ciphertext = &action.output().encrypted_note().out_ciphertext;
+                    let (change, recovered) = match pool {
+                        ValuePool::Orchard => {
+                            let domain = OrchardDomain::for_pczt_action(action);
+                            (try_note_decryption(&domain, internal, action).is_some(), try_output_recovery_with_ovk(&domain, ovk, action, action.cv_net(), ciphertext))
+                        }
+                        ValuePool::Ironwood => {
+                            let domain = IronwoodDomain::for_pczt_action(action);
+                            (try_note_decryption(&domain, internal, action).is_some(), try_output_recovery_with_ovk(&domain, ovk, action, action.cv_net(), ciphertext))
+                        }
+                    };
+                    if !change {
+                        if let Some((note, recipient, _memo)) = recovered {
+                            if note.value().inner() != parsed.value || recipient.to_raw_address_bytes() != parsed.recipient {
+                                return Err("ledger_user_address: Ledger recovered output does not match its recipient and value".into());
+                            }
+                            parsed.user_address = address;
+                        }
+                    }
+                }
+            }
+            Ok(parsed)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let (magnitude, sign) = bundle.value_sum().magnitude_sign();
     let value_balance = if matches!(sign, orchard::value::Sign::Negative) {
@@ -472,13 +542,112 @@ fn convert_shielded_bundle(
     }))
 }
 
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn shielding_bundle(
+    bundle: &orchard::pczt::Bundle,
+    global: &Global,
+    account: u32,
+    address: &str,
+) -> Result<IronwoodBundle, String> {
+    // Every spend is padding signed by the IO finalizer. The device still
+    // needs the paired account path to review the recipient.
+    if bundle.actions().iter().any(|a| {
+        a.spend().value().map(|v| v.inner()) != Some(0)
+            || a.spend().spend_auth_sig().is_none()
+            || a.spend().zip32_derivation().is_some()
+    }) {
+        return Err("Expected signed padding spends for Ledger shielding".into());
+    }
+    let path = ShieldedDerivation {
+        signing_path: vec![
+            0x8000_0020,
+            global.coin_type | 0x8000_0000,
+            account | 0x8000_0000,
+        ],
+        seed_fingerprint: [0; 32],
+    };
+    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    let mut review = convert_ironwood_bundle(bundle, branch, Some(&path), global.coin_type, None)?
+        .ok_or("Empty Ironwood bundle")?;
+    // Regtest and Testnet share coin type 1 but encode different addresses.
+    use zcash_protocol::consensus::Parameters;
+    let network = crate::wallet::network::bonsai_network().network_type();
+    for item in &mut review.actions {
+        if item.action.value > 0 {
+            item.action.user_address = super::user_address::checked_user_address_for_network(
+                address,
+                Receiver::Orchard(item.action.recipient),
+                network,
+            )?;
+        }
+    }
+    Ok(review)
+}
+
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn ironwood_funding(
+    mut bundle: orchard::pczt::Bundle,
+    global: &Global,
+    account: u32,
+) -> Result<IronwoodBundle, String> {
+    let path = ShieldedDerivation {
+        signing_path: vec![
+            0x80000020,
+            global.coin_type | 0x80000000,
+            account | 0x80000000,
+        ],
+        seed_fingerprint: [0; 32],
+    };
+    let count = bundle.actions().len();
+    super::limits::ensure_count(
+        "Ironwood actions",
+        count,
+        super::limits::MAX_SHIELDED_ACTIONS_PER_POOL,
+    )?;
+    // Wallet-generated V7 requests can omit paths. Use the verified paired account
+    // only for this device stream, leaving the original proposal untouched.
+    for action in bundle.actions() {
+        if let Some(d) = action.spend().zip32_derivation() {
+            if convert_shielded_derivation(d).signing_path != path.signing_path {
+                return Err("Unexpected Ironwood account".into());
+            }
+        }
+    }
+    let paths = (0..count)
+        .map(|_| orchard::pczt::Zip32Derivation::parse([0; 32], path.signing_path.clone()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "Invalid Ledger account")?;
+    bundle
+        .update_with(|mut u| {
+            for (i, derivation) in paths.into_iter().enumerate() {
+                u.update_action_with(i, |mut a| {
+                    a.set_spend_zip32_derivation(derivation);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+        .map_err(|_| "Cannot set Ironwood signing path")?;
+    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    convert_ironwood_bundle(&bundle, branch, Some(&path), global.coin_type, None)?
+        .ok_or_else(|| "Empty Ironwood bundle".into())
+}
+
 fn convert_ironwood_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
     fallback_derivation: Option<&ShieldedDerivation>,
+    coin_type: u32,
+    viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<IronwoodBundle>, String> {
-    let Some(shared) =
-        convert_shielded_bundle(bundle, branch, ValuePool::Ironwood, fallback_derivation)?
+    let Some(shared) = convert_shielded_bundle(
+        bundle,
+        branch,
+        ValuePool::Ironwood,
+        fallback_derivation,
+        coin_type,
+        viewing_key,
+    )?
     else {
         return Ok(None);
     };
@@ -564,6 +733,7 @@ fn convert_shielded_action(
             .as_ref()
             .map(|rcv| rcv.to_bytes())
             .ok_or("Shielded action is missing rcv")?,
+        user_address: None,
     })
 }
 
@@ -682,6 +852,45 @@ mod tests {
     use super::*;
     use crate::wallet::ledger::LedgerAppSupport;
 
+    #[cfg(feature = "bonsai-hardware")]
+    #[test]
+    fn ledger_reconstructs_the_entered_address_from_only_the_other_receivers() {
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
+        use zcash_protocol::consensus::NetworkType;
+        let encode = |items| {
+            Address::try_from_items(Revision::R0, items)
+                .unwrap()
+                .encode(&NetworkType::Test)
+        };
+        let user_address_extension = |address: &str, paid| -> Result<Vec<u8>, String> {
+            let mut packet = vec![];
+            if let Some(address) =
+                crate::wallet::ledger::user_address::checked_user_address_for_network(
+                    address,
+                    Receiver::Orchard(paid),
+                    NetworkType::Test,
+                )?
+            {
+                address.append_to(&mut packet);
+            }
+            Ok(packet)
+        };
+        let paid = [3; 43];
+        let simple = encode(vec![Uitem::Data(Receiver::Orchard(paid))]);
+        assert_eq!(user_address_extension(&simple, paid).unwrap(), [2, 0]);
+        assert!(user_address_extension(&simple, [4; 43]).is_err());
+        let mixed = encode(vec![
+            Uitem::Data(Receiver::P2pkh([1; 20])),
+            Uitem::Data(Receiver::Sapling([2; 43])),
+            Uitem::Data(Receiver::Orchard(paid)),
+        ]);
+        let mut expected = vec![2, 65, 0];
+        expected.extend([1; 20]);
+        expected.push(2);
+        expected.extend([2; 43]);
+        assert_eq!(user_address_extension(&mixed, paid).unwrap(), expected);
+    }
+
     fn memo_pczt(version: BundleVersion, memo: &[u8], value: u64, with_ovk: bool) -> Vec<u8> {
         pczt_with_bundle_type(
             version,
@@ -698,6 +907,17 @@ mod tests {
         value: u64,
         with_ovk: bool,
         bundle_type: orchard::builder::BundleType,
+    ) -> Vec<u8> {
+        pczt_with_output_scope(version, memo, value, with_ovk, bundle_type, Scope::External)
+    }
+
+    fn pczt_with_output_scope(
+        version: BundleVersion,
+        memo: &[u8],
+        value: u64,
+        with_ovk: bool,
+        bundle_type: orchard::builder::BundleType,
+        output_scope: Scope,
     ) -> Vec<u8> {
         use orchard::{
             builder::Builder,
@@ -726,7 +946,11 @@ mod tests {
         .into_option()
         .unwrap();
         let ironwood = version.value_pool() == ValuePool::Ironwood;
-        let branch = BranchId::Nu6_3;
+        let branch = if version == BundleVersion::orchard_v2() {
+            BranchId::Nu6_2
+        } else {
+            BranchId::Nu6_3
+        };
         let path =
             MerklePath::from_parts(0, [MerkleHashOrchard::from_bytes(&[0; 32]).unwrap(); 32]);
         let mut builder = Builder::new(
@@ -743,7 +967,7 @@ mod tests {
             builder
                 .add_output(
                     with_ovk.then(|| fvk.to_ovk(Scope::External)),
-                    fvk.address_at(1u32, Scope::External),
+                    fvk.address_at(1u32, output_scope),
                     NoteValue::from_raw(value),
                     memo_bytes,
                 )
@@ -753,7 +977,7 @@ mod tests {
                 .add_change_output(
                     fvk.clone(),
                     with_ovk.then(|| fvk.to_ovk(Scope::External)),
-                    fvk.address_at(1u32, Scope::External),
+                    fvk.address_at(1u32, output_scope),
                     NoteValue::from_raw(value),
                     memo_bytes,
                 )
@@ -798,6 +1022,133 @@ mod tests {
             .unwrap()
             .serialize()
             .unwrap()
+    }
+
+    fn addressed_pczt(bytes: &[u8], original: &str) -> Vec<u8> {
+        use pczt::roles::updater::Updater;
+        let pczt = Pczt::parse(bytes).unwrap();
+        let ironwood = !pczt.ironwood().actions().is_empty();
+        let update = |mut bundle: orchard::pczt::Updater<'_>| {
+            // These unpadded fixtures have a single output.
+            bundle.update_action_with(0, |mut action| {
+                action.set_output_user_address(original.to_string());
+                Ok(())
+            })?;
+            Ok::<_, orchard::pczt::UpdaterError>(())
+        };
+        let updater = Updater::new(pczt);
+        let pczt = if ironwood {
+            updater.update_ironwood_with(update).unwrap().finish()
+        } else {
+            updater.update_orchard_with(update).unwrap().finish()
+        };
+        pczt.serialize().unwrap()
+    }
+
+    fn fixture_key() -> FullViewingKey {
+        FullViewingKey::from(&orchard::keys::SpendingKey::from_bytes([0x43; 32]).unwrap())
+    }
+
+    fn fixture_address(scope: Scope) -> String {
+        use zcash_address::unified::{Address, Encoding, Revision, Uitem};
+        Address::try_from_items(
+            Revision::R0,
+            vec![Uitem::Data(Receiver::Orchard(
+                fixture_key().address_at(1u32, scope).to_raw_address_bytes(),
+            ))],
+        )
+        .unwrap()
+        .encode(&zcash_protocol::consensus::NetworkType::Main)
+    }
+
+    #[test]
+    fn entered_address_survives_redaction_and_only_a_verified_payment_is_extended() {
+        let version = BundleVersion::ironwood_v3();
+        let original = fixture_address(Scope::External);
+        let bytes = addressed_pczt(&memo_pczt(version, b"", 90_000, true), &original);
+        let signer = crate::wallet::sync::redact_pczt_for_signer(&bytes).unwrap();
+        for input in [&bytes, &signer] {
+            let parsed = parse_pczt_with_viewing_key(input, Some(&fixture_key())).unwrap();
+            let action = if version.value_pool() == ValuePool::Ironwood {
+                &parsed.ironwood_bundle.as_ref().unwrap().actions[0].action
+            } else {
+                &parsed.orchard_bundle.as_ref().unwrap().actions[0]
+            };
+            assert!(action.user_address.is_some());
+            // The keyless parser validates the address but cannot rule out change.
+            let without_key = parse_pczt(input).unwrap();
+            assert!(without_key
+                .orchard_bundle
+                .iter()
+                .flat_map(|b| &b.actions)
+                .all(|a| a.user_address.is_none()));
+            assert!(without_key
+                .ironwood_bundle
+                .iter()
+                .flat_map(|b| &b.actions)
+                .all(|a| a.action.user_address.is_none()));
+        }
+    }
+
+    #[test]
+    fn change_and_zero_valued_outputs_never_get_a_user_address_extension() {
+        for (scope, value) in [(Scope::Internal, 90_000), (Scope::External, 0)] {
+            let bytes = pczt_with_output_scope(
+                BundleVersion::ironwood_v3(),
+                b"memo",
+                value,
+                true,
+                orchard::builder::BundleType::UNPADDED,
+                scope,
+            );
+            let bytes = addressed_pczt(&bytes, &fixture_address(scope));
+            let parsed = parse_pczt_with_viewing_key(&bytes, Some(&fixture_key())).unwrap();
+            assert!(parsed
+                .ironwood_bundle
+                .unwrap()
+                .actions
+                .iter()
+                .all(|a| a.action.user_address.is_none()));
+        }
+    }
+
+    #[test]
+    fn a_payment_without_sender_recovery_or_with_another_key_is_not_extended() {
+        let original = fixture_address(Scope::External);
+        let missing_ovk = addressed_pczt(
+            &memo_pczt(BundleVersion::ironwood_v3(), b"", 90_000, false),
+            &original,
+        );
+        let parsed = parse_pczt_with_viewing_key(&missing_ovk, Some(&fixture_key())).unwrap();
+        assert!(parsed.ironwood_bundle.unwrap().actions[0]
+            .action
+            .user_address
+            .is_none());
+        let bytes = addressed_pczt(
+            &memo_pczt(BundleVersion::ironwood_v3(), b"", 90_000, true),
+            &original,
+        );
+        let other =
+            FullViewingKey::from(&orchard::keys::SpendingKey::from_bytes([0x44; 32]).unwrap());
+        let parsed = parse_pczt_with_viewing_key(&bytes, Some(&other)).unwrap();
+        assert!(parsed.ironwood_bundle.unwrap().actions[0]
+            .action
+            .user_address
+            .is_none());
+    }
+
+    #[test]
+    fn mismatched_user_address_is_refused_even_without_a_key_or_on_an_old_app() {
+        let bytes = addressed_pczt(
+            &memo_pczt(BundleVersion::ironwood_v3(), b"", 90_000, true),
+            &fixture_address(Scope::Internal),
+        );
+        assert!(parse_pczt(&bytes).unwrap_err().contains("paid receiver"));
+        assert!(
+            crate::wallet::ledger::build_pczt_signing_plan(&bytes, LedgerAppSupport::OLDEST)
+                .unwrap_err()
+                .contains("paid receiver")
+        );
     }
 
     #[test]

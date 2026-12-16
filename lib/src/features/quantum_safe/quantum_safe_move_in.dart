@@ -5,6 +5,7 @@
 /// Review, authentication, broadcast and the result reuse the Send flow.
 library;
 
+import '../../providers/privacy_mode_provider.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -127,7 +128,11 @@ Future<String?> openQuantumSafeMoveInReview(
   } catch (error) {
     log('QuantumSafeMoveIn: proposal failed: $error');
     if (!context.mounted) return null;
-    return friendlyProposeSendError(context.l10n, error.toString());
+    return friendlyProposeSendError(
+      context.l10n,
+      error,
+      privacyModeEnabled: ref.read(privacyModeProvider),
+    );
   } finally {
     if (proposalId != null && !openedReview) {
       await discardSendProposal(

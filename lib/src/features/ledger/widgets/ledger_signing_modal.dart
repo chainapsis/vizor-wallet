@@ -104,6 +104,8 @@ class LedgerSigningModal extends ConsumerWidget {
     this.roundCount = 1,
     this.cancelling = false,
     this.resumingApproval = false,
+    this.signingProgress,
+    this.preparingMessage,
     super.key,
   }) : assert(roundNumber > 0 && roundNumber <= roundCount),
        assert(roundCount > 0),
@@ -130,6 +132,9 @@ class LedgerSigningModal extends ConsumerWidget {
   final bool cancelling;
   // Keep transaction preparation complete while retrying the Ledger request.
   final bool resumingApproval;
+
+  final Widget? signingProgress;
+  final String? preparingMessage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
@@ -246,6 +251,8 @@ class LedgerSigningModal extends ConsumerWidget {
         onAction: onFailureAction,
         stage: stage,
         readiness: readiness.phase,
+        preparingMessage: preparingMessage,
+        signingProgress: signingProgress,
         saving: phase == LedgerSigningModalPhase.saving,
         finishing: phase == LedgerSigningModalPhase.finishing,
         broadcasting: phase == LedgerSigningModalPhase.broadcasting,
@@ -274,6 +281,8 @@ class LedgerSigningModal extends ConsumerWidget {
     return DesktopLedgerSigningContent(
       stage: stage,
       readiness: readiness.phase,
+      preparingMessage: preparingMessage,
+      signingProgress: signingProgress,
       message: message,
       failed: failed,
       declined: failure?.requestFailure == LedgerRequestFailure.declined,

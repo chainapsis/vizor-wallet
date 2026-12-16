@@ -36,6 +36,64 @@ import '../../figma_compare/figma_compare_font_loader.dart';
 
 void main() {
   testWidgets(
+    'USB waits for the whole approved export and retries a lost connection',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      final pending = Completer<LedgerDeviceAccount>();
+      var requests = 0;
+      const key = 'test-approval';
+      await tester.pumpWidget(
+        _harness(
+          connector: (_) async {
+            if (++requests == 1) return pending.future;
+            return LedgerDeviceAccount(
+              ufvk: 'approved',
+              seedFingerprint: [1],
+              accountIndex: 0,
+              appVersion: '3.13.0',
+              receiveKey: key,
+            );
+          },
+          onBirthday: (account) => expect(account.receiveKey, same(key)),
+          importer:
+              ({
+                required name,
+                required account,
+                required birthdayHeight,
+                required profilePictureId,
+              }) async {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 300));
+      final progress = ProviderScope.containerOf(
+        tester.element(find.byType(AppDesktopPane)),
+        listen: false,
+      ).read(ledgerCombinedExportStepProvider.notifier);
+      progress.update(LedgerCombinedExportStep.approving);
+      await tester.pump();
+      expect(find.text(testL10n.ledgerStepApproveAccountKeys), findsOneWidget);
+      progress.update(LedgerCombinedExportStep.preparingAddress);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Preparing address…'), findsOneWidget);
+      expect(find.text('Keep Ledger connected.'), findsOneWidget);
+      expect(find.text('birthday-approved'), findsNothing);
+      progress.update(LedgerCombinedExportStep.idle);
+      pending.completeError('ledger_transport: Ledger disconnected');
+      await tester.pumpAndSettle();
+      expect(find.text('birthday-approved'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('birthday-approved'), findsOneWidget);
+      expect(requests, 2);
+    },
+  );
+
+  testWidgets(
     'connection and failure stay centered inside the onboarding pane',
     (tester) async {
       await _setDesktopViewport(tester);
@@ -583,6 +641,32 @@ void main() {
 
       pendingAccount.completeError(StateError(_deviceRejected));
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'unsupported combined key sharing offers an update without retry',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          connector: (_) => Future.error('ledger_combined_export_unsupported'),
+          importer:
+              ({
+                required name,
+                required account,
+                required birthdayHeight,
+                required profilePictureId,
+              }) async => fail('unexpected import'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
+      expect(find.text(testL10n.ledgerCombinedExportUpdate), findsOneWidget);
+      expect(find.text(testL10n.commonTryAgain), findsNothing);
+      expect(find.text(testL10n.commonBack), findsWidgets);
     },
   );
 
@@ -1608,6 +1692,7 @@ const _deviceRejected =
 
 Widget _harness({
   required LedgerAccountConnector connector,
+  ValueChanged<LedgerDeviceAccount>? onBirthday,
   required LedgerAccountImporter importer,
   LedgerBluetoothAccountConnector? bluetoothConnector,
   LedgerAppReadinessState readiness = const LedgerAppReadinessState.idle(),
@@ -1628,6 +1713,7 @@ Widget _harness({
         path: '/onboarding/ledger/birthday',
         builder: (_, state) {
           final args = state.extra! as LedgerBirthdayArgs;
+          onBirthday?.call(args.account);
           return Text('birthday-${args.account.ufvk}');
         },
       ),

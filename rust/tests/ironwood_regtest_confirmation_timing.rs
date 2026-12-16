@@ -126,8 +126,8 @@ fn can_send(from: &Wallet, to: &Wallet) -> bool {
         None,
     ) {
         Ok(estimate) => estimate.amount_zatoshi > 0,
-        Err(error) if error.to_lowercase().contains("insufficient") => false,
-        Err(error) => panic!("estimate send max: {error}"),
+        Err(error) if error.message.to_lowercase().contains("insufficient") => false,
+        Err(error) => panic!("estimate send max: {}", error.message),
     }
 }
 

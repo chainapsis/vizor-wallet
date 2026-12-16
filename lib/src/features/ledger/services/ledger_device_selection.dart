@@ -9,6 +9,8 @@ import 'ledger_mobile_ble_service.dart';
 
 /// One user operation, including all of its signing rounds. Never persisted.
 class LedgerConnectionScope {
+  LedgerConnectionScope({this.useBonsaiPicker = false});
+  final bool useBonsaiPicker;
   static final _zoneKey = Object();
   static LedgerConnectionScope? get current =>
       Zone.current[_zoneKey] as LedgerConnectionScope?;
@@ -51,6 +53,7 @@ class LedgerDeviceSelectionRequest {
     required this.prepareDiscovery,
     required this.verify,
     this.cancelDevice,
+    this.useBonsaiPicker = false,
     this.canChooseTransport = false,
     this.initialTransport,
     this.prepareUsb,
@@ -62,6 +65,7 @@ class LedgerDeviceSelectionRequest {
   final Future<void> Function() prepareDiscovery;
   final LedgerSelectionVerifier verify;
   final Future<void> Function()? cancelDevice;
+  final bool useBonsaiPicker;
   final bool canChooseTransport;
   final LedgerConnectionTransport? initialTransport;
   final Future<void> Function()? prepareUsb;

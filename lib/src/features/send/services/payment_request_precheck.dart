@@ -21,6 +21,7 @@ import '../../../core/formatting/zec_amount.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../models/send_funding.dart';
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/migration_send_gate_provider.dart'
     show migrationSendGateProvider;
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -73,7 +74,7 @@ typedef PaymentRequestProposeTransfer =
 /// out and after it comes back.
 typedef PaymentRequestSpendableIsAuthoritativeNow = bool Function();
 
-/// The account's spendable balance *right now*, in zatoshi.
+/// The account's spendable balance *right now*, or null if unavailable.
 ///
 /// The figure a shortfall quotes has to come from the same moment as the
 /// [PaymentRequestSpendableIsAuthoritativeNow] read that allowed it: the
@@ -81,7 +82,7 @@ typedef PaymentRequestSpendableIsAuthoritativeNow = bool Function();
 /// and the propose path in particular blocks until the wallet has an
 /// authoritative spendable, which is exactly when the number moves.
 typedef PaymentRequestSpendableBalanceNow =
-    BigInt Function(SendFunding funding);
+    BigInt? Function(SendFunding funding);
 
 /// Releases a proposal. Matches [discardSendProposal].
 /// Returns whether release and the owning account's balance refresh completed.
@@ -245,8 +246,11 @@ class PaymentRequestPrecheck {
 
   final bool Function(String)? postQuantumAvailable;
 
-  BigInt _spendableNow(BigInt fallback, SendFunding funding) =>
-      spendableBalanceNow?.call(funding) ?? fallback;
+  BigInt? _spendableNow(BigInt? fallback, SendFunding funding) {
+    // An unavailable live read must never fall back to the pre-await amount.
+    final read = spendableBalanceNow;
+    return read == null ? fallback : read(funding);
+  }
 
   /// [spendableIsAuthoritative] says whether [spendableBalance] is a settled
   /// post-sync figure. It has no default on purpose: getting it wrong is the
@@ -255,7 +259,7 @@ class PaymentRequestPrecheck {
     required SendPrefillArgs prefill,
     required String sendFlowId,
     required String? accountUuid,
-    required BigInt spendableBalance,
+    required BigInt? spendableBalance,
     required bool spendableIsAuthoritative,
   }) async {
     final address = prefill.address.trim();
@@ -358,10 +362,12 @@ class PaymentRequestPrecheck {
     // not an answer. Only a settled balance may end the check here; otherwise
     // the proposal decides, and it waits for the authoritative spendable
     // before Rust reports back through `_mapProposalError`.
-    if (funding != SendFunding.shielded) {
-      spendableBalance = _spendableNow(spendableBalance, funding);
-    }
-    if (spendableIsAuthoritative && amountZatoshi > spendableBalance) {
+    final available = funding == SendFunding.shielded
+        ? spendableBalance
+        : _spendableNow(spendableBalance, funding);
+    if (spendableIsAuthoritative &&
+        available != null &&
+        amountZatoshi > available) {
       // Both values were read before the address validation above was
       // awaited, so they say the balance was settled, not that it still is.
       // A scan that started in between is already moving it, and the two
@@ -375,7 +381,7 @@ class PaymentRequestPrecheck {
       // holds now, and if a scan landed the funds while this check was in
       // flight there is nothing to refuse — let the proposal decide.
       final spendableNow = _spendableNow(spendableBalance, funding);
-      if (amountZatoshi > spendableNow) {
+      if (spendableNow != null && amountZatoshi > spendableNow) {
         return PaymentRequestPrecheckInsufficientFunds(
           spendableText: _formatZec(spendableNow),
           spendable: spendableNow,
@@ -416,7 +422,7 @@ class PaymentRequestPrecheck {
   /// a sync-time shortfall must land on syncing, never on insufficient.
   PaymentRequestPrecheckResult _mapProposalError(
     String raw,
-    BigInt spendableBalance,
+    BigInt? spendableBalance,
     SendFunding funding,
   ) {
     final lower = raw.toLowerCase();
@@ -444,6 +450,9 @@ class PaymentRequestPrecheck {
       // check started with is the one number guaranteed to predate whatever
       // the wallet settled on.
       final spendableNow = _spendableNow(spendableBalance, funding);
+      if (spendableNow == null) {
+        return const PaymentRequestPrecheckSyncing();
+      }
       return PaymentRequestPrecheckInsufficientFunds(
         spendableText: _formatZec(spendableNow),
         spendable: spendableNow,
@@ -470,12 +479,15 @@ class PaymentRequestPrecheck {
 /// Mirrors the compose form: while a Private migration holds the balance, the
 /// Ironwood note is what can actually be spent. The card's first read and its
 /// live re-read go through this one function rather than drifting apart.
-BigInt paymentRequestSpendableOf(
+BigInt? paymentRequestSpendableOf(
   SyncState scoped, {
   required bool gatedByMigration,
   SendFunding funding = SendFunding.shielded,
 }) => switch (funding) {
-  SendFunding.vault => scoped.displayQuantumSafeBalance ?? BigInt.zero,
+  // A retained display snapshot may predate a credit. Only a live Vault
+  // read can establish a shortfall before the native proposal runs.
+  SendFunding.vault =>
+    scoped.hasQuantumSafeBalanceData ? scoped.quantumSafeBalance : null,
   SendFunding.ironwood => scoped.displayIronwoodBalance,
   SendFunding.shielded =>
     gatedByMigration
@@ -514,10 +526,15 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
     // only ever disagree about the moment, never about which balance.
     postQuantumAvailable: (uuid) =>
         ref.read(postQuantumActiveProvider) &&
-        !ref.read(accountProvider.notifier).isHardwareAccount(uuid),
+        ref.read(accountProvider).value?.activeAccountUuid == uuid &&
+        quantumSafeAccountSupported(
+          ref.read(accountProvider).value?.activeAccount,
+          ref.read(bonsaiHardwareEnabledProvider),
+          networkName: ref.read(rpcEndpointProvider).networkName,
+        ),
     spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;
-      if (sync == null) return BigInt.zero;
+      if (sync == null) return null;
       return paymentRequestSpendableOf(
         sync.scopedToAccount(
           ref.read(accountProvider).value?.activeAccountUuid,

@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -15,6 +17,9 @@ import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart'
+    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -54,6 +59,7 @@ Widget _app({
   required MobileSendBroadcastRunner broadcastRunner,
   SendReviewArgs? args,
   double textScale = 1,
+  bool ledgerReview = false,
   KeystoneBroadcastArgs? keystone,
   SpendableWait? spendableWait,
 }) {
@@ -81,6 +87,7 @@ Widget _app({
         data: AppThemeData.light,
         child: MobileSendStatusScreen(
           args: args ?? _args,
+          ledgerReview: ledgerReview,
           keystone: keystone,
           broadcastRunner: broadcastRunner,
         ),
@@ -467,6 +474,110 @@ void main() {
     expect(_statusRouteCanPop(tester), isFalse);
   });
 
+  testWidgets('Ledger vault stays in the signing sheet until broadcast', (
+    tester,
+  ) async {
+    final broadcast = Completer<SendBroadcastOutcome>();
+    await tester.pumpWidget(
+      _app(ledgerReview: true, broadcastRunner: _runner(broadcast.future)),
+    );
+    await tester.pump();
+    final progress = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    ).read(ledgerBonsaiPaymentProgressProvider.notifier);
+    LedgerProcedure procedure() =>
+        tester.widget<LedgerProcedure>(find.byType(LedgerProcedure));
+    expect(procedure().currentStep, 0);
+    expect(procedure().steps.map((step) => step.label), [
+      testL10n.ledgerSigningStepPrepare,
+      testL10n.ledgerSigningStepReview,
+      testL10n.ledgerSigningStepFinish,
+    ]);
+    final surface = tester.state(find.byType(LedgerProcedure));
+    for (final step in [
+      LedgerBonsaiPaymentStep.awaitingApproval,
+      LedgerBonsaiPaymentStep.signing,
+      LedgerBonsaiPaymentStep.broadcasting,
+    ]) {
+      progress.report(
+        _args.sendFlowId,
+        LedgerBonsaiPaymentEvent(step: step, coin: 1, coins: 6),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final sending = step == LedgerBonsaiPaymentStep.broadcasting;
+      expect(
+        find.text(testL10n.sendStatusMobileSubmitting),
+        sending ? findsOneWidget : findsNothing,
+      );
+      final signing = step == LedgerBonsaiPaymentStep.signing;
+      expect(
+        find.text(testL10n.sendStatusLedgerSigningDetail),
+        signing ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('About 66 seconds left'),
+        signing ? findsOneWidget : findsNothing,
+      );
+      if (sending) {
+        expect(find.byType(LedgerProcedure), findsNothing);
+      } else {
+        expect(tester.state(find.byType(LedgerProcedure)), same(surface));
+        expect(
+          procedure().currentStep,
+          step == LedgerBonsaiPaymentStep.signing ? 2 : 1,
+        );
+      }
+    }
+  });
+
+  testWidgets(
+    'Ledger PQ status follows only the active payment on a small phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.resetPhysicalSize);
+      final broadcast = Completer<SendBroadcastOutcome>();
+      await tester.pumpWidget(_app(broadcastRunner: _runner(broadcast.future)));
+      await tester.pump();
+      final progress = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ).read(ledgerBonsaiPaymentProgressProvider.notifier);
+      const approval = LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.awaitingApproval,
+        coin: 0,
+        coins: 0,
+      );
+      progress.report('other', approval);
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsNothing);
+      progress.preparing(_args.sendFlowId);
+      await tester.pump();
+      expect(find.text(testL10n.ledgerSigningTitlePreparing), findsOneWidget);
+      expect(
+        find.text('Submitting your transaction to the network...'),
+        findsNothing,
+      );
+      progress.report(_args.sendFlowId, approval);
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsOneWidget);
+      progress.report(
+        _args.sendFlowId,
+        const LedgerBonsaiPaymentEvent(
+          step: LedgerBonsaiPaymentStep.signing,
+          coin: 1,
+          coins: 2,
+        ),
+      );
+      await tester.pump();
+      expect(find.text(testL10n.sendStatusLedgerKeepConnected), findsOneWidget);
+      expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsNothing);
+      expect(_sendStatusTerminal(tester), isFalse);
+      expect(_statusRouteCanPop(tester), isFalse);
+    },
+  );
+
   testWidgets('passes the durable Ledger operation to broadcast', (
     tester,
   ) async {
@@ -498,6 +609,63 @@ void main() {
   });
 
   for (final moveIn in [true, false]) {
+    final vaultArgs = SendReviewArgs(
+      proposalId: BigInt.one,
+      sendFlowId: 'vault-flow',
+      proposalAccountUuid: 'account-1',
+      address: _address,
+      addressType: moveIn ? 'quantum_safe' : 'unified',
+      amountZatoshi: BigInt.one,
+      feeZatoshi: BigInt.one,
+      needsSaplingParams: false,
+      flowKind: moveIn
+          ? SendFlowKind.quantumSafeMoveIn
+          : SendFlowKind.quantumSafeMoveOut,
+    );
+    final signed = KeystoneBroadcastArgs(
+      reviewArgs: vaultArgs,
+      quantumSafe: true,
+      pcztWithProofs: const [],
+      pcztWithSignatures: const [
+        [1],
+      ],
+    );
+    testWidgets('Keystone vault failure (deposit=$moveIn)', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      final failure = Completer<SendBroadcastOutcome>();
+      await tester.pumpWidget(
+        _app(
+          args: vaultArgs,
+          keystone: signed,
+          broadcastRunner: _runner(failure.future),
+        ),
+      );
+      await tester.pump();
+      final loadingCenter = tester.getCenter(
+        find.byKey(const ValueKey('mobile_send_status_icon_loader')),
+      );
+      failure.complete(
+        const SendBroadcastOutcome(
+          phase: SendBroadcastPhase.failed,
+          proposalConsumed: true,
+          error: 'Broadcast failed',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(moveIn ? 'Deposit failed' : 'Withdrawal failed'),
+        findsOneWidget,
+      );
+      expect(
+        tester.getCenter(
+          find.byKey(const ValueKey('mobile_send_status_icon_failed')),
+        ),
+        loadingCenter,
+      );
+      expect(find.text('Back'), findsOneWidget);
+      expect(_statusRouteCanPop(tester), isFalse);
+      expect(find.text('Go to activity'), findsNothing);
+    });
     testWidgets('vault success presents its own receipt (deposit=$moveIn)', (
       tester,
     ) async {
@@ -505,19 +673,8 @@ void main() {
       final outcome = Completer<SendBroadcastOutcome>();
       await tester.pumpWidget(
         _app(
-          args: SendReviewArgs(
-            proposalId: BigInt.one,
-            sendFlowId: 'vault-flow',
-            proposalAccountUuid: 'account-1',
-            address: _address,
-            addressType: 'unified',
-            amountZatoshi: BigInt.one,
-            feeZatoshi: BigInt.one,
-            needsSaplingParams: false,
-            flowKind: moveIn
-                ? SendFlowKind.quantumSafeMoveIn
-                : SendFlowKind.quantumSafeMoveOut,
-          ),
+          args: vaultArgs,
+          keystone: signed,
           broadcastRunner: _runner(outcome.future),
         ),
       );
@@ -550,6 +707,7 @@ void main() {
       );
       expect(find.text('Go to activity'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
+      expect(_statusRouteCanPop(tester), isFalse);
     });
   }
 

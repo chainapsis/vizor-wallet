@@ -298,7 +298,11 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _globalError = friendlyProposeSendError(context.l10n, error.toString());
+        _globalError = friendlyProposeSendError(
+          context.l10n,
+          error,
+          privacyModeEnabled: ref.read(privacyModeProvider),
+        );
       });
     } finally {
       if (proposalId != null && !openedReview) {

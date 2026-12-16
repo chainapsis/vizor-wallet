@@ -3445,6 +3445,54 @@
   "@keystoneBirthdaySubtitle": {
     "description": "Subtitle under the wallet birthday heading explaining why the date is asked."
   },
+  "keystoneBonsaiAddressBody": "Vizor needs a public key from your Keystone to show your vault address.",
+  "@keystoneBonsaiAddressBody": {
+    "description": "Explanation inside the Receive folder when a Keystone address is unavailable."
+  },
+  "keystoneBonsaiAddressTitle": "Set up your address",
+  "@keystoneBonsaiAddressTitle": {
+    "description": "Short heading inside the post-quantum Receive folder."
+  },
+  "keystoneBonsaiKeysBody": "Scan this QR with your Keystone. Then scan the keys it shows.",
+  "@keystoneBonsaiKeysBody": {
+    "description": "Body of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
+  "keystoneBonsaiKeysFailed": "Keystone's keys couldn't be saved. Scan the QR again.",
+  "@keystoneBonsaiKeysFailed": {
+    "description": "Error in the Regtest Quantum-Safe keys dialog when the scanned reply could not be stored."
+  },
+  "keystoneBonsaiKeysScan": "Scan keys",
+  "@keystoneBonsaiKeysScan": {
+    "description": "Button in the Regtest Quantum-Safe keys dialog that opens the camera to scan Keystone's reply."
+  },
+  "keystoneBonsaiKeysTitle": "Share Post-quantum keys",
+  "@keystoneBonsaiKeysTitle": {
+    "description": "Title of the Regtest dialog that asks Keystone for Quantum-Safe receiver keys."
+  },
+  "keystoneBonsaiOpenCamera": "Open camera",
+  "@keystoneBonsaiOpenCamera": {
+    "description": "Desktop public key request button to scan the Keystone response."
+  },
+  "keystoneBonsaiRequestTitle": "Share a public key",
+  "@keystoneBonsaiRequestTitle": {
+    "description": "Desktop dialog heading for the selected Keystone account."
+  },
+  "keystoneBonsaiScanRequest": "Point your Keystone camera at this QR code.",
+  "@keystoneBonsaiScanRequest": {
+    "description": "First step of the desktop public key request."
+  },
+  "keystoneBonsaiScanResponse": "Open this computer’s camera and scan the QR code on your Keystone.",
+  "@keystoneBonsaiScanResponse": {
+    "description": "Second step of the desktop public key request."
+  },
+  "keystoneBonsaiScanWithVizor": "Scan with Vizor",
+  "@keystoneBonsaiScanWithVizor": {
+    "description": "Second step heading in the desktop Keystone public key request."
+  },
+  "keystoneBonsaiShare": "Share public key",
+  "@keystoneBonsaiShare": {
+    "description": "Receive action in place of Copy address when Keystone has not shared its public key."
+  },
   "keystoneCameraDeniedTitle": "You've denied the Camera access",
   "@keystoneCameraDeniedTitle": {
     "description": "Title when camera access was denied."
@@ -3695,6 +3743,20 @@
   "ledgerAppUpdateRequiredTitle": "Ledger app update required",
   "@ledgerAppUpdateRequiredTitle": {
     "description": "Title shown when the Zcash app on the Ledger must be updated before signing."
+  },
+  "ledgerApproveShareAccountKeys": "Approve sharing your viewing key and Bonsai public key with Vizor.",
+  "@ledgerApproveShareAccountKeys": {
+    "description": "[security] Ledger account setup. Ask for both keys named in the combined device prompt."
+  },
+  "ledgerApproveShareAccountKeysForAccount": "Approve sharing the viewing key and Bonsai public key for Account #{number}.",
+  "@ledgerApproveShareAccountKeysForAccount": {
+    "description": "[security] Ledger account setup. Both keys in the device prompt belong to the displayed account number.",
+    "placeholders": {
+      "number": {
+        "type": "String",
+        "example": "1"
+      }
+    }
   },
   "ledgerApproveShareViewingKey": "Approve sharing your viewing key with Vizor.",
   "@ledgerApproveShareViewingKey": {
@@ -3980,6 +4042,10 @@
   "@ledgerCleanupFailed": {
     "description": "Error in the desktop Bluetooth dialog when closing the Ledger session failed."
   },
+  "ledgerCombinedExportUpdate": "Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.",
+  "@ledgerCombinedExportUpdate": {
+    "description": "Ledger account setup. The test app rejected combined key export. No minimum version is known."
+  },
   "ledgerComeBackFindLedger": "Keep your Ledger unlocked, then select Find Ledger below.",
   "@ledgerComeBackFindLedger": {
     "description": "Body of recovery step 2 in the desktop dialog. 'Find Ledger' is the button label below."
@@ -4182,6 +4248,8 @@
   "@ledgerFailureMsgReopenZcash": {
     "description": "Message asking the user to close and reopen the Zcash app on the Ledger."
   },
+  "ledgerFailureMsgReviewRefused": "The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.",
+  "@ledgerFailureMsgReviewRefused": {"description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."},
   "ledgerFailureMsgSaplingRecipient": "Your Ledger can’t send to a Sapling address. Create a new request.",
   "@ledgerFailureMsgSaplingRecipient": {
     "description": "Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name."
@@ -4953,6 +5021,10 @@
   "ledgerStatusStillSearching": "Still searching nearby…",
   "@ledgerStatusStillSearching": {
     "description": "Status while the search continues."
+  },
+  "ledgerStepApproveAccountKeys": "Approve key sharing",
+  "@ledgerStepApproveAccountKeys": {
+    "description": "Ledger account setup step for combined export of two keys."
   },
   "ledgerStepApproveViewingKey": "Approve viewing key",
   "@ledgerStepApproveViewingKey": {
@@ -11009,9 +11081,21 @@
   "@poolTransparent": {
     "description": "Badge naming a transparent pool or address."
   },
+  "postQuantumAvailable": "Available",
+  "@postQuantumAvailable": {
+    "description": "Vault deposit and withdrawal. Label above the spendable balance."
+  },
+  "postQuantumCheckingFee": "Checking the fee…",
+  "@postQuantumCheckingFee": {
+    "description": "Vault deposit and withdrawal. Fee estimate in progress."
+  },
   "postQuantumConfirm": "Confirm",
   "@postQuantumConfirm": {
     "description": "Post-quantum flow: postQuantumConfirm. Figma-authored copy."
+  },
+  "postQuantumDepositFailed": "Deposit failed",
+  "@postQuantumDepositFailed": {
+    "description": "Status heading when a post-quantum vault deposit fails."
   },
   "postQuantumDepositFrom": "Deposit from",
   "@postQuantumDepositFrom": {
@@ -11019,11 +11103,23 @@
   },
   "postQuantumDeposited": "Deposited to\npost-quantum vault",
   "@postQuantumDeposited": {
-    "description": "Mobile success heading after a vault deposit is broadcast."
+    "description": "Success heading after a vault deposit is broadcast."
   },
   "postQuantumEntireBalance": "Entire balance",
   "@postQuantumEntireBalance": {
     "description": "Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy."
+  },
+  "postQuantumFeeShortfall": "Not enough ZEC to cover the amount and fee.",
+  "@postQuantumFeeShortfall": {
+    "description": "Vault deposit and withdrawal. Amount fits but the fee does not."
+  },
+  "postQuantumFeeUnavailable": "Couldn’t estimate the fee. Check your connection and try again.",
+  "@postQuantumFeeUnavailable": {
+    "description": "Vault deposit and withdrawal. Fee estimation failed."
+  },
+  "postQuantumFinishingSync": "Finishing sync…",
+  "@postQuantumFinishingSync": {
+    "description": "Vault deposit and withdrawal. Wallet is catching up."
   },
   "postQuantumFromPool": "From {pool}",
   "@postQuantumFromPool": {
@@ -11066,6 +11162,18 @@
   "@postQuantumProtectedTitle": {
     "description": "Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy."
   },
+  "postQuantumSignerLimit": "{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.",
+  "@postQuantumSignerLimit": {
+    "description": "Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "postQuantumToPool": "To {pool}",
   "@postQuantumToPool": {
     "description": "Destination in the vault amount card.",
@@ -11075,13 +11183,30 @@
       }
     }
   },
+  "postQuantumTransactionTooLarge": "This transaction is too large. Try a smaller amount.",
+  "@postQuantumTransactionTooLarge": {
+    "description": "Vault deposit and withdrawal. Transaction size limit."
+  },
   "postQuantumUpgrade": "Zcash Bonsai Update",
   "@postQuantumUpgrade": {
     "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
   },
+  "postQuantumUseAmount": "Use {amount}",
+  "@postQuantumUseAmount": {
+    "description": "Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "postQuantumVisible": "Assets in the post-quantum vault are not shielded, and are visible onchain",
   "@postQuantumVisible": {
     "description": "Post-quantum vault: postQuantumVisible. Figma-authored UI copy."
+  },
+  "postQuantumWithdrawFailed": "Withdrawal failed",
+  "@postQuantumWithdrawFailed": {
+    "description": "Status heading when a post-quantum vault withdrawal fails."
   },
   "postQuantumWithdrawMobileTitle": "Withdraw from post-quantum",
   "@postQuantumWithdrawMobileTitle": {
@@ -11093,7 +11218,7 @@
   },
   "postQuantumWithdrawn": "Withdrawn from\npost-quantum vault",
   "@postQuantumWithdrawn": {
-    "description": "Mobile success heading after a vault withdrawal is broadcast."
+    "description": "Success heading after a vault withdrawal is broadcast."
   },
   "privacyBalanceHiddenSaveFailed": "Balance hidden, but the setting couldn't be saved.",
   "@privacyBalanceHiddenSaveFailed": {
@@ -11375,6 +11500,14 @@
   "@receiveLegacy": {
     "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
   },
+  "receivePrepareAddress": "Prepare address",
+  "@receivePrepareAddress": {
+    "description": "Button to start a user-approved Ledger address request."
+  },
+  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "@receivePrepareLedgerBody": {
+    "description": "Shown when the Ledger account has no saved receiving key."
+  },
   "receiveQrSaveFailed": "We couldn't save the QR image. Try another folder, or copy the request link instead.",
   "@receiveQrSaveFailed": {
     "description": "Error toast on the Receive screen when saving the payment-request QR image fails."
@@ -11509,6 +11642,10 @@
         "type": "String"
       }
     }
+  },
+  "receiveSyncingAddress": "Syncing your address…",
+  "@receiveSyncingAddress": {
+    "description": "A saved receiving key is awaiting wallet discovery."
   },
   "receiveTitle": "Receive {ticker}",
   "@receiveTitle": {
@@ -11675,6 +11812,28 @@
   "@sendErrorPartiallySent": {
     "description": "[security] Error when part of a multi-transaction send was already broadcast; the user must check Activity before retrying to avoid paying twice."
   },
+  "sendErrorQuantumSafeSignerLimit": "Your {device} can sign up to {coins} coins in one payment. This one needs {needed}. You can send up to {amount} now.",
+  "@sendErrorQuantumSafeSignerLimit": {
+    "description": "Send amount error when a Quantum-Safe payment spends more coins (notes) than the account's hardware wallet signs in one payment. {device} is the device name, {coins} how many coins it signs, {needed} how many this amount needs, and {amount} the most the account can send now, with its ticker.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "Keystone"
+      },
+      "coins": {
+        "type": "String",
+        "example": "8"
+      },
+      "needed": {
+        "type": "String",
+        "example": "9"
+      },
+      "amount": {
+        "type": "String",
+        "example": "0.79578 ZEC"
+      }
+    }
+  },
   "sendErrorRejectedTryAgain": "The network rejected this transaction. Try again.",
   "@sendErrorRejectedTryAgain": {
     "description": "Error when the network rejected the transaction while it was being prepared."
@@ -11796,6 +11955,19 @@
   "sendKeystoneScanHoldSteady": "Hold the QR code steady in front of your camera",
   "@sendKeystoneScanHoldSteady": {
     "description": "Subtitle on the desktop Keystone scan screen."
+  },
+  "sendKeystoneScanLongReply": "Scanning takes about {minutes, plural, =1{1 minute} other{{minutes} minutes}} for {coins} coins. Hold your Keystone steady in front of the camera.",
+  "@sendKeystoneScanLongReply": {
+    "description": "Desktop Keystone scan screen, under the title, when the signed Quantum-Safe payment's QR takes a minute or more to scan. {minutes} is the estimated scan time and {coins} how many coins (notes) the payment spends.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "coins": {
+        "type": "String",
+        "example": "8"
+      }
+    }
   },
   "sendKeystoneScanNow": "Scan now. Signature import unlocks after proofs are ready.",
   "@sendKeystoneScanNow": {
@@ -12185,6 +12357,18 @@
   "@sendQuantumSafeInsufficient": {
     "description": "Send composer error when the selected Quantum-Safe funding route cannot cover a payment."
   },
+  "sendQuantumSafeIronwoodRequired": "Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.",
+  "@sendQuantumSafeIronwoodRequired": {
+    "description": "The selected recipient cannot receive a PQ transparent payment into Ironwood."
+  },
+  "sendQuantumSafeLedgerInsufficient": "Not enough spendable Quantum-Safe funds.",
+  "@sendQuantumSafeLedgerInsufficient": {
+    "description": "Ledger cannot add legacy transparent funds to this payment."
+  },
+  "sendQuantumSafeLedgerUpdate": "Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.",
+  "@sendQuantumSafeLedgerUpdate": {
+    "description": "The Ledger app rejected a shielded bundle command on Testnet."
+  },
   "sendQuantumSafeMemoUnsupported": "Messages aren’t supported for this post-quantum transfer.",
   "@sendQuantumSafeMemoUnsupported": {
     "description": "Explains why a previously entered message cannot accompany a cross-pool PQ payment."
@@ -12301,6 +12485,29 @@
   "@sendReviewRequestedBy": {
     "description": "Row label on the review screen for the recipient of a payment request; the value is the address or contact that asked to be paid."
   },
+  "sendReviewSigningTime": "Signing time",
+  "@sendReviewSigningTime": {
+    "description": "Desktop send review card. Row label for how long the hardware wallet takes to sign this Quantum-Safe payment, including scanning its signed QR."
+  },
+  "sendReviewSigningTimeMinutes": "{minutes, plural, =1{About 1 min} other{About {minutes} min}}",
+  "@sendReviewSigningTimeMinutes": {
+    "description": "Desktop send review card. Signing time row value in whole minutes.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "sendReviewSigningTimeSeconds": "About {seconds} s",
+  "@sendReviewSigningTimeSeconds": {
+    "description": "Desktop send review card. Signing time row value in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "45"
+      }
+    }
+  },
   "sendReviewTitle": "Review send",
   "@sendReviewTitle": {
     "description": "[security] Title of the review screen shown before the user approves an irreversible send."
@@ -12401,6 +12608,40 @@
         "type": "String"
       }
     }
+  },
+  "sendStatusLedgerAlmostDone": "Almost done",
+  "@sendStatusLedgerAlmostDone": {
+    "description": "Time estimate during the last few seconds of signing."
+  },
+  "sendStatusLedgerKeepConnected": "Keep your Ledger connected",
+  "@sendStatusLedgerKeepConnected": {
+    "description": "Reminder to leave the Ledger connected while signing."
+  },
+  "sendStatusLedgerReviewAndHold": "Review the payment on your Ledger, then hold to sign",
+  "@sendStatusLedgerReviewAndHold": {
+    "description": "[security] Desktop send status panel while a Ledger shows a Quantum-Safe payment for review and waits for the user to hold to sign."
+  },
+  "sendStatusLedgerSigning": "Signing",
+  "@sendStatusLedgerSigning": {
+    "description": "Heading while the Ledger signs a payment."
+  },
+  "sendStatusLedgerSigningDetail": "Generating post-quantum signatures",
+  "@sendStatusLedgerSigningDetail": {
+    "description": "Subtitle describing the signatures the Ledger is generating."
+  },
+  "sendStatusLedgerTimeLeft": "About {seconds} seconds left",
+  "@sendStatusLedgerTimeLeft": {
+    "description": "Desktop send status panel, under the Ledger signing progress bar. Estimated seconds until the Ledger finishes signing.",
+    "placeholders": {
+      "seconds": {
+        "type": "String",
+        "example": "35"
+      }
+    }
+  },
+  "sendStatusLedgerTitle": "Send in progress",
+  "@sendStatusLedgerTitle": {
+    "description": "Desktop heading during a Ledger payment."
   },
   "sendStatusMobileConfirmSoon": "It will confirm on-chain shortly. Track it in Activity.",
   "@sendStatusMobileConfirmSoon": {

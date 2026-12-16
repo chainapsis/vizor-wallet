@@ -1,6 +1,8 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -60,6 +62,20 @@ const _keystoneAccountState = AccountState(
       order: 0,
       isHardware: true,
       hardwareSignerKind: HardwareSignerKind.keystone,
+    ),
+  ],
+  activeAccountUuid: 'account-1',
+  activeAddress: _shielded,
+);
+
+const _ledgerAccountState = AccountState(
+  accounts: [
+    AccountInfo(
+      uuid: 'account-1',
+      name: 'Ledger Vault',
+      order: 0,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.ledger,
     ),
   ],
   activeAccountUuid: 'account-1',
@@ -371,6 +387,155 @@ void main() {
       _transparent,
     );
   });
+  for (final pending in [false, true]) {
+    testWidgets(
+      'Ledger PQ receive distinguishes sync from first setup (pending=$pending)',
+      (tester) async {
+        await loadAppTestFonts();
+        await _pumpReceive(
+          tester,
+          _FakeReceiveAddressService(),
+          accountState: _ledgerAccountState,
+          extraOverrides: [
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+            bonsaiReceiveAddressProvider.overrideWith2(
+              (id) => _RetryAddress(
+                () => AsyncError(
+                  pending
+                      ? const HardwareAddressSyncPending()
+                      : const HardwareAddressPreparationRequired(),
+                  StackTrace.current,
+                ),
+              ),
+            ),
+          ],
+        );
+        tester.view.physicalSize = const Size(375, 812);
+        await _settle(tester);
+        final message = find.text(
+          pending
+              ? testL10n.receiveSyncingAddress
+              : testL10n.receivePrepareLedgerBody,
+        );
+        expect(message, findsNothing);
+        await tester.tap(find.text('Transparent'));
+        await _settle(tester);
+        expect(message, findsOneWidget);
+        expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
+        expect(find.text(testL10n.commonRetry), findsNothing);
+        expect(
+          find
+              .byKey(const ValueKey('receive_prepare_ledger_address'))
+              .hitTestable(),
+          pending ? findsNothing : findsOneWidget,
+        );
+        expect(find.text(testL10n.keystoneBonsaiKeysTitle), findsNothing);
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+        );
+        await _settle(tester);
+        expect(message, findsNothing);
+      },
+    );
+  }
+  testWidgets('Ledger PQ transport errors offer a retry in place of the QR', (
+    tester,
+  ) async {
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: _ledgerAccountState,
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (id) => _RetryAddress(
+            () => AsyncError(
+              StateError('address unavailable'),
+              StackTrace.current,
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.tap(find.text('Transparent'));
+    await _settle(tester);
+    expect(
+      find
+          .byKey(const ValueKey('receive_quantum_safe_ledger_retry'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
+    expect(find.text(testL10n.receivePrepareAddress), findsNothing);
+  });
+  for (final size in [const Size(320, 568), const Size(393, 852)]) {
+    testWidgets('Keystone keeps Copy and Share aligned on $size', (
+      tester,
+    ) async {
+      await loadAppTestFonts();
+      var ready = false;
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        accountState: _keystoneAccountState,
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _RetryAddress(
+              () => ready
+                  ? const AsyncData('turegtest1recovered')
+                  : AsyncError(
+                      const KeystoneBonsaiKeysNeeded(),
+                      StackTrace.current,
+                    ),
+            ),
+          ),
+        ],
+      );
+      tester.view.physicalSize = size;
+      await _settle(tester);
+      final copy = find.byKey(const ValueKey('mobile_receive_copy'));
+      final bounds = tester.getRect(copy);
+      expect(copy.hitTestable(), findsOneWidget);
+      expect(bounds.bottom, lessThanOrEqualTo(size.height));
+      final share = find.text(testL10n.keystoneBonsaiShare);
+      expect(share, findsNothing);
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(share.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(
+          find.ancestor(of: share, matching: find.byType(AppButton)),
+        ),
+        bounds,
+      );
+      expect(copy, findsNothing);
+      expect(find.text(testL10n.commonRetry), findsNothing);
+      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.getRect(copy), bounds);
+      await _settle(tester);
+      expect(share, findsNothing);
+      expect(tester.getRect(copy), bounds);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_transparent_kind_quantum_safe')),
+      );
+      await _settle(tester);
+      ready = true;
+      ProviderScope.containerOf(
+        tester.element(share),
+        listen: false,
+      ).invalidate(bonsaiReceiveAddressProvider('account-1'));
+      await _settle(tester);
+      expect(share, findsNothing);
+      expect(tester.getRect(copy), bounds);
+    });
+  }
   testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
     tester,
   ) async {

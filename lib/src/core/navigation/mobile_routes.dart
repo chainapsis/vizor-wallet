@@ -10,6 +10,7 @@ import '../../features/donation/donation_config.dart';
 import '../../features/donation/screens/donation_screen.dart';
 import '../../features/donation/screens/mobile/mobile_donation_review_screen.dart';
 import '../../providers/rpc_endpoint_provider.dart';
+import '../../providers/account_provider.dart';
 import '../../providers/app_security_provider.dart';
 import '../../providers/sync_keep_awake_provider.dart';
 
@@ -21,6 +22,7 @@ import '../../features/home/screens/mobile/mobile_software_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_keystone_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_ledger_shield_screen.dart';
 import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
+import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
 import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
@@ -55,6 +57,7 @@ import '../../features/send/services/send_flow.dart'
         KeystoneBroadcastArgs,
         LedgerBroadcastArgs,
         SendReviewArgs,
+        LedgerReviewReturn,
         sanitisePaymentRequestLabel;
 import '../../features/send/models/send_funding.dart';
 import '../../features/send/models/send_prefill_args.dart';
@@ -402,6 +405,22 @@ List<RouteBase> _walletRoutes() {
       path: '/send/status',
       pageBuilder: (context, state) {
         final extra = state.extra;
+        // The native PQ operation owns signing and broadcast as one stream.
+        // Keep the review visible until that stream reaches broadcast.
+        if (extra is SendReviewArgs &&
+            ProviderScope.containerOf(context, listen: false)
+                .read(accountProvider.notifier)
+                .isLedgerAccount(extra.proposalAccountUuid)) {
+          return CustomTransitionPage<LedgerReviewReturn>(
+            key: state.pageKey,
+            name: state.uri.toString(),
+            opaque: false,
+            transitionsBuilder: (_, _, _, child) => child,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            child: MobileSendStatusScreen(args: extra, ledgerReview: true),
+          );
+        }
         final child = switch (extra) {
           KeystoneBroadcastArgs() => MobileSendStatusScreen(
             args: extra.reviewArgs,
@@ -520,6 +539,19 @@ List<RouteBase> _walletRoutes() {
             autoSignZecDeposit:
                 state.uri.queryParameters[swapActivitySignQueryKey] ==
                 swapActivitySignZecDepositValue,
+          ),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/keystone/share-keys',
+      pageBuilder: (context, state) {
+        final args = state.extra! as KeystoneKeyRequestArgs;
+        return _mobilePage(
+          key: state.pageKey,
+          child: KeystoneBonsaiKeysDialog(
+            accountUuid: args.accountUuid,
+            first: args.first,
           ),
         );
       },

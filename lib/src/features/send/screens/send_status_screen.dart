@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/widgets/review_info_row.dart';
+import '../../activity/vault_activity.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/sync_provider.dart';
@@ -17,14 +19,18 @@ import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/app_main_sidebar.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
+import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../providers/account_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/zcash_explorer_provider.dart';
 import '../../address_book/models/address_book_contact.dart';
 import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
+import '../../ledger/ledger_bonsai.dart';
+import '../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../donation/widgets/donation_views.dart';
 import '../services/send_flow.dart';
 import '../widgets/sapling_params_prompt.dart';
@@ -49,12 +55,14 @@ class SendStatusScreen extends ConsumerStatefulWidget {
   const SendStatusScreen({
     super.key,
     required this.args,
+    this.ledgerReview = false,
     this.keystone,
     this.broadcastRunner,
     this.ledger,
   });
 
   final SendReviewArgs args;
+  final bool ledgerReview;
   final KeystoneBroadcastArgs? keystone;
   final LedgerBroadcastArgs? ledger;
 
@@ -96,6 +104,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   /// from `ref` after the element is gone.
   late final SendStatusTerminalNotifier _sendStatusTerminal;
   late final SyncNotifier _syncNotifier;
+  late final LedgerPaymentSession _ledgerPayment;
   bool get _suppressSidebarSelection =>
       widget.args.flowKind == SendFlowKind.donation;
 
@@ -104,6 +113,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     super.initState();
     _sendStatusTerminal = ref.read(sendStatusTerminalProvider.notifier);
     _syncNotifier = ref.read(syncProvider.notifier);
+    _ledgerPayment = ref.read(ledgerPaymentSessionProvider);
     _proposalConsumed = widget.keystone != null || widget.ledger != null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -123,7 +133,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // owns the proposal, so release it here.
     final broadcastOwnsProposal =
         _phase == _SendStatusPhase.sending && _broadcast != null;
-    if (!broadcastOwnsProposal) {
+    if (!broadcastOwnsProposal && !_ledgerPayment.owns(widget.args)) {
       unawaited(_discardProposalIfNeeded('SendStatus(dispose)'));
     }
     _sendStatusTerminal.resetAfterNavigation(
@@ -197,7 +207,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   }
 
   Future<void> _exitStatus() async {
-    if (!mounted) return;
+    if (!mounted || _ledgerPayment.owns(widget.args)) return;
     ref.read(sendStatusRoutePayloadProvider.notifier).clear();
     if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
         widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
@@ -249,6 +259,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // A broadcast is starting: nothing is safe to leave yet.
     _sendStatusTerminal.reset();
     final runner = widget.broadcastRunner ?? runSendBroadcast;
+    final reattaching = _ledgerPayment.owns(widget.args);
     final broadcast = runner(
       ref: ref,
       args: widget.args,
@@ -261,7 +272,23 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     _broadcast = broadcast;
     final outcome = await broadcast;
     _proposalConsumed = outcome.proposalConsumed;
-    if (outcome.phase == SendBroadcastPhase.aborted || !mounted) return;
+    if (mounted &&
+        outcome.reviewReturn != null &&
+        outcome.proposalConsumed &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        context.canPop()) {
+      context.pop(outcome.reviewReturn);
+      return;
+    }
+    // A replacement page can join while the original is still waiting for
+    // the device. If that page leaves before signing starts, its cancellation
+    // is terminal for the replacement too. Never start a second payment.
+    if (!mounted ||
+        (!reattaching &&
+            outcome.phase == SendBroadcastPhase.aborted &&
+            outcome.reviewReturn == null)) {
+      return;
+    }
     setState(() {
       _canRetryBroadcast = outcome.canRetryBroadcast;
       _phase = switch (outcome.phase) {
@@ -273,7 +300,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       };
       _txid = outcome.txid;
       _statusMessage = outcome.statusMessage;
-      _error = outcome.error;
+      _error = outcome.phase == SendBroadcastPhase.aborted
+          ? context.l10n.ledgerFailureMsgCancelledTryAgain
+          : outcome.error;
       if (outcome.phase != SendBroadcastPhase.failed) {
         _completedAt = DateTime.now();
       }
@@ -281,6 +310,27 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // A retained signed batch still owns recovery; keep incoming payment
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
+    final txid = outcome.txid;
+    if (outcome.pendingLedgerPayment &&
+        txid != null &&
+        txid.isNotEmpty &&
+        _phase == _SendStatusPhase.pendingBroadcast) {
+      final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
+      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
+        if (!observed ||
+            !mounted ||
+            _phase != _SendStatusPhase.pendingBroadcast) {
+          return;
+        }
+        setState(() {
+          _phase = _SendStatusPhase.succeeded;
+          _statusMessage = null;
+          _completedAt = DateTime.now();
+        });
+        _sendStatusTerminal.markTerminal();
+      }, fireImmediately: true);
+      return;
+    }
     if (_phase == _SendStatusPhase.succeeded ||
         _phase == _SendStatusPhase.failed) {
       if (_phase == _SendStatusPhase.failed) {
@@ -304,7 +354,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     }
   }
 
-  Widget _buildKeystoneSubmittingScreen(BuildContext context) {
+  /// The screen a hardware wallet's payment shows while it signs and submits:
+  /// [title] over the device's progress [panel].
+  Widget _buildHardwareProgressScreen(
+    BuildContext context, {
+    required String title,
+    required Widget panel,
+  }) {
     final colors = context.colors;
     return AppDesktopShell(
       sidebar: AppMainSidebar(
@@ -322,14 +378,14 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      context.l10n.sendStatusScanKeystoneTitle,
+                      title,
                       style: AppTypography.headlineLarge.copyWith(
                         color: colors.button.ghost.label,
                       ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 32),
-                    const KeystoneTransactionProgressPanel(),
+                    panel,
                   ],
                 ),
               ),
@@ -351,11 +407,37 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _SendStatusPhase.succeeded => SendStatusPhase.completed,
       _SendStatusPhase.failed => SendStatusPhase.failed,
     };
+    final destination = switch (widget.args.flowKind) {
+      SendFlowKind.quantumSafeMoveIn => VaultBalance.vault,
+      SendFlowKind.quantumSafeMoveOut => VaultBalance.shielded,
+      _ => null,
+    };
+    final vaultTitle = switch ((destination, _phase)) {
+      (VaultBalance.vault, _SendStatusPhase.succeeded) =>
+        context.l10n.postQuantumDeposited,
+      (VaultBalance.shielded, _SendStatusPhase.succeeded) =>
+        context.l10n.postQuantumWithdrawn,
+      (VaultBalance.vault, _SendStatusPhase.failed) =>
+        context.l10n.postQuantumDepositFailed,
+      (VaultBalance.shielded, _SendStatusPhase.failed) =>
+        context.l10n.postQuantumWithdrawFailed,
+      (VaultBalance.vault, _) => context.l10n.activityVaultDepositing,
+      (VaultBalance.shielded, _) => context.l10n.activityVaultWithdrawing,
+      _ => null,
+    };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
     final isKeystoneSubmitting =
         widget.keystone != null &&
         _keystoneRecovery == null &&
         _phase == _SendStatusPhase.sending;
+    final ledgerProgress = ref.watch(ledgerBonsaiPaymentProgressProvider);
+    final payment = ledgerProgress?.sendFlowId == widget.args.sendFlowId
+        ? ledgerProgress
+        : null;
+    final isLedgerSigning =
+        _phase == _SendStatusPhase.sending &&
+        (widget.ledgerReview ||
+            ledgerProgress?.sendFlowId == widget.args.sendFlowId);
     final addressBookContacts =
         ref.watch(addressBookProvider).value?.contacts ??
         const <AddressBookContact>[];
@@ -386,7 +468,30 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         }
       },
       child: isKeystoneSubmitting
-          ? _buildKeystoneSubmittingScreen(context)
+          ? _buildHardwareProgressScreen(
+              context,
+              title: context.l10n.sendStatusScanKeystoneTitle,
+              panel: const KeystoneTransactionProgressPanel(),
+            )
+          : isLedgerSigning
+          ? AppDesktopShell(
+              backgroundColor: Colors.transparent,
+              sidebar: const SizedBox.shrink(),
+              pane: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AppPaneModalOverlay(
+                    barrierDismissible: false,
+                    onDismiss: () {},
+                    child: LedgerBonsaiSigningModal(
+                      accountUuid: widget.args.proposalAccountUuid,
+                      progress: payment,
+                      onCancel: payment?.onCancel,
+                    ),
+                  ),
+                ],
+              ),
+            )
           : widget.args.flowKind == SendFlowKind.donation &&
                 _phase == _SendStatusPhase.succeeded
           ? AppDesktopShell(
@@ -413,7 +518,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                     AppPaneScrollScaffold(
                       toolbar: AppPaneToolbar(
                         backLinkMinWidth: 60,
-                        leading: widget.args.fromVault
+                        leading:
+                            widget.args.fromVault ||
+                                widget.args.flowKind ==
+                                    SendFlowKind.quantumSafeMoveIn ||
+                                widget.args.flowKind ==
+                                    SendFlowKind.quantumSafeMoveOut
                             ? AppBackLink(
                                 label: context.l10n.commonBack,
                                 minWidth: 60,
@@ -433,7 +543,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                   context.l10n.sendStatusDonationFailed,
                                 _ => context.l10n.sendStatusDonationInProgress,
                               }
-                            : null,
+                            : vaultTitle,
                         amountText: _formatAmount(widget.args.amountZatoshi),
                         fiatText: fiatTextForZatoshi(
                           widget.args.amountZatoshi,
@@ -448,7 +558,19 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         feeText: _formatFee(widget.args.feeZatoshi),
                         isShieldedRecipient: widget.args.isShielded,
                         recipientAddressType: widget.args.addressType,
-                        recipientRow: isDonation
+                        recipientRow: destination != null
+                            ? ReviewInfoRow(
+                                label: context.l10n.commonTo,
+                                value: destination.nameForReceipt(context.l10n),
+                                leading: ReviewInfoIconCircle(
+                                  iconName: destination.icon,
+                                ),
+                                bottomLeftText:
+                                    context.l10n.sendPaymentRequestYourAccount,
+                                struckThrough:
+                                    statusPhase == SendStatusPhase.failed,
+                              )
+                            : isDonation
                             ? DonationRecipientInfoRow(
                                 struckThrough:
                                     _phase == _SendStatusPhase.failed,
@@ -459,7 +581,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         noticeText: _phase == _SendStatusPhase.failed
                             ? (_error ?? context.l10n.commonSendFailed)
                             : _statusMessage,
-                        onShowFullAddress: isDonation
+                        onShowFullAddress: isDonation || destination != null
                             ? null
                             : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: () => setState(
@@ -478,6 +600,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         accountUuid: widget.args.proposalAccountUuid,
                         address: widget.args.address.trim(),
                         isShieldedAddress: widget.args.isShielded,
+                        isQuantumSafeAddress:
+                            widget.args.addressType == 'quantum_safe',
                         onClose: () =>
                             setState(() => _showVerifyAddress = false),
                       ),

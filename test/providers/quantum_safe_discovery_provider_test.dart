@@ -1,0 +1,764 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/material.dart' show ThemeMode;
+
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
+import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import '../fakes/fake_sync_notifier.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
+import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart' show LedgerDeviceApp;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final api = _Api();
+  late Directory support;
+  late ProviderContainer c;
+  final originalPaths = PathProviderPlatform.instance;
+  ProviderContainer containerFor(
+    String network, {
+    bool bonsai = true,
+    bool bonsaiHardware = true,
+  }) => ProviderContainer(
+    overrides: [
+      appBootstrapProvider.overrideWithValue(
+        AppBootstrapState(
+          initialLocation: '/home',
+          initialAccountState: const AccountState(),
+          initialSyncSnapshot: AppSyncSnapshot.empty,
+          network: network,
+          rpcEndpointConfig: defaultRpcEndpointConfig(network),
+          themeMode: ThemeMode.system,
+          privacyModeEnabled: false,
+          isPasswordConfigured: true,
+          isUnlocked: true,
+          passwordRotationRecoveryFailed: false,
+        ),
+      ),
+      bonsaiConfiguredProvider.overrideWithValue(bonsai),
+      postQuantumActiveProvider.overrideWithValue(bonsai),
+      bonsaiHardwareEnabledProvider.overrideWithValue(bonsaiHardware),
+      syncProvider.overrideWith(
+        () => FakeSyncNotifier(SyncState(accountUuid: 'a')),
+      ),
+      quantumSafeWalletDbPathProvider.overrideWithValue(
+        () async => '${support.path}/qa.db',
+      ),
+      accountProvider.overrideWith(_Accounts.new),
+      appSecurityProvider.overrideWith(_Security.new),
+      rpcEndpointProvider.overrideWith(_Endpoint.new),
+      rpcEndpointFailoverProvider.overrideWith(_Failover.new),
+    ],
+  );
+  setUpAll(() => RustLib.initMock(api: api));
+  tearDownAll(RustLib.dispose);
+  setUp(() async {
+    api.reset();
+    FlutterSecureStorage.setMockInitialValues({
+      kWalletDbNameKey: 'discovery.db',
+    });
+    support = Directory.systemTemp.createTempSync('vizor-pq-discovery-');
+    PathProviderPlatform.instance = _Paths(support.path);
+    c = containerFor('regtest');
+    await c.read(accountProvider.future);
+  });
+  tearDown(() async {
+    c.dispose();
+    AppSecureStore.instance.clearSessionPassword();
+    await support.delete(recursive: true);
+    PathProviderPlatform.instance = originalPaths;
+  });
+
+  for (final network in ['regtest', 'test']) {
+    test(
+      '$network receive provider displays a cached address during sync',
+      () async {
+        c.dispose();
+        c = containerFor(network);
+        await c.read(accountProvider.future);
+        (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+          SyncState(accountUuid: 'a', isSyncing: true),
+        );
+        api.cachedAddress = 'cached-$network';
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).value, 'cached-$network');
+        expect(api.networks, [network]);
+        expect(api.calls, 0);
+        expect(api.addressCalls, 0);
+      },
+    );
+
+    test(
+      '$network receive provider prepares its first address after sync',
+      () async {
+        c.dispose();
+        c = containerFor(network);
+        await c.read(accountProvider.future);
+        (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+          SyncState(accountUuid: 'a', isSyncComplete: true),
+        );
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          c.read(provider).value,
+          network == 'test' ? 'tutest-disposable' : 'turegtest-disposable',
+        );
+        expect(api.calls, 1);
+        expect(api.addressCalls, 1);
+        expect(api.networks, everyElement(network));
+      },
+    );
+  }
+
+  for (final network in ['main', 'test', 'regtest']) {
+    test(
+      '$network receive provider does not read without Bonsai support',
+      () async {
+        c.dispose();
+        c = containerFor(network, bonsai: false);
+        await c.read(accountProvider.future);
+        api.cachedAddress = 'must-not-display';
+        final provider = bonsaiReceiveAddressProvider('a');
+        final subscription = c.listen(provider, (_, _) {});
+        addTearDown(subscription.close);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(provider).value, isNull);
+        expect(api.cachedReads, 0);
+        expect(api.addressCalls, 0);
+      },
+    );
+  }
+
+  test(
+    'Receive and concurrent discovery share one complete provisioning pass',
+    () async {
+      api.gate = Completer<bool>();
+      final service = c.read(quantumSafeDiscoveryProvider);
+      final first = service.refresh('a');
+      final receive = c
+          .read(receiveAddressServiceProvider)
+          .loadBonsaiReceiveAddress('a');
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        first.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      expect(api.calls, 1);
+      api.gate!.complete(false);
+      await first;
+      expect(await receive, 'turegtest-disposable');
+      expect(api.calls, 2);
+      expect(api.secretCalls, 1);
+      expect(api.addressCalls, 1);
+      // An independent later refresh must not reuse a completed future.
+      await service.refresh('a');
+      expect(api.calls, 3);
+    },
+  );
+
+  test(
+    'cached Receive returns while discovery is blocked without issuing',
+    () async {
+      api.cachedAddress = 'cached-a';
+      api.gate = Completer<bool>();
+      final discovery = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      await api.started.future;
+      expect(
+        await c
+            .read(receiveAddressServiceProvider)
+            .loadBonsaiReceiveAddress('a'),
+        'cached-a',
+      );
+      expect(api.addressCalls, 0);
+      expect(api.secretCalls, 0);
+      api.gate!.complete(true);
+      await discovery;
+    },
+  );
+
+  test(
+    'receive provider retains during sync and reacts to discovery and lock',
+    () async {
+      api.cachedAddress = 'cached-a';
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'cached-a');
+      (c.read(syncProvider.notifier) as FakeSyncNotifier).emit(
+        SyncState(accountUuid: 'a', isSyncing: true),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'cached-a');
+      api.cachedAddress = 'rotated-a';
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'rotated-a');
+      expect(api.calls, 0);
+      expect(api.addressCalls, 0);
+      (c.read(appSecurityProvider.notifier) as _Security).lockForTest();
+      expect(c.read(provider).value, isNull);
+    },
+  );
+
+  test(
+    'a completion during a cached read is coalesced into a fresh read',
+    () async {
+      api.cachedAddress = 'latest-a';
+      api.cachedReadGate = Completer<String?>();
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await api.cachedReadStarted.future;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      api.cachedReadGate!.complete('previous-a');
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'latest-a');
+      expect(api.cachedReads, 2);
+      api.failCachedRead = true;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'latest-a');
+      api.failCachedRead = false;
+      api.cachedAddress = null;
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, isNull);
+    },
+  );
+
+  test('late reads cannot publish after an account round trip', () async {
+    api.cachedAddress = 'current-a';
+    api.cachedReadGate = Completer<String?>();
+    final provider = bonsaiReceiveAddressProvider('a');
+    final subscription = c.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    await api.cachedReadStarted.future;
+    final accounts = c.read(accountProvider.notifier) as _Accounts;
+    accounts.activate('b');
+    expect(c.read(provider).value, isNull);
+    accounts.activate('a');
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'current-a');
+    api.cachedReadGate!.complete('obsolete-a');
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).value, 'current-a');
+  });
+
+  test(
+    'Move in preparation keeps discovery even with a cached receiver',
+    () async {
+      api.cachedAddress = 'cached-a';
+      expect(
+        await c
+            .read(receiveAddressServiceProvider)
+            .prepareBonsaiReceiveAddress('a'),
+        'turegtest-disposable',
+      );
+      expect(api.calls, 1);
+      expect(api.addressCalls, 1);
+      expect(api.cachedReads, 0);
+    },
+  );
+
+  test(
+    'reset drains an accepted cache-only read before deleting the DB',
+    () async {
+      api.cachedReadGate = Completer<String?>();
+      final read = c
+          .read(receiveAddressServiceProvider)
+          .readCachedBonsaiReceiveAddress('a');
+      await api.cachedReadStarted.future;
+      final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+      var drained = false;
+      final drain = lifecycle.quiesceAndDrain().then((_) => drained = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(drained, isFalse);
+      api.cachedReadGate!.complete('cached-a');
+      expect(await read, 'cached-a');
+      await drain;
+      expect(drained, isTrue);
+      lifecycle.resume();
+    },
+  );
+
+  test('lock during seedless discovery prevents any secret use', () async {
+    api.gate = Completer<bool>();
+    final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+    final assertion = expectLater(work, throwsStateError);
+    await Future.any([
+      api.started.future.timeout(const Duration(seconds: 3)),
+      work.then(
+        (_) => throw StateError('Discovery returned before native call'),
+      ),
+    ]);
+    (c.read(appSecurityProvider.notifier) as _Security).lockForTest();
+    api.gate!.complete(false);
+    await assertion;
+    expect(api.secretCalls, 0);
+  });
+
+  test(
+    'account switch during discovery prevents credentials for the old account',
+    () async {
+      api.gate = Completer<bool>();
+      final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      final assertion = expectLater(work, throwsStateError);
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        work.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      (c.read(accountProvider.notifier) as _Accounts).activate('b');
+      api.gate!.complete(false);
+      await assertion;
+      expect(api.secretCalls, 0);
+    },
+  );
+
+  test(
+    'endpoint change rejects the stale discovery without requesting secrets',
+    () async {
+      api.gate = Completer<bool>();
+      final work = c.read(quantumSafeDiscoveryProvider).refresh('a');
+      final assertion = expectLater(work, throwsStateError);
+      await Future.any([
+        api.started.future.timeout(const Duration(seconds: 3)),
+        work.then(
+          (_) => throw StateError('Discovery returned before native call'),
+        ),
+      ]);
+      (c.read(rpcEndpointFailoverProvider.notifier) as _Failover)
+          .changeEndpoint();
+      api.gate!.complete(false);
+      await assertion;
+      expect(api.secretCalls, 0);
+    },
+  );
+
+  test('reset drain covers Receive through the address issuance', () async {
+    api.addressGate = Completer<String?>();
+    final receive = c
+        .read(receiveAddressServiceProvider)
+        .loadBonsaiReceiveAddress('a');
+    await api.addressStarted.future;
+    var drained = false;
+    final lifecycle = c.read(quantumSafeOperationLifecycleProvider);
+    final drain = lifecycle.quiesceAndDrain().then((_) => drained = true);
+    await Future<void>.delayed(Duration.zero);
+    expect(drained, isFalse);
+    await expectLater(
+      c.read(quantumSafeDiscoveryProvider).refresh('a'),
+      throwsStateError,
+    );
+    api.addressGate!.complete('turegtest-disposable');
+    await receive;
+    await drain;
+    expect(drained, isTrue);
+    lifecycle.resume();
+  });
+
+  group('Ledger discovery on desktop', () {
+    setUp(() async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      c.dispose();
+      c = containerFor('test');
+      await c.read(accountProvider.future);
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.ledger,
+      );
+    });
+
+    test(
+      'stored public keys suffice without a connected Ledger or cached version',
+      () async {
+        await c.read(syncProvider.future);
+        final result = await c
+            .read(syncProvider.notifier)
+            .runWithAuthoritativeSpendable(
+              accountUuid: 'a',
+              quantumSafe: true,
+              operation: () async => 'ready',
+            );
+        expect(result, 'ready');
+        expect(api.networks, ['test']);
+        expect(api.deviceReads, 0);
+        expect(api.refills, 0);
+        expect(api.secretCalls, 0);
+      },
+    );
+
+    test('a stored key waits for discovery without another approval', () async {
+      api.storedKey = true;
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<HardwareAddressSyncPending>());
+      api.cachedAddress = 'issued-a';
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'issued-a');
+      expect(api.deviceReads, 0);
+      expect(api.refills, 0);
+    });
+
+    test(
+      'Receive and sync cannot prompt before or after a failed request',
+      () async {
+        api.keysMissing = true;
+        final provider = bonsaiReceiveAddressProvider('a');
+        final sub = c.listen(provider, (_, _) {});
+        addTearDown(sub.close);
+        await c.read(syncProvider.future);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          c.read(provider).error,
+          isA<HardwareAddressPreparationRequired>(),
+        );
+        await c.read(quantumSafeDiscoveryProvider).refresh('a');
+        expect(api.deviceReads, 0);
+        expect(api.refills, 0);
+
+        await c.read(provider.notifier).prepareAddress();
+        expect(c.read(provider).hasError, isTrue);
+        expect(api.deviceReads, 1);
+        api.connected = true;
+        final sync = c.read(syncProvider.notifier) as FakeSyncNotifier;
+        sync.emit(SyncState(accountUuid: 'a', isSyncing: true));
+        sync.emit(SyncState(accountUuid: 'a', isSyncComplete: true));
+        c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+        await Future<void>.delayed(Duration.zero);
+        expect(api.deviceReads, 1);
+        expect(api.refills, 0);
+
+        await c.read(provider.notifier).prepareAddress();
+        expect(c.read(provider).value, 'tutest-disposable');
+        expect(api.refills, 1);
+        expect(api.secretCalls, 0);
+      },
+    );
+
+    test('only an explicit send can request missing hardware keys', () async {
+      await c.read(syncProvider.future);
+      api.keysMissing = api.connected = true;
+      for (final explicit in [false, true]) {
+        await c
+            .read(syncProvider.notifier)
+            .runWithAuthoritativeSpendable(
+              accountUuid: 'a',
+              quantumSafe: true,
+              prepareHardwareKeys: explicit,
+              operation: () async {},
+            );
+        expect(api.refills, explicit ? 1 : 0);
+      }
+      expect(api.secretCalls, 0);
+    });
+
+    test('a failed index lookup does not start key provisioning', () async {
+      api.gate = Completer<bool>();
+      final check = expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsException,
+      );
+      await api.started.future;
+      api.gate!.completeError(Exception('network unavailable'));
+      await check;
+      expect(api.deviceReads, 0);
+      expect(api.secretCalls, 0);
+    });
+  });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    test('Ledger background discovery on $platform never opens BLE', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.ledger,
+      );
+      api.keysMissing = true;
+      await c.read(quantumSafeDiscoveryProvider).refresh('a');
+      expect(api.calls, 1);
+      expect(api.deviceReads, 0);
+      expect(api.refills, 0);
+      expect(api.secretCalls, 0);
+    });
+  }
+
+  test('Keystone is refused before network discovery without hardware vault '
+      'signing', () async {
+    c.dispose();
+    c = containerFor('regtest', bonsaiHardware: false);
+    await c.read(accountProvider.future);
+    (c.read(accountProvider.notifier) as _Accounts).hardware(
+      HardwareSignerKind.keystone,
+    );
+    await expectLater(
+      c.read(quantumSafeDiscoveryProvider).refresh('a'),
+      throwsStateError,
+    );
+    expect(api.calls, 0);
+  });
+
+  test(
+    'Keystone discovery that needs keys asks the device, not a seed',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.gate = Completer<bool>()..complete(false);
+      await expectLater(
+        c.read(quantumSafeDiscoveryProvider).refresh('a'),
+        throwsA(isA<KeystoneBonsaiKeysNeeded>()),
+      );
+      expect(api.calls, 1);
+      expect(api.secretCalls, 0);
+    },
+  );
+
+  test(
+    'Keystone Receive retries a failed load and keeps its key request',
+    () async {
+      (c.read(accountProvider.notifier) as _Accounts).hardware(
+        HardwareSignerKind.keystone,
+      );
+      api.keysMissing = true;
+      api.gate = Completer<bool>();
+      final provider = bonsaiReceiveAddressProvider('a');
+      final subscription = c.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await api.started.future;
+      api.gate!.completeError(StateError('offline'));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isStateError);
+      (c.read(syncProvider.notifier) as FakeSyncNotifier)
+          .reportFollowupUpdated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+      c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+    },
+  );
+}
+
+class _Accounts extends AccountNotifier {
+  @override
+  AccountState build() => const AccountState(
+    accounts: [
+      AccountInfo(uuid: 'a', name: 'A', order: 0),
+      AccountInfo(uuid: 'b', name: 'B', order: 1),
+    ],
+    activeAccountUuid: 'a',
+  );
+  void activate(String id) =>
+      state = AsyncData(state.requireValue.copyWith(activeAccountUuid: id));
+  void hardware(HardwareSignerKind kind) => state = AsyncData(
+    AccountState(
+      accounts: [
+        AccountInfo(
+          uuid: 'a',
+          name: 'Hardware',
+          order: 0,
+          isHardware: true,
+          hardwareSignerKind: kind,
+        ),
+      ],
+      activeAccountUuid: 'a',
+    ),
+  );
+  @override
+  Future<Uint8List?> getMnemonicBytesForAccount(String uuid) async =>
+      Uint8List.fromList([1, 2, 3]);
+}
+
+class _Security extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+  void lockForTest() => state = state.copyWith(isUnlocked: false);
+  @override
+  String requireSessionPasswordForNativeSecretUse() =>
+      'disposable-test-password';
+}
+
+class _Endpoint extends RpcEndpointNotifier {
+  @override
+  RpcEndpointConfig build() => ref.read(appBootstrapProvider).rpcEndpointConfig;
+}
+
+class _Failover extends RpcEndpointFailoverNotifier {
+  @override
+  RpcEndpointFailoverState build() {
+    final endpoint = ref.read(rpcEndpointProvider);
+    return RpcEndpointFailoverState(
+      primary: endpoint,
+      current: endpoint,
+      fallbackCandidates: const [],
+    );
+  }
+
+  @override
+  Future<RpcEndpointConfig> ensureReady() async => state.current;
+  void changeEndpoint() => state = state.copyWith(
+    current: state.current.copyWith(lightwalletdUrl: 'http://127.0.0.1:19068'),
+  );
+}
+
+class _Api implements RustLibApi {
+  int deviceReads = 0, refills = 0;
+  bool connected = false;
+  int calls = 0, secretCalls = 0, addressCalls = 0;
+  final networks = <String>[];
+  bool storedKey = false;
+  String? cachedAddress;
+  int cachedReads = 0;
+  bool failCachedRead = false;
+  bool keysMissing = false;
+  Completer<String?>? cachedReadGate;
+  Completer<void> cachedReadStarted = Completer<void>();
+  Completer<bool>? gate;
+  Completer<String?>? addressGate;
+  Completer<void> started = Completer<void>(),
+      addressStarted = Completer<void>();
+  void reset() {
+    deviceReads = refills = 0;
+    connected = false;
+    storedKey = false;
+    networks.clear();
+    cachedAddress = null;
+    cachedReads = 0;
+    failCachedRead = false;
+    keysMissing = false;
+    cachedReadGate = null;
+    cachedReadStarted = Completer<void>();
+    calls = 0;
+    secretCalls = 0;
+    addressCalls = 0;
+    gate = null;
+    addressGate = null;
+    started = Completer<void>();
+    addressStarted = Completer<void>();
+  }
+
+  @override
+  Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async {
+    deviceReads++;
+    if (!connected) throw StateError('No Ledger device');
+    return const LedgerDeviceApp(appName: 'Zcash Test', appVersion: '1.0.0');
+  }
+
+  @override
+  Future<bool> crateApiLedgerLedgerBonsaiRefresh({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required String accountUuid,
+    required String appVersion,
+  }) async {
+    expect(appVersion, '1.0.0');
+    expect(accountUuid, 'a');
+    refills++;
+    return true;
+  }
+
+  @override
+  Future<bool> crateApiSyncRefreshBonsaiAccount({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required String accountUuid,
+    Uint8List? mnemonicBytes,
+    String? password,
+  }) async {
+    networks.add(network);
+    calls++;
+    if (!started.isCompleted) started.complete();
+    if (mnemonicBytes != null || password != null) {
+      secretCalls++;
+      return true;
+    }
+    return calls == 1 && gate != null ? gate!.future : !keysMissing;
+  }
+
+  @override
+  Future<bool> crateApiWalletHasHardwareReceiveKey({
+    required String dbPath,
+    required String accountUuid,
+  }) async => storedKey;
+
+  @override
+  Future<String?> crateApiWalletGetCachedBonsaiReceiveAddress({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+  }) async {
+    networks.add(network);
+    cachedReads++;
+    if (!cachedReadStarted.isCompleted) cachedReadStarted.complete();
+    if (failCachedRead) throw StateError('cached read failed');
+    return cachedReads == 1 && cachedReadGate != null
+        ? cachedReadGate!.future
+        : cachedAddress;
+  }
+
+  @override
+  Future<String?> crateApiWalletGetBonsaiReceiveAddress({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    Uint8List? mnemonicBytes,
+  }) async {
+    networks.add(network);
+    addressCalls++;
+    if (!addressStarted.isCompleted) addressStarted.complete();
+    final address = addressGate == null
+        ? (network == 'test' ? 'tutest-disposable' : 'turegtest-disposable')
+        : await addressGate!.future;
+    cachedAddress = address;
+    return address;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Paths extends Fake
+    with MockPlatformInterfaceMixin
+    implements PathProviderPlatform {
+  _Paths(this.path);
+  final String path;
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}

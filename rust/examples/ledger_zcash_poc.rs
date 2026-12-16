@@ -27,7 +27,8 @@ fn run() -> Result<(), String> {
                 .unwrap_or("0")
                 .parse::<u32>()
                 .map_err(|_| "Account index must be a non-negative integer".to_string())?;
-            println!("{}", ledger::get_ufvk(account_index, None)?);
+            // 133 is the Mainnet coin type, the one the installed Zcash app serves.
+            println!("{}", ledger::get_ufvk(account_index, 133, None)?);
             Ok(())
         }
         Some("sign") => {
@@ -43,6 +44,7 @@ fn run() -> Result<(), String> {
                     memo_hash: false,
                     nu7_branch: true,
                     orchard_to_ironwood: true,
+                    user_address: false,
                 },
                 None,
             )?;

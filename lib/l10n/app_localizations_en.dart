@@ -2628,6 +2628,47 @@ class AppLocalizationsEn extends AppLocalizations {
       'It helps us import your wallet faster.';
 
   @override
+  String get keystoneBonsaiAddressBody =>
+      'Vizor needs a public key from your Keystone to show your vault address.';
+
+  @override
+  String get keystoneBonsaiAddressTitle => 'Set up your address';
+
+  @override
+  String get keystoneBonsaiKeysBody =>
+      'Scan this QR with your Keystone. Then scan the keys it shows.';
+
+  @override
+  String get keystoneBonsaiKeysFailed =>
+      'Keystone\'s keys couldn\'t be saved. Scan the QR again.';
+
+  @override
+  String get keystoneBonsaiKeysScan => 'Scan keys';
+
+  @override
+  String get keystoneBonsaiKeysTitle => 'Share Post-quantum keys';
+
+  @override
+  String get keystoneBonsaiOpenCamera => 'Open camera';
+
+  @override
+  String get keystoneBonsaiRequestTitle => 'Share a public key';
+
+  @override
+  String get keystoneBonsaiScanRequest =>
+      'Point your Keystone camera at this QR code.';
+
+  @override
+  String get keystoneBonsaiScanResponse =>
+      'Open this computer’s camera and scan the QR code on your Keystone.';
+
+  @override
+  String get keystoneBonsaiScanWithVizor => 'Scan with Vizor';
+
+  @override
+  String get keystoneBonsaiShare => 'Share public key';
+
+  @override
   String get keystoneCameraDeniedTitle => 'You\'ve denied the Camera access';
 
   @override
@@ -2823,6 +2864,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerAppUpdateRequiredTitle => 'Ledger app update required';
+
+  @override
+  String get ledgerApproveShareAccountKeys =>
+      'Approve sharing your viewing key and Bonsai public key with Vizor.';
+
+  @override
+  String ledgerApproveShareAccountKeysForAccount(String number) {
+    return 'Approve sharing the viewing key and Bonsai public key for Account #$number.';
+  }
 
   @override
   String get ledgerApproveShareViewingKey =>
@@ -3073,6 +3123,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ledgerCleanupFailed => 'Could not finish cleanup. Try again.';
 
   @override
+  String get ledgerCombinedExportUpdate =>
+      'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.';
+
+  @override
   String get ledgerComeBackFindLedger =>
       'Keep your Ledger unlocked, then select Find Ledger below.';
 
@@ -3235,6 +3289,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerFailureMsgReopenZcash => 'Close and reopen the Zcash app.';
+
+  @override
+  String get ledgerFailureMsgReviewRefused =>
+      'The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.';
 
   @override
   String get ledgerFailureMsgSaplingRecipient =>
@@ -3851,6 +3909,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerStatusStillSearching => 'Still searching nearby…';
+
+  @override
+  String get ledgerStepApproveAccountKeys => 'Approve key sharing';
 
   @override
   String get ledgerStepApproveViewingKey => 'Approve viewing key';
@@ -8613,7 +8674,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get poolTransparent => 'Transparent';
 
   @override
+  String get postQuantumAvailable => 'Available';
+
+  @override
+  String get postQuantumCheckingFee => 'Checking the fee…';
+
+  @override
   String get postQuantumConfirm => 'Confirm';
+
+  @override
+  String get postQuantumDepositFailed => 'Deposit failed';
 
   @override
   String get postQuantumDepositFrom => 'Deposit from';
@@ -8623,6 +8693,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumEntireBalance => 'Entire balance';
+
+  @override
+  String get postQuantumFeeShortfall =>
+      'Not enough ZEC to cover the amount and fee.';
+
+  @override
+  String get postQuantumFeeUnavailable =>
+      'Couldn’t estimate the fee. Check your connection and try again.';
+
+  @override
+  String get postQuantumFinishingSync => 'Finishing sync…';
 
   @override
   String postQuantumFromPool(String pool) {
@@ -8654,16 +8735,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumProtectedTitle => 'Protected against quantum computers';
 
   @override
+  String postQuantumSignerLimit(String device, String amount) {
+    return '$device can’t sign the full amount at once. Move up to $amount now and the rest in a separate transaction.';
+  }
+
+  @override
   String postQuantumToPool(String pool) {
     return 'To $pool';
   }
 
   @override
+  String get postQuantumTransactionTooLarge =>
+      'This transaction is too large. Try a smaller amount.';
+
+  @override
   String get postQuantumUpgrade => 'Zcash Bonsai Update';
+
+  @override
+  String postQuantumUseAmount(String amount) {
+    return 'Use $amount';
+  }
 
   @override
   String get postQuantumVisible =>
       'Assets in the post-quantum vault are not shielded, and are visible onchain';
+
+  @override
+  String get postQuantumWithdrawFailed => 'Withdrawal failed';
 
   @override
   String get postQuantumWithdrawMobileTitle => 'Withdraw from post-quantum';
@@ -8924,6 +9022,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveLegacy => 'Legacy';
 
   @override
+  String get receivePrepareAddress => 'Prepare address';
+
+  @override
+  String get receivePrepareLedgerBody =>
+      'Approve on your Ledger to prepare a Quantum-Safe address.';
+
+  @override
   String get receiveQrSaveFailed =>
       'We couldn\'t save the QR image. Try another folder, or copy the request link instead.';
 
@@ -9023,6 +9128,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String receiveShowPoolAddress(String pool) {
     return 'Show $pool address';
   }
+
+  @override
+  String get receiveSyncingAddress => 'Syncing your address…';
 
   @override
   String receiveTitle(String ticker) {
@@ -9169,6 +9277,16 @@ class AppLocalizationsEn extends AppLocalizations {
       'Some parts of this transaction were sent. Open Activity to see what went through before you try again.';
 
   @override
+  String sendErrorQuantumSafeSignerLimit(
+    String device,
+    String coins,
+    String needed,
+    String amount,
+  ) {
+    return 'Your $device can sign up to $coins coins in one payment. This one needs $needed. You can send up to $amount now.';
+  }
+
+  @override
   String get sendErrorRejectedTryAgain =>
       'The network rejected this transaction. Try again.';
 
@@ -9271,6 +9389,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendKeystoneScanHoldSteady =>
       'Hold the QR code steady in front of your camera';
+
+  @override
+  String sendKeystoneScanLongReply(int minutes, String coins) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: '$minutes minutes',
+      one: '1 minute',
+    );
+    return 'Scanning takes about $_temp0 for $coins coins. Hold your Keystone steady in front of the camera.';
+  }
 
   @override
   String get sendKeystoneScanNow =>
@@ -9584,6 +9713,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendQuantumSafeInsufficient => 'Insufficient post-quantum balance';
 
   @override
+  String get sendQuantumSafeIronwoodRequired =>
+      'Choose a unified address with an Ironwood receiver to send Quantum-Safe funds.';
+
+  @override
+  String get sendQuantumSafeLedgerInsufficient =>
+      'Not enough spendable Quantum-Safe funds.';
+
+  @override
+  String get sendQuantumSafeLedgerUpdate =>
+      'Update the Zcash Test app on your Ledger to a build that supports Ironwood shielding.';
+
+  @override
   String get sendQuantumSafeMemoUnsupported =>
       'Messages aren’t supported for this post-quantum transfer.';
 
@@ -9678,6 +9819,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendReviewRequestedBy => 'Requested by';
 
   @override
+  String get sendReviewSigningTime => 'Signing time';
+
+  @override
+  String sendReviewSigningTimeMinutes(int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: 'About $minutes min',
+      one: 'About 1 min',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendReviewSigningTimeSeconds(String seconds) {
+    return 'About $seconds s';
+  }
+
+  @override
   String get sendReviewTitle => 'Review send';
 
   @override
@@ -9756,6 +9916,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendStatusFailureSummary(String amount, String recipient) {
     return '$amount to $recipient';
   }
+
+  @override
+  String get sendStatusLedgerAlmostDone => 'Almost done';
+
+  @override
+  String get sendStatusLedgerKeepConnected => 'Keep your Ledger connected';
+
+  @override
+  String get sendStatusLedgerReviewAndHold =>
+      'Review the payment on your Ledger, then hold to sign';
+
+  @override
+  String get sendStatusLedgerSigning => 'Signing';
+
+  @override
+  String get sendStatusLedgerSigningDetail =>
+      'Generating post-quantum signatures';
+
+  @override
+  String sendStatusLedgerTimeLeft(String seconds) {
+    return 'About $seconds seconds left';
+  }
+
+  @override
+  String get sendStatusLedgerTitle => 'Send in progress';
 
   @override
   String get sendStatusMobileConfirmSoon =>

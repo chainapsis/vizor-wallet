@@ -7,6 +7,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/send/screens/keystone_send_scan_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/keystone_voting_scan_screen.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -51,6 +52,8 @@ ProviderContainer _container() {
       // The desktop shell around the scan pane reads sync state, and the real
       // notifier calls into Rust when the container is disposed.
       syncProvider.overrideWith(FakeSyncNotifier.new),
+      // Keep the sidebar's NU8 polling timer out of the scanner fixture.
+      postQuantumRuntimeActiveProvider.overrideWith((_) async => true),
     ],
   );
   addTearDown(container.dispose);

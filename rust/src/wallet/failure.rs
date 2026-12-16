@@ -66,6 +66,23 @@ pub enum FailureCode {
     /// From NU8 a transaction cannot add value to the Sapling pool, so this
     /// payment can never be sent. The recipient needs another address.
     SaplingDepositAfterNu8,
+    /// A Quantum-Safe payment that spends more coins than the account's
+    /// hardware wallet signs in one payment.
+    QuantumSafeSignerLimit(SignerLimit),
+}
+
+/// How far a hardware wallet's limit on coins per Quantum-Safe payment
+/// falls short, and what fits instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignerLimit {
+    /// The device's name, such as "Keystone".
+    pub device: &'static str,
+    /// The most coins of this account the device signs in one payment.
+    pub coins: u32,
+    /// The coins this payment needs.
+    pub needed: u32,
+    /// The most the account can send now, in zatoshis.
+    pub sendable_zatoshi: u64,
 }
 
 /// An error message, and what the caller should do about it when that is

@@ -1,6 +1,11 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+
+import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/mobile/mobile_ledger_bonsai_host.dart';
+
 import '../../support/test_l10n.dart';
 import 'dart:async';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
@@ -54,6 +59,129 @@ class _PairingEvidenceBle extends fixture.FakeBle
 }
 
 void main() {
+  testWidgets('review refusal fits the mobile signing surface with retry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var retries = 0;
+    final c = fixture.containerFor(fixture.FakeBle(), fixture.FakeAccounts());
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: harness(
+          MobileLedgerSigningSurface(
+            canLeave: true,
+            onBack: () {},
+            child: LedgerSigningModal(
+              phase: LedgerSigningModalPhase.failed,
+              accountUuid: 'a',
+              failure: LedgerSigningFailurePresentation(
+                title: testL10n.commonLedgerNeedsAttention,
+                statusLabel: testL10n.commonActionNeeded,
+                actionNeeded: true,
+                message: testL10n.ledgerFailureMsgReviewRefused,
+                showDeviceAppPrompt: false,
+                actionLabel: testL10n.commonTryAgain,
+              ),
+              onCancel: () {},
+              onFailureAction: () => retries++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await frames(tester);
+    expect(find.text(testL10n.ledgerFailureMsgReviewRefused), findsOneWidget);
+    await tester.tap(find.text(testL10n.commonTryAgain));
+    expect(retries, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Only a pre-sign cancellation or review refusal returns to the vault', () {
+    const cancel = LedgerMobileException(
+      LedgerMobileFailure.cancelled,
+      'Cancelled',
+    );
+    const refusal =
+        'ledger_status_6985: Ledger refused the payment. It was either rejected or unverifiable.';
+    expect(
+      ledgerReviewReturn(cancel, started: false, reviewing: false),
+      LedgerReviewReturn.cancelled,
+    );
+    expect(ledgerReviewReturn(cancel, started: true, reviewing: false), isNull);
+    expect(
+      ledgerReviewReturn(refusal, started: true, reviewing: true),
+      LedgerReviewReturn.notAccepted,
+    );
+    expect(
+      ledgerReviewReturn(refusal, started: true, reviewing: false),
+      isNull,
+    );
+    expect(
+      ledgerReviewReturn('ledger_status_6a80', started: true, reviewing: true),
+      isNull,
+    );
+  });
+  for (final cancel in [false, true]) {
+    testWidgets('PQ picker above router resolves selection (cancel=$cancel)', (
+      tester,
+    ) async {
+      final c = fixture.containerFor(
+        fixture.FakeBle(),
+        fixture.FakeAccounts(
+          initial: fixture.account.copyWith(ledgerDeviceId: fixture.device.id),
+        ),
+        platform: TargetPlatform.iOS,
+      );
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            builder: (_, child) => AppTheme(
+              data: AppThemeData.light,
+              child: MobileLedgerBonsaiHost(child: child!),
+            ),
+            home: const Scaffold(),
+          ),
+        ),
+      );
+      var calls = 0;
+      final result = c.read(ledgerBonsaiTransportProvider).run('a', (
+        version,
+        ble,
+      ) async {
+        expectSync(ble, isNotNull);
+        calls++;
+        return 'signed';
+      });
+      final done = expectLater(
+        result,
+        cancel ? throwsA(anything) : completion('signed'),
+      );
+      await frames(tester);
+      expect(find.text('Ledger Flex'), findsOneWidget);
+      expect(calls, 0);
+      if (cancel) {
+        tester
+            .widget<MobileLedgerSigningSurface>(
+              find.byType(MobileLedgerSigningSurface),
+            )
+            .onBack();
+      } else {
+        await tester.tap(find.text('Ledger Flex'));
+      }
+      await frames(tester);
+      expect(c.read(ledgerDeviceSelectionProvider), isNull);
+      expect(calls, cancel ? 0 : 1);
+      await done;
+    });
+  }
   testWidgets(
     'Android late key loss updates the existing recovery sheet only',
     (tester) async {

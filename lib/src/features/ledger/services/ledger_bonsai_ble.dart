@@ -1,0 +1,121 @@
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../rust/api/ledger.dart' as rust;
+import '../ledger_capability.dart';
+import 'ledger_app_readiness_service.dart';
+import 'ledger_connection_service.dart';
+import 'ledger_device_request.dart';
+import 'ledger_device_selection.dart';
+import 'ledger_mobile_ble_service.dart';
+import 'ledger_signing_status_gate.dart';
+
+/// A Rust stream must never continue on a replacement BLE connection. Report
+/// the transport error to the initiating UI after Rust releases its resources.
+class LedgerBonsaiBle {
+  LedgerBonsaiBle(this.mobile, this.check)
+    : _id = mobile.connectedDeviceId,
+      _epoch = _connectionEpoch(mobile);
+  static int? _connectionEpoch(LedgerMobileBleService service) =>
+      service is MethodChannelLedgerMobileBleService
+      ? service.connectionEpoch
+      : null;
+
+  final int? _epoch;
+  final LedgerMobileBleService mobile;
+  final void Function() check;
+  final String? _id;
+  Object? _error;
+  bool _closed = false;
+
+  void _requireCurrent() {
+    check();
+    if (_closed ||
+        _error != null ||
+        _id == null ||
+        _connectionEpoch(mobile) != _epoch ||
+        mobile.connectedDeviceId != _id) {
+      throw const LedgerMobileException(
+        LedgerMobileFailure.disconnected,
+        'Ledger disconnected.',
+      );
+    }
+  }
+
+  Future<Uint8List> exchange(rust.LedgerApduCommand command) async {
+    try {
+      _requireCurrent();
+      final transport = mobile;
+      final response = transport is MethodChannelLedgerMobileBleService
+          ? await transport.exchangeBonsaiPacket(command)
+          : (await transport.exchangeApdus([command])).single;
+      _requireCurrent();
+      return response;
+    } catch (error) {
+      _error ??= error;
+      // Rust treats an empty response as a failed exchange, never as approval.
+      return Uint8List(0);
+    }
+  }
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    try {
+      _requireCurrent();
+      final value = await action();
+      if (_error case final error?) throw error;
+      return value;
+    } catch (error) {
+      throw _error ?? error;
+    } finally {
+      _closed = true;
+    }
+  }
+}
+
+typedef LedgerBonsaiAction<T> =
+    Future<T> Function(String version, LedgerBonsaiBle? ble);
+
+/// Select and verify the account before requesting any PQ keys or signatures.
+final ledgerBonsaiTransportProvider = Provider(
+  (ref) => LedgerBonsaiTransport(ref),
+);
+
+class LedgerBonsaiTransport {
+  LedgerBonsaiTransport(this.ref);
+  final Ref ref;
+  Future<T> run<T>(
+    String account,
+    LedgerBonsaiAction<T> action, {
+    bool discovery = false,
+    bool inlinePicker = false,
+    void Function()? checkCancelled,
+  }) async {
+    ref.read(ledgerStaticCapabilityProvider).requireSupported();
+    final check = ref.read(ledgerDeviceRequestsProvider).capture();
+    if (!isLedgerMobilePlatform(ref.read(ledgerTargetPlatformProvider))) {
+      final version = discovery
+          ? (await rust.ledgerDeviceApp()).appVersion
+          : await ref
+                .read(ledgerAppReadinessServiceProvider)
+                .waitForOpenApp(checkCancelled: checkCancelled);
+      check();
+      return action(version, null);
+    }
+    final gate = ref.read(ledgerMobileSigningStatusGateProvider);
+    final connection = ref.read(ledgerConnectionServiceProvider);
+    return LedgerConnectionScope(useBonsaiPicker: !inlinePicker).run(
+      () => connection.run(
+        accountUuid: account,
+        usb: () => throw UnsupportedError('Ledger USB unavailable on mobile'),
+        bluetooth: (mobile) async {
+          check();
+          final version = ref.read(ledgerAppReadinessStateProvider).version;
+          if (version == null) throw StateError('Ledger app not verified');
+          final ble = LedgerBonsaiBle(mobile, check);
+          return gate.run(() => ble.run(() => action(version, ble)));
+        },
+      ),
+    );
+  }
+}

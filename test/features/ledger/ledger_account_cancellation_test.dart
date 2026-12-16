@@ -101,6 +101,7 @@ class _Api extends RustLibApi {
   late Completer<void> started;
   @override
   Future<LedgerUfvkApduPlan> crateApiLedgerLedgerBuildUfvkApduPlan({
+    required String network,
     required int accountIndex,
   }) {
     started.complete();

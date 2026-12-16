@@ -21,11 +21,13 @@ import 'package:zcash_wallet/src/features/receive/services/request_qr_export.dar
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/request/request_qr_surface.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
@@ -234,6 +236,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Ledger missing its key offers only the Ledger action', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: _ledgerBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(_MissingLedgerKey.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(testL10n.receivePrepareLedgerBody), findsOneWidget);
+    expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
+    expect(
+      find
+          .byKey(const ValueKey('receive_prepare_ledger_address'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(copy, findsNothing);
+  });
+
+  testWidgets('Keystone keeps Copy and Share aligned across address tabs', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: _hardwareBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(_MissingKeystoneKeys.new),
+        ],
+      ),
+    );
+    await tester.pump();
+    final copy = find.byKey(const ValueKey('receive_copy_address_button'));
+    final bounds = tester.getRect(copy);
+    await tester.tap(find.text('Transparent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final label = find.text(testL10n.keystoneBonsaiShare);
+    final button = find.ancestor(of: label, matching: find.byType(AppButton));
+    expect(label.hitTestable(), findsOneWidget);
+    expect(tester.getRect(button), bounds);
+    expect(copy, findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('receive_transparent_kind_legacy')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getRect(copy), bounds);
+    expect(label, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('refreshes transparent receive address even when cached', (
     tester,
@@ -1768,6 +1840,24 @@ const _freshTransparentAddress =
     't1freshtransparentaddress222222222222222222222222222222222222';
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
+
+class _MissingLedgerKey extends BonsaiReceiveAddressNotifier {
+  _MissingLedgerKey(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    const HardwareAddressPreparationRequired(),
+    StackTrace.current,
+  );
+}
+
+class _MissingKeystoneKeys extends BonsaiReceiveAddressNotifier {
+  _MissingKeystoneKeys(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() =>
+      AsyncError(const KeystoneBonsaiKeysNeeded(), StackTrace.current);
+}
 
 class _FakeReceiveAddressService extends ReceiveAddressService {
   _FakeReceiveAddressService(super.ref);
