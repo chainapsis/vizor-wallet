@@ -643,10 +643,11 @@ without granting funds. Tests use the trusted fixture, not the library's
   leaving keeps the reservation through the bounded RPC attempt, and holds of
   250 ms or more are logged. Chained TEX inputs
   must name an existing output of an earlier finalized transaction in the batch.
-  A rejected transaction is stored like an ambiguous one, because the server
-  already holds it; a rejected TEX first round, or a transaction without an
-  expiry height, persists nothing. Accepted or ambiguous prefixes retain existing
-  storage and recovery behavior. Cancellation drops the reservation.
+  A rejected transaction with an expiry height is stored like an ambiguous
+  one because the server already holds it. If TEX funding is rejected or its
+  reply is lost, both signed rounds are saved together. Sync retries them in
+  dependency order. If storage fails, the Ledger checkpoint remains available
+  for retry. Cancellation drops the reservation.
   After PCZT validation, exact stored mined rounds complete without an RPC or
   expiry rejection, after checking database compatibility. Unmined rounds retain
   expiry checks and retry their exact bytes. Wallet storage and Ledger outbox

@@ -1824,48 +1824,61 @@ async fn ambiguous_tex_funding_keeps_the_signed_payment_for_sync() {
 async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
-    let wallet = Wallet::funded(true);
-    wallet.checkpoint("tex", "send");
-    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
-    conn.execute_batch(&format!(
-        "CREATE TRIGGER refuse_payment BEFORE INSERT ON transactions WHEN NEW.txid = X'{}'
+    for kind in ["send", "swap_deposit"] {
+        let wallet = Wallet::funded(true);
+        wallet.checkpoint("tex", kind);
+        let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER refuse_payment BEFORE INSERT ON transactions WHEN NEW.txid = X'{}'
          BEGIN SELECT RAISE(ABORT, 'forced payment storage failure'); END;",
-        hex::encode(wallet.signed[1].tx.txid().as_ref())
-    ))
-    .unwrap();
-    let (url, service, handle) = server(205, 18).await;
-    let network = WalletNetwork::Regtest;
-    let failure = broadcast(&wallet.path, &url, network, "tex", None, None)
-        .await
-        .unwrap_err();
-    assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
-    assert_eq!(
-        list(&wallet.path, network, None).unwrap()[0].state,
-        STATE_SIGNED_PENDING_BROADCAST
-    );
-    let stored: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1)",
-            [wallet.signed[0].tx.txid().as_ref()],
-            |r| r.get(0),
-        )
+            hex::encode(wallet.signed[1].tx.txid().as_ref())
+        ))
         .unwrap();
-    assert!(
-        !stored,
-        "the funding insert must roll back with the payment"
-    );
-    conn.execute_batch("DROP TRIGGER refuse_payment").unwrap();
-    wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
-    *service.responses.lock().unwrap() = vec![0];
-    let result = broadcast(&wallet.path, &url, network, "tex", None, None)
-        .await
-        .unwrap();
-    assert_eq!(result.status, "broadcasted");
-    assert_eq!(
-        *service.submitted.lock().unwrap(),
-        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
-    );
-    handle.abort();
+        let (url, service, handle) = server(205, 18).await;
+        let network = WalletNetwork::Regtest;
+        let result = broadcast(&wallet.path, &url, network, "tex", None, None).await;
+        if kind == "send" {
+            let pending = result.unwrap();
+            assert_eq!(pending.status, "broadcast_unknown");
+            assert!(!pending.requires_ack);
+            assert!(result_reports_storage_failure(
+                pending.message.as_deref(),
+                &pending.notices
+            ));
+        } else {
+            let failure = result.unwrap_err();
+            assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+            assert!(failure.message.contains("Do not send again"));
+        }
+        assert!(acknowledge(&wallet.path, network, "tex").is_err());
+        assert_eq!(
+            list(&wallet.path, network, None).unwrap()[0].state,
+            STATE_SIGNED_PENDING_BROADCAST
+        );
+        let stored: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1)",
+                [wallet.signed[0].tx.txid().as_ref()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !stored,
+            "the funding insert must roll back with the payment"
+        );
+        conn.execute_batch("DROP TRIGGER refuse_payment").unwrap();
+        wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+        *service.responses.lock().unwrap() = vec![0];
+        let result = broadcast(&wallet.path, &url, network, "tex", None, None)
+            .await
+            .unwrap();
+        assert_eq!(result.status, "broadcasted");
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+        );
+        handle.abort();
+    }
 }
 
 #[tokio::test]

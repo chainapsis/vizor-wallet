@@ -2238,14 +2238,6 @@ async fn store_and_broadcast_pczts_inner(
     );
 
     if let Err(storage_error) = store_result {
-        if ledger
-            && total_count == 2
-            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
-        {
-            // Acknowledging a result would delete the only durable copy of
-            // the signed payment. Retry from the Ledger checkpoint instead.
-            return Err(retry_after_recovery(storage_error));
-        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });
