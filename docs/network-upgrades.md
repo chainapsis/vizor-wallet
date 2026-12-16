@@ -8,10 +8,8 @@ changes the block spacing, which only NU7 code handles.
 
 ## NU8 on mainnet
 
-The pinned Common revision predates the [ZIP 280](https://zips.z.cash/zip-0280)
-mainnet schedule. `WalletNetwork::Main` supplies the missing height. Once the
-pinned SDK includes it, verify the height matches and remove the mainnet
-override. Keep the activation boundary tests. Even when the schedule is complete, Vizor checks
+Common supplies the [ZIP 280](https://zips.z.cash/zip-0280) mainnet activation
+height of 3,685,000. Even when the schedule is complete, Vizor checks
 the selected server's `GetLightdInfo` against the tip before signing. A cached
 tip is only a hint. If the heights differ, the wallet reads both again on the
 same connection. A conflicting network, branch or activation stops the send.
@@ -24,9 +22,20 @@ The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. Hardware requires a known ID. A reviewed Quantum-Safe request
 must still match the live branch and fit its expiry window.
 
-Before submission and retry, the broadcast connection checks the signed NU8
-or unfamiliar ID. A mismatch leaves the original bytes pending for retry.
-Vizor never rewrites a signed transaction to follow a new ID.
+Before submitting or retrying a stored payment, Vizor checks the signed NU8
+or unfamiliar ID on the connection that will send it. A mismatch leaves the
+original bytes pending for retry. Vizor never rewrites a signed transaction
+to follow a new ID.
+
+For scheduled migration parts and denomination stages, the foreground wallet
+records a broadcast attempt only after the route and branch checks succeed.
+A failed check leaves any earlier attempt intact. Stopping migration or
+resubmission during these checks prevents the next submission, including a
+retry. Once an attempt is recorded, an uncertain network response still
+requires reconciliation before its inputs can be released.
+
+Immediate migration (software and Keystone) and the iOS background migration
+outbox use compiled activation heights and skip the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
