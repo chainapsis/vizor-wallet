@@ -94,7 +94,8 @@ const _mobileKeystoneStepOneProgress = 0.5;
 const _mobileKeystoneStepTwoProgress = 1.0;
 const _mobileKeystoneTitleTopGap = AppSpacing.s;
 const _mobileKeystoneQrPromptGap = AppSpacing.base;
-const _mobileKeystonePromptBlockHeight = 56.0;
+// Two 28px rows (the Keystone scan icon, then the help icon) and their gap.
+const _mobileKeystonePromptBlockHeight = 58.0;
 const _mobileKeystoneScanProgressHold = Duration(milliseconds: 360);
 const _mobileKeystoneLightText = Color(0xFFFFFFFF);
 const _mobileKeystoneOrange = Color(0xFFF98F0E);
