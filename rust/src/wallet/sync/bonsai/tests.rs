@@ -2443,7 +2443,7 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
     let b_fee = tex::fee(21.into()).unwrap().into_u64();
     assert_eq!(
         quote_pq(f.path(), &f.uuid, &to, Some(100_000)).unwrap(),
-        (100_000, 53_000 + b_fee)
+        (100_000, 10_000 + b_fee)
     );
     let (max, max_fee) = quote_pq(f.path(), &f.uuid, &to, None).unwrap();
     assert_eq!(max + max_fee, 1_000_000);
@@ -2453,7 +2453,7 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
     );
 
     let p = propose_pq(f.path(), &f.uuid, &to, 100_000, "send").unwrap();
-    assert_eq!(p.fee_zatoshi, 53_000 + b_fee);
+    assert_eq!(p.fee_zatoshi, 10_000 + b_fee);
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let result = execute(
         f.path(),
