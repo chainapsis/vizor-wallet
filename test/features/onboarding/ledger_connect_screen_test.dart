@@ -180,7 +180,7 @@ void main() {
         ufvk: 'late-account',
         seedFingerprint: [1],
         accountIndex: 0,
-        appVersion: '3.9.4',
+        appVersion: '3.12.0',
       ),
     );
     await tester.pump();
@@ -644,31 +644,40 @@ void main() {
     },
   );
 
-  testWidgets(
-    'unsupported combined key sharing offers an update without retry',
-    (tester) async {
-      await _setDesktopViewport(tester);
-      await tester.pumpWidget(
-        _harness(
-          connector: (_) => Future.error('ledger_combined_export_unsupported'),
-          importer:
-              ({
-                required name,
-                required account,
-                required birthdayHeight,
-                required profilePictureId,
-              }) async => fail('unexpected import'),
+  testWidgets('old app offers an update before sharing any account keys', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        connector: (_) => Future.error(
+          const LedgerAppReadinessException(
+            LedgerAppReadinessFailure.unsupportedVersion,
+            'Update required',
+            reason: LedgerAppReadinessReason.updateRequired,
+            requiredVersion: kMinimumLedgerZcashAppVersionForNewAccounts,
+          ),
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
-      await tester.pumpAndSettle();
-      expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
-      expect(find.text(testL10n.ledgerCombinedExportUpdate), findsOneWidget);
-      expect(find.text(testL10n.commonTryAgain), findsNothing);
-      expect(find.text(testL10n.commonBack), findsWidgets);
-    },
-  );
+        importer:
+            ({
+              required name,
+              required account,
+              required birthdayHeight,
+              required profilePictureId,
+            }) async => fail('unexpected import'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
+    expect(
+      find.text(testL10n.ledgerReadinessUpdateApp('3.12.0')),
+      findsOneWidget,
+    );
+    expect(find.text(testL10n.commonTryAgain), findsNothing);
+    expect(find.text(testL10n.commonBack), findsWidgets);
+  });
 
   testWidgets('shows an actionable device rejection without importing', (
     tester,
@@ -828,7 +837,7 @@ void main() {
         ufvk: 'auto-connect-ready',
         seedFingerprint: [1],
         accountIndex: 0,
-        appVersion: '3.9.4',
+        appVersion: '3.12.0',
       );
       addTearDown(() {
         if (!account.isCompleted) account.complete(approved);
@@ -997,7 +1006,7 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Confirm opening Zcash on Ledger.'), findsOneWidget);
-        readiness.publish(const LedgerAppReadinessState.ready('3.9.4'));
+        readiness.publish(const LedgerAppReadinessState.ready('3.12.0'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         procedure = tester.widget<LedgerProcedure>(
@@ -1005,7 +1014,7 @@ void main() {
         );
         expect(procedure.currentStep, 2);
         expect(
-          find.text('Approve sharing the viewing key for Account #0.'),
+          find.text('Approve sharing the viewing key for Account #1.'),
           findsOneWidget,
         );
         expect(calls, 2);
@@ -1014,7 +1023,7 @@ void main() {
             ufvk: 'app-open-retry',
             seedFingerprint: [1],
             accountIndex: 0,
-            appVersion: '3.9.4',
+            appVersion: '3.12.0',
           ),
         );
         await tester.pumpAndSettle();
@@ -1053,7 +1062,7 @@ void main() {
                         ufvk: 'other-ledger',
                         seedFingerprint: const [2],
                         accountIndex: index,
-                        appVersion: '3.9.4',
+                        appVersion: '3.12.0',
                         transport: LedgerConnectionTransport.bluetooth,
                         device: device,
                       ),
@@ -1176,7 +1185,7 @@ void main() {
       expect(procedure.currentStep, 1);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Confirm opening Zcash on Ledger.'), findsOneWidget);
-      readiness.publish(const LedgerAppReadinessState.ready('3.9.4'));
+      readiness.publish(const LedgerAppReadinessState.ready('3.12.0'));
       await tester.pump(const Duration(milliseconds: 300));
       procedure = tester.widget<LedgerProcedure>(find.byType(LedgerProcedure));
       expect(procedure.currentStep, 2);
@@ -1185,7 +1194,7 @@ void main() {
           ufvk: 'approved-retry',
           seedFingerprint: [1],
           accountIndex: 0,
-          appVersion: '3.9.4',
+          appVersion: '3.12.0',
         ),
       );
       await tester.pumpAndSettle();
@@ -1272,7 +1281,7 @@ void main() {
           ufvk: 'late-account',
           seedFingerprint: [1],
           accountIndex: 0,
-          appVersion: '3.9.4',
+          appVersion: '3.12.0',
         ),
       );
       await tester.pumpAndSettle();
@@ -1430,7 +1439,7 @@ void main() {
               },
               bleService: _FakeLedgerBleService(),
               readiness: scene == 'approval'
-                  ? const LedgerAppReadinessState.ready('3.9.4')
+                  ? const LedgerAppReadinessState.ready('3.12.0')
                   : const LedgerAppReadinessState.inProgress(
                       LedgerAppReadinessPhase.confirmOpening,
                     ),
@@ -1532,7 +1541,7 @@ void main() {
                     : scene == 'opening-declined'
                     ? 'Opening Zcash was declined on Ledger. Try again when you’re ready.'
                     : scene == 'approval'
-                    ? 'Approve sharing the viewing key for Account #0.'
+                    ? 'Approve sharing the viewing key for Account #1.'
                     : 'Confirm opening Zcash on Ledger.',
               ),
               findsOneWidget,
@@ -1577,7 +1586,7 @@ void main() {
                 ufvk: 'unused-capture',
                 seedFingerprint: [1],
                 accountIndex: 0,
-                appVersion: '3.9.4',
+                appVersion: '3.12.0',
               ),
             );
           }

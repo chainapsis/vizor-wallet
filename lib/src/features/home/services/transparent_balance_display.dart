@@ -14,14 +14,12 @@ class TransparentBalanceDisplay {
       // Funds a pending spend holds stay in the row, as in the total.
       rust_sync.TransparentBalanceAuthority.current =>
         TransparentBalanceDisplay._(
-          sync.transparentBalance +
-              sync.transparentPendingBalance +
-              sync.transparentLockedBalance,
+          sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.current,
         ),
       rust_sync.TransparentBalanceAuthority.lastKnown =>
         TransparentBalanceDisplay._(
-          sync.transparentLastKnownBalance,
+          sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.lastKnown,
         ),
       rust_sync.TransparentBalanceAuthority.unavailable =>
@@ -31,7 +29,7 @@ class TransparentBalanceDisplay {
         ),
       rust_sync.TransparentBalanceAuthority.stopped =>
         TransparentBalanceDisplay._(
-          sync.transparentLastKnownBalance,
+          sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.stopped,
           sync.transparentStop,
         ),

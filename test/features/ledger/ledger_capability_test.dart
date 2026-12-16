@@ -5,6 +5,21 @@ import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/rust/wallet/ledger.dart' show LedgerAppSupport;
 
 void main() {
+  test(
+    'user address metadata starts at 3.11.0 and output refusal changes at 3.11.1',
+    () {
+      for (final version in ['3.9.3', '3.9.4', '3.10.0', 'unknown', '', null]) {
+        expect(ledgerSupportsUserAddress(version), isFalse, reason: '$version');
+        expect(ledgerDefersOutputRefusal(version), isFalse, reason: '$version');
+      }
+      for (final version in ['3.11.0', '3.11.1', '3.11.2']) {
+        expect(ledgerAppSupport(version).userAddress, isTrue, reason: version);
+      }
+      expect(ledgerDefersOutputRefusal('3.11.0'), isFalse);
+      expect(ledgerDefersOutputRefusal('3.11.1'), isTrue);
+      expect(ledgerDefersOutputRefusal('3.11.2'), isTrue);
+    },
+  );
   test('desktop USB and mobile BLE are mainnet only', () {
     for (final platform in TargetPlatform.values) {
       final supported = platform != TargetPlatform.fuchsia;
@@ -105,12 +120,21 @@ void main() {
     );
   });
 
-  test('new accounts need app 3.9.4 while signing still accepts 3.9.3', () {
-    expect(ledgerAppVersionAllowsNewAccounts('3.9.4'), isTrue);
-    expect(ledgerAppVersionAllowsNewAccounts('3.10.0'), isTrue);
+  test('new accounts need app 3.12.0 while signing still accepts 3.9.3', () {
+    expect(ledgerAppVersionAllowsNewAccounts('3.9.4'), isFalse);
+    expect(ledgerAppVersionAllowsNewAccounts('3.12.0'), isTrue);
     expect(ledgerAppVersionAllowsNewAccounts('3.9.3'), isFalse);
     expect(ledgerAppVersionAllowsNewAccounts('unknown'), isFalse);
     expect(() => requireSupportedLedgerAppVersion('3.9.3'), returnsNormally);
+  });
+
+  test('Bonsai export is attempted strictly above 3.12.0', () {
+    for (final version in ['3.11.99', '3.12.0', '3.12', 'unknown']) {
+      expect(ledgerCanRequestBonsaiKey(version), isFalse);
+    }
+    for (final version in ['3.12.1', '3.12.10', '3.13.0', '4.0.0']) {
+      expect(ledgerCanRequestBonsaiKey(version), isTrue);
+    }
   });
 
   test('memo hashes are supported from app 3.9.4', () {
@@ -138,6 +162,7 @@ void main() {
           memoHash: true,
           nu7Branch: true,
           orchardToIronwood: true,
+          userAddress: false,
           nu8Branch: false,
         ),
       );
@@ -147,6 +172,7 @@ void main() {
           memoHash: true,
           nu7Branch: false,
           orchardToIronwood: false,
+          userAddress: false,
           nu8Branch: false,
         ),
       );
@@ -156,6 +182,7 @@ void main() {
           memoHash: false,
           nu7Branch: false,
           orchardToIronwood: false,
+          userAddress: false,
           nu8Branch: false,
         ),
       );
@@ -175,6 +202,7 @@ void main() {
         memoHash: true,
         nu7Branch: true,
         orchardToIronwood: true,
+        userAddress: true,
         nu8Branch: false,
       ),
     );
@@ -184,6 +212,7 @@ void main() {
         memoHash: true,
         nu7Branch: true,
         orchardToIronwood: true,
+        userAddress: true,
         nu8Branch: true,
       ),
     );

@@ -93,8 +93,10 @@ fn ironwood_fixture(notes: usize) -> Fixture {
 
 #[cfg(feature = "bonsai-hardware")]
 #[test]
-fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() {
+fn ledger_ironwood_vault_max_caps_a_quotable_deposit() {
     let f = ironwood_fixture(33);
+    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
+    assert_eq!(full + full_fee, 33_000_000);
     rusqlite::Connection::open(f.path())
         .unwrap()
         .execute(
@@ -102,11 +104,11 @@ fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() 
             [keys::KEY_SOURCE_LEDGER],
         )
         .unwrap();
-    let (full, full_fee) = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap();
-    assert_eq!(full + full_fee, 33_000_000);
+    let capped = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap_err();
     let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
     assert_eq!(amount + fee, 32_000_000);
     let failure = shielded::quote(f.path(), &f.uuid, &f.address, Some(full)).unwrap_err();
+    assert_eq!(capped.code, failure.code);
     assert_eq!(
         failure.code,
         Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
@@ -120,11 +122,39 @@ fn ledger_ironwood_vault_max_previews_all_notes_and_returns_a_signable_amount() 
         panic!("Oversized proposal accepted")
     };
     assert_eq!(refused, failure);
-    // A failed attempt must release every note before the user applies the suggestion.
+    // A failed attempt must release every note before Max can be quoted again.
     assert_eq!(
         shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
         (amount, fee)
     );
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn oversized_ironwood_vault_preview_offers_a_signable_deposit() {
+    let notes = payment::MAX_IRONWOOD_PAYMENT_NOTES + 1;
+    let f = ironwood_fixture(notes);
+    let conn = rusqlite::Connection::open(f.path()).unwrap();
+    for (source, device) in [
+        (keys::KEY_SOURCE_LEDGER, "Ledger"),
+        (keys::KEY_SOURCE_KEYSTONE, "Keystone"),
+    ] {
+        conn.execute("UPDATE accounts SET key_source=?1", [source])
+            .unwrap();
+        let failure = quote_vault_max(f.path(), &f.uuid, &f.address, "ironwood").unwrap_err();
+        let Some(FailureCode::QuantumSafeSignerLimit(limit)) = failure.code else {
+            panic!("Missing {device} suggestion: {failure:?}");
+        };
+        assert_eq!(limit.device, device);
+        assert_eq!(limit.needed as usize, notes);
+        let (amount, fee) = shielded::quote(f.path(), &f.uuid, &f.address, None).unwrap();
+        assert_eq!(limit.sendable_zatoshi, amount);
+        assert_eq!(amount + fee, u64::from(limit.coins) * 1_000_000);
+        assert_eq!(
+            shielded::quote(f.path(), &f.uuid, &f.address, Some(amount)).unwrap(),
+            (amount, fee)
+        );
+    }
 }
 
 #[cfg(feature = "bonsai-hardware")]
@@ -317,6 +347,16 @@ fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
     assert_eq!(max.0 + max.1, 1_000_000);
     assert_eq!(std::fs::read(f.path()).unwrap(), before);
     let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "ironwood-review").unwrap();
+    let balance =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    assert_eq!(balance.ironwood_locked, 1_000_000);
+    assert_eq!(balance.spendable, 0);
+    assert_eq!(
+        balance
+            .vault_home
+            .map_or(Some(balance.ironwood), |v| v.ironwood),
+        Some(1_000_000)
+    );
     assert_eq!(p.fee_zatoshi, exact.1);
     assert!(shielded::quote(f.path(), &f.uuid, &f.address, Some(300_000)).is_err());
     assert!(propose(
@@ -339,6 +379,33 @@ fn ironwood_quote_is_read_only_and_review_locks_real_notes_until_cancel() {
         ))
         .unwrap(),
         0
+    );
+}
+
+#[test]
+fn vault_review_keeps_unselected_notes_spendable_and_both_notes_in_home() {
+    let f = ironwood_fixture(2);
+    let read = || {
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap()
+    };
+    let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "two-notes").unwrap();
+    let reserved = read();
+    assert_eq!(reserved.spendable, 1_000_000);
+    assert_eq!(reserved.ironwood_locked, 1_000_000);
+    assert_eq!(
+        reserved
+            .vault_home
+            .map_or(Some(reserved.ironwood), |v| v.ironwood),
+        Some(2_000_000)
+    );
+    super::super::super::pczt::discard_proposal(p.proposal_id, "two-notes").unwrap();
+    let released = read();
+    assert_eq!(released.spendable, 2_000_000);
+    assert_eq!(
+        released
+            .vault_home
+            .map_or(Some(released.ironwood), |v| v.ironwood),
+        Some(2_000_000)
     );
 }
 
@@ -403,6 +470,38 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
     assert_eq!(result.txids, tx.txid().to_string());
     assert!(tx.ironwood_bundle().is_some());
     assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
+    let balance =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    assert_eq!(balance.spendable, 0);
+    let home = balance.vault_home.unwrap();
+    assert_eq!(home.ironwood, Some(1_000_000));
+    assert_eq!(home.quantum_safe, Some(0));
+    assert_eq!(home.quantum_safe_confirming, None);
+    // A successful retry credits the Vault only until expiry without mining.
+    let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let proposal = conn
+        .query_row(
+            "SELECT proposal_id FROM ext_vizor_bonsai_payments",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    mark_submitted(&write, proposal).unwrap();
+    let read = || {
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap()
+            .vault_home
+            .unwrap()
+    };
+    assert_eq!(read().quantum_safe_confirming, Some(300_000));
+    write
+        .execute(
+            "UPDATE ext_vizor_bonsai_payments SET expiry_height=?1",
+            [height],
+        )
+        .unwrap();
+    assert_eq!(read().quantum_safe, Some(0));
+    assert_eq!(read().ironwood, Some(1_000_000));
     assert!(shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "double-spend").is_err());
 }
 
@@ -446,6 +545,16 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         .await
         .unwrap();
         assert_eq!(result.status, "broadcasted");
+        if owned {
+            let balance =
+                crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                    .unwrap();
+            let home = balance.vault_home.unwrap();
+            assert_eq!(home.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe, Some(300_000));
+            assert_eq!(home.quantum_safe_confirming, Some(300_000));
+            assert_eq!(balance.quantum_safe_spendable, Some(0));
+        }
         let raw: Vec<u8> = conn
             .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
                 r.get(0)
@@ -462,6 +571,44 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
         )
         .unwrap();
         let write = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        let read = || {
+            crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                .unwrap()
+        };
+        if owned {
+            let partial = read();
+            let home = partial.vault_home.unwrap();
+            assert_eq!(home.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe_confirming, Some(300_000));
+            let account = keys::parse_account_uuid(&f.uuid).unwrap();
+            write.execute("INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,?2,?3)",params![tx.txid().as_ref(),height,raw]).unwrap();
+            write.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+            SELECT ?2,0,id,0,0,300000 FROM accounts WHERE uuid=?1",params![account.expose_uuid(),tx.txid().as_ref()]).unwrap();
+            let indexed = read();
+            let rows = indexed.vault_home.unwrap();
+            assert_eq!(rows.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(rows.quantum_safe, Some(300_000));
+            assert_eq!(indexed.quantum_safe_spendable, Some(0));
+            assert_eq!(rows.quantum_safe_confirming, Some(300_000));
+            // Rewind the PQ index before testing recovery without local history.
+            write
+                .execute(
+                    "DELETE FROM pq_transparent_receipts WHERE txid=?1",
+                    [tx.txid().as_ref()],
+                )
+                .unwrap();
+            write
+                .execute(
+                    "DELETE FROM pq_transparent_transactions WHERE txid=?1",
+                    [tx.txid().as_ref()],
+                )
+                .unwrap();
+            let rewound = read().vault_home.unwrap();
+            assert_eq!(rewound.ironwood, Some(700_000 - p.fee_zatoshi));
+            assert_eq!(rewound.quantum_safe, Some(300_000));
+        } else {
+            assert!(read().vault_home.is_none());
+        }
         write
             .execute("DELETE FROM ext_vizor_bonsai_payments", [])
             .unwrap();
@@ -515,6 +662,35 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
 }
 
 #[test]
+fn concurrent_commits_invalidate_home_rows_but_keep_live_vault_funds() {
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let (p, _, _) = conversion::propose(f.path(), &f.uuid, "read-retry", "transparent").unwrap();
+    let writer = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    writer
+        .execute("CREATE TABLE read_retry_test (attempt INTEGER)", [])
+        .unwrap();
+    let mut attempts = 0;
+    let (_, _, quantum, home) =
+        holdings::read_checked(f.path(), WalletNetwork::Regtest, &f.uuid, |inspection| {
+            attempts += 1;
+            writer
+                .execute("INSERT INTO read_retry_test VALUES (?1)", [attempts])
+                .unwrap();
+            inspection.still_current().map_err(error)
+        })
+        .unwrap();
+    assert_eq!(attempts, 2);
+    assert_eq!(quantum, Some((1_000_000, 1_000_000)));
+    let rows = home.unwrap();
+    assert_eq!(
+        (rows.ironwood, rows.transparent, rows.quantum_safe),
+        (None, None, None)
+    );
+    super::super::super::pczt::discard_proposal(p.proposal_id, "read-retry").unwrap();
+}
+
+#[test]
 fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() {
     let f = Fixture::new();
     f.add_legacy(2_000_000);
@@ -532,6 +708,11 @@ fn transparent_conversion_excludes_pq_funds_and_cancel_releases_legacy_inputs() 
     assert_eq!(request.legacy.len(), 1);
     assert!(request.change_index.is_none());
     assert_eq!(balance(f.path(), &f.uuid).unwrap().unwrap().1, 1_000_000);
+    let balance =
+        crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone()).unwrap();
+    let rows = balance.vault_home.unwrap();
+    assert_eq!(rows.transparent, Some(2_000_000));
+    assert_eq!(rows.quantum_safe, Some(1_000_000));
     assert!(conversion::propose(f.path(), &f.uuid, "cannot-double-spend", "transparent").is_err());
     super::super::super::pczt::discard_proposal(p.proposal_id, "convert-legacy").unwrap();
     let (retry, _, _) =
@@ -752,11 +933,46 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
             .unwrap();
             db.put_received_transparent_utxo(&coin).unwrap();
         }
+        // The ordinary destination has arrived, but the PQ input is still
+        // reserved and its change has not been indexed yet.
+        let home = || {
+            crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                .unwrap()
+        };
+        let credited = home();
+        assert_eq!(credited.quantum_safe_total, Some(1_000_000), "{pool}");
+        assert_eq!(credited.total, 200_000, "{pool}");
+        let check_rows = |balance: crate::api::sync::WalletBalance, ordinary, pq| {
+            let rows = balance.vault_home.unwrap();
+            assert_eq!(
+                if pool == "transparent" {
+                    rows.transparent
+                } else {
+                    rows.ironwood
+                },
+                Some(ordinary),
+                "{pool}"
+            );
+            assert_eq!(rows.quantum_safe, Some(pq), "{pool}");
+        };
+        check_rows(credited, 0, 1_000_000);
         conn.execute(
             "UPDATE pq_transparent_receipts SET spent_by=?1",
             [tx.txid().as_ref()],
         )
         .unwrap();
+        check_rows(home(), 0, 1_000_000);
+        let change = tx.pq_parts().unwrap().outputs()[0].value().into_u64();
+        conn.execute(
+            "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,20,?2)",
+            params![tx.txid().as_ref(), raw],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+            SELECT ?2,0,id,0,0,?3 FROM accounts WHERE uuid=?1",
+            params![id.expose_uuid(),tx.txid().as_ref(),change]).unwrap();
+        assert_eq!(change, 800_000 - proposal.fee_zatoshi);
+        check_rows(home(), 200_000, change);
         conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
             .unwrap();
         check();

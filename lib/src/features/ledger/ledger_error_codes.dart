@@ -3,10 +3,32 @@ import 'services/ledger_app_readiness_service.dart';
 import 'services/ledger_connection_service.dart';
 import 'services/ledger_mobile_ble_service.dart';
 
+// A Deny at the review on newer apps cannot distinguish the user's choice
+// from a failed output check. Retain the underlying status for diagnostics.
+class LedgerReviewRefused implements Exception {
+  const LedgerReviewRefused(this.cause);
+  static const prefix = 'ledger_review_refused:';
+  final Object cause;
+
+  @override
+  String toString() => '$prefix $cause';
+}
+
+Object ledgerSigningError(
+  Object error, {
+  required String? appVersion,
+  required bool reviewing,
+}) =>
+    reviewing &&
+        ledgerDefersOutputRefusal(appVersion) &&
+        classifyLedgerError(error) == LedgerFailureKind.userRejected
+    ? LedgerReviewRefused(error)
+    : error;
+
 /// Why a Ledger request failed. Status-word kinds come from the stable
 /// `ledger_status_xxxx:` prefix Rust puts on every device status error.
 enum LedgerFailureKind {
-  /// 0x6985, 0x5501: the user declined on the device.
+  /// A device Deny (0x6985, 0x5501), refined by signing stage on newer apps.
   userRejected,
 
   /// 0x5515, 0x6982, 0x5303, 0x63c0 (wrong PIN entered). The Zcash app
@@ -90,6 +112,12 @@ LedgerFailureKind ledgerFailureKindForStatusWord(int status) =>
     };
 
 LedgerFailureKind classifyLedgerError(Object error) {
+  if (error.toString().contains(LedgerReviewRefused.prefix)) {
+    return LedgerFailureKind.other;
+  }
+  if (error.toString().contains('ledger_user_address:')) {
+    return LedgerFailureKind.hostRequestRejected;
+  }
   if (error is LedgerConnectionRequiredException) {
     final cause = error.cause;
     final kind = cause == null ? null : classifyLedgerError(cause);

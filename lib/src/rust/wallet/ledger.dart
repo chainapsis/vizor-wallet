@@ -18,6 +18,9 @@ class LedgerAppSupport {
   /// An Orchard spend paying into Ironwood (3.10.0).
   final bool orchardToIronwood;
 
+  /// Display the entered unified address (3.11.0).
+  final bool userAddress;
+
   /// The NU8 consensus branch (3.12.0).
   final bool nu8Branch;
 
@@ -25,6 +28,7 @@ class LedgerAppSupport {
     required this.memoHash,
     required this.nu7Branch,
     required this.orchardToIronwood,
+    required this.userAddress,
     required this.nu8Branch,
   });
 
@@ -33,6 +37,7 @@ class LedgerAppSupport {
       memoHash.hashCode ^
       nu7Branch.hashCode ^
       orchardToIronwood.hashCode ^
+      userAddress.hashCode ^
       nu8Branch.hashCode;
 
   @override
@@ -43,5 +48,6 @@ class LedgerAppSupport {
           memoHash == other.memoHash &&
           nu7Branch == other.nu7Branch &&
           orchardToIronwood == other.orchardToIronwood &&
+          userAddress == other.userAddress &&
           nu8Branch == other.nu8Branch;
 }
