@@ -109,11 +109,6 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    `SYNC_RUNNING` guard end only after the follow-ups (and the deferred
    inactive-account UTXO refresh) finish.
 
-Before reporting completion, Rust refreshes post-quantum keys after NU8 when
-public transparent lookups are allowed. Only provisioned software accounts
-participate. Hardware accounts with keys left over from experimental builds
-continue ordinary sync without attempting post-quantum discovery.
-
 Single DB connection reused across entire sync (opened once, passed to all operations).
 
 Private swap receiver recovery is not part of this pipeline. A separate bounded worker (`sync_engine/swap_private.rs`, see `docs/near-swap-receiving.md`) runs it over receiver PIR without occupying `SYNC_RUNNING`. It never adds scan keys, retains compact blocks or delays block sync.
@@ -148,6 +143,53 @@ A direct session shows the server the device's IP address with the birthday buck
 Automatic retry: `run_sync_inner` wraps `run_sync_impl` with exponential backoff (3 retries, 2s/4s/8s). Cancel and mode-change are checked during retry wait. Both FRB and C FFI paths benefit. With Tor on, a retry opens its connection on a fresh isolated circuit, so a bad exit does not fail every attempt; a first attempt uses the client's shared circuit.
 
 All sync log messages include `[Xs]` elapsed time from sync start (set once in `run_sync_inner`, consistent across retries). Errors are logged via `log` crate (forwarded to os_log subsystem `frb_user` by FRB `setup_default_user_utils()`). Log level set to `Info` to filter verbose rustls TLS logs. Rust logs are NOT visible in `flutter run` terminal — use `log stream --predicate 'subsystem == "frb_user"' --level info` in a separate terminal.
+
+### Post-quantum discovery
+
+Before reporting completion, Rust runs Quantum-Safe (post-quantum, PQ)
+discovery over the sync's own channel once the tip reaches the network's PQ
+activation (`can_discover_bonsai`). Discovery needs public transparent
+lookups, so it is skipped while Private queries are on, and ordinary sync
+still completes. The rules:
+
+- Only the active account is discovered (every account with PQ keys when no
+  active account is known), so a new block costs the same however many
+  accounts the wallet holds. Another account is also discovered while one of
+  its signed payments waits to be rebroadcast (`awaiting_rebroadcast`), since
+  only that account's discovery retries the payment. An account switch starts
+  discovery for the new account from Dart (`refreshAfterAccountSwitch`).
+- An account takes part only when it has stored PQ keys and this build
+  supports its signer (`bonsai::supports`): software accounts, plus Keystone
+  and Ledger accounts in the default `bonsai-hardware` build. An unsupported
+  account with leftover keys still completes sync.
+- A cancelled sync stops discovery. Like the transparent UTXO refresh, a
+  discovery failure for the active account (any account, when none is known)
+  fails the sync, which retries and then shows Home's sync-failure notice.
+  Another account's failure waits for a later sync.
+- Discovery (`within_refresh_limit`) and the rebroadcast pass after it each
+  have a 60 s limit. A rebroadcast is best effort, like legacy
+  resubmission: a failure skips that payment until a later refresh and never
+  fails the sync. With Tor on, each PQ send and each rebroadcast, with its
+  broadcast check, opens its own circuit (`open_isolated_lwd_channel`), as
+  legacy sends do.
+- Completed discovery fills the account's Receive address slot,
+  `ext_vizor_bonsai_receive` in the wallet DB (`keys::receive_bonsai_address`).
+  The slot holds the external receiver at key index 0, issued by the SDK once
+  and never rotated: payments, later discovery and repeated syncs leave it
+  alone, and a failed write keeps the address already there (a Ledger import
+  can show its imported address before the first discovery). The SDK still
+  owns the key window, held keys and settlement. Account deletion removes the
+  slot in the same transaction, and a full reset removes it with the wallet
+  DB. `get_cached_bonsai_receive_address` only reads the slot: no migration,
+  issuance, discovery, network I/O or scan wait.
+- Completed discovery also admits mined, legacy-funded PQ payments into the
+  ordinary wallet's transaction and spend tables and the SDK's
+  parent-retrieval queue (`bonsai/legacy_recovery.rs`). The SDK doesn't yet
+  count a PQ output as wallet involvement, so without this a seed restore can
+  miss an already-spent transparent ancestor and read a self-transfer as a
+  receipt. Admission does no network I/O. The normal sync worker fetches the
+  queued parents through the existing public/private route policy, so no
+  address-query or Tor gate is bypassed.
 
 ## Dart Sync Provider
 
@@ -223,6 +265,36 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   deposit Max can reuse the account's cached receiver. Preparing a missing
   receiver, spending PQ funds and creating a proposal for a PQ recipient still
   require discovery.
+- `quantumSafeDiscoveryProvider` runs foreground discovery (account switch,
+  Receive, Send). It shares overlapping requests for the same account, unlock
+  session, network and endpoint, and checks that all four are still current
+  after each wait and before asking for signer credentials. It runs inside
+  `quantumSafeOperationLifecycleProvider`, which account deletion and reset
+  drain. Discovery doesn't start a sync; its caller re-reads balances after.
+  The account-switch trigger skips it while Private queries are on
+  (`_canDiscoverQuantumSafeAt`), as Rust's sync hook does.
+- PQ balances stay out of the ordinary totals (`quantumSafeTotal` and
+  `quantumSafeSpendable` on `WalletBalance`).
+  `SyncState.hasQuantumSafeBalanceData` means a complete live PQ read at the
+  known tip. `quantumSafeSnapshot` separately keeps the account's last complete
+  PQ total and spendable amount for display during catch-up and unlock. An
+  incomplete or older-tip read keeps it, and a complete current zero replaces
+  it. The snapshot is an optional field of the version-1 balance cache, so
+  older caches still decode. Restoring it never restores live authority, sync
+  completion or spendability. UI reads `displayQuantumSafeTotalBalance` and
+  `displayQuantumSafeBalance`.
+- PQ quotes and proposals go through `runWithAuthoritativeSpendable` with
+  `quantumSafe: true`: wait for a complete scan and authoritative balance
+  (30 s bound), run discovery outside the lease that holds off new syncs, then
+  check again inside the lease before the native call. This covers automatic
+  payments from PQ funds to a legacy transparent address
+  (`requiresQuantumSafeReadiness`). Scan wait and discovery times are logged
+  separately. A known tip race (`isQuantumSafeTipRace`) catches up to the tip
+  and tries again, three attempts in all; other errors propagate. Receive
+  address preparation uses the same retry. A signed payment's broadcast check
+  waits up to 60 s for sync to index a block that landed during it
+  (`BROADCAST_CHECK_WAIT`); the SDK's stored transaction bytes are the only
+  bytes broadcast. Ordinary non-PQ sends keep their existing readiness rules.
 
 **Progress of a new sync job:** a new job shows 0% through its preparation phases (preflight, setup, active UTXO, chain prepare). Once scanning reports progress, the percentage is the job's share of scan work shown as 1-99% (`syncDisplayPercentageProvider`): a scanning job shows at least 1%, since the whole-percent label would round about the first minute of a full restore's scan to 0%. Checking keeps its own fraction, and only a completion shows 100%. A resumed job (relaunch, retry, endpoint fallback, unlock) keeps showing its stored percentage through preparation, including a job whose scan finished before the attempt could complete. After a wallet reset the next wallet's first sync is a new job. The status reads "N% Syncing…"; screen readers announce the same words without the ellipsis.
 
