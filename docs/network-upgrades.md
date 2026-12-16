@@ -33,8 +33,14 @@ Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
-original bytes pending for retry. Vizor never rewrites a signed transaction
-to follow a new ID.
+original bytes pending for retry. Once a Ledger payment expires, recovery
+stops retrying it even if the branch still differs. A mined funding round
+remains recorded as a partial payment. Vizor never rewrites a signed
+transaction to follow a new ID.
+
+Vault recovery reads supported transaction formats with their original
+branch IDs and checks the computed transaction IDs against the stored
+receipts. Reading history does not authorize a new payment.
 
 For scheduled migration parts and denomination stages, the foreground wallet
 records a broadcast attempt only after the route and branch checks succeed.

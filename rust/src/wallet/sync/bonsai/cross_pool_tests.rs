@@ -508,7 +508,7 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_delta() {
-    for owned in [false, true] {
+    for (owned, unfamiliar) in [(false, false), (true, false), (true, true)] {
         let f = ironwood_fixture(1);
         let address = if owned {
             f.address.clone()
@@ -522,8 +522,6 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             .to_zcash_address(NetworkType::Regtest)
             .to_string()
         };
-        let p =
-            shielded::propose(f.path(), &f.uuid, &address, 300_000, "restore-ironwood").unwrap();
         let conn = open_readonly_conn(f.path()).unwrap();
         let (height, hash): (u64, [u8; 32]) = conn
             .query_row(
@@ -536,6 +534,21 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             height, hash,
         )
         .await;
+        let payment = if unfamiliar {
+            unfamiliar_payment_branch(height.try_into().unwrap())
+        } else {
+            zcash_protocol::consensus::BranchId::Nu8.into()
+        };
+        *server.pq_branch.lock().unwrap() = payment.branch().raw();
+        let p = shielded::propose_on_branch(
+            f.path(),
+            &f.uuid,
+            &address,
+            300_000,
+            "restore-ironwood",
+            payment,
+        )
+        .unwrap();
         let result = execute(
             f.path(),
             &server.url,
@@ -561,8 +574,7 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
                 r.get(0)
             })
             .unwrap();
-        let tx =
-            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).unwrap();
         let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
         zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
             &WalletNetwork::Regtest,
@@ -850,7 +862,11 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
 async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() {
     use zcash_client_backend::wallet::WalletTransparentOutput;
     use zcash_keys::address::Address;
-    for pool in ["transparent", "ironwood"] {
+    for (pool, unfamiliar) in [
+        ("transparent", false),
+        ("ironwood", false),
+        ("transparent", true),
+    ] {
         let f = Fixture::new();
         let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
         let id = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -879,8 +895,23 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
             .to_zcash_address(NetworkType::Regtest)
             .to_string()
         };
-        let proposal = propose_pq(f.path(), &f.uuid, &to, 200_000, "partial").unwrap();
+        let payment = if unfamiliar {
+            unfamiliar_payment_branch(20)
+        } else {
+            zcash_protocol::consensus::BranchId::Nu8.into()
+        };
+        let proposal = propose_with_source(
+            f.path(),
+            &f.uuid,
+            &to,
+            200_000,
+            "partial",
+            Funding::Pq,
+            payment,
+        )
+        .unwrap();
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        *server.pq_branch.lock().unwrap() = payment.branch().raw();
         execute(
             f.path(),
             &server.url,
@@ -896,8 +927,7 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
                 r.get(0)
             })
             .unwrap();
-        let tx =
-            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).unwrap();
         let txid = hex::encode(tx.txid().as_ref());
         assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
         let check = || {

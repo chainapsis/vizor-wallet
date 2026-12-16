@@ -1897,12 +1897,6 @@ async fn store_and_broadcast_pczts_inner(
             ));
         }
     };
-    // Only Ledger uses the durable signed-operation path. Keystone submissions
-    // carry the original proposal and still require a recognized branch.
-    let ledger = proposal.is_none();
-    if let Err(error) = check_signed_branches(resolved.payment, unmined, ledger) {
-        return rpc_failure(error);
-    }
     let latest_height = u64::from(resolved.tip_height);
     // Ends a batch whose unsent rounds nodes would reject as expiring soon.
     let refuse_expired = |notice: BroadcastNotice| {
@@ -1940,6 +1934,13 @@ async fn store_and_broadcast_pczts_inner(
         .find_map(|tx| pczt_broadcast_branch_and_expiry_error(&resolved.network, tx, latest_height))
     {
         return refuse_expired(error);
+    }
+    // A branch mismatch can be temporary. Once the signed rounds expire,
+    // finish recovery even if the server never reports the old ID again.
+    // Only Ledger uses the durable signed-operation path.
+    let ledger = proposal.is_none();
+    if let Err(error) = check_signed_branches(resolved.payment, unmined, ledger) {
+        return rpc_failure(error);
     }
     let mut first_transport = Some((expiry_transport, expiry_scope));
     // Keep the observation from each submission route, including attempts
@@ -2600,8 +2601,6 @@ async fn ensure_pczt_submission_unexpired(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
-    check_signed_branches(resolved.payment, unmined, ledger)
-        .map_err(PcztSubmissionError::TipUnavailable)?;
     let height = u64::from(resolved.tip_height);
     for tx in unmined {
         let capped = resolved.payment.cap_expiry(tx.expiry_height());
@@ -2624,6 +2623,8 @@ async fn ensure_pczt_submission_unexpired(
             return Err(PcztSubmissionError::Expired(error));
         }
     }
+    check_signed_branches(resolved.payment, unmined, ledger)
+        .map_err(PcztSubmissionError::TipUnavailable)?;
     if resolved.payment.require_device_support().is_ok() {
         return Ok(None);
     }
