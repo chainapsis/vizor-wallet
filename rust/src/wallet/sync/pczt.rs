@@ -2180,6 +2180,17 @@ async fn store_and_broadcast_pczts_inner(
             if matches!(attempt, PcztBroadcastAttempt::Accepted) {
                 newly_broadcasted += 1;
             }
+            // The funding route checked both rounds. Its observation covers
+            // storage of the pending payment only. Sync rechecks before sending.
+            if index == 0
+                && total_count == 2
+                && matches!(
+                    attempt,
+                    PcztBroadcastAttempt::Rejected(_) | PcztBroadcastAttempt::TransportUnknown(_)
+                )
+            {
+                observations[1] = observations[0].clone();
+            }
             match pczt_broadcast_step(index, prepared.len(), attempt) {
                 PcztBroadcastStep::Continue => {}
                 PcztBroadcastStep::Stop(mut plan) => {
@@ -2318,6 +2329,14 @@ async fn store_and_broadcast_pczts_inner(
                 BroadcastNotice::storage_failed(storage_error).sentence(),
             ));
         }
+        if ledger
+            && total_count == 2
+            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
+        {
+            // Acknowledging a result would delete the only durable copy of
+            // the signed payment. Retry from the Ledger checkpoint instead.
+            return Err(retry_after_recovery(storage_error));
+        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });
@@ -2341,7 +2360,7 @@ async fn store_and_broadcast_pczts_inner(
         });
     }
 
-    // The persisted network-touched prefix now owns recovery, so the original
+    // The persisted transactions now own recovery, so the original
     // proposal input lock is no longer needed.
     if let Some((proposal_id, send_flow_id)) = proposal {
         if let Err(error) = finish_stored_proposal(proposal_id, send_flow_id, false) {
@@ -3481,7 +3500,7 @@ mod tests {
     }
 
     #[test]
-    fn pczt_set_transport_unknown_persists_both_tex_rounds() {
+    fn tex_funding_transport_failure_keeps_both_rounds() {
         let step = pczt_broadcast_step(
             0,
             2,

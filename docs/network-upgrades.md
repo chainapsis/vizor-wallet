@@ -174,7 +174,13 @@ Sends use the later of the live target and the proposal target. Shielding
 checks the wallet and live targets before probing peers, then rechecks the
 actual proposal under the wallet lock. Signed PCZTs use the actual branch and
 expiry of every unmined round. Before each submission, Vizor rechecks the
-remaining rounds on that connection. If the server accepts the TEX funding
+remaining rounds on that connection. If a server rejects TEX funding with
+a finite expiry or loses its reply, the funding transaction can still mine.
+Vizor saves both signed rounds together as pending. Sync retries funding
+before the payment, skipping funding if it already mined. A failed local
+write leaves the Ledger checkpoint available for recovery.
+
+If the server accepts the TEX funding
 transaction and the next check fails in the same batch, Vizor reports partial
 success. A temporary lookup failure leaves both signed transactions in the
 wallet for sync to retry. If the payment expired or its branch permanently
