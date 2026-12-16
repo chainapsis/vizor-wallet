@@ -8,10 +8,8 @@ changes the block spacing, which only NU7 code handles.
 
 ## NU8 on mainnet
 
-The pinned Common revision predates the [ZIP 280](https://zips.z.cash/zip-0280)
-mainnet schedule. `WalletNetwork::Main` supplies the missing height. Once the
-pinned SDK includes it, verify the height matches and remove the mainnet
-override. Keep the activation boundary tests. Even when the schedule is complete, Vizor checks
+Common supplies the [ZIP 280](https://zips.z.cash/zip-0280) mainnet activation
+height of 3,685,000. Even when the schedule is complete, Vizor checks
 the selected server's `GetLightdInfo` against the tip before signing. A cached
 tip is only a hint. If the heights differ, the wallet reads both again on the
 same connection. A conflicting network, branch or activation stops the send.
@@ -27,15 +25,20 @@ selected server before showing a Keystone signing QR and checks again when
 the signed reply returns. If the branch changes while the QR is in flight,
 Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
-Before submission and retry, the broadcast connection checks the signed NU8
-or unfamiliar ID. A mismatch leaves the original bytes pending for retry.
-Vizor never rewrites a signed transaction to follow a new ID.
+Before submitting or retrying a stored payment, Vizor checks the signed NU8
+or unfamiliar ID on the connection that will send it. A mismatch leaves the
+original bytes pending for retry. Vizor never rewrites a signed transaction
+to follow a new ID.
 
-Migration records a broadcast attempt only after the route and branch checks
-succeed. A failed check leaves any earlier attempt intact. Stopping migration
-or resubmission during these checks prevents the next submission, including a
-retry. Once a migration attempt is recorded, an uncertain network response
-still requires reconciliation before its inputs can be released.
+For scheduled migration parts and denomination stages, the foreground wallet
+records a broadcast attempt only after the route and branch checks succeed.
+A failed check leaves any earlier attempt intact. Stopping migration or
+resubmission during these checks prevents the next submission, including a
+retry. Once an attempt is recorded, an uncertain network response still
+requires reconciliation before its inputs can be released.
+
+Immediate migration (software and Keystone) and the iOS background migration
+outbox use compiled activation heights and skip the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
@@ -131,7 +134,7 @@ the wallet trails the tip by a block at activation.
 Rust refuses a hardware PCZT the same way before the device is asked to sign.
 Device approval, and the authority and wallet waits before submission, can
 outlast the margin. `pczt_broadcast_expiry_error` checks again after signing
-and once more against a freshly read tip as the first request leaves. A capped expiry inside the
+and on each submission connection before sending. A capped expiry inside the
 expiring-soon window returns the refusal; from `A − 1` the transaction is
 plainly expired and the payment can be rebuilt on the new branch.
 `networkUpgradeHoldMessage` maps the refusal to one copy on the send,
@@ -150,7 +153,11 @@ from two independent reviewed operators. Pinned server policy is unchanged.
 Sends use the later of the live target and the proposal target. Shielding
 checks the wallet and live targets before probing peers, then rechecks the
 actual proposal under the wallet lock. Signed PCZTs use the actual branch and
-expiry of every unmined round, checked again as the first submission leaves.
+expiry of every unmined round. Before each submission, Vizor rechecks the
+remaining rounds on that connection. If the server accepts the TEX funding
+transaction and the next check fails in the same batch, Vizor reports partial
+success. It stores only the funding transaction, so sync cannot resubmit the
+unsent payment.
 
 ## Swaps and Gift Cards
 
