@@ -112,6 +112,33 @@ final addressBookRepositoryProvider = Provider<AddressBookRepository>((ref) {
 
 class AddressBookNotifier extends AsyncNotifier<AddressBookState> {
   final _random = Random.secure();
+  Future<void> _writes = Future.value();
+  bool _resetting = false;
+
+  // Each edit saves the whole list. Include the initial read and the cache
+  // update in the same queue so neither can cross a wallet wipe.
+  Future<T> _edit<T>(Future<T> Function(AddressBookState) change) {
+    if (_resetting) return Future.error(StateError('Wallet reset in progress'));
+    final write = _writes.then((_) async => change(await _loadedState()));
+    // The caller receives the error. A failed edit must not block reset.
+    _writes = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
+  }
+
+  Future<void> clearForWalletReset(Future<void> Function() clearStorage) async {
+    _resetting = true;
+    try {
+      await _writes;
+      await clearStorage();
+      if (!ref.mounted) return;
+      // Drop the previous value before invalidation so listeners never see
+      // the old contacts during refresh. Discard any outstanding initial read.
+      state = const AsyncData(AddressBookState());
+      ref.invalidateSelf();
+    } finally {
+      _resetting = false;
+    }
+  }
 
   @override
   FutureOr<AddressBookState> build() async {
@@ -130,8 +157,7 @@ class AddressBookNotifier extends AsyncNotifier<AddressBookState> {
     required AddressBookNetwork network,
     required String address,
     required String profilePictureId,
-  }) async {
-    final current = await _loadedState();
+  }) => _edit((current) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final contact = AddressBookContact(
       id: _newContactId(),
@@ -146,7 +172,7 @@ class AddressBookNotifier extends AsyncNotifier<AddressBookState> {
     await _persist(contacts);
     state = AsyncData(current.copyWith(contacts: contacts));
     return contact;
-  }
+  });
 
   Future<void> updateContact(
     String id, {
@@ -154,8 +180,7 @@ class AddressBookNotifier extends AsyncNotifier<AddressBookState> {
     required AddressBookNetwork network,
     required String address,
     required String profilePictureId,
-  }) async {
-    final current = await _loadedState();
+  }) => _edit((current) async {
     final contacts = _sortedContacts([
       for (final contact in current.contacts)
         if (contact.id == id)
@@ -171,61 +196,60 @@ class AddressBookNotifier extends AsyncNotifier<AddressBookState> {
     ]);
     await _persist(contacts);
     state = AsyncData(current.copyWith(contacts: contacts));
-  }
+  });
 
-  Future<void> removeContact(String id) async {
-    final current = await _loadedState();
+  Future<void> removeContact(String id) => _edit((current) async {
     final contacts = [
       for (final contact in current.contacts)
         if (contact.id != id) contact,
     ];
     await _persist(contacts);
     state = AsyncData(current.copyWith(contacts: contacts));
-  }
+  });
 
-  Future<int> importContacts(
-    Iterable<AddressBookContact> importedContacts,
-  ) async {
-    final current = await _loadedState();
-    final contacts = [...current.contacts];
-    final existingIds = {for (final contact in contacts) contact.id};
-    final existingKeys = {for (final contact in contacts) _contactKey(contact)};
-    var added = 0;
+  Future<int> importContacts(Iterable<AddressBookContact> importedContacts) =>
+      _edit((current) async {
+        final contacts = [...current.contacts];
+        final existingIds = {for (final contact in contacts) contact.id};
+        final existingKeys = {
+          for (final contact in contacts) _contactKey(contact),
+        };
+        var added = 0;
 
-    for (final imported in importedContacts) {
-      final label = _cleanLabel(imported.label);
-      final address = imported.address.trim();
-      if (label.isEmpty || address.isEmpty) continue;
-      final key = _contactKey(imported);
-      if (existingKeys.contains(key)) continue;
+        for (final imported in importedContacts) {
+          final label = _cleanLabel(imported.label);
+          final address = imported.address.trim();
+          if (label.isEmpty || address.isEmpty) continue;
+          final key = _contactKey(imported);
+          if (existingKeys.contains(key)) continue;
 
-      final id = imported.id.trim();
-      final nextId = id.isEmpty || existingIds.contains(id)
-          ? _newContactId()
-          : id;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final contact = AddressBookContact(
-        id: nextId,
-        label: label,
-        network: imported.network,
-        address: address,
-        profilePictureId: resolveProfilePictureOption(
-          imported.profilePictureId,
-        ).id,
-        createdAtMs: imported.createdAtMs > 0 ? imported.createdAtMs : now,
-        updatedAtMs: imported.updatedAtMs > 0 ? imported.updatedAtMs : now,
-      );
-      contacts.add(contact);
-      existingIds.add(nextId);
-      existingKeys.add(key);
-      added += 1;
-    }
+          final id = imported.id.trim();
+          final nextId = id.isEmpty || existingIds.contains(id)
+              ? _newContactId()
+              : id;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final contact = AddressBookContact(
+            id: nextId,
+            label: label,
+            network: imported.network,
+            address: address,
+            profilePictureId: resolveProfilePictureOption(
+              imported.profilePictureId,
+            ).id,
+            createdAtMs: imported.createdAtMs > 0 ? imported.createdAtMs : now,
+            updatedAtMs: imported.updatedAtMs > 0 ? imported.updatedAtMs : now,
+          );
+          contacts.add(contact);
+          existingIds.add(nextId);
+          existingKeys.add(key);
+          added += 1;
+        }
 
-    final sorted = _sortedContacts(contacts);
-    await _persist(sorted);
-    state = AsyncData(current.copyWith(contacts: sorted));
-    return added;
-  }
+        final sorted = _sortedContacts(contacts);
+        await _persist(sorted);
+        state = AsyncData(current.copyWith(contacts: sorted));
+        return added;
+      });
 
   Future<Set<String>> alreadyImportedContactIds(
     Iterable<AddressBookContact> importedContacts,

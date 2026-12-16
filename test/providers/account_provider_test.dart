@@ -16,6 +16,8 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
+import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
+import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_claim_lifecycle_registry_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_received_store.dart';
@@ -905,6 +907,53 @@ void main() {
       expect(restoreRequests, 2);
       expect(container.read(enhancePirProvider), isTrue);
       expect(_rustApi.enhancePirEnabledValues, isEmpty);
+    },
+  );
+
+  test(
+    'only full wallet reset clears shared contacts and their search query',
+    () async {
+      _mockAccountRemovalPlatform();
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrapWithAccounts()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      final accounts = container.read(accountProvider.notifier);
+      final repository = container.read(addressBookRepositoryProvider);
+      Future<AddressBookContact> add(String label) => container
+          .read(addressBookProvider.notifier)
+          .addContact(
+            label: label,
+            network: AddressBookNetwork.zcash,
+            address: 'u1$label',
+            profilePictureId: 'pfp-01',
+          );
+
+      final old = await add('Alice');
+      container.read(addressBookProvider.notifier).setQuery('Ali');
+      await accounts.switchAccount('account-2');
+      expect(
+        container.read(addressBookProvider).requireValue.contacts.single.id,
+        old.id,
+      );
+      await accounts.removeAccount('account-1');
+      expect(
+        container.read(addressBookProvider).requireValue.contacts.single.id,
+        old.id,
+      );
+      expect((await repository.loadContacts()).single.id, old.id);
+
+      await accounts.resetWallet();
+      expect(await repository.loadContacts(), isEmpty);
+      final cleared = await container.read(addressBookProvider.future);
+      expect(cleared.contacts, isEmpty);
+      expect(cleared.query, isEmpty);
+
+      final fresh = await add('Bob');
+      expect((await repository.loadContacts()).single.id, fresh.id);
     },
   );
 

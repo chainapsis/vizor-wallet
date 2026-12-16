@@ -25,6 +25,7 @@ import '../core/security/software_wallet_secret.dart';
 import '../core/storage/app_secure_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/address_book/providers/address_book_provider.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
 import '../features/swap/providers/swap_activity_store.dart';
 import '../features/send/services/recent_send_recipients.dart';
@@ -2313,9 +2314,12 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         }
       }
       try {
+        final preferences = ref.read(hideBalanceOnUnlockProvider.notifier);
         await ref
-            .read(hideBalanceOnUnlockProvider.notifier)
-            .clearForWalletReset(_storage.deleteAll);
+            .read(addressBookProvider.notifier)
+            .clearForWalletReset(
+              () => preferences.clearForWalletReset(_storage.deleteAll),
+            );
       } catch (e, st) {
         recordError(
           'secure storage wipe', // l10n-ignore: log label

@@ -96,6 +96,101 @@ void main() {
     expect(container.read(addressBookProvider).value?.contacts, hasLength(2));
   });
 
+  test(
+    'reset drains accepted saves and blocks edits until the wipe finishes',
+    () async {
+      final repo = _FakeAddressBookRepository();
+      final container = _container(repo);
+      addTearDown(container.dispose);
+      await container.read(addressBookProvider.future);
+      final book = container.read(addressBookProvider.notifier);
+      final saving = Completer<void>();
+      final finishSave = Completer<void>();
+      repo.beforeSave = () {
+        saving.complete();
+        return finishSave.future;
+      };
+      final contact = _contact(id: 'old', label: 'Old');
+      final write = book.importContacts([contact]);
+      await saving.future;
+      final wiping = Completer<void>();
+      final finishWipe = Completer<void>();
+      final reset = book.clearForWalletReset(() async {
+        wiping.complete();
+        await finishWipe.future;
+        repo.contacts.clear();
+      });
+      await pumpEventQueue();
+      expect(wiping.isCompleted, isFalse);
+      await expectLater(book.removeContact('old'), throwsStateError);
+      finishSave.complete();
+      expect(await write, 1);
+      await wiping.future;
+      expect(repo.contacts.single.id, 'old');
+      await expectLater(book.importContacts([contact]), throwsStateError);
+      finishWipe.complete();
+      await reset;
+      expect(
+        (await container.read(addressBookProvider.future)).contacts,
+        isEmpty,
+      );
+      expect(repo.contacts, isEmpty);
+    },
+  );
+
+  test('a failed save reports the error without blocking reset', () async {
+    final repo = _FakeAddressBookRepository([_contact(id: 'old', label: 'Old')])
+      ..beforeSave = () async => throw StateError('save failed');
+    final container = _container(repo);
+    addTearDown(container.dispose);
+    final book = container.read(addressBookProvider.notifier);
+    final edit = expectLater(book.removeContact('old'), throwsStateError);
+    await book.clearForWalletReset(() async => repo.contacts.clear());
+    await edit;
+    expect(repo.contacts, isEmpty);
+    expect(
+      (await container.read(addressBookProvider.future)).contacts,
+      isEmpty,
+    );
+  });
+
+  test('a late initial read cannot restore contacts after reset', () async {
+    final repo = _DelayedAddressBookRepository();
+    final container = _container(repo);
+    addTearDown(container.dispose);
+    final sub = container.listen(addressBookProvider, (_, _) {});
+    addTearDown(sub.close);
+    await container
+        .read(addressBookProvider.notifier)
+        .clearForWalletReset(() async {});
+    repo.complete([_contact(id: 'old', label: 'Old')]);
+    await pumpEventQueue();
+    expect(sub.read().requireValue.contacts, isEmpty);
+  });
+
+  test(
+    'a failed wipe preserves the address book and allows edits again',
+    () async {
+      final repo = _FakeAddressBookRepository([
+        _contact(id: 'old', label: 'Old'),
+      ]);
+      final container = _container(repo);
+      addTearDown(container.dispose);
+      await container.read(addressBookProvider.future);
+      final book = container.read(addressBookProvider.notifier);
+      book.setQuery('Old');
+      await expectLater(
+        book.clearForWalletReset(() async => throw StateError('wipe failed')),
+        throwsStateError,
+      );
+      final current = container.read(addressBookProvider).requireValue;
+      expect(current.contacts.single.id, 'old');
+      expect(current.query, 'Old');
+      await book.removeContact('old');
+      expect(repo.contacts, isEmpty);
+    },
+  );
+
   test('decodes malformed persisted payloads as an empty contact list', () {
     expect(
       SecureStorageAddressBookRepository.decodeContactsJson('{not-json'),
@@ -354,6 +449,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
     : contacts = [...contacts];
 
   List<AddressBookContact> contacts;
+  Future<void> Function()? beforeSave;
   final savedLists = <List<AddressBookContact>>[];
 
   @override
@@ -361,6 +457,7 @@ class _FakeAddressBookRepository implements AddressBookRepository {
 
   @override
   Future<void> saveContacts(List<AddressBookContact> contacts) async {
+    await beforeSave?.call();
     this.contacts = [...contacts];
     savedLists.add([...contacts]);
   }
@@ -376,8 +473,14 @@ class _DelayedAddressBookRepository implements AddressBookRepository {
     _loadCompleter.complete(this.contacts);
   }
 
+  var _firstRead = true;
+
   @override
-  Future<List<AddressBookContact>> loadContacts() => _loadCompleter.future;
+  Future<List<AddressBookContact>> loadContacts() async {
+    if (!_firstRead) return const [];
+    _firstRead = false;
+    return _loadCompleter.future;
+  }
 
   @override
   Future<void> saveContacts(List<AddressBookContact> contacts) async {
