@@ -74,7 +74,7 @@ pub use pczt::{
     TexPcztPair,
 };
 pub(crate) use pczt::{
-    expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
+    expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt, parse_payment_pczt,
     store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
 };
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;

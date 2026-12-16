@@ -56,6 +56,7 @@ fn change_is_spendable_at_three_confirmations_and_received_funds_at_six() {
         SEND_ZATOSHI,
         None,
         None,
+        None,
     )
     .expect("propose send");
     let change = FUNDING_ZATOSHI - SEND_ZATOSHI - proposal.fee_zatoshi;

@@ -233,12 +233,31 @@ fn quote_payment(
     Ok((count, q))
 }
 
+#[cfg(test)]
 pub(crate) fn propose(
     path: &str,
     uuid: &str,
     to: &str,
     amount: u64,
     flow: &str,
+) -> Result<send::ProposalResult, WalletFailure> {
+    propose_on_branch(
+        path,
+        uuid,
+        to,
+        amount,
+        flow,
+        zcash_protocol::consensus::BranchId::Nu8.into(),
+    )
+}
+
+pub(crate) fn propose_on_branch(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: u64,
+    flow: &str,
+    payment: zcash_client_backend::proto::PaymentBranch,
 ) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.ironwood.propose", || {
         proposal_locks::require_active_session()?;
@@ -254,8 +273,9 @@ pub(crate) fn propose(
         let recipient = destination(&db, id, to, height)?;
         let owned=match &recipient {Destination::PqTransparent(r)=>open_readonly_conn(path)?.query_row("SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id WHERE a.uuid=?1 AND k.scope=0 AND k.commitment=?2)",params![id.expose_uuid(),r.commitment().as_slice()],|r|r.get(0)).map_err(error)?,_=>false};
         let (durable, q) = db
-            .propose_ironwood_payment(
+            .propose_ironwood_payment_on_branch(
                 id,
+                payment,
                 &tip(path, id)?,
                 &recipient,
                 PaymentAmount::Exact(Zatoshis::from_u64(amount).map_err(error)?),

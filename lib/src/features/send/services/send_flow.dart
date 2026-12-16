@@ -602,6 +602,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
         fundingPool: nativeFundingPool,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );

@@ -39,7 +39,7 @@ async fn start_card_server_with_tail(
     use http_body_util::{BodyExt, Full};
     use prost::Message;
     use zcash_client_backend::proto::service::{
-        BlockId, BlockRange, RawTransaction, SendResponse, TreeState,
+        BlockId, BlockRange, LightdInfo, RawTransaction, SendResponse, TreeState,
     };
     fn generated(
         h: u64,
@@ -128,6 +128,19 @@ async fn start_card_server_with_tail(
                                         .unwrap()
                                         .push(format!("submitted:{}", hex::encode(tx.data)));
                                     vec![SendResponse::default().encode_to_vec()]
+                                }
+                                "GetLightdInfo" => {
+                                    let branch = zcash_protocol::consensus::BranchId::for_height(
+                                        &WalletNetwork::Main,
+                                        tip.into(),
+                                    );
+                                    vec![LightdInfo {
+                                        chain_name: "main".into(),
+                                        block_height: tip.into(),
+                                        consensus_branch_id: format!("{:08x}", u32::from(branch)),
+                                        ..Default::default()
+                                    }
+                                    .encode_to_vec()]
                                 }
                                 "GetLatestBlock" => vec![BlockId {
                                     height: tip as u64,

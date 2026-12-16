@@ -535,10 +535,8 @@ pub(crate) async fn finish(
 ) -> Result<send::ExecuteProposalResult, String> {
     claim_execution(path, handle, flow)?
         .ok_or("Proposal not found")?
-        .authorize(url, move |path, r, db, _, height| {
+        .authorize(url, move |path, r, db, _, height, pczt| {
             keystone(db, r.account)?;
-            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             if !pczt.has_shielded_activity() {
                 return Ok(signed);

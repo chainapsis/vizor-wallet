@@ -119,6 +119,7 @@ fn exact_and_max_withdraw_mine_into_own_ironwood_and_activity() {
             amount,
             None,
             Some("quantum_safe_only".into()),
+            None,
         )
         .unwrap();
         let result = sync::execute_proposal(

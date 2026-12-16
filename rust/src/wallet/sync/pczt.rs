@@ -337,7 +337,7 @@ pub(crate) struct ExtractedPcztTransaction {
 pub(crate) fn txid_from_io_finalized_pczt(pczt_bytes: &[u8]) -> Result<TxId, String> {
     use zcash_primitives::transaction::txid::{to_txid, TxIdDigester};
 
-    let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
+    let pczt = parse_payment_pczt(pczt_bytes)?;
     if pczt.global().inputs_modifiable()
         || pczt.global().outputs_modifiable()
         || pczt.global().shielded_modifiable()
@@ -351,14 +351,28 @@ pub(crate) fn txid_from_io_finalized_pczt(pczt_bytes: &[u8]) -> Result<TxId, Str
     let txid_parts = effects.digest(TxIdDigester);
     Ok(to_txid(
         effects.version(),
-        effects.consensus_branch_id(),
+        effects.transaction_branch(),
         &txid_parts,
     ))
 }
 
+/// Restore the wire ID when processing wallet requests locally. This can only
+/// decode effects. The account gate controls creation and the live server must
+/// still confirm the exact ID before submission.
+pub(crate) fn parse_payment_pczt(bytes: &[u8]) -> Result<pczt::Pczt, String> {
+    let pczt = pczt::Pczt::parse(bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
+    let raw = *pczt.global().consensus_branch_id();
+    if let Some(branch) = zcash_primitives::transaction::TransactionBranch::compatible_nu8(raw) {
+        pczt.with_expected_branch(branch)
+            .ok_or_else(|| "Payment branch mismatch".to_string())
+    } else {
+        Ok(pczt)
+    }
+}
+
 /// Returns the expiry height committed to by an IO-finalized PCZT.
 pub(crate) fn expiry_height_from_io_finalized_pczt(pczt_bytes: &[u8]) -> Result<u32, String> {
-    let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
+    let pczt = parse_payment_pczt(pczt_bytes)?;
     if pczt.global().inputs_modifiable()
         || pczt.global().outputs_modifiable()
         || pczt.global().shielded_modifiable()
@@ -465,7 +479,9 @@ fn orchard_circuit_version_for_consensus_branch(
 
     // NU7 keeps Orchard protocol V3, so it shares the post-NU6.3 circuit.
     if BranchId::try_from(consensus_branch_id)
-        .is_ok_and(|branch| branch.orchard_protocol_revision() == Some(OrchardProtocolRevision::V3))
+        .unwrap_or(BranchId::Nu8)
+        .orchard_protocol_revision()
+        == Some(OrchardProtocolRevision::V3)
     {
         return ironwood_orchard_circuit_version();
     }
@@ -516,7 +532,7 @@ pub async fn create_pczt_from_proposal(
     proposal_id: u64,
     send_flow_id: &str,
 ) -> Result<Vec<u8>, WalletFailure> {
-    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
+    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal_on_branch as zcb_create_pczt;
     use zcash_client_backend::wallet::OvkPolicy;
 
     // Consume the proposal up-front (matches execute_proposal), so
@@ -551,9 +567,7 @@ pub async fn create_pczt_from_proposal(
         };
     }
     let live_send =
-        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true)
-            .await
-        {
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
             Ok(live_send) => live_send,
             Err(error) => {
                 return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true)
@@ -586,6 +600,7 @@ pub async fn create_pczt_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        super::send::check_hardware_branch(&db, stored.account_id, live_send.payment)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -602,6 +617,7 @@ pub async fn create_pczt_from_proposal(
         let pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             &mut db,
             &runtime_network,
+            live_send.payment,
             stored.account_id,
             OvkPolicy::Sender,
             &proposal_for_pczt,
@@ -643,7 +659,7 @@ pub async fn create_tex_pczts_from_proposal(
     proposal_id: u64,
     send_flow_id: &str,
 ) -> Result<TexPcztPair, String> {
-    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
+    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal_on_branch as zcb_create_pczt;
     use zcash_client_backend::wallet::OvkPolicy;
 
     let stored = consume_stored_proposal(
@@ -668,9 +684,7 @@ pub async fn create_tex_pczts_from_proposal(
         return Err("Proposal belongs to a different wallet database or network".to_string());
     }
     let live_send =
-        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true)
-            .await
-        {
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
             Ok(live_send) => live_send,
             Err(error) => {
                 let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
@@ -691,6 +705,7 @@ pub async fn create_tex_pczts_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        super::send::check_hardware_branch(&db, stored.account_id, live_send.payment)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -707,6 +722,7 @@ pub async fn create_tex_pczts_from_proposal(
         let first_pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             &mut db,
             &runtime_network,
+            live_send.payment,
             stored.account_id,
             OvkPolicy::Sender,
             &first_proposal,
@@ -843,6 +859,7 @@ pub async fn create_tex_pczts_from_proposal(
         let second_pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             &mut db,
             &runtime_network,
+            live_send.payment,
             stored.account_id,
             OvkPolicy::Sender,
             &second_proposal,
@@ -916,7 +933,7 @@ pub fn add_proofs_to_pczt(
 ) -> Result<Vec<u8>, String> {
     use pczt::roles::prover::Prover;
 
-    let pczt = pczt::Pczt::parse(pczt_bytes).map_err(|e| format!("Parse PCZT: {e:?}"))?;
+    let pczt = parse_payment_pczt(pczt_bytes)?;
     let consensus_branch_id = *pczt.global().consensus_branch_id();
 
     let mut prover = Prover::new(pczt);
@@ -1190,8 +1207,8 @@ fn parse_32_byte_hex(value: &str, label: &str) -> Result<[u8; 32], String> {
 fn combine_pczts(proofs: &[u8], sigs: &[u8]) -> Result<pczt::Pczt, String> {
     use pczt::roles::{combiner::Combiner, redactor::Redactor};
 
-    let p = pczt::Pczt::parse(proofs).map_err(|e| format!("Parse PCZT with proofs: {e:?}"))?;
-    let s = pczt::Pczt::parse(sigs).map_err(|e| format!("Parse PCZT with signatures: {e:?}"))?;
+    let p = parse_payment_pczt(proofs)?;
+    let s = parse_payment_pczt(sigs)?;
     // The signer view may normalize a TEX output's display-only `user_address`
     // to its legacy t-address for Keystone. The wallet-owned proof PCZT keeps
     // the authoritative TEX metadata, so do not let the signer copy conflict
@@ -1391,7 +1408,7 @@ fn stored_mined_transactions(
                 Some((raw, Some(_))) => {
                     let matches = raw.as_deref().is_some_and(|raw| {
                         let mut remaining = raw;
-                        Transaction::read(&mut remaining, item.extracted.tx.consensus_branch_id())
+                        Transaction::read_for_branch(&mut remaining, item.extracted.tx.transaction_branch())
                             .is_ok_and(|stored| remaining.is_empty() && stored.txid() == item.extracted.txid)
                     });
                     if matches {
@@ -1788,6 +1805,7 @@ async fn store_and_broadcast_pczts_inner(
 ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
     use zcash_client_backend::data_api::wallet::{
         decrypt_and_store_transaction, extract_and_store_transaction_from_pczt,
+        extract_and_store_transaction_from_pczt_on_branch,
     };
 
     // This performs all correlation, dependency, signature, proof, and
@@ -1879,8 +1897,11 @@ async fn store_and_broadcast_pczts_inner(
             ));
         }
     };
-    if let Err(error) = resolved.payment.require_device_support() {
-        return rpc_failure(error.to_string());
+    // Only Ledger uses the durable signed-operation path. Keystone submissions
+    // carry the original proposal and still require a recognized branch.
+    let ledger = proposal.is_none();
+    if let Err(error) = check_signed_branches(resolved.payment, unmined, ledger) {
+        return rpc_failure(error);
     }
     let latest_height = u64::from(resolved.tip_height);
     // Ends a batch whose unsent rounds nodes would reject as expiring soon.
@@ -1921,6 +1942,9 @@ async fn store_and_broadcast_pczts_inner(
         return refuse_expired(error);
     }
     let mut first_transport = Some((expiry_transport, expiry_scope));
+    // Keep the observation from each submission route, including attempts
+    // that leave the wallet but never return a response.
+    let mut observations = vec![None; prepared.len()];
     let mut newly_broadcasted = 0;
     let broadcast_plan = 'broadcast: loop {
         for (index, item) in prepared.iter().enumerate() {
@@ -2010,6 +2034,7 @@ async fn store_and_broadcast_pczts_inner(
             // Each round opens its own connection, which may see a different
             // branch. Check all remaining rounds before sending this one.
             let remaining = &unmined[newly_broadcasted as usize..];
+            let observation = &mut observations[index];
             let attempt = match super::hardware_authority::dispatch(
                 db_path,
                 network,
@@ -2017,11 +2042,12 @@ async fn store_and_broadcast_pczts_inner(
                 &earlier,
                 latest_height,
                 |dispatched| async move {
-                    ensure_pczt_submission_unexpired(
+                    *observation = ensure_pczt_submission_unexpired(
                         &transport,
                         lightwalletd_url,
                         network,
                         tip_scope,
+                        ledger,
                         remaining,
                     )
                     .await?;
@@ -2115,22 +2141,37 @@ async fn store_and_broadcast_pczts_inner(
                     let consensus_branch_id = *item.combined.global().consensus_branch_id();
                     let orchard_vk =
                         orchard_verifying_key_for_consensus_branch(consensus_branch_id);
-                    extract_and_store_transaction_from_pczt::<
+                    let keys = sapling_vks.as_ref().map(|(spend, output)| (spend, output));
+                    if let Some(info) = &observations[index] {
+                        extract_and_store_transaction_from_pczt_on_branch::<
+                            _,
+                            zcash_client_sqlite::ReceivedNoteId,
+                        >(
+                            transactional_db,
+                            &resolved.network,
+                            info,
+                            item.combined.clone(),
+                            keys,
+                            Some(&orchard_vk),
+                        )
+                    } else {
+                        extract_and_store_transaction_from_pczt::<
                             _,
                             zcash_client_sqlite::ReceivedNoteId,
                         >(
                             transactional_db,
                             &resolved.network,
                             item.combined.clone(),
-                            sapling_vks.as_ref().map(|(spend, output)| (spend, output)),
+                            keys,
                             Some(&orchard_vk),
                         )
-                        .map_err(|error| {
-                            AtomicPcztStoreError::Store(format!(
-                                "Store signed PCZT round {}: {error}",
-                                index + 1
-                            ))
-                        })?;
+                    }
+                    .map_err(|error| {
+                        AtomicPcztStoreError::Store(format!(
+                            "Store signed PCZT round {}: {error}",
+                            index + 1
+                        ))
+                    })?;
                 }
                 Ok::<(), AtomicPcztStoreError>(())
             });
@@ -2343,8 +2384,7 @@ pub(crate) fn check_orchard_spend_auth_signatures(
     sigs: &[pczt::roles::signer::SpendAuthSignature],
 ) -> Result<(), SpendAuthSignatureError> {
     let invalid = SpendAuthSignatureError::Invalid;
-    let pczt = pczt::Pczt::parse(base_pczt_bytes)
-        .map_err(|e| invalid(format!("Parse base PCZT for signature preflight: {e:?}")))?;
+    let pczt = parse_payment_pczt(base_pczt_bytes).map_err(invalid)?;
 
     let required = unsigned_orchard_action_locations(&pczt);
 
@@ -2506,6 +2546,30 @@ enum PcztSubmissionError {
     Transport(tonic::Status),
 }
 
+fn check_signed_branches(
+    payment: zcash_client_backend::proto::PaymentBranch,
+    txs: &[&Transaction],
+    ledger: bool,
+) -> Result<(), String> {
+    if !ledger {
+        payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
+    // The height checks below handle known upgrades, including their retry
+    // policy. Two IDs can select identical NU8 rules but sign different bytes.
+    for tx in txs {
+        let signed = tx.transaction_branch();
+        if signed != payment.branch()
+            && (signed.raw() != u32::from(signed.rules())
+                || payment.require_device_support().is_err())
+        {
+            return Err("Payment branch changed. Review a new payment.".into());
+        }
+    }
+    Ok(())
+}
+
 fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool {
     !txs.is_empty()
         && txs
@@ -2520,8 +2584,9 @@ async fn ensure_pczt_submission_unexpired(
     lightwalletd_url: &str,
     network: WalletNetwork,
     tip_scope: TipRequestScope,
+    ledger: bool,
     unmined: &[&Transaction],
-) -> Result<(), PcztSubmissionError> {
+) -> Result<Option<zcash_client_backend::proto::service::LightdInfo>, PcztSubmissionError> {
     let resolved = crate::wallet::sync_engine::resolve_send_network_with_client(
         &mut CompactTxStreamerClient::new(transport.clone()),
         lightwalletd_url,
@@ -2535,10 +2600,8 @@ async fn ensure_pczt_submission_unexpired(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
-    resolved
-        .payment
-        .require_device_support()
-        .map_err(|error| PcztSubmissionError::TipUnavailable(error.to_string()))?;
+    check_signed_branches(resolved.payment, unmined, ledger)
+        .map_err(PcztSubmissionError::TipUnavailable)?;
     let height = u64::from(resolved.tip_height);
     for tx in unmined {
         let capped = resolved.payment.cap_expiry(tx.expiry_height());
@@ -2561,7 +2624,28 @@ async fn ensure_pczt_submission_unexpired(
             return Err(PcztSubmissionError::Expired(error));
         }
     }
-    Ok(())
+    if resolved.payment.require_device_support().is_ok() {
+        return Ok(None);
+    }
+    // The SDK storage API needs the actual server reply. Confirm it still
+    // agrees with the selection (including quorum and the expiry boundary).
+    let info = crate::wallet::sync_engine::get_lightd_info(&mut CompactTxStreamerClient::new(
+        transport.clone(),
+    ))
+    .await
+    .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+    tip_scope
+        .ensure_current(|| false)
+        .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+    let current = info
+        .payment_branch(&resolved.network, resolved.tip_height.into())
+        .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+    if current != resolved.payment {
+        return Err(PcztSubmissionError::TipUnavailable(
+            "Payment branch or expiry changed. Review a new payment.".into(),
+        ));
+    }
+    Ok(Some(info))
 }
 
 /// Refuses to submit a signed transaction whose consensus branch is not yet
@@ -2739,6 +2823,7 @@ mod tests {
             &server.url,
             WalletNetwork::Main,
             scope,
+            false,
             &[&tx],
         )
         .await
@@ -2751,6 +2836,107 @@ mod tests {
         }
         assert_eq!(server.count("/GetLatestBlock"), 1);
         assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[cfg(feature = "bonsai-hardware")]
+    #[tokio::test]
+    async fn ledger_storage_uses_the_submission_routes_exact_branch() {
+        use crate::wallet::{network, sync_engine};
+        use zcash_primitives::transaction::{
+            Authorized, TransactionBranch, TransactionData, TxVersion,
+        };
+
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+        network::configure_regtest_nu6_3_activation_height(2).unwrap();
+        network::configure_regtest_nu7_activation_height(2).unwrap();
+        network::configure_bonsai(2, 5).unwrap();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+        *server.pq_branch.lock().unwrap() = branch.raw();
+        let tx = TransactionData::<Authorized>::from_parts_on_branch(
+            TxVersion::V6,
+            branch,
+            0,
+            60.into(),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+        .freeze()
+        .unwrap();
+        let transport = sync_engine::open_isolated_lwd_transport(&server.url)
+            .await
+            .unwrap();
+        let txs = [&tx];
+        let check = || {
+            ensure_pczt_submission_unexpired(
+                &transport,
+                &server.url,
+                WalletNetwork::Regtest,
+                TipRequestScope::capture(),
+                true,
+                &txs,
+            )
+        };
+        let Ok(Some(info)) = check().await else {
+            panic!("matching Ledger payment must retain its submission metadata");
+        };
+        assert_eq!(info.consensus_branch_id, "12345678");
+        assert_eq!(info.block_height, 20);
+        *server.pq_branch.lock().unwrap() = branch.raw() + 1;
+        assert!(matches!(
+            check().await,
+            Err(PcztSubmissionError::TipUnavailable(_))
+        ));
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[test]
+    fn pczt_broadcast_requires_every_ledger_signature_to_match_the_live_id() {
+        use zcash_client_backend::proto::service::LightdInfo;
+        use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+        let tip = 3_685_010u32;
+        let select = |id: u32| {
+            LightdInfo {
+                chain_name: "main".into(),
+                block_height: tip.into(),
+                consensus_branch_id: format!("{id:08x}"),
+                ..Default::default()
+            }
+            .payment_branch(&WalletNetwork::Main, tip.into())
+            .unwrap()
+        };
+        let live = select(0x12345678);
+        let other = select(0x12345679);
+        let signed = |branch| {
+            TransactionData::<Authorized>::from_parts_on_branch(
+                TxVersion::V6,
+                branch,
+                0,
+                (tip + 40).into(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+            .freeze()
+            .unwrap()
+        };
+        let tx = signed(live.branch());
+        let stale = signed(other.branch());
+        assert!(check_signed_branches(live, &[&tx], true).is_ok());
+        assert!(check_signed_branches(live, &[&tx], false).is_err());
+        assert!(check_signed_branches(live, &[&tx, &stale], true).is_err());
+        assert!(check_signed_branches(other, &[&tx], true).is_err());
+        assert!(check_signed_branches(
+            select(zcash_protocol::consensus::BranchId::Nu8.into()),
+            &[&tx],
+            true
+        )
+        .is_err());
     }
 
     #[test]
@@ -2906,6 +3092,7 @@ mod tests {
             &server.url,
             WalletNetwork::Main,
             scope,
+            false,
             &[&first, &nu8_tx],
         )
         .await
