@@ -43,6 +43,7 @@ void main() {
     rustApi.pqHistoryBehind = false;
     rustApi.finishFailure = null;
     rustApi.discards = 0;
+    _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
     addTearDown(() => root.delete(recursive: true));
@@ -54,6 +55,7 @@ void main() {
     String status = 'broadcasted',
     bool keystone = false,
     bool quantumSafe = false,
+    bool recoveryRetry = false,
     bool software = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
@@ -119,6 +121,7 @@ void main() {
                   [9, 9],
                 ],
                 quantumSafe: quantumSafe,
+                isRecoveryRetry: recoveryRetry,
               )
             : null,
         ledger: keystone || software
@@ -205,6 +208,37 @@ void main() {
       expect(lastOutcome?.canRetryBroadcast, isTrue);
       expect(lastOutcome?.proposalConsumed, isFalse);
       expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a failed catch-up keeps the Keystone signature Rust still holds',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'Sync Quantum-Safe funds before sending',
+      );
+      _catchUpFailure = StateError('sync timed out');
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a retried Quantum-Safe Keystone payment releases a request Rust closed',
+    (tester) async {
+      rustApi.finishFailure = Exception('Invalid Keystone reply');
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        recoveryRetry: true,
+      );
+
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(rustApi.discards, 1);
     },
   );
 
@@ -307,6 +341,7 @@ class _FakeAppSecurityNotifier extends AppSecurityNotifier {
 }
 
 final _syncSteps = <(String, String)>[];
+Object? _catchUpFailure;
 
 class _FakeDiscovery extends QuantumSafeDiscovery {
   _FakeDiscovery(super.ref, this.rustApi);
@@ -340,6 +375,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   @override
   Future<void> catchUpToTip({required String accountUuid}) async {
     _syncSteps.add(('wallet', accountUuid));
+    if (_catchUpFailure case final failure?) throw failure;
   }
 }
 

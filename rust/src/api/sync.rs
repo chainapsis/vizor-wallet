@@ -4791,7 +4791,7 @@ pub fn bonsai_keystone_finish(
                 send_flow_id,
                 signed_pczt,
             );
-            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+            Err(BONSAI_HARDWARE_UNAVAILABLE.to_owned().into())
         }
     })
 }
