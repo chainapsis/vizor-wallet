@@ -1985,6 +1985,7 @@ pub fn propose_send(
             &to_address,
             amount_zatoshi,
             memo.as_deref(),
+            lightwalletd_url.as_deref(),
         )
         .map(api_proposal_result)
         .map_err(Into::into)

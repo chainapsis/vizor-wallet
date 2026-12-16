@@ -540,14 +540,17 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             zcash_protocol::consensus::BranchId::Nu8.into()
         };
         *server.pq_branch.lock().unwrap() = payment.branch().raw();
-        let p = shielded::propose_on_branch(
-            f.path(),
-            &f.uuid,
-            &address,
-            300_000,
-            "restore-ironwood",
-            payment,
-        )
+        let p = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &address,
+                300_000,
+                "restore-ironwood",
+                "ironwood",
+                Some(&server.url),
+            )
+        })
         .unwrap();
         let result = execute(
             f.path(),
@@ -866,6 +869,7 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
         ("transparent", false),
         ("ironwood", false),
         ("transparent", true),
+        ("ironwood", true),
     ] {
         let f = Fixture::new();
         let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
@@ -900,18 +904,20 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
         } else {
             zcash_protocol::consensus::BranchId::Nu8.into()
         };
-        let proposal = propose_with_source(
-            f.path(),
-            &f.uuid,
-            &to,
-            200_000,
-            "partial",
-            Funding::Pq,
-            payment,
-        )
-        .unwrap();
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
         *server.pq_branch.lock().unwrap() = payment.branch().raw();
+        let proposal = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &to,
+                200_000,
+                "partial",
+                "quantum_safe_only",
+                Some(&server.url),
+            )
+        })
+        .unwrap();
         execute(
             f.path(),
             &server.url,
@@ -1113,6 +1119,35 @@ mod keystone_payments {
             Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
         assert!(tx.ironwood_bundle().is_some());
         tx
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keystone_refuses_an_unfamiliar_vault_branch_before_reserving_notes() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+        let f = as_keystone(ironwood_fixture(1));
+        let server = CapturingLwd::start_for_bonsai(20).await;
+        *server.pq_branch.lock().unwrap() = 0x12345678;
+        let propose = || {
+            tokio::task::block_in_place(|| {
+                propose_for_pool(
+                    f.path(),
+                    &f.uuid,
+                    &f.address,
+                    300_000,
+                    "send",
+                    "ironwood",
+                    Some(&server.url),
+                )
+            })
+        };
+        let refused = propose()
+            .err()
+            .expect("Keystone must refuse an unknown branch");
+        assert!(refused.message.contains("Hardware signing"), "{refused}");
+        assert_eq!(server.count("/SendTransaction"), 0);
+        *server.pq_branch.lock().unwrap() = zcash_protocol::consensus::BranchId::Nu8.into();
+        let reviewed = propose().unwrap();
+        discard(reviewed.proposal_id, "send").unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

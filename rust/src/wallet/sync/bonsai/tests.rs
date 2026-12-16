@@ -1294,6 +1294,57 @@ fn unfamiliar_payment_branch(height: u32) -> zcash_client_backend::proto::Paymen
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn automatic_software_funding_uses_the_reviewed_branch_until_submission() {
+    for change in [false, true] {
+        let f = Fixture::new();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let branch = 0x12345678u32;
+        *server.pq_branch.lock().unwrap() = branch;
+        let proposal = tokio::task::block_in_place(|| {
+            crate::api::sync::propose_send(
+                f.path().into(),
+                "regtest".into(),
+                f.uuid.clone(),
+                "automatic".into(),
+                f.address.clone(),
+                100_000,
+                None,
+                None,
+                Some(server.url.clone()),
+            )
+        })
+        .unwrap();
+        if change {
+            *server.pq_branch.lock().unwrap() = branch + 1;
+        }
+        let result = execute(
+            f.path(),
+            &server.url,
+            proposal.proposal_id,
+            "automatic",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await;
+        if change {
+            assert!(result.is_err());
+            assert_eq!(server.count("/SendTransaction"), 0);
+        } else {
+            assert_eq!(result.unwrap().status, "broadcasted");
+            assert_eq!(server.count("/SendTransaction"), 1);
+            let raw: Vec<u8> = open_readonly_conn(f.path())
+                .unwrap()
+                .query_row(
+                    "SELECT signed_tx FROM pq_transparent_proposals",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(&raw[8..12], &branch.to_le_bytes());
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn restored_transparent_deposit_on_an_unfamiliar_branch_recovers_its_parent() {
     use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
     let f = Fixture::new();
