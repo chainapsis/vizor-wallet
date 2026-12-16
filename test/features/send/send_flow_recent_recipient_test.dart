@@ -208,6 +208,20 @@ void main() {
     },
   );
 
+  testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
+    tester,
+  ) async {
+    await broadcast(
+      tester,
+      keystone: true,
+      quantumSafe: true,
+      status: 'pending_broadcast',
+    );
+
+    expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+    expect(lastOutcome?.pendingQuantumSafePayment, isTrue);
+  });
+
   testWidgets('a completed software send records its recipient', (
     tester,
   ) async {
