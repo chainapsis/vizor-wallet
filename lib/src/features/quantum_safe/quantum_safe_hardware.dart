@@ -7,9 +7,9 @@ import '../ledger/ledger_capability.dart'
     show ledgerSupportsUsb, isLedgerMobilePlatform;
 
 /// Whether this build signs Quantum vault payments with a hardware wallet. Only
-/// a build of the Rust library with the `bonsai-hardware` feature does
-/// (`VIZOR_BONSAI_HARDWARE=1`; see `docs/bonsai-regtest.md`). Widget tests run
-/// without the Rust library, which reads as off.
+/// a build of the Rust library with the `bonsai-hardware` feature does (on by
+/// default in `rust/Cargo.toml`). Widget tests run without the Rust library,
+/// which reads as off.
 bool readBonsaiHardwareEnabled() {
   try {
     return rust_sync.bonsaiHardwareEnabled();

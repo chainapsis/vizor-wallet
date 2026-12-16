@@ -416,9 +416,9 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
-    assert_eq!(fee, 53_000);
+    assert_eq!(fee, 10_000);
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, max_fee), (947_000, 53_000));
+    assert_eq!((max, max_fee), (990_000, 10_000));
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
@@ -652,6 +652,27 @@ async fn tip_races_reopen_only_the_unsigned_request() {
     assert!(claim_execution(f.path(), id, "retry").unwrap().is_none());
 }
 
+/// Discovery can index the live tip before the wallet scans that block.
+#[test]
+fn an_unscanned_live_tip_needs_sync() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let live = zcash_client_backend::proto::service::BlockId {
+        height: 20,
+        hash: vec![0; 32],
+    };
+    require_live_index(f.path(), id, &live).unwrap();
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute("DELETE FROM blocks WHERE height=20", [])
+        .unwrap();
+    require_index(f.path(), id, 21.into()).unwrap();
+    assert_eq!(
+        require_live_index(f.path(), id, &live),
+        Err(SYNC_REQUIRED.into())
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn software_send_persists_verified_v7_and_retains_signed_reservations() {
     let f = Fixture::new();
@@ -762,7 +783,7 @@ fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
         public_key: key.public_key,
         origin: pq_key_origin(&fp, account, &key),
     }];
-    let rule = transparent_fee_rule(height, &inputs, &to).unwrap();
+    let rule = shielded::rule(height).unwrap();
     for amount in [
         PaymentAmount::Max,
         PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
@@ -795,7 +816,7 @@ fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
 }
 
 #[test]
-fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
+fn test_networks_quote_quantum_safe_inputs_at_zip317_revision_3() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
@@ -810,7 +831,7 @@ fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
         };
         *outpoint = OutPoint::new([i as u8; 32], 0);
     }
-    let rule = transparent_fee_rule(21.into(), &coins, &to).unwrap();
+    let rule = shielded::rule(21.into()).unwrap();
     for amount in [
         PaymentAmount::Max,
         PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
@@ -825,7 +846,7 @@ fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
             &rule,
         )
         .unwrap();
-        assert_eq!(q.fee.into_u64(), 422_000);
+        assert_eq!(q.fee.into_u64(), 80_000);
         assert_eq!(q.pczt.fee().unwrap(), q.fee);
     }
 }
@@ -872,6 +893,7 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
         &mut source,
         Some(Zatoshis::const_from_u64(100_000)),
         None,
+        MaxScope::Signable,
         |coins, _| {
             payment::propose(
                 &WalletNetwork::Regtest,
@@ -880,13 +902,13 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
                 &to,
                 PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
                 None,
-                &transparent_fee_rule(21.into(), coins, &to)?,
+                &shielded::rule(21.into()).unwrap(),
             )
         },
     )
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
-    assert_eq!(quote.fee.into_u64(), 53_000);
+    assert_eq!(quote.fee.into_u64(), 10_000);
     assert_eq!(quote.pczt.fee().unwrap(), quote.fee);
     assert_eq!(source.selected.len(), 1);
     assert!(source.legacy.is_empty());
@@ -925,7 +947,7 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
-    assert_eq!((max, fee), (2_944_000, 56_000));
+    assert_eq!((max, fee), (2_987_000, 13_000));
     propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
@@ -955,7 +977,7 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
     super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
     // Ordinary Send retains the existing mixed-input Max behavior.
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, fee), (2_946_000, 54_000));
+    assert_eq!((max, fee), (2_989_000, 11_000));
 }
 
 #[test]
@@ -1098,7 +1120,7 @@ fn explicit_pq_funding_never_borrows_legacy_inputs() {
     assert!(!request.pq_keys.is_empty());
     discard(p.proposal_id, "pq-only").unwrap();
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, fee), (2_946_000, 54_000));
+    assert_eq!((max, fee), (2_989_000, 11_000));
 }
 
 #[test]
@@ -1327,6 +1349,16 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         };
         check_history();
         if explicit_transparent {
+            // Existing Vault funds stay spendable while the newly submitted
+            // deposit is only a display credit. Debit the source just once.
+            let balance =
+                crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                    .unwrap();
+            let home = balance.vault_home.unwrap();
+            assert_eq!(home.transparent, Some(2_000_000 - amount - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe, Some(1_000_000 + amount));
+            assert_eq!(home.quantum_safe_confirming, Some(amount));
+            assert_eq!(balance.quantum_safe_spendable, Some(1_000_000));
             let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
             zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
                 &WalletNetwork::Regtest,
@@ -2058,7 +2090,7 @@ fn quote_coins(
         &to,
         amount,
         None,
-        &transparent_fee_rule(21.into(), coins, &to)?,
+        &shielded::rule(21.into()).unwrap(),
     )
 }
 
@@ -2121,18 +2153,26 @@ fn hardware_payments_spend_only_the_coins_the_device_signs() {
         let device = Some(device);
         let total = u64::from(limit) * 10_000_000;
         let mut max_source = source();
-        let max = select_quote(&mut max_source, None, device, quote).unwrap();
+        let max = select_quote(&mut max_source, None, device, MaxScope::Signable, quote).unwrap();
         assert_eq!(max_source.selected.len(), usize::from(limit), "{name}");
         assert_eq!(max.recipient_value.into_u64() + max.fee.into_u64(), total);
 
         let mut covered = source();
-        select_quote(&mut covered, Some(max.recipient_value), device, quote).unwrap();
+        select_quote(
+            &mut covered,
+            Some(max.recipient_value),
+            device,
+            MaxScope::Signable,
+            quote,
+        )
+        .unwrap();
         assert_eq!(covered.selected.len(), usize::from(limit), "{name}");
 
         let Err(refused) = select_quote(
             &mut source(),
             Some(Zatoshis::from_u64(total).unwrap()),
             device,
+            MaxScope::Signable,
             quote,
         ) else {
             panic!("{name} should refuse a payment above its input limit");
@@ -2175,6 +2215,84 @@ fn a_ledger_account_signs_with_its_device() {
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     assert!(matches!(Device::of(&db, id), Ok(Some(Device::Ledger))));
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn oversized_withdrawal_offers_the_highest_net_amount_that_requotes() {
+    let f = Fixture::new();
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let height = 21.into();
+    let to = shielded::destination(&db, id, &f.ironwood_address(), height).unwrap();
+    let rule = shielded::rule(height).unwrap();
+    let quote = |coins: &[SelectedCoin], amount| {
+        payment::propose(
+            &WalletNetwork::Regtest,
+            height,
+            coins,
+            &to,
+            amount,
+            None,
+            &rule,
+        )
+    };
+    for (device, second, rest, count, expected) in [
+        // Revision 3 rounds the combined input size. At 9,903 zats per
+        // extra coin the best prefix has 25 inputs. Using all 32 leaves
+        // 7 zats of dust when the amount is re-quoted against one coin.
+        (Device::Ledger, 9_903, 9_903, 25, 988_672),
+        // Within Keystone's limit only the second coin adds net value.
+        (Device::Keystone, 10_010, 9_996, 2, 988_010),
+        // Every extra coin costs more to spend than it contributes.
+        (Device::Ledger, 9_000, 9_000, 1, 988_000),
+        (Device::Keystone, 9_000, 9_000, 1, 988_000),
+        // The second coin exactly covers its additional fee. Prefer one.
+        (Device::Ledger, 10_000, 9_000, 1, 988_000),
+    ] {
+        let mut inputs = Inputs {
+            selected: pq_coins(51),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
+        for (i, input) in inputs.selected.iter_mut().enumerate() {
+            let SelectedCoin::PqTransparent { coin, .. } = input else {
+                unreachable!()
+            };
+            let value = match i {
+                0 => 1_000_000,
+                1 => second,
+                _ => rest,
+            };
+            *coin = PqTxOut::new(
+                Zatoshis::from_u64(value).unwrap(),
+                coin.parameters(),
+                *coin.commitment(),
+            );
+        }
+        let error = select_quote(&mut inputs, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
+        let Some(FailureCode::QuantumSafeSignerLimit(limit)) = error.code else {
+            panic!("missing withdrawal suggestion: {error:?}");
+        };
+        assert_eq!(inputs.selected.len(), 51);
+        let amount = Zatoshis::from_u64(limit.sendable_zatoshi).unwrap();
+        let exact = select_quote(
+            &mut inputs,
+            Some(amount),
+            Some(device),
+            MaxScope::Signable,
+            quote,
+        )
+        .unwrap();
+        assert_eq!(exact.recipient_value.into_u64(), expected);
+        assert_eq!(limit.coins as usize, count);
+        assert_eq!(inputs.selected.len(), count);
+        assert_eq!(exact.change_value, Zatoshis::ZERO);
+    }
 }
 
 #[cfg(feature = "bonsai-hardware")]
@@ -2222,17 +2340,52 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
     let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
     for (device, limit) in [(Device::Keystone, 8), (Device::Ledger, 32)] {
         let mut inputs = source();
-        let max = select_quote(&mut inputs, None, Some(device), quote).unwrap();
+        let max = select_quote(&mut inputs, None, Some(device), MaxScope::Signable, quote).unwrap();
         assert_eq!(inputs.selected.len(), limit);
         assert_eq!(
             max.recipient_value.into_u64() + max.fee.into_u64(),
             12_490_000 + (limit as u64 - 1) * 1_000_000
         );
-        // Vault Max includes one more input than the signer allows. The exact
-        // draft must offer the same amount as ordinary Send Max.
+        let mut at_limit = source();
+        at_limit.truncate(limit);
+        let full = select_quote(&mut at_limit, None, Some(device), MaxScope::Vault, quote).unwrap();
+        assert_eq!(full.recipient_value, max.recipient_value);
+
+        // The SDK rejects all 51 inputs before the device can inspect a payment.
+        let mut oversized = source();
+        assert!(matches!(
+            quote(&oversized.selected, PaymentAmount::Max),
+            Err(payment::PaymentError::TooLarge)
+        ));
+        let failure = select_quote(&mut oversized, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
+        assert_eq!(oversized.selected.len(), 51);
+        assert_eq!(
+            failure.code,
+            Some(FailureCode::QuantumSafeSignerLimit(SignerLimit {
+                device: device.name(),
+                coins: limit as u32,
+                needed: 51,
+                sendable_zatoshi: max.recipient_value.into_u64(),
+            }))
+        );
+        assert!(
+            select_quote(&mut oversized, None, None, MaxScope::Vault, quote)
+                .err()
+                .unwrap()
+                .code
+                .is_none()
+        );
+
+        // The network can quote the full payment, but the device cannot sign it.
         let mut preview = source();
         preview.truncate(limit + 1);
-        let full = select_quote(&mut preview, None, None, quote).unwrap();
+        let full = quote(&preview.selected, PaymentAmount::Max).unwrap();
+        let capped = select_quote(&mut preview, None, Some(device), MaxScope::Vault, quote)
+            .err()
+            .unwrap();
+        assert_eq!(preview.selected.len(), limit + 1);
         assert_eq!(
             full.recipient_value.into_u64() + full.fee.into_u64(),
             12_490_000 + limit as u64 * 1_000_000
@@ -2241,10 +2394,12 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             &mut preview,
             Some(full.recipient_value),
             Some(device),
+            MaxScope::Signable,
             quote,
         )
         .err()
         .unwrap();
+        assert_eq!(capped.code, failure.code);
         assert!(matches!(
             failure.code,
             Some(FailureCode::QuantumSafeSignerLimit(limit))
@@ -2254,6 +2409,7 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
             &mut source(),
             Some(max.recipient_value),
             Some(device),
+            MaxScope::Signable,
             quote,
         )
         .unwrap();

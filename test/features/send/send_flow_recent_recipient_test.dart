@@ -15,12 +15,18 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart'
+    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -31,10 +37,20 @@ const _recipient = 'u1recipient000000000000000000000000000000';
 
 void main() {
   final rustApi = _ProposalRustApi();
+  SendBroadcastOutcome? lastOutcome;
   setUpAll(() => RustLib.initMock(api: rustApi));
   tearDownAll(RustLib.dispose);
 
   setUp(() async {
+    _syncSteps.clear();
+    rustApi.finished.clear();
+    rustApi.attemptUrls.clear();
+    rustApi.ledgerStarted = false;
+    rustApi.tipRaces = 0;
+    rustApi.pqHistoryBehind = false;
+    rustApi.finishFailure = null;
+    rustApi.discards = 0;
+    _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
     addTearDown(() => root.delete(recursive: true));
@@ -46,22 +62,41 @@ void main() {
     String status = 'broadcasted',
     bool keystone = false,
     bool quantumSafe = false,
+    bool recoveryRetry = false,
     bool software = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
+    Future<void> Function(Ref)? onCatchUp,
+    _TestEndpoint? endpoint,
   }) async {
     rustApi.status = status;
+    final nativeLedger = quantumSafe && !software && !keystone;
     final store = _MemoryRecentStore();
     late WidgetRef widgetRef;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrap(isHardware: !software),
+            _bootstrap(isHardware: !software, isLedger: nativeLedger),
           ),
+          if (nativeLedger)
+            ledgerBonsaiTransportProvider.overrideWithValue(
+              _FakeLedgerTransport(),
+            ),
           accountProvider.overrideWith(_FakeAccountNotifier.new),
           appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
-          syncProvider.overrideWith(_FakeSyncNotifier.new),
+          quantumSafeDiscoveryProvider.overrideWith(
+            (ref) => _FakeDiscovery(ref, rustApi),
+          ),
+          syncProvider.overrideWith(() => _FakeSyncNotifier(onCatchUp)),
+          if (endpoint != null) ...[
+            rpcEndpointProvider.overrideWith(() => endpoint),
+            rpcEndpointFailoverChainNameGetterProvider.overrideWithValue(
+              (_) async => 'test',
+            ),
+            rpcEndpointFailoverLatestBlockHeightGetterProvider
+                .overrideWithValue((_, _) async => BigInt.from(100)),
+          ],
           ledgerSignedOperationServiceProvider.overrideWithValue(
             _FakeLedgerSignedOperationService(status),
           ),
@@ -79,19 +114,21 @@ void main() {
       ),
     );
     await tester.pump();
+    final isDeposit = flowKind == SendFlowKind.quantumSafeMoveIn;
     final args = SendReviewArgs(
       proposalId: BigInt.one,
       sendFlowId: 'test-send-flow',
       proposalAccountUuid: _account,
       address: _recipient,
-      addressType: 'unified',
+      addressType: isDeposit ? 'quantum_safe' : 'unified',
+      fundingPool: isDeposit ? 'ironwood' : null,
       amountZatoshi: BigInt.from(100000),
       feeZatoshi: BigInt.from(10000),
       needsSaplingParams: false,
       flowKind: flowKind,
       isPaymentRequest: isPaymentRequest,
     );
-    await tester.runAsync(
+    lastOutcome = await tester.runAsync(
       () => runSendBroadcast(
         ref: widgetRef,
         l10n: testL10n,
@@ -106,9 +143,10 @@ void main() {
                   [9, 9],
                 ],
                 quantumSafe: quantumSafe,
+                isRecoveryRetry: recoveryRetry,
               )
             : null,
-        ledger: keystone || software
+        ledger: keystone || software || nativeLedger
             ? null
             : LedgerBroadcastArgs(
                 reviewArgs: args,
@@ -146,15 +184,180 @@ void main() {
     'submits the same signature again',
     (tester) async {
       rustApi.tipRaces = 1;
-      _catchUps = 0;
       final store = await broadcast(tester, keystone: true, quantumSafe: true);
 
-      expect(_catchUps, 1);
+      expect(_syncSteps, [('wallet', _account), ('pq', _account)]);
       expect(rustApi.finished, [
         [9, 9],
         [9, 9],
       ]);
       expect(store.records, [(_account, _recipient, true)]);
+    },
+  );
+
+  testWidgets(
+    'a Keystone deposit retries the same signature after PQ history catches up',
+    (tester) async {
+      rustApi.pqHistoryBehind = true;
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.succeeded);
+      expect(lastOutcome?.txid, 'aa' * 32);
+      expect(_syncSteps, [('wallet', _account), ('pq', _account)]);
+      expect(rustApi.finished, [
+        [9, 9],
+        [9, 9],
+      ]);
+    },
+  );
+
+  testWidgets(
+    'a Quantum-Safe Keystone send that Rust keeps open offers the same '
+    'signature again',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'transport error',
+      );
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(lastOutcome?.proposalConsumed, isFalse);
+      expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a failed catch-up keeps the Keystone signature Rust still holds',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'Sync Quantum-Safe funds before sending',
+      );
+      _catchUpFailure = StateError('sync timed out');
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a retried Quantum-Safe Keystone payment releases a request Rust closed',
+    (tester) async {
+      rustApi.finishFailure = Exception('Invalid Keystone reply');
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        recoveryRetry: true,
+      );
+
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(rustApi.discards, 1);
+    },
+  );
+
+  testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
+    tester,
+  ) async {
+    await broadcast(
+      tester,
+      keystone: true,
+      quantumSafe: true,
+      status: 'pending_broadcast',
+    );
+
+    expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+    expect(lastOutcome?.pendingQuantumSafePayment, isTrue);
+  });
+
+  for (final wallet in ['Keystone', 'software', 'Ledger']) {
+    final software = wallet == 'software';
+    final keystone = wallet == 'Keystone';
+    testWidgets('a $wallet deposit retries on the fallback server', (
+      tester,
+    ) async {
+      final endpoint = _TestEndpoint();
+      rustApi.tipRaces = 1;
+      await broadcast(
+        tester,
+        keystone: keystone,
+        software: software,
+        quantumSafe: true,
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+        endpoint: endpoint,
+        onCatchUp: (ref) async {
+          final switched = await ref
+              .read(rpcEndpointFailoverProvider.notifier)
+              .switchToFallbackFor(
+                Exception('gRPC connect failed: connection refused'),
+                operation: 'foreground sync',
+              );
+          expect(switched, isTrue);
+        },
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.succeeded);
+      expect(_syncSteps, [
+        ('wallet', _account),
+        if (!software) ('pq', _account),
+      ]);
+      expect(rustApi.attemptUrls, [
+        endpoint.initial.normalizedLightwalletdUrl,
+        fallbackRpcEndpointConfigFor(
+          endpoint.initial,
+        )!.normalizedLightwalletdUrl,
+      ]);
+      if (keystone) {
+        expect(rustApi.finished, [
+          [9, 9],
+          [9, 9],
+        ]);
+      }
+    });
+
+    testWidgets(
+      'a $wallet retry stops when the user changes server settings during sync',
+      (tester) async {
+        final endpoint = _TestEndpoint();
+        rustApi.tipRaces = 1;
+        await broadcast(
+          tester,
+          keystone: keystone,
+          software: software,
+          quantumSafe: true,
+          endpoint: endpoint,
+          onCatchUp: (_) async => endpoint.selectCustomServer(),
+        );
+
+        expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+        expect(lastOutcome?.txid, isNull);
+        expect(_syncSteps, [('wallet', _account)]);
+        expect(rustApi.attemptUrls, [
+          endpoint.initial.normalizedLightwalletdUrl,
+        ]);
+      },
+    );
+  }
+
+  testWidgets(
+    'a tip error after Ledger signing starts never replays the payment',
+    (tester) async {
+      final endpoint = _TestEndpoint();
+      rustApi.ledgerStarted = true;
+      rustApi.tipRaces = 1;
+      await broadcast(tester, quantumSafe: true, endpoint: endpoint);
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(_syncSteps, isEmpty);
+      expect(rustApi.attemptUrls, [endpoint.initial.normalizedLightwalletdUrl]);
     },
   );
 
@@ -204,7 +407,10 @@ class _MemoryRecentStore implements SendRecentRecipientStore {
   Future<void> deleteForAccount({required String accountUuid}) async {}
 }
 
-AppBootstrapState _bootstrap({required bool isHardware}) {
+AppBootstrapState _bootstrap({
+  required bool isHardware,
+  required bool isLedger,
+}) {
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -214,6 +420,7 @@ AppBootstrapState _bootstrap({required bool isHardware}) {
           name: 'Account 1',
           order: 0,
           isHardware: isHardware,
+          hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
         ),
       ],
       activeAccountUuid: _account,
@@ -242,9 +449,43 @@ class _FakeAppSecurityNotifier extends AppSecurityNotifier {
   String requireSessionPasswordForNativeSecretUse() => 'test-password';
 }
 
-var _catchUps = 0;
+final _syncSteps = <(String, String)>[];
+Object? _catchUpFailure;
+
+class _FakeDiscovery extends QuantumSafeDiscovery {
+  _FakeDiscovery(super.ref, this.rustApi);
+
+  final _ProposalRustApi rustApi;
+
+  @override
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    _syncSteps.add(('pq', accountUuid));
+    rustApi.pqHistoryBehind = false;
+  }
+}
+
+class _TestEndpoint extends RpcEndpointNotifier {
+  final initial = defaultRpcEndpointConfig('test');
+
+  @override
+  RpcEndpointConfig build() => initial;
+
+  void selectCustomServer() {
+    state = initial.copyWith(
+      lightwalletdUrl: 'https://custom.example:443',
+      presetId: kCustomRpcEndpointPresetId,
+    );
+  }
+}
 
 class _FakeSyncNotifier extends SyncNotifier {
+  _FakeSyncNotifier(this.onCatchUp);
+
+  final Future<void> Function(Ref)? onCatchUp;
+
   @override
   Future<SyncState> build() async =>
       SyncState(accountUuid: _account, hasAccountScopedData: true);
@@ -259,7 +500,11 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> restartSync() async {}
 
   @override
-  Future<void> catchUpToTip({required String accountUuid}) async => _catchUps++;
+  Future<void> catchUpToTip({required String accountUuid}) async {
+    _syncSteps.add(('wallet', accountUuid));
+    await onCatchUp?.call(ref);
+    if (_catchUpFailure case final failure?) throw failure;
+  }
 }
 
 class _FakeLedgerSignedOperationService
@@ -297,8 +542,17 @@ class _FakeLedgerSignedOperationService
   Future<void> acknowledge(String operationId) async {}
 }
 
-// Ledger broadcasts through the signed-operation service; Keystone and
-// software sends broadcast through Rust.
+class _FakeLedgerTransport extends Fake implements LedgerBonsaiTransport {
+  @override
+  Future<T> run<T>(
+    String account,
+    LedgerBonsaiAction<T> action, {
+    bool discovery = false,
+    bool inlinePicker = false,
+    void Function()? checkCancelled,
+  }) => action('3.12.0', null);
+}
+
 class _ProposalRustApi extends Fake implements RustLibApi {
   String status = 'broadcasted';
 
@@ -319,7 +573,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required List<int> mnemonicBytes,
     String? spendParamsPath,
     String? outputParamsPath,
-  }) async => _executed;
+  }) async => _attempt(lightwalletdUrl);
 
   @override
   Future<ExecuteProposalResult>
@@ -331,7 +585,40 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required String password,
     String? spendParamsPath,
     String? outputParamsPath,
-  }) async => _executed;
+  }) async => _attempt(lightwalletdUrl);
+
+  @override
+  bool crateApiSyncBonsaiHardwareEnabled() => true;
+
+  @override
+  bool crateApiLedgerLedgerBonsaiOwnsProposal({
+    required BigInt proposalId,
+    required String sendFlowId,
+  }) => true;
+
+  @override
+  Stream<LedgerBonsaiPaymentEvent> crateApiLedgerLedgerBonsaiExecuteProposal({
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required String appVersion,
+  }) async* {
+    if (ledgerStarted) {
+      yield const LedgerBonsaiPaymentEvent(
+        step: LedgerBonsaiPaymentStep.signing,
+        coin: 1,
+        coins: 1,
+      );
+    }
+    yield LedgerBonsaiPaymentEvent(
+      step: LedgerBonsaiPaymentStep.done,
+      coin: 0,
+      coins: 0,
+      result: _attempt(lightwalletdUrl),
+    );
+  }
 
   @override
   Future<StoreAndBroadcastPcztsResult>
@@ -353,9 +640,13 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     totalCount: 1,
   );
 
-  /// Quantum-Safe Keystone finishes still to fail with the tip race.
+  bool ledgerStarted = false;
   int tipRaces = 0;
+  bool pqHistoryBehind = false;
+  Object? finishFailure;
+  int discards = 0;
   final finished = <List<int>>[];
+  final attemptUrls = <String>[];
 
   @override
   Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
@@ -367,6 +658,15 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     Uint8List? paymentPczt,
   }) async {
     finished.add(signedPczt);
+    if (finishFailure case final failure?) throw failure;
+    return _attempt(lightwalletdUrl);
+  }
+
+  ExecuteProposalResult _attempt(String lightwalletdUrl) {
+    attemptUrls.add(lightwalletdUrl);
+    if (pqHistoryBehind) {
+      throw Exception('Sync Quantum-Safe funds before sending');
+    }
     if (tipRaces > 0) {
       tipRaces--;
       throw Exception('Sync Quantum-Safe funds before sending');
@@ -378,7 +678,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
     required String sendFlowId,
-  }) async {}
+  }) async => discards++;
 
   @override
   Future<void> crateApiSyncRetainProposalLockUntilExpiry({

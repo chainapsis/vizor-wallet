@@ -6,6 +6,7 @@ use super::limits::ensure_count;
 use super::parse::{
     Bip32Derivation, Global, IronwoodBundle, ParsedPczt, ShieldedAction, ShieldedBundle,
     TransparentInput, TransparentOutput, LEDGER_APP_UPDATE_REQUIRED, LEDGER_MEMO_HASH_UNSUPPORTED,
+    LEDGER_NU8_APP_UPDATE_REQUIRED,
 };
 use super::LedgerAppSupport;
 
@@ -29,6 +30,10 @@ pub(super) fn serialize_pczt(
     if !app_support.nu7_branch && pczt.global.consensus_branch_id == u32::from(BranchId::Nu7) {
         return Err(LEDGER_APP_UPDATE_REQUIRED.into());
     }
+    // Before the Orchard check, so an app older than 3.10.0 is told to reach 3.12.0.
+    if !app_support.nu8_branch && pczt.global.consensus_branch_id == u32::from(BranchId::Nu8) {
+        return Err(LEDGER_NU8_APP_UPDATE_REQUIRED.into());
+    }
     if !app_support.orchard_to_ironwood && spends_orchard_into_ironwood(pczt) {
         return Err(LEDGER_APP_UPDATE_REQUIRED.into());
     }
@@ -46,12 +51,18 @@ pub(super) fn serialize_pczt(
         },
         CommandPackets {
             instruction: 0x54,
-            packets: serialize_transparent_outputs(&pczt.transparent_outputs)?,
+            packets: serialize_transparent_outputs(
+                &pczt.transparent_outputs,
+                app_support.user_address,
+            )?,
             finishes_pczt: false,
         },
         CommandPackets {
             instruction: 0x56,
-            packets: serialize_orchard_bundle(pczt.orchard_bundle.as_ref())?,
+            packets: serialize_orchard_bundle(
+                pczt.orchard_bundle.as_ref(),
+                app_support.user_address,
+            )?,
             finishes_pczt: !is_v6,
         },
     ];
@@ -59,7 +70,10 @@ pub(super) fn serialize_pczt(
     if is_v6 {
         commands.push(CommandPackets {
             instruction: 0x58,
-            packets: serialize_ironwood_bundle(pczt.ironwood_bundle.as_ref())?,
+            packets: serialize_ironwood_bundle(
+                pczt.ironwood_bundle.as_ref(),
+                app_support.user_address,
+            )?,
             finishes_pczt: true,
         });
     }
@@ -134,6 +148,7 @@ pub(super) fn serialize_header(global: &Global) -> Vec<u8> {
 
 pub(super) fn serialize_transparent_outputs(
     outputs: &[TransparentOutput],
+    user_address: bool,
 ) -> Result<Vec<Vec<u8>>, String> {
     ensure_count(
         "transparent outputs",
@@ -145,13 +160,24 @@ pub(super) fn serialize_transparent_outputs(
     for output in outputs {
         packets.push(output.value.to_le_bytes().to_vec());
         packets.extend(field_packets(&output.script_pubkey)?);
-        packets.push(serialize_bip32_derivation(output.derivation.as_ref())?);
+        let mut metadata = serialize_bip32_derivation(output.derivation.as_ref())?;
+        if user_address && output.derivation.is_none() && output.value != 0 {
+            if let Some(address) = &output.user_address {
+                metadata.reserve_exact(address.encoded_len());
+                address.append_to(&mut metadata);
+            }
+        }
+        ensure_packet_size(&metadata)?;
+        packets.push(metadata);
     }
 
     Ok(packets)
 }
 
-fn serialize_orchard_bundle(bundle: Option<&ShieldedBundle>) -> Result<Vec<Vec<u8>>, String> {
+fn serialize_orchard_bundle(
+    bundle: Option<&ShieldedBundle>,
+    user_address: bool,
+) -> Result<Vec<Vec<u8>>, String> {
     let Some(bundle) = bundle else {
         return Ok(vec![vec![0]]);
     };
@@ -162,11 +188,13 @@ fn serialize_orchard_bundle(bundle: Option<&ShieldedBundle>) -> Result<Vec<Vec<u
         bundle.value_balance,
         &bundle.anchor,
         |_| None,
+        user_address,
     )
 }
 
 pub(super) fn serialize_ironwood_bundle(
     bundle: Option<&IronwoodBundle>,
+    user_address: bool,
 ) -> Result<Vec<Vec<u8>>, String> {
     let Some(bundle) = bundle else {
         return Ok(vec![vec![0]]);
@@ -182,6 +210,7 @@ pub(super) fn serialize_ironwood_bundle(
         bundle.value_balance,
         &bundle.anchor,
         |index| Some(bundle.actions[index].note_plaintext_version),
+        user_address,
     )
 }
 
@@ -191,6 +220,7 @@ fn serialize_shielded_bundle(
     value_balance: i128,
     anchor: &[u8; 32],
     note_version: impl Fn(usize) -> Option<u8>,
+    user_address: bool,
 ) -> Result<Vec<Vec<u8>>, String> {
     ensure_count(
         "shielded actions",
@@ -203,7 +233,7 @@ fn serialize_shielded_bundle(
     }
 
     for (index, action) in actions.iter().enumerate() {
-        serialize_shielded_action(action, note_version(index), &mut packets)?;
+        serialize_shielded_action(action, note_version(index), &mut packets, user_address)?;
     }
 
     let magnitude = u64::try_from(value_balance.unsigned_abs())
@@ -221,6 +251,7 @@ fn serialize_shielded_action(
     action: &ShieldedAction,
     note_plaintext_version: Option<u8>,
     packets: &mut Vec<Vec<u8>>,
+    user_address: bool,
 ) -> Result<(), String> {
     let mut spend = Vec::with_capacity(243);
     spend.extend_from_slice(&action.cv_net);
@@ -246,7 +277,14 @@ fn serialize_shielded_action(
     packets.extend(field_packets(&action.enc_ciphertext)?);
     packets.extend(field_packets(&action.out_ciphertext)?);
 
-    let mut metadata = Vec::with_capacity(116);
+    let address = action
+        .user_address
+        .as_ref()
+        .filter(|_| user_address && action.value != 0);
+    let mut metadata = Vec::with_capacity(
+        115 + usize::from(note_plaintext_version.is_some())
+            + address.map_or(0, |a| a.encoded_len()),
+    );
     metadata.extend_from_slice(&action.recipient);
     metadata.extend_from_slice(&action.value.to_le_bytes());
     metadata.extend_from_slice(&action.rseed);
@@ -254,7 +292,10 @@ fn serialize_shielded_action(
     if let Some(version) = note_plaintext_version {
         metadata.push(version);
     }
-    metadata.extend_from_slice(&action.user_address_extension);
+    if let Some(address) = address {
+        address.append_to(&mut metadata);
+    }
+    ensure_packet_size(&metadata)?;
     packets.push(metadata);
 
     Ok(())
@@ -417,12 +458,12 @@ mod tests {
             value: 1,
             script_pubkey: transparent_input().script_pubkey,
             derivation: None,
+            user_address: None,
         }
     }
 
     fn shielded_action() -> ShieldedAction {
         ShieldedAction {
-            user_address_extension: vec![],
             cv_net: [0; 32],
             nullifier: [0; 32],
             rk: [0; 32],
@@ -441,7 +482,85 @@ mod tests {
             value: 0,
             rseed: [0; 32],
             rcv: [0; 32],
+            user_address: None,
         }
+    }
+
+    #[test]
+    fn shielded_user_address_tail_follows_rcv_and_the_ironwood_version_byte() {
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
+        use zcash_protocol::consensus::NetworkType;
+        let paid = Receiver::Orchard([7; 43]);
+        let original = Address::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(paid.clone()),
+                Uitem::Data(Receiver::Sapling([8; 43])),
+            ],
+        )
+        .unwrap()
+        .encode(&NetworkType::Main);
+        let mut action = shielded_action();
+        action.value = 1;
+        action.recipient = [7; 43];
+        action.user_address =
+            super::super::user_address::checked_user_address(Some(&original), paid, 133).unwrap();
+        for version in [None, Some(3)] {
+            let mut old = Vec::new();
+            let mut new = Vec::new();
+            serialize_shielded_action(&action, version, &mut old, false).unwrap();
+            serialize_shielded_action(&action, version, &mut new, true).unwrap();
+            assert_eq!(old.len(), new.len(), "no extra device round trip");
+            assert_eq!(&old[..old.len() - 1], &new[..new.len() - 1]);
+            let mut expected = old.last().unwrap().clone();
+            if version.is_some() {
+                assert_eq!(expected[115], 3);
+            }
+            expected.extend_from_slice(&[2, 44, 2]);
+            expected.extend_from_slice(&[8; 43]);
+            assert_eq!(new.last().unwrap(), &expected);
+            assert!(new.iter().all(|packet| packet.len() <= MAX_PACKET_SIZE));
+        }
+        action.value = 0;
+        let mut packets = Vec::new();
+        serialize_shielded_action(&action, Some(3), &mut packets, true).unwrap();
+        assert_eq!(
+            packets.last().unwrap().len(),
+            116,
+            "dummy carries no extension"
+        );
+    }
+
+    #[test]
+    fn transparent_user_address_is_version_gated_and_never_attached_to_change() {
+        use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
+        use zcash_protocol::consensus::NetworkType;
+        let paid = Receiver::P2pkh([9; 20]);
+        let original = Address::try_from_items(
+            Revision::R0,
+            vec![
+                Uitem::Data(paid.clone()),
+                Uitem::Data(Receiver::Orchard([7; 43])),
+            ],
+        )
+        .unwrap()
+        .encode(&NetworkType::Main);
+        let mut output = transparent_output();
+        output.user_address =
+            super::super::user_address::checked_user_address(Some(&original), paid, 133).unwrap();
+        let old = serialize_transparent_outputs(&[output.clone()], false).unwrap();
+        let new = serialize_transparent_outputs(&[output.clone()], true).unwrap();
+        assert_eq!(old.len(), new.len());
+        assert_eq!(old.last().unwrap(), &[0]);
+        assert_eq!(
+            new.last().unwrap(),
+            &[vec![0, 2, 44, 3], vec![7; 43]].concat()
+        );
+        output.derivation = Some(transparent_input().derivation);
+        assert_eq!(
+            serialize_transparent_outputs(&[output.clone()], true).unwrap(),
+            serialize_transparent_outputs(&[output], false).unwrap()
+        );
     }
 
     #[test]
@@ -460,36 +579,42 @@ mod tests {
             "transparent inputs",
         );
         assert_boundary(
-            |count| serialize_transparent_outputs(&vec![transparent_output(); count]),
+            |count| serialize_transparent_outputs(&vec![transparent_output(); count], false),
             super::super::limits::MAX_TRANSPARENT_OUTPUTS,
             "transparent outputs",
         );
         assert_boundary(
             |count| {
-                serialize_orchard_bundle(Some(&ShieldedBundle {
-                    actions: vec![shielded_action(); count],
-                    flags: 0,
-                    value_balance: 0,
-                    anchor: [0; 32],
-                }))
+                serialize_orchard_bundle(
+                    Some(&ShieldedBundle {
+                        actions: vec![shielded_action(); count],
+                        flags: 0,
+                        value_balance: 0,
+                        anchor: [0; 32],
+                    }),
+                    false,
+                )
             },
             super::super::limits::MAX_SHIELDED_ACTIONS_PER_POOL,
             "shielded actions",
         );
         assert_boundary(
             |count| {
-                serialize_ironwood_bundle(Some(&IronwoodBundle {
-                    actions: vec![
-                        IronwoodAction {
-                            action: shielded_action(),
-                            note_plaintext_version: 3,
-                        };
-                        count
-                    ],
-                    flags: 0,
-                    value_balance: 0,
-                    anchor: [0; 32],
-                }))
+                serialize_ironwood_bundle(
+                    Some(&IronwoodBundle {
+                        actions: vec![
+                            IronwoodAction {
+                                action: shielded_action(),
+                                note_plaintext_version: 3,
+                            };
+                            count
+                        ],
+                        flags: 0,
+                        value_balance: 0,
+                        anchor: [0; 32],
+                    }),
+                    false,
+                )
             },
             super::super::limits::MAX_SHIELDED_ACTIONS_PER_POOL,
             "shielded actions",
@@ -576,6 +701,8 @@ mod tests {
             memo_hash: true,
             nu7_branch: false,
             orchard_to_ironwood: false,
+            user_address: false,
+            nu8_branch: false,
         };
 
         assert_eq!(
@@ -584,6 +711,63 @@ mod tests {
         );
         assert!(serialize_pczt(&pczt(BranchId::Nu6_3), before_3_10).is_ok());
         assert!(serialize_pczt(&pczt(BranchId::Nu7), LedgerAppSupport::NEWEST).is_ok());
+    }
+
+    #[test]
+    fn nu8_branch_needs_an_app_that_accepts_it() {
+        let pczt = |branch: BranchId, orchard_spend| ParsedPczt {
+            global: Global {
+                consensus_branch_id: branch.into(),
+                ..global(6)
+            },
+            transparent_inputs: vec![],
+            transparent_outputs: vec![],
+            orchard_bundle: Some(ShieldedBundle {
+                actions: vec![ShieldedAction {
+                    spend_value: orchard_spend,
+                    value: 0,
+                    ..shielded_action()
+                }],
+                flags: 0,
+                value_balance: 0,
+                anchor: [0; 32],
+            }),
+            ironwood_bundle: Some(IronwoodBundle {
+                actions: vec![IronwoodAction {
+                    action: ShieldedAction {
+                        spend_value: 0,
+                        value: 90_000,
+                        ..shielded_action()
+                    },
+                    note_plaintext_version: 3,
+                }],
+                flags: 0,
+                value_balance: 0,
+                anchor: [0; 32],
+            }),
+            memo_reaches_hash_path: false,
+        };
+        let app_3_11_3 = LedgerAppSupport {
+            nu8_branch: false,
+            ..LedgerAppSupport::NEWEST
+        };
+        let app_3_9_4 = LedgerAppSupport {
+            memo_hash: true,
+            ..LedgerAppSupport::OLDEST
+        };
+
+        assert_eq!(
+            serialize_pczt(&pczt(BranchId::Nu8, 0), app_3_11_3).unwrap_err(),
+            LEDGER_NU8_APP_UPDATE_REQUIRED
+        );
+        assert!(serialize_pczt(&pczt(BranchId::Nu7, 0), app_3_11_3).is_ok());
+        assert!(serialize_pczt(&pczt(BranchId::Nu8, 0), LedgerAppSupport::NEWEST).is_ok());
+        // An app older than 3.10.0 is told to reach 3.12.0, not 3.10.0.
+        assert_eq!(
+            serialize_pczt(&pczt(BranchId::Nu8, 100_000), app_3_9_4).unwrap_err(),
+            LEDGER_NU8_APP_UPDATE_REQUIRED
+        );
+        assert!(serialize_pczt(&pczt(BranchId::Nu8, 100_000), LedgerAppSupport::NEWEST).is_ok());
     }
 
     #[test]
@@ -618,6 +802,8 @@ mod tests {
             memo_hash: true,
             nu7_branch: true,
             orchard_to_ironwood: false,
+            user_address: false,
+            nu8_branch: false,
         };
 
         assert_eq!(
@@ -703,7 +889,7 @@ mod tests {
         action.seed_fingerprint = [0x22; 32];
         action.signing_path = vec![0x8000_0020, 0x8000_0085, 0x8000_0007];
         let mut packets = Vec::new();
-        serialize_shielded_action(&action, None, &mut packets).unwrap();
+        serialize_shielded_action(&action, None, &mut packets, false).unwrap();
         assert_eq!(&packets[1][..32], &[0; 32]);
         assert_eq!(
             &packets[1][32..],

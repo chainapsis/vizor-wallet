@@ -418,28 +418,53 @@ void main() {
     expect(find.text('Shielded'), findsNothing);
   });
 
-  for (final mined in [false, true]) {
+  for (final (signer, mined) in [
+    for (final signer in ['Ledger', 'Keystone'])
+      for (final mined in [false, true]) (signer, mined),
+  ]) {
     testWidgets(
-      'a queued Ledger payment recovers on ${mined ? "mining" : "mempool observation"}',
+      'a queued $signer payment recovers on ${mined ? "mining" : "mempool observation"}',
       (tester) async {
-        final payment = StreamController<LedgerBonsaiPaymentEvent>();
-        rustApi.ledgerBonsaiPayment = payment;
         await _setDesktopViewport(tester);
-        await tester.pumpWidget(
-          _harness(_reviewArgs(), isHardware: true, isLedger: true),
-        );
-        await tester.pump();
-        await _flushBroadcast(tester);
-        payment.add(
-          LedgerBonsaiPaymentEvent(
-            step: LedgerBonsaiPaymentStep.done,
-            coin: 0,
-            coins: 0,
-            result: _executeResult(status: 'pending_broadcast'),
-          ),
-        );
-        unawaited(payment.close());
-        await _flushBroadcast(tester);
+        if (signer == 'Keystone') {
+          rustApi.executeResult = _executeResult(status: 'pending_broadcast');
+          await tester.pumpWidget(
+            _harness(
+              _reviewArgs(),
+              keystone: KeystoneBroadcastArgs(
+                reviewArgs: _reviewArgs(),
+                pcztWithProofs: const [
+                  [3, 3, 3],
+                ],
+                pcztWithSignatures: const [
+                  [9, 9],
+                ],
+                quantumSafe: true,
+              ),
+              isHardware: true,
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+        } else {
+          final payment = StreamController<LedgerBonsaiPaymentEvent>();
+          rustApi.ledgerBonsaiPayment = payment;
+          await tester.pumpWidget(
+            _harness(_reviewArgs(), isHardware: true, isLedger: true),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+          payment.add(
+            LedgerBonsaiPaymentEvent(
+              step: LedgerBonsaiPaymentStep.done,
+              coin: 0,
+              coins: 0,
+              result: _executeResult(status: 'pending_broadcast'),
+            ),
+          );
+          unawaited(payment.close());
+          await _flushBroadcast(tester);
+        }
         final container = ProviderScope.containerOf(
           tester.element(find.byType(MaterialApp)),
           listen: false,
@@ -762,7 +787,11 @@ void main() {
             ),
             findsOneWidget,
           );
-          if (deposit) expect(find.text('Post-quantum'), findsOneWidget);
+          expect(
+            find.text(deposit ? 'Post-quantum vault' : 'Shielded balance'),
+            findsOneWidget,
+          );
+          expect(find.text('Your account'), findsOneWidget);
           await tester.tap(find.text('Back'));
           await tester.pumpAndSettle();
           expect(find.text('vault-route'), findsOneWidget);
@@ -770,6 +799,60 @@ void main() {
       );
     }
   }
+
+  for (final (kind, pending, done, destination) in [
+    (
+      SendFlowKind.quantumSafeMoveIn,
+      'Depositing to vault...',
+      'Deposited to\npost-quantum vault',
+      'Post-quantum vault',
+    ),
+    (
+      SendFlowKind.quantumSafeMoveOut,
+      'Withdrawing from vault...',
+      'Withdrawn from\npost-quantum vault',
+      'Shielded balance',
+    ),
+  ]) {
+    testWidgets('desktop $kind identifies the owned destination throughout', (
+      tester,
+    ) async {
+      rustApi.executeResult = _executeResult(status: 'broadcasted');
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(_harness(_reviewArgs(flowKind: kind)));
+      await tester.pump();
+      expect(find.text(pending), findsOneWidget);
+      expect(find.text(destination), findsOneWidget);
+      expect(find.text('Your account'), findsOneWidget);
+      expect(find.text(truncatedAddress(_address)), findsNothing);
+      await _flushBroadcast(tester);
+      expect(find.text(done), findsOneWidget);
+      expect(find.text(destination), findsOneWidget);
+      expect(find.text('Sent successfully'), findsNothing);
+      expect(find.text(truncatedTxid(_txid)), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+    'a pending vault broadcast keeps its destination and network guidance',
+    (tester) async {
+      rustApi.executeResult = _executeResult(
+        status: 'created',
+        message: 'broadcast rejected: mempool full',
+        broadcastFailureKind: 'rejected',
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(_reviewArgs(flowKind: SendFlowKind.quantumSafeMoveOut)),
+      );
+      await tester.pump();
+      await _flushBroadcast(tester);
+      expect(find.text('Withdrawing from vault...'), findsOneWidget);
+      expect(find.text('Shielded balance'), findsOneWidget);
+      expect(find.textContaining("didn't reach the network"), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isFalse);
+    },
+  );
 
   testWidgets('the Vault status toolbar returns to the Vault', (tester) async {
     rustApi.executeResult = _executeResult(status: 'broadcasted');
@@ -1980,6 +2063,15 @@ class _RustApiFake implements RustLibApi {
     if (error != null) throw error;
     return executeResult!;
   }
+
+  @override
+  Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required List<int> signedPczt,
+  }) => _execute();
 
   @override
   bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiPayment != null;

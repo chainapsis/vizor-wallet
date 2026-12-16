@@ -905,7 +905,7 @@ class SendBroadcastOutcome {
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
-    this.pendingLedgerPayment = false,
+    this.pendingQuantumSafePayment = false,
   });
 
   final SendBroadcastPhase phase;
@@ -921,8 +921,9 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Ledger PQ payment that sync can submit in the background.
-  final bool pendingLedgerPayment;
+  /// A single signed Quantum-Safe hardware payment that sync can submit in
+  /// the background.
+  final bool pendingQuantumSafePayment;
   final String? txid;
   final String? statusMessage;
   final String? error;
@@ -1097,7 +1098,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }) async {
   final hasHardwarePayload = ledger != null || keystone != null;
   var proposalConsumed = hasHardwarePayload;
-  var proposalReleased = keystone?.isRecoveryRetry ?? false;
+  // Rust keeps a retried Quantum-Safe request open, so Dart still releases it.
+  var proposalReleased =
+      (keystone?.isRecoveryRetry ?? false) && !keystone!.quantumSafe;
   var keystoneRustAttempted = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
@@ -1163,11 +1166,27 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
     final dbPath = await getWalletDbPath();
     secretGuard.check();
-    final endpoint = await ref
+    final endpointPreference = ref.read(rpcEndpointFailoverProvider).primary;
+    var endpoint = await ref
         .read(rpcEndpointFailoverProvider.notifier)
         .ensureReady();
     secretGuard.check();
     if (await abortRequested()) return aborted();
+
+    Future<void> refreshRetryEndpoint() async {
+      if (await abortRequested() || !owner.mounted) {
+        throw const _SendAborted();
+      }
+      // Failover keeps the same primary config object. A manual settings
+      // change replaces it and must stop the payment.
+      final route = ref.read(rpcEndpointFailoverProvider);
+      if (!identical(route.primary, endpointPreference) ||
+          route.current.networkName != endpoint.networkName) {
+        throw StateError('Endpoint settings changed during payment retry.');
+      }
+      endpoint = route.current;
+    }
+
     var saplingParams = await loadSaplingParamsStatus();
 
     if (args.needsSaplingParams) {
@@ -1314,31 +1333,56 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           throw Exception('Invalid Keystone signing round count.');
         }
         final signed = Uint8List.fromList(first);
+
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
+        keystoneRustAttempted = true;
+        Object? lastFailure;
         final rust_sync.ExecuteProposalResult result;
         try {
           result = await retryAfterQuantumSafeTipRace(
-            () => rust_sync.bonsaiKeystoneFinish(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              signedPczt: signed,
-              paymentPczt: payment.isEmpty
-                  ? null
-                  : Uint8List.fromList(payment.single),
-            ),
-            catchUp: () => syncNotifier.catchUpToTip(
-              accountUuid: args.proposalAccountUuid,
-            ),
-            beforeRetry: () async {
-              if (await abortRequested()) throw const _SendAborted();
+            () async {
+              try {
+                return await rust_sync.bonsaiKeystoneFinish(
+                  dbPath: dbPath,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  proposalId: args.proposalId,
+                  sendFlowId: args.sendFlowId,
+                  signedPczt: signed,
+                  paymentPczt: payment.isEmpty
+                      ? null
+                      : Uint8List.fromList(payment.single),
+                );
+              } catch (e) {
+                lastFailure = e;
+                rethrow;
+              }
             },
+            catchUp: () async {
+              await syncNotifier.catchUpToTip(
+                accountUuid: args.proposalAccountUuid,
+              );
+              await refreshRetryEndpoint();
+              // The wallet balance can be ready while PQ history is still behind.
+              await ref
+                  .read(quantumSafeDiscoveryProvider)
+                  .refresh(args.proposalAccountUuid);
+            },
+            beforeRetry: refreshRetryEndpoint,
           );
         } on _SendAborted {
           return aborted();
+        } catch (e) {
+          // A failed catch-up between attempts leaves Rust's request open.
+          final failure = lastFailure;
+          if (failure != null &&
+              !identical(e, failure) &&
+              walletErrorCode(failure) ==
+                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+            throw failure;
+          }
+          rethrow;
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
@@ -1559,9 +1603,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               accountUuid: args.proposalAccountUuid,
             );
             if (ledgerBonsai) {
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
+              await refreshRetryEndpoint();
               // The block scan can finish before PQ discovery. Refresh the
               // index before Rust rechecks the same reviewed proposal.
               await ref
@@ -1569,13 +1611,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                   .refresh(args.proposalAccountUuid);
             }
           },
-          // Without this, a send left during the catch-up would still sign and
-          // broadcast when the Linux secret guard is off.
-          beforeRetry: () async {
-            if (await abortRequested() || !ref.context.mounted) {
-              throw const _SendAborted();
-            }
-          },
+          beforeRetry: refreshRetryEndpoint,
         );
       } on _SendAborted {
         return aborted();
@@ -1679,7 +1715,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingLedgerPayment: ledgerBonsai && !broadcastComplete,
+      pendingQuantumSafePayment:
+          (ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete,
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

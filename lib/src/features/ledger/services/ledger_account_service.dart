@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 
 import '../../../core/config/bonsai_regtest.dart';
 import '../../../providers/account_provider.dart';
-import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
+import '../../quantum_safe/quantum_safe_hardware.dart';
 import '../ledger_capability.dart';
 import '../ledger_onboarding_policy.dart';
 import 'ledger_app_readiness_service.dart';
@@ -45,7 +47,7 @@ class LedgerCombinedExportProgress extends Notifier<LedgerCombinedExportStep> {
   void update(LedgerCombinedExportStep value) => state = value;
 }
 
-Future<rust_ledger.LedgerAccountExport> _combinedExport(
+Future<rust_ledger.LedgerAccountExport?> _combinedExport(
   Ref ref,
   int accountIndex,
   String network,
@@ -54,6 +56,7 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
   LedgerBonsaiBle? ble,
 ) async {
   final progress = ref.read(ledgerCombinedExportStepProvider.notifier);
+  var receivedEvent = false;
   progress.update(LedgerCombinedExportStep.approving);
   try {
     rust_ledger.LedgerAccountExport? result;
@@ -71,6 +74,7 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
           );
     await for (final event in events) {
       check();
+      receivedEvent = true;
       if (event.account == null) {
         progress.update(LedgerCombinedExportStep.preparingAddress);
       } else {
@@ -84,6 +88,15 @@ Future<rust_ledger.LedgerAccountExport> _combinedExport(
       throw StateError('Incomplete Ledger account export');
     }
     return result;
+  } catch (error) {
+    // Rust emits this exact marker only for 0x6B00 on the initial GET_VK.
+    // Never ask for another approval after rejection or a partial transfer.
+    final message = error is AnyhowException ? error.message : error;
+    if (message != 'ledger_combined_export_unsupported' || receivedEvent) {
+      rethrow;
+    }
+    check();
+    return null;
   } finally {
     if (ref.mounted) progress.update(LedgerCombinedExportStep.idle);
   }
@@ -195,29 +208,44 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
   final combined =
       newAccount &&
       networkName != 'main' &&
+      ledgerCanRequestBonsaiKey(appVersion) &&
       ref.read(bonsaiConfiguredProvider) &&
       ref.read(bonsaiHardwareEnabledProvider);
-  Future<rust_ledger.LedgerAccountExport> export(LedgerBonsaiBle? ble) =>
-      _combinedExport(ref, accountIndex, networkName, appVersion, check, ble);
+
+  Future<rust_ledger.LedgerAccountExport> export(LedgerBonsaiBle? ble) async {
+    if (combined) {
+      final result = await _combinedExport(
+        ref,
+        accountIndex,
+        networkName,
+        appVersion,
+        check,
+        ble,
+      );
+      if (result != null) return result;
+    }
+    check();
+    if (mobile != null) {
+      return _exportMobileAccount(
+        check: ble?.requireCurrent ?? check,
+        mobile: mobile,
+        accountIndex: accountIndex,
+        networkName: networkName,
+      );
+    }
+    return rust_ledger.ledgerExportAccount(
+      accountIndex: accountIndex,
+      network: networkName,
+      appVersion: appVersion,
+    );
+  }
+
   final ble = mobile != null && combined
       ? LedgerBonsaiBle(mobile, check)
       : null;
-  final account = ble != null
-      ? await ble.run(() => export(ble))
-      : combined
+  final account = ble == null
       ? await export(null)
-      : mobile != null
-      ? await _exportMobileAccount(
-          check: check,
-          mobile: mobile,
-          accountIndex: accountIndex,
-          networkName: networkName,
-        )
-      : await rust_ledger.ledgerExportAccount(
-          accountIndex: accountIndex,
-          network: networkName,
-          appVersion: appVersion,
-        );
+      : await ble.run(() => export(ble));
   check();
   return LedgerDeviceAccount(
     ufvk: account.ufvk,

@@ -476,11 +476,6 @@ Future<void> cleanupDesktopRegtestWallet() async {
 
   final preferences = await SharedPreferences.getInstance();
   await preferences.remove(ironwoodActiveSeenStorageKey('regtest'));
-  for (final key in preferences.getKeys()) {
-    if (key.startsWith('zcash_ironwood_migration_announcement_seen_regtest_')) {
-      await preferences.remove(key);
-    }
-  }
 
   final supportDir = await getWalletSupportDirectory();
   if (!supportDir.existsSync()) return;

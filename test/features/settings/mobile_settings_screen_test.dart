@@ -456,25 +456,6 @@ void main() {
     );
   });
 
-  for (final network in ['main', 'test', 'regtest']) {
-    testWidgets('Support Vizor is exposed only on mainnet: $network', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        _app(
-          network: network,
-          networkPrivacyState: const NetworkPrivacyState.off(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -2000));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Support Vizor'),
-        network == 'main' ? findsOneWidget : findsNothing,
-      );
-    });
-  }
   group('opened at Private queries', () {
     // Settings builds its whole list, rows below the screen included.
     final row = find.byKey(
@@ -595,6 +576,33 @@ void main() {
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final network in ['main', 'test', 'regtest']) {
+      testWidgets(
+        'Support Vizor is only visible on Android mainnet: $platform, $network',
+        (tester) async {
+          await tester.pumpWidget(
+            _app(
+              network: network,
+              networkPrivacyState: const NetworkPrivacyState.off(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, -2000),
+          );
+          await tester.pumpAndSettle();
+          final expected =
+              platform == TargetPlatform.android && network == 'main'
+              ? findsOneWidget
+              : findsNothing;
+          expect(find.text(_en.commonSupportVizor), expected);
+          expect(find.text(_en.settingsSectionMisc), expected);
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+
     for (final isDark in [false, true]) {
       for (final compact in [false, true]) {
         testWidgets(
@@ -661,10 +669,12 @@ void main() {
               tester.getTopLeft(footer).dy -
                   tester
                       .getBottomLeft(
-                        // Mainnet's support group is the last card; its
-                        // title sits above the card, in the same section.
                         find.ancestor(
-                          of: find.text('Misc'),
+                          of: find.text(
+                            platform == TargetPlatform.iOS
+                                ? _en.settingsHideBalanceTitle
+                                : _en.settingsSectionMisc,
+                          ),
                           matching: find.byType(MobileSection),
                         ),
                       )

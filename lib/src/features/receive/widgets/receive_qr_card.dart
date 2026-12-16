@@ -50,12 +50,11 @@ class ReceiveQrCard extends StatelessWidget {
     final c = context.colors;
     final shielded = type == ReceiveAddressType.shielded;
     final selector = this.selector;
+    final dark = AppTheme.of(context) == AppThemeData.dark;
     final background = scanOptimized
         ? c.surface.qrCode
         : shielded
-        ? (AppTheme.of(context) == AppThemeData.dark
-              ? c.surface.card
-              : c.background.inverse)
+        ? (dark ? c.surface.card : c.background.inverse)
         : c.background.ground;
     Widget qr() => SizedBox.square(
       dimension: qrSize,
@@ -75,6 +74,9 @@ class ReceiveQrCard extends StatelessWidget {
     );
     if (!shielded && selector != null) {
       final singleCard = scanOptimized || keyRequest != null;
+      // Only dark desktop Ledger prompts blend into the tab background.
+      final useCardSurface =
+          keyRequest != null && (!dark || _mobile || scanOptimized);
       final tabHeight = TransparentReceiveSelector.preferredHeight(
         context,
         width,
@@ -117,11 +119,7 @@ class ReceiveQrCard extends StatelessWidget {
                             vertical: 24,
                           ),
                           decoration: BoxDecoration(
-                            color:
-                                keyRequest == null ||
-                                    (!_mobile && !scanOptimized)
-                                ? background
-                                : c.surface.card,
+                            color: useCardSurface ? c.surface.card : background,
                             borderRadius: BorderRadius.circular(32),
                           ),
                           child: keyRequest ?? qr(),
