@@ -905,6 +905,9 @@ Widget _buildMobileSettingsFooterUseCase({bool recoveryChanging = false}) {
       biometricUnlockProvider.overrideWith(
         () => _PreviewBiometricUnlockNotifier(BiometricUnlockState.initial),
       ),
+      syncProvider.overrideWith(
+        () => _PreviewSyncNotifier(_accountsDesignState.activeAccountUuid),
+      ),
       // Previews read no wallet, so swap recovery watches nothing.
       swapRecoveryUsesServerProvider.overrideWith((_) async => false),
     ],
