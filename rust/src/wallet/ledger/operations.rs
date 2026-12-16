@@ -381,6 +381,30 @@ pub(crate) async fn broadcast(
     .await;
 
     let outcome = match result {
+        // Until wallet storage owns both TEX rounds, keep the signed checkpoint
+        // retryable. Acknowledgement could discard the only copy of the payment.
+        Ok(result)
+            if result.total_count == 2
+                && result.status == "broadcast_unknown"
+                && result_reports_storage_failure(result.message.as_deref(), &result.notices) =>
+        {
+            if stored.kind.requires_ack() {
+                // Deposit callers need a durable result before saving metadata.
+                Err(WalletFailure::coded(
+                    FailureCode::RetryAfterRecovery,
+                    result.message.unwrap_or_default(),
+                ))
+            } else {
+                Ok(BroadcastResult {
+                    operation_id: operation_id.to_string(),
+                    txid: result.txids,
+                    status: result.status,
+                    message: result.message,
+                    notices: result.notices,
+                    requires_ack: false,
+                })
+            }
+        }
         Ok(result) => apply_broadcast_outcome(
             db_path,
             network,
