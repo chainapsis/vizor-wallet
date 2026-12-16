@@ -1303,6 +1303,79 @@ async fn serve_legacy_funding(r: &Request) -> crate::wallet::sync_engine::test_l
     server
 }
 
+fn unfamiliar_payment_branch(height: u32) -> zcash_client_backend::proto::PaymentBranch {
+    zcash_client_backend::proto::service::LightdInfo {
+        chain_name: "regtest".into(),
+        block_height: height.into(),
+        consensus_branch_id: "12345678".into(),
+        ..Default::default()
+    }
+    .payment_branch(&WalletNetwork::Regtest, height.into())
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restored_transparent_deposit_on_an_unfamiliar_branch_recovers_its_parent() {
+    use zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode;
+    let f = Fixture::new();
+    f.add_legacy(2_000_000);
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let payment = unfamiliar_payment_branch(20);
+    let p = propose_with_source(
+        f.path(),
+        &f.uuid,
+        &f.address,
+        100_000,
+        "restore",
+        Funding::Legacy,
+        payment,
+    )
+    .unwrap();
+    let request = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+    let server = serve_legacy_funding(&request).await;
+    *server.pq_branch.lock().unwrap() = payment.branch().raw();
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "restore",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+
+    // Discovery has the mined receipt and its parent, but no local Send record.
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).unwrap();
+    let txid = tx.txid();
+    conn.execute("DELETE FROM ext_vizor_bonsai_payments", [])
+        .unwrap();
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions(txid,mined_height,raw) VALUES(?1,20,?2)",
+        params![txid.as_ref(), raw],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+        SELECT ?2,0,id,0,0,100000 FROM accounts WHERE uuid=?1", params![id.expose_uuid(),txid.as_ref()]).unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    db.set_transparent_ledger_mode(TransparentLedgerMode::Public);
+    legacy_recovery::enqueue(f.path(), &mut db, id).unwrap();
+    let rows = history::rows(f.path(), &f.uuid).unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r.txid_hex == hex::encode(txid.as_ref()))
+        .unwrap();
+    assert_eq!(row.tx_kind, "vault_deposit");
+    assert_eq!(row.activity_pool.as_deref(), Some("transparent"));
+    assert_eq!(row.display_amount, 100_000);
+    assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
     for (legacy_only, explicit_transparent) in [(false, false), (true, false), (false, true)] {
