@@ -222,18 +222,30 @@ fn run_prepare_fixture(config: Config) -> Result<(), String> {
         .map_err(|error| format!("Write {}: {error}", tex_step_1_path.display()))?;
     fs::write(&tex_step_2_path, &tex_pczts.step_2)
         .map_err(|error| format!("Write {}: {error}", tex_step_2_path.display()))?;
-    let voting_db = zcash_voting::round::VotingDb::open(":memory:").map_err(|e| e.to_string())?;
-    voting_db.set_wallet_id("speculos-ledger-voting");
-    let voting_requests =
-        voting::signing_requests(&export.ufvk, &export.seed_fingerprint, &voting_db, true)?;
-    let voting_bundle_1 = &voting_requests[0];
-    let voting_bundle_2 = &voting_requests[1];
-    let voting_bundle_1_path = pczt_path.with_extension("voting-bundle-1.pczt");
-    let voting_bundle_2_path = pczt_path.with_extension("voting-bundle-2.pczt");
-    fs::write(&voting_bundle_1_path, &voting_bundle_1.redacted_pczt_bytes)
-        .map_err(|error| format!("Write {}: {error}", voting_bundle_1_path.display()))?;
-    fs::write(&voting_bundle_2_path, &voting_bundle_2.redacted_pczt_bytes)
-        .map_err(|error| format!("Write {}: {error}", voting_bundle_2_path.display()))?;
+    // A filtered import run must not depend on the voting SDK fixture.
+    let voting = if std::env::var("VIZOR_LEDGER_E2E_SKIP_VOTING_FIXTURE").as_deref() == Ok("true") {
+        None
+    } else {
+        let voting_db =
+            zcash_voting::round::VotingDb::open(":memory:").map_err(|e| e.to_string())?;
+        voting_db.set_wallet_id("speculos-ledger-voting");
+        let voting_requests =
+            voting::signing_requests(&export.ufvk, &export.seed_fingerprint, &voting_db, true)?;
+        let voting_bundle_1 = &voting_requests[0];
+        let voting_bundle_2 = &voting_requests[1];
+        let voting_bundle_1_path = pczt_path.with_extension("voting-bundle-1.pczt");
+        let voting_bundle_2_path = pczt_path.with_extension("voting-bundle-2.pczt");
+        fs::write(&voting_bundle_1_path, &voting_bundle_1.redacted_pczt_bytes)
+            .map_err(|error| format!("Write {}: {error}", voting_bundle_1_path.display()))?;
+        fs::write(&voting_bundle_2_path, &voting_bundle_2.redacted_pczt_bytes)
+            .map_err(|error| format!("Write {}: {error}", voting_bundle_2_path.display()))?;
+        Some((
+            voting_bundle_1_path,
+            voting_bundle_2_path,
+            voting_bundle_1.action_index,
+            voting_bundle_2.action_index,
+        ))
+    };
     let orchard_spend = post_ironwood_orchard_spend_pczt(&export.ufvk, &export.seed_fingerprint)?;
     let orchard_to_ironwood_path = pczt_path.with_extension("orchard-to-ironwood-v6.pczt");
     fs::write(&orchard_to_ironwood_path, &orchard_spend)
@@ -266,10 +278,10 @@ fn run_prepare_fixture(config: Config) -> Result<(), String> {
         "pcztPath": pczt_path,
         "texStep1PcztPath": tex_step_1_path,
         "texStep2PcztPath": tex_step_2_path,
-        "votingBundle1PcztPath": voting_bundle_1_path,
-        "votingBundle2PcztPath": voting_bundle_2_path,
-        "votingBundle1ActionIndex": voting_bundle_1.action_index,
-        "votingBundle2ActionIndex": voting_bundle_2.action_index,
+        "votingBundle1PcztPath": voting.as_ref().map(|v| &v.0),
+        "votingBundle2PcztPath": voting.as_ref().map(|v| &v.1),
+        "votingBundle1ActionIndex": voting.as_ref().map(|v| &v.2),
+        "votingBundle2ActionIndex": voting.as_ref().map(|v| &v.3),
         "orchardToIronwoodV6PcztPath": orchard_to_ironwood_path,
         "giftCardAccountUuid": gift_card_account,
         "migrationAccountUuid": migration_account,
@@ -522,7 +534,7 @@ fn export_account_from_speculos(
     ),
     String,
 > {
-    let ufvk_plan = ledger_build_ufvk_apdu_plan(0)?;
+    let ufvk_plan = ledger_build_ufvk_apdu_plan(0, network.into())?;
     let approval = auto_approve.then(|| ApprovalWorker::start(client.clone()));
     let first = client.exchange_apdu(&ufvk_plan.first);
     let automated_review = approval
@@ -805,7 +817,7 @@ fn transparent_smoke_pczt(
 
     let mut builder = Builder::new(
         PreIronwoodMainNetwork,
-        100.into(),
+        3_364_601.into(),
         BuildConfig::Standard {
             sapling_anchor: None,
             orchard_anchor: None,

@@ -2770,6 +2770,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '查找 Ledger 需要蓝牙权限。请在设置中允许，然后重试。';
 
   @override
+  String get ledgerBonsaiUpdateRequired =>
+      '请更新 Ledger 上的 Zcash 应用以使用 Post-quantum 地址，然后重新连接并重试。';
+
+  @override
   String get ledgerBtAccessAllowed => '权限已允许。准备好后请重试。';
 
   @override
@@ -2955,10 +2959,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ledgerCleanupFailed => '无法完成清理。请重试。';
-
-  @override
-  String get ledgerCombinedExportUpdate =>
-      '请将 Ledger 上的 Zcash Test 应用更新至支持同时共享查看密钥和 Bonsai 公钥的版本，然后重新连接。';
 
   @override
   String get ledgerComeBackFindLedger =>
@@ -8381,7 +8381,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receivePrepareAddress => '准备地址';
 
   @override
-  String get receivePrepareLedgerBody => '请在 Ledger 上确认，以准备 Quantum-Safe 地址。';
+  String get receivePrepareLedgerBody =>
+      '如有需要，请先更新 Zcash 应用，然后连接 Ledger 并批准共享公钥。';
 
   @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';

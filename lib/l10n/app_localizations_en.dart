@@ -2934,6 +2934,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Bluetooth permission is required to find your Ledger. Allow it in Settings, then try again.';
 
   @override
+  String get ledgerBonsaiUpdateRequired =>
+      'Update the Zcash app on your Ledger to use post-quantum addresses. Then reconnect and try again.';
+
+  @override
   String get ledgerBtAccessAllowed =>
       'Permission is allowed. Try again when ready.';
 
@@ -3141,10 +3145,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ledgerCleanupFailed => 'Could not finish cleanup. Try again.';
-
-  @override
-  String get ledgerCombinedExportUpdate =>
-      'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.';
 
   @override
   String get ledgerComeBackFindLedger =>
@@ -9062,7 +9062,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receivePrepareLedgerBody =>
-      'Approve on your Ledger to prepare a Quantum-Safe address.';
+      'Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.';
 
   @override
   String get receiveQrSaveFailed =>

@@ -30,27 +30,24 @@ class LedgerReceivePrompt extends ConsumerWidget {
 
   Widget action(BuildContext context) {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
-    if (_syncing) return const SizedBox(height: 44);
-    return Center(
-      child: SizedBox(
-        width: mobile ? 208 : 190,
-        child: AppButton(
-          key: ValueKey(
-            _missingKey
-                ? 'receive_prepare_ledger_address'
-                : 'receive_quantum_safe_ledger_retry',
-          ),
-          height: mobile ? 44 : 40,
-          onPressed: onPrepare,
-          expand: true,
-          growWithContent: true,
-          child: Text(
-            _missingKey
-                ? context.l10n.receivePrepareAddress
-                : context.l10n.commonRetry,
-            textAlign: TextAlign.center,
-          ),
-        ),
+    final height = mobile ? 44.0 : 36.0;
+    if (_syncing) return SizedBox(height: height);
+    return AppButton(
+      key: ValueKey(
+        _missingKey
+            ? 'receive_prepare_ledger_address'
+            : 'receive_quantum_safe_ledger_retry',
+      ),
+      height: height,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      constrainContent: true,
+      growWithContent: true,
+      onPressed: onPrepare,
+      child: Text(
+        _missingKey
+            ? context.l10n.receivePrepareAddress
+            : context.l10n.commonRetry,
+        textAlign: TextAlign.center,
       ),
     );
   }
@@ -59,6 +56,10 @@ class LedgerReceivePrompt extends ConsumerWidget {
     final l = context.l10n;
     if (_syncing) return l.receiveSyncingAddress;
     if (_missingKey) return l.receivePrepareLedgerBody;
+    // A newer build can still lack the standalone Bonsai request.
+    if (ledgerStatusWord(error) case 0x6d00 || 0x6b00) {
+      return l.ledgerBonsaiUpdateRequired;
+    }
     if (classifyLedgerError(error) == LedgerFailureKind.userRejected) {
       return l.ledgerMobileRequestRejected;
     }

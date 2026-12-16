@@ -271,6 +271,8 @@ Future<void> _runMobileVotingSigningScenario(WidgetTester tester) async {
   for (var bundleIndex = 0; bundleIndex < 2; bundleIndex++) {
     // Already redacted by the SDK hardware signing-request path.
     final pczt = fixture.votingBundlePczts[bundleIndex];
+    expect(pczt, isNotEmpty);
+    expect(fixture.votingActionIndexes[bundleIndex], isNonNegative);
     final signatures = container.read(ledgerVotingPcztSignerProvider)(
       fixture.accountUuid,
       pczt,
@@ -427,7 +429,7 @@ Future<void> _runMobileImportScenario(WidgetTester tester) async {
   expect(exported!.ufvk, fixture.ufvk);
   expect(exported.seedFingerprint, fixture.seedFingerprint);
   expect(exported.accountIndex, fixture.accountIndex);
-  expect(exported.appVersion, '3.10.0');
+  expect(ledgerAppVersionAllowsNewAccounts(exported.appVersion), isTrue);
   expect(exported.transport, LedgerConnectionTransport.bluetooth);
   expect(exported.device?.id, 'speculos');
   expect(firstAccountImport.name, 'Speculos Ledger');
@@ -1572,11 +1574,7 @@ class _Fixture {
         pcztBase64.isEmpty ||
         texStep1PcztBase64.isEmpty ||
         texStep2PcztBase64.isEmpty ||
-        votingBundle1PcztBase64.isEmpty ||
-        votingBundle2PcztBase64.isEmpty ||
         orchardToIronwoodV6PcztBase64.isEmpty ||
-        votingBundle1ActionIndex < 0 ||
-        votingBundle2ActionIndex < 0 ||
         dbGzipBase64.isEmpty) {
       throw StateError(
         'Ledger mobile fixture dart-defines are missing. Run the Speculos E2E script.',

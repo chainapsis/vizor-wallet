@@ -36,8 +36,12 @@ classification of arbitrary PCZT outputs.
 | --- | --- | --- | --- | --- |
 | Below 3.9.3 | Refused | Refused | Not applicable | Not applicable |
 | 3.9.3 | Allowed within these limits | Refused | Refused; the app has a memo-hasher defect | Refused |
-| 3.9.4 | Allowed within these limits | Allowed | Allowed | Refused |
-| 3.10.0 | Allowed within these limits | Allowed | Allowed | Allowed |
+| 3.9.4 | Allowed within these limits | Refused | Allowed | Refused |
+| 3.10.x–3.11.x | Allowed within these limits | Refused | Allowed | Allowed |
+| 3.12.0 and later | Allowed within these limits | Allowed | Allowed | Allowed |
+
+See [Ledger Bonsai signing](bonsai.md#connecting-a-ledger) for when import also
+requests the first post-quantum public key.
 
 The supported versions have the same record and review limits. There is no
 3.9.2 compatibility branch. Higher versions pass the existing minimum-version

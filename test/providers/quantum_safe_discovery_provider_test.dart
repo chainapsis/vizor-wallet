@@ -28,6 +28,8 @@ import '../fakes/fake_sync_notifier.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart' show LedgerDeviceApp;
 
 void main() {
@@ -489,6 +491,47 @@ void main() {
       },
     );
 
+    test(
+      'the dashboard version never triggers a Zcash update prompt',
+      () async {
+        api.keysMissing = api.connected = true;
+        api.deviceName = 'BOLOS';
+        api.deviceVersion = '1.0.0';
+        await c.read(syncProvider.future);
+        await expectLater(
+          c
+              .read(quantumSafeDiscoveryProvider)
+              .refresh('a', policy: HardwareKeyPolicy.userInitiated),
+          throwsA(
+            isA<LedgerAppReadinessException>().having(
+              (e) => e.reason,
+              'reason',
+              LedgerAppReadinessReason.openZcashApp,
+            ),
+          ),
+        );
+        expect(api.refills, 0);
+      },
+    );
+
+    test('Receive checks the connected app again after an update', () async {
+      api.keysMissing = api.connected = true;
+      api.deviceVersion = '3.12.0';
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      await c.read(provider.notifier).retryAddress();
+      expect(c.read(provider).error, isA<LedgerBonsaiUpdateRequired>());
+      expect(api.refills, 0);
+      api.deviceVersion = '3.12.1';
+      await c.read(provider.notifier).retryAddress();
+      expect(c.read(provider).value, 'tutest-disposable');
+      expect(api.deviceReads, 2);
+      expect(api.refills, 1);
+    });
+
     test('only an explicit send can request missing hardware keys', () async {
       await c.read(syncProvider.future);
       api.keysMissing = api.connected = true;
@@ -657,6 +700,7 @@ class _Failover extends RpcEndpointFailoverNotifier {
 }
 
 class _Api implements RustLibApi {
+  late String deviceName, deviceVersion;
   int deviceReads = 0, refills = 0;
   bool connected = false;
   int calls = 0, secretCalls = 0, addressCalls = 0;
@@ -673,6 +717,8 @@ class _Api implements RustLibApi {
   Completer<void> started = Completer<void>(),
       addressStarted = Completer<void>();
   void reset() {
+    deviceName = 'Zcash Test';
+    deviceVersion = '3.12.1';
     deviceReads = refills = 0;
     connected = false;
     storedKey = false;
@@ -696,7 +742,7 @@ class _Api implements RustLibApi {
   Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async {
     deviceReads++;
     if (!connected) throw StateError('No Ledger device');
-    return const LedgerDeviceApp(appName: 'Zcash Test', appVersion: '1.0.0');
+    return LedgerDeviceApp(appName: deviceName, appVersion: deviceVersion);
   }
 
   @override
@@ -707,7 +753,7 @@ class _Api implements RustLibApi {
     required String accountUuid,
     required String appVersion,
   }) async {
-    expect(appVersion, '1.0.0');
+    expect(appVersion, '3.12.1');
     expect(accountUuid, 'a');
     refills++;
     return true;

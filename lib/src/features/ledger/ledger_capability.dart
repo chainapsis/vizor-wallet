@@ -8,6 +8,10 @@ import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
 import '../quantum_safe/quantum_safe_hardware.dart'
     show bonsaiHardwareEnabledProvider;
 
+/// Device-reported name of the Ledger app for Bonsai Testnet and Regtest.
+const kLedgerZcashTestAppName =
+    'Zcash Test'; // l10n-ignore: device-reported product name
+
 /// What Vizor may ask a connected Ledger Zcash app to do, by app version.
 /// Transaction budgets are enforced by Rust `ledger/limits.rs`;
 /// see `docs/ledger/limitations.md` for the full support/enforcement map.
@@ -16,8 +20,9 @@ import '../quantum_safe/quantum_safe_hardware.dart'
 /// |-----------|-------------|---------|----------------------|---------------------------------|
 /// | < 3.9.3   | refused     | refused | —                    | —                               |
 /// | 3.9.3     | refused     | yes     | refused              | refused                         |
-/// | 3.9.4     | yes         | yes     | yes                  | refused                         |
-/// | >= 3.10.0 | yes         | yes     | yes                  | yes                             |
+/// | 3.9.4     | refused     | yes     | yes                  | refused                         |
+/// | 3.10–3.11 | refused     | yes     | yes                  | yes                             |
+/// | >= 3.12.0 | yes         | yes     | yes                  | yes                             |
 ///
 /// The app shows a memo as text only when every byte is printable ASCII, and
 /// as a hash otherwise.
@@ -56,9 +61,20 @@ const ledgerOrchardChangeUnsupportedError =
     "Ledger can't sign a transaction that keeps change in Orchard. Migrate " // l10n-ignore: matches the Rust error; shown via ledgerFailureMsgOrchardChange
     'your Orchard balance to Ironwood first.';
 
-/// Accounts connected from now on start without the 3.9.3 memo limit; those
-/// connected earlier keep signing from [kMinimumLedgerZcashAppVersion].
-const kMinimumLedgerZcashAppVersionForNewAccounts = kLedgerMemoHashAppVersion;
+/// New accounts must be able to sign on NU8. Existing accounts keep their
+/// transaction-specific signing checks.
+const kMinimumLedgerZcashAppVersionForNewAccounts = '3.12.0';
+
+/// Later releases may support Bonsai. Only the device can confirm support.
+bool ledgerCanRequestBonsaiKey(String version) {
+  final parsed = _parseVersion(version);
+  return parsed != null &&
+      _compareVersion(parsed, _parseVersion('3.12.0')!) > 0;
+}
+
+class LedgerBonsaiUpdateRequired implements Exception {
+  const LedgerBonsaiUpdateRequired();
+}
 
 /// Ledger's device-review budget, shared by the supported 3.9.3 to 3.10.0 apps.
 /// This is independent of the 32-action budget per shielded pool: internal
