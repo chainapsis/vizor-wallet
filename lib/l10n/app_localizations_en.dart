@@ -9355,6 +9355,272 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendChangeRecipient => 'Change recipient';
 
   @override
+  String get sendConsolidateAction => 'Consolidate notes';
+
+  @override
+  String get sendConsolidateBackToSend => 'Back to send';
+
+  @override
+  String sendConsolidateConfirmGuidance(int confirmations) {
+    return 'Consolidated funds need $confirmations confirmations (~4 minutes) before you can send this payment.';
+  }
+
+  @override
+  String get sendConsolidateCtaFirst => 'Consolidate notes first';
+
+  @override
+  String get sendConsolidateDestinationLabel => 'Destination';
+
+  @override
+  String get sendConsolidateDoNotClose =>
+      'Do not close Vizor while consolidation is running.';
+
+  @override
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1, reaching the per-run limit. Wait for $confirmations confirmations, then consolidate the remaining notes.';
+  }
+
+  @override
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1. Wait for $confirmations confirmations, then consolidate the remaining notes before sending.';
+  }
+
+  @override
+  String get sendConsolidateDoneNoneNeeded =>
+      'No notes needed consolidation. Review and send your payment.';
+
+  @override
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1, but the latest broadcast could not be confirmed. Consolidation paused so no further transactions are queued.';
+  }
+
+  @override
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Stopped after consolidating $_temp0 in $_temp1. Wait for $confirmations confirmations before sending, or consolidate the remaining notes.';
+  }
+
+  @override
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1. Wait for $confirmations confirmations, then review and send your payment.';
+  }
+
+  @override
+  String get sendConsolidateErrorGeneric =>
+      'Note consolidation failed. Try again.';
+
+  @override
+  String get sendConsolidateErrorHardwareUnavailable =>
+      'Hardware signing is unavailable here. Open Send to sign a consolidation batch.';
+
+  @override
+  String get sendConsolidateErrorKeysUnavailable =>
+      'Wallet keys are unavailable. Unlock your wallet and try again.';
+
+  @override
+  String get sendConsolidateErrorNoEligibleNotes =>
+      'No eligible notes are left to consolidate right now.';
+
+  @override
+  String get sendConsolidateErrorRejected =>
+      'A consolidation transaction was rejected by the network. Sync your wallet and try again.';
+
+  @override
+  String get sendConsolidateGotIt => 'Got it';
+
+  @override
+  String get sendConsolidateHardwareGuidance =>
+      'Your hardware wallet signs one transaction at a time.';
+
+  @override
+  String get sendConsolidateHardwarePendingNotice =>
+      'Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.';
+
+  @override
+  String get sendConsolidateIntroBody =>
+      'This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.';
+
+  @override
+  String get sendConsolidateIntroTooLargeBody =>
+      'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.';
+
+  @override
+  String get sendConsolidateNoEligibleGuidance =>
+      'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.';
+
+  @override
+  String sendConsolidatePartialErrorGuidance(int confirmations) {
+    return 'Completed transactions remain valid and need $confirmations confirmations before spending.';
+  }
+
+  @override
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1 before an error occurred.';
+  }
+
+  @override
+  String get sendConsolidatePendingGuidance =>
+      'Check your connection and wait for sync to confirm or retry the pending transaction.';
+
+  @override
+  String sendConsolidateProgressBatch(int current, int total) {
+    return 'Consolidating batch $current of $total...';
+  }
+
+  @override
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations) {
+    return 'Consolidation sent. Wait for $confirmations confirmations before sending your payment.';
+  }
+
+  @override
+  String sendConsolidateSentWaitMaxNotice(int confirmations) {
+    return 'Consolidation sent. Wait for $confirmations confirmations before sending max.';
+  }
+
+  @override
+  String get sendConsolidateSignNextBatch => 'Sign next batch';
+
+  @override
+  String get sendConsolidateStatusFailed => 'Consolidation failed';
+
+  @override
+  String get sendConsolidateStatusInProgress => 'Consolidating notes...';
+
+  @override
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
+    return 'Wait for $confirmations confirmations, then return to Send to consolidate the remaining notes.';
+  }
+
+  @override
+  String get sendConsolidateStatusMoreBatchesNotice =>
+      'More consolidation batches remain. Return to Send to consolidate the next batch.';
+
+  @override
+  String get sendConsolidateStatusSent => 'Consolidation sent';
+
+  @override
+  String get sendConsolidateStop => 'Stop';
+
+  @override
+  String get sendConsolidateStopping => 'Stopping...';
+
+  @override
+  String get sendConsolidateStoppingGuidance =>
+      'Stopping after the current transaction finishes...';
+
+  @override
+  String get sendConsolidateTitleInProgress => 'Consolidating notes';
+
+  @override
+  String get sendConsolidateTitleMoreNeeded => 'More consolidation needed';
+
+  @override
+  String get sendConsolidateTitlePaused => 'Consolidation paused';
+
+  @override
+  String get sendConsolidateTitleStopped => 'Consolidation stopped';
+
+  @override
+  String get sendConsolidateTitleTooLarge => 'Payment too large';
+
+  @override
+  String get sendConsolidateTitleWaitingConfirmation =>
+      'Waiting for confirmation';
+
+  @override
+  String get sendConsolidateTransactionsLabel => 'Transactions';
+
+  @override
+  String get sendConsolidateYourOwnWallet => 'Your own wallet';
+
+  @override
   String get sendContactPickerEmpty => 'No Zcash contacts';
 
   @override
@@ -9675,6 +9941,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendPaymentRequestCheckNoAmount =>
       'This link doesn\'t ask for a payable amount — enter one to continue';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitConsolidatable =>
+      'Your balance is split across too many notes for one transaction. Consolidate notes first, then try again';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitTooLarge =>
+      'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments';
 
   @override
   String get sendPaymentRequestCheckUpgradeHold =>
@@ -10142,6 +10416,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendTransparentInputsWithdraw => 'Withdraw and send';
+
+  @override
+  String get sendTrySmallerAmount => 'Try a smaller amount';
+
+  @override
+  String get sendTxLimitExceededConsolidatable =>
+      'This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.';
+
+  @override
+  String get sendTxLimitExceededTooLarge =>
+      'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.';
 
   @override
   String get sendUseMax => 'Use Max';

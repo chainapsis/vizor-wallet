@@ -244,7 +244,7 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       final txLimit = parseTxLimitExceededError(error);
       if (txLimit != null) {
         setState(() {
-          _amountError = friendlyTxLimitExceededMessage(txLimit);
+          _amountError = friendlyTxLimitExceededMessage(context.l10n, txLimit);
         });
       } else if (error.toString().toLowerCase().contains('insufficient')) {
         setState(() {

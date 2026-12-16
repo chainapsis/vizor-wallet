@@ -673,7 +673,11 @@ class SwapNotifier extends Notifier<SwapState> {
       state = state.copyWith(
         maxAmountLoading: false,
         maxAmountError: txLimit != null
-            ? SwapLiteralMessage(friendlyTxLimitExceededMessage(txLimit))
+            ? SwapNotice(
+                txLimit.consolidatable
+                    ? SwapNoticeKind.txLimitConsolidatable
+                    : SwapNoticeKind.txLimitTooLarge,
+              )
             : SwapNotice(
                 msg.contains('insufficient')
                     ? SwapNoticeKind.insufficientShieldedBalanceForFee

@@ -3693,7 +3693,8 @@ fn wire__crate__api__sync__execute_consolidation_batch_impl(
             let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
-            let api_mnemonic_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
+            let mut api_mnemonic_bytes =
+                zeroize::Zeroizing::new(<Vec<u8>>::sse_decode(&mut deserializer));
             let api_prior_pending_outputs_count = <u32>::sse_decode(&mut deserializer);
             let api_target_notes_max = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -3704,7 +3705,7 @@ fn wire__crate__api__sync__execute_consolidation_batch_impl(
                         api_lightwalletd_url,
                         api_network,
                         api_account_uuid,
-                        api_mnemonic_bytes,
+                        std::mem::take(&mut *api_mnemonic_bytes),
                         api_prior_pending_outputs_count,
                         api_target_notes_max,
                     )?;
@@ -3740,7 +3741,7 @@ fn wire__crate__api__sync__execute_consolidation_batch_with_macos_stored_mnemoni
             let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_account_uuid = <String>::sse_decode(&mut deserializer);
-            let api_password = <String>::sse_decode(&mut deserializer);
+            let mut api_password = zeroize::Zeroizing::new(<String>::sse_decode(&mut deserializer));
             let api_prior_pending_outputs_count = <u32>::sse_decode(&mut deserializer);
             let api_target_notes_max = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -3752,7 +3753,7 @@ fn wire__crate__api__sync__execute_consolidation_batch_with_macos_stored_mnemoni
                             api_lightwalletd_url,
                             api_network,
                             api_account_uuid,
-                            api_password,
+                            std::mem::take(&mut *api_password),
                             api_prior_pending_outputs_count,
                             api_target_notes_max,
                         )?;
@@ -14169,6 +14170,7 @@ impl SseDecode for crate::api::sync::ConsolidationBatchProposalResult {
         let mut var_feeZatoshi = <u64>::sse_decode(deserializer);
         let mut var_remainingSpendableNoteCount = <u32>::sse_decode(deserializer);
         let mut var_needsMoreBatches = <bool>::sse_decode(deserializer);
+        let mut var_needsMoreAfterConfirmation = <bool>::sse_decode(deserializer);
         return crate::api::sync::ConsolidationBatchProposalResult {
             proposal_id: var_proposalId,
             pool_name: var_poolName,
@@ -14177,6 +14179,7 @@ impl SseDecode for crate::api::sync::ConsolidationBatchProposalResult {
             fee_zatoshi: var_feeZatoshi,
             remaining_spendable_note_count: var_remainingSpendableNoteCount,
             needs_more_batches: var_needsMoreBatches,
+            needs_more_after_confirmation: var_needsMoreAfterConfirmation,
         };
     }
 }
@@ -20936,6 +20939,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ConsolidationBatchPropo
                 .into_into_dart()
                 .into_dart(),
             self.needs_more_batches.into_into_dart().into_dart(),
+            self.needs_more_after_confirmation
+                .into_into_dart()
+                .into_dart(),
         ]
         .into_dart()
     }
@@ -25899,6 +25905,7 @@ impl SseEncode for crate::api::sync::ConsolidationBatchProposalResult {
         <u64>::sse_encode(self.fee_zatoshi, serializer);
         <u32>::sse_encode(self.remaining_spendable_note_count, serializer);
         <bool>::sse_encode(self.needs_more_batches, serializer);
+        <bool>::sse_encode(self.needs_more_after_confirmation, serializer);
     }
 }
 

@@ -2346,6 +2346,7 @@ class ConsolidationBatchProposalResult {
   final BigInt feeZatoshi;
   final int remainingSpendableNoteCount;
   final bool needsMoreBatches;
+  final bool needsMoreAfterConfirmation;
 
   const ConsolidationBatchProposalResult({
     required this.proposalId,
@@ -2355,6 +2356,7 @@ class ConsolidationBatchProposalResult {
     required this.feeZatoshi,
     required this.remainingSpendableNoteCount,
     required this.needsMoreBatches,
+    required this.needsMoreAfterConfirmation,
   });
 
   @override
@@ -2365,7 +2367,8 @@ class ConsolidationBatchProposalResult {
       outputZatoshi.hashCode ^
       feeZatoshi.hashCode ^
       remainingSpendableNoteCount.hashCode ^
-      needsMoreBatches.hashCode;
+      needsMoreBatches.hashCode ^
+      needsMoreAfterConfirmation.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2378,7 +2381,8 @@ class ConsolidationBatchProposalResult {
           outputZatoshi == other.outputZatoshi &&
           feeZatoshi == other.feeZatoshi &&
           remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
-          needsMoreBatches == other.needsMoreBatches;
+          needsMoreBatches == other.needsMoreBatches &&
+          needsMoreAfterConfirmation == other.needsMoreAfterConfirmation;
 }
 
 class ConsolidationBatchResult {

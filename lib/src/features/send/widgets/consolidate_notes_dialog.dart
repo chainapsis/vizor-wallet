@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/formatting/zec_amount.dart';
+import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/theme/app_theme.dart';
@@ -42,6 +43,7 @@ class ConsolidateNotesHardwareBatchResult {
     required this.status,
     this.inputsConsolidated = 0,
     this.needsMoreBatches = false,
+    this.needsMoreAfterConfirmation = false,
     this.hasPendingBroadcast = false,
     this.errorMessage,
   });
@@ -61,6 +63,7 @@ class ConsolidateNotesHardwareBatchResult {
   final ConsolidateNotesHardwareBatchStatus status;
   final int inputsConsolidated;
   final bool needsMoreBatches;
+  final bool needsMoreAfterConfirmation;
   final bool hasPendingBroadcast;
   final String? errorMessage;
 }
@@ -197,6 +200,7 @@ class _ConsolidateNotesDialogState
   int _inputsConsolidated = 0;
   bool _stoppedEarly = false;
   bool _capReached = false;
+  bool _needsMoreAfterConfirmation = false;
   bool _hasPendingBroadcast = false;
   String? _errorMessage;
 
@@ -255,7 +259,7 @@ class _ConsolidateNotesDialogState
       if (!mounted) return;
       setState(() {
         _status = null;
-        _statusLoadError = friendlyConsolidationError(error);
+        _statusLoadError = friendlyConsolidationError(context.l10n, error);
         _stage = _DialogStage.error;
         _errorMessage = _statusLoadError;
       });
@@ -273,6 +277,7 @@ class _ConsolidateNotesDialogState
       return;
     }
 
+    final l10n = context.l10n;
     final cancelToken = NoteConsolidationCancelToken();
     setState(() {
       _cancelToken = cancelToken;
@@ -286,11 +291,13 @@ class _ConsolidateNotesDialogState
       _inputsConsolidated = 0;
       _stoppedEarly = false;
       _capReached = false;
+      _needsMoreAfterConfirmation = false;
       _hasPendingBroadcast = false;
       _errorMessage = null;
     });
 
     final result = await _service.runSoftwareConsolidation(
+      l10n: l10n,
       accountUuid: widget.accountUuid,
       initialStatus: status,
       cancelToken: cancelToken,
@@ -329,12 +336,12 @@ class _ConsolidateNotesDialogState
   Future<void> _startHardwareBatch(
     rust_sync.NoteConsolidationStatus status,
   ) async {
+    final l10n = context.l10n;
     final handler = widget.onStartHardwareBatch;
     if (handler == null) {
       setState(() {
         _stage = _DialogStage.error;
-        _errorMessage =
-            'Hardware signing is unavailable here. Open Send to sign a consolidation batch.';
+        _errorMessage = l10n.sendConsolidateErrorHardwareUnavailable;
       });
       return;
     }
@@ -356,6 +363,7 @@ class _ConsolidateNotesDialogState
         1,
         kNoteConsolidationMaxBatchesCap,
       );
+      _needsMoreAfterConfirmation = false;
       _errorMessage = null;
       _stopRequested = false;
     });
@@ -405,6 +413,7 @@ class _ConsolidateNotesDialogState
           setState(() {
             _completedBatches += 1;
             _inputsConsolidated += outcome.inputsConsolidated;
+            _needsMoreAfterConfirmation = outcome.needsMoreAfterConfirmation;
             _hasPendingBroadcast =
                 _hasPendingBroadcast || outcome.hasPendingBroadcast;
           });
@@ -422,7 +431,7 @@ class _ConsolidateNotesDialogState
           setState(() {
             _stage = _DialogStage.error;
             _errorMessage =
-                outcome.errorMessage ?? 'Note consolidation failed. Try again.';
+                outcome.errorMessage ?? l10n.sendConsolidateErrorGeneric;
           });
           return;
       }
@@ -430,7 +439,7 @@ class _ConsolidateNotesDialogState
       if (!mounted) return;
       setState(() {
         _stage = _DialogStage.error;
-        _errorMessage = friendlyConsolidationError(error);
+        _errorMessage = friendlyConsolidationError(context.l10n, error);
       });
     } finally {
       if (!handedOff && proposal != null) {
@@ -451,24 +460,24 @@ class _ConsolidateNotesDialogState
     setState(() => _stopRequested = true);
   }
 
-  String get _title {
+  String _title(AppLocalizations l10n) {
     return switch (_stage) {
-      _DialogStage.loadingStatus => 'Consolidate notes first',
+      _DialogStage.loadingStatus => l10n.sendConsolidateCtaFirst,
       _DialogStage.intro =>
         widget.limitInfo.consolidatable
-            ? 'Consolidate notes first'
-            : 'Payment too large',
-      _DialogStage.inProgress => 'Consolidating notes',
+            ? l10n.sendConsolidateCtaFirst
+            : l10n.sendConsolidateTitleTooLarge,
+      _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
       _DialogStage.done =>
-        _capReached
-            ? 'More consolidation needed'
+        _capReached || _needsMoreAfterConfirmation
+            ? l10n.sendConsolidateTitleMoreNeeded
             : _hasPendingBroadcast
-            ? 'Consolidation paused'
-            : 'Waiting for confirmation',
+            ? l10n.sendConsolidateTitlePaused
+            : l10n.sendConsolidateTitleWaitingConfirmation,
       _DialogStage.error =>
         _completedBatches > 0
-            ? 'Consolidation stopped'
-            : 'Consolidation failed',
+            ? l10n.sendConsolidateTitleStopped
+            : l10n.sendConsolidateStatusFailed,
     };
   }
 
@@ -482,24 +491,21 @@ class _ConsolidateNotesDialogState
     widget.onClose(outcome);
   }
 
-  String _pluralize(int count, String singular, String plural) =>
-      count == 1 ? '$count $singular' : '$count $plural';
-
-  String _introBodyText() {
+  String _introBodyText(AppLocalizations l10n) {
     final info = widget.limitInfo;
     if (!info.consolidatable) {
-      return 'This payment cannot fit in one transaction, and there are no '
-          'notes that can be consolidated first. Send a smaller amount in '
-          'separate payments instead.';
+      return l10n.sendConsolidateIntroTooLargeBody;
     }
-    return 'This payment requires spending more notes at once than one '
-        'transaction allows. Consolidate your notes first, then return to send.';
+    return l10n.sendConsolidateIntroBody;
   }
 
   Widget _buildHeaderIcon(BuildContext context) {
     final colors = context.colors;
     final (String icon, Color iconColor) = switch (_stage) {
-      _DialogStage.done when _capReached || _hasPendingBroadcast => (
+      _DialogStage.done
+          when _capReached ||
+              _needsMoreAfterConfirmation ||
+              _hasPendingBroadcast => (
         AppIcons.warning,
         colors.icon.regular,
       ),
@@ -526,8 +532,13 @@ class _ConsolidateNotesDialogState
 
   Widget _buildBody(BuildContext context) {
     final colors = context.colors;
+    final l10n = context.l10n;
     final isMobile =
         _effectivePresentation == ConsolidateNotesPresentation.mobileSheet;
+    final guidanceStyle = (isMobile
+            ? AppTypography.bodyMedium
+            : AppTypography.bodySmall)
+        .copyWith(color: colors.text.secondary);
 
     switch (_stage) {
       case _DialogStage.loadingStatus:
@@ -536,7 +547,7 @@ class _ConsolidateNotesDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              _introBodyText(),
+              _introBodyText(l10n),
               style: AppTypography.bodyMedium.copyWith(
                 color: colors.text.secondary,
               ),
@@ -558,7 +569,7 @@ class _ConsolidateNotesDialogState
               onPressed: _handleClose,
               variant: AppButtonVariant.ghost,
               expand: true,
-              child: const Text('Cancel'),
+              child: Text(l10n.commonCancel),
             ),
           ],
         );
@@ -580,7 +591,7 @@ class _ConsolidateNotesDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              _introBodyText(),
+              _introBodyText(l10n),
               style: AppTypography.bodyMedium.copyWith(
                 color: colors.text.secondary,
               ),
@@ -591,42 +602,37 @@ class _ConsolidateNotesDialogState
                 _ConsolidationSummaryCard(
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
-                  destinationText: 'Your own wallet',
+                  destinationText: l10n.sendConsolidateYourOwnWallet,
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Consolidated funds need $kNoteConsolidationConfirmations '
-                  'confirmations (~4 minutes) before you can send this payment.',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: colors.text.secondary,
+                  l10n.sendConsolidateConfirmGuidance(
+                    kNoteConsolidationConfirmations,
                   ),
+                  style: guidanceStyle,
                 ),
                 if (widget.isHardware) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    'Your hardware wallet signs one transaction at a time.',
-                    style: AppTypography.bodySmall.copyWith(
-                      color: colors.text.secondary,
-                    ),
+                    l10n.sendConsolidateHardwareGuidance,
+                    style: guidanceStyle,
                   ),
                 ],
               ] else ...[
                 Text(
-                  'No notes are eligible to consolidate right now. Try a '
-                  'smaller amount or wait for pending transactions to confirm.',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: colors.text.secondary,
-                  ),
+                  l10n.sendConsolidateNoEligibleGuidance,
+                  style: guidanceStyle,
                 ),
               ],
             ],
             const SizedBox(height: AppSpacing.md),
             if (canConsolidateNow)
               _buildConfirmActions(
+                l10n: l10n,
                 isMobile: isMobile,
                 primaryLabel: _completedBatches > 0 && widget.isHardware
-                    ? 'Sign next batch'
-                    : 'Consolidate notes',
+                    ? l10n.sendConsolidateSignNextBatch
+                    : l10n.sendConsolidateAction,
               )
             else
               AppButton(
@@ -634,7 +640,7 @@ class _ConsolidateNotesDialogState
                 onPressed: _handleClose,
                 variant: AppButtonVariant.primary,
                 expand: true,
-                child: const Text('Got it'),
+                child: Text(l10n.sendConsolidateGotIt),
               ),
           ],
         );
@@ -650,7 +656,7 @@ class _ConsolidateNotesDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Consolidating batch $current of $total...',
+              l10n.sendConsolidateProgressBatch(current, total),
               key: const ValueKey('consolidate_progress_label'),
               style: AppTypography.bodyMedium.copyWith(
                 color: colors.text.accent,
@@ -669,11 +675,9 @@ class _ConsolidateNotesDialogState
             const SizedBox(height: AppSpacing.xs),
             Text(
               _stopRequested
-                  ? 'Stopping after the current transaction finishes...'
-                  : 'Do not close Vizor while consolidation is running.',
-              style: AppTypography.bodySmall.copyWith(
-                color: colors.text.secondary,
-              ),
+                  ? l10n.sendConsolidateStoppingGuidance
+                  : l10n.sendConsolidateDoNotClose,
+              style: guidanceStyle,
             ),
             if (!widget.isHardware) ...[
               const SizedBox(height: AppSpacing.md),
@@ -682,7 +686,11 @@ class _ConsolidateNotesDialogState
                 onPressed: _stopRequested ? null : _requestStop,
                 variant: AppButtonVariant.ghost,
                 expand: true,
-                child: Text(_stopRequested ? 'Stopping...' : 'Stop'),
+                child: Text(
+                  _stopRequested
+                      ? l10n.sendConsolidateStopping
+                      : l10n.sendConsolidateStop,
+                ),
               ),
             ],
           ],
@@ -690,31 +698,35 @@ class _ConsolidateNotesDialogState
 
       case _DialogStage.done:
         final summaryText = _completedBatches == 0
-            ? 'No notes needed consolidation. Review and send your payment.'
+            ? l10n.sendConsolidateDoneNoneNeeded
             : _capReached
-            ? 'Consolidated '
-                  '${_pluralize(_inputsConsolidated, 'note', 'notes')} in '
-                  '${_pluralize(_completedBatches, 'transaction', 'transactions')}, '
-                  'reaching the per-run limit. Wait for '
-                  '$kNoteConsolidationConfirmations confirmations, then '
-                  'consolidate the remaining notes.'
+            ? l10n.sendConsolidateDoneCapReached(
+                _inputsConsolidated,
+                _completedBatches,
+                kNoteConsolidationConfirmations,
+              )
             : _hasPendingBroadcast
-            ? 'Consolidated '
-                  '${_pluralize(_inputsConsolidated, 'note', 'notes')} in '
-                  '${_pluralize(_completedBatches, 'transaction', 'transactions')}, '
-                  'but the latest broadcast could not be confirmed. '
-                  'Consolidation paused so no further transactions are queued.'
+            ? l10n.sendConsolidateDonePendingBroadcast(
+                _inputsConsolidated,
+                _completedBatches,
+              )
             : _stoppedEarly
-            ? 'Stopped after consolidating '
-                  '${_pluralize(_inputsConsolidated, 'note', 'notes')} in '
-                  '${_pluralize(_completedBatches, 'transaction', 'transactions')}. '
-                  'Wait for $kNoteConsolidationConfirmations confirmations '
-                  'before sending, or consolidate the remaining notes.'
-            : 'Consolidated '
-                  '${_pluralize(_inputsConsolidated, 'note', 'notes')} in '
-                  '${_pluralize(_completedBatches, 'transaction', 'transactions')}. '
-                  'Wait for $kNoteConsolidationConfirmations confirmations, '
-                  'then review and send your payment.';
+            ? l10n.sendConsolidateDoneStoppedEarly(
+                _inputsConsolidated,
+                _completedBatches,
+                kNoteConsolidationConfirmations,
+              )
+            : _needsMoreAfterConfirmation
+            ? l10n.sendConsolidateDoneMoreAfterConfirmation(
+                _inputsConsolidated,
+                _completedBatches,
+                kNoteConsolidationConfirmations,
+              )
+            : l10n.sendConsolidateDoneSuccess(
+                _inputsConsolidated,
+                _completedBatches,
+                kNoteConsolidationConfirmations,
+              );
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -729,11 +741,8 @@ class _ConsolidateNotesDialogState
             if (_hasPendingBroadcast) ...[
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Check your connection and wait for sync to confirm or retry '
-                'the pending transaction.',
-                style: AppTypography.bodySmall.copyWith(
-                  color: colors.text.secondary,
-                ),
+                l10n.sendConsolidatePendingGuidance,
+                style: guidanceStyle,
               ),
             ],
             const SizedBox(height: AppSpacing.md),
@@ -742,7 +751,7 @@ class _ConsolidateNotesDialogState
               onPressed: _handleClose,
               variant: AppButtonVariant.primary,
               expand: true,
-              child: const Text('Back to send'),
+              child: Text(l10n.sendConsolidateBackToSend),
             ),
           ],
         );
@@ -754,10 +763,10 @@ class _ConsolidateNotesDialogState
           children: [
             if (_completedBatches > 0) ...[
               Text(
-                'Consolidated '
-                '${_pluralize(_inputsConsolidated, 'note', 'notes')} in '
-                '${_pluralize(_completedBatches, 'transaction', 'transactions')} '
-                'before an error occurred.',
+                l10n.sendConsolidatePartialErrorSummary(
+                  _inputsConsolidated,
+                  _completedBatches,
+                ),
                 key: const ValueKey('consolidate_partial_summary'),
                 style: AppTypography.bodyMedium.copyWith(
                   color: colors.text.accent,
@@ -766,7 +775,7 @@ class _ConsolidateNotesDialogState
               const SizedBox(height: AppSpacing.xs),
             ],
             Text(
-              _errorMessage ?? 'Note consolidation failed. Try again.',
+              _errorMessage ?? l10n.sendConsolidateErrorGeneric,
               key: const ValueKey('consolidate_error_message'),
               style: AppTypography.bodyMedium.copyWith(
                 color: colors.text.destructive,
@@ -775,11 +784,10 @@ class _ConsolidateNotesDialogState
             if (_completedBatches > 0) ...[
               const SizedBox(height: AppSpacing.xs),
               Text(
-                'Completed transactions remain valid and need '
-                '$kNoteConsolidationConfirmations confirmations before spending.',
-                style: AppTypography.bodySmall.copyWith(
-                  color: colors.text.secondary,
+                l10n.sendConsolidatePartialErrorGuidance(
+                  kNoteConsolidationConfirmations,
                 ),
+                style: guidanceStyle,
               ),
             ],
             const SizedBox(height: AppSpacing.md),
@@ -788,7 +796,7 @@ class _ConsolidateNotesDialogState
               onPressed: _handleClose,
               variant: AppButtonVariant.primary,
               expand: true,
-              child: const Text('Done'),
+              child: Text(l10n.commonDone),
             ),
           ],
         );
@@ -796,6 +804,7 @@ class _ConsolidateNotesDialogState
   }
 
   Widget _buildConfirmActions({
+    required AppLocalizations l10n,
     required bool isMobile,
     required String primaryLabel,
   }) {
@@ -816,7 +825,7 @@ class _ConsolidateNotesDialogState
             onPressed: _handleClose,
             variant: AppButtonVariant.ghost,
             expand: true,
-            child: const Text('Cancel'),
+            child: Text(l10n.commonCancel),
           ),
         ],
       );
@@ -825,7 +834,7 @@ class _ConsolidateNotesDialogState
     return AppModalActions(
       cancelKey: const ValueKey('consolidate_cancel_button'),
       actionKey: const ValueKey('consolidate_confirm_button'),
-      cancelLabel: 'Cancel',
+      cancelLabel: l10n.commonCancel,
       actionLabel: primaryLabel,
       onCancel: _handleClose,
       onAction: () => unawaited(_startConsolidation()),
@@ -835,16 +844,17 @@ class _ConsolidateNotesDialogState
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final title = _title(context.l10n);
 
     if (_effectivePresentation == ConsolidateNotesPresentation.mobileSheet) {
       return PopScope<ConsolidateNotesModalOutcome>(
         canPop: _canDismiss,
         child: MobileModalScaffold(
-          title: _title,
+          title: title,
           leading: _buildHeaderIcon(context),
           showClose: _canDismiss,
           onClose: _handleClose,
-          child: _buildBody(context),
+          child: SingleChildScrollView(child: _buildBody(context)),
         ),
       );
     }
@@ -863,7 +873,7 @@ class _ConsolidateNotesDialogState
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    _title,
+                    title,
                     style: AppTypography.bodyLarge.copyWith(
                       color: colors.text.accent,
                       fontWeight: FontWeight.w600,
@@ -895,6 +905,7 @@ class _ConsolidationSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final l10n = context.l10n;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s),
       decoration: BoxDecoration(
@@ -905,11 +916,20 @@ class _ConsolidationSummaryCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _SummaryRow(label: 'Transactions', value: transactionsText),
+          _SummaryRow(
+            label: l10n.sendConsolidateTransactionsLabel,
+            value: transactionsText,
+          ),
           const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(label: 'Network fee', value: networkFeeText),
+          _SummaryRow(
+            label: l10n.commonNetworkFee,
+            value: networkFeeText,
+          ),
           const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(label: 'Destination', value: destinationText),
+          _SummaryRow(
+            label: l10n.sendConsolidateDestinationLabel,
+            value: destinationText,
+          ),
         ],
       ),
     );

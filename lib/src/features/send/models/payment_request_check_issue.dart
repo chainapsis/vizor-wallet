@@ -43,11 +43,7 @@ enum PaymentRequestCheckIssue {
     generic => l10n.sendPaymentRequestCheckGeneric,
     noPayableAmount => l10n.sendPaymentRequestCheckNoAmount,
     noActiveAccount => l10n.sendPaymentRequestCheckNoAccount,
-    txLimitConsolidatable =>
-      'Your balance is split across too many notes for one transaction. '
-          'Consolidate notes first, then try again',
-    txLimitTooLarge =>
-      'This payment is too large to send in one transaction. '
-          'Try sending a smaller amount in separate payments',
+    txLimitConsolidatable => l10n.sendPaymentRequestCheckTxLimitConsolidatable,
+    txLimitTooLarge => l10n.sendPaymentRequestCheckTxLimitTooLarge,
   };
 }
