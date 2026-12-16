@@ -1335,9 +1335,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (accountUuid == null || !mounted) return;
     _isConsolidationModalOpen = true;
     final syncNotifier = ref.read(syncProvider.notifier);
-    final isHardware = ref
+    final hardwareSignerKind = ref
         .read(accountProvider.notifier)
-        .isHardwareAccount(accountUuid);
+        .hardwareSignerKindForAccount(accountUuid);
+    final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
     SendReviewArgs? hardwareReviewArgs;
 
     late final ConsolidateNotesModalOutcome outcome;
@@ -1346,8 +1347,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         context: context,
         accountUuid: accountUuid,
         limitInfo: limitInfo,
-        isHardware: isHardware,
-        onStartHardwareBatch: isHardware
+        hardwareSignerKind: hardwareSignerKind,
+        onStartHardwareBatch: isLedger
             ? ({
                 required proposal,
                 required sendFlowId,

@@ -1,25 +1,33 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart'
     show
         CircularProgressIndicator,
         LinearProgressIndicator,
         Material,
+        MaterialPageRoute,
         MaterialType,
         showDialog;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
+import '../../../providers/account_models.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
+import '../../keystone/widgets/keystone_signing_modal.dart';
+import '../../keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import '../screens/keystone_send_scan_screen.dart';
 import '../services/note_consolidation_service.dart';
 import '../services/send_flow.dart' show newSendFlowId;
 
@@ -77,6 +85,8 @@ typedef ConsolidateNotesHardwareBatchHandler =
       required int priorPendingOutputsCount,
     });
 
+typedef ConsolidateNotesKeystoneBatchScanner = Future<List<int>?> Function();
+
 /// Presents the reusable Consolidate notes modal using the compiled form
 /// factor's modal presentation (centered [AppModalCard] on desktop, floating
 /// [showAppMobileSheet] on mobile).
@@ -84,9 +94,11 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
   required BuildContext context,
   required String accountUuid,
   required TxLimitExceededInfo limitInfo,
-  bool isHardware = false,
+  HardwareSignerKind? hardwareSignerKind,
   NoteConsolidationService? service,
   ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch,
+  ConsolidateNotesKeystoneBatchScanner? onScanKeystoneBatchResponse,
+  MobileKeystonePcztScannerBuilder? keystoneMobileScannerBuilder,
 }) async {
   if (kAppFormFactor == AppFormFactor.mobile) {
     final result = await showAppMobileSheet<ConsolidateNotesModalOutcome>(
@@ -96,9 +108,11 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
       builder: (sheetContext) => ConsolidateNotesDialog(
         accountUuid: accountUuid,
         limitInfo: limitInfo,
-        isHardware: isHardware,
+        hardwareSignerKind: hardwareSignerKind,
         service: service,
         onStartHardwareBatch: onStartHardwareBatch,
+        onScanKeystoneBatchResponse: onScanKeystoneBatchResponse,
+        keystoneMobileScannerBuilder: keystoneMobileScannerBuilder,
         presentation: ConsolidateNotesPresentation.mobileSheet,
         onClose: (outcome) => Navigator.of(sheetContext).pop(outcome),
       ),
@@ -126,9 +140,11 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
           child: ConsolidateNotesDialog(
             accountUuid: accountUuid,
             limitInfo: limitInfo,
-            isHardware: isHardware,
+            hardwareSignerKind: hardwareSignerKind,
             service: service,
             onStartHardwareBatch: onStartHardwareBatch,
+            onScanKeystoneBatchResponse: onScanKeystoneBatchResponse,
+            keystoneMobileScannerBuilder: keystoneMobileScannerBuilder,
             presentation: ConsolidateNotesPresentation.desktopDialog,
             onClose: (outcome) => Navigator.of(dialogContext).pop(outcome),
           ),
@@ -153,29 +169,36 @@ enum _DialogStage {
   loadingStatus,
   intro,
   inProgress,
+  keystoneSigning,
   done,
   error,
 }
 
-/// Reusable modal/sheet body for guiding a user through one-batch-at-a-time
-/// note consolidation when a send exceeds transaction limits.
+enum _KeystoneDesktopPhase { preparing, ready, broadcasting, failed }
+
+/// Reusable modal/sheet body for guiding a user through note consolidation
+/// when a send exceeds transaction limits.
 class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   const ConsolidateNotesDialog({
     required this.accountUuid,
     required this.limitInfo,
     required this.onClose,
-    this.isHardware = false,
+    this.hardwareSignerKind,
     this.service,
     this.onStartHardwareBatch,
+    this.onScanKeystoneBatchResponse,
+    this.keystoneMobileScannerBuilder,
     this.presentation,
     super.key,
   });
 
   final String accountUuid;
   final TxLimitExceededInfo limitInfo;
-  final bool isHardware;
+  final HardwareSignerKind? hardwareSignerKind;
   final NoteConsolidationService? service;
   final ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch;
+  final ConsolidateNotesKeystoneBatchScanner? onScanKeystoneBatchResponse;
+  final MobileKeystonePcztScannerBuilder? keystoneMobileScannerBuilder;
   final ValueChanged<ConsolidateNotesModalOutcome> onClose;
   final ConsolidateNotesPresentation? presentation;
 
@@ -198,11 +221,26 @@ class _ConsolidateNotesDialogState
   int _completedBatches = 0;
   int _totalBatches = 0;
   int _inputsConsolidated = 0;
+  int _priorPendingOutputsCount = 0;
   bool _stoppedEarly = false;
   bool _capReached = false;
   bool _needsMoreAfterConfirmation = false;
   bool _hasPendingBroadcast = false;
   String? _errorMessage;
+
+  _KeystoneDesktopPhase _keystoneDesktopPhase = _KeystoneDesktopPhase.preparing;
+  rust_sync.KeystoneConsolidationRoundResult? _keystoneRound;
+  String? _activeKeystoneRequestId;
+  NoteConsolidationService? _activeKeystoneService;
+  Future<void>? _keystoneProveFuture;
+  String? _keystoneError;
+  bool _keystoneCancelling = false;
+  int _keystoneSessionGen = 0;
+
+  bool get _isKeystone =>
+      widget.hardwareSignerKind == HardwareSignerKind.keystone;
+  bool get _isLedger => widget.hardwareSignerKind == HardwareSignerKind.ledger;
+  bool get _isHardware => widget.hardwareSignerKind != null;
 
   NoteConsolidationService get _service =>
       widget.service ?? ref.read(noteConsolidationServiceProvider);
@@ -239,7 +277,23 @@ class _ConsolidateNotesDialogState
   @override
   void dispose() {
     _cancelToken?.cancel();
+    _keystoneSessionGen++;
+    final activeRequestId = _activeKeystoneRequestId;
+    final activeService = _activeKeystoneService;
+    _activeKeystoneRequestId = null;
+    if (activeRequestId != null && activeService != null) {
+      unawaited(activeService.discardKeystoneRound(requestId: activeRequestId));
+    }
     super.dispose();
+  }
+
+  Future<void> _discardActiveKeystoneRound() async {
+    final requestId = _activeKeystoneRequestId;
+    final service = _activeKeystoneService;
+    _activeKeystoneRequestId = null;
+    _keystoneProveFuture = null;
+    if (requestId == null || service == null) return;
+    await service.discardKeystoneRound(requestId: requestId);
   }
 
   Future<void> _loadStatus() async {
@@ -253,7 +307,12 @@ class _ConsolidateNotesDialogState
         _status = status;
         _initialTargetNotesMax ??= status.targetNotesMax;
         _statusLoadError = null;
-        _stage = _DialogStage.intro;
+        if (_completedBatches > 0 &&
+            (!status.canConsolidate || status.batchesNeededCount <= 0)) {
+          _stage = _DialogStage.done;
+        } else {
+          _stage = _DialogStage.intro;
+        }
       });
     } catch (error) {
       if (!mounted) return;
@@ -272,7 +331,16 @@ class _ConsolidateNotesDialogState
       return;
     }
 
-    if (widget.isHardware) {
+    if (_isKeystone) {
+      if (_effectivePresentation == ConsolidateNotesPresentation.mobileSheet) {
+        await _startMobileKeystoneRound(status);
+      } else {
+        await _startDesktopKeystoneRound(status);
+      }
+      return;
+    }
+
+    if (_isLedger) {
       await _startHardwareBatch(status);
       return;
     }
@@ -355,7 +423,7 @@ class _ConsolidateNotesDialogState
         ? null
         : ref.read(syncProvider.notifier);
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
-    final priorPendingOutputsCount = _completedBatches;
+    final priorPendingOutputsCount = _priorPendingOutputsCount;
 
     setState(() {
       _stage = _DialogStage.inProgress;
@@ -412,6 +480,7 @@ class _ConsolidateNotesDialogState
         case ConsolidateNotesHardwareBatchStatus.broadcasted:
           setState(() {
             _completedBatches += 1;
+            _priorPendingOutputsCount += 1;
             _inputsConsolidated += outcome.inputsConsolidated;
             _needsMoreAfterConfirmation = outcome.needsMoreAfterConfirmation;
             _hasPendingBroadcast =
@@ -454,6 +523,316 @@ class _ConsolidateNotesDialogState
     }
   }
 
+  Future<void> _startDesktopKeystoneRound(
+    rust_sync.NoteConsolidationStatus status,
+  ) async {
+    final service = _service;
+    _activeKeystoneService = service;
+    final gen = ++_keystoneSessionGen;
+    final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
+    final priorPendingOutputsCount = _priorPendingOutputsCount;
+
+    setState(() {
+      _stage = _DialogStage.keystoneSigning;
+      _keystoneDesktopPhase = _KeystoneDesktopPhase.preparing;
+      _keystoneRound = null;
+      _keystoneProveFuture = null;
+      _keystoneError = null;
+      _keystoneCancelling = false;
+      _errorMessage = null;
+    });
+
+    try {
+      final round = await service.prepareKeystoneRound(
+        accountUuid: widget.accountUuid,
+        priorPendingOutputsCount: priorPendingOutputsCount,
+        targetNotesMax: targetNotesMax,
+      );
+      if (!mounted || gen != _keystoneSessionGen) {
+        unawaited(service.discardKeystoneRound(requestId: round.requestId));
+        return;
+      }
+      _activeKeystoneRequestId = round.requestId;
+      final proveFuture = service.proveKeystoneRound(
+        requestId: round.requestId,
+      );
+      unawaited(proveFuture.catchError((Object _) {}));
+      _keystoneProveFuture = proveFuture;
+
+      setState(() {
+        _keystoneRound = round;
+        _keystoneDesktopPhase = _KeystoneDesktopPhase.ready;
+        _keystoneError = null;
+      });
+    } catch (error) {
+      if (!mounted || gen != _keystoneSessionGen) return;
+      await _discardActiveKeystoneRound();
+      if (!mounted || gen != _keystoneSessionGen) return;
+      setState(() {
+        _keystoneDesktopPhase = _KeystoneDesktopPhase.failed;
+        _keystoneError = friendlyConsolidationError(context.l10n, error);
+      });
+    }
+  }
+
+  Future<void> _scanAndCompleteDesktopKeystoneRound() async {
+    if (_keystoneDesktopPhase != _KeystoneDesktopPhase.ready ||
+        _keystoneCancelling) {
+      return;
+    }
+    final round = _keystoneRound;
+    final service = _activeKeystoneService;
+    if (round == null || service == null) return;
+    final gen = _keystoneSessionGen;
+
+    final List<int>? responseCbor;
+    final customScanner = widget.onScanKeystoneBatchResponse;
+    if (customScanner != null) {
+      responseCbor = await customScanner();
+    } else {
+      responseCbor = await context.push<List<int>>(
+        '/send/keystone/scan',
+        extra: const KeystoneSendScanArgs.batch(),
+      );
+    }
+    if (responseCbor == null || !mounted || gen != _keystoneSessionGen) {
+      return;
+    }
+
+    setState(() {
+      _keystoneDesktopPhase = _KeystoneDesktopPhase.broadcasting;
+      _keystoneError = null;
+    });
+
+    try {
+      final proveFuture = _keystoneProveFuture;
+      if (proveFuture != null) {
+        await proveFuture;
+      }
+      if (!mounted || gen != _keystoneSessionGen) return;
+      final result = await service.completeKeystoneRound(
+        accountUuid: widget.accountUuid,
+        requestId: round.requestId,
+        responseCbor: responseCbor,
+      );
+      if (_activeKeystoneRequestId == round.requestId) {
+        _activeKeystoneRequestId = null;
+      }
+      _keystoneProveFuture = null;
+      if (!mounted || gen != _keystoneSessionGen) return;
+      await _handleKeystoneRoundCompleted(result);
+    } catch (error) {
+      await _discardActiveKeystoneRound();
+      if (!mounted || gen != _keystoneSessionGen) return;
+      setState(() {
+        _keystoneDesktopPhase = _KeystoneDesktopPhase.failed;
+        _keystoneError = friendlyConsolidationError(context.l10n, error);
+      });
+    }
+  }
+
+  Future<void> _cancelDesktopKeystoneRound() async {
+    if (_keystoneCancelling ||
+        _keystoneDesktopPhase == _KeystoneDesktopPhase.broadcasting) {
+      return;
+    }
+    setState(() => _keystoneCancelling = true);
+    _keystoneSessionGen++;
+    await _discardActiveKeystoneRound();
+    if (!mounted) return;
+    setState(() {
+      _keystoneCancelling = false;
+      _keystoneRound = null;
+      _keystoneError = null;
+      _stage = _DialogStage.intro;
+    });
+  }
+
+  Future<void> _startMobileKeystoneRound(
+    rust_sync.NoteConsolidationStatus status,
+  ) async {
+    final service = _service;
+    _activeKeystoneService = service;
+    final gen = ++_keystoneSessionGen;
+    final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
+    final priorPendingOutputsCount = _priorPendingOutputsCount;
+    final l10n = context.l10n;
+    final appTheme = context.appTheme;
+    ProviderContainer? providerContainer;
+    try {
+      providerContainer = ProviderScope.containerOf(context, listen: false);
+    } on StateError {
+      providerContainer = null;
+    }
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+
+    var flowCancelled = false;
+    Future<void>? proveFuture;
+    String? roundRequestId;
+
+    final result = await rootNavigator
+        .push<rust_sync.KeystoneConsolidationCompleteResult>(
+          MaterialPageRoute<rust_sync.KeystoneConsolidationCompleteResult>(
+            fullscreenDialog: true,
+            builder: (flowContext) {
+              Widget page = ExternalActionGuardHold(
+                child: MobileKeystonePcztSigningFlow(
+                  title: l10n.sendConsolidateAction,
+                  description: l10n.sendConsolidateKeystoneMobileDescription,
+                  keyPrefix: 'consolidate_keystone_sign',
+                  logTag: 'ConsolidateNotesKeystoneMobile',
+                  expectedSignedUrType: 'zcash-batch-sig-result',
+                  scannerBuilder: widget.keystoneMobileScannerBuilder,
+                  signedPcztDecoder: (cbor) async => Uint8List.fromList(cbor),
+                  preparePczt: (_, _) async {
+                    final round = await service.prepareKeystoneRound(
+                      accountUuid: widget.accountUuid,
+                      priorPendingOutputsCount: priorPendingOutputsCount,
+                      targetNotesMax: targetNotesMax,
+                    );
+                    if (flowCancelled ||
+                        !mounted ||
+                        gen != _keystoneSessionGen) {
+                      unawaited(
+                        service.discardKeystoneRound(
+                          requestId: round.requestId,
+                        ),
+                      );
+                      throw const MobileKeystonePcztSigningAborted();
+                    }
+                    roundRequestId = round.requestId;
+                    _activeKeystoneRequestId = round.requestId;
+                    final proving = service.proveKeystoneRound(
+                      requestId: round.requestId,
+                    );
+                    unawaited(proving.catchError((Object _) {}));
+                    proveFuture = proving;
+                    return MobileKeystonePcztSigningPayload(
+                      urParts: round.urParts,
+                      pcztWithProofs: proving.then((_) => const <int>[]),
+                    );
+                  },
+                  onSigned: (signedContext, _, _, signedCbor) async {
+                    final reqId = roundRequestId;
+                    if (reqId == null) {
+                      throw StateError(
+                        'Keystone consolidation round not found.',
+                      );
+                    }
+                    final proving = proveFuture;
+                    if (proving != null) {
+                      await proving;
+                    }
+                    final completeResult = await service.completeKeystoneRound(
+                      accountUuid: widget.accountUuid,
+                      requestId: reqId,
+                      responseCbor: signedCbor,
+                    );
+                    if (_activeKeystoneRequestId == reqId) {
+                      _activeKeystoneRequestId = null;
+                    }
+                    if (signedContext.mounted) {
+                      Navigator.of(signedContext).pop(completeResult);
+                    }
+                  },
+                  friendlyError: (error) =>
+                      friendlyConsolidationError(l10n, error),
+                  onCancel: () {
+                    flowCancelled = true;
+                    unawaited(_discardActiveKeystoneRound());
+                    if (flowContext.mounted) {
+                      Navigator.of(flowContext).pop(null);
+                    }
+                  },
+                ),
+              );
+              page = AppTheme(data: appTheme, child: page);
+              if (providerContainer != null) {
+                page = UncontrolledProviderScope(
+                  container: providerContainer,
+                  child: page,
+                );
+              }
+              return page;
+            },
+          ),
+        );
+
+    if (result == null) {
+      flowCancelled = true;
+      await _discardActiveKeystoneRound();
+      return;
+    }
+    if (!mounted || gen != _keystoneSessionGen) return;
+    await _handleKeystoneRoundCompleted(result);
+  }
+
+  Future<void> _handleKeystoneRoundCompleted(
+    rust_sync.KeystoneConsolidationCompleteResult result,
+  ) async {
+    final l10n = context.l10n;
+    _completedBatches += result.broadcastedCount;
+    _inputsConsolidated += result.inputsConsolidatedCount;
+    _priorPendingOutputsCount += result.broadcastedCount;
+
+    if (result.broadcastFailureKind == 'rejected') {
+      final rawMessage = result.message ?? '';
+      final txLimit = parseTxLimitExceededError(rawMessage);
+      final errorMessage = txLimit != null
+          ? friendlyTxLimitExceededMessage(l10n, txLimit)
+          : l10n.sendConsolidateErrorRejected;
+      setState(() {
+        _keystoneRound = null;
+        _keystoneError = null;
+        _stage = _DialogStage.error;
+        _errorMessage = errorMessage;
+      });
+      return;
+    }
+
+    if (result.status != 'broadcasted' &&
+        result.status != 'broadcasted_storage_failed') {
+      if (result.status == 'pending_broadcast' &&
+          result.broadcastedCount == 0) {
+        setState(() {
+          _keystoneRound = null;
+          _keystoneError = null;
+          _stage = _DialogStage.error;
+          _errorMessage = result.message == null
+              ? l10n.sendConsolidateErrorGeneric
+              : friendlyConsolidationError(l10n, result.message!);
+        });
+        return;
+      }
+      setState(() {
+        _keystoneRound = null;
+        _keystoneError = null;
+        _hasPendingBroadcast = true;
+        _stoppedEarly = true;
+        _stage = _DialogStage.done;
+      });
+      return;
+    }
+
+    if (result.needsMoreRounds && result.broadcastedCount > 0) {
+      setState(() {
+        _keystoneRound = null;
+        _keystoneError = null;
+        _needsMoreAfterConfirmation = false;
+        _stage = _DialogStage.loadingStatus;
+      });
+      await _loadStatus();
+      return;
+    }
+
+    setState(() {
+      _keystoneRound = null;
+      _keystoneError = null;
+      _needsMoreAfterConfirmation = result.needsMoreAfterConfirmation;
+      _stage = _DialogStage.done;
+    });
+  }
+
   void _requestStop() {
     if (_stopRequested) return;
     _cancelToken?.cancel();
@@ -468,6 +847,7 @@ class _ConsolidateNotesDialogState
             ? l10n.sendConsolidateCtaFirst
             : l10n.sendConsolidateTitleTooLarge,
       _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
+      _DialogStage.keystoneSigning => l10n.sendConsolidateAction,
       _DialogStage.done =>
         _capReached || _needsMoreAfterConfirmation
             ? l10n.sendConsolidateTitleMoreNeeded
@@ -481,7 +861,9 @@ class _ConsolidateNotesDialogState
     };
   }
 
-  bool get _canDismiss => _stage != _DialogStage.inProgress;
+  bool get _canDismiss =>
+      _stage != _DialogStage.inProgress &&
+      _stage != _DialogStage.keystoneSigning;
 
   void _handleClose() {
     if (!_canDismiss) return;
@@ -599,6 +981,20 @@ class _ConsolidateNotesDialogState
             if (widget.limitInfo.consolidatable && status != null) ...[
               const SizedBox(height: AppSpacing.sm),
               if (canConsolidateNow) ...[
+                if (_completedBatches > 0 && _isHardware) ...[
+                  Text(
+                    l10n.sendConsolidateRoundProgressSummary(
+                      _inputsConsolidated,
+                      _completedBatches,
+                    ),
+                    key: const ValueKey('consolidate_round_progress_summary'),
+                    style: (isMobile
+                            ? AppTypography.bodyMedium
+                            : AppTypography.bodySmall)
+                        .copyWith(color: colors.text.accent),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
                 _ConsolidationSummaryCard(
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
@@ -611,10 +1007,16 @@ class _ConsolidateNotesDialogState
                   ),
                   style: guidanceStyle,
                 ),
-                if (widget.isHardware) ...[
+                if (_isLedger) ...[
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    l10n.sendConsolidateHardwareGuidance,
+                    l10n.sendConsolidateLedgerGuidance,
+                    style: guidanceStyle,
+                  ),
+                ] else if (_isKeystone) ...[
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(
+                    l10n.sendConsolidateKeystoneGuidance,
                     style: guidanceStyle,
                   ),
                 ],
@@ -628,11 +1030,13 @@ class _ConsolidateNotesDialogState
             const SizedBox(height: AppSpacing.md),
             if (canConsolidateNow)
               _buildConfirmActions(
-                l10n: l10n,
                 isMobile: isMobile,
-                primaryLabel: _completedBatches > 0 && widget.isHardware
+                primaryLabel: _completedBatches > 0 && _isHardware
                     ? l10n.sendConsolidateSignNextBatch
                     : l10n.sendConsolidateAction,
+                secondaryLabel: _completedBatches > 0
+                    ? l10n.sendConsolidateDoneForNow
+                    : l10n.commonCancel,
               )
             else
               AppButton(
@@ -679,7 +1083,7 @@ class _ConsolidateNotesDialogState
                   : l10n.sendConsolidateDoNotClose,
               style: guidanceStyle,
             ),
-            if (!widget.isHardware) ...[
+            if (!_isHardware) ...[
               const SizedBox(height: AppSpacing.md),
               AppButton(
                 key: const ValueKey('consolidate_stop_button'),
@@ -696,19 +1100,24 @@ class _ConsolidateNotesDialogState
           ],
         );
 
+      case _DialogStage.keystoneSigning:
+        return const SizedBox.shrink();
+
       case _DialogStage.done:
-        final summaryText = _completedBatches == 0
+        final summaryText = _hasPendingBroadcast
+            ? _completedBatches > 0
+                  ? l10n.sendConsolidateDonePendingBroadcast(
+                      _inputsConsolidated,
+                      _completedBatches,
+                    )
+                  : l10n.sendConsolidateDonePendingBroadcastUnknown
+            : _completedBatches == 0
             ? l10n.sendConsolidateDoneNoneNeeded
             : _capReached
             ? l10n.sendConsolidateDoneCapReached(
                 _inputsConsolidated,
                 _completedBatches,
                 kNoteConsolidationConfirmations,
-              )
-            : _hasPendingBroadcast
-            ? l10n.sendConsolidateDonePendingBroadcast(
-                _inputsConsolidated,
-                _completedBatches,
               )
             : _stoppedEarly
             ? l10n.sendConsolidateDoneStoppedEarly(
@@ -804,9 +1213,9 @@ class _ConsolidateNotesDialogState
   }
 
   Widget _buildConfirmActions({
-    required AppLocalizations l10n,
     required bool isMobile,
     required String primaryLabel,
+    required String secondaryLabel,
   }) {
     if (isMobile) {
       return Column(
@@ -825,7 +1234,7 @@ class _ConsolidateNotesDialogState
             onPressed: _handleClose,
             variant: AppButtonVariant.ghost,
             expand: true,
-            child: Text(l10n.commonCancel),
+            child: Text(secondaryLabel),
           ),
         ],
       );
@@ -834,10 +1243,79 @@ class _ConsolidateNotesDialogState
     return AppModalActions(
       cancelKey: const ValueKey('consolidate_cancel_button'),
       actionKey: const ValueKey('consolidate_confirm_button'),
-      cancelLabel: l10n.commonCancel,
+      cancelLabel: secondaryLabel,
       actionLabel: primaryLabel,
       onCancel: _handleClose,
       onAction: () => unawaited(_startConsolidation()),
+    );
+  }
+
+  Widget _buildDesktopKeystoneModal(BuildContext context) {
+    final l10n = context.l10n;
+    final round = _keystoneRound;
+    final isBroadcasting =
+        _keystoneDesktopPhase == _KeystoneDesktopPhase.broadcasting;
+    final isReady = _keystoneDesktopPhase == _KeystoneDesktopPhase.ready;
+    final isFailed = _keystoneDesktopPhase == _KeystoneDesktopPhase.failed;
+    final modalPhase = switch (_keystoneDesktopPhase) {
+      _KeystoneDesktopPhase.preparing ||
+      _KeystoneDesktopPhase.broadcasting => KeystoneSigningModalPhase.preparing,
+      _KeystoneDesktopPhase.ready => KeystoneSigningModalPhase.ready,
+      _KeystoneDesktopPhase.failed => KeystoneSigningModalPhase.failed,
+    };
+
+    final String title;
+    final String subtitle;
+    final String? instruction;
+    if (isBroadcasting) {
+      title = l10n.sendConsolidateAction;
+      subtitle = l10n.sendConsolidateKeystoneSubmittingSubtitle;
+      instruction = l10n.sendConsolidateKeystoneSubmittingInstruction;
+    } else if (isReady && round != null) {
+      final feeText = ZecAmount.fromZatoshi(round.totalFeeZatoshi).fee
+          .toString();
+      title = l10n.sendConsolidateKeystoneSignTitle(round.batchCount);
+      subtitle = l10n.sendConsolidateKeystoneSignSubtitle(
+        round.totalInputsCount,
+        feeText,
+      );
+      instruction = l10n.sendConsolidateKeystoneSignInstruction(
+        round.batchCount,
+      );
+    } else if (isFailed) {
+      title = l10n.sendConsolidateAction;
+      subtitle = l10n.sendConsolidateKeystoneFailedSubtitle;
+      instruction = null;
+    } else {
+      title = l10n.sendConsolidateAction;
+      subtitle = l10n.sendConsolidateKeystonePreparingSubtitle;
+      instruction = l10n.sendConsolidateKeystonePreparingInstruction;
+    }
+
+    return ExternalActionGuardHold(
+      child: PopScope<ConsolidateNotesModalOutcome>(
+        canPop: false,
+        child: KeystoneSigningModal(
+          phase: modalPhase,
+          urParts: round?.urParts ?? const <String>[],
+          error: _keystoneError,
+          title: title,
+          subtitle: subtitle,
+          instruction: instruction,
+          primaryLabel: isReady ? l10n.sendConsolidateKeystoneScanSignature : null,
+          onPrimary: isReady && !_keystoneCancelling
+              ? () => unawaited(_scanAndCompleteDesktopKeystoneRound())
+              : null,
+          secondaryLabel: isBroadcasting
+              ? null
+              : _keystoneCancelling
+              ? l10n.commonCancelling
+              : l10n.commonCancel,
+          onSecondary: isBroadcasting || _keystoneCancelling
+              ? null
+              : () => unawaited(_cancelDesktopKeystoneRound()),
+        ),
+      ),
     );
   }
 
@@ -857,6 +1335,10 @@ class _ConsolidateNotesDialogState
           child: SingleChildScrollView(child: _buildBody(context)),
         ),
       );
+    }
+
+    if (_stage == _DialogStage.keystoneSigning) {
+      return _buildDesktopKeystoneModal(context);
     }
 
     return PopScope<ConsolidateNotesModalOutcome>(

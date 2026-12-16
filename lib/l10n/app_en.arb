@@ -11814,6 +11814,10 @@
       }
     }
   },
+  "sendConsolidateDoneForNow": "Done for now",
+  "@sendConsolidateDoneForNow": {
+    "description": "Secondary button in the note consolidation modal when at least one hardware round finished and more remain."
+  },
   "sendConsolidateDoneMoreAfterConfirmation": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then consolidate the remaining notes before sending.",
   "@sendConsolidateDoneMoreAfterConfirmation": {
     "description": "Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.",
@@ -11849,6 +11853,10 @@
         "example": "1"
       }
     }
+  },
+  "sendConsolidateDonePendingBroadcastUnknown": "A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.",
+  "@sendConsolidateDonePendingBroadcastUnknown": {
+    "description": "Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused."
   },
   "sendConsolidateDoneStoppedEarly": "Stopped after consolidating {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations before sending, or consolidate the remaining notes.",
   "@sendConsolidateDoneStoppedEarly": {
@@ -11898,6 +11906,14 @@
   "@sendConsolidateErrorKeysUnavailable": {
     "description": "[security] Error shown when note consolidation cannot read wallet signing keys."
   },
+  "sendConsolidateErrorKeystoneExpired": "This signing request expired. Start consolidation again.",
+  "@sendConsolidateErrorKeystoneExpired": {
+    "description": "Error shown when a Keystone consolidation signing round expired before completion."
+  },
+  "sendConsolidateErrorKeystoneSignature": "Keystone signature could not be verified. Try scanning again.",
+  "@sendConsolidateErrorKeystoneSignature": {
+    "description": "Error shown when a scanned Keystone batch signature response cannot be verified."
+  },
   "sendConsolidateErrorNoEligibleNotes": "No eligible notes are left to consolidate right now.",
   "@sendConsolidateErrorNoEligibleNotes": {
     "description": "Error shown when a consolidation attempt finds no eligible notes left to combine."
@@ -11925,6 +11941,76 @@
   "sendConsolidateIntroTooLargeBody": "This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.",
   "@sendConsolidateIntroTooLargeBody": {
     "description": "Introductory explanation in the note consolidation modal when the payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendConsolidateKeystoneFailedSubtitle": "Unable to complete Keystone signing",
+  "@sendConsolidateKeystoneFailedSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails."
+  },
+  "sendConsolidateKeystoneGuidance": "Keystone can sign multiple consolidation transactions in one QR scan.",
+  "@sendConsolidateKeystoneGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Keystone hardware accounts."
+  },
+  "sendConsolidateKeystoneMobileDescription": "Scan with Keystone to approve this consolidation batch.",
+  "@sendConsolidateKeystoneMobileDescription": {
+    "description": "Description shown on the mobile Keystone signing screen for a consolidation batch."
+  },
+  "sendConsolidateKeystonePreparingInstruction": "Preparing QR code for Keystone...",
+  "@sendConsolidateKeystonePreparingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while preparing the batch QR."
+  },
+  "sendConsolidateKeystonePreparingSubtitle": "Preparing Keystone batch request...",
+  "@sendConsolidateKeystonePreparingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while building the batch request."
+  },
+  "sendConsolidateKeystoneScanSignature": "Scan signature",
+  "@sendConsolidateKeystoneScanSignature": {
+    "description": "Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone."
+  },
+  "sendConsolidateKeystoneSignInstruction": "{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}",
+  "@sendConsolidateKeystoneSignInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignSubtitle": "{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee",
+  "@sendConsolidateKeystoneSignSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "fee": {
+        "type": "String",
+        "example": "0.0016 ZEC"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignTitle": "{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}",
+  "@sendConsolidateKeystoneSignTitle": {
+    "description": "Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSubmittingInstruction": "Do not close Vizor while transactions are being submitted.",
+  "@sendConsolidateKeystoneSubmittingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateKeystoneSubmittingSubtitle": "Submitting signed consolidation transactions...",
+  "@sendConsolidateKeystoneSubmittingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateLedgerGuidance": "Your Ledger signs one transaction at a time.",
+  "@sendConsolidateLedgerGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Ledger hardware accounts."
   },
   "sendConsolidateNoEligibleGuidance": "No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.",
   "@sendConsolidateNoEligibleGuidance": {
@@ -11967,6 +12053,20 @@
         "example": "1"
       },
       "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateRoundProgressSummary": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.",
+  "@sendConsolidateRoundProgressSummary": {
+    "description": "Progress summary shown in the note consolidation intro modal between hardware signing rounds.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
         "type": "int",
         "example": "2"
       }
