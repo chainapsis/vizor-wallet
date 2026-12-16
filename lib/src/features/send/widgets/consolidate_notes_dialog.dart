@@ -492,9 +492,8 @@ class _ConsolidateNotesDialogState
           'notes that can be consolidated first. Send a smaller amount in '
           'separate payments instead.';
     }
-    return 'Your balance is split across too many small notes to send this '
-        'payment in one transaction. Consolidate your notes into fewer, larger '
-        'ones first so it can go through.';
+    return 'This payment requires spending more notes at once than one '
+        'transaction allows. Consolidate your notes first, then return to send.';
   }
 
   Widget _buildHeaderIcon(BuildContext context) {

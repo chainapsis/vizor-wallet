@@ -12,14 +12,22 @@ use zcash_client_backend::{
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_primitives::transaction::{
-    builder::BundlePadding, components::orchard::bundle_version_for_branch,
+    builder::BundlePadding, components::orchard::bundle_version_for_branch, TxVersion,
 };
 use zcash_protocol::{
-    consensus::{BlockHeight, BranchId},
+    consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters},
+    memo::MemoBytes,
     PoolType,
 };
 
-use crate::wallet::network::WalletNetwork;
+use crate::wallet::{
+    keys::HardwareSignerKind,
+    keystone::{
+        ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES, ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES,
+        ZCASH_SIGN_BATCH_MAX_SIGNATURES,
+    },
+    network::WalletNetwork,
+};
 
 use super::WalletDatabase;
 
@@ -38,6 +46,15 @@ pub const TX_ACTIONS_COUNT_MAX_DESKTOP: u32 = 64;
 
 /// Maximum shielded actions per transaction (and per pool) on Ledger devices.
 pub const TX_ACTIONS_COUNT_MAX_LEDGER: u32 = 32;
+
+/// Maximum shielded actions per legacy V5 (`pczt::v1::Pczt`, uncompacted)
+/// transaction on Keystone firmware 3.1.4+ so the `zcash-sign-batch` compact
+/// CBOR envelope stays below the 32 KiB UR budget (`ur_budget.rs`) with room
+/// for request framing, outputs, and a 512-byte memo.
+///
+/// Measured real V5 redacted PCZT compact CBOR: `30,022 B` at 24 actions,
+/// `31,263 B` at 25 actions, `32,504 B` at 26 actions, `39,950 B` at 32 actions.
+pub const TX_ACTIONS_COUNT_MAX_KEYSTONE_V5: u32 = 24;
 
 /// Maximum inputs per consolidation batch for pools where spends and outputs
 /// share actions (`Orchard V2` pre-NU6.3 and `Ironwood V3` post-NU6.3).
@@ -62,6 +79,28 @@ const SAPLING_OUTPUT_BYTES_UPPER: u32 = 948;
 const ORCHARD_BUNDLE_FRAMING_BYTES_UPPER: u32 = 128;
 const ORCHARD_ACTION_BYTES_UPPER: u32 = 884;
 
+// Conservative Keystone `zcash-sign-batch` compact CBOR & resolved byte bounds
+// verified against real V5 (`pczt::v1::Pczt`) and V6 (`redact_pczt_for_batch_signer`)
+// PCZTs in `consolidation::tests::measure_keystone_v5_and_v6_batch_pczt_sizes`:
+// - V5 Orchard action: ~1,241 B/action (uncompacted PCZT v1)
+// - V6 Orchard action: ~1,081 B/action (V3 spend actions keep 580 B ciphertext)
+// - V6 Ironwood action: ~500 B/action (compacted PCZT v2)
+// - Resolved request: ~1,146 B/action (V6) / ~1,246 B/action (V5)
+const KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER: u32 = 384;
+const KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER: u32 = 1_260;
+const KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER: u32 = 1_100;
+const KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER: u32 = 502;
+const KEYSTONE_SAPLING_SPEND_CBOR_BYTES_UPPER: u32 = 420;
+const KEYSTONE_SAPLING_OUTPUT_CBOR_BYTES_UPPER: u32 = 1_050;
+const KEYSTONE_TRANSPARENT_INPUT_CBOR_BYTES_UPPER: u32 = 256;
+const KEYSTONE_TRANSPARENT_OUTPUT_CBOR_BYTES_UPPER: u32 = 160;
+const KEYSTONE_SHIELDED_PAYMENT_ADDRESS_CBOR_BYTES_UPPER: u32 = 256;
+const KEYSTONE_SHIELDED_MEMO_CBOR_BYTES_UPPER: u32 = 512;
+const KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER: u32 = 512;
+const KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER: u32 = 1_260;
+const KEYSTONE_RESOLVED_SAPLING_BYTES_UPPER: u32 = 1_050;
+const KEYSTONE_RESOLVED_TRANSPARENT_BYTES_UPPER: u32 = 256;
+
 const _: () = {
     assert!(TX_SIZE_BYTES_MAX < MEMPOOL_TX_BYTES_LIMIT_LEGACY);
     assert!(TX_ACTIONS_COUNT_MAX_MOBILE <= TX_ACTIONS_COUNT_MAX_DESKTOP);
@@ -73,6 +112,10 @@ const _: () = {
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED >= 2);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED <= TX_ACTIONS_COUNT_MAX_MOBILE);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED <= TX_ACTIONS_COUNT_MAX_LEDGER);
+    assert!(CONSOLIDATION_BATCH_INPUTS_MAX_SHARED <= TX_ACTIONS_COUNT_MAX_KEYSTONE_V5);
+    assert!(TX_ACTIONS_COUNT_MAX_KEYSTONE_V5 <= TX_ACTIONS_COUNT_MAX_MOBILE);
+    assert!(TX_ACTIONS_COUNT_MAX_KEYSTONE_V5 <= ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32);
+    assert!(TX_ACTIONS_COUNT_MAX_DESKTOP <= ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3 >= 2);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3 + 1 == CONSOLIDATION_BATCH_INPUTS_MAX_SHARED);
     let desktop_max_orchard_bytes = TX_HEADER_FRAMING_BYTES_UPPER
@@ -80,6 +123,20 @@ const _: () = {
         + orchard::Proof::expected_proof_size(TX_ACTIONS_COUNT_MAX_DESKTOP as usize) as u32
         + TX_ACTIONS_COUNT_MAX_DESKTOP * ORCHARD_ACTION_BYTES_UPPER;
     assert!(desktop_max_orchard_bytes <= TX_SIZE_BYTES_MAX);
+
+    let keystone_v5_max_cbor = KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER
+        + TX_ACTIONS_COUNT_MAX_KEYSTONE_V5 * KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER
+        + KEYSTONE_SHIELDED_PAYMENT_ADDRESS_CBOR_BYTES_UPPER
+        + KEYSTONE_SHIELDED_MEMO_CBOR_BYTES_UPPER;
+    assert!(keystone_v5_max_cbor <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES as u32);
+
+    let keystone_v6_desktop_ironwood_cbor = KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER
+        + TX_ACTIONS_COUNT_MAX_DESKTOP * KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER;
+    assert!(keystone_v6_desktop_ironwood_cbor <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES as u32);
+
+    let keystone_v6_desktop_resolved = KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER
+        + TX_ACTIONS_COUNT_MAX_DESKTOP * KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER;
+    assert!(keystone_v6_desktop_resolved <= ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES as u32);
 };
 
 /// Active per-transaction limits for a platform and signer combination.
@@ -88,32 +145,85 @@ pub struct TxLimits {
     pub tx_size_bytes_max: u32,
     pub tx_actions_count_max: u32,
     pub per_pool_actions_count_max: Option<u32>,
+    pub hardware_signer: Option<HardwareSignerKind>,
+    pub keystone_v5_actions_count_max: Option<u32>,
+    pub keystone_compact_cbor_bytes_max: Option<u32>,
+    pub keystone_resolved_bytes_max: Option<u32>,
+    pub keystone_signatures_max: Option<u32>,
 }
 
 impl TxLimits {
-    pub const fn for_platform(is_mobile: bool, is_ledger: bool) -> Self {
-        let tx_actions_count_max = if is_ledger {
-            TX_ACTIONS_COUNT_MAX_LEDGER
-        } else if is_mobile {
+    pub const fn for_platform(
+        is_mobile: bool,
+        hardware_signer: Option<HardwareSignerKind>,
+    ) -> Self {
+        let platform_actions_max = if is_mobile {
             TX_ACTIONS_COUNT_MAX_MOBILE
         } else {
             TX_ACTIONS_COUNT_MAX_DESKTOP
         };
-        let per_pool_actions_count_max = if is_ledger {
-            Some(TX_ACTIONS_COUNT_MAX_LEDGER)
-        } else {
-            None
-        };
-        Self {
-            tx_size_bytes_max: TX_SIZE_BYTES_MAX,
-            tx_actions_count_max,
-            per_pool_actions_count_max,
+        match hardware_signer {
+            Some(HardwareSignerKind::Ledger) => Self {
+                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
+                tx_actions_count_max: TX_ACTIONS_COUNT_MAX_LEDGER,
+                per_pool_actions_count_max: Some(TX_ACTIONS_COUNT_MAX_LEDGER),
+                hardware_signer,
+                keystone_v5_actions_count_max: None,
+                keystone_compact_cbor_bytes_max: None,
+                keystone_resolved_bytes_max: None,
+                keystone_signatures_max: None,
+            },
+            Some(HardwareSignerKind::Keystone) => Self {
+                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
+                tx_actions_count_max: platform_actions_max,
+                per_pool_actions_count_max: None,
+                hardware_signer,
+                keystone_v5_actions_count_max: Some(TX_ACTIONS_COUNT_MAX_KEYSTONE_V5),
+                keystone_compact_cbor_bytes_max: Some(
+                    ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES as u32,
+                ),
+                keystone_resolved_bytes_max: Some(
+                    ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES as u32,
+                ),
+                keystone_signatures_max: Some(ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32),
+            },
+            None => Self {
+                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
+                tx_actions_count_max: platform_actions_max,
+                per_pool_actions_count_max: None,
+                hardware_signer: None,
+                keystone_v5_actions_count_max: None,
+                keystone_compact_cbor_bytes_max: None,
+                keystone_resolved_bytes_max: None,
+                keystone_signatures_max: None,
+            },
         }
     }
 
-    pub const fn for_current_platform(is_ledger: bool) -> Self {
+    pub const fn for_current_platform(hardware_signer: Option<HardwareSignerKind>) -> Self {
         let is_mobile = cfg!(any(target_os = "ios", target_os = "android"));
-        Self::for_platform(is_mobile, is_ledger)
+        Self::for_platform(is_mobile, hardware_signer)
+    }
+
+    pub const fn is_keystone(self) -> bool {
+        matches!(self.hardware_signer, Some(HardwareSignerKind::Keystone))
+    }
+
+    pub const fn effective_actions_count_max(self, is_legacy_v5: bool) -> u32 {
+        let mut max_actions = self.tx_actions_count_max;
+        if is_legacy_v5 {
+            if let Some(v5_max) = self.keystone_v5_actions_count_max {
+                if v5_max < max_actions {
+                    max_actions = v5_max;
+                }
+            }
+        }
+        if let Some(sig_max) = self.keystone_signatures_max {
+            if sig_max < max_actions {
+                max_actions = sig_max;
+            }
+        }
+        max_actions
     }
 }
 
@@ -171,9 +281,61 @@ pub(crate) fn tx_limits_for_account(
         .get_account(account_id)
         .map_err(|e| format!("Read account metadata for transaction limits: {e}"))?
         .ok_or_else(|| "Account not found".to_string())?;
-    let is_ledger = crate::wallet::keys::hardware_signer_kind(account.source())
-        == Some(crate::wallet::keys::HardwareSignerKind::Ledger);
-    Ok(TxLimits::for_current_platform(is_ledger))
+    let hardware_signer = crate::wallet::keys::hardware_signer_kind(account.source());
+    Ok(TxLimits::for_current_platform(hardware_signer))
+}
+
+/// Conservative Keystone firmware 3.1.4+ `zcash-sign-batch` budget metrics for
+/// one proposal step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct KeystoneStepBudget {
+    pub compact_cbor_bytes: u32,
+    pub resolved_request_bytes: u32,
+    pub expected_signatures: u32,
+}
+
+/// Returns whether `proposal` will be serialized as a legacy V5 transaction
+/// (`pczt::v1::Pczt`, uncompacted on Keystone).
+pub(crate) fn proposal_uses_legacy_v5<FeeRuleT, NoteRef>(
+    proposal: &Proposal<FeeRuleT, NoteRef>,
+    network: WalletNetwork,
+    target_height: BlockHeight,
+) -> bool {
+    if let Some(version) = proposal.proposed_version() {
+        return version == TxVersion::V5;
+    }
+    if !network.is_nu_active(NetworkUpgrade::Nu6_3, target_height) {
+        return true;
+    }
+    let mut has_v2_orchard = false;
+    let mut has_v3_or_ironwood = false;
+    let mut has_orchard_payment = false;
+    for step in proposal.steps() {
+        if step.input_count_in_pool(PoolType::IRONWOOD) > 0
+            || step.output_count_in_pool(PoolType::IRONWOOD) > 0
+            || step.change_count_in_pool(PoolType::IRONWOOD) > 0
+        {
+            has_v3_or_ironwood = true;
+        }
+        if step
+            .payment_pools()
+            .values()
+            .any(|pool| *pool == PoolType::ORCHARD)
+        {
+            has_orchard_payment = true;
+        }
+        if let Some(shielded) = step.shielded_inputs() {
+            for note in shielded.notes() {
+                if let zcash_client_backend::wallet::Note::Orchard { note, .. } = note.note() {
+                    match note.version() {
+                        orchard::note::NoteVersion::V2 => has_v2_orchard = true,
+                        orchard::note::NoteVersion::V3 => has_v3_or_ironwood = true,
+                    }
+                }
+            }
+        }
+    }
+    has_v2_orchard && !has_v3_or_ironwood && !has_orchard_payment
 }
 
 /// Validates every step of `proposal` against `limits` and returns the
@@ -184,19 +346,25 @@ pub(crate) fn validate_proposal_limits<FeeRuleT, NoteRef>(
     limits: TxLimits,
 ) -> Result<Vec<u32>, String> {
     let target_height = BlockHeight::from(proposal.min_target_height());
+    let is_legacy_v5 = proposal_uses_legacy_v5(proposal, network, target_height);
     let mut step_byte_estimates = Vec::with_capacity(proposal.steps().len());
 
     for step in proposal.steps() {
         let metrics = estimate_step_limit_metrics(step, network, target_height)?;
-        if !step_fits_within_limits(metrics, limits) {
-            let consolidatable = step_is_consolidatable(step, network, target_height, limits)?;
-            let exceeded = TxLimitExceeded {
-                actions_required: metrics.total_shielded_actions_count,
-                actions_max: limits.tx_actions_count_max,
-                bytes_estimated: metrics.estimated_tx_bytes,
-                bytes_max: limits.tx_size_bytes_max,
+        let keystone_budget = limits
+            .is_keystone()
+            .then(|| estimate_keystone_step_budget(step, metrics, is_legacy_v5))
+            .transpose()?;
+        if !step_fits_within_limits(metrics, keystone_budget, limits, is_legacy_v5) {
+            let consolidatable =
+                step_is_consolidatable(step, network, target_height, limits, is_legacy_v5)?;
+            let exceeded = build_tx_limit_exceeded(
+                metrics,
+                keystone_budget,
+                limits,
+                is_legacy_v5,
                 consolidatable,
-            };
+            );
             return Err(exceeded.to_error_string());
         }
         step_byte_estimates.push(metrics.estimated_tx_bytes);
@@ -444,8 +612,147 @@ fn build_step_metrics(
     })
 }
 
-fn step_fits_within_limits(metrics: StepLimitMetrics, limits: TxLimits) -> bool {
-    if metrics.total_shielded_actions_count > limits.tx_actions_count_max {
+fn estimate_keystone_step_budget<NoteRef>(
+    step: &Step<NoteRef>,
+    metrics: StepLimitMetrics,
+    is_legacy_v5: bool,
+) -> Result<KeystoneStepBudget, String> {
+    let transparent_inputs = to_u32(
+        step.transparent_inputs()
+            .len()
+            .checked_add(step.prior_step_inputs().len())
+            .ok_or("Keystone transparent input count overflow")?,
+        "Keystone transparent input count",
+    )?;
+    let transparent_outputs = to_u32(
+        step.output_count_in_pool(PoolType::TRANSPARENT)
+            .checked_add(step.change_count_in_pool(PoolType::TRANSPARENT))
+            .ok_or("Keystone transparent output count overflow")?,
+        "Keystone transparent output count",
+    )?;
+    let mut shielded_payment_outputs = 0u32;
+    let mut non_empty_shielded_memos = 0u32;
+    let empty_memo = MemoBytes::empty();
+    for (&payment_idx, &pool) in step.payment_pools() {
+        if matches!(pool, PoolType::Shielded(_)) {
+            shielded_payment_outputs = shielded_payment_outputs
+                .checked_add(1)
+                .ok_or("Keystone shielded payment count overflow")?;
+            if let Some(payment) = step.transaction_request().payments().get(&payment_idx) {
+                if payment.memo().is_some_and(|memo| memo != &empty_memo) {
+                    non_empty_shielded_memos = non_empty_shielded_memos
+                        .checked_add(1)
+                        .ok_or("Keystone shielded memo count overflow")?;
+                }
+            }
+        }
+    }
+
+    let orchard_per_action = if is_legacy_v5 {
+        KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER
+    } else {
+        KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER
+    };
+    let compact_cbor_bytes = KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER
+        .checked_add(
+            metrics
+                .orchard_actions_count
+                .checked_mul(orchard_per_action)
+                .ok_or("Keystone Orchard CBOR byte estimate overflow")?,
+        )
+        .and_then(|v| {
+            v.checked_add(
+                metrics
+                    .ironwood_actions_count
+                    .checked_mul(KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                metrics
+                    .sapling_spends_count
+                    .checked_mul(KEYSTONE_SAPLING_SPEND_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                metrics
+                    .sapling_outputs_count
+                    .checked_mul(KEYSTONE_SAPLING_OUTPUT_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                transparent_inputs.checked_mul(KEYSTONE_TRANSPARENT_INPUT_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                transparent_outputs.checked_mul(KEYSTONE_TRANSPARENT_OUTPUT_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                shielded_payment_outputs
+                    .checked_mul(KEYSTONE_SHIELDED_PAYMENT_ADDRESS_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                non_empty_shielded_memos.checked_mul(KEYSTONE_SHIELDED_MEMO_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .ok_or_else(|| "Keystone compact CBOR byte estimate overflow".to_string())?;
+
+    let orchard_family_actions = metrics
+        .orchard_actions_count
+        .checked_add(metrics.ironwood_actions_count)
+        .ok_or("Keystone Orchard-family action count overflow")?;
+    let sapling_total = metrics
+        .sapling_spends_count
+        .checked_add(metrics.sapling_outputs_count)
+        .ok_or("Keystone Sapling count overflow")?;
+    let transparent_total = transparent_inputs
+        .checked_add(transparent_outputs)
+        .ok_or("Keystone transparent count overflow")?;
+    let resolved_request_bytes = KEYSTONE_RESOLVED_FRAMING_BYTES_UPPER
+        .checked_add(
+            orchard_family_actions
+                .checked_mul(KEYSTONE_RESOLVED_ORCHARD_ACTION_BYTES_UPPER)
+                .ok_or("Keystone resolved Orchard byte estimate overflow")?,
+        )
+        .and_then(|v| v.checked_add(sapling_total.checked_mul(KEYSTONE_RESOLVED_SAPLING_BYTES_UPPER)?))
+        .and_then(|v| {
+            v.checked_add(transparent_total.checked_mul(KEYSTONE_RESOLVED_TRANSPARENT_BYTES_UPPER)?)
+        })
+        .and_then(|v| {
+            v.checked_add(
+                shielded_payment_outputs
+                    .checked_mul(KEYSTONE_SHIELDED_PAYMENT_ADDRESS_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .and_then(|v| {
+            v.checked_add(
+                non_empty_shielded_memos.checked_mul(KEYSTONE_SHIELDED_MEMO_CBOR_BYTES_UPPER)?,
+            )
+        })
+        .ok_or_else(|| "Keystone resolved byte estimate overflow".to_string())?;
+
+    Ok(KeystoneStepBudget {
+        compact_cbor_bytes,
+        resolved_request_bytes,
+        expected_signatures: orchard_family_actions,
+    })
+}
+
+fn step_fits_within_limits(
+    metrics: StepLimitMetrics,
+    keystone_budget: Option<KeystoneStepBudget>,
+    limits: TxLimits,
+    is_legacy_v5: bool,
+) -> bool {
+    let effective_actions_max = limits.effective_actions_count_max(is_legacy_v5);
+    if metrics.total_shielded_actions_count > effective_actions_max {
         return false;
     }
     if metrics.estimated_tx_bytes > limits.tx_size_bytes_max {
@@ -462,7 +769,75 @@ fn step_fits_within_limits(metrics: StepLimitMetrics, limits: TxLimits) -> bool 
             return false;
         }
     }
+    if let Some(budget) = keystone_budget {
+        if let Some(cbor_max) = limits.keystone_compact_cbor_bytes_max {
+            if budget.compact_cbor_bytes > cbor_max {
+                return false;
+            }
+        }
+        if let Some(resolved_max) = limits.keystone_resolved_bytes_max {
+            if budget.resolved_request_bytes > resolved_max {
+                return false;
+            }
+        }
+        if let Some(sigs_max) = limits.keystone_signatures_max {
+            if budget.expected_signatures > sigs_max {
+                return false;
+            }
+        }
+    }
     true
+}
+
+fn build_tx_limit_exceeded(
+    metrics: StepLimitMetrics,
+    keystone_budget: Option<KeystoneStepBudget>,
+    limits: TxLimits,
+    is_legacy_v5: bool,
+    consolidatable: bool,
+) -> TxLimitExceeded {
+    let mut actions_max = limits.effective_actions_count_max(is_legacy_v5);
+    let mut bytes_estimated = metrics.estimated_tx_bytes;
+    let mut bytes_max = limits.tx_size_bytes_max;
+
+    if let Some(budget) = keystone_budget {
+        if let Some(cbor_max) = limits.keystone_compact_cbor_bytes_max {
+            if budget.compact_cbor_bytes > cbor_max {
+                bytes_estimated = budget.compact_cbor_bytes;
+                bytes_max = cbor_max;
+                let dominant_action_bytes = if is_legacy_v5 {
+                    KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER
+                } else if metrics.orchard_actions_count > 0 {
+                    KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER
+                } else {
+                    KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER
+                };
+                let excess_bytes = budget.compact_cbor_bytes - cbor_max;
+                let excess_actions = excess_bytes.div_ceil(dominant_action_bytes).max(1);
+                let cbor_actions_cap = metrics
+                    .total_shielded_actions_count
+                    .saturating_sub(excess_actions)
+                    .max(1);
+                actions_max = actions_max.min(cbor_actions_cap);
+            }
+        }
+        if bytes_estimated <= bytes_max {
+            if let Some(resolved_max) = limits.keystone_resolved_bytes_max {
+                if budget.resolved_request_bytes > resolved_max {
+                    bytes_estimated = budget.resolved_request_bytes;
+                    bytes_max = resolved_max;
+                }
+            }
+        }
+    }
+
+    TxLimitExceeded {
+        actions_required: metrics.total_shielded_actions_count,
+        actions_max,
+        bytes_estimated,
+        bytes_max,
+        consolidatable,
+    }
 }
 
 /// Returns `true` when consolidating Orchard and/or Ironwood notes down to one
@@ -472,6 +847,7 @@ fn step_is_consolidatable<NoteRef>(
     network: WalletNetwork,
     target_height: BlockHeight,
     limits: TxLimits,
+    is_legacy_v5: bool,
 ) -> Result<bool, String> {
     let orchard_inputs = step.input_count_in_pool(PoolType::ORCHARD);
     let ironwood_inputs = step.input_count_in_pool(PoolType::IRONWOOD);
@@ -539,7 +915,16 @@ fn step_is_consolidatable<NoteRef>(
         sapling_outputs,
         transparent_bytes,
     )?;
-    Ok(step_fits_within_limits(reduced_metrics, limits))
+    let reduced_keystone_budget = limits
+        .is_keystone()
+        .then(|| estimate_keystone_step_budget(step, reduced_metrics, is_legacy_v5))
+        .transpose()?;
+    Ok(step_fits_within_limits(
+        reduced_metrics,
+        reduced_keystone_budget,
+        limits,
+        is_legacy_v5,
+    ))
 }
 
 fn orchard_action_count_for_counts(
@@ -650,21 +1035,74 @@ mod tests {
     fn proposal_limits_boundaries_mixed_pools_orchard_v3_and_sapling() {
         crate::wallet::network::configure_regtest_nu6_3_activation_height(50).unwrap();
         let net = WalletNetwork::Regtest;
-        let (mobile, desktop, ledger) = (TxLimits::for_platform(true, false), TxLimits::for_platform(false, false), TxLimits::for_platform(false, true));
-        assert_eq!((mobile.tx_actions_count_max, desktop.tx_actions_count_max, ledger.tx_actions_count_max, ledger.per_pool_actions_count_max), (32, 64, 32, Some(32)));
+        let mobile = TxLimits::for_platform(true, None);
+        let desktop = TxLimits::for_platform(false, None);
+        let ledger = TxLimits::for_platform(false, Some(HardwareSignerKind::Ledger));
+        let keystone_mobile = TxLimits::for_platform(true, Some(HardwareSignerKind::Keystone));
+        let keystone_desktop = TxLimits::for_platform(false, Some(HardwareSignerKind::Keystone));
+        assert_eq!(
+            (
+                mobile.tx_actions_count_max,
+                desktop.tx_actions_count_max,
+                ledger.tx_actions_count_max,
+                ledger.per_pool_actions_count_max,
+                keystone_mobile.tx_actions_count_max,
+                keystone_desktop.tx_actions_count_max,
+                keystone_desktop.keystone_v5_actions_count_max,
+                keystone_desktop.keystone_compact_cbor_bytes_max,
+                keystone_desktop.keystone_resolved_bytes_max,
+                keystone_desktop.keystone_signatures_max,
+            ),
+            (
+                32,
+                64,
+                32,
+                Some(32),
+                32,
+                64,
+                Some(TX_ACTIONS_COUNT_MAX_KEYSTONE_V5),
+                Some(ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES as u32),
+                Some(ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES as u32),
+                Some(ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32),
+            )
+        );
 
         // Mobile / Ledger 32 and Desktop 64 exact boundaries.
         let p32 = proposal(net, 100, 0, 32, 0, false);
         assert!(validate_proposal_limits(&p32, net, mobile).is_ok());
         assert!(validate_proposal_limits(&p32, net, ledger).is_ok());
+        assert!(validate_proposal_limits(&p32, net, keystone_mobile).is_ok());
         let p33 = proposal(net, 100, 0, 33, 0, false);
         let err = validate_proposal_limits(&p33, net, mobile).unwrap_err();
         assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=33:actions_max=32:") && err.contains(":consolidatable=true "));
         assert!(validate_proposal_limits(&p33, net, ledger).is_err());
+        assert!(validate_proposal_limits(&p33, net, keystone_mobile).is_err());
         assert!(validate_proposal_limits(&p33, net, desktop).is_ok());
-        assert!(validate_proposal_limits(&proposal(net, 100, 0, 64, 0, false), net, desktop).is_ok());
+        assert!(validate_proposal_limits(&p33, net, keystone_desktop).is_ok());
+        let p64 = proposal(net, 100, 0, 64, 0, false);
+        assert!(validate_proposal_limits(&p64, net, desktop).is_ok());
+        assert!(validate_proposal_limits(&p64, net, keystone_desktop).is_ok());
         let err = validate_proposal_limits(&proposal(net, 100, 0, 65, 0, false), net, desktop).unwrap_err();
         assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=65:actions_max=64:") && err.contains(":consolidatable=true "));
+        let err = validate_proposal_limits(&proposal(net, 100, 0, 65, 0, false), net, keystone_desktop).unwrap_err();
+        assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=65:actions_max=64:") && err.contains(":consolidatable=true "));
+
+        // Keystone legacy V5 Orchard (pre-NU6.3 and post-NU6.3 downgrade) enforces 24-action cap (< 32 KiB compact CBOR).
+        assert!(validate_proposal_limits(&proposal(net, 100, 23, 0, 0, true), net, keystone_desktop).is_ok());
+        assert!(validate_proposal_limits(&proposal(net, 40, 24, 0, 0, true), net, keystone_desktop).is_ok());
+        let v5_err = validate_proposal_limits(&proposal(net, 100, 24, 0, 0, true), net, keystone_desktop).unwrap_err();
+        assert!(v5_err.starts_with("TX_LIMIT_EXCEEDED:actions_required=25:actions_max=24:") && v5_err.contains(":consolidatable=true "));
+        let v5_32_err = validate_proposal_limits(&proposal(net, 100, 31, 0, 0, true), net, keystone_mobile).unwrap_err();
+        assert!(v5_32_err.starts_with("TX_LIMIT_EXCEEDED:actions_required=32:actions_max=24:") && v5_32_err.contains(":consolidatable=true "));
+
+        // Keystone V6 mixed Orchard + Ironwood enforces 32 KiB compact CBOR even when total actions <= 64.
+        assert!(validate_proposal_limits(&proposal(net, 100, 20, 20, 0, false), net, keystone_desktop).is_ok());
+        let mixed_ks_err = validate_proposal_limits(&proposal(net, 100, 24, 24, 0, false), net, keystone_desktop).unwrap_err();
+        assert!(
+            mixed_ks_err.starts_with("TX_LIMIT_EXCEEDED:actions_required=48:")
+                && mixed_ks_err.contains(":bytes_max=32768:consolidatable=true "),
+            "unexpected error: {mixed_ks_err}"
+        );
 
         // Mixed Orchard + Ironwood combined action cap (17+16=33 mobile, 32+33=65 desktop).
         let err = validate_proposal_limits(&proposal(net, 100, 17, 16, 0, false), net, mobile).unwrap_err();
