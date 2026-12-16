@@ -180,8 +180,7 @@ pub(crate) fn signing_time(
     if !is_keystone(&db, r.account)? {
         return Ok(None);
     }
-    let pczt = Pczt::parse_on_branch(&r.envelope, &r.network, target(&db)?, r.branch)
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    let pczt = r.reviewed_payment(target(&db)?)?;
     let pq = pczt.pq_transparent().inputs().len();
     let size = signing_sizes(&pczt).ok_or("Invalid Keystone proposal")?;
     Ok(Some(SigningTime {
@@ -459,13 +458,7 @@ pub(crate) async fn sign_request(
     let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
     let (seed, account) = keystone(&db, r.account)?;
-    let height = target(&db)?;
-    if payment.branch() != r.branch {
-        return Err("Payment branch changed. Review a new payment.".into());
-    }
-    let mut pczt = Pczt::parse_on_branch(&r.envelope, &r.network, height, payment.branch())
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-    check_reviewed_payment(&pczt, &payment)?;
+    let mut pczt = r.checked_payment(target(&db)?, &payment)?;
     // Reserved transparent-only proposals already have fixed inputs and outputs.
     let envelope = if pczt.has_shielded_activity() {
         pczt.finalize_io()
@@ -540,9 +533,8 @@ pub(crate) async fn finish(
         .authorize(url, move |path, r, db, _, height, pczt| {
             keystone(db, r.account)?;
             signing_checks::inputs(path, r, &pczt)?;
-            let mut reply =
-                Pczt::parse_on_branch(&signed, &r.network, height, pczt.transaction_branch())
-                    .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
+            let mut reply = Pczt::parse_on_branch(&signed, &r.network, height, r.branch)
+                .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
             if !pczt.has_shielded_activity() {
                 return Ok(signed);
             }

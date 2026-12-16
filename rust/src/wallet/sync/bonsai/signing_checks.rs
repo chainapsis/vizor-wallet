@@ -93,7 +93,6 @@ mod tests {
             account: AccountUuid::from_uuid(Uuid::nil()),
             flow: "test-flow".into(),
             durable_id: Uuid::nil(),
-            #[cfg(feature = "bonsai-hardware")]
             branch: zcash_protocol::consensus::BranchId::Nu8.into(),
             envelope: Vec::new(),
             funding: Vec::new(),
