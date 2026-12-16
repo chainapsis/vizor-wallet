@@ -224,6 +224,13 @@ void runFigmaCompareCaptureTest({
         await tester.tap(target);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        // A tap may open a prepared iOS sheet; see the entrance note above.
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      if (scenario.tapBeforeCaptureKeys.isNotEmpty) {
+        // What a tap opens may show images the first precache never saw.
+        await _precacheRenderedImages(tester);
+        await tester.pump();
       }
 
       if (scenario.scrollToEnd) {

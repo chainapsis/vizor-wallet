@@ -12,12 +12,14 @@ import '../src/core/layout/app_main_sidebar.dart';
 import '../src/core/layout/mobile/mobile_page_viewport.dart';
 import '../src/core/widgets/app_pane_modal_overlay.dart';
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
+import '../src/features/keystone/widgets/keystone_public_key_request.dart';
 import '../src/features/keystone/widgets/keystone_signing_modal.dart';
 import '../src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import '../src/features/home/widgets/mobile/shield/mobile_shield_scene.dart';
 import '../src/features/home/widgets/mobile/shield/keystone_shield_morph.dart';
 import '../src/features/home/widgets/mobile/shield/keystone_shield_footer.dart';
 import '../src/features/migration/widgets/mobile/mobile_ironwood_keystone_signing_view.dart';
+import '../src/providers/account_models.dart';
 import '../widgetbook/keystone_use_cases.dart';
 import '../widgetbook/send_review_status_use_cases.dart';
 import '../widgetbook/screen_use_cases.dart';
@@ -187,6 +189,53 @@ Widget _mobile(BuildContext context, KeystoneCaptureFlow flow) {
         ),
         onSigned: (_, _, _, _) async {},
         friendlyError: (_) => l.commonKeystoneSigningCouldNotBePrepared,
+        onCancel: _noop,
+      ),
+    ),
+  );
+}
+
+/// The desktop Quantum-Safe key request over Home, as
+/// `shareKeystoneBonsaiKeys` shows it in a dialog.
+Widget buildCaptureDesktopKeystoneKeyRequest(BuildContext context) => Stack(
+  fit: StackFit.expand,
+  children: [
+    buildDesktopHomeFiveActivitiesUseCase(context),
+    const ColoredBox(color: Color(0x8A000000)),
+    KeystonePublicKeyRequest(
+      account: const AccountInfo(
+        uuid: 'capture',
+        name: 'Keystone',
+        order: 0,
+        isHardware: true,
+      ),
+      urParts: keystonePreviewUrParts(),
+      working: false,
+      error: null,
+      onCancel: _noop,
+      onScan: _noop,
+    ),
+  ],
+);
+
+/// The mobile Quantum-Safe key request, built as `KeystoneBonsaiKeysDialog`
+/// builds it.
+Widget buildCaptureMobileKeystoneKeyRequest(BuildContext context) {
+  final l = context.l10n;
+  return ProviderScope(
+    child: MobilePageViewport(
+      child: MobileKeystonePcztSigningFlow(
+        title: l.keystoneBonsaiKeysTitle,
+        description: l.keystoneBonsaiKeysBody,
+        scanCaption: l.keystoneBonsaiKeysScan,
+        failedTitle: l.keystoneBonsaiKeysFailed,
+        keyPrefix: 'capture_key_request',
+        preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
+          urParts: keystonePreviewUrParts(),
+          pcztWithProofs: Future.value(const []),
+        ),
+        onSigned: (_, _, _, _) async {},
+        friendlyError: (_) => l.keystoneBonsaiKeysFailed,
         onCancel: _noop,
       ),
     ),
