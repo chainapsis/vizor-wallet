@@ -1154,12 +1154,12 @@ mod keystone_payments {
             .is_some());
         *server.pq_branch.lock().unwrap() = branch.raw() + 1;
         assert!(
-            keystone::sign_request(f.path(), &server.url, handle, "send")
+            keystone::sign_request(f.path(), &server.url, handle, "send", None)
                 .await
                 .is_err()
         );
         *server.pq_branch.lock().unwrap() = branch.raw();
-        let qr = keystone::sign_request(f.path(), &server.url, handle, "send")
+        let qr = keystone::sign_request(f.path(), &server.url, handle, "send", None)
             .await
             .unwrap()
             .unwrap();
@@ -1264,7 +1264,8 @@ mod keystone_payments {
             .await
             .unwrap()
             .unwrap();
-        let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
+        let branch = REQUESTS.lock().unwrap()[&p.proposal_id].branch;
+        let signed = sign(&request, &f.seed, branch);
         let offline = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", offline.local_addr().unwrap());
         drop(offline);
@@ -1324,7 +1325,8 @@ mod keystone_payments {
                     .await
                     .unwrap()
                     .unwrap();
-            let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
+            let branch = REQUESTS.lock().unwrap()[&p.proposal_id].branch;
+            let signed = sign(&request, &f.seed, branch);
             let reply = Pczt::parse_on_device(&signed, NetworkType::Regtest).unwrap();
             let [output] = reply.transparent().outputs().as_slice() else {
                 panic!("expected one legacy output");
@@ -1352,7 +1354,8 @@ mod keystone_payments {
             .await
             .unwrap()
             .unwrap();
-        let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
+        let branch = REQUESTS.lock().unwrap()[&p.proposal_id].branch;
+        let signed = sign(&request, &f.seed, branch);
         let payment =
             keystone::sign_request(f.path(), &server.url, p.proposal_id, "send", Some(&signed))
                 .await
