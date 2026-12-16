@@ -71,10 +71,12 @@ void registerGiftCardAmountCurrencyChecks({required bool mobile}) {
     SwitchablePaymentLinkAccountNotifier? accounts,
     FakeSyncNotifier? sync,
   }) async {
+    final feed = price ?? _PriceNotifier();
+    addTearDown(feed.dispose);
     await pumpPaymentLinksScreen(
       tester,
       operations: operations,
-      marketDataNotifier: price ?? _PriceNotifier(),
+      marketDataNotifier: () => _MarketDataNotifier(feed),
       logicalSize: mobile ? const Size(393, 852) : const Size(1080, 720),
       captureBoundaryKey: capture,
       accountNotifier: accounts,
@@ -742,40 +744,54 @@ void registerGiftCardAmountCurrencyChecks({required bool mobile}) {
   });
 }
 
-class _PriceNotifier extends ZecHomeMarketDataNotifier {
-  _PriceNotifier({
-    this.livePrice = 100,
-    this.displayPrice = 100,
-    this.loading = false,
-  });
-  final double? livePrice;
-  final double? displayPrice;
-  final bool loading;
+// Mobile can leave the price pages and mount them again after funding.
+// Keep the test feed alive, and give each provider lifetime a new notifier.
+class _MarketDataNotifier extends ZecHomeMarketDataNotifier {
+  _MarketDataNotifier(this.feed);
+
+  final _PriceNotifier feed;
 
   @override
-  ZecHomeMarketDataState build() => ZecHomeMarketDataState(
-    displayData: displayPrice == null
-        ? null
-        : ZecMarketData(usdPrice: displayPrice!),
-    liveData: livePrice == null ? null : ZecMarketData(usdPrice: livePrice!),
-    isLoading: loading,
-  );
+  ZecHomeMarketDataState build() {
+    void update() => state = feed.value;
+    feed.addListener(update);
+    ref.onDispose(() => feed.removeListener(update));
+    return feed.value;
+  }
+}
 
-  void expirePrice() => state = const ZecHomeMarketDataState();
+class _PriceNotifier extends ValueNotifier<ZecHomeMarketDataState> {
+  _PriceNotifier({
+    double? livePrice = 100,
+    double? displayPrice = 100,
+    bool loading = false,
+  }) : super(
+         ZecHomeMarketDataState(
+           displayData: displayPrice == null
+               ? null
+               : ZecMarketData(usdPrice: displayPrice),
+           liveData: livePrice == null
+               ? null
+               : ZecMarketData(usdPrice: livePrice),
+           isLoading: loading,
+         ),
+       );
+
+  void expirePrice() => value = const ZecHomeMarketDataState();
 
   void setLoading(bool loading) {
-    state = ZecHomeMarketDataState(
-      displayData: state.displayData,
-      liveData: state.liveData,
-      fetchedAt: state.fetchedAt,
+    value = ZecHomeMarketDataState(
+      displayData: value.displayData,
+      liveData: value.liveData,
+      fetchedAt: value.fetchedAt,
       isLoading: loading,
     );
   }
 
   void setPrice(double? price) {
-    state = ZecHomeMarketDataState(
+    value = ZecHomeMarketDataState(
       displayData: price == null
-          ? state.displayData
+          ? value.displayData
           : ZecMarketData(usdPrice: price),
       liveData: price == null ? null : ZecMarketData(usdPrice: price),
     );
