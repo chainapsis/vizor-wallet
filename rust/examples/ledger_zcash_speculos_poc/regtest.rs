@@ -46,11 +46,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn export(client: &SpeculosClient) -> Result<Value, String> {
-    let mut plan = ledger_build_ufvk_apdu_plan(0)?;
-    // Two length-prefixed, three-component paths: m/32'/1'/0' and m/44'/1'/0'.
-    for offset in [5, 18] {
-        plan.first.data[offset..offset + 4].copy_from_slice(&0x8000_0001u32.to_be_bytes());
-    }
+    let plan = ledger_build_ufvk_apdu_plan(0, "regtest".into())?;
     let approval = ApprovalWorker::start(client.clone());
     let first = client.exchange_apdu(&plan.first);
     let approved = approval.finish()?;

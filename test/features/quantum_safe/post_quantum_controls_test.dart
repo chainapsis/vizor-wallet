@@ -241,6 +241,84 @@ void postQuantumControlTests() {
     );
   });
 
+  testWidgets(
+    'Vault balance details cover the full amount only while confirming',
+    (tester) async {
+      const message = 'Available: 0.7 ZEC · Confirming: 0.3 ZEC';
+      Future<void> render(String? tooltip) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: appSupportedLocales(),
+            builder: (context, child) =>
+                AppThemeHost(themeMode: ThemeMode.dark, child: child!),
+            home: PostQuantumVaultContent(
+              amountText: '1',
+              balanceTooltip: tooltip,
+              hasFunds: true,
+              showBackground: false,
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await render(message);
+      final hourglass = find.byWidgetPredicate(
+        (w) => w is AppIcon && w.name == AppIcons.time,
+      );
+      final tooltip = find.byTooltip(message);
+      expect(hourglass, findsOneWidget);
+      final bounds = tester.getRect(tooltip);
+      expect(bounds.height, greaterThanOrEqualTo(44));
+      expect(bounds.contains(tester.getCenter(hourglass)), isTrue);
+      final amount = bounds.centerLeft + const Offset(3, 0);
+      if (kAppFormFactor == AppFormFactor.mobile) {
+        final details = find.semantics.byLabel('Show details');
+        expect(
+          details.evaluate().single,
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            value: '1 $kZcashDefaultCurrencyTicker',
+            tooltip: message,
+          ),
+        );
+        tester.semantics.tap(details);
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        await render(null);
+        await tester.pumpAndSettle();
+        expect(details, findsNothing);
+        expect(find.text(message), findsNothing);
+        await render(message);
+        await tester.tapAt(amount);
+      } else {
+        const device = 42;
+        final mouse = TestGesture(
+          dispatcher: tester.sendEventToBinding,
+          device: device,
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(amount);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(device),
+          SystemMouseCursors.click,
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      await render(null);
+      await tester.pumpAndSettle();
+      expect(hourglass, findsNothing);
+      expect(tooltip, findsNothing);
+      expect(find.text(message), findsNothing);
+    },
+  );
+
   testWidgets('Withdraw is enabled for a funded vault', (tester) async {
     await tester.binding.setSurfaceSize(
       kAppFormFactor == AppFormFactor.mobile

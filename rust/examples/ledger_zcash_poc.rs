@@ -44,6 +44,7 @@ fn run() -> Result<(), String> {
                     memo_hash: false,
                     nu7_branch: true,
                     orchard_to_ironwood: true,
+                    user_address: false,
                 },
                 None,
             )?;
