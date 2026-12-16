@@ -8164,8 +8164,7 @@ mod tip_request_scope_tests {
     async fn branch_change_stops_submission_on_the_broadcast_route() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
         let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
-        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        raw.extend_from_slice(&0x12345678u32.to_le_bytes());
+        let raw = sync_engine::test_lwd::broadcast_tx(consensus::BranchId::Nu7);
         assert!(
             broadcast_raw_transaction_isolated(&server.url, WalletNetwork::Main, &raw)
                 .await
@@ -8179,8 +8178,7 @@ mod tip_request_scope_tests {
     async fn migration_records_only_after_branch_check_and_before_submission() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
         let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
-        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        raw.extend_from_slice(&0x12345678u32.to_le_bytes());
+        let raw = sync_engine::test_lwd::broadcast_tx(consensus::BranchId::Nu7);
         let policy = MigrationBroadcastPolicy::FOREGROUND;
         let submit = |bytes, mark: fn() -> Result<(), String>| {
             submit_migration_transaction(&server.url, WalletNetwork::Main, bytes, policy, mark)
@@ -8189,8 +8187,7 @@ mod tip_request_scope_tests {
             .await
             .unwrap();
         assert!(matches!(failed, MigrationSubmission::Failed(e) if e.contains("Check branch")));
-        let mut valid = raw.clone();
-        valid[8..12].copy_from_slice(&u32::from(consensus::BranchId::Nu8).to_le_bytes());
+        let valid = sync_engine::test_lwd::broadcast_tx(consensus::BranchId::Nu8);
         let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
         assert_eq!(blocked.err().as_deref(), Some("cannot record attempt"));
         assert_eq!(server.count("/SendTransaction"), 0);
@@ -8218,8 +8215,7 @@ mod tip_request_scope_tests {
                 }
             })
             .await;
-        let mut raw = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        raw.extend_from_slice(&u32::from(consensus::BranchId::Nu8).to_le_bytes());
+        let raw = sync_engine::test_lwd::broadcast_tx(consensus::BranchId::Nu8);
         let result = submit_migration_transaction(
             &server.url,
             WalletNetwork::Main,

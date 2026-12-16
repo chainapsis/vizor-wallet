@@ -23,6 +23,27 @@ use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
 use super::SYNC_DB_BUSY_TIMEOUT;
 
+/// Serialize a complete v5 transaction so the broadcast check reaches branch lookup.
+pub(crate) fn broadcast_tx(branch: zcash_protocol::consensus::BranchId) -> Vec<u8> {
+    use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+
+    let tx = TransactionData::<Authorized>::from_parts(
+        TxVersion::V5,
+        branch,
+        0,
+        zcash_protocol::consensus::BlockHeight::from_u32(0),
+        None,
+        None,
+        None,
+        None,
+    )
+    .freeze()
+    .unwrap();
+    let mut raw = Vec::new();
+    tx.write(&mut raw).unwrap();
+    raw
+}
+
 type OnRequest = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Transactions `GetTransaction` answers, by txid: raw bytes and height.

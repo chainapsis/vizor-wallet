@@ -815,10 +815,9 @@ mod tests {
         let mut conflicting =
             MockInfoServer::start(info(3_684_999, BranchId::Nu7, "", 3_685_100)).await;
         assert!(resolve(conflicting.url.clone()).await.is_err());
-        let mut header = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        header.extend_from_slice(&u32::from(BranchId::Nu8).to_le_bytes());
+        let raw = super::super::test_lwd::broadcast_tx(BranchId::Nu8);
         assert!(
-            check_broadcast_branch(&mut conflicting.client, WalletNetwork::Main, &header)
+            check_broadcast_branch(&mut conflicting.client, WalletNetwork::Main, &raw)
                 .await
                 .is_err()
         );
@@ -1195,9 +1194,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resolved.payment.branch().rules(), BranchId::Nu8);
-        let mut header = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        header.extend_from_slice(&u32::from(resolved.payment.branch().rules()).to_le_bytes());
-        check_broadcast_branch(&mut server.client, network, &header)
+        let raw = super::super::test_lwd::broadcast_tx(resolved.payment.branch().rules());
+        check_broadcast_branch(&mut server.client, network, &raw)
             .await
             .unwrap();
 
