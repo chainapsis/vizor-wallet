@@ -2171,7 +2171,7 @@ async fn execute_in_context(
             log::warn!("Quantum-Safe: TEX payment not marked submitted: {e}");
         }
         // A failure here leaves leg B to the next refresh; see `tex::hand_off_pending`.
-        match tex::hand_off(path, Some(&mut client), r.durable_id, None).await {
+        match tex::hand_off(path, Some(&mut client), r.durable_id).await {
             Ok((b, refusal)) => {
                 txids = format!("{txids},{b}");
                 match refusal {

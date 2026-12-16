@@ -2510,35 +2510,58 @@ async fn unsent_tex_payment(
     (f, server, a)
 }
 
-/// When leg A mined but the payment expired before leg B reached the wallet, the
-/// wallet records A alone at its height, so its coins at the ephemeral address
-/// are not lost, and Activity shows the payment as not done.
+/// A payment that expired before leg B reached the ordinary wallet still records both
+/// legs, B unsent, as a crash after an earlier submission may have lost a B that mined.
+/// A counts as mined only once B's status is known: recorded alone, its output, spent
+/// by B, would look spendable.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_expired_tex_payment_keeps_its_mined_funding_leg() {
+async fn an_expired_tex_payment_records_both_legs() {
     let (f, server, a) = unsent_tex_payment(true).await;
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute("UPDATE pq_transparent_proposals SET expiry_height=1", [])
         .unwrap();
+    let b_raw: Vec<u8> = conn
+        .query_row(
+            "SELECT payment_tx FROM ext_vizor_bonsai_payments",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let b = Transaction::read(b_raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+        .unwrap()
+        .txid();
     let sent = server.count("/SendTransaction");
     rebroadcast_against(&f, &server.url).await;
-    assert_eq!(server.count("/SendTransaction"), sent);
-    let mined: Vec<(Vec<u8>, Option<u32>)> = conn
-        .prepare("SELECT txid, mined_height FROM transactions")
-        .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(mined, [(a.as_ref().to_vec(), Some(5))], "leg B stays out");
-    let rows = super::history::rows(f.path(), &f.uuid).unwrap();
-    let a_hex = hex::encode(a.as_ref());
+    assert_eq!(server.count("/SendTransaction"), sent, "B is past expiry");
     assert_eq!(
-        rows.iter()
+        (leg_status(&f, a), leg_status(&f, b)),
+        ((None, None), (None, None))
+    );
+    let a_hex = hex::encode(a.as_ref());
+    let height = || {
+        super::history::rows(f.path(), &f.uuid)
+            .unwrap()
+            .into_iter()
             .find(|r| r.txid_hex == a_hex)
             .unwrap()
-            .mined_height,
-        0
+            .mined_height
+    };
+    assert_eq!(height(), 0);
+
+    // Once both legs are past expiry, the B that did mine is found.
+    conn.execute("UPDATE transactions SET expiry_height=10", [])
+        .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(
+        20,
+        vec![(*b.as_ref(), b_raw, 6)],
+    )
+    .await;
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(
+        (leg_status(&f, a).0, leg_status(&f, b).0),
+        (Some(5), Some(6))
     );
+    assert_eq!(height(), 6);
 }
 
 /// A leg A that mined before its payment was handed off goes into the ordinary
