@@ -400,6 +400,10 @@ struct Request {
     account: AccountUuid,
     flow: String,
     durable_id: Uuid,
+    // Keep the wallet's choice for the offline size estimate. Recheck the
+    // live branch before releasing the QR and accepting a signed response.
+    #[cfg(feature = "bonsai-hardware")]
+    branch: zcash_primitives::transaction::TransactionBranch,
     envelope: Vec<u8>,
     funding: Vec<Transaction>,
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
@@ -1598,6 +1602,8 @@ fn plan(
         account: id,
         flow: flow.into(),
         durable_id,
+        #[cfg(feature = "bonsai-hardware")]
+        branch: quote.pczt.transaction_branch(),
         envelope: quote.pczt.serialize(),
         funding: std::mem::take(&mut source.funding),
         legacy: source.legacy,
@@ -1727,7 +1733,7 @@ pub(crate) fn propose_for_pool(
     pool: &str,
     url: Option<&str>,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    let payment = payment_branch(path, uuid, url)?;
+    let payment = payment_branch(url)?;
     if pool == "ironwood" {
         return shielded::propose_on_branch(path, uuid, to, amount, flow, payment);
     }
@@ -1739,11 +1745,7 @@ pub(crate) fn propose_for_pool(
     propose_with_source(path, uuid, to, amount, flow, funding, payment)
 }
 
-fn payment_branch(
-    path: &str,
-    uuid: &str,
-    url: Option<&str>,
-) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
+fn payment_branch(url: Option<&str>) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
     let Some(url) = url else {
         return Ok(zcash_protocol::consensus::BranchId::Nu8.into());
     };
@@ -1756,15 +1758,6 @@ fn payment_branch(
             |_| false,
         ))
         .map_err(error)?;
-    #[cfg(feature = "bonsai-hardware")]
-    if keystone::is_keystone(
-        &open_wallet_db_for_read(path, network)?,
-        keys::parse_account_uuid(uuid)?,
-    )? {
-        live.payment.require_device_support().map_err(error)?;
-    }
-    #[cfg(not(feature = "bonsai-hardware"))]
-    let _ = (path, uuid);
     Ok(live.payment)
 }
 

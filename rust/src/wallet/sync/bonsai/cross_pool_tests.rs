@@ -1036,7 +1036,11 @@ mod keystone_payments {
     }
 
     /// Signs the request on the host. Only this stand-in accepts the fixture's Regtest network.
-    fn sign(request: &[u8], seed: &SecretVec<u8>) -> Vec<u8> {
+    fn sign(
+        request: &[u8],
+        seed: &SecretVec<u8>,
+        branch: zcash_primitives::transaction::TransactionBranch,
+    ) -> Vec<u8> {
         #[derive(serde::Deserialize)]
         struct Request {
             envelope: Vec<u8>,
@@ -1058,7 +1062,8 @@ mod keystone_payments {
                 .to_bytes()
         );
         let account = zip32::AccountId::try_from(r.account).unwrap();
-        let mut pczt = Pczt::parse_on_device(&r.envelope, NetworkType::Regtest).unwrap();
+        let mut pczt =
+            Pczt::parse_on_branch(&r.envelope, &WalletNetwork::Regtest, 21.into(), branch).unwrap();
         assert_eq!(r.legacy_keys.len(), pczt.transparent().inputs().len());
         assert_eq!(r.pq_keys.len(), pczt.pq_transparent().inputs().len());
         let usk =
@@ -1104,7 +1109,8 @@ mod keystone_payments {
             .await
             .unwrap()
             .unwrap();
-        let signed = sign(&request, &f.seed);
+        let branch = REQUESTS.lock().unwrap()[&handle].branch;
+        let signed = sign(&request, &f.seed, branch);
         let result = keystone::finish(f.path(), &server.url, handle, "send", signed, None)
             .await
             .unwrap();
@@ -1116,39 +1122,98 @@ mod keystone_payments {
                 r.get(0)
             })
             .unwrap();
-        let tx =
-            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let tx = Transaction::read_for_branch(raw.as_slice(), branch).unwrap();
         assert!(tx.ironwood_bundle().is_some());
         tx
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn keystone_refuses_an_unfamiliar_vault_branch_before_reserving_notes() {
+    async fn keystone_rechecks_the_branch_before_and_after_the_qr_round() {
         let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let f = as_keystone(ironwood_fixture(1));
-        let server = CapturingLwd::start_for_bonsai(20).await;
-        *server.pq_branch.lock().unwrap() = 0x12345678;
-        let propose = || {
-            tokio::task::block_in_place(|| {
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let server =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let branch = unfamiliar_payment_branch(tip.height.try_into().unwrap()).branch();
+        *server.pq_branch.lock().unwrap() = branch.raw();
+        let p = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &f.address,
+                300_000,
+                "send",
+                "ironwood",
+                Some(&server.url),
+            )
+        })
+        .unwrap();
+        let handle = p.proposal_id;
+        assert!(keystone::signing_time(f.path(), handle, "send")
+            .unwrap()
+            .is_some());
+        *server.pq_branch.lock().unwrap() = branch.raw() + 1;
+        assert!(
+            keystone::sign_request(f.path(), &server.url, handle, "send")
+                .await
+                .is_err()
+        );
+        *server.pq_branch.lock().unwrap() = branch.raw();
+        let qr = keystone::sign_request(f.path(), &server.url, handle, "send")
+            .await
+            .unwrap()
+            .unwrap();
+        let signed = sign(&qr, &f.seed, branch);
+        *server.pq_branch.lock().unwrap() = branch.raw() + 1;
+        assert!(
+            keystone::finish(f.path(), &server.url, handle, "send", signed, None)
+                .await
+                .is_err()
+        );
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keystone_vault_round_trips_the_rpc_branch_in_both_directions() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+        for deposit in [true, false] {
+            let f = as_keystone(if deposit {
+                ironwood_fixture(1)
+            } else {
+                Fixture::new()
+            });
+            let (server, address, pool) = if deposit {
+                let tip =
+                    shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+                (
+                    CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap())
+                        .await,
+                    f.address.clone(),
+                    "ironwood",
+                )
+            } else {
+                (
+                    CapturingLwd::start_for_bonsai(20).await,
+                    f.ironwood_address(),
+                    "quantum_safe_only",
+                )
+            };
+            *server.pq_branch.lock().unwrap() = 0x12345678;
+            let p = tokio::task::block_in_place(|| {
                 propose_for_pool(
                     f.path(),
                     &f.uuid,
-                    &f.address,
+                    &address,
                     300_000,
                     "send",
-                    "ironwood",
+                    pool,
                     Some(&server.url),
                 )
             })
-        };
-        let refused = propose()
-            .err()
-            .expect("Keystone must refuse an unknown branch");
-        assert!(refused.message.contains("Hardware signing"), "{refused}");
-        assert_eq!(server.count("/SendTransaction"), 0);
-        *server.pq_branch.lock().unwrap() = zcash_protocol::consensus::BranchId::Nu8.into();
-        let reviewed = propose().unwrap();
-        discard(reviewed.proposal_id, "send").unwrap();
+            .unwrap();
+            let tx = broadcast(&f, p.proposal_id, &server).await;
+            assert_eq!(tx.transaction_branch().raw(), 0x12345678);
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1199,7 +1264,7 @@ mod keystone_payments {
             .await
             .unwrap()
             .unwrap();
-        let signed = sign(&request, &f.seed);
+        let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
         let offline = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", offline.local_addr().unwrap());
         drop(offline);
@@ -1259,7 +1324,7 @@ mod keystone_payments {
                     .await
                     .unwrap()
                     .unwrap();
-            let signed = sign(&request, &f.seed);
+            let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
             let reply = Pczt::parse_on_device(&signed, NetworkType::Regtest).unwrap();
             let [output] = reply.transparent().outputs().as_slice() else {
                 panic!("expected one legacy output");
@@ -1287,7 +1352,7 @@ mod keystone_payments {
             .await
             .unwrap()
             .unwrap();
-        let signed = sign(&request, &f.seed);
+        let signed = sign(&request, &f.seed, REQUESTS.lock().unwrap()[&p.proposal_id].branch);
         let payment =
             keystone::sign_request(f.path(), &server.url, p.proposal_id, "send", Some(&signed))
                 .await
@@ -1380,6 +1445,14 @@ mod keystone_payments {
             .try_into()
             .unwrap();
         assert!(cbor.len() <= 32 * 1024);
-        assert!(sign(&request, &f.seed).len() <= 64 * 1024);
+        assert!(
+            sign(
+                &request,
+                &f.seed,
+                zcash_protocol::consensus::BranchId::Nu8.into()
+            )
+            .len()
+                <= 64 * 1024
+        );
     }
 }
