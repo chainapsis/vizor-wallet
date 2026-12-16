@@ -450,8 +450,8 @@ Future<BigInt> estimateFee({
   fundingPool: fundingPool,
 );
 
-/// Read-only Vault preview. The amount includes all spendable inputs net of
-/// fees. Exact fee quotes and proposals still enforce hardware signing limits.
+/// Read-only Vault Max after fees. When hardware cannot sign the full payment,
+/// the signer limit carries the amount to fill and the device to name in the warning.
 Future<SendMaxEstimateResult> estimateVaultMax({
   required String dbPath,
   required String network,
@@ -4187,7 +4187,43 @@ class TxDataRequest {
           blockRangeEnd == other.blockRangeEnd;
 }
 
+/// Display-only totals from one validated ordinary and PQ read. Empty amounts
+/// mean a known vault transfer needs a previous complete snapshot.
+class VaultHomeBalance {
+  final BigInt? ironwood;
+  final BigInt? transparent;
+  final BigInt? quantumSafe;
+
+  /// Incoming Vault funds awaiting indexing or confirmation, excluding locks.
+  final BigInt? quantumSafeConfirming;
+
+  const VaultHomeBalance({
+    this.ironwood,
+    this.transparent,
+    this.quantumSafe,
+    this.quantumSafeConfirming,
+  });
+
+  @override
+  int get hashCode =>
+      ironwood.hashCode ^
+      transparent.hashCode ^
+      quantumSafe.hashCode ^
+      quantumSafeConfirming.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultHomeBalance &&
+          runtimeType == other.runtimeType &&
+          ironwood == other.ironwood &&
+          transparent == other.transparent &&
+          quantumSafe == other.quantumSafe &&
+          quantumSafeConfirming == other.quantumSafeConfirming;
+}
+
 class WalletBalance {
+  final VaultHomeBalance? vaultHome;
   final WalletBalanceAvailability availability;
   final TransparentBalanceAuthority transparentAuthority;
 
@@ -4250,6 +4286,7 @@ class WalletBalance {
   final int pendingSpendableTipHeight;
 
   const WalletBalance({
+    this.vaultHome,
     required this.availability,
     required this.transparentAuthority,
     this.transparentLastKnown,
@@ -4281,6 +4318,7 @@ class WalletBalance {
 
   @override
   int get hashCode =>
+      vaultHome.hashCode ^
       availability.hashCode ^
       transparentAuthority.hashCode ^
       transparentLastKnown.hashCode ^
@@ -4314,6 +4352,7 @@ class WalletBalance {
       identical(this, other) ||
       other is WalletBalance &&
           runtimeType == other.runtimeType &&
+          vaultHome == other.vaultHome &&
           availability == other.availability &&
           transparentAuthority == other.transparentAuthority &&
           transparentLastKnown == other.transparentLastKnown &&

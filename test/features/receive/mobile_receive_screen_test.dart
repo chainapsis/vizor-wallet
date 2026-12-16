@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import '../../support/app_test_fonts.dart';
@@ -421,6 +422,20 @@ void main() {
         await tester.tap(find.text('Transparent'));
         await _settle(tester);
         expect(message, findsOneWidget);
+        if (!pending) {
+          final prepare = find.byKey(
+            const ValueKey('receive_prepare_ledger_address'),
+          );
+          expect(tester.getSize(prepare), const Size(192, 44));
+          expect(tester.widget<AppButton>(prepare).leading, isNull);
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+            ),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('receive_options')), findsNothing);
+        }
         expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
         expect(find.text(testL10n.commonRetry), findsNothing);
         expect(
@@ -439,9 +454,10 @@ void main() {
       },
     );
   }
-  testWidgets('Ledger PQ transport errors offer a retry in place of the QR', (
+  testWidgets('Ledger Receive offers retry after an app update', (
     tester,
   ) async {
+    await loadAppTestFonts();
     await _pumpReceive(
       tester,
       _FakeReceiveAddressService(),
@@ -451,28 +467,69 @@ void main() {
         bonsaiReceiveAddressProvider.overrideWith2(
           (id) => _RetryAddress(
             () => AsyncError(
-              StateError('address unavailable'),
+              const LedgerBonsaiUpdateRequired(),
               StackTrace.current,
             ),
           ),
         ),
       ],
     );
+    tester.view.physicalSize = const Size(375, 812);
     await tester.tap(find.text('Transparent'));
     await _settle(tester);
+    expect(find.text(testL10n.ledgerBonsaiUpdateRequired), findsOneWidget);
     expect(
       find
           .byKey(const ValueKey('receive_quantum_safe_ledger_retry'))
           .hitTestable(),
       findsOneWidget,
     );
-    expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
-    expect(find.text(testL10n.receivePrepareAddress), findsNothing);
+    expect(find.byKey(const ValueKey('mobile_receive_copy')), findsNothing);
   });
+
+  testWidgets(
+    'Ledger Retry reads the cached address again after a read error',
+    (tester) async {
+      var ready = false;
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        accountState: _ledgerAccountState,
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _RetryAddress(
+              () => ready
+                  ? const AsyncData(_pq)
+                  : AsyncError(
+                      StateError('address unavailable'),
+                      StackTrace.current,
+                    ),
+            ),
+          ),
+        ],
+      );
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(
+        find
+            .byKey(const ValueKey('receive_quantum_safe_ledger_retry'))
+            .hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
+      expect(find.text(testL10n.receivePrepareAddress), findsNothing);
+      ready = true;
+      await tester.tap(
+        find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
+      );
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('mobile_receive_copy')), findsOneWidget);
+      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+    },
+  );
   for (final size in [const Size(320, 568), const Size(393, 852)]) {
-    testWidgets('Keystone keeps Copy and Share aligned on $size', (
-      tester,
-    ) async {
+    testWidgets('Keystone centers Share on $size', (tester) async {
       await loadAppTestFonts();
       var ready = false;
       await _pumpReceive(
@@ -504,12 +561,13 @@ void main() {
       await tester.tap(find.text('Transparent'));
       await _settle(tester);
       expect(share.hitTestable(), findsOneWidget);
+      final button = find.ancestor(of: share, matching: find.byType(AppButton));
+      expect(tester.getSize(button), bounds.size);
       expect(
-        tester.getRect(
-          find.ancestor(of: share, matching: find.byType(AppButton)),
-        ),
-        bounds,
+        tester.getCenter(button).dx,
+        tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
       );
+      expect(find.byKey(const ValueKey('receive_options')), findsNothing);
       expect(copy, findsNothing);
       expect(find.text(testL10n.commonRetry), findsNothing);
       expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
@@ -519,6 +577,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       expect(tester.getRect(copy), bounds);
+      expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
       await _settle(tester);
       expect(share, findsNothing);
       expect(tester.getRect(copy), bounds);

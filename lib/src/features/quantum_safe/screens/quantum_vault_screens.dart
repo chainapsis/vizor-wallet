@@ -134,6 +134,7 @@ class QuantumVaultView extends StatelessWidget {
     required this.amountText,
     required this.fiatText,
     required this.activity,
+    this.balanceTooltip,
     this.onMoveIn,
     this.onMoveOut,
     this.onShowAddress,
@@ -143,6 +144,7 @@ class QuantumVaultView extends StatelessWidget {
     super.key,
   });
   final String amountText, fiatText;
+  final String? balanceTooltip;
   final List<QuantumVaultActivity> activity;
   final VoidCallback? onMoveIn, onMoveOut, onShowAddress, onHowItWorks, onSend;
   final bool hasFunds;
@@ -150,6 +152,7 @@ class QuantumVaultView extends StatelessWidget {
   Widget build(BuildContext context) => PostQuantumVaultView(
     amountText: amountText,
     hasFunds: hasFunds,
+    balanceTooltip: balanceTooltip,
     onDeposit: onMoveIn,
     onWithdraw: onMoveOut,
     onReceive: onShowAddress,

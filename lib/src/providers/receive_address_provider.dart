@@ -304,6 +304,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   int _generation = 0;
   bool _reading = false;
   bool _pendingRead = false;
+  bool _retryPreparation = false;
 
   @override
   AsyncValue<String> build() {
@@ -320,6 +321,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     final generation = ++_generation;
     _reading = false;
     _pendingRead = false;
+    _retryPreparation = false;
     ref.onDispose(() => _generation++);
     if (locked ||
         account.$1 != accountUuid ||
@@ -355,8 +357,17 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     return const AsyncLoading();
   }
 
-  Future<void> prepareAddress() async {
-    if (_reading || !state.hasError) return;
+  /// Only an explicit tap can ask the device again. A failed cache read
+  /// must stay a cache read even if the account has no address yet.
+  Future<void> retryAddress() async {
+    final error = state.error;
+    if (_reading || error == null || error is HardwareAddressSyncPending) {
+      return;
+    }
+    if (error is! HardwareAddressPreparationRequired && !_retryPreparation) {
+      ref.invalidateSelf();
+      return;
+    }
     state = const AsyncLoading();
     await _reload(_generation, prepare: true, userInitiated: true);
   }
@@ -400,6 +411,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (ref.mounted &&
           generation == _generation &&
           (!state.hasValue || e is HardwareAddressSyncPending)) {
+        _retryPreparation = userInitiated;
         state = AsyncError(e, stack);
       }
     } finally {

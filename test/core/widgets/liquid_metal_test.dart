@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/widgets/liquid_metal.dart';
@@ -5,13 +7,15 @@ import 'package:zcash_wallet/src/core/widgets/liquid_metal.dart';
 void main() {
   testWidgets('paints the baked shape with the shader', (tester) async {
     await tester.pumpWidget(
-      const Center(
+      Center(
         child: SizedBox(
           width: 360,
           height: 210,
           child: LiquidMetal(
-            image: AssetImage(
-              'assets/illustrations/nu7_liquid_metal_shape.webp',
+            image: MemoryImage(
+              File(
+                'test/fixtures/nu7_liquid_metal_shape.webp',
+              ).readAsBytesSync(),
             ),
             preprocessed: true,
             speed: 0,

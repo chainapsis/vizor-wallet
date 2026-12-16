@@ -31,7 +31,7 @@ import 'quantum_vault_screens.dart' show QuantumVaultSource;
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
-enum VaultNoticeKind { invalid, retry, syncing, checking }
+enum VaultNoticeKind { invalid, retry, syncing, checking, capped }
 
 class VaultAmountNotice extends StatelessWidget {
   const VaultAmountNotice(
