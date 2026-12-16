@@ -200,6 +200,11 @@ All sync log messages include `[Xs]` elapsed time from sync start (set once in `
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- For transfers between owned pools, Home, the sidebar and the Vault use
+  `SyncState.homeBalances` for display only. If concurrent writes interrupt
+  both read attempts, the affected rows keep their last consistent values and
+  the saved snapshot stays intact. Live spendable balances can still advance
+  and remain the source for funding decisions.
 - Only completed-sync or explicit-release balance reads enqueue display-only
   snapshots through `walletBalanceCacheProvider`; intermediate reads leave the
   saved snapshot intact. Deletion/reset suspend and drain its writes.

@@ -370,7 +370,14 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     // Option A's page carries the unavailable state. Hardware accounts use this
     // vault too: Deposit and Withdraw are ordinary payments their device signs.
     if (!homeShowsQuantumSafe(ref)) return const QuantumSafeStorageScreen();
-    final total = homeQuantumSafeTotal(ref);
+    final total = vaultAccountTotal(ref);
+    final displayed = homeQuantumSafeTotal(ref);
+    final confirming = vaultConfirming(ref);
+    final available = homeQuantumSafeAvailable(ref, total);
+    final incoming = confirming != null && confirming > BigInt.zero;
+    final funded = total != null && total > BigInt.zero;
+    final canSpend =
+        funded && (!incoming || (available ?? BigInt.zero) > BigInt.zero);
     final hidden = ref.watch(privacyModeProvider);
     void moveIn() {
       unawaited(AppHaptics.action());
@@ -387,26 +394,30 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
       );
     }
     return QuantumVaultView(
-      amountText: _amount(total, hidden),
-      fiatText: _fiat(ref, total, hidden),
+      amountText: _amount(displayed, hidden),
+      balanceTooltip: incoming && !hidden
+          ? '${context.l10n.homeQuantumSafeAvailable(_balance(available, hidden))} · '
+                '${context.l10n.commonConfirming}: ${_balance(confirming, hidden)}'
+          : null,
+      fiatText: _fiat(ref, displayed, hidden),
       // shortcut: no per-transaction vault history from the wallet yet; add
       // entries once Activity can tell vault moves apart.
       activity: const [],
-      hasFunds: total != null && total > BigInt.zero,
-      onSend: () => unawaited(
-        context.push(
-          '/send',
-          extra: SendPrefillArgs(
-            id: newSendFlowId(),
-            source: 'post-quantum-vault',
-            address: '',
-          ),
-        ),
-      ),
+      hasFunds: funded || incoming,
+      onSend: !canSpend
+          ? null
+          : () => unawaited(
+              context.push(
+                '/send',
+                extra: SendPrefillArgs(
+                  id: newSendFlowId(),
+                  source: 'post-quantum-vault',
+                  address: '',
+                ),
+              ),
+            ),
       onMoveIn: moveIn,
-      // The vault total, not the tip-only available amount, which a fast
-      // chain's constant catch-up syncs keep unknown.
-      onMoveOut: total != null && total > BigInt.zero
+      onMoveOut: canSpend
           ? () {
               unawaited(AppHaptics.action());
               unawaited(context.push(kQuantumVaultMoveOutRoute));
@@ -714,7 +725,7 @@ class _QuantumVaultMoveInRouteState
       fiatText: _fiat(ref, amount, false),
       priceLoading: _waitingForPrice(ref),
       vaultAddress: receiver ?? '',
-      vaultBalance: _balance(homeQuantumSafeTotal(ref), hidden),
+      vaultBalance: _balance(vaultAccountTotal(ref), hidden),
       notice: notice,
       onSourceChanged: (value) {
         if (_account != account || value == source) return;
@@ -1364,10 +1375,7 @@ class _QuantumVaultMoveOutRouteState
     final args = _args;
     final hidden = ref.watch(privacyModeProvider);
     if (args == null) {
-      final available = homeQuantumSafeAvailable(
-        ref,
-        homeQuantumSafeTotal(ref),
-      );
+      final available = homeQuantumSafeAvailable(ref, vaultAccountTotal(ref));
       final account = ref.watch(accountProvider).value?.activeAccountUuid;
       final sync = ref.watch(syncProvider).value;
       final shielded =

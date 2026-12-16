@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../../support/home_initialization_checks.dart';
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
@@ -92,6 +93,94 @@ void main() {
       await loader.load();
     }
   });
+
+  testWidgets(
+    'Home and sidebar keep Shielded separate from both public pools',
+    (tester) async {
+      SyncState pools(int vault) => SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        ironwoodBalance: BigInt.from(500000000),
+        transparentBalance: BigInt.from(200000000),
+        quantumSafeTotalBalance: BigInt.from(vault),
+        totalBalance: BigInt.from(700000000),
+      );
+      final sync = FakeSyncNotifier(pools(300000000));
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      for (final vault in [3, 4]) {
+        sync.emit(pools(vault * 100000000));
+        await tester.pump();
+        expect(find.text('Shielded'), findsOneWidget);
+        expect(find.text('Total'), findsNothing);
+        expect(_desktopHeroText(tester), '5');
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('sidebar_account_balance')),
+              )
+              .data,
+          '5 ZEC',
+        );
+        expect(find.text('Transparent: 2 ZEC'), findsOneWidget);
+        expect(find.text('Post-quantum: $vault ZEC'), findsOneWidget);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'Home switches all Vault move rows together while unrelated funds change',
+    (tester) async {
+      BigInt zec(int amount) => BigInt.from(amount * 100000000);
+      SyncState pools(int other, {bool settled = false}) => SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        isSyncComplete: true,
+        ironwoodBalance: zec(2),
+        orchardBalance: zec(other),
+        transparentBalance: zec(1),
+        quantumSafeTotalBalance: zec(settled ? 3 : 5),
+        totalBalance: zec(other + 3),
+        homeHoldings: settled
+            ? null
+            : rust_sync.VaultHomeBalance(
+                ironwood: zec(0),
+                transparent: zec(1),
+                quantumSafe: zec(5),
+              ),
+      );
+      final sync = FakeSyncNotifier(pools(1));
+      await tester.pumpWidget(
+        _appHarness('/home', quantumSafe: true, syncNotifier: sync),
+      );
+      await tester.pumpAndSettle();
+      for (final (other, settled, shielded, vault) in [
+        (1, false, 1, 5),
+        (2, false, 2, 5),
+        (2, true, 4, 3),
+      ]) {
+        sync.emit(pools(other, settled: settled));
+        await tester.pumpAndSettle();
+        expect(_desktopHeroText(tester), '$shielded');
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('sidebar_account_balance')),
+              )
+              .data,
+          '$shielded ZEC',
+        );
+        expect(find.text('Transparent: 1 ZEC'), findsOneWidget);
+        expect(find.text('Post-quantum: $vault ZEC'), findsOneWidget);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
   testWidgets(
     'home privacy mode masks desktop balance without duplicate ticker',
     (tester) async {
@@ -2373,6 +2462,7 @@ rust_sync.MigrationStatus _migrationStatus(
 
 Widget _appHarness(
   String initialLocation, {
+  bool quantumSafe = false,
   Map<String, ActivityEta>? etaLabels,
   GoRouter? router,
   bool? swapEnabled,
@@ -2404,6 +2494,7 @@ Widget _appHarness(
   final nu7Store = nu7AnnouncementStore ?? _MemoryNu7AnnouncementStore();
   return ProviderScope(
     overrides: [
+      if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       nu7AnnouncementProvider.overrideWith(
         (ref) async => nu7Store.seen.contains(nu7Announcement.network)
             ? const Nu7AnnouncementState.hidden()
@@ -2764,4 +2855,11 @@ class _MemoryNu7AnnouncementStore implements Nu7AnnouncementStore {
 
   @override
   Future<void> markSeen(String network) async => seen.add(network);
+}
+
+String _desktopHeroText(WidgetTester tester) {
+  final text = tester.widget<Text>(
+    find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+  );
+  return text.data ?? text.textSpan!.toPlainText();
 }
