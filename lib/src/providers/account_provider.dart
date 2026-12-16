@@ -2385,18 +2385,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     final prev = state.value ?? const AccountState();
     final activeAccountUuid = prev.activeAccountUuid;
     if (activeAccountUuid != null) {
-      final guardedSubmission = ref
-          .read(votingSubmissionGuardProvider.notifier)
-          .guardForAccount(activeAccountUuid);
-      if (guardedSubmission == null) {
-        // Do not delay routing to unlock while best-effort process cleanup runs.
-        unawaited(_resetVotingProcessStateForAccount(activeAccountUuid));
-      } else {
-        log(
-          'AccountNotifier: skipped voting process reset for lock while '
-          'submission is guarded for $activeAccountUuid',
-        );
-      }
+      _resetVotingStateWhenIdle(activeAccountUuid);
     }
     state = AsyncData(
       AccountState(
@@ -2407,6 +2396,37 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     log('AccountNotifier: cleared in-memory address state for lock');
   }
 
+  ProviderSubscription<bool>? _pendingVotingReset;
+
+  void _resetVotingStateWhenIdle(String accountUuid) {
+    _pendingVotingReset?.close();
+    _pendingVotingReset = null;
+    final guarded = votingSubmissionGuardProvider.select(
+      (guards) => guards.any((guard) => guard.accountUuid == accountUuid),
+    );
+    if (!ref.read(guarded)) {
+      unawaited(_resetVotingProcessStateForAccount(accountUuid));
+      return;
+    }
+
+    // Never clear a new unlocked session's caches on a late completion.
+    _pendingVotingReset = ref.listen<bool>(guarded, (_, active) {
+      if (active) return;
+      _pendingVotingReset?.close();
+      _pendingVotingReset = null;
+      if (!ref.read(appSecurityProvider).requiresUnlock) return;
+      unawaited(
+        _resetVotingProcessStateForAccount(
+          accountUuid,
+          stillPending: () =>
+              ref.mounted &&
+              ref.read(appSecurityProvider).requiresUnlock &&
+              !ref.read(guarded),
+        ),
+      );
+    });
+  }
+
   /// Clear process-local voting caches scoped to an account.
   ///
   /// This is best-effort cleanup for lifecycle boundaries where account-scoped
@@ -2415,10 +2435,13 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   Future<void> _resetVotingProcessStateForAccount(
     String accountUuid, {
     String? dbPath,
+    bool Function()? stillPending,
   }) async {
     try {
+      final path = dbPath ?? await _getDbPath();
+      if (stillPending != null && !stillPending()) return;
       await rust_voting.resetVotingSessionState(
-        dbPath: dbPath ?? await _getDbPath(),
+        dbPath: path,
         accountUuid: accountUuid,
         roundId: null,
       );

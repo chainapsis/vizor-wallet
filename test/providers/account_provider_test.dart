@@ -184,6 +184,44 @@ void main() {
       await supportDirectory.delete(recursive: true);
     });
 
+    for (final unlockFirst in [false, true]) {
+      test(
+        'lock defers voting cache reset until the last guard (unlock first: $unlockFirst)',
+        () async {
+          final guards = container.read(votingSubmissionGuardProvider.notifier);
+          final first = guards.acquire(
+            accountUuid: 'account-1',
+            roundId: 'first',
+          );
+          final second = guards.acquire(
+            accountUuid: 'account-1',
+            roundId: 'second',
+          );
+          final other = guards.acquire(
+            accountUuid: 'account-2',
+            roundId: 'third',
+          );
+          final security =
+              container.read(appSecurityProvider.notifier)
+                  as _SwitchTestSecurityNotifier;
+          security.lock();
+          accounts.clearSensitiveStateForLock();
+          expect(container.read(accountProvider).value!.activeAddress, isNull);
+          guards.release(first);
+          await pumpEventQueue();
+          expect(_rustApi.votingResets, isEmpty);
+          if (unlockFirst) security.unlockForTest();
+          guards.release(second);
+          await pumpEventQueue();
+          expect(
+            _rustApi.votingResets,
+            unlockFirst ? isEmpty : equals(['account-1']),
+          );
+          guards.release(other);
+        },
+      );
+    }
+
     test('an already locked wallet does not start an account switch', () async {
       container.read(appSecurityProvider.notifier).lock();
       await accounts.switchAccount('account-2');
@@ -1735,6 +1773,7 @@ class _AccountMutationRustApiFake implements RustLibApi {
   final evictionFilePresent = <bool>[];
   final deletedAccountUuids = <String>[];
   final requestedAccounts = <String>[];
+  final votingResets = <String>[];
   final enhancePirEnabledValues = <bool>[];
   var lookupStarted = Completer<void>();
   Completer<String>? lookupGate;
@@ -1743,6 +1782,7 @@ class _AccountMutationRustApiFake implements RustLibApi {
     evictionFilePresent.clear();
     deletedAccountUuids.clear();
     requestedAccounts.clear();
+    votingResets.clear();
     enhancePirEnabledValues.clear();
     lookupStarted = Completer<void>();
     lookupGate = null;
@@ -1793,7 +1833,9 @@ class _AccountMutationRustApiFake implements RustLibApi {
     required String dbPath,
     required String accountUuid,
     String? roundId,
-  }) async {}
+  }) async {
+    votingResets.add(accountUuid);
+  }
 
   @override
   Future<int> crateApiVotingDeleteVotingAccountState({

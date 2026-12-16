@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import '../../providers/account_provider.dart';
 import '../../providers/app_security_provider.dart';
 import '../../providers/sync_provider.dart';
-import '../../providers/voting/voting_submission_guard_provider.dart';
 import '../../providers/wallet_provider.dart';
 import '../layout/app_form_factor.dart';
 
@@ -42,7 +41,6 @@ class _BackgroundAutoLockHostState
     extends ConsumerState<BackgroundAutoLockHost> {
   AppLifecycleListener? _listener;
   DateTime? _hiddenAt;
-  bool _lockPending = false;
 
   @override
   void initState() {
@@ -52,10 +50,6 @@ class _BackgroundAutoLockHostState
       onHide: () => _hiddenAt = _now(),
       onShow: _onShow,
     );
-    // A lock deferred for a voting submission applies once it finishes.
-    ref.listenManual(votingSubmissionGuardProvider, (_, guards) {
-      if (guards.isEmpty) _lockIfPending();
-    });
   }
 
   DateTime _now() => widget.now?.call() ?? DateTime.now();
@@ -74,16 +68,8 @@ class _BackgroundAutoLockHostState
     // backwards cannot prove a short absence, so it locks.
     final away = _now().difference(hiddenAt);
     if (!away.isNegative && away < widget.timeout) return;
-    _lockPending = true;
-    _lockIfPending();
-  }
-
-  void _lockIfPending() {
-    // Same guard as sign-out: the lock waits for the submission to finish.
-    if (!_lockPending || ref.read(votingSubmissionGuardProvider).isNotEmpty) {
-      return;
-    }
-    _lockPending = false;
+    // A voting guard protects the submission's Rust state, not access to
+    // the wallet. AccountNotifier defers only that account's cache reset.
     final security = ref.read(appSecurityProvider);
     if (!security.isPasswordConfigured ||
         !security.isUnlocked ||

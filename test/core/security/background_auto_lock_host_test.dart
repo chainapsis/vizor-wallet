@@ -164,15 +164,21 @@ void main() {
     expect(find.text('unlock'), findsOneWidget);
   });
 
-  testWidgets('waits for a voting submission, then locks', (tester) async {
+  testWidgets('locks immediately without cancelling a voting submission', (
+    tester,
+  ) async {
     await pumpHost(tester, timeout: Duration.zero);
     final guards = container.read(votingSubmissionGuardProvider.notifier);
     final guard = guards.acquire(accountUuid: 'account-1', roundId: 'round-1');
 
     await _sendToBackgroundAndBack(tester);
 
-    expect(security.locks, 0);
-    expect(find.text('home'), findsOneWidget);
+    expect(security.locks, 1);
+    expect(account.clears, 1);
+    expect(sync.clears, 1);
+    expect(container.read(votingSubmissionGuardProvider), [guard]);
+    expect(find.text('home'), findsNothing);
+    expect(find.text('unlock'), findsOneWidget);
 
     guards.release(guard);
     await tester.pumpAndSettle();
