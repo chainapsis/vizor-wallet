@@ -835,6 +835,9 @@ Widget buildMobileSettingsMainUseCase(
       accountProvider.overrideWith(
         () => _PreviewAccountNotifier(_accountsDesignState),
       ),
+      syncProvider.overrideWith(
+        () => _PreviewSyncNotifier(_accountsDesignState.activeAccountUuid),
+      ),
       networkPrivacyProvider.overrideWith(
         () => _PreviewNetworkPrivacyNotifier(const NetworkPrivacyState.off()),
       ),
@@ -1211,6 +1214,9 @@ Widget _buildMobileSettingsTargetUseCase({
       ),
       accountProvider.overrideWith(
         () => _PreviewAccountNotifier(_accountsDesignState),
+      ),
+      syncProvider.overrideWith(
+        () => _PreviewSyncNotifier(_accountsDesignState.activeAccountUuid),
       ),
       networkPrivacyProvider.overrideWith(
         () => _PreviewNetworkPrivacyNotifier(const NetworkPrivacyState.off()),

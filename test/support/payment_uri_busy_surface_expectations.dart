@@ -1,7 +1,35 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+
+/// Full desktop screens render the sidebar, which reads the matched route.
+Widget Function(Widget) routedBusySurfaceHost(ProviderContainer container) =>
+    (child) {
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(body: child),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      return UncontrolledProviderScope(
+        container: container,
+        child: AppTheme(
+          data: AppThemeData.dark,
+          child: MaterialApp.router(
+            key: ObjectKey(router),
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+          ),
+        ),
+      );
+    };
 
 /// Asserts that [surface] holds `externalActionGuardProvider` for exactly as
 /// long as it is mounted: the count is 1 while it is up and back to 0 once it

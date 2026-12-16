@@ -14,8 +14,14 @@ void main() {
     'responsive importing capture keeps content safe and background full bleed',
     (tester) async {
       const viewport = Size(430, 932);
-      await tester.binding.setSurfaceSize(viewport);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = viewport;
+      tester.view.padding = const FakeViewPadding(top: 55, bottom: 24);
+      tester.view.viewPadding = const FakeViewPadding(top: 55, bottom: 24);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
 
       final scenario = figmaCompareScenarios.singleWhere(
         (scenario) => scenario.id == 'mobile-home-importing',

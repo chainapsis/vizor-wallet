@@ -5,12 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
-import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
-import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/payment_uri_busy_surface_expectations.dart';
@@ -26,13 +25,12 @@ void main() {
     await expectPaymentUriBusySurfaceHeldWhileMounted(
       tester,
       container: container,
-      host: _host(container),
+      host: routedBusySurfaceHost(container),
       surface: IronwoodMigrationKeystoneCombinedSignScreen(
         approvedSchedule: const [],
         previewRequest: _previewRequest,
         previewUrParts: _previewUrParts,
       ),
-      drainExceptions: true,
     );
   });
 
@@ -42,7 +40,7 @@ void main() {
     await expectPaymentUriBusySurfaceHeldWhileMounted(
       tester,
       container: container,
-      host: _host(container),
+      host: routedBusySurfaceHost(container),
       surface: MobileIronwoodMigrationKeystoneBatchSignScreen(
         previewRequest: _previewRequest,
         previewUrParts: _previewUrParts,
@@ -57,23 +55,12 @@ ProviderContainer _container() {
     overrides: [
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(FakeSyncNotifier.new),
+      postQuantumActiveAtHeightProvider.overrideWithValue((_) => false),
     ],
   );
   addTearDown(container.dispose);
   return container;
 }
-
-Widget Function(Widget) _host(ProviderContainer container) =>
-    (child) => UncontrolledProviderScope(
-      container: container,
-      child: AppTheme(
-        data: AppThemeData.dark,
-        child: MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          home: Scaffold(body: child),
-        ),
-      ),
-    );
 
 final _previewRequest = rust_sync.KeystoneMigrationSigningRequest(
   requestId: 'busy-surface-preview',
