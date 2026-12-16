@@ -6423,6 +6423,355 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkSettingsTitle => 'Network settings';
 
   @override
+  String get nu9ActionCheck => 'Run check';
+
+  @override
+  String get nu9ActionCreateGift => 'Create gift link';
+
+  @override
+  String get nu9ActionErase => 'Remove test wallet';
+
+  @override
+  String get nu9ActionFork => 'Separate nodes';
+
+  @override
+  String get nu9ActionNext => 'Next case';
+
+  @override
+  String get nu9ActionOpenGift => 'Open gift link';
+
+  @override
+  String get nu9ActionRejoin => 'Reconnect nodes';
+
+  @override
+  String get nu9ActionRelay => 'Request sponsorship';
+
+  @override
+  String get nu9ActionRestore => 'Restore wallet';
+
+  @override
+  String get nu9ActionReview => 'Review fee';
+
+  @override
+  String get nu9ActionSelf => 'Pay for registration';
+
+  @override
+  String get nu9ActionSweep => 'Claim gift';
+
+  @override
+  String get nu9ActionSync => 'Find payments';
+
+  @override
+  String get nu9HintChannel =>
+      'Each payment uses a new tag derived from the first shared secret.';
+
+  @override
+  String get nu9HintFee =>
+      'Every output includes delivery bytes, including change.';
+
+  @override
+  String get nu9HintFull =>
+      'Share the full key to receive funds before registration.';
+
+  @override
+  String get nu9HintGift =>
+      'Only the bearer can claim the gift. Keep the link private.';
+
+  @override
+  String get nu9HintQueued =>
+      'The relay pays the fee. The short address stays locked until verification.';
+
+  @override
+  String get nu9HintRecovery =>
+      'Rebuild the keys from the backup and check both spans.';
+
+  @override
+  String get nu9HintReorg =>
+      'Sync paused. Vizor will check the replacement chain before crediting funds.';
+
+  @override
+  String get nu9HintShort =>
+      'The sender can look up the key without revealing the address to the registry.';
+
+  @override
+  String get nu9LabelActions => 'Logical actions';
+
+  @override
+  String get nu9LabelBoundary => 'Next span starts at';
+
+  @override
+  String get nu9LabelChange => 'Shielded change';
+
+  @override
+  String get nu9LabelChannel => 'Channel tag';
+
+  @override
+  String get nu9LabelChannelKey => 'Cached key';
+
+  @override
+  String get nu9LabelCount => 'Recovered notes';
+
+  @override
+  String get nu9LabelDatabase => 'Wallet database';
+
+  @override
+  String get nu9LabelDelivery => 'Delivery per output';
+
+  @override
+  String get nu9LabelDepth => 'Blocks after inclusion';
+
+  @override
+  String get nu9LabelDiversifier => 'Address index';
+
+  @override
+  String get nu9LabelEqual => 'Identical bytes';
+
+  @override
+  String get nu9LabelErased => 'Removed';
+
+  @override
+  String get nu9LabelFee => 'Shielded fee';
+
+  @override
+  String get nu9LabelFeeRevision => 'ZIP 317 · Rev 4';
+
+  @override
+  String get nu9LabelFiller => 'Throwaway ML-KEM key';
+
+  @override
+  String get nu9LabelFork => 'Last common block';
+
+  @override
+  String get nu9LabelGift => 'Gift amount';
+
+  @override
+  String get nu9LabelGuard => 'Rejected';
+
+  @override
+  String get nu9LabelIndependent => 'Independent wallet';
+
+  @override
+  String get nu9LabelLegacy => 'Legacy recipient';
+
+  @override
+  String get nu9LabelLink => 'Bearer link';
+
+  @override
+  String get nu9LabelLive => 'Live regtest';
+
+  @override
+  String get nu9LabelMarginal => 'Fee per action';
+
+  @override
+  String get nu9LabelMissing => 'Missing required key';
+
+  @override
+  String get nu9LabelNew => 'New key';
+
+  @override
+  String get nu9LabelNoSend => 'No payment sent';
+
+  @override
+  String get nu9LabelOriginal => 'Original key';
+
+  @override
+  String get nu9LabelOrphan => 'Replaced transaction';
+
+  @override
+  String get nu9LabelOutputs => 'Outputs';
+
+  @override
+  String get nu9LabelOverflow => 'Overflow notes';
+
+  @override
+  String get nu9LabelPad => 'Padding';
+
+  @override
+  String get nu9LabelParity => 'Maps, tables and overflow';
+
+  @override
+  String get nu9LabelPerOutput => 'Actions per output';
+
+  @override
+  String get nu9LabelPq => 'Post-quantum recipient';
+
+  @override
+  String get nu9LabelPrivate => 'Hidden for this recording';
+
+  @override
+  String get nu9LabelProvisional => 'Unsettled payment';
+
+  @override
+  String get nu9LabelRegistry => 'Registered keys';
+
+  @override
+  String get nu9LabelRelay => 'Benefactor relay';
+
+  @override
+  String get nu9LabelRows => 'Notes in the PIR row';
+
+  @override
+  String get nu9LabelShort => 'Short address';
+
+  @override
+  String get nu9LabelSpan => 'Discovery spans';
+
+  @override
+  String get nu9LabelSponsor => 'Fee paid by';
+
+  @override
+  String get nu9LabelStopped => 'Regtest check failed';
+
+  @override
+  String get nu9LabelTxs => 'Transactions';
+
+  @override
+  String get nu9LabelUnlock => 'QR unlock threshold';
+
+  @override
+  String get nu9LabelVariant => 'Ironwood · NU9 · Variant 2';
+
+  @override
+  String get nu9LabelVerified => 'Verified';
+
+  @override
+  String get nu9LabelVerifiedDigest => 'KeyDigest · Verified';
+
+  @override
+  String get nu9LabelWallet => 'Spendable balance';
+
+  @override
+  String nu9PowDifficulty(int bits) {
+    return '$bits bits';
+  }
+
+  @override
+  String get nu9StepAccount => 'New wallet';
+
+  @override
+  String get nu9StepBatch => 'Sponsored batch mined';
+
+  @override
+  String get nu9StepBurst => '10 outputs in one row';
+
+  @override
+  String get nu9StepDowngrade => 'Downgrade blocked';
+
+  @override
+  String get nu9StepFresh => 'New diversified key';
+
+  @override
+  String get nu9StepFull => 'Full-key request';
+
+  @override
+  String get nu9StepHistory => 'All payments recovered';
+
+  @override
+  String get nu9StepLink => 'Gift link funded';
+
+  @override
+  String get nu9StepLookup => 'Look up the payment key';
+
+  @override
+  String get nu9StepMac => 'Corrupt row and hint rejected';
+
+  @override
+  String get nu9StepMismatch => 'Wrong key rejected';
+
+  @override
+  String get nu9StepMixed => '3 outputs mined';
+
+  @override
+  String get nu9StepOffline => 'First offline payment';
+
+  @override
+  String get nu9StepOpen => 'Open in a new wallet';
+
+  @override
+  String get nu9StepPartition => 'Nodes disconnected';
+
+  @override
+  String get nu9StepPaste => 'Verify the request';
+
+  @override
+  String get nu9StepPublished => 'Key available in PIR';
+
+  @override
+  String get nu9StepQueue => 'Relay accepted the keys';
+
+  @override
+  String get nu9StepQuote => 'Review network fee';
+
+  @override
+  String get nu9StepReady => 'Channel established';
+
+  @override
+  String get nu9StepReceive => 'Spendable payment';
+
+  @override
+  String get nu9StepRejoin => 'Publishers catching up';
+
+  @override
+  String get nu9StepRestore => 'Wallet restored';
+
+  @override
+  String get nu9StepRetry => 'Both nodes agree';
+
+  @override
+  String get nu9StepSelf => 'Registration paid from shielded funds';
+
+  @override
+  String get nu9StepSend => 'Payment sent';
+
+  @override
+  String get nu9StepShort => 'Short address ready';
+
+  @override
+  String get nu9StepStale => 'Stale maps rejected';
+
+  @override
+  String get nu9StepSweep => 'Gift fully swept';
+
+  @override
+  String get nu9StepSync => 'Channel synchronized';
+
+  @override
+  String get nu9StepTag => 'Channel payment';
+
+  @override
+  String get nu9StepWipe => 'Local wallet removed';
+
+  @override
+  String get nu9TitleChannel => 'Recurring payments';
+
+  @override
+  String get nu9TitleDiversify => 'A separate receiving address';
+
+  @override
+  String get nu9TitleFork => 'Chain reorganization';
+
+  @override
+  String get nu9TitleFull => 'First payment with no ZEC';
+
+  @override
+  String get nu9TitleGift => 'From gift to wallet';
+
+  @override
+  String get nu9TitleGuards => 'Payment checks';
+
+  @override
+  String get nu9TitleMixed => 'Mixed outputs and fees';
+
+  @override
+  String get nu9TitleRelay => 'Sponsored registration';
+
+  @override
+  String get nu9TitleRestore => 'Restore from a backup';
+
+  @override
+  String get nu9TitleShort => 'Pay a short address';
+
+  @override
   String get onboardingAdd => 'Add';
 
   @override

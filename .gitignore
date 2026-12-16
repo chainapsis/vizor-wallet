@@ -37,6 +37,7 @@ copy-review-viewer.html
 
 # Rust
 rust/target/
+rust/nu9/target/
 rust/build/
 
 # Flutter/Dart/Pub related

@@ -6336,6 +6336,350 @@ class AppLocalizationsKo extends AppLocalizations {
   String get networkSettingsTitle => '네‍트‍워‍크 설‍정';
 
   @override
+  String get nu9ActionCheck => '검‍증 실‍행';
+
+  @override
+  String get nu9ActionCreateGift => '선‍물 링‍크 만‍들‍기';
+
+  @override
+  String get nu9ActionErase => '테‍스‍트 지‍갑 삭‍제';
+
+  @override
+  String get nu9ActionFork => '노‍드 분‍리';
+
+  @override
+  String get nu9ActionNext => '다‍음 사‍례';
+
+  @override
+  String get nu9ActionOpenGift => '선‍물 링‍크 열‍기';
+
+  @override
+  String get nu9ActionRejoin => '노‍드 다‍시 연‍결';
+
+  @override
+  String get nu9ActionRelay => '등‍록 지‍원 요‍청';
+
+  @override
+  String get nu9ActionRestore => '지‍갑 복‍구';
+
+  @override
+  String get nu9ActionReview => '수‍수‍료 검‍토';
+
+  @override
+  String get nu9ActionSelf => '등‍록 수‍수‍료 결‍제';
+
+  @override
+  String get nu9ActionSweep => '선‍물 받‍기';
+
+  @override
+  String get nu9ActionSync => '결‍제 찾‍기';
+
+  @override
+  String get nu9HintChannel => '첫 공‍유 비‍밀‍값‍에‍서 결‍제‍마‍다 새 태‍그‍를 만‍들‍어‍요.';
+
+  @override
+  String get nu9HintFee => '거‍스‍름‍돈‍을 포‍함‍한 모‍든 출‍력‍에 전‍달 데‍이‍터‍가 들‍어‍가‍요.';
+
+  @override
+  String get nu9HintFull => '등‍록 전‍에 받‍으‍려‍면 전‍체 키‍를 공‍유‍하‍세‍요.';
+
+  @override
+  String get nu9HintGift =>
+      '링‍크‍를 가‍진 사‍람‍이 선‍물‍을 받‍을 수 있‍어‍요. 링‍크‍를 공‍개‍하‍지 마‍세‍요.';
+
+  @override
+  String get nu9HintQueued =>
+      '릴‍레‍이‍가 수‍수‍료‍를 내‍요. 확‍인 전‍까‍지 짧‍은 주‍소‍는 잠‍겨 있‍어‍요.';
+
+  @override
+  String get nu9HintRecovery => '백‍업‍으‍로 키‍를 다‍시 만‍들‍고 두 구‍간‍을 확‍인‍해‍요.';
+
+  @override
+  String get nu9HintReorg =>
+      '동‍기‍화‍를 일‍시 중‍지‍했‍어‍요. Vizor‍에‍서 새 체‍인‍을 확‍인‍한 후 잔‍액‍에 반‍영‍해‍요.';
+
+  @override
+  String get nu9HintShort => '등‍록 서‍비‍스‍에 주‍소‍를 노‍출‍하‍지 않‍고 키‍를 조‍회‍할 수 있‍어‍요.';
+
+  @override
+  String get nu9LabelActions => '논‍리 작‍업';
+
+  @override
+  String get nu9LabelBoundary => '다‍음 구‍간 시‍작 높‍이';
+
+  @override
+  String get nu9LabelChange => '비‍공‍개 거‍스‍름‍돈';
+
+  @override
+  String get nu9LabelChannel => '채‍널 태‍그';
+
+  @override
+  String get nu9LabelChannelKey => '캐‍시‍된 키';
+
+  @override
+  String get nu9LabelCount => '복‍구‍된 노‍트';
+
+  @override
+  String get nu9LabelDatabase => '지‍갑 데‍이‍터‍베‍이‍스';
+
+  @override
+  String get nu9LabelDelivery => '출‍력‍당 전‍달 데‍이‍터';
+
+  @override
+  String get nu9LabelDepth => '포‍함 후 블‍록 수';
+
+  @override
+  String get nu9LabelDiversifier => '주‍소 인‍덱‍스';
+
+  @override
+  String get nu9LabelEqual => '바‍이‍트 일‍치';
+
+  @override
+  String get nu9LabelErased => '삭‍제‍됨';
+
+  @override
+  String get nu9LabelFee => '비‍공‍개 수‍수‍료';
+
+  @override
+  String get nu9LabelFeeRevision => 'ZIP 317 · 개‍정 4';
+
+  @override
+  String get nu9LabelFiller => '일‍회‍용 ML-KEM 키';
+
+  @override
+  String get nu9LabelFork => '마‍지‍막 공‍통 블‍록';
+
+  @override
+  String get nu9LabelGift => '선‍물 금‍액';
+
+  @override
+  String get nu9LabelGuard => '거‍부‍됨';
+
+  @override
+  String get nu9LabelIndependent => '독‍립 지‍갑';
+
+  @override
+  String get nu9LabelLegacy => '기‍존 방‍식 받‍는 사‍람';
+
+  @override
+  String get nu9LabelLink => '무‍기‍명 링‍크';
+
+  @override
+  String get nu9LabelLive => '실‍시‍간 regtest';
+
+  @override
+  String get nu9LabelMarginal => '작‍업‍당 수‍수‍료';
+
+  @override
+  String get nu9LabelMissing => '필‍수 키 누‍락';
+
+  @override
+  String get nu9LabelNew => '새 키';
+
+  @override
+  String get nu9LabelNoSend => '전‍송‍된 결‍제 없‍음';
+
+  @override
+  String get nu9LabelOriginal => '기‍존 키';
+
+  @override
+  String get nu9LabelOrphan => '교‍체‍된 거‍래';
+
+  @override
+  String get nu9LabelOutputs => '출‍력';
+
+  @override
+  String get nu9LabelOverflow => '초‍과 노‍트';
+
+  @override
+  String get nu9LabelPad => '패‍딩';
+
+  @override
+  String get nu9LabelParity => '맵, 테‍이‍블 및 초‍과 데‍이‍터';
+
+  @override
+  String get nu9LabelPerOutput => '출‍력‍당 작‍업 수';
+
+  @override
+  String get nu9LabelPq => '양‍자 내‍성 받‍는 사‍람';
+
+  @override
+  String get nu9LabelPrivate => '녹‍화 중 숨‍김';
+
+  @override
+  String get nu9LabelProvisional => '미‍확‍정 결‍제';
+
+  @override
+  String get nu9LabelRegistry => '등‍록‍된 키';
+
+  @override
+  String get nu9LabelRelay => '후‍원 릴‍레‍이';
+
+  @override
+  String get nu9LabelRows => 'PIR 행‍의 노‍트';
+
+  @override
+  String get nu9LabelShort => '짧‍은 주‍소';
+
+  @override
+  String get nu9LabelSpan => '검‍색 구‍간';
+
+  @override
+  String get nu9LabelSponsor => '수‍수‍료 부‍담‍자';
+
+  @override
+  String get nu9LabelStopped => 'regtest 검‍증 실‍패';
+
+  @override
+  String get nu9LabelTxs => '거‍래';
+
+  @override
+  String get nu9LabelUnlock => 'QR 잠‍금 해‍제 기‍준';
+
+  @override
+  String get nu9LabelVariant => 'Ironwood · NU9 · 변‍형 2';
+
+  @override
+  String get nu9LabelVerified => '확‍인 완‍료';
+
+  @override
+  String get nu9LabelVerifiedDigest => 'KeyDigest · 검‍증 완‍료';
+
+  @override
+  String get nu9LabelWallet => '사‍용 가‍능 잔‍액';
+
+  @override
+  String nu9PowDifficulty(int bits) {
+    return '$bits‍비‍트';
+  }
+
+  @override
+  String get nu9StepAccount => '새 지‍갑';
+
+  @override
+  String get nu9StepBatch => '지‍원‍받‍은 일‍괄 등‍록 채‍굴 완‍료';
+
+  @override
+  String get nu9StepBurst => '한 행‍에 출‍력 10‍개';
+
+  @override
+  String get nu9StepDowngrade => '다‍운‍그‍레‍이‍드 차‍단';
+
+  @override
+  String get nu9StepFresh => '새 다‍변‍화 키';
+
+  @override
+  String get nu9StepFull => '전‍체 키 요‍청';
+
+  @override
+  String get nu9StepHistory => '모‍든 결‍제 복‍구 완‍료';
+
+  @override
+  String get nu9StepLink => '선‍물 링‍크 충‍전 완‍료';
+
+  @override
+  String get nu9StepLookup => '결‍제 키 조‍회';
+
+  @override
+  String get nu9StepMac => '손‍상‍된 행‍과 힌‍트 거‍부';
+
+  @override
+  String get nu9StepMismatch => '일‍치‍하‍지 않‍는 키 거‍부';
+
+  @override
+  String get nu9StepMixed => '출‍력 3‍개 채‍굴 완‍료';
+
+  @override
+  String get nu9StepOffline => '첫 오‍프‍라‍인 결‍제';
+
+  @override
+  String get nu9StepOpen => '새 지‍갑‍에‍서 열‍기';
+
+  @override
+  String get nu9StepPartition => '노‍드 연‍결 해‍제';
+
+  @override
+  String get nu9StepPaste => '요‍청 확‍인';
+
+  @override
+  String get nu9StepPublished => 'PIR‍에‍서 키 조‍회 가‍능';
+
+  @override
+  String get nu9StepQueue => '릴‍레‍이‍에‍서 키 접‍수';
+
+  @override
+  String get nu9StepQuote => '네‍트‍워‍크 수‍수‍료 검‍토';
+
+  @override
+  String get nu9StepReady => '채‍널 연‍결 완‍료';
+
+  @override
+  String get nu9StepReceive => '사‍용 가‍능‍한 결‍제 금‍액';
+
+  @override
+  String get nu9StepRejoin => '게‍시‍자 동‍기‍화 중';
+
+  @override
+  String get nu9StepRestore => '지‍갑 복‍구 완‍료';
+
+  @override
+  String get nu9StepRetry => '두 노‍드 일‍치';
+
+  @override
+  String get nu9StepSelf => '비‍공‍개 잔‍액‍으‍로 등‍록 완‍료';
+
+  @override
+  String get nu9StepSend => '결‍제 전‍송 완‍료';
+
+  @override
+  String get nu9StepShort => '짧‍은 주‍소 준‍비 완‍료';
+
+  @override
+  String get nu9StepStale => '오‍래‍된 맵 거‍부';
+
+  @override
+  String get nu9StepSweep => '선‍물 전‍액 이‍체 완‍료';
+
+  @override
+  String get nu9StepSync => '채‍널 동‍기‍화 완‍료';
+
+  @override
+  String get nu9StepTag => '채‍널 결‍제';
+
+  @override
+  String get nu9StepWipe => '로‍컬 지‍갑 삭‍제 완‍료';
+
+  @override
+  String get nu9TitleChannel => '반‍복 결‍제';
+
+  @override
+  String get nu9TitleDiversify => '별‍도 받‍는 주‍소';
+
+  @override
+  String get nu9TitleFork => '체‍인 재‍구‍성';
+
+  @override
+  String get nu9TitleFull => 'ZEC 없‍이 첫 결‍제 받‍기';
+
+  @override
+  String get nu9TitleGift => '선‍물‍에‍서 지‍갑‍으‍로';
+
+  @override
+  String get nu9TitleGuards => '결‍제 검‍증';
+
+  @override
+  String get nu9TitleMixed => '혼‍합 출‍력‍과 수‍수‍료';
+
+  @override
+  String get nu9TitleRelay => '등‍록 수‍수‍료 지‍원';
+
+  @override
+  String get nu9TitleRestore => '백‍업‍에‍서 복‍구';
+
+  @override
+  String get nu9TitleShort => '짧‍은 주‍소‍로 보‍내‍기';
+
+  @override
   String get onboardingAdd => '추‍가';
 
   @override

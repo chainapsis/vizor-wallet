@@ -5959,6 +5959,347 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkSettingsTitle => '网络设置';
 
   @override
+  String get nu9ActionCheck => '运行检查';
+
+  @override
+  String get nu9ActionCreateGift => '创建礼物链接';
+
+  @override
+  String get nu9ActionErase => '移除测试钱包';
+
+  @override
+  String get nu9ActionFork => '分离节点';
+
+  @override
+  String get nu9ActionNext => '下一个案例';
+
+  @override
+  String get nu9ActionOpenGift => '打开礼物链接';
+
+  @override
+  String get nu9ActionRejoin => '重新连接节点';
+
+  @override
+  String get nu9ActionRelay => '申请资助';
+
+  @override
+  String get nu9ActionRestore => '恢复钱包';
+
+  @override
+  String get nu9ActionReview => '核对手续费';
+
+  @override
+  String get nu9ActionSelf => '支付注册费';
+
+  @override
+  String get nu9ActionSweep => '领取礼物';
+
+  @override
+  String get nu9ActionSync => '查找付款';
+
+  @override
+  String get nu9HintChannel => '每笔付款都使用由首次共享秘密派生的新标签。';
+
+  @override
+  String get nu9HintFee => '每个输出都包含交付数据，找零也不例外。';
+
+  @override
+  String get nu9HintFull => '分享完整密钥即可在注册前收款。';
+
+  @override
+  String get nu9HintGift => '持有链接即可领取礼物。请勿公开链接。';
+
+  @override
+  String get nu9HintQueued => '中继支付手续费。验证前短地址保持锁定。';
+
+  @override
+  String get nu9HintRecovery => '从备份重新生成密钥并检查两个区段。';
+
+  @override
+  String get nu9HintReorg => '同步已暂停。Vizor 将先检查替换链，再计入余额。';
+
+  @override
+  String get nu9HintShort => '付款人可查询密钥，无需向注册服务透露地址。';
+
+  @override
+  String get nu9LabelActions => '逻辑操作';
+
+  @override
+  String get nu9LabelBoundary => '下一段起始高度';
+
+  @override
+  String get nu9LabelChange => '隐私找零';
+
+  @override
+  String get nu9LabelChannel => '通道标签';
+
+  @override
+  String get nu9LabelChannelKey => '缓存密钥';
+
+  @override
+  String get nu9LabelCount => '已恢复票据';
+
+  @override
+  String get nu9LabelDatabase => '钱包数据库';
+
+  @override
+  String get nu9LabelDelivery => '每个输出的交付数据';
+
+  @override
+  String get nu9LabelDepth => '打包后的区块数';
+
+  @override
+  String get nu9LabelDiversifier => '地址索引';
+
+  @override
+  String get nu9LabelEqual => '字节完全一致';
+
+  @override
+  String get nu9LabelErased => '已移除';
+
+  @override
+  String get nu9LabelFee => '隐私手续费';
+
+  @override
+  String get nu9LabelFeeRevision => 'ZIP 317 · 第 4 版';
+
+  @override
+  String get nu9LabelFiller => '一次性 ML-KEM 密钥';
+
+  @override
+  String get nu9LabelFork => '最后一个共同区块';
+
+  @override
+  String get nu9LabelGift => '礼物金额';
+
+  @override
+  String get nu9LabelGuard => '已拒绝';
+
+  @override
+  String get nu9LabelIndependent => '独立钱包';
+
+  @override
+  String get nu9LabelLegacy => '旧版收款人';
+
+  @override
+  String get nu9LabelLink => '持有者链接';
+
+  @override
+  String get nu9LabelLive => '实时 regtest';
+
+  @override
+  String get nu9LabelMarginal => '每次操作的手续费';
+
+  @override
+  String get nu9LabelMissing => '缺少必需的密钥';
+
+  @override
+  String get nu9LabelNew => '新密钥';
+
+  @override
+  String get nu9LabelNoSend => '未发送付款';
+
+  @override
+  String get nu9LabelOriginal => '原密钥';
+
+  @override
+  String get nu9LabelOrphan => '已替换的交易';
+
+  @override
+  String get nu9LabelOutputs => '输出';
+
+  @override
+  String get nu9LabelOverflow => '溢出票据';
+
+  @override
+  String get nu9LabelPad => '填充';
+
+  @override
+  String get nu9LabelParity => '映射、表和溢出数据';
+
+  @override
+  String get nu9LabelPerOutput => '每个输出的操作数';
+
+  @override
+  String get nu9LabelPq => '后量子收款人';
+
+  @override
+  String get nu9LabelPrivate => '录制期间已隐藏';
+
+  @override
+  String get nu9LabelProvisional => '待结算付款';
+
+  @override
+  String get nu9LabelRegistry => '已注册密钥';
+
+  @override
+  String get nu9LabelRelay => '资助中继';
+
+  @override
+  String get nu9LabelRows => 'PIR 行中的票据';
+
+  @override
+  String get nu9LabelShort => '短地址';
+
+  @override
+  String get nu9LabelSpan => '发现区段';
+
+  @override
+  String get nu9LabelSponsor => '手续费支付方';
+
+  @override
+  String get nu9LabelStopped => 'regtest 检查失败';
+
+  @override
+  String get nu9LabelTxs => '交易';
+
+  @override
+  String get nu9LabelUnlock => 'QR 码解锁阈值';
+
+  @override
+  String get nu9LabelVariant => 'Ironwood · NU9 · 变体 2';
+
+  @override
+  String get nu9LabelVerified => '已验证';
+
+  @override
+  String get nu9LabelVerifiedDigest => 'KeyDigest · 已验证';
+
+  @override
+  String get nu9LabelWallet => '可用余额';
+
+  @override
+  String nu9PowDifficulty(int bits) {
+    return '$bits 位';
+  }
+
+  @override
+  String get nu9StepAccount => '新钱包';
+
+  @override
+  String get nu9StepBatch => '代付批次已打包';
+
+  @override
+  String get nu9StepBurst => '同一行的 10 个输出';
+
+  @override
+  String get nu9StepDowngrade => '已阻止降级';
+
+  @override
+  String get nu9StepFresh => '新的多样化密钥';
+
+  @override
+  String get nu9StepFull => '完整密钥请求';
+
+  @override
+  String get nu9StepHistory => '已恢复全部付款';
+
+  @override
+  String get nu9StepLink => '礼物链接已充值';
+
+  @override
+  String get nu9StepLookup => '查询支付密钥';
+
+  @override
+  String get nu9StepMac => '已拒绝损坏的行和提示';
+
+  @override
+  String get nu9StepMismatch => '已拒绝不匹配的密钥';
+
+  @override
+  String get nu9StepMixed => '3 个输出已打包';
+
+  @override
+  String get nu9StepOffline => '首笔离线付款';
+
+  @override
+  String get nu9StepOpen => '用新钱包打开';
+
+  @override
+  String get nu9StepPartition => '节点已断开';
+
+  @override
+  String get nu9StepPaste => '验证请求';
+
+  @override
+  String get nu9StepPublished => '可通过 PIR 查询密钥';
+
+  @override
+  String get nu9StepQueue => '中继已接受密钥';
+
+  @override
+  String get nu9StepQuote => '核对网络手续费';
+
+  @override
+  String get nu9StepReady => '通道已建立';
+
+  @override
+  String get nu9StepReceive => '款项可用';
+
+  @override
+  String get nu9StepRejoin => '发布端正在同步';
+
+  @override
+  String get nu9StepRestore => '钱包已恢复';
+
+  @override
+  String get nu9StepRetry => '两个节点已同步';
+
+  @override
+  String get nu9StepSelf => '已用隐私资金支付注册费';
+
+  @override
+  String get nu9StepSend => '已发送付款';
+
+  @override
+  String get nu9StepShort => '短地址已就绪';
+
+  @override
+  String get nu9StepStale => '已拒绝过期映射';
+
+  @override
+  String get nu9StepSweep => '礼物已全部转入';
+
+  @override
+  String get nu9StepSync => '通道已同步';
+
+  @override
+  String get nu9StepTag => '通道付款';
+
+  @override
+  String get nu9StepWipe => '已移除本地钱包';
+
+  @override
+  String get nu9TitleChannel => '定期付款';
+
+  @override
+  String get nu9TitleDiversify => '独立收款地址';
+
+  @override
+  String get nu9TitleFork => '链重组';
+
+  @override
+  String get nu9TitleFull => '没有 ZEC 也能首次收款';
+
+  @override
+  String get nu9TitleGift => '从礼物到钱包';
+
+  @override
+  String get nu9TitleGuards => '付款检查';
+
+  @override
+  String get nu9TitleMixed => '混合输出与手续费';
+
+  @override
+  String get nu9TitleRelay => '代付注册费';
+
+  @override
+  String get nu9TitleRestore => '从备份恢复';
+
+  @override
+  String get nu9TitleShort => '向短地址付款';
+
+  @override
   String get onboardingAdd => '添加';
 
   @override
