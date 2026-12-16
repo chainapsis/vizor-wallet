@@ -1158,11 +1158,27 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
     final dbPath = await getWalletDbPath();
     secretGuard.check();
-    final endpoint = await ref
+    final endpointPreference = ref.read(rpcEndpointFailoverProvider).primary;
+    var endpoint = await ref
         .read(rpcEndpointFailoverProvider.notifier)
         .ensureReady();
     secretGuard.check();
     if (await abortRequested()) return aborted();
+
+    Future<void> refreshRetryEndpoint() async {
+      if (await abortRequested() || !owner.mounted) {
+        throw const _SendAborted();
+      }
+      // Failover keeps the same primary config object. A manual settings
+      // change replaces it and must stop the payment.
+      final route = ref.read(rpcEndpointFailoverProvider);
+      if (!identical(route.primary, endpointPreference) ||
+          route.current.networkName != endpoint.networkName) {
+        throw StateError('Endpoint settings changed during payment retry.');
+      }
+      endpoint = route.current;
+    }
+
     var saplingParams = await loadSaplingParamsStatus();
 
     if (args.needsSaplingParams) {
@@ -1304,6 +1320,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         broadcastMessageForFallback = result.message;
       } else if (keystone!.quantumSafe) {
         final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
@@ -1330,19 +1347,13 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               await syncNotifier.catchUpToTip(
                 accountUuid: args.proposalAccountUuid,
               );
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
+              await refreshRetryEndpoint();
               // The wallet balance can be ready while PQ history is still behind.
               await ref
                   .read(quantumSafeDiscoveryProvider)
                   .refresh(args.proposalAccountUuid);
             },
-            beforeRetry: () async {
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
-            },
+            beforeRetry: refreshRetryEndpoint,
           );
         } on _SendAborted {
           return aborted();
@@ -1576,9 +1587,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               accountUuid: args.proposalAccountUuid,
             );
             if (ledgerBonsai) {
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
+              await refreshRetryEndpoint();
               // The block scan can finish before PQ discovery. Refresh the
               // index before Rust rechecks the same reviewed proposal.
               await ref
@@ -1586,13 +1595,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                   .refresh(args.proposalAccountUuid);
             }
           },
-          // Without this, a send left during the catch-up would still sign and
-          // broadcast when the Linux secret guard is off.
-          beforeRetry: () async {
-            if (await abortRequested() || !ref.context.mounted) {
-              throw const _SendAborted();
-            }
-          },
+          beforeRetry: refreshRetryEndpoint,
         );
       } on _SendAborted {
         return aborted();
