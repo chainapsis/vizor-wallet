@@ -416,9 +416,9 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap();
     let (a, fee) = quote(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
     assert_eq!(a, 100_000);
-    assert_eq!(fee, 53_000);
+    assert_eq!(fee, 10_000);
     let (max, max_fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, max_fee), (947_000, 53_000));
+    assert_eq!((max, max_fee), (990_000, 10_000));
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pq_transparent_keys WHERE scope=0 AND issued=1",
@@ -762,7 +762,7 @@ fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
         public_key: key.public_key,
         origin: pq_key_origin(&fp, account, &key),
     }];
-    let rule = transparent_fee_rule(height, &inputs, &to).unwrap();
+    let rule = shielded::rule(height).unwrap();
     for amount in [
         PaymentAmount::Max,
         PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
@@ -795,7 +795,7 @@ fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
 }
 
 #[test]
-fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
+fn test_networks_quote_quantum_safe_inputs_at_zip317_revision_3() {
     let f = Fixture::new();
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
@@ -810,7 +810,7 @@ fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
         };
         *outpoint = OutPoint::new([i as u8; 32], 0);
     }
-    let rule = transparent_fee_rule(21.into(), &coins, &to).unwrap();
+    let rule = shielded::rule(21.into()).unwrap();
     for amount in [
         PaymentAmount::Max,
         PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
@@ -825,7 +825,7 @@ fn pre_discount_relay_fee_rounds_pq_bytes_once_for_the_selected_set() {
             &rule,
         )
         .unwrap();
-        assert_eq!(q.fee.into_u64(), 422_000);
+        assert_eq!(q.fee.into_u64(), 80_000);
         assert_eq!(q.pczt.fee().unwrap(), q.fee);
     }
 }
@@ -881,13 +881,13 @@ fn exact_payment_leaves_unneeded_legacy_inputs_untouched() {
                 &to,
                 PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
                 None,
-                &transparent_fee_rule(21.into(), coins, &to)?,
+                &shielded::rule(21.into()).unwrap(),
             )
         },
     )
     .unwrap();
     assert_eq!(quote.recipient_value.into_u64(), 100_000);
-    assert_eq!(quote.fee.into_u64(), 53_000);
+    assert_eq!(quote.fee.into_u64(), 10_000);
     assert_eq!(quote.pczt.fee().unwrap(), quote.fee);
     assert_eq!(source.selected.len(), 1);
     assert!(source.legacy.is_empty());
@@ -926,7 +926,7 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
-    assert_eq!((max, fee), (2_944_000, 56_000));
+    assert_eq!((max, fee), (2_987_000, 13_000));
     propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
 }
 
@@ -956,7 +956,7 @@ fn explicit_transparent_funding_never_reuses_quantum_safe_coins() {
     super::super::pczt::discard_proposal(p.proposal_id, "vault-in").unwrap();
     // Ordinary Send retains the existing mixed-input Max behavior.
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, fee), (2_946_000, 54_000));
+    assert_eq!((max, fee), (2_989_000, 11_000));
 }
 
 #[test]
@@ -1099,7 +1099,7 @@ fn explicit_pq_funding_never_borrows_legacy_inputs() {
     assert!(!request.pq_keys.is_empty());
     discard(p.proposal_id, "pq-only").unwrap();
     let (max, fee) = quote(f.path(), &f.uuid, &f.address, None).unwrap();
-    assert_eq!((max, fee), (2_946_000, 54_000));
+    assert_eq!((max, fee), (2_989_000, 11_000));
 }
 
 #[test]
@@ -2069,7 +2069,7 @@ fn quote_coins(
         &to,
         amount,
         None,
-        &transparent_fee_rule(21.into(), coins, &to)?,
+        &shielded::rule(21.into()).unwrap(),
     )
 }
 
@@ -2204,6 +2204,7 @@ fn oversized_withdrawal_offers_the_highest_net_amount_that_requotes() {
     let id = keys::parse_account_uuid(&f.uuid).unwrap();
     let height = 21.into();
     let to = shielded::destination(&db, id, &f.ironwood_address(), height).unwrap();
+    let rule = shielded::rule(height).unwrap();
     let quote = |coins: &[SelectedCoin], amount| {
         payment::propose(
             &WalletNetwork::Regtest,
@@ -2212,19 +2213,21 @@ fn oversized_withdrawal_offers_the_highest_net_amount_that_requotes() {
             &to,
             amount,
             None,
-            &transparent_fee_rule(height, coins, &to)?,
+            &rule,
         )
     };
-    // At 52,677 zats the 32-input quote leaves 13 zats of dust when
-    // quoted exactly against the first coin. At 30,000 each extra coin
-    // costs more to spend than it contributes.
     for (device, second, rest, count, expected) in [
-        (Device::Ledger, 52_677, 52_677, 16, 945_155),
-        (Device::Keystone, 52_677, 52_677, 7, 945_062),
-        (Device::Ledger, 30_000, 30_000, 1, 945_000),
-        (Device::Keystone, 30_000, 30_000, 1, 945_000),
+        // Revision 3 rounds the combined input size. At 9,903 zats per
+        // extra coin the best prefix has 25 inputs. Using all 32 leaves
+        // 7 zats of dust when the amount is re-quoted against one coin.
+        (Device::Ledger, 9_903, 9_903, 25, 988_672),
+        // Within Keystone's limit only the second coin adds net value.
+        (Device::Keystone, 10_010, 9_996, 2, 988_010),
+        // Every extra coin costs more to spend than it contributes.
+        (Device::Ledger, 9_000, 9_000, 1, 988_000),
+        (Device::Keystone, 9_000, 9_000, 1, 988_000),
         // The second coin exactly covers its additional fee. Prefer one.
-        (Device::Ledger, 53_000, 30_000, 1, 945_000),
+        (Device::Ledger, 10_000, 9_000, 1, 988_000),
     ] {
         let mut inputs = Inputs {
             selected: pq_coins(51),
