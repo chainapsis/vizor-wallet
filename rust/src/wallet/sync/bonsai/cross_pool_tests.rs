@@ -1104,7 +1104,7 @@ mod keystone_payments {
         let server =
             CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
         let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
-        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
             .unwrap()
             .unwrap();
         let signed = sign(&request, &f.seed);
@@ -1112,12 +1112,12 @@ mod keystone_payments {
         let url = format!("http://{}", offline.local_addr().unwrap());
         drop(offline);
         let Err(failure) =
-            keystone::finish(f.path(), &url, p.proposal_id, "send", signed.clone()).await
+            keystone::finish(f.path(), &url, p.proposal_id, "send", signed.clone(), None).await
         else {
             panic!("Sent without a connection")
         };
         assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
-        let result = keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed)
+        let result = keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed, None)
             .await
             .unwrap();
         assert_eq!(result.status, "broadcasted", "{:?}", result.message);
