@@ -4,6 +4,7 @@ import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../widgets/post_quantum_home.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 // ignore_for_file: unused_element, unused_field
 
 import '../../../core/l10n/l10n.dart';
@@ -679,6 +680,10 @@ class _HomePaneState extends ConsumerState<_HomePane> {
         : widget.sync.displayTotalBalance > BigInt.zero;
     final hasVaultBalance =
         (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+    // Ordinary Send spends only Shielded, so a known balance held only in the
+    // vault opens the vault's Send.
+    final sendFromVault =
+        widget.sync.hasDisplayBalance && !hasBalance && hasVaultBalance;
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;
@@ -731,7 +736,10 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       notice: notice,
       onTogglePrivacyMode: widget.onTogglePrivacyMode,
       onShieldBalancePressed: widget.onShieldBalancePressed,
-      onSend: () => context.push('/send'),
+      onSend: () => context.push(
+        '/send',
+        extra: sendFromVault ? vaultSendPrefill() : null,
+      ),
       onReceive: () => context.push('/receive'),
       onPay: payAvailable ? _openPay : null,
       onActivity: () => context.push('/activity'),

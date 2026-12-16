@@ -33,6 +33,7 @@ import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/receive_screen.dart';
+import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/pay_selected_asset_store.dart';
@@ -429,6 +430,30 @@ void main() {
       find.byKey(const ValueKey('home_desktop_receive_first_button')),
       findsNothing,
     );
+  });
+
+  testWidgets('Send on a vault-only wallet opens the vault Send', (
+    tester,
+  ) async {
+    final extra = await _sendExtraFromHome(tester, _vaultOnlySyncState);
+
+    expect(extra, isA<SendPrefillArgs>());
+    expect((extra! as SendPrefillArgs).fromVault, isTrue);
+  });
+
+  testWidgets('Send with Shielded and vault funds opens the ordinary Send', (
+    tester,
+  ) async {
+    final extra = await _sendExtraFromHome(
+      tester,
+      _vaultOnlySyncState.copyWith(
+        orchardBalance: BigInt.from(100000000),
+        spendableBalance: BigInt.from(100000000),
+        totalBalance: BigInt.from(100000000),
+      ),
+    );
+
+    expect(extra, isNull);
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -2583,6 +2608,33 @@ class _EmptyLedgerSignedOperationService
 
   @override
   Future<void> acknowledge(String operationId) => throw UnimplementedError();
+}
+
+/// Taps Home's Send for a quantum-safe account and returns the `/send` extra.
+Future<Object?> _sendExtraFromHome(WidgetTester tester, SyncState sync) async {
+  Object? extra;
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: '/send',
+        builder: (_, state) {
+          extra = state.extra;
+          return const Text('send route');
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    _appHarness('/home', router: router, syncState: sync, quantumSafe: true),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('home_desktop_send_button')));
+  await tester.pumpAndSettle();
+  expect(find.text('send route'), findsOneWidget);
+  return extra;
 }
 
 Future<void> _pumpUntilPresent(WidgetTester tester, Finder finder) async {

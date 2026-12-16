@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/post_quantum_home.dart';
+import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../providers/home_activity_state.dart';
 import '../../providers/home_initialization_provider.dart';
@@ -1153,10 +1154,16 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
         ? sync.displayOrchardBalance + sync.displayOrchardPendingBalance
         : sync.displayShieldedBalance;
     final transparentBalance = TransparentBalanceDisplay.of(sync);
-    final hasBalance =
+    final hasOrdinaryBalance =
         shieldedBalance > BigInt.zero ||
-        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
+        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero;
+    final hasVaultBalance =
         (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+    final hasBalance = hasOrdinaryBalance || hasVaultBalance;
+    // Ordinary Send spends only Shielded, so a known balance held only in the
+    // vault opens the vault's Send.
+    final sendFromVault =
+        sync.hasDisplayBalance && !hasOrdinaryBalance && hasVaultBalance;
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
       shieldedBalance,
@@ -1361,7 +1368,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                                 ? null
                                 : () {
                                     unawaited(AppHaptics.action());
-                                    _pushUsedScreen('/send');
+                                    _pushUsedScreen(
+                                      '/send',
+                                      extra: sendFromVault
+                                          ? vaultSendPrefill()
+                                          : null,
+                                    );
                                   },
                             leading: const _ButtonIcon(AppIcons.plane),
                             height: _mobileHomeActionButtonHeight(context),

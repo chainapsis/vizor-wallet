@@ -4,11 +4,20 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/navigation/mobile_destinations.dart';
+import '../send/models/send_prefill_args.dart';
+import '../send/services/send_flow.dart';
 
 const kQuantumSafeStorageRoute = '/settings/quantum-safe-storage';
 const kQuantumSafeHowItWorksRoute = '$kQuantumSafeStorageRoute/how-it-works';
 const kQuantumSafeMoveInRoute = '$kQuantumSafeStorageRoute/move-in';
 const kQuantumSafeBeforeMoveRoute = '$kQuantumSafeMoveInRoute/before';
+
+/// The `/send` extra that opens Send on the vault's funds.
+SendPrefillArgs vaultSendPrefill() => SendPrefillArgs(
+  id: newSendFlowId(),
+  source: kPostQuantumVaultPrefillSource,
+  address: '',
+);
 
 bool _containsVault(List<RouteMatchBase> matches) => matches.any((match) {
   if (match is ImperativeRouteMatch) {
