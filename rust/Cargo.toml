@@ -32,7 +32,7 @@ flutter_rust_bridge = { version = "=2.11.1", default-features = false, features 
 
 # Common uses the Zakura script fork; keep the upstream lib name.
 zcash_script = { package = "zakura-zcash-script", version = "=0.0.4" }
-voting-crypto-deps = { version = "=0.6.1-rc.1" }
+voting-crypto-deps = { version = "=0.6.1-rc.2" }
 sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.1-rc.2", default-features = false, features = ["circuit"] }
 uuid = "1.1"
 zip32 = "0.2"
@@ -160,7 +160,7 @@ version = "=0.2.0-rc.6"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.5.2-rc.1"
+version = "=5.5.2-rc.2"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -244,7 +244,7 @@ version = "=0.2.0-rc.6"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.5.2-rc.1"
+version = "=5.5.2-rc.2"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -267,7 +267,7 @@ features = ["receiver-crypto"]
 version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
-version = "=0.10.1-rc.1"
+version = "=0.10.1-rc.2"
 default-features = false
 features = ["zakura"]
 
