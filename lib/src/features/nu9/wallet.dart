@@ -334,15 +334,21 @@ class Nu9Wallet {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    await _worker.stdin.close();
-    await _lines.cancel();
-    await _worker.exitCode.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () {
-        _worker.kill();
-        return -1;
-      },
-    );
-    if (await _root.exists()) await _root.delete(recursive: true);
+    try {
+      await _worker.stdin.close();
+      await _lines.cancel();
+      final status = await _worker.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          _worker.kill(ProcessSignal.sigkill);
+          return _worker.exitCode;
+        },
+      );
+      if (status != 0) {
+        throw StateError('NU9 wallet worker exited with $status.');
+      }
+    } finally {
+      if (await _root.exists()) await _root.delete(recursive: true);
+    }
   }
 }

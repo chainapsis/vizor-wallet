@@ -89,8 +89,9 @@ class _SessionState extends State<_Session> {
         await widget.wallet.close();
         stdout.writeln('NU9_DONE');
         await stdout.flush();
-        await windowManager.destroy();
-        return;
+        // Match SigningShutdownHost on Linux. Destroying the GTK window
+        // during presentation tears down Flutter's implicit view too early.
+        exit(0);
       }
       final scenario = Scenario.values[index];
       final stage = scenario.steps[step];
