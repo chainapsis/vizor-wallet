@@ -50,9 +50,11 @@ import '../../address_book/widgets/address_book_contact_picker_modal.dart';
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
 import '../models/send_prefill_args.dart';
 import '../models/send_scan_result.dart';
+import '../services/note_consolidation_service.dart';
 import '../services/send_amount_conversion.dart';
 import '../services/send_flow.dart';
 import '../services/send_proving_key_warmup.dart';
+import '../widgets/consolidate_notes_dialog.dart';
 import '../widgets/send_recipient_input_formatter.dart';
 import '../widgets/send_recipient_resolver.dart';
 import '../widgets/transparent_inputs_option.dart';
@@ -245,6 +247,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool _messageExpanded = false;
   bool _contactPickerOpen = false;
   String? _error;
+  TxLimitExceededInfo? _txLimitExceeded;
+  bool _isConsolidationModalOpen = false;
   String _addressType = '';
   String? _texAddress;
   bool _requiresTransparentInputs = false;
@@ -428,6 +432,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     _isResolvingMax = false;
     _maxQuote = null;
     _error = null;
+    _txLimitExceeded = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(_validateAddress());
@@ -443,6 +448,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     // being prepared is not an edit, and the proposal already checked the
     // balance, so leave it alone, as the mobile screen does.
     if (!_isSending &&
+        !_isConsolidationModalOpen &&
         (oldWidget.poolBalances != widget.poolBalances ||
             oldWidget.spendableBalance != widget.spendableBalance ||
             oldWidget.displaySpendableBalance !=
@@ -534,6 +540,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _requiresTransparentInputs = false;
       _addressWrongNetwork = false;
       _error = null;
+      _txLimitExceeded = null;
       if (_isMaxMode) {
         _validateSeq++;
         _maxSeq++;
@@ -615,6 +622,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         _isResolvingMax = false;
         _maxQuote = null;
         _error = null;
+        _txLimitExceeded = null;
+      });
+    } else if (_txLimitExceeded != null) {
+      setState(() {
+        _error = null;
+        _txLimitExceeded = null;
       });
     }
     setState(() => _amountText = _amountController.text.trim());
@@ -632,6 +645,12 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         _isResolvingMax = false;
         _maxQuote = null;
         _error = null;
+        _txLimitExceeded = null;
+      });
+    } else if (_txLimitExceeded != null) {
+      setState(() {
+        _error = null;
+        _txLimitExceeded = null;
       });
     }
     setState(() {
@@ -893,6 +912,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return null;
   }
 
+  bool get _canConsolidateCurrentLimit =>
+      !_isSending && (_txLimitExceeded?.consolidatable ?? false);
+
   bool get _canReview =>
       !_isSending &&
       !_isResolvingMax &&
@@ -900,7 +922,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _isAmountValid &&
       (!_isMaxMode || _hasCurrentMaxQuote) &&
       _memoError == null &&
-      (_isShieldedAddress || _effectiveMemo.isEmpty);
+      (_isShieldedAddress || _effectiveMemo.isEmpty) &&
+      _txLimitExceeded == null;
 
   /// The total the last validation found above the spendable balance but
   /// within reach of funds still confirming; null when it fit or cannot.
@@ -968,6 +991,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _isMaxMode = true;
       _maxQuote = null;
       _error = null;
+      _txLimitExceeded = null;
     });
     _scheduleMaxEstimate(immediate: true);
   }
@@ -992,6 +1016,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _isResolvingMax = preconditionError == null;
       _amountError = preconditionError ?? '';
       _error = null;
+      _txLimitExceeded = null;
     });
 
     if (preconditionError != null) return;
@@ -1098,6 +1123,20 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           _isResolvingMax = false;
           _amountError = '';
         });
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _isResolvingMax = false;
+          _maxQuote = null;
+          _amountError = null;
+          _txLimitExceeded = txLimit;
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+        });
+        if (txLimit.consolidatable) {
+          unawaited(_openConsolidateNotesModal(txLimit));
+        }
         return;
       }
       final msg = e.toString().toLowerCase();
@@ -1215,14 +1254,21 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       final totalNeeded = zatoshi + fee;
       if (totalNeeded > _availableBalanceForCurrentAddress) {
         final feeText = ZecAmount.fromZatoshi(fee).fee.toString();
-        setState(
-          () => _setAmountShortfall(
+        setState(() {
+          _setAmountShortfall(
             totalNeeded,
             _insufficientBalanceWithFeeText(feeText),
-          ),
-        );
+          );
+          _txLimitExceeded = null;
+        });
       } else {
-        setState(() => _amountError = null);
+        setState(() {
+          _amountError = null;
+          if (_txLimitExceeded != null) {
+            _txLimitExceeded = null;
+            _error = null;
+          }
+        });
       }
     } catch (e) {
       if (!mounted || seq != _validateSeq) return;
@@ -1242,6 +1288,16 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
             privacyModeEnabled: ref.read(privacyModeProvider),
           );
           _amountSignerLimit = signerLimit;
+          _txLimitExceeded = null;
+        });
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _amountError = null;
+          _txLimitExceeded = txLimit;
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
         });
         return;
       }
@@ -1273,7 +1329,110 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return prefill;
   }
 
+  Future<void> _openConsolidateNotesModal(TxLimitExceededInfo limitInfo) async {
+    if (_isConsolidationModalOpen) return;
+    final accountUuid = widget.activeAccountUuid;
+    if (accountUuid == null || !mounted) return;
+    _isConsolidationModalOpen = true;
+    final syncNotifier = ref.read(syncProvider.notifier);
+    final isHardware = ref
+        .read(accountProvider.notifier)
+        .isHardwareAccount(accountUuid);
+    SendReviewArgs? hardwareReviewArgs;
+
+    late final ConsolidateNotesModalOutcome outcome;
+    try {
+      outcome = await showConsolidateNotesModal(
+        context: context,
+        accountUuid: accountUuid,
+        limitInfo: limitInfo,
+        isHardware: isHardware,
+        onStartHardwareBatch: isHardware
+            ? ({
+                required proposal,
+                required sendFlowId,
+                required ownUnifiedAddress,
+                required targetNotesMax,
+                required priorPendingOutputsCount,
+              }) async {
+                hardwareReviewArgs = SendReviewArgs(
+                  proposalId: proposal.proposalId,
+                  sendFlowId: sendFlowId,
+                  proposalAccountUuid: accountUuid,
+                  address: ownUnifiedAddress,
+                  addressType: 'unified',
+                  amountZatoshi: proposal.outputZatoshi,
+                  feeZatoshi: proposal.feeZatoshi,
+                  needsSaplingParams: false,
+                  flowKind: SendFlowKind.consolidation,
+                  consolidationTargetNotesMax: targetNotesMax,
+                  consolidationPriorPendingOutputsCount:
+                      priorPendingOutputsCount,
+                  consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+                  consolidationNeedsMoreAfterConfirmation:
+                      proposal.needsMoreAfterConfirmation,
+                );
+                return const ConsolidateNotesHardwareBatchResult.handedOff();
+              }
+            : null,
+      );
+    } finally {
+      _isConsolidationModalOpen = false;
+    }
+
+    if (outcome == ConsolidateNotesModalOutcome.handedOffToHardware &&
+        hardwareReviewArgs != null) {
+      final reviewArgs = hardwareReviewArgs!;
+      if (!mounted) {
+        await discardSendProposal(
+          proposalId: reviewArgs.proposalId,
+          sendFlowId: reviewArgs.sendFlowId,
+          logContext: 'Send(consolidation-hardware-unmounted)',
+          syncNotifier: syncNotifier,
+          accountUuid: accountUuid,
+        );
+        return;
+      }
+      ref.read(sendStatusRoutePayloadProvider.notifier).retain(reviewArgs);
+      await context.push(
+        sendReviewRouteLocation(reviewArgs.sendFlowId),
+        extra: reviewArgs,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    if (outcome == ConsolidateNotesModalOutcome.completed) {
+      if (_isMaxMode) {
+        // Do not immediately recompute Send Max against the temporarily
+        // reduced unconfirmed balance after broadcasting consolidation batches.
+        setState(() {
+          _txLimitExceeded = null;
+          _isMaxMode = false;
+          _maxQuote = null;
+          _isResolvingMax = false;
+          _error = context.l10n.sendConsolidateSentWaitMaxNotice(
+            kNoteConsolidationConfirmations,
+          );
+        });
+      } else {
+        setState(() {
+          _error = null;
+          _txLimitExceeded = null;
+        });
+        if (_amountText.trim().isNotEmpty) {
+          unawaited(_validateAmount());
+        }
+      }
+    }
+  }
+
   Future<void> _openReview() async {
+    final existingLimit = _txLimitExceeded;
+    if (existingLimit != null && existingLimit.consolidatable) {
+      await _openConsolidateNotesModal(existingLimit);
+      return;
+    }
     final syncNotifier = ref.read(syncProvider.notifier);
     final proposalAccountUuid = widget.activeAccountUuid;
     final recipientRevision = _addressSeq;
@@ -1282,6 +1441,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     setState(() {
       _isSending = true;
       _error = null;
+      _txLimitExceeded = null;
     });
 
     BigInt? activeProposalId;
@@ -1388,6 +1548,18 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       if (!mounted ||
           recipientRevision != _addressSeq ||
           amountRevision != _validateSeq) {
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _txLimitExceeded = txLimit;
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+          _isSending = false;
+        });
+        if (txLimit.consolidatable) {
+          unawaited(_openConsolidateNotesModal(txLimit));
+        }
         return;
       }
       setState(() {
@@ -1624,11 +1796,20 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                             )
                           : AppButton(
                               key: const ValueKey('send_review_button'),
-                              onPressed: _canReview ? _openReview : null,
+                              onPressed: _canConsolidateCurrentLimit
+                                  ? () => unawaited(
+                                      _openConsolidateNotesModal(
+                                        _txLimitExceeded!,
+                                      ),
+                                    )
+                                  : _canReview
+                                  ? _openReview
+                                  : null,
                               variant: AppButtonVariant.primary,
                               minWidth: _SendComposeLayout.reviewButtonWidth,
                               constrainContent: true,
-                              trailing: _isSending
+                              trailing:
+                                  _isSending || _canConsolidateCurrentLimit
                                   ? null
                                   : const AppIcon(AppIcons.chevronForward),
                               child: _isSending
@@ -1640,7 +1821,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                       ),
                                     )
                                   : Text(
-                                      _reviewButtonLabel,
+                                      _canConsolidateCurrentLimit
+                                          ? context.l10n.sendConsolidateAction
+                                          : _reviewButtonLabel,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -1740,6 +1923,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                         _requiresTransparentInputs = false;
                                         _addressWrongNetwork = false;
                                         _error = null;
+                                        _txLimitExceeded = null;
                                         if (_isMaxMode) {
                                           _validateSeq++;
                                           _maxSeq++;
@@ -1852,6 +2036,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                 _maxQuote = null;
                                 _amountError = '';
                                 _error = null;
+                                _txLimitExceeded = null;
                               });
                             },
                           ),
@@ -1920,6 +2105,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                 ),
                                 onChanged: (_) => setState(() {
                                   _error = null;
+                                  _txLimitExceeded = null;
                                 }),
                                 showClearButton: true,
                                 clearButtonRequiresText: false,
@@ -1929,6 +2115,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                   setState(() {
                                     _messageExpanded = false;
                                     _error = null;
+                                    _txLimitExceeded = null;
                                   });
                                   if (_isMaxMode) {
                                     _scheduleMaxEstimate();

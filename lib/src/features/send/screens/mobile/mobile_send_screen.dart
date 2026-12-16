@@ -67,10 +67,12 @@ import '../../models/send_prefill_args.dart';
 import '../../models/send_recipient_target.dart';
 import '../../widgets/transparent_inputs_option.dart';
 import '../../models/send_scan_result.dart';
+import '../../services/note_consolidation_service.dart';
 import '../../services/send_flow.dart';
 import '../../services/send_amount_conversion.dart';
 import '../../services/recent_send_recipients.dart';
 import '../../services/send_proving_key_warmup.dart';
+import '../../widgets/consolidate_notes_dialog.dart';
 import '../../widgets/send_recipient_input_formatter.dart';
 import '../../widgets/send_recipient_resolver.dart';
 import '../../widgets/send_review_layout.dart' show SendReviewContactRecipient;
@@ -705,6 +707,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // Failure state.
   String? _error;
+  TxLimitExceededInfo? _txLimitExceeded;
+  bool _isConsolidationSheetOpen = false;
 
   @override
   void initState() {
@@ -1479,6 +1483,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     _isRefreshingReviewFee = false;
     _reviewFeeRetryAvailable = false;
     _reviewFeeNotice = null;
+    _txLimitExceeded = null;
   }
 
   bool get _hasCurrentReviewFeeQuote {
@@ -1615,6 +1620,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _reviewFeeQuote = null;
       _reviewFeeRetryAvailable = false;
       _reviewFeeNotice = null;
+      _txLimitExceeded = null;
       _amountError = preconditionError ?? '';
       if (preconditionError != null) {
         _feeZatoshi = null;
@@ -1712,6 +1718,26 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           _isResolvingMax = false;
           _amountError = '';
         });
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _isResolvingMax = false;
+          _maxQuote = null;
+          _feeZatoshi = null;
+          _txLimitExceeded = txLimit;
+          _amountError = txLimit.consolidatable
+              ? context.l10n.sendConsolidateCtaFirst
+              : context.l10n.sendTrySmallerAmount;
+          _reviewFeeNotice = friendlyTxLimitExceededMessage(
+            context.l10n,
+            txLimit,
+          );
+        });
+        if (txLimit.consolidatable) {
+          unawaited(_openConsolidateNotesSheet(txLimit));
+        }
         return;
       }
       final msg = e.toString().toLowerCase();
@@ -1837,10 +1863,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       if (fee == null) return;
       if (!isCurrent()) return;
       if (zatoshi + fee > _spendable) {
-        setState(() => _setAmountShortfall(zatoshi + fee));
+        setState(() {
+          _setAmountShortfall(zatoshi + fee);
+          _txLimitExceeded = null;
+        });
       } else {
         setState(() {
           _amountError = null;
+          _txLimitExceeded = null;
           _feeZatoshi = fee;
           _reviewFeeQuote = _MobileSendFeeQuote(
             accountUuid: accountUuid,
@@ -1868,6 +1898,21 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         setState(() {
           _amountError = '';
           _amountSignerLimit = limit;
+          _txLimitExceeded = null;
+        });
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _txLimitExceeded = txLimit;
+          _amountError = txLimit.consolidatable
+              ? context.l10n.sendConsolidateCtaFirst
+              : context.l10n.sendTrySmallerAmount;
+          _reviewFeeNotice = friendlyTxLimitExceededMessage(
+            context.l10n,
+            txLimit,
+          );
         });
         return;
       }
@@ -1923,8 +1968,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       (parseZecAmount(_amountText.trim()) ?? BigInt.zero) > BigInt.zero &&
       (!_isMaxMode || _hasCurrentMaxQuote);
 
+  bool get _canConsolidateCurrentLimit =>
+      _txLimitExceeded?.consolidatable ?? false;
+
   String get _amountCtaLabel {
     if (_isResolvingMax) return context.l10n.sendCalculatingMax;
+    if (_canConsolidateCurrentLimit) return context.l10n.sendConsolidateAction;
     if (_amountReady) return context.l10n.commonReviewAndFinish;
 
     final wait = _amountWait;
@@ -1935,6 +1984,200 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       return error;
     }
     return context.l10n.sendAmountCtaEnterAmount;
+  }
+
+  Future<void> _openConsolidateNotesSheet(TxLimitExceededInfo limitInfo) async {
+    if (_isConsolidationSheetOpen) return;
+    final accountUuid = _activeAccountUuid;
+    if (accountUuid == null || !mounted) return;
+    final l10n = context.l10n;
+    _isConsolidationSheetOpen = true;
+    final hardwareSignerKind = _activeHardwareSignerKind;
+    final isHardware = hardwareSignerKind != null;
+    ({
+      rust_sync.ConsolidationBatchProposalResult proposal,
+      SendReviewArgs reviewArgs,
+    })? hardwareHandoff;
+
+    late final ConsolidateNotesModalOutcome outcome;
+    try {
+      outcome = await showConsolidateNotesModal(
+        context: context,
+        accountUuid: accountUuid,
+        limitInfo: limitInfo,
+        isHardware: isHardware,
+        onStartHardwareBatch: isHardware
+            ? ({
+                required proposal,
+                required sendFlowId,
+                required ownUnifiedAddress,
+                required targetNotesMax,
+                required priorPendingOutputsCount,
+              }) async {
+                // Close the root-navigator sheet first so the inner-shell
+                // `/send/ledger-sign` or `/send/keystone-sign` route renders
+                // cleanly on top instead of behind the sheet.
+                hardwareHandoff = (
+                  proposal: proposal,
+                  reviewArgs: SendReviewArgs(
+                    proposalId: proposal.proposalId,
+                    sendFlowId: sendFlowId,
+                    proposalAccountUuid: accountUuid,
+                    address: ownUnifiedAddress,
+                    addressType: 'unified',
+                    amountZatoshi: proposal.outputZatoshi,
+                    feeZatoshi: proposal.feeZatoshi,
+                    needsSaplingParams: false,
+                    flowKind: SendFlowKind.consolidation,
+                    consolidationTargetNotesMax: targetNotesMax,
+                    consolidationPriorPendingOutputsCount:
+                        priorPendingOutputsCount,
+                    consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+                    consolidationNeedsMoreAfterConfirmation:
+                        proposal.needsMoreAfterConfirmation,
+                  ),
+                );
+                return const ConsolidateNotesHardwareBatchResult.handedOff();
+              }
+            : null,
+      );
+    } finally {
+      _isConsolidationSheetOpen = false;
+    }
+
+    if (outcome == ConsolidateNotesModalOutcome.handedOffToHardware &&
+        hardwareHandoff != null) {
+      final handoff = hardwareHandoff!;
+      final reviewArgs = handoff.reviewArgs;
+      final proposal = handoff.proposal;
+      var proposalConsumed = false;
+      try {
+        if (!mounted) return;
+        LedgerBroadcastArgs? ledgerArgs;
+        KeystoneBroadcastArgs? keystoneArgs;
+        if (hardwareSignerKind == HardwareSignerKind.ledger) {
+          ledgerArgs = await context.push<LedgerBroadcastArgs>(
+            '/send/ledger-sign',
+            extra: reviewArgs,
+          );
+          if (ledgerArgs == null) return;
+        } else {
+          keystoneArgs = await context.push<KeystoneBroadcastArgs>(
+            '/send/keystone-sign',
+            extra: reviewArgs,
+          );
+          if (keystoneArgs == null) return;
+        }
+        if (!mounted) return;
+
+        final broadcast = await runSendBroadcast(
+          ref: ref,
+          l10n: l10n,
+          args: reviewArgs,
+          ledger: ledgerArgs,
+          keystone: keystoneArgs,
+          confirmSaplingParamsDownload: () async => false,
+        );
+        proposalConsumed = broadcast.proposalConsumed;
+        if (!mounted) return;
+
+        switch (broadcast.phase) {
+          case SendBroadcastPhase.succeeded:
+          case SendBroadcastPhase.pendingBroadcast:
+            final isPending =
+                broadcast.phase == SendBroadcastPhase.pendingBroadcast;
+            final postNotice = isPending
+                ? l10n.sendConsolidateHardwarePendingNotice
+                : proposal.needsMoreBatches
+                ? l10n.sendConsolidateStatusMoreBatchesNotice
+                : proposal.needsMoreAfterConfirmation
+                ? l10n.sendConsolidateStatusMoreAfterConfirmationNotice(
+                    kNoteConsolidationConfirmations,
+                  )
+                : _isMaxMode
+                ? l10n.sendConsolidateSentWaitMaxNotice(
+                    kNoteConsolidationConfirmations,
+                  )
+                : l10n.sendConsolidateSentWaitConfirmationsNotice(
+                    kNoteConsolidationConfirmations,
+                  );
+            setState(() {
+              if (!proposal.needsMoreBatches) {
+                _txLimitExceeded = null;
+                if (_isMaxMode) {
+                  _isMaxMode = false;
+                  _maxQuote = null;
+                  _isResolvingMax = false;
+                  _amountError = null;
+                }
+              }
+              _reviewFeeNotice = postNotice;
+              _error = null;
+            });
+            showAppToast(
+              context,
+              postNotice,
+              iconName: isPending ? AppIcons.warning : AppIcons.checkCircle,
+            );
+            return;
+          case SendBroadcastPhase.aborted:
+            return;
+          case SendBroadcastPhase.failed:
+            final errMsg =
+                broadcast.error ?? l10n.sendConsolidateErrorGeneric;
+            setState(() {
+              _reviewFeeNotice = errMsg;
+            });
+            showAppToast(
+              context,
+              errMsg,
+              iconName: AppIcons.warning,
+              tone: AppToastTone.destructive,
+            );
+            return;
+        }
+      } finally {
+        if (!proposalConsumed) {
+          await discardSendProposal(
+            proposalId: reviewArgs.proposalId,
+            sendFlowId: reviewArgs.sendFlowId,
+            logContext: 'MobileSend(consolidation-hardware-cleanup)',
+            syncNotifier: _syncNotifier,
+            accountUuid: accountUuid,
+          );
+        }
+      }
+    }
+
+    if (!mounted) return;
+    if (outcome == ConsolidateNotesModalOutcome.completed) {
+      if (_isMaxMode) {
+        // Do not immediately recompute Send Max against the temporarily
+        // reduced unconfirmed balance after broadcasting consolidation batches.
+        setState(() {
+          _txLimitExceeded = null;
+          _isMaxMode = false;
+          _maxQuote = null;
+          _isResolvingMax = false;
+          _amountError = null;
+          _reviewFeeNotice = l10n.sendConsolidateSentWaitMaxNotice(
+            kNoteConsolidationConfirmations,
+          );
+          _error = null;
+        });
+      } else {
+        setState(() {
+          _txLimitExceeded = null;
+          _reviewFeeNotice = null;
+          _error = null;
+        });
+        if (_step == _SendStep.review) {
+          unawaited(_refreshReviewQuote());
+        } else if (_amountText.trim().isNotEmpty) {
+          unawaited(_validateAmount());
+        }
+      }
+    }
   }
 
   void _continueToReview() {
@@ -2140,6 +2383,21 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       )) {
         return;
       }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        setState(() {
+          _feeZatoshi = null;
+          _reviewFeeQuote = null;
+          _isRefreshingReviewFee = false;
+          _reviewFeeRetryAvailable = false;
+          _txLimitExceeded = txLimit;
+          _reviewFeeNotice = friendlyTxLimitExceededMessage(
+            context.l10n,
+            txLimit,
+          );
+        });
+        return;
+      }
       final lower = e.toString().toLowerCase();
       final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
@@ -2318,6 +2576,27 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           transactionAddress != _transactionAddress ||
           proposalNetwork != ref.read(rpcEndpointProvider).networkName) {
         setState(() => _isConfirmingSend = false);
+        return;
+      }
+      final txLimit = parseTxLimitExceededError(e);
+      if (txLimit != null) {
+        if (txLimit.consolidatable) {
+          setState(() {
+            _isConfirmingSend = false;
+            _txLimitExceeded = txLimit;
+            _reviewFeeNotice = friendlyTxLimitExceededMessage(
+              context.l10n,
+              txLimit,
+            );
+          });
+          unawaited(_openConsolidateNotesSheet(txLimit));
+          return;
+        }
+        setState(() {
+          _isConfirmingSend = false;
+          _phase = _SendPhase.failed;
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+        });
         return;
       }
       setState(() {
@@ -2565,7 +2844,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         // to pop to. Step back in place instead, the way the deep-linked
         // amount step does; from there the recipient step's own fallback
         // still leads home.
-        setState(() => _step = _SendStep.amount);
+        setState(() {
+          _step = _SendStep.amount;
+          _reviewFeeNotice = null;
+        });
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _amountFocus.requestFocus();
         });
@@ -2696,6 +2978,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     ) {
       if (previous == next ||
           _isConfirmingSend ||
+          _isConsolidationSheetOpen ||
           _pendingCancellation != null) {
         return;
       }
@@ -2703,7 +2986,10 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           previous?.freshness == SpendableBalanceFreshness.lastCompletedSync &&
           next.freshness != SpendableBalanceFreshness.lastCompletedSync;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _isConfirmingSend || _pendingCancellation != null) {
+        if (!mounted ||
+            _isConfirmingSend ||
+            _isConsolidationSheetOpen ||
+            _pendingCancellation != null) {
           return;
         }
         if (_isMaxMode) {
@@ -3464,6 +3750,23 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
+        if (_reviewFeeNotice != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              0,
+              AppSpacing.sm,
+              AppSpacing.xs,
+            ),
+            child: Text(
+              _reviewFeeNotice!,
+              key: const ValueKey('mobile_send_amount_notice'),
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.text.secondary,
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             kMobilePageMargin,
@@ -3491,13 +3794,26 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                   key: const ValueKey('mobile_send_review_button'),
                   expand: true,
                   constrainContent: true,
-                  growWithContent: limitNotice != null,
-                  onPressed: _amountReady ? _continueToReview : null,
+                  growWithContent:
+                      !_canConsolidateCurrentLimit && limitNotice != null,
+                  onPressed: _canConsolidateCurrentLimit
+                      ? () => unawaited(
+                          _openConsolidateNotesSheet(_txLimitExceeded!),
+                        )
+                      : _amountReady
+                      ? _continueToReview
+                      : null,
                   child: Text(
-                    limitNotice ?? _amountCtaLabel,
+                    _canConsolidateCurrentLimit
+                        ? _amountCtaLabel
+                        : (limitNotice ?? _amountCtaLabel),
                     textAlign: TextAlign.center,
-                    maxLines: limitNotice == null ? 1 : null,
-                    overflow: limitNotice == null
+                    maxLines:
+                        (_canConsolidateCurrentLimit || limitNotice == null)
+                        ? 1
+                        : null,
+                    overflow:
+                        (_canConsolidateCurrentLimit || limitNotice == null)
                         ? TextOverflow.ellipsis
                         : TextOverflow.visible,
                   ),
@@ -4132,14 +4448,17 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     // Keeps a long status label on one line inside the page
                     // margins, like the amount step's button.
                     constrainContent: true,
-                    onPressed:
-                        _isConfirmingSend ||
-                            (_pendingCancellation == null &&
-                                (!_hasValidAddress ||
-                                    _isResolvingMax ||
-                                    (_isMaxMode && !_hasCurrentMaxQuote) ||
-                                    (!_hasCurrentReviewFeeQuote &&
-                                        !_reviewFeeRetryAvailable)))
+                    onPressed: _canConsolidateCurrentLimit
+                        ? () => unawaited(
+                            _openConsolidateNotesSheet(_txLimitExceeded!),
+                          )
+                        : _isConfirmingSend ||
+                              (_pendingCancellation == null &&
+                                  (!_hasValidAddress ||
+                                      _isResolvingMax ||
+                                      (_isMaxMode && !_hasCurrentMaxQuote) ||
+                                      (!_hasCurrentReviewFeeQuote &&
+                                          !_reviewFeeRetryAvailable)))
                         ? null
                         : () => unawaited(
                             _pendingCancellation != null
@@ -4148,18 +4467,22 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                                 ? _refreshReviewQuote()
                                 : _confirmAndSend(),
                           ),
-                    leading: AppIcon(
-                      isKeystone
-                          ? AppIcons.qr
-                          : isLedger
-                          ? AppIcons.ledger
-                          : _isDonation
-                          ? AppIcons.donation
-                          : AppIcons.plane,
-                      size: 20,
-                    ),
+                    leading: _canConsolidateCurrentLimit
+                        ? null
+                        : AppIcon(
+                            isKeystone
+                                ? AppIcons.qr
+                                : isLedger
+                                ? AppIcons.ledger
+                                : _isDonation
+                                ? AppIcons.donation
+                                : AppIcons.plane,
+                            size: 20,
+                          ),
                     child: Text(
-                      _isConfirmingSend
+                      _canConsolidateCurrentLimit
+                          ? context.l10n.sendConsolidateAction
+                          : _isConfirmingSend
                           ? context.l10n.commonPreparingDots
                           : _pendingCancellation != null ||
                                 _reviewFeeRetryAvailable

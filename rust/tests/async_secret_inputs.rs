@@ -225,6 +225,28 @@ fn unpolled_and_rejected_api_inputs_are_erased_before_free() {
     )
     .is_err());
     assert_erased();
+    assert!(sync::execute_consolidation_batch(
+        db_path.into(),
+        String::new(),
+        "invalid-network".into(),
+        String::new(),
+        hotkey(),
+        0,
+        None,
+    )
+    .is_err());
+    assert_erased();
+    assert!(sync::execute_consolidation_batch_with_macos_stored_mnemonic(
+        db_path.into(),
+        String::new(),
+        "invalid-network".into(),
+        String::new(),
+        password(),
+        0,
+        None,
+    )
+    .is_err());
+    assert_erased();
     assert!(!std::path::Path::new(db_path).exists());
 }
 

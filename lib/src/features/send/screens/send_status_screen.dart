@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/widgets/review_info_row.dart';
 import '../../activity/vault_activity.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../core/l10n/l10n.dart';
@@ -21,6 +20,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
+import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/review_info_row.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -32,6 +33,8 @@ import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
 import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../donation/widgets/donation_views.dart';
+import '../services/note_consolidation_service.dart'
+    show kNoteConsolidationConfirmations;
 import '../services/send_flow.dart';
 import '../widgets/sapling_params_prompt.dart';
 import '../widgets/send_recipient_resolver.dart';
@@ -426,6 +429,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _ => null,
     };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
+    final isConsolidation = widget.args.flowKind == SendFlowKind.consolidation;
     final isKeystoneSubmitting =
         widget.keystone != null &&
         _keystoneRecovery == null &&
@@ -543,6 +547,15 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                   context.l10n.sendStatusDonationFailed,
                                 _ => context.l10n.sendStatusDonationInProgress,
                               }
+                            : isConsolidation
+                            ? switch (_phase) {
+                                _SendStatusPhase.failed =>
+                                  context.l10n.sendConsolidateStatusFailed,
+                                _SendStatusPhase.succeeded =>
+                                  context.l10n.sendConsolidateStatusSent,
+                                _ =>
+                                  context.l10n.sendConsolidateStatusInProgress,
+                              }
                             : vaultTitle,
                         amountText: _formatAmount(widget.args.amountZatoshi),
                         fiatText: fiatTextForZatoshi(
@@ -575,13 +588,43 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                 struckThrough:
                                     _phase == _SendStatusPhase.failed,
                               )
+                            : isConsolidation
+                            ? ReviewInfoRow(
+                                label: context.l10n.commonTo,
+                                value: context.l10n.sendConsolidateYourOwnWallet,
+                                leading: const ReviewInfoIconCircle(
+                                  iconName: AppIcons.wallet,
+                                ),
+                                struckThrough:
+                                    _phase == _SendStatusPhase.failed,
+                                bottomLeftIconName: AppIcons.shieldKeyhole,
+                                bottomLeftIconColor:
+                                    context.colors.text.brandCrimson,
+                                bottomLeftText: context.l10n.poolShielded,
+                              )
                             : null,
                         memoText: hasMemo ? memo : null,
                         memoExpanded: _messageExpanded,
                         noticeText: _phase == _SendStatusPhase.failed
                             ? (_error ?? context.l10n.commonSendFailed)
+                            : isConsolidation &&
+                                  _phase == _SendStatusPhase.succeeded &&
+                                  widget.args.consolidationNeedsMoreBatches
+                            ? context
+                                  .l10n
+                                  .sendConsolidateStatusMoreBatchesNotice
+                            : isConsolidation &&
+                                  _phase == _SendStatusPhase.succeeded &&
+                                  widget
+                                      .args
+                                      .consolidationNeedsMoreAfterConfirmation
+                            ? context.l10n
+                                  .sendConsolidateStatusMoreAfterConfirmationNotice(
+                                    kNoteConsolidationConfirmations,
+                                  )
                             : _statusMessage,
-                        onShowFullAddress: isDonation || destination != null
+                        onShowFullAddress:
+                            isDonation || destination != null || isConsolidation
                             ? null
                             : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: () => setState(
