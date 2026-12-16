@@ -15,6 +15,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/l10n/locale_typography.dart';
 import '../../../keystone/widgets/keystone_prompt_lines.dart';
+import '../../../keystone/widgets/keystone_scan_help.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanViewfinderCorners;
 
@@ -452,52 +453,7 @@ class _KeystoneScanPrompt extends StatelessWidget {
       trailingGap: 6,
       trailing: onShowHelp == null
           ? null
-          : _KeystoneScanHelpButton(color: color, onShowHelp: onShowHelp!),
-    );
-  }
-}
-
-class _KeystoneScanHelpButton extends StatelessWidget {
-  const _KeystoneScanHelpButton({
-    required this.color,
-    required this.onShowHelp,
-  });
-
-  static const _visualSize = 28.0;
-  static const _tapSize = 44.0;
-
-  final Color color;
-  final VoidCallback onShowHelp;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: context.l10n.migrationMobileKeystoneHelpSemantics,
-      excludeSemantics: true,
-      child: SizedBox.square(
-        key: const ValueKey('mobile_ironwood_keystone_scan_help'),
-        dimension: _visualSize,
-        // The icon only occupies 28px of layout so it stays on the sentence
-        // line, while the tap target overflows to the 44pt minimum.
-        child: OverflowBox(
-          maxWidth: _tapSize,
-          maxHeight: _tapSize,
-          child: GestureDetector(
-            key: const ValueKey(
-              'mobile_ironwood_keystone_scan_help_tap_target',
-            ),
-            behavior: HitTestBehavior.opaque,
-            onTap: onShowHelp,
-            child: SizedBox.square(
-              dimension: _tapSize,
-              child: Center(
-                child: AppIcon(AppIcons.help, size: 20, color: color),
-              ),
-            ),
-          ),
-        ),
-      ),
+          : MobileKeystoneScanHelpButton(color: color, onShowHelp: onShowHelp!),
     );
   }
 }

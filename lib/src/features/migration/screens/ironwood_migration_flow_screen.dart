@@ -32,7 +32,6 @@ import '../../../core/layout/app_pane_scroll_scaffold.dart';
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/layout/mobile/mobile_top_nav.dart';
-import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/profile_pictures.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/primitives.dart';

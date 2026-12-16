@@ -362,6 +362,8 @@ and four-module white quiet zone by default. Pair a renderer change with
 existing data pattern. Desktop flows use `KeystoneSigningQr` for sizing and
 shared playback in normal/focus views. Desktop scan help starts collapsed and
 expands in the request body when selected; do not float it beside the QR.
+Every ready request offers it, including the Quantum-Safe key request. On
+mobile it is the help icon after the scan prompt (`showMobileKeystoneScanHelp`).
 Mobile requests reserve at least three
 physical pixels per module where space permits, scroll details and QR together,
 and dock actions. Disable scroll-edge fades on these request scroll areas so

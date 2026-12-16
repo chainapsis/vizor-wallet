@@ -9,6 +9,7 @@ import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import '../../../providers/account_models.dart';
 import 'keystone_pczt_qr_stage.dart';
+import 'keystone_scan_help.dart';
 
 /// Desktop request. Keystone reads the request before Vizor scans the reply.
 class KeystonePublicKeyRequest extends StatelessWidget {
@@ -111,6 +112,10 @@ class KeystonePublicKeyRequest extends StatelessWidget {
             ),
           ),
           UntranslatedDetailsButton(details: details),
+        ],
+        if (!working) ...[
+          const SizedBox(height: AppSpacing.s),
+          KeystoneScanHelp(visible: true, urParts: urParts),
         ],
         const SizedBox(height: 24),
         Wrap(

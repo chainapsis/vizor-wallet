@@ -168,7 +168,7 @@ void main() {
     expect(find.text('Having issues scanning?'), findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('mobile_ironwood_keystone_scan_help')),
+        of: find.byKey(const ValueKey('mobile_keystone_scan_help')),
         matching: find.byWidgetPredicate(
           (widget) => widget is AppIcon && widget.name == AppIcons.help,
         ),
@@ -176,7 +176,7 @@ void main() {
       findsOneWidget,
     );
     final helpRect = tester.getRect(
-      find.byKey(const ValueKey('mobile_ironwood_keystone_scan_help')),
+      find.byKey(const ValueKey('mobile_keystone_scan_help')),
     );
     final firstLineRect = tester.getRect(find.text('on your Keystone,'));
     final secondLineRect = tester.getRect(find.text('then scan this QR code'));
@@ -194,9 +194,7 @@ void main() {
     expect(
       tester
           .getSize(
-            find.byKey(
-              const ValueKey('mobile_ironwood_keystone_scan_help_tap_target'),
-            ),
+            find.byKey(const ValueKey('mobile_keystone_scan_help_tap_target')),
           )
           .shortestSide,
       greaterThanOrEqualTo(44),
@@ -226,9 +224,7 @@ void main() {
     await tester.tap(
       find.byKey(const ValueKey('mobile_ironwood_keystone_signing_cancel')),
     );
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_keystone_scan_help')),
-    );
+    await tester.tap(find.byKey(const ValueKey('mobile_keystone_scan_help')));
     expect(nexts, 1);
     expect(cancels, 1);
     expect(helpRequests, 1);

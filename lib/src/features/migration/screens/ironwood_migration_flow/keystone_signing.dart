@@ -253,64 +253,6 @@ class _IronwoodMigrationKeystonePrivateSignScreen
 
 enum _KeystonePrivateSignStep { immediate, combined, denominations, batch }
 
-class MobileIronwoodKeystoneScanHelpBody extends StatelessWidget {
-  const MobileIronwoodKeystoneScanHelpBody({
-    required this.onConfirm,
-    super.key,
-  });
-
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.center,
-          child: Image.asset(
-            'assets/illustrations/keystone_qr_scan_error.webp',
-            width: 48,
-            height: 48,
-            filterQuality: FilterQuality.high,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.base),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 255),
-            child: Text(
-              context.l10n.migrationKeystoneScanIssuesTitle,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyLarge.copyWith(
-                color: colors.text.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          context.l10n.migrationKeystoneScanIssuesBody,
-          textAlign: TextAlign.center,
-          style: AppTypography.bodyMediumStrong.copyWith(
-            color: colors.text.accent,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        AppButton(
-          expand: true,
-          height: 50,
-          onPressed: onConfirm,
-          child: Text(context.l10n.migrationKeystoneScanIssuesConfirm),
-        ),
-      ],
-    );
-  }
-}
-
 extension _KeystonePrivateSignStepCopy on _KeystonePrivateSignStep {
   String get logName => switch (this) {
     _KeystonePrivateSignStep.immediate => 'immediate',
@@ -1468,22 +1410,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
               });
             },
       onCancel: () => unawaited(_returnToReview()),
-      onShowScanHelp: () => unawaited(_showKeystoneScanHelp()),
-    );
-  }
-
-  Future<void> _showKeystoneScanHelp() {
-    return showAppMobileSheet<void>(
-      context: context,
-      builder: (sheetContext) => MobileModalScaffold(
-        title: '',
-        showTitle: false,
-        showClose: false,
-        onClose: () => Navigator.of(sheetContext).pop(),
-        child: MobileIronwoodKeystoneScanHelpBody(
-          onConfirm: () => Navigator.of(sheetContext).pop(),
-        ),
-      ),
+      onShowScanHelp: () => unawaited(showMobileKeystoneScanHelp(context)),
     );
   }
 

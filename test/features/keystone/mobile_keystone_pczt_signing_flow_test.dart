@@ -14,6 +14,8 @@ import 'package:zcash_wallet/src/features/keystone/widgets/mobile_keystone_pczt_
 import 'package:zcash_wallet/src/services/qr_scanner.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/test_l10n.dart';
+
 void main() {
   Future<void> pumpPastScanCompleteHold(WidgetTester tester) async {
     await tester.pump();
@@ -385,6 +387,69 @@ void main() {
     expect(find.text('Keystone signing failed'), findsOneWidget);
     expect(find.text('Try again with Keystone'), findsOneWidget);
     expect(find.text(longDescription), findsNothing);
+    expect(
+      find.byKey(const ValueKey('mobile_keystone_scan_help')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the scan prompt opens the Keystone firmware help', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, _) => Center(
+            child: TextButton(
+              key: const ValueKey('open_signing'),
+              onPressed: () => context.push('/sign'),
+              child: const Text('Open signing'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/sign',
+          builder: (_, _) => MobileKeystonePcztSigningFlow(
+            title: 'Confirm transaction',
+            description: 'Scan with Keystone.',
+            keyPrefix: 'test_keystone_sign',
+            preparePczt: (_, _) async => MobileKeystonePcztSigningPayload(
+              urParts: const ['ur:zcash-pczt/test'],
+              pcztWithProofs: Future.value(const [1, 2, 3]),
+            ),
+            onSigned: (_, _, _, _) async {},
+            friendlyError: (_) => 'Keystone signing failed.',
+          ),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp.router(
+          localizationsDelegates: appLocalizationsDelegates,
+          routerConfig: router,
+          builder: (_, child) =>
+              AppTheme(data: AppThemeData.light, child: child!),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('open_signing')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_keystone_scan_help')));
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.migrationKeystoneScanIssuesBody), findsOneWidget);
+
+    await tester.tap(find.text(testL10n.migrationKeystoneScanIssuesConfirm));
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.migrationKeystoneScanIssuesBody), findsNothing);
+    expect(
+      find.byKey(const ValueKey('test_keystone_sign_qr_stage')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('positions scanner controls to the Figma Step 2 frame', (

@@ -2749,7 +2749,7 @@ class _MigrationKeystoneHelpPreview extends StatelessWidget {
     );
     return _MigrationModalPreview(
       background: background,
-      child: MobileIronwoodKeystoneScanHelpBody(onConfirm: () {}),
+      child: MobileKeystoneScanHelpBody(onConfirm: () {}),
     );
   }
 }

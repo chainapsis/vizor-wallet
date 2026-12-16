@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/l10n/inline_spans.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -173,4 +174,121 @@ class _KeystoneFirmwareLinkState extends State<_KeystoneFirmwareLink> {
       ),
     ),
   );
+}
+
+/// Opens the mobile scan help sheet, which suggests a Keystone firmware update
+/// when the device cannot read a request.
+Future<void> showMobileKeystoneScanHelp(BuildContext context) =>
+    showAppMobileSheet<void>(
+      context: context,
+      builder: (sheetContext) => MobileModalScaffold(
+        title: '',
+        showTitle: false,
+        showClose: false,
+        onClose: () => Navigator.of(sheetContext).pop(),
+        child: MobileKeystoneScanHelpBody(
+          onConfirm: () => Navigator.of(sheetContext).pop(),
+        ),
+      ),
+    );
+
+/// The body of [showMobileKeystoneScanHelp]'s sheet.
+class MobileKeystoneScanHelpBody extends StatelessWidget {
+  const MobileKeystoneScanHelpBody({required this.onConfirm, super.key});
+
+  final VoidCallback onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.center,
+          child: Image.asset(
+            'assets/illustrations/keystone_qr_scan_error.webp',
+            width: 48,
+            height: 48,
+            filterQuality: FilterQuality.high,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.base),
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 255),
+            child: Text(
+              context.l10n.migrationKeystoneScanIssuesTitle,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyLarge.copyWith(
+                color: colors.text.accent,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          context.l10n.migrationKeystoneScanIssuesBody,
+          textAlign: TextAlign.center,
+          style: AppTypography.bodyMediumStrong.copyWith(
+            color: colors.text.accent,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppButton(
+          expand: true,
+          height: 50,
+          onPressed: onConfirm,
+          child: Text(context.l10n.migrationKeystoneScanIssuesConfirm),
+        ),
+      ],
+    );
+  }
+}
+
+/// The help icon that trails a mobile Keystone scan prompt.
+class MobileKeystoneScanHelpButton extends StatelessWidget {
+  const MobileKeystoneScanHelpButton({
+    required this.color,
+    required this.onShowHelp,
+    super.key,
+  });
+
+  static const _visualSize = 28.0;
+  static const _tapSize = 44.0;
+
+  final Color color;
+  final VoidCallback onShowHelp;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: context.l10n.migrationMobileKeystoneHelpSemantics,
+      excludeSemantics: true,
+      child: SizedBox.square(
+        key: const ValueKey('mobile_keystone_scan_help'),
+        dimension: _visualSize,
+        // The icon only occupies 28px of layout so it stays on the sentence
+        // line, while the tap target overflows to the 44pt minimum.
+        child: OverflowBox(
+          maxWidth: _tapSize,
+          maxHeight: _tapSize,
+          child: GestureDetector(
+            key: const ValueKey('mobile_keystone_scan_help_tap_target'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onShowHelp,
+            child: SizedBox.square(
+              dimension: _tapSize,
+              child: Center(
+                child: AppIcon(AppIcons.help, size: 20, color: color),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

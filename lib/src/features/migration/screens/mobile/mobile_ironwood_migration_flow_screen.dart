@@ -38,6 +38,7 @@ import '../../../../providers/sync_display_progress_provider.dart';
 import '../../../../providers/sync_provider.dart';
 import '../../../../providers/sync_short_catch_up_provider.dart';
 import '../../../../rust/api/sync.dart' as rust_sync;
+import '../../../keystone/widgets/keystone_scan_help.dart';
 import '../../models/ironwood_migration_presentation.dart';
 import '../../models/ironwood_migration_upgrade_stop.dart';
 import '../../models/mobile_ironwood_migration_attention_state.dart';

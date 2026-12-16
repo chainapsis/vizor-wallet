@@ -29,6 +29,7 @@ import '../../address_scan/widgets/mobile_address_scan_view.dart'
 import '../services/keystone_qr_sizing.dart';
 import 'keystone_pczt_qr_stage.dart';
 import 'keystone_prompt_lines.dart';
+import 'keystone_scan_help.dart';
 
 class MobileKeystonePcztSigningAborted implements Exception {
   const MobileKeystonePcztSigningAborted();
@@ -590,7 +591,11 @@ class _MobileKeystonePcztSigningFlowState
                 color: isFailed ? colors.text.destructive : colors.text.primary,
               )
             else
-              _KeystoneScanPrompt(color: colors.text.primary),
+              _KeystoneScanPrompt(
+                color: colors.text.primary,
+                onShowHelp: () =>
+                    unawaited(showMobileKeystoneScanHelp(context)),
+              ),
           ],
         ),
       );
@@ -1380,9 +1385,10 @@ const _mobileKeystonePromptLineGap = 2.0;
 const _mobileKeystonePromptInlineGap = 6.0;
 
 class _KeystoneScanPrompt extends StatelessWidget {
-  const _KeystoneScanPrompt({required this.color});
+  const _KeystoneScanPrompt({required this.color, required this.onShowHelp});
 
   final Color color;
+  final VoidCallback onShowHelp;
 
   @override
   Widget build(BuildContext context) {
@@ -1393,6 +1399,11 @@ class _KeystoneScanPrompt extends StatelessWidget {
       style: textStyle,
       inlineGap: _mobileKeystonePromptInlineGap,
       lineGap: _mobileKeystonePromptLineGap,
+      trailingGap: _mobileKeystonePromptInlineGap,
+      trailing: MobileKeystoneScanHelpButton(
+        color: color,
+        onShowHelp: onShowHelp,
+      ),
     );
   }
 }

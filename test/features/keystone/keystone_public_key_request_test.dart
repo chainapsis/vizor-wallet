@@ -49,6 +49,8 @@ void main() {
       }
 
       await show();
+      final help = find.byKey(const ValueKey('keystone_scan_help_toggle'));
+      expect(help, findsOneWidget);
       final qr = find.byType(KeystonePcztQrStage);
       final scan = find.byKey(const ValueKey('keystone_bonsai_keys_scan'));
       final step = find.text(testL10n.commonScanWithKeystone);
@@ -69,6 +71,7 @@ void main() {
       await tester.tap(scan);
       expect(scans, 1);
       await show(busy: true);
+      expect(help, findsNothing);
       await tester.tap(scan);
       expect(scans, 1);
       await tester.tap(find.text(testL10n.commonCancel));
