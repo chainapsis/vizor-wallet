@@ -1412,8 +1412,7 @@ fn plan(
                 &ephemeral,
                 PaymentAmount::Exact(funded),
                 None,
-                &transparent_fee_rule(height, &source.selected, &ephemeral)
-                    .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?,
+                &fee_rule,
             )
             .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?
             .pczt;
