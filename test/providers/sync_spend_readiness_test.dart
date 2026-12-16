@@ -225,7 +225,7 @@ rust_sync.ApiSyncProgressEvent _complete({
   percentage: 1,
   displayTargetPercentage: 1,
   displayTargetBlocks: BigInt.zero,
-  isSyncing: false,
+  isSyncing: kind == rust_sync.ApiSyncEventKind.progress,
   hasNewTx: false,
   phaseCompletedUnits: BigInt.zero,
   phaseTotalUnits: BigInt.zero,
@@ -356,6 +356,70 @@ void main() {
     expect(called, isTrue);
     expect(container.read(syncProvider).requireValue.isSyncing, isTrue);
   });
+
+  test(
+    'a progressing Keystone scan outlives the stall limit and waits for native release',
+    () async {
+      final (:sync, :container) = await setup(finish: false);
+      var resumed = false;
+      final result = sync
+          .waitForKeystoneSync(
+            accountUuid: _accountUuid,
+            startScan: false,
+            checkWaiting: () {},
+            stallTimeout: const Duration(milliseconds: 600),
+          )
+          .then((_) => resumed = true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      api.syncs.single.add(
+        _complete(kind: rust_sync.ApiSyncEventKind.progress),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      api.syncs.single.add(_complete());
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(resumed, isFalse);
+      final reads = api.balanceReads;
+      unawaited(api.finish(0));
+      await result.timeout(const Duration(seconds: 2));
+      expect(resumed, isTrue);
+      expect(api.balanceReads, greaterThan(reads));
+      expect(api.syncs, hasLength(1));
+      expect(
+        container.read(syncProvider).requireValue.accountUuid,
+        _accountUuid,
+      );
+    },
+  );
+
+  test(
+    'repeating the same scan progress leaves a manual Keystone retry',
+    () async {
+      final (:sync, :container) = await setup(finish: false);
+      final unchanged = _complete(kind: rust_sync.ApiSyncEventKind.progress);
+      api.syncs.single.add(unchanged);
+      await pumpEventQueue();
+      final timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+        api.syncs.single.add(unchanged);
+      });
+      addTearDown(timer.cancel);
+      await expectLater(
+        sync
+            .waitForKeystoneSync(
+              accountUuid: _accountUuid,
+              startScan: false,
+              checkWaiting: () {},
+              stallTimeout: const Duration(milliseconds: 250),
+            )
+            .timeout(const Duration(seconds: 2)),
+        throwsA(isA<WalletSyncTimeout>()),
+      );
+      timer.cancel();
+      expect(
+        container.read(syncProvider).requireValue.accountUuid,
+        _accountUuid,
+      );
+    },
+  );
 
   test('unavailable balance cannot authorize a carried snapshot', () async {
     final (:sync, :container) = await setup();

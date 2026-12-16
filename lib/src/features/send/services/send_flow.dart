@@ -889,6 +889,44 @@ LedgerReviewReturn? ledgerReviewReturn(
   return null;
 }
 
+/// Only the receipt waiting for this scan may cancel the signed payment.
+/// The callback is removed before submission, even if a stale button remains.
+class KeystoneSyncWaits extends Notifier<Map<String, VoidCallback>> {
+  @override
+  Map<String, VoidCallback> build() => const {};
+
+  /// Publish Cancel for this flow until the scan finishes or the receipt cancels it.
+  /// The caller checks for cancellation again before discovery and submission.
+  Future<void> wait(
+    String flow,
+    VoidCallback cancel,
+    Future<void> Function() scan,
+  ) async {
+    final cancelled = Completer<void>();
+    void stop() {
+      if (!ref.mounted || state[flow] != stop || cancelled.isCompleted) return;
+      cancel();
+      cancelled.complete();
+    }
+
+    state = {...state, flow: stop};
+    try {
+      // The balance read may be slow. Only the read races cancellation.
+      // Discovery and submission stay outside the race.
+      await Future.any([scan(), cancelled.future]);
+    } finally {
+      if (ref.mounted && state[flow] == stop) {
+        state = {...state}..remove(flow);
+      }
+    }
+  }
+}
+
+final keystoneSyncWaitsProvider =
+    NotifierProvider<KeystoneSyncWaits, Map<String, VoidCallback>>(
+      KeystoneSyncWaits.new,
+    );
+
 class SendBroadcastOutcome {
   final LedgerReviewReturn? reviewReturn;
   const SendBroadcastOutcome({
@@ -1095,6 +1133,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var proposalReleased =
       keystone != null && keystone.isRecoveryRetry && !keystone.quantumSafe;
   var keystoneRustAttempted = false;
+  var keystoneCancelled = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
@@ -1104,8 +1143,10 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 
   Future<bool> abortRequested() async {
     // Rust now owns signing and submission, even if the original page left.
-    if (ledgerStarted || shouldAbort == null) return false;
-    if (!await shouldAbort()) return false;
+    if (ledgerStarted) return false;
+    if (!keystoneCancelled && (shouldAbort == null || !await shouldAbort())) {
+      return false;
+    }
     if (!proposalReleased) {
       if (ledger != null) {
         await retainSendProposalLockUntilExpiry(
@@ -1313,11 +1354,16 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
 
         Future<void> refreshRetryEndpoint() async {
-          if (await abortRequested() || !ref.context.mounted) {
+          if (await abortRequested() || !owner.mounted) {
             throw const _SendAborted();
           }
           // Failover keeps the same primary config object. A manual settings
           // change replaces it and must stop this signed payment.
+          if (ref.read(appSecurityProvider).requiresUnlock ||
+              ref.read(accountProvider).value?.activeAccountUuid !=
+                  args.proposalAccountUuid) {
+            throw StateError('Wallet changed during Keystone retry.');
+          }
           final route = ref.read(rpcEndpointFailoverProvider);
           if (!identical(route.primary, endpointPreference) ||
               route.current.networkName != endpointPreference.networkName) {
@@ -1353,18 +1399,21 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
             catchUpFirst: keystone.isRecoveryRetry,
             catchUp: () async {
               catchingUp = true;
-              if (resumeSync) {
-                // The scan keeps running after the receipt stops waiting.
-                resumeSync = false;
-                await syncNotifier.waitForAuthoritativeSpendable(
+              final waits = ref.read(keystoneSyncWaitsProvider.notifier);
+              await waits.wait(
+                args.sendFlowId,
+                () => keystoneCancelled = true,
+                () => syncNotifier.waitForKeystoneSync(
                   accountUuid: args.proposalAccountUuid,
-                  requireScanComplete: true,
-                );
-              } else {
-                await syncNotifier.catchUpToTip(
-                  accountUuid: args.proposalAccountUuid,
-                );
-              }
+                  startScan: !resumeSync,
+                  checkWaiting: () {
+                    if (keystoneCancelled || !owner.mounted) {
+                      throw const _SendAborted();
+                    }
+                  },
+                ),
+              );
+              resumeSync = false;
               await refreshRetryEndpoint();
               // The wallet balance can be ready while PQ history is still behind.
               await ref
@@ -1374,6 +1423,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
             beforeRetry: refreshRetryEndpoint,
           );
         } on _SendAborted {
+          await abortRequested();
           return aborted();
         } catch (error) {
           final reusable = catchingUp

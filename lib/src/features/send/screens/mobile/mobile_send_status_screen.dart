@@ -191,6 +191,10 @@ class _MobileSendStatusScreenState
     _proposalConsumed = outcome.proposalConsumed;
     if (!mounted) return;
     if (outcome.phase == SendBroadcastPhase.aborted) {
+      if (widget.keystone?.quantumSafe == true) {
+        _leaveReceipt();
+        return;
+      }
       if (widget.ledgerReview &&
           outcome.proposalConsumed &&
           outcome.reviewReturn != null &&
@@ -276,6 +280,10 @@ class _MobileSendStatusScreenState
 
   void _handleBack() {
     if (_phase == _MobileSendStatusPhase.sending) return;
+    _leaveReceipt();
+  }
+
+  void _leaveReceipt() {
     if (_isVaultMove) {
       exitSendFlow(context, widget.args.flowKind);
       return;
@@ -414,6 +422,9 @@ class _MobileSendStatusScreenState
 
   @override
   Widget build(BuildContext context) {
+    final cancelWait = ref.watch(
+      keystoneSyncWaitsProvider,
+    )[widget.args.sendFlowId];
     final progress = ref.watch(ledgerBonsaiPaymentProgressProvider);
     final activeStep =
         _phase == _MobileSendStatusPhase.sending &&
@@ -485,7 +496,9 @@ class _MobileSendStatusScreenState
               phase: _presentationPhase,
               badgeCenterFraction: _isVaultMove ? _vaultBadgeCenter : null,
               title: title,
-              body: body,
+              body: cancelWait == null
+                  ? body
+                  : context.l10n.commonWaitingForWalletSync,
               bodyMaxWidth: _phase == _MobileSendStatusPhase.pendingBroadcast
                   ? null
                   : _isDonation && _phase == _MobileSendStatusPhase.succeeded
@@ -508,12 +521,16 @@ class _MobileSendStatusScreenState
                   ? const DonationHeartBadge(size: 112)
                   : null,
               primaryActionKey: const ValueKey('mobile_send_status_button'),
-              primaryActionLabel: _buttonLabel,
-              onPrimaryAction: _buttonLabel == null
-                  ? null
-                  : _canRetryBroadcast
-                  ? () => unawaited(_startBroadcast())
-                  : _handleBack,
+              primaryActionLabel: cancelWait == null
+                  ? _buttonLabel
+                  : context.l10n.commonCancel,
+              onPrimaryAction:
+                  cancelWait ??
+                  (_buttonLabel == null
+                      ? null
+                      : _canRetryBroadcast
+                      ? () => unawaited(_startBroadcast())
+                      : _handleBack),
               secondaryActionLabel: _canRetryBroadcast ? _exitLabel : null,
               onSecondaryAction: _canRetryBroadcast ? _handleBack : null,
             ),

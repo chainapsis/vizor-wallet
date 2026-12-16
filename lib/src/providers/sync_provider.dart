@@ -96,6 +96,16 @@ class SyncProgressEvent {
   /// Rust sync job that [percentage] belongs to; empty until known.
   final String syncJobId;
 
+  bool advancesScanFrom(SyncProgressEvent? previous) {
+    if (previous == null) return true;
+    return scannedHeight > previous.scannedHeight ||
+        (isComplete && !previous.isComplete) ||
+        (syncJobId == previous.syncJobId &&
+            (percentage > previous.percentage ||
+                (phase == previous.phase &&
+                    phaseCompletedUnits > previous.phaseCompletedUnits)));
+  }
+
   const SyncProgressEvent({
     required this.scannedHeight,
     required this.chainTipHeight,
@@ -5174,9 +5184,38 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+  }) => _waitForSpendable(
+    accountUuid: accountUuid,
+    timeout: timeout,
+    requireScanComplete: requireScanComplete,
+  );
+
+  /// Keep a signed payment waiting while the scan advances. The receipt can
+  /// cancel this wait without interrupting the wallet's own sync.
+  Future<void> waitForKeystoneSync({
+    required String accountUuid,
+    required bool startScan,
+    required void Function() checkWaiting,
+    Duration stallTimeout = const Duration(seconds: 30),
+  }) {
+    if (startScan) startSync();
+    return _waitForSpendable(
+      accountUuid: accountUuid,
+      requireScanComplete: true,
+      timeout: stallTimeout,
+      checkWaiting: checkWaiting,
+    );
+  }
+
+  Future<void> _waitForSpendable({
+    required String accountUuid,
+    required Duration timeout,
+    required bool requireScanComplete,
+    void Function()? checkWaiting,
   }) async {
     const pollInterval = Duration(milliseconds: 100);
-    final deadline = DateTime.now().add(timeout);
+    final idle = Stopwatch()..start();
+    var progress = _lastForegroundSyncProgress;
     final initial = _previousScopedState(state.value, accountUuid);
     if (!requireScanComplete &&
         !(initial?.isUsingCompletedSpendableSnapshot ?? false)) {
@@ -5185,6 +5224,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final epoch = _sensitiveStateEpoch;
 
     void checkScope() {
+      checkWaiting?.call();
       if (!ref.mounted || _requiresUnlock || epoch != _sensitiveStateEpoch) {
         throw StateError('Wallet changed while finishing sync.');
       }
@@ -5208,7 +5248,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           !(scoped?.isUsingCompletedSpendableSnapshot ?? false)) {
         return;
       }
-      final remaining = deadline.difference(DateTime.now());
+      if (checkWaiting != null) {
+        final next = _lastForegroundSyncProgress;
+        // Repeated events, including a changing chain tip, are not progress.
+        if (next != null && next.advancesScanFrom(progress)) {
+          idle.reset();
+          progress = next;
+        }
+      }
+      final remaining = timeout - idle.elapsed;
       if (remaining <= Duration.zero) {
         throw WalletSyncTimeout();
       }

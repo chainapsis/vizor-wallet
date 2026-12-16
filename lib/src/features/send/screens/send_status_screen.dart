@@ -21,6 +21,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -270,6 +271,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     final outcome = await broadcast;
     _proposalConsumed = outcome.proposalConsumed;
     if (mounted &&
+        outcome.phase == SendBroadcastPhase.aborted &&
+        widget.keystone?.quantumSafe == true) {
+      await _exitStatus();
+      return;
+    }
+    if (mounted &&
         outcome.reviewReturn != null &&
         outcome.proposalConsumed &&
         ModalRoute.of(context)?.isCurrent == true &&
@@ -357,6 +364,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     BuildContext context, {
     required String title,
     required Widget panel,
+    VoidCallback? cancelWait,
   }) {
     final colors = context.colors;
     return AppDesktopShell(
@@ -383,6 +391,14 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                     ),
                     const SizedBox(height: 32),
                     panel,
+                    if (cancelWait != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      AppButton(
+                        variant: AppButtonVariant.secondary,
+                        onPressed: cancelWait,
+                        child: Text(context.l10n.commonCancel),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -423,9 +439,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _ => null,
     };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
+    final cancelWait = ref.watch(
+      keystoneSyncWaitsProvider,
+    )[widget.args.sendFlowId];
     final isKeystoneSubmitting =
         widget.keystone != null &&
-        _keystoneRecovery == null &&
+        (_keystoneRecovery == null || cancelWait != null) &&
         _phase == _SendStatusPhase.sending;
     final ledgerProgress = ref.watch(ledgerBonsaiPaymentProgressProvider);
     final payment = ledgerProgress?.sendFlowId == widget.args.sendFlowId
@@ -467,8 +486,15 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       child: isKeystoneSubmitting
           ? _buildHardwareProgressScreen(
               context,
-              title: context.l10n.sendStatusScanKeystoneTitle,
-              panel: const KeystoneTransactionProgressPanel(),
+              title: cancelWait == null
+                  ? context.l10n.sendStatusScanKeystoneTitle
+                  : context.l10n.commonSending,
+              panel: KeystoneTransactionProgressPanel(
+                label: cancelWait == null
+                    ? null
+                    : context.l10n.commonWaitingForWalletSync,
+              ),
+              cancelWait: cancelWait,
             )
           : isLedgerSigning
           ? AppDesktopShell(

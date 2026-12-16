@@ -274,6 +274,27 @@ void main() {
     },
   );
 
+  testWidgets('cancelling the sync wait never submits the signed reply', (
+    tester,
+  ) async {
+    rustApi.tipRaces = 1;
+    await broadcast(
+      tester,
+      keystone: true,
+      quantumSafe: true,
+      onCatchUp: (ref) async {
+        final cancel = ref.read(keystoneSyncWaitsProvider)['test-send-flow']!;
+        cancel();
+        cancel();
+      },
+    );
+    expect(lastOutcome?.phase, SendBroadcastPhase.aborted);
+    expect(lastOutcome?.canRetryBroadcast, isFalse);
+    expect(rustApi.finished, hasLength(1));
+    expect(rustApi.discarded, [(BigInt.one, 'test-send-flow')]);
+    expect(_syncSteps, [('wallet', _account)]);
+  });
+
   testWidgets(
     'a signed deposit survives repeated sync deadlines and retries once',
     (tester) async {
@@ -498,20 +519,15 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> restartSync() async {}
 
   @override
-  Future<void> waitForAuthoritativeSpendable({
+  Future<void> waitForKeystoneSync({
     required String accountUuid,
-    Duration timeout = const Duration(seconds: 30),
-    bool requireScanComplete = false,
+    required bool startScan,
+    required void Function() checkWaiting,
+    Duration stallTimeout = const Duration(seconds: 30),
   }) async {
-    expect(requireScanComplete, isTrue);
-    _syncSteps.add(('wait', accountUuid));
+    _syncSteps.add((startScan ? 'wallet' : 'wait', accountUuid));
     await onCatchUp?.call(ref);
-  }
-
-  @override
-  Future<void> catchUpToTip({required String accountUuid}) async {
-    _syncSteps.add(('wallet', accountUuid));
-    await onCatchUp?.call(ref);
+    checkWaiting();
   }
 }
 

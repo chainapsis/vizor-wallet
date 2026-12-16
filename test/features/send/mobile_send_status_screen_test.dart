@@ -259,6 +259,52 @@ void main() {
     },
   );
 
+  testWidgets('a Keystone receipt shows Cancel only while waiting for sync', (
+    tester,
+  ) async {
+    final args = _args;
+    final gate = Completer<void>();
+    await tester.pumpWidget(
+      _app(
+        keystone: KeystoneBroadcastArgs(
+          reviewArgs: args,
+          quantumSafe: true,
+          pcztWithProofs: const [],
+          pcztWithSignatures: const [
+            [9, 9],
+          ],
+        ),
+        broadcastRunner:
+            ({
+              required ref,
+              required l10n,
+              required args,
+              keystone,
+              ledger,
+              required confirmSaplingParamsDownload,
+              shouldAbort,
+            }) async {
+              await Future<void>.value();
+              await ref
+                  .read(keystoneSyncWaitsProvider.notifier)
+                  .wait(args.sendFlowId, gate.complete, () => gate.future);
+              return const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.failed,
+                proposalConsumed: true,
+              );
+            },
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Waiting for wallet sync'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(gate.isCompleted, isTrue);
+    expect(find.text('Cancel'), findsNothing);
+  });
+
   testWidgets(
     'Keystone recovery keeps a retry action and reuses the signed payload',
     (tester) async {
