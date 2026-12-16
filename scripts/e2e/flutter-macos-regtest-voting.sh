@@ -11,14 +11,10 @@ VOTE_HOME="$STATE_DIR/vote-home"
 SHIM_DIR="$STATE_DIR/shims"
 
 VOTE_SDK_URL="https://github.com/valargroup/vote-sdk.git"
-# vote-sdk v1.6.0 includes delegate-and-cast-vote-batch, required by the
-# wallet's zcash_voting 5.0.0. The previous 990fb1c3 pin lacked this route
-# and returned HTTP 404 for combined delegation and vote submissions.
-# Its voting-circuits 0.12.0 verifier is compatible with the wallet's 0.12.1:
-# 0.12.1 adds prepared proving without changing proofs or verifying keys.
-# Both resolve vote-commitment-tree 0.6.1 and voting-crypto-deps 0.2.3.
+# The wallet sends TX1 effects v2 for delegation. vote-sdk v1.8.0 accepts
+# both v1 and v2 on the combined delegation and vote endpoint.
 # When updating either side, check both API and circuit compatibility.
-VOTE_SDK_REV="36f5d828fc5be42d9a80baa38d1145c5541b229e"
+VOTE_SDK_REV="016a8cabd0c6e2d84b21577d94d6fa87e0a88f2e"
 PIR_URL="https://github.com/valargroup/vote-nullifier-pir.git"
 PIR_REV="20356d14f61a825ef28726f38270c37d604cc268"
 VOTE_SDK_DIR="$DEPS_DIR/vote-sdk-$VOTE_SDK_REV"
