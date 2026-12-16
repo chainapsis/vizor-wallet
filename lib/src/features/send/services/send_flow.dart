@@ -1155,7 +1155,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
     final dbPath = await getWalletDbPath();
     secretGuard.check();
-    final endpoint = await ref
+    final endpointPreference = ref.read(rpcEndpointFailoverProvider).primary;
+    var endpoint = await ref
         .read(rpcEndpointFailoverProvider.notifier)
         .ensureReady();
     secretGuard.check();
@@ -1301,6 +1302,23 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         broadcastMessageForFallback = result.message;
       } else if (keystone!.quantumSafe) {
         final signed = Uint8List.fromList(keystone.pcztWithSignatures.single);
+
+        Future<void> refreshRetryEndpoint() async {
+          if (await abortRequested() || !ref.context.mounted) {
+            throw const _SendAborted();
+          }
+          // Failover keeps the same primary config object. A manual settings
+          // change replaces it and must stop this signed payment.
+          final route = ref.read(rpcEndpointFailoverProvider);
+          if (!identical(route.primary, endpointPreference) ||
+              route.current.networkName != endpoint.networkName) {
+            throw StateError(
+              'Endpoint settings changed during Keystone retry.',
+            );
+          }
+          endpoint = route.current;
+        }
+
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
@@ -1318,19 +1336,13 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               await syncNotifier.catchUpToTip(
                 accountUuid: args.proposalAccountUuid,
               );
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
+              await refreshRetryEndpoint();
               // The wallet balance can be ready while PQ history is still behind.
               await ref
                   .read(quantumSafeDiscoveryProvider)
                   .refresh(args.proposalAccountUuid);
             },
-            beforeRetry: () async {
-              if (await abortRequested() || !ref.context.mounted) {
-                throw const _SendAborted();
-              }
-            },
+            beforeRetry: refreshRetryEndpoint,
           );
         } on _SendAborted {
           return aborted();

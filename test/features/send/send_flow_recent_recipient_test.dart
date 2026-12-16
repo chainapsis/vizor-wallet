@@ -21,6 +21,8 @@ import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -39,6 +41,7 @@ void main() {
   setUp(() async {
     _syncSteps.clear();
     rustApi.finished.clear();
+    rustApi.finishUrls.clear();
     rustApi.tipRaces = 0;
     rustApi.pqHistoryBehind = false;
     FlutterSecureStorage.setMockInitialValues({});
@@ -55,6 +58,8 @@ void main() {
     bool software = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
+    Future<void> Function(Ref)? onCatchUp,
+    _TestEndpoint? endpoint,
   }) async {
     rustApi.status = status;
     final store = _MemoryRecentStore();
@@ -70,7 +75,15 @@ void main() {
           quantumSafeDiscoveryProvider.overrideWith(
             (ref) => _FakeDiscovery(ref, rustApi),
           ),
-          syncProvider.overrideWith(_FakeSyncNotifier.new),
+          syncProvider.overrideWith(() => _FakeSyncNotifier(onCatchUp)),
+          if (endpoint != null) ...[
+            rpcEndpointProvider.overrideWith(() => endpoint),
+            rpcEndpointFailoverChainNameGetterProvider.overrideWithValue(
+              (_) async => 'test',
+            ),
+            rpcEndpointFailoverLatestBlockHeightGetterProvider
+                .overrideWithValue((_, _) async => BigInt.from(100)),
+          ],
           ledgerSignedOperationServiceProvider.overrideWithValue(
             _FakeLedgerSignedOperationService(status),
           ),
@@ -189,6 +202,63 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a Keystone deposit retries the same signature on the fallback server',
+    (tester) async {
+      final endpoint = _TestEndpoint();
+      rustApi.tipRaces = 1;
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+        endpoint: endpoint,
+        onCatchUp: (ref) async {
+          final switched = await ref
+              .read(rpcEndpointFailoverProvider.notifier)
+              .switchToFallbackFor(
+                Exception('gRPC connect failed: connection refused'),
+                operation: 'foreground sync',
+              );
+          expect(switched, isTrue);
+        },
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.succeeded);
+      expect(_syncSteps, [('wallet', _account), ('pq', _account)]);
+      expect(rustApi.finishUrls, [
+        endpoint.initial.normalizedLightwalletdUrl,
+        fallbackRpcEndpointConfigFor(
+          endpoint.initial,
+        )!.normalizedLightwalletdUrl,
+      ]);
+      expect(rustApi.finished, [
+        [9, 9],
+        [9, 9],
+      ]);
+    },
+  );
+
+  testWidgets(
+    'a Keystone retry stops when the user changes server settings during sync',
+    (tester) async {
+      final endpoint = _TestEndpoint();
+      rustApi.tipRaces = 1;
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        endpoint: endpoint,
+        onCatchUp: (_) async => endpoint.selectCustomServer(),
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(lastOutcome?.txid, isNull);
+      expect(_syncSteps, [('wallet', _account)]);
+      expect(rustApi.finishUrls, [endpoint.initial.normalizedLightwalletdUrl]);
+    },
+  );
+
   testWidgets('a completed software send records its recipient', (
     tester,
   ) async {
@@ -290,7 +360,25 @@ class _FakeDiscovery extends QuantumSafeDiscovery {
   }
 }
 
+class _TestEndpoint extends RpcEndpointNotifier {
+  final initial = defaultRpcEndpointConfig('test');
+
+  @override
+  RpcEndpointConfig build() => initial;
+
+  void selectCustomServer() {
+    state = initial.copyWith(
+      lightwalletdUrl: 'https://custom.example:443',
+      presetId: kCustomRpcEndpointPresetId,
+    );
+  }
+}
+
 class _FakeSyncNotifier extends SyncNotifier {
+  _FakeSyncNotifier(this.onCatchUp);
+
+  final Future<void> Function(Ref)? onCatchUp;
+
   @override
   Future<SyncState> build() async =>
       SyncState(accountUuid: _account, hasAccountScopedData: true);
@@ -307,6 +395,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   @override
   Future<void> catchUpToTip({required String accountUuid}) async {
     _syncSteps.add(('wallet', accountUuid));
+    await onCatchUp?.call(ref);
   }
 }
 
@@ -405,6 +494,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   int tipRaces = 0;
   bool pqHistoryBehind = false;
   final finished = <List<int>>[];
+  final finishUrls = <String>[];
 
   @override
   Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
@@ -415,6 +505,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required List<int> signedPczt,
   }) async {
     finished.add(signedPczt);
+    finishUrls.add(lightwalletdUrl);
     if (pqHistoryBehind) {
       throw Exception('Sync Quantum-Safe funds before sending');
     }
