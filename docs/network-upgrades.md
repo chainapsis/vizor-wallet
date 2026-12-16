@@ -32,7 +32,7 @@ still applies.
 
 With a server selected, Vault proposals use its live payment branch before
 reserving inputs, including automatic funding. For v7 payments, Keystone
-needs [compatible firmware](https://github.com/KeystoneHQ/keystone3-firmware/pull/2380)
+needs [compatible firmware](https://github.com/valargroup/keystone3-firmware/pull/63)
 to sign an unfamiliar ID. Earlier firmware can refuse the QR. The device
 checks the supported format offline and signs the exact ID.
 
