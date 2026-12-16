@@ -446,10 +446,13 @@ void main() {
   ) async {
     final extra = await _sendExtraFromHome(
       tester,
-      _vaultOnlySyncState.copyWith(
+      SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
         orchardBalance: BigInt.from(100000000),
         spendableBalance: BigInt.from(100000000),
         totalBalance: BigInt.from(100000000),
+        quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
       ),
     );
 
