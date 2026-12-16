@@ -61,9 +61,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   if (error.toString().contains(LedgerReviewRefused.prefix)) {
     return LedgerFailureGuidance(l10n.ledgerFailureMsgReviewRefused);
   }
-  if (error.toString().contains('ledger_combined_export_unsupported')) {
+  if (error is LedgerBonsaiUpdateRequired) {
     return LedgerFailureGuidance(
-      l10n.ledgerCombinedExportUpdate,
+      l10n.ledgerBonsaiUpdateRequired,
       retryable: false,
       requiresAppUpdate: true,
     );
@@ -71,9 +71,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   if (isLedgerMemoHashUnsupported(error)) {
     return LedgerFailureGuidance(l10n.ledgerFailureMsgMemoHashUnsupported);
   }
-  if (isLedgerAppUpdateRequired(error)) {
+  if (ledgerAppUpdateRequiredVersion(error) case final version?) {
     return LedgerFailureGuidance(
-      l10n.ledgerFailureMsgAppUpdateRequired(kLedgerNu7AppVersion),
+      l10n.ledgerFailureMsgAppUpdateRequired(version),
     );
   }
   if (isLedgerOrchardChangeUnsupported(error)) {
@@ -101,6 +101,15 @@ LedgerFailureGuidance? ledgerFailureGuidance(
         });
   }
   if (error is LedgerAppReadinessException) {
+    if (requestKind == LedgerRequestKind.viewingKey &&
+        error.reason == LedgerAppReadinessReason.updateRequired &&
+        error.requiredVersion == kMinimumLedgerZcashAppVersionForNewAccounts) {
+      return LedgerFailureGuidance(
+        _readinessMessage(l10n, error),
+        retryable: false,
+        requiresAppUpdate: true,
+      );
+    }
     final cause = error.cause;
     return (cause == null
             ? null

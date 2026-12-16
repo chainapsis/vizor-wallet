@@ -62,6 +62,10 @@ pub(super) fn pool(d: &Destination) -> &'static str {
     }
 }
 
+/// The ZIP 317 revision 3 fee rule for every Quantum-Safe payment on every
+/// network. Zakura 1.10.0 relays and mines it, and it charges one action per
+/// 800 PQ input bytes from the built transaction, so one rule serves every
+/// selection of coins.
 pub(super) fn rule(height: BlockHeight) -> Result<FeeRule, String> {
     Ok(FeeRule::standard().with_marginal_fee(
         Zatoshis::from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height))
@@ -150,7 +154,7 @@ pub(super) fn quote_vault_max(
     uuid: &str,
     to: &str,
 ) -> Result<(u64, u64), WalletFailure> {
-    let (_, q) = quote_payment(path, uuid, to, None, MaxScope::FullBalance)?;
+    let (_, q) = quote_payment(path, uuid, to, None, MaxScope::Vault)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -176,11 +180,7 @@ fn quote_payment(
     // Only Ironwood notes fund this quote. Proposals still require a current
     // PQ index before checking ownership and reserving any inputs.
     let (coins, change) = ironwood_coins(&mut db, id, height)?;
-    let device = if amount.is_some() || max_scope == MaxScope::Signable {
-        Device::of(&db, id)?
-    } else {
-        None
-    };
+    let device = Device::of(&db, id)?;
     let fee = rule(height)?;
     let amount = amount
         .map(Zatoshis::from_u64)
@@ -206,7 +206,12 @@ fn quote_payment(
             if matches!(amount, PaymentAmount::Exact(_)) {
                 return Ok((count, q));
             }
-            if device.is_some_and(|d| !d.signs(&q.pczt, true)) {
+            if let Some(device) = device.filter(|d| !d.signs(&q.pczt, true)) {
+                if max_scope == MaxScope::Vault {
+                    if let Some((limit, max)) = best {
+                        return Err(signer_limit(device, limit, coins.len(), &max));
+                    }
+                }
                 break;
             }
             if best
@@ -395,6 +400,7 @@ pub(crate) fn shield(
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let fee_rule = rule(height)?;
         let mut best = None;
         for count in 1..=selected.len() {
             match payment::propose(
@@ -404,8 +410,7 @@ pub(crate) fn shield(
                 &recipient,
                 PaymentAmount::Max,
                 None,
-                &transparent_fee_rule(height, &selected[..count], &recipient)
-                    .map_err(|e| format!("Quantum-Safe shielding: {e:?}"))?,
+                &fee_rule,
             ) {
                 Ok(q)
                     if best

@@ -70,15 +70,18 @@ pub struct LedgerAppSupport {
     pub orchard_to_ironwood: bool,
     /// Display the entered unified address (3.11.0).
     pub user_address: bool,
+    /// The NU8 consensus branch (3.12.0).
+    pub nu8_branch: bool,
 }
 
 impl LedgerAppSupport {
-    /// 3.11.2.
+    /// 3.12.0.
     pub(crate) const NEWEST: Self = Self {
         memo_hash: true,
         nu7_branch: true,
         orchard_to_ironwood: true,
         user_address: true,
+        nu8_branch: true,
     };
     /// 3.9.3, the oldest app Vizor signs with.
     #[cfg(test)]
@@ -87,6 +90,7 @@ impl LedgerAppSupport {
         nu7_branch: false,
         orchard_to_ironwood: false,
         user_address: false,
+        nu8_branch: false,
     };
 }
 

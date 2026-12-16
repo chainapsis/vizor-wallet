@@ -1486,37 +1486,44 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Ledger transaction an older app cannot sign asks for an update and a retry',
-    (tester) async {
-      var signerCalls = 0;
-      await _setDesktopViewport(tester);
-      await tester.pumpWidget(
-        _harness(
-          _reviewArgs(addressType: 'unified'),
-          bootstrap: _bootstrap(
-            isHardware: true,
-            hardwareSignerKind: HardwareSignerKind.ledger,
+  for (final (upgrade, error) in [
+    ('NU7', ledgerAppUpdateRequiredError),
+    ('NU8', ledgerNu8AppUpdateRequiredError),
+  ]) {
+    testWidgets(
+      'Ledger $upgrade transaction an older app cannot sign asks for an '
+      'update and a retry',
+      (tester) async {
+        var signerCalls = 0;
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            _reviewArgs(addressType: 'unified'),
+            bootstrap: _bootstrap(
+              isHardware: true,
+              hardwareSignerKind: HardwareSignerKind.ledger,
+            ),
+            ledgerSigner: (_) async {
+              signerCalls++;
+              throw StateError(error);
+            },
           ),
-          ledgerSigner: (_) async {
-            signerCalls++;
-            throw StateError(ledgerAppUpdateRequiredError);
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Confirm with Ledger'));
-      await _flushRealAsync(tester);
+        await tester.tap(find.text('Confirm with Ledger'));
+        await _flushRealAsync(tester);
 
-      expect(find.text('Ledger app update required'), findsOneWidget);
-      expect(find.text(ledgerAppUpdateRequiredError), findsOneWidget);
+        expect(find.text('Ledger app update required'), findsOneWidget);
+        // The copy names the app version that signs this branch.
+        expect(find.text(error), findsOneWidget);
 
-      await tester.tap(find.text('Try again'));
-      await _flushRealAsync(tester);
-      expect(signerCalls, 2);
-    },
-  );
+        await tester.tap(find.text('Try again'));
+        await _flushRealAsync(tester);
+        expect(signerCalls, 2);
+      },
+    );
+  }
 
   testWidgets(
     'Ledger status 0x6a80 asks for a new transaction without blaming the user',
@@ -3043,7 +3050,6 @@ void main() {
           args,
           bootstrap: _bootstrap(isHardware: true),
           statusExtras: extras,
-          useFallback: true,
           vault: true,
         ),
       );
@@ -3053,7 +3059,6 @@ void main() {
           .onConfirm!();
       await tester.pump();
       await _flushRealAsync(tester);
-      expect(rustApi.pcztUrls, ['https://fallback.example:443']);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
       await tester.tap(find.text('Get signature'));
@@ -3804,13 +3809,9 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
-    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
-  }) async {
-    pcztUrls.add(lightwalletdUrl);
-    return Uint8List.fromList([1, 2, 3]);
-  }
+  }) async => Uint8List.fromList([1, 2, 3]);
 
   @override
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({

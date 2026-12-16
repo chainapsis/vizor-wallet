@@ -1054,7 +1054,6 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_db_path = <String>::sse_decode(&mut deserializer);
-            let api_lightwalletd_url = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -1062,7 +1061,6 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_sign_request(
                         api_db_path,
-                        api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
                     )?;
@@ -14484,11 +14482,13 @@ impl SseDecode for crate::wallet::ledger::LedgerAppSupport {
         let mut var_nu7Branch = <bool>::sse_decode(deserializer);
         let mut var_orchardToIronwood = <bool>::sse_decode(deserializer);
         let mut var_userAddress = <bool>::sse_decode(deserializer);
+        let mut var_nu8Branch = <bool>::sse_decode(deserializer);
         return crate::wallet::ledger::LedgerAppSupport {
             memo_hash: var_memoHash,
             nu7_branch: var_nu7Branch,
             orchard_to_ironwood: var_orchardToIronwood,
             user_address: var_userAddress,
+            nu8_branch: var_nu8Branch,
         };
     }
 }
@@ -21329,6 +21329,7 @@ impl flutter_rust_bridge::IntoDart for crate::wallet::ledger::LedgerAppSupport {
             self.nu7_branch.into_into_dart().into_dart(),
             self.orchard_to_ironwood.into_into_dart().into_dart(),
             self.user_address.into_into_dart().into_dart(),
+            self.nu8_branch.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -25887,6 +25888,7 @@ impl SseEncode for crate::wallet::ledger::LedgerAppSupport {
         <bool>::sse_encode(self.nu7_branch, serializer);
         <bool>::sse_encode(self.orchard_to_ironwood, serializer);
         <bool>::sse_encode(self.user_address, serializer);
+        <bool>::sse_encode(self.nu8_branch, serializer);
     }
 }
 

@@ -3026,30 +3026,6 @@
       }
     }
   },
-  "homeNu7FasterBody": "Average wait for first confirmation drops from ~75s to ~25s.",
-  "@homeNu7FasterBody": {
-    "description": "Body of the first NU7 announcement point; s means seconds."
-  },
-  "homeNu7FasterTitle": "~3× faster blocks",
-  "@homeNu7FasterTitle": {
-    "description": "Heading of the first NU7 announcement point: blocks arrive about three times as often."
-  },
-  "homeNu7GotIt": "Got it",
-  "@homeNu7GotIt": {
-    "description": "Button that dismisses the NU7 announcement."
-  },
-  "homeNu7ThroughputBody": "Network can handle 2.3x more shielded transactions per block.",
-  "@homeNu7ThroughputBody": {
-    "description": "Body of the second NU7 announcement point."
-  },
-  "homeNu7ThroughputTitle": "Higher shielded throughput",
-  "@homeNu7ThroughputTitle": {
-    "description": "Heading of the second NU7 announcement point. See the glossary entry for shielded."
-  },
-  "homeNu7Title": "NU7 Update is live.\nWhat does this mean?",
-  "@homeNu7Title": {
-    "description": "Two-line title of the announcement shown after the NU7 network upgrade activates."
-  },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
     "description": "[security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed."
@@ -3828,6 +3804,10 @@
   "@ledgerBluetoothPermissionRequired": {
     "description": "Error in the mobile device sheet when the Bluetooth permission was not granted."
   },
+  "ledgerBonsaiUpdateRequired": "Update the Zcash app on your Ledger to use post-quantum addresses. Then reconnect and try again.",
+  "@ledgerBonsaiUpdateRequired": {
+    "description": "Ledger address setup. The connected app cannot provide a Quantum-Safe public key."
+  },
   "ledgerBtAccessAllowed": "Permission is allowed. Try again when ready.",
   "@ledgerBtAccessAllowed": {
     "description": "Shown in the Bluetooth access checker when permission is granted."
@@ -4065,10 +4045,6 @@
   "ledgerCleanupFailed": "Could not finish cleanup. Try again.",
   "@ledgerCleanupFailed": {
     "description": "Error in the desktop Bluetooth dialog when closing the Ledger session failed."
-  },
-  "ledgerCombinedExportUpdate": "Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.",
-  "@ledgerCombinedExportUpdate": {
-    "description": "Ledger account setup. The test app rejected combined key export. No minimum version is known."
   },
   "ledgerComeBackFindLedger": "Keep your Ledger unlocked, then select Find Ledger below.",
   "@ledgerComeBackFindLedger": {
@@ -5288,18 +5264,6 @@
   "@migrationAnalyzingSemanticsLabel": {
     "description": "Screen-reader label of the progress ring shown while the private migration plan is computed."
   },
-  "migrationAnnouncementBody": "Ironwood is the latest Zcash shielded pool.\nIt's the first formally verified pool with\ncutting edge cryptography.",
-  "@migrationAnnouncementBody": {
-    "description": "Body of the announcement modal about the new Ironwood pool, split over three lines."
-  },
-  "migrationAnnouncementReleaseNote": "Official Release Note",
-  "@migrationAnnouncementReleaseNote": {
-    "description": "Button in the announcement modal that opens the official release note."
-  },
-  "migrationAnnouncementStart": "Start Migration",
-  "@migrationAnnouncementStart": {
-    "description": "Button in the announcement modal that starts the migration."
-  },
   "migrationBackAbout": "About Migration",
   "@migrationBackAbout": {
     "description": "Back-link label that returns to the migration introduction."
@@ -6204,18 +6168,6 @@
   "migrationMobileActionSubmittingScheduled": "Submitting scheduled transaction...",
   "@migrationMobileActionSubmittingScheduled": {
     "description": "Label of the action button while the late scheduled transaction is being submitted."
-  },
-  "migrationMobileAnnouncementBody": "Zcash’s latest shielded pool, bringing cutting-edge cryptography and formal verification.\n\nYour shielded balance needs a one-time migration to Ironwood.",
-  "@migrationMobileAnnouncementBody": {
-    "description": "Body of the bottom sheet announcing the Ironwood pool; two paragraphs separated by a blank line. The apostrophe is a curly one."
-  },
-  "migrationMobileAnnouncementOfficial": "Official announcement",
-  "@migrationMobileAnnouncementOfficial": {
-    "description": "Ghost button of the Ironwood announcement sheet that opens the official announcement in the browser."
-  },
-  "migrationMobileAnnouncementUpgrade": "Upgrade to Ironwood",
-  "@migrationMobileAnnouncementUpgrade": {
-    "description": "Primary button of the Ironwood announcement sheet that starts the migration flow."
   },
   "migrationMobileAttentionContinueTitle": "Continue your migration",
   "@migrationMobileAttentionContinueTitle": {
@@ -11552,7 +11504,7 @@
   "@receivePrepareAddress": {
     "description": "Button to start a user-approved Ledger address request."
   },
-  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "receivePrepareLedgerBody": "Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.",
   "@receivePrepareLedgerBody": {
     "description": "Shown when the Ledger account has no saved receiving key."
   },

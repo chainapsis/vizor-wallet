@@ -221,7 +221,6 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
-    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
   });
@@ -2854,7 +2853,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
-    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
   }) {
@@ -2863,7 +2861,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(dbPath, serializer);
-          sse_encode_String(lightwalletdUrl, serializer);
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
           pdeCallFfi(
@@ -2878,7 +2875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiSyncBonsaiKeystoneSignRequestConstMeta,
-        argValues: [dbPath, lightwalletdUrl, proposalId, sendFlowId],
+        argValues: [dbPath, proposalId, sendFlowId],
         apiImpl: this,
       ),
     );
@@ -2887,7 +2884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSyncBonsaiKeystoneSignRequestConstMeta =>
       const TaskConstMeta(
         debugName: "bonsai_keystone_sign_request",
-        argNames: ["dbPath", "lightwalletdUrl", "proposalId", "sendFlowId"],
+        argNames: ["dbPath", "proposalId", "sendFlowId"],
       );
 
   @override
@@ -16480,13 +16477,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LedgerAppSupport dco_decode_ledger_app_support(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return LedgerAppSupport(
       memoHash: dco_decode_bool(arr[0]),
       nu7Branch: dco_decode_bool(arr[1]),
       orchardToIronwood: dco_decode_bool(arr[2]),
       userAddress: dco_decode_bool(arr[3]),
+      nu8Branch: dco_decode_bool(arr[4]),
     );
   }
 
@@ -21551,11 +21549,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_nu7Branch = sse_decode_bool(deserializer);
     var var_orchardToIronwood = sse_decode_bool(deserializer);
     var var_userAddress = sse_decode_bool(deserializer);
+    var var_nu8Branch = sse_decode_bool(deserializer);
     return LedgerAppSupport(
       memoHash: var_memoHash,
       nu7Branch: var_nu7Branch,
       orchardToIronwood: var_orchardToIronwood,
       userAddress: var_userAddress,
+      nu8Branch: var_nu8Branch,
     );
   }
 
@@ -27498,6 +27498,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.nu7Branch, serializer);
     sse_encode_bool(self.orchardToIronwood, serializer);
     sse_encode_bool(self.userAddress, serializer);
+    sse_encode_bool(self.nu8Branch, serializer);
   }
 
   @protected

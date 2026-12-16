@@ -22,6 +22,7 @@ those 4 outputs. A payment to the account's own external address still counts.
 | 1,024 bytes of retained memo text | Both shielded pools combined | Firmware switches subsequent memo display to hashes when the review budget is exhausted |
 | No Sapling spends or outputs | Per transaction | PCZT parser and proposal preparation |
 | No Orchard spend into Ironwood before 3.10.0 | Per transaction | Serializer refuses it for an older app with update copy; 3.9.4 rejects it on the device |
+| No NU8 branch before 3.12.0 | Per transaction | Serializer refuses it for an older app with update copy naming 3.12.0; 3.11.3 rejects it on the device |
 | Mainnet only | Production account APIs | Network gate; testnet/regtest firmware is a separate test build |
 
 The memo preflight handles the single memo-bearing output built by current
@@ -32,14 +33,18 @@ classification of arbitrary PCZT outputs.
 
 ## Supported app versions
 
-| Device app | Existing-account signing | New account import | Memo shown as a hash | NU7, Orchard into Ironwood |
-| --- | --- | --- | --- | --- |
-| Below 3.9.3 | Refused | Refused | Not applicable | Not applicable |
-| 3.9.3 | Allowed within these limits | Refused | Refused; the app has a memo-hasher defect | Refused |
-| 3.9.4 | Allowed within these limits | Allowed | Allowed | Refused |
-| 3.10.0 | Allowed within these limits | Allowed | Allowed | Allowed |
-| 3.11.0 | Allowed; entered-UA display supported | Allowed | Allowed | Allowed |
-| 3.11.1, 3.11.2 | As 3.11.0; zero-valued shielded outputs are dummies | Allowed | Allowed | Allowed |
+| Device app | Existing-account signing | New account import | Memo shown as a hash | NU7, Orchard into Ironwood | NU8 |
+| --- | --- | --- | --- | --- | --- |
+| Below 3.9.3 | Refused | Refused | Not applicable | Not applicable | Not applicable |
+| 3.9.3 | Allowed within these limits | Refused | Refused; the app has a memo-hasher defect | Refused | Refused |
+| 3.9.4 | Allowed within these limits | Refused | Allowed | Refused | Refused |
+| 3.10.x | Allowed within these limits | Refused | Allowed | Allowed | Refused |
+| 3.11.0 | Supports entered UA display | Refused | Allowed | Allowed | Refused |
+| 3.11.1–3.11.3 | Supports entered UA display and treats zero-valued shielded outputs as dummies | Refused | Allowed | Allowed | Refused |
+| 3.12.0 and later | Allowed within these limits | Allowed | Allowed | Allowed | Allowed |
+
+See [Ledger Bonsai signing](bonsai.md#connecting-a-ledger) for when import also
+requests the first post-quantum public key.
 
 The supported versions have the same record and review limits. There is no
 3.9.2 compatibility branch. Higher versions pass the existing minimum-version
@@ -98,6 +103,12 @@ names the device as well as the app: Ledger Wallet offers 3.10.0 only on each
 device's latest firmware. It refuses an Orchard spend into Ironwood the same
 way: 3.9.4 rejects one at the Ironwood bundle, on NU6.3 as well, and 3.10.0
 signs it.
+
+Apps before 3.12.0 reject the NU8 branch (`0x42e13092`) the same way: on
+Speculos, 3.11.3 answers the PCZT header with `0x6A80`, and 3.12.0 signs. The
+serializer refuses an NU8 transaction for them before any PCZT packet is sent,
+with update copy naming 3.12.0. That check runs before the Orchard-into-Ironwood
+check, so an app older than 3.10.0 is also told to reach 3.12.0.
 
 Ledger accounts can therefore move Orchard funds with the Immediate migration,
 signed through the compact signer; an older app gets the same update copy.

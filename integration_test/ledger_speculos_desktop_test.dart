@@ -53,6 +53,7 @@ import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
+import 'package:zcash_wallet/src/rust/api/ledger.dart' as rust_ledger;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
@@ -72,13 +73,39 @@ import 'support/speculos_review.dart';
 
 const _expectedAppVersion = String.fromEnvironment(
   'VIZOR_LEDGER_E2E_APP_VERSION',
-  defaultValue: '3.10.0',
+  defaultValue: '3.12.0',
 );
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(initializeZcashWalletRuntime);
+
+  test('account export reports failures through the native stream', () async {
+    // Fail before connecting, including in builds without hardware PQ support.
+    final events = rust_ledger.ledgerExportAccountWithReceiveKey(
+      accountIndex: 0,
+      network: 'invalid',
+      appVersion: '3.13.0',
+    );
+    await expectLater(
+      events,
+      emitsInOrder([
+        emitsError(
+          predicate<Object>(
+            (error) =>
+                error.toString().contains(
+                  'Ledger is currently supported only',
+                ) ||
+                error.toString().contains(
+                  'Ledger PQ transparent support is disabled',
+                ),
+          ),
+        ),
+        emitsDone,
+      ]),
+    );
+  });
 
   testWidgets('imports and sends with Ledger through Speculos', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
@@ -232,6 +259,7 @@ void main() {
     expect(exported!.ufvk, fixture.ufvk);
     expect(exported.seedFingerprint, fixture.seedFingerprint);
     expect(exported.accountIndex, fixture.accountIndex);
+    expect(ledgerAppVersionAllowsNewAccounts(exported.appVersion), isTrue);
     expect(exported.appVersion, _expectedAppVersion);
     expect(firstAccountImport.name, 'Speculos Ledger');
     expect(firstAccountImport.birthdayHeight, 2500000);
@@ -250,7 +278,8 @@ void main() {
     // Mainnet imports start scanning after the preceding compiled checkpoint.
     expect(storedFirstAccounts.single.birthdayHeight, 2490001);
 
-    final lightwalletd = _AcceptingLightwalletd();
+    // Match the NU6.2 transaction built by transparent_smoke_pczt.
+    final lightwalletd = _AcceptingLightwalletd(chainHeight: 3364600);
     await lightwalletd.start();
     addTearDown(lightwalletd.stop);
     final reviewArgs = SendReviewArgs(
@@ -940,6 +969,8 @@ Future<void> _runLedgerVotingSigningScenario(WidgetTester tester) async {
   for (var bundleIndex = 0; bundleIndex < 2; bundleIndex++) {
     // Already redacted by the SDK hardware signing-request path.
     final pczt = fixture.votingBundlePczts[bundleIndex];
+    expect(pczt, isNotEmpty);
+    expect(fixture.votingActionIndexes[bundleIndex], isNonNegative);
     final approval = approveNextSpeculosReview(fixture.signingApiUrl);
     final signatures = container.read(ledgerVotingPcztSignerProvider)(
       fixture.accountUuid,
@@ -1751,11 +1782,7 @@ class _Fixture {
         pcztBase64.isEmpty ||
         texStep1PcztBase64.isEmpty ||
         texStep2PcztBase64.isEmpty ||
-        votingBundle1PcztBase64.isEmpty ||
-        votingBundle2PcztBase64.isEmpty ||
         orchardToIronwoodV6PcztBase64.isEmpty ||
-        votingBundle1ActionIndex < 0 ||
-        votingBundle2ActionIndex < 0 ||
         dbGzipBase64.isEmpty) {
       throw StateError(
         'Ledger fixture dart-defines are missing. Run the Speculos E2E script.',

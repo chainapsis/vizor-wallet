@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge.dart'
+    show AnyhowException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
@@ -65,7 +67,13 @@ void main() {
     await settled;
   }
 
-  for (final outcome in ['done', 'cancelled', 'unsupported', 'truncated']) {
+  for (final outcome in [
+    'done',
+    'cancelled',
+    'rejected',
+    'lateError',
+    'truncated',
+  ]) {
     test(
       'combined export $outcome never falls back to a viewing key request',
       () async {
@@ -86,15 +94,17 @@ void main() {
         final checked = outcome == 'done'
             ? null
             : expectLater(result, throwsA(anything));
-        if (outcome == 'unsupported') {
-          api.events.addError('ledger_combined_export_unsupported');
+        if (outcome == 'rejected') {
+          api.events.addError('ledger_status_6985: rejected');
         } else {
           api.events.add(const LedgerExportEvent());
           await prepared.future.timeout(const Duration(seconds: 3));
           if (outcome == 'cancelled') {
             container.read(ledgerDeviceRequestsProvider).cancel();
           }
-          if (outcome != 'truncated') {
+          if (outcome == 'lateError') {
+            api.events.addError('ledger_combined_export_unsupported');
+          } else if (outcome != 'truncated') {
             api.events.add(
               LedgerExportEvent(
                 account: LedgerAccountExport(
@@ -115,8 +125,7 @@ void main() {
         }
         expect(steps, [
           LedgerCombinedExportStep.approving,
-          if (outcome != 'unsupported')
-            LedgerCombinedExportStep.preparingAddress,
+          if (outcome != 'rejected') LedgerCombinedExportStep.preparingAddress,
           LedgerCombinedExportStep.idle,
         ]);
         expect(api.exportedAppVersion, isNull);
@@ -127,6 +136,97 @@ void main() {
       },
     );
   }
+
+  for (final version in ['3.12.0', '3.12.1']) {
+    for (final transport in LedgerConnectionTransport.values) {
+      test(
+        '$version ${transport.name} can finish with just a viewing key',
+        () async {
+          final usb = transport == LedgerConnectionTransport.usb;
+          final container = containerFor(
+            version,
+            combined: true,
+            network: 'regtest',
+            platform: usb ? TargetPlatform.macOS : TargetPlatform.iOS,
+          );
+          api.unsupported = true;
+          api.completePlan();
+          final result = usb
+              ? container.read(ledgerAccountConnectorProvider)(2)
+              : container.read(ledgerBluetoothAccountConnectorProvider)(
+                  2,
+                  _device,
+                );
+          if (usb && version == '3.12.1') {
+            api.events.addError(
+              AnyhowException('ledger_combined_export_unsupported'),
+            );
+            await api.events.close();
+          }
+          final account = await result;
+          expect(account.accountIndex, 2);
+          expect(account.ufvk, 'ufvk');
+          expect(account.receiveKey, isNull);
+          expect(api.combinedCalls, version == '3.12.0' ? 0 : 1);
+          expect(api.exportedAppVersion, usb ? version : null);
+          expect(api.planRequested.isCompleted, !usb);
+          expect(
+            container.read(ledgerCombinedExportStepProvider),
+            LedgerCombinedExportStep.idle,
+          );
+        },
+      );
+    }
+  }
+
+  test(
+    'a replacement BLE connection cannot receive the fallback request',
+    () async {
+      final container = containerFor(
+        '3.12.1',
+        combined: true,
+        network: 'regtest',
+        platform: TargetPlatform.android,
+      );
+      final mobile = container.read(ledgerMobileBleServiceProvider) as _Mobile;
+      api.unsupported = true;
+      final result = container.read(ledgerBluetoothAccountConnectorProvider)(
+        0,
+        _device,
+      );
+      final checked = expectLater(
+        result,
+        throwsA(
+          isA<LedgerMobileException>().having(
+            (e) => e.failure,
+            'failure',
+            LedgerMobileFailure.disconnected,
+          ),
+        ),
+      );
+      await api.planRequested.future.timeout(const Duration(seconds: 3));
+      mobile.connectedDeviceId = 'replacement';
+      api.completePlan();
+      await checked;
+      expect(mobile.ufvkRequests, 0);
+    },
+  );
+
+  test(
+    'cancellation before an unsupported reply prevents another request',
+    () async {
+      final container = containerFor('3.12.1', combined: true, network: 'test');
+      final result = container.read(ledgerAccountConnectorProvider)(0);
+      final checked = expectLater(result, throwsA(anything));
+      await Future<void>.delayed(Duration.zero);
+      expect(api.events.hasListener, isTrue);
+      container.read(ledgerDeviceRequestsProvider).cancel();
+      api.events.addError('ledger_combined_export_unsupported');
+      await api.events.close();
+      await checked;
+      expect(api.exportedAppVersion, isNull);
+    },
+  );
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     test(
@@ -163,7 +263,7 @@ void main() {
   );
 
   // 3.9.2 is already refused by readiness, which names the signing minimum.
-  for (final version in ['3.9.2', '3.9.3']) {
+  for (final version in ['3.9.2', '3.9.3', '3.11.3']) {
     for (final transport in LedgerConnectionTransport.values) {
       test('a new ${transport.name} account on $version is refused before the '
           'viewing-key request', () async {
@@ -198,15 +298,15 @@ void main() {
   }
 
   test('a new USB account exports only from the app readiness saw', () async {
-    final container = containerFor('3.9.4');
+    final container = containerFor('3.12.0');
     final account = await container.read(ledgerAccountConnectorProvider)(0);
     // Rust rechecks this version on the export session before reading the key.
-    expect(api.exportedAppVersion, '3.9.4');
-    expect(account.appVersion, '3.9.4');
+    expect(api.exportedAppVersion, '3.12.0');
+    expect(account.appVersion, '3.12.0');
   });
 
-  test('a new account on 3.9.4 goes on to the viewing-key request', () async {
-    final container = containerFor('3.9.4');
+  test('a new account on 3.12.0 goes on to the viewing-key request', () async {
+    final container = containerFor('3.12.0');
     await expectViewingKeyRequested(
       container,
       container.read(ledgerBluetoothAccountConnectorProvider)(0, _device),
@@ -237,7 +337,24 @@ class _Api extends RustLibApi {
     required int accountIndex,
     required String network,
     required String appVersion,
-  }) => events.stream;
+  }) {
+    combinedCalls++;
+    return events.stream;
+  }
+
+  int combinedCalls = 0;
+  bool unsupported = false;
+
+  @override
+  Future<LedgerAccountExport> crateApiLedgerLedgerParseMobileUfvkResponses({
+    required int accountIndex,
+    required String network,
+    required List<Uint8List> responses,
+  }) async => LedgerAccountExport(
+    ufvk: 'ufvk',
+    seedFingerprint: Uint8List(32),
+    accountIndex: accountIndex,
+  );
 
   @override
   Stream<LedgerExportEvent>
@@ -247,11 +364,15 @@ class _Api extends RustLibApi {
     required String network,
     required String appVersion,
   }) async* {
+    combinedCalls++;
     expect(network, 'regtest');
     final reply = await exchange(
       LedgerApduCommand(cla: 0xe0, ins: 0x50, p1: 0, p2: 2, data: Uint8List(0)),
     );
     expect(reply, [0x90, 0]);
+    if (unsupported) {
+      throw AnyhowException('ledger_combined_export_unsupported');
+    }
     yield const LedgerExportEvent();
     yield LedgerExportEvent(
       account: LedgerAccountExport(
@@ -264,6 +385,8 @@ class _Api extends RustLibApi {
   }
 
   void reset() {
+    combinedCalls = 0;
+    unsupported = false;
     events = StreamController<LedgerExportEvent>();
     planRequested = Completer<void>();
     _plan = Completer<LedgerUfvkApduPlan>();
@@ -327,7 +450,8 @@ class _Ready implements LedgerAppReadinessDevice {
 
 class _Mobile implements LedgerMobileBleService {
   @override
-  String get connectedDeviceId => _device.id;
+  String connectedDeviceId = _device.id;
+  int ufvkRequests = 0;
   @override
   Future<List<Uint8List>> exchangeApdus(
     List<LedgerApduCommand> commands,
@@ -339,7 +463,10 @@ class _Mobile implements LedgerMobileBleService {
   }
 
   @override
-  Future<List<Uint8List>> exchangeUfvk(LedgerUfvkApduPlan plan) async => [];
+  Future<List<Uint8List>> exchangeUfvk(LedgerUfvkApduPlan plan) async {
+    ufvkRequests++;
+    return [];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

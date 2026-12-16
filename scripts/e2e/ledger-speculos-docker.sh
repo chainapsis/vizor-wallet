@@ -58,13 +58,20 @@ docker info >/dev/null
 
 APP_COMMIT=2db9d5a900f27074ba19b90a7217dcc4318a5f24
 APP_VERSION=3.10.0
+BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:2e085afbe636098763e34ef6eca6069ea1a0f702805f6b14870c0f952262da6d}"
+# Flutter onboarding requires the NU8-capable app. Keep the older signing smoke.
+if [[ "$LANE" == desktop || "$LANE" == mobile ]]; then
+  APP_COMMIT=3cabb65494fa76b496f0886828a092c7883c1737
+  APP_VERSION=3.12.0
+  # The 3.12 SDK requires cargo-ledger >= 1.18 for built-in targets.
+  BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:73a08f71a336229de246074f8de276aa583372254a5f36a72542ce13e5fc4180}"
+fi
 if [[ "$LANE" == voting-tally ]]; then
   # 3.10.0's testnet variant is named "Zcash Test", which Vizor does not open,
   # and its mainnet build accepts coin type 133' only. Voting needs only NU6.3.
   APP_COMMIT=1a0f6495458ecb77abf97c8cff25b0a1a344daaa
   APP_VERSION=3.9.4
 fi
-BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:2e085afbe636098763e34ef6eca6069ea1a0f702805f6b14870c0f952262da6d}"
 SPECULOS_IMAGE="${VIZOR_LEDGER_SPECULOS_IMAGE:-ghcr.io/ledgerhq/speculos@sha256:6ed9eefd51cddd862b746719af4cd7a3265fe43d0588c388359753cab8d46d11}"
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vizor-speculos.XXXXXX")"
 RESOURCE="vizor-speculos-$(basename "$RUN_DIR" | tr '[:upper:]' '[:lower:]')"

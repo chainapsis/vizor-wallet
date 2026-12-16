@@ -228,7 +228,6 @@ class _MobileKeystoneSignScreenState
     if (!widget.args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)) {
       final request = await rust_sync.bonsaiKeystoneSignRequest(
         dbPath: dbPath,
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         proposalId: widget.args.proposalId,
         sendFlowId: widget.args.sendFlowId,
       );
