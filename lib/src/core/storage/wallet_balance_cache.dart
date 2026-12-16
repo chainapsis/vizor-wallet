@@ -75,6 +75,13 @@ class CachedWalletBalance {
   String encode() => jsonEncode({
     'version': 1,
     if (quantumSafe != null) 'quantumSafe': quantumSafe!.encode(),
+    if (balance.vaultHome?.quantumSafe != null) ...{
+      'homeIronwood': balance.vaultHome!.ironwood.toString(),
+      'homeTransparent': balance.vaultHome!.transparent?.toString(),
+      'homeVault': balance.vaultHome!.quantumSafe.toString(),
+      if (balance.vaultHome!.quantumSafeConfirming case final confirming?)
+        'homeVaultConfirming': confirming.toString(),
+    },
     'savedAt': savedAt.millisecondsSinceEpoch,
     'transparentAuthority': balance.transparentAuthority.name,
     'transparentLastKnown': balance.transparentLastKnown?.toString(),
@@ -112,7 +119,21 @@ class CachedWalletBalance {
         return value;
       }
 
+      final quantum = QuantumSafeBalanceSnapshot.decode(data['quantumSafe']);
+      final home = data.containsKey('homeVault') && quantum != null
+          ? rust_sync.VaultHomeBalance(
+              ironwood: amount('homeIronwood'),
+              transparent: data['homeTransparent'] == null
+                  ? null
+                  : amount('homeTransparent'),
+              quantumSafe: amount('homeVault'),
+              quantumSafeConfirming: data['homeVaultConfirming'] == null
+                  ? null
+                  : amount('homeVaultConfirming'),
+            )
+          : null;
       final balance = rust_sync.WalletBalance(
+        vaultHome: home,
         availability: rust_sync.WalletBalanceAvailability.available,
         transparentAuthority: rust_sync.TransparentBalanceAuthority.values
             .byName(data['transparentAuthority'] as String),
@@ -152,7 +173,7 @@ class CachedWalletBalance {
           data['savedAt'] as int,
           isUtc: true,
         ),
-        quantumSafe: QuantumSafeBalanceSnapshot.decode(data['quantumSafe']),
+        quantumSafe: quantum,
       );
     } catch (_) {
       // A cache from a future version or a damaged row must not block unlock.

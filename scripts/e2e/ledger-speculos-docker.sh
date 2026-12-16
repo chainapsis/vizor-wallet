@@ -5,11 +5,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LANE="${1:-desktop}"
 case "$LANE" in
   -h|--help)
-    echo 'Usage: scripts/e2e/ledger-speculos-docker.sh [desktop|mobile|smoke|signing-smoke|voting-tally]'
+    echo 'Usage: scripts/e2e/ledger-speculos-docker.sh [desktop|mobile|smoke|signing-smoke|address-smoke|voting-tally]'
     echo 'Optional: VIZOR_LEDGER_SPECULOS_ELF, VIZOR_LEDGER_E2E_SCENARIO, FLUTTER_DEVICE'
     echo 'See docs/ledger/speculos.md for setup, pinned versions, and limitations.'
     exit 0 ;;
-  desktop|mobile|smoke|signing-smoke|voting-tally) ;;
+  desktop|mobile|smoke|signing-smoke|address-smoke|voting-tally) ;;
   *) echo "Unknown lane: $LANE" >&2; exit 2 ;;
 esac
 source "$ROOT_DIR/scripts/e2e/ledger-speculos-scenarios.sh"
@@ -32,7 +32,7 @@ if [[ "$LANE" == desktop || "$LANE" == mobile ]]; then
     exit 2
   fi
 fi
-if [[ "$LANE" == signing-smoke ]]; then
+if [[ "$LANE" == signing-smoke || "$LANE" == address-smoke ]]; then
   command -v cargo >/dev/null || { echo "Missing command: cargo" >&2; exit 1; }
 fi
 for cmd in docker git curl jq; do
@@ -58,13 +58,20 @@ docker info >/dev/null
 
 APP_COMMIT=2db9d5a900f27074ba19b90a7217dcc4318a5f24
 APP_VERSION=3.10.0
+BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:2e085afbe636098763e34ef6eca6069ea1a0f702805f6b14870c0f952262da6d}"
+# Flutter onboarding requires the NU8-capable app. Keep the older signing smoke.
+if [[ "$LANE" == desktop || "$LANE" == mobile ]]; then
+  APP_COMMIT=3cabb65494fa76b496f0886828a092c7883c1737
+  APP_VERSION=3.12.0
+  # The 3.12 SDK requires cargo-ledger >= 1.18 for built-in targets.
+  BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:73a08f71a336229de246074f8de276aa583372254a5f36a72542ce13e5fc4180}"
+fi
 if [[ "$LANE" == voting-tally ]]; then
   # 3.10.0's testnet variant is named "Zcash Test", which Vizor does not open,
   # and its mainnet build accepts coin type 133' only. Voting needs only NU6.3.
   APP_COMMIT=1a0f6495458ecb77abf97c8cff25b0a1a344daaa
   APP_VERSION=3.9.4
 fi
-BUILDER_IMAGE="${VIZOR_LEDGER_BUILDER_IMAGE:-ghcr.io/ledgerhq/ledger-app-builder/ledger-app-builder@sha256:2e085afbe636098763e34ef6eca6069ea1a0f702805f6b14870c0f952262da6d}"
 SPECULOS_IMAGE="${VIZOR_LEDGER_SPECULOS_IMAGE:-ghcr.io/ledgerhq/speculos@sha256:6ed9eefd51cddd862b746719af4cd7a3265fe43d0588c388359753cab8d46d11}"
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vizor-speculos.XXXXXX")"
 RESOURCE="vizor-speculos-$(basename "$RUN_DIR" | tr '[:upper:]' '[:lower:]')"
@@ -95,7 +102,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$RUN_DIR/elf"
 echo "Ledger Speculos artifacts: $RUN_DIR"
-printf 'app_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
+printf 'default_app_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
 ELF="${VIZOR_LEDGER_SPECULOS_ELF:-}"
 if [[ "$LANE" == voting-tally ]]; then
   ELF="${VIZOR_LEDGER_SPECULOS_TESTNET_ELF:-}"
@@ -183,6 +190,11 @@ run_flutter_scenario() {
       --example ledger_zcash_speculos_poc -- desktop-smoke \
       --api-url "$INSTANCE_URL" --signing-api-url "$INSTANCE_URL" \
       > "$RUN_DIR/scenario-$COUNT.log" 2>&1 || code=$?
+  elif [[ "$LANE" == address-smoke ]]; then
+    cargo run --manifest-path "$ROOT_DIR/rust/Cargo.toml" --locked \
+      --example ledger_zcash_speculos_poc -- address-smoke \
+      "$INSTANCE_URL" "$RUN_DIR/address-smoke" \
+      > "$RUN_DIR/scenario-$COUNT.log" 2>&1 || code=$?
   else
     local runner=macos
     if [[ "$LANE" == mobile ]]; then runner=mobile; fi
@@ -233,6 +245,9 @@ elif [[ "$LANE" == smoke ]]; then
 elif [[ "$LANE" == signing-smoke ]]; then
   FILTER=""
   run_flutter_scenario 'UFVK export then signing on one device'
+elif [[ "$LANE" == address-smoke ]]; then
+  FILTER=""
+  run_flutter_scenario 'Whole user-address review, refusal and retry'
 else
   ledger_speculos_scenarios "$LANE"
 fi

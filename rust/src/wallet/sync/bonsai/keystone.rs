@@ -507,8 +507,9 @@ pub(crate) fn sign_request(
 
 /// Proves the Ironwood actions of the signed PCZT Keystone returned for [`sign_request`],
 /// then stores and broadcasts the payment. The SDK checks the signed payment against the
-/// reviewed one before storing it. A TEX payment also needs `payment`, leg B as Keystone
-/// signed it for [`sign_request`].
+/// reviewed one before storing it. A failure that leaves the proposal open is coded
+/// [`FailureCode::RetryAfterRecovery`], so the app can send the same signature again.
+/// A TEX payment also needs `payment`, leg B as Keystone signed it for [`sign_request`].
 pub(crate) async fn finish(
     path: &str,
     url: &str,
@@ -516,9 +517,9 @@ pub(crate) async fn finish(
     flow: &str,
     signed: Vec<u8>,
     payment: Option<Vec<u8>>,
-) -> Result<send::ExecuteProposalResult, String> {
-    claim_execution(path, handle, flow)?
-        .ok_or("Proposal not found")?
+) -> Result<send::ExecuteProposalResult, WalletFailure> {
+    let claim = claim_execution(path, handle, flow)?.ok_or("Proposal not found")?;
+    claim
         .authorize(url, move |path, r, db, _, height| {
             keystone(db, r.account)?;
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
@@ -550,6 +551,13 @@ pub(crate) async fn finish(
             Ok((signed.serialize(), payment))
         })
         .await
+        .map_err(|e| {
+            if reopened(handle) {
+                WalletFailure::coded(FailureCode::RetryAfterRecovery, e)
+            } else {
+                e.into()
+            }
+        })
 }
 
 #[cfg(test)]

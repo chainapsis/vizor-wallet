@@ -29,7 +29,7 @@ class LedgerBonsaiBle {
   Object? _error;
   bool _closed = false;
 
-  void _requireCurrent() {
+  void requireCurrent() {
     check();
     if (_closed ||
         _error != null ||
@@ -45,12 +45,12 @@ class LedgerBonsaiBle {
 
   Future<Uint8List> exchange(rust.LedgerApduCommand command) async {
     try {
-      _requireCurrent();
+      requireCurrent();
       final transport = mobile;
       final response = transport is MethodChannelLedgerMobileBleService
           ? await transport.exchangeBonsaiPacket(command)
           : (await transport.exchangeApdus([command])).single;
-      _requireCurrent();
+      requireCurrent();
       return response;
     } catch (error) {
       _error ??= error;
@@ -61,7 +61,7 @@ class LedgerBonsaiBle {
 
   Future<T> run<T>(Future<T> Function() action) async {
     try {
-      _requireCurrent();
+      requireCurrent();
       final value = await action();
       if (_error case final error?) throw error;
       return value;
@@ -94,11 +94,24 @@ class LedgerBonsaiTransport {
     ref.read(ledgerStaticCapabilityProvider).requireSupported();
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
     if (!isLedgerMobilePlatform(ref.read(ledgerTargetPlatformProvider))) {
-      final version = discovery
-          ? (await rust.ledgerDeviceApp()).appVersion
-          : await ref
-                .read(ledgerAppReadinessServiceProvider)
-                .waitForOpenApp(checkCancelled: checkCancelled);
+      final String version;
+      if (discovery) {
+        final app = await rust.ledgerDeviceApp();
+        check();
+        // Do not interpret the dashboard or another app's version as Zcash.
+        if (app.appName != kLedgerZcashTestAppName) {
+          throw const LedgerAppReadinessException(
+            LedgerAppReadinessFailure.unavailable,
+            'Open $kLedgerZcashTestAppName', // l10n-ignore: exception text
+            reason: LedgerAppReadinessReason.openZcashApp,
+          );
+        }
+        version = app.appVersion;
+      } else {
+        version = await ref
+            .read(ledgerAppReadinessServiceProvider)
+            .waitForOpenApp(checkCancelled: checkCancelled);
+      }
       check();
       return action(version, null);
     }
