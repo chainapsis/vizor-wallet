@@ -659,6 +659,18 @@ fn to_candidates(
         .collect()
 }
 
+fn effective_status_actions_max(
+    limits: TxLimits,
+    eligible_orchard_count: usize,
+    eligible_ironwood_count: usize,
+    network: WalletNetwork,
+    target_height: BlockHeight,
+) -> u32 {
+    let all_orchard_legacy_v5 = !network.is_nu_active(NetworkUpgrade::Nu6_3, target_height)
+        || (eligible_orchard_count > 0 && eligible_ironwood_count == 0);
+    limits.effective_actions_count_max(all_orchard_legacy_v5)
+}
+
 /// Returns the authoritative note-consolidation status for `account_uuid`.
 pub(crate) fn get_note_consolidation_status(
     db_path: &str,
@@ -673,14 +685,29 @@ pub(crate) fn get_note_consolidation_status(
         query_authoritative_consolidation_notes(&db, db_path, network, account_id, account_uuid)?;
     let orchard_candidates = to_candidates(&spendable.orchard)?;
     let ironwood_candidates = to_candidates(&spendable.ironwood)?;
-    let marginal_fee_zatoshi =
-        crate::wallet::fees::marginal_fee(&network, BlockHeight::from(spendable.target_height));
+    let target_height = BlockHeight::from(spendable.target_height);
+    let marginal_fee_zatoshi = crate::wallet::fees::marginal_fee(&network, target_height);
+    let eligible_orchard = orchard_candidates
+        .iter()
+        .filter(|n| n.value_zatoshi > marginal_fee_zatoshi)
+        .count();
+    let eligible_ironwood = ironwood_candidates
+        .iter()
+        .filter(|n| n.value_zatoshi > marginal_fee_zatoshi)
+        .count();
+    let effective_actions_max = effective_status_actions_max(
+        limits,
+        eligible_orchard,
+        eligible_ironwood,
+        network,
+        target_height,
+    );
 
     plan_multi_pool_status(
         &orchard_candidates,
         &ironwood_candidates,
         spendable.is_orchard_v3,
-        limits.tx_actions_count_max,
+        effective_actions_max,
         marginal_fee_zatoshi,
         required_action_reduction,
     )
@@ -776,11 +803,18 @@ fn build_consolidation_batch_proposal(
         "Spendable note count",
     )?;
     let has_legacy_orchard_v3 = spendable.is_orchard_v3 && eligible_orchard_count > 0;
+    let effective_actions_max = effective_status_actions_max(
+        limits,
+        eligible_orchard_count,
+        eligible_ironwood_count,
+        network,
+        BlockHeight::from(spendable.target_height),
+    );
     let effective_target_notes_max = match target_notes_max {
-        Some(target) => target.clamp(1, limits.tx_actions_count_max),
+        Some(target) => target.clamp(1, effective_actions_max),
         None => effective_consolidation_target_notes(
             total_eligible,
-            limits.tx_actions_count_max,
+            effective_actions_max,
             has_legacy_orchard_v3,
             None,
         ),

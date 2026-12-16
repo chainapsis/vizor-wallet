@@ -160,8 +160,8 @@ TxLimitExceededInfo? parseTxLimitExceededError(Object error) {
 
 String _defaultLimitMessage({required bool consolidatable}) {
   if (consolidatable) {
-    return 'Your balance is split across too many notes for one transaction. '
-        'Consolidate notes first, then try again.';
+    return 'This payment requires spending more notes at once than one '
+        'transaction allows. Consolidate notes first, then try again.';
   }
   return 'This payment is too large to send in one transaction. '
       'Try sending a smaller amount in separate payments.';
