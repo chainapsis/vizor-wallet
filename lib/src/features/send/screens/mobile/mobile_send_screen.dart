@@ -1999,7 +1999,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final l10n = context.l10n;
     _isConsolidationSheetOpen = true;
     final hardwareSignerKind = _activeHardwareSignerKind;
-    final isHardware = hardwareSignerKind != null;
+    final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
     ({
       rust_sync.ConsolidationBatchProposalResult proposal,
       SendReviewArgs reviewArgs,
@@ -2011,8 +2011,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         context: context,
         accountUuid: accountUuid,
         limitInfo: limitInfo,
-        isHardware: isHardware,
-        onStartHardwareBatch: isHardware
+        hardwareSignerKind: hardwareSignerKind,
+        onStartHardwareBatch: isLedger
             ? ({
                 required proposal,
                 required sendFlowId,

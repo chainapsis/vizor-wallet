@@ -8682,6 +8682,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get sendConsolidateDoneForNow => '暂先完成';
+
+  @override
   String sendConsolidateDoneMoreAfterConfirmation(
     int notesCount,
     int txCount,
@@ -8697,6 +8700,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
     return '已通过 $txCount 笔交易合并 $notesCount 条笔记，但最新一笔交易广播未能确认。已暂停合并，以免继续排队发送交易。';
   }
+
+  @override
+  String get sendConsolidateDonePendingBroadcastUnknown =>
+      '合并交易广播未能确认。已暂停合并，以免继续排队发送交易。';
 
   @override
   String sendConsolidateDoneStoppedEarly(
@@ -8727,6 +8734,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateErrorKeysUnavailable => '钱包密钥不可用。请解锁钱包后再试。';
 
   @override
+  String get sendConsolidateErrorKeystoneExpired => '此签名请求已过期。请重新开始合并。';
+
+  @override
+  String get sendConsolidateErrorKeystoneSignature => '无法验证 Keystone 签名。请重新扫描。';
+
+  @override
   String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';
 
   @override
@@ -8750,6 +8763,51 @@ class AppLocalizationsZh extends AppLocalizations {
       '此笔付款无法放入单笔交易，且没有可提前合并的笔记。请改为拆分为较小金额分次发送。';
 
   @override
+  String get sendConsolidateKeystoneFailedSubtitle => '无法完成 Keystone 签名';
+
+  @override
+  String get sendConsolidateKeystoneGuidance => 'Keystone 可通过一次 QR 扫描签署多笔合并交易。';
+
+  @override
+  String get sendConsolidateKeystoneMobileDescription =>
+      '使用 Keystone 扫描以批准此合并批次。';
+
+  @override
+  String get sendConsolidateKeystonePreparingInstruction =>
+      '正在为 Keystone 准备二维码…';
+
+  @override
+  String get sendConsolidateKeystonePreparingSubtitle => '正在准备 Keystone 批次请求…';
+
+  @override
+  String get sendConsolidateKeystoneScanSignature => '扫描签名';
+
+  @override
+  String sendConsolidateKeystoneSignInstruction(int txCount) {
+    return '使用 Keystone 扫描，在一个批次中批准全部 $txCount 笔交易。';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
+    return '$notesCount 条笔记 · $fee 手续费';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignTitle(int txCount) {
+    return '签署 $txCount 笔合并交易';
+  }
+
+  @override
+  String get sendConsolidateKeystoneSubmittingInstruction =>
+      '交易提交期间请勿关闭 Vizor。';
+
+  @override
+  String get sendConsolidateKeystoneSubmittingSubtitle => '正在提交已签名的合并交易…';
+
+  @override
+  String get sendConsolidateLedgerGuidance => 'Ledger 每次只能签署一笔交易。';
+
+  @override
   String get sendConsolidateNoEligibleGuidance =>
       '当前没有符合条件的笔记可供合并。请尝试较小金额，或等待处理中的交易确认。';
 
@@ -8769,6 +8827,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sendConsolidateProgressBatch(int current, int total) {
     return '正在合并第 $current/$total 批次…';
+  }
+
+  @override
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
+    return '目前为止已通过 $txCount 笔交易合并 $notesCount 条笔记。';
   }
 
   @override

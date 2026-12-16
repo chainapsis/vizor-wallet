@@ -15,6 +15,7 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../rust/api/wallet.dart' as rust_wallet;
+import '../../keystone/services/keystone_qr_config.dart';
 import 'send_flow.dart' show discardSendProposal;
 
 /// Prefix emitted by Rust when a transaction proposal or serialized tx
@@ -197,6 +198,14 @@ String friendlyConsolidationError(AppLocalizations l10n, Object error) {
       lower.contains('dust')) {
     return l10n.sendConsolidateErrorNoEligibleNotes;
   }
+  if (lower.contains('round not found')) {
+    return l10n.sendConsolidateErrorKeystoneExpired;
+  }
+  if (lower.contains('signature') ||
+      lower.contains('cbor') ||
+      lower.contains('zcash-batch-sig-result')) {
+    return l10n.sendConsolidateErrorKeystoneSignature;
+  }
   return l10n.sendConsolidateErrorGeneric;
 }
 
@@ -304,6 +313,26 @@ typedef NoteConsolidationProposalDiscarder =
       required String logContext,
     });
 
+typedef NoteConsolidationKeystoneRoundPreparer =
+    Future<rust_sync.KeystoneConsolidationRoundResult> Function({
+      required String accountUuid,
+      int priorPendingOutputsCount,
+      int? targetNotesMax,
+    });
+
+typedef NoteConsolidationKeystoneRoundProver =
+    Future<void> Function({required String requestId});
+
+typedef NoteConsolidationKeystoneRoundCompleter =
+    Future<rust_sync.KeystoneConsolidationCompleteResult> Function({
+      required String accountUuid,
+      required String requestId,
+      required List<int> responseCbor,
+    });
+
+typedef NoteConsolidationKeystoneRoundDiscarder =
+    Future<void> Function({required String requestId});
+
 final noteConsolidationServiceProvider = Provider<NoteConsolidationService>((
   ref,
 ) {
@@ -320,12 +349,20 @@ class NoteConsolidationService {
     required NoteConsolidationAddressLoader loadOwnUnifiedAddress,
     required NoteConsolidationAfterSendRefresh refreshAfterSend,
     NoteConsolidationProposalDiscarder? discardProposal,
+    NoteConsolidationKeystoneRoundPreparer? prepareKeystoneRound,
+    NoteConsolidationKeystoneRoundProver? proveKeystoneRound,
+    NoteConsolidationKeystoneRoundCompleter? completeKeystoneRound,
+    NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
   }) : _loadStatus = loadStatus,
        _proposeBatch = proposeBatch,
        _executeSoftwareBatch = executeSoftwareBatch,
        _loadOwnUnifiedAddress = loadOwnUnifiedAddress,
        _refreshAfterSend = refreshAfterSend,
-       _discardProposal = discardProposal;
+       _discardProposal = discardProposal,
+       _prepareKeystoneRound = prepareKeystoneRound,
+       _proveKeystoneRound = proveKeystoneRound,
+       _completeKeystoneRound = completeKeystoneRound,
+       _discardKeystoneRound = discardKeystoneRound;
 
   factory NoteConsolidationService.fromRef(Ref ref) {
     return NoteConsolidationService(
@@ -470,6 +507,65 @@ class NoteConsolidationService {
           log('NoteConsolidation: refreshAfterSend failed (non-critical): $e');
         }
       },
+      prepareKeystoneRound: ({
+        required String accountUuid,
+        int priorPendingOutputsCount = 0,
+        int? targetNotesMax,
+      }) {
+        return ref
+            .read(syncProvider.notifier)
+            .runWithAuthoritativeSpendable(
+              accountUuid: accountUuid,
+              operation: () async {
+                final dbPath = await getWalletDbPath();
+                final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+                return rust_sync.prepareKeystoneConsolidationRound(
+                  dbPath: dbPath,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  network: endpoint.networkName,
+                  accountUuid: accountUuid,
+                  priorPendingOutputsCount: priorPendingOutputsCount,
+                  targetNotesMax: targetNotesMax,
+                  maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+                );
+              },
+            );
+      },
+      proveKeystoneRound: ({required String requestId}) =>
+          rust_sync.proveKeystoneConsolidationRound(requestId: requestId),
+      completeKeystoneRound: ({
+        required String accountUuid,
+        required String requestId,
+        required List<int> responseCbor,
+      }) async {
+        final dbPath = await getWalletDbPath();
+        final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+        final result = await rust_sync.completeKeystoneConsolidationRound(
+          dbPath: dbPath,
+          lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+          network: endpoint.networkName,
+          accountUuid: accountUuid,
+          requestId: requestId,
+          responseCbor: responseCbor,
+        );
+        if (result.status != 'broadcasted' &&
+            result.broadcastFailureKind != 'rejected' &&
+            result.message != null) {
+          final switched = await ref
+              .read(rpcEndpointFailoverProvider.notifier)
+              .switchToFallbackFor(
+                result.message!,
+                endpoint: endpoint,
+                operation: 'keystone note consolidation broadcast', // l10n-ignore: diagnostic operation label
+              );
+          if (switched) {
+            unawaited(ref.read(syncProvider.notifier).restartSync());
+          }
+        }
+        return result;
+      },
+      discardKeystoneRound: ({required String requestId}) =>
+          rust_sync.discardKeystoneConsolidationRound(requestId: requestId),
     );
   }
 
@@ -479,8 +575,67 @@ class NoteConsolidationService {
   final NoteConsolidationAddressLoader _loadOwnUnifiedAddress;
   final NoteConsolidationAfterSendRefresh _refreshAfterSend;
   final NoteConsolidationProposalDiscarder? _discardProposal;
+  final NoteConsolidationKeystoneRoundPreparer? _prepareKeystoneRound;
+  final NoteConsolidationKeystoneRoundProver? _proveKeystoneRound;
+  final NoteConsolidationKeystoneRoundCompleter? _completeKeystoneRound;
+  final NoteConsolidationKeystoneRoundDiscarder? _discardKeystoneRound;
 
   bool get hasCustomProposalDiscarder => _discardProposal != null;
+
+  Future<rust_sync.KeystoneConsolidationRoundResult> prepareKeystoneRound({
+    required String accountUuid,
+    int priorPendingOutputsCount = 0,
+    int? targetNotesMax,
+  }) {
+    final prepare = _prepareKeystoneRound;
+    if (prepare == null) {
+      throw UnimplementedError('prepareKeystoneRound is not configured.');
+    }
+    return prepare(
+      accountUuid: accountUuid,
+      priorPendingOutputsCount: priorPendingOutputsCount,
+      targetNotesMax: targetNotesMax,
+    );
+  }
+
+  Future<void> proveKeystoneRound({required String requestId}) {
+    final prove = _proveKeystoneRound;
+    if (prove == null) {
+      throw UnimplementedError('proveKeystoneRound is not configured.');
+    }
+    return prove(requestId: requestId);
+  }
+
+  Future<rust_sync.KeystoneConsolidationCompleteResult> completeKeystoneRound({
+    required String accountUuid,
+    required String requestId,
+    required List<int> responseCbor,
+  }) async {
+    final complete = _completeKeystoneRound;
+    if (complete == null) {
+      throw UnimplementedError('completeKeystoneRound is not configured.');
+    }
+    final result = await complete(
+      accountUuid: accountUuid,
+      requestId: requestId,
+      responseCbor: responseCbor,
+    );
+    if (result.broadcastedCount > 0) {
+      await _refreshAfterSend();
+    }
+    return result;
+  }
+
+  Future<void> discardKeystoneRound({required String requestId}) async {
+    if (requestId.trim().isEmpty) return;
+    final discard = _discardKeystoneRound;
+    if (discard == null) return;
+    try {
+      await discard(requestId: requestId);
+    } catch (e) {
+      log('NoteConsolidation: discardKeystoneRound failed (non-critical): $e');
+    }
+  }
 
   Future<rust_sync.NoteConsolidationStatus> loadStatus({
     required String accountUuid,

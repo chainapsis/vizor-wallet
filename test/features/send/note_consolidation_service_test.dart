@@ -36,6 +36,10 @@ NoteConsolidationService _service({
   rust_sync.NoteConsolidationStatus? status,
   required NoteConsolidationSoftwareBatchExecutor executeSoftwareBatch,
   Future<void> Function()? refreshAfterSend,
+  NoteConsolidationKeystoneRoundPreparer? prepareKeystoneRound,
+  NoteConsolidationKeystoneRoundProver? proveKeystoneRound,
+  NoteConsolidationKeystoneRoundCompleter? completeKeystoneRound,
+  NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
 }) => NoteConsolidationService(
   loadStatus: ({required accountUuid, int? requiredActionReduction}) async => status ?? _status(),
   proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
@@ -43,6 +47,10 @@ NoteConsolidationService _service({
   executeSoftwareBatch: executeSoftwareBatch,
   loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
   refreshAfterSend: refreshAfterSend ?? () async {},
+  prepareKeystoneRound: prepareKeystoneRound,
+  proveKeystoneRound: proveKeystoneRound,
+  completeKeystoneRound: completeKeystoneRound,
+  discardKeystoneRound: discardKeystoneRound,
 );
 
 void main() {
@@ -86,6 +94,15 @@ void main() {
       const byteOnly = TxLimitExceededInfo(
         actionsRequired: 20, actionsMax: 32, bytesEstimated: 245000, bytesMax: 240000,
         consolidatable: false, message: 'raw',
+      );
+      const cons = TxLimitExceededInfo(
+        actionsRequired: 80, actionsMax: 32, bytesEstimated: 255300, bytesMax: 240000,
+        consolidatable: true, message: 'raw',
+      );
+      expect(
+        friendlyTxLimitExceededMessage(testL10n, cons),
+        'This payment requires spending more notes at once than one '
+        'transaction allows. Consolidate notes first, then try again.',
       );
       expect(friendlyTxLimitExceededMessage(testL10n, nonCons).toLowerCase(), isNot(contains('consolidate')));
       expect(friendlyTxLimitExceededMessage(testL10n, nonCons).toLowerCase(), contains('smaller amount'));
@@ -210,6 +227,41 @@ void main() {
         refreshAfterSend: () async => dustRefreshes += 1,
       ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1');
       expect((dust.succeeded, dust.completedBatches, dustCalls, dustRefreshes), (true, 0, 0, 0));
+    });
+
+    test('Keystone round helpers refresh after broadcast and discard best-effort', () async {
+      var refreshes = 0;
+      final discarded = <String>[];
+      final svc = _service(
+        executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
+            throw UnimplementedError(),
+        refreshAfterSend: () async => refreshes += 1,
+        completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async =>
+            rust_sync.KeystoneConsolidationCompleteResult(
+              txids: requestId == 'req-ok' ? const ['tx-1'] : const [],
+              status: requestId == 'req-ok' ? 'broadcasted' : 'pending_broadcast',
+              broadcastedCount: requestId == 'req-ok' ? 1 : 0,
+              totalCount: 1,
+              inputsConsolidatedCount: requestId == 'req-ok' ? 16 : 0,
+              remainingSpendableNoteCount: 10,
+              needsMoreRounds: false,
+              needsMoreAfterConfirmation: false,
+            ),
+        discardKeystoneRound: ({required requestId}) async {
+          discarded.add(requestId);
+          if (requestId == 'req-throw') throw StateError('cleanup error');
+        },
+      );
+
+      await svc.completeKeystoneRound(accountUuid: 'acct-1', requestId: 'req-0', responseCbor: const [1]);
+      expect(refreshes, 0);
+      await svc.completeKeystoneRound(accountUuid: 'acct-1', requestId: 'req-ok', responseCbor: const [1]);
+      expect(refreshes, 1);
+
+      await svc.discardKeystoneRound(requestId: 'req-1');
+      await svc.discardKeystoneRound(requestId: 'req-throw');
+      await svc.discardKeystoneRound(requestId: '   ');
+      expect(discarded, ['req-1', 'req-throw']);
     });
   });
 }

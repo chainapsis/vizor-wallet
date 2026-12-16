@@ -485,7 +485,7 @@ fn orchard_proving_key_for_consensus_branch(
 
 /// Builds the Orchard verifying key for the circuit implied by a PCZT's
 /// consensus branch (see [`orchard_circuit_version_for_consensus_branch`]).
-fn orchard_verifying_key_for_consensus_branch(
+pub(super) fn orchard_verifying_key_for_consensus_branch(
     consensus_branch_id: u32,
 ) -> orchard::circuit::VerifyingKey {
     orchard::circuit::VerifyingKey::build(orchard_circuit_version_for_consensus_branch(
@@ -2274,7 +2274,7 @@ impl From<SpendAuthSignatureError> for String {
 /// uses the pre-authorization sighash, and
 /// `Signer::apply_orchard_spend_auth_signature` verifies each signature
 /// against the selected action's `rk` before storing it.
-fn apply_compact_orchard_spend_auth_signatures(
+pub(super) fn apply_compact_orchard_spend_auth_signatures(
     pczt: pczt::Pczt,
     sigs: &[pczt::roles::signer::SpendAuthSignature],
 ) -> Result<pczt::Pczt, SpendAuthSignatureError> {
