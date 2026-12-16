@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
+
+#[path = "common/nu7.rs"]
+mod nu7;
+use nu7::{configured_heights, latest_height, lightwalletd_url, mine, mine_to, run_harness, sync};
 
 use rust_lib_zcash_wallet::api::{simple as simple_api, sync as sync_api, wallet as wallet_api};
 
@@ -585,19 +588,6 @@ struct Part {
     txid_hex: String,
 }
 
-fn configured_heights() -> (u64, u64) {
-    let read = |name: &str, default: u64| {
-        std::env::var(name)
-            .ok()
-            .map(|value| value.parse().expect("activation height must be a u64"))
-            .unwrap_or(default)
-    };
-    (
-        read("NU7_REGTEST_NU63_HEIGHT", 300),
-        read("NU7_REGTEST_NU7_HEIGHT", 600),
-    )
-}
-
 /// The stack accepts any NU7 above NU6.3; a scenario refuses a gap it cannot use.
 fn activation_heights(min_gap: u64) -> (u64, u64) {
     let (nu6_3, nu7) = configured_heights();
@@ -609,70 +599,12 @@ fn activation_heights(min_gap: u64) -> (u64, u64) {
     (nu6_3, nu7)
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("rust crate must be inside the repository")
-        .to_path_buf()
-}
-
 fn path_string(path: &Path) -> String {
     path.to_str().expect("UTF-8 path").to_string()
 }
 
-fn run_harness(script: &str, args: &[&str]) -> String {
-    let (nu6_3, nu7) = configured_heights();
-    let path = repo_root().join("scripts").join("nu7-regtest").join(script);
-    let output = Command::new(path)
-        .args(args)
-        .current_dir(repo_root())
-        .env("NU7_REGTEST_NU63_HEIGHT", nu6_3.to_string())
-        .env("NU7_REGTEST_NU7_HEIGHT", nu7.to_string())
-        .output()
-        .unwrap_or_else(|error| panic!("run {script}: {error}"));
-    assert!(
-        output.status.success(),
-        "{script} failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
-}
-
 fn rpc(method: &str, params: &str) -> serde_json::Value {
     serde_json::from_str(&run_harness("rpc.sh", &[method, params])).expect("rpc returns JSON")
-}
-
-fn lightwalletd_url() -> String {
-    let port =
-        std::env::var("NU7_REGTEST_LIGHTWALLETD_PORT").unwrap_or_else(|_| "49067".to_string());
-    format!("http://127.0.0.1:{port}")
-}
-
-fn latest_height() -> u64 {
-    wallet_api::get_latest_block_height(lightwalletd_url(), NETWORK.into())
-        .expect("read NU7 regtest tip")
-}
-
-fn mine(blocks: u64) {
-    run_harness("mine.sh", &[&blocks.to_string()]);
-}
-
-fn mine_to(height: u64) {
-    let tip = latest_height();
-    if tip < height {
-        mine(height - tip);
-    }
-}
-
-fn sync(db_path: &str) {
-    sync_api::run_full_sync_blocking(
-        db_path.to_string(),
-        lightwalletd_url(),
-        NETWORK.to_string(),
-        1,
-    )
-    .expect("sync wallet");
 }
 
 fn balance(db_path: &str, account_uuid: &str) -> sync_api::WalletBalance {

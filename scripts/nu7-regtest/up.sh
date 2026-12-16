@@ -10,8 +10,10 @@ require_command python3
 validate_heights
 pin_heights
 
-compose up -d zebra lightwalletd
+# lightwalletd exits if getbestblockhash has no genesis block yet.
+compose up -d zebra
 wait_for_zebra
+compose up -d lightwalletd
 wait_for_lightwalletd
 
 tip="$(current_height)"

@@ -12,14 +12,16 @@ SAPLING_SPEND_HASH="a15ab54c2888880e53c823a3063820c728444126"
 SAPLING_OUTPUT_HASH="0ebc5a1ef3653948e1c46cf7a16071eac4b7e352"
 SAPLING_PARAM_BASE_URL="https://download.z.cash/downloads"
 KEEP_STATE=0
+SEND_PROJECT=""
 
 usage() {
   cat <<'EOF'
 Usage: ./run-regtest-rust-tests.sh [--keep]
 
-Resets the local zcashd/lightwalletd regtest state, starts a fresh regtest stack,
-runs the Rust regtest integration tests, streams the full output to the terminal,
-and saves a copy to:
+Starts a fresh zcashd/lightwalletd regtest for receive, import and account tests.
+Runs sends on a separate Zebra/lightwalletd chain after NU7. The send chain
+uses the scripts/nu7-regtest ports (48232 and 49067) and requires grpcurl.
+The terminal output is also saved to:
 
   .regtest-logs/regtest-rust-tests.log
 
@@ -59,10 +61,16 @@ done
 cleanup() {
   if [[ "$KEEP_STATE" -eq 1 ]]; then
     echo "==> Keeping regtest services and state for debugging"
+    if [[ -n "$SEND_PROJECT" ]]; then
+      echo "Stop the send chain with docker compose -p $SEND_PROJECT -f docker-compose.zcash-nu7-regtest.yml down -v"
+    fi
     return 0
   fi
 
   echo "==> Cleaning up regtest services and state"
+  if [[ -n "$SEND_PROJECT" ]]; then
+    docker compose -p "$SEND_PROJECT" -f "$ROOT_DIR/docker-compose.zcash-nu7-regtest.yml" down -v
+  fi
   "$ROOT_DIR/scripts/regtest/down.sh" >/dev/null 2>&1 || true
   "$ROOT_DIR/scripts/regtest/reset.sh" >/dev/null 2>&1 || true
 }
@@ -134,6 +142,11 @@ ensure_param_file "$SAPLING_OUTPUT_PATH" "$SAPLING_OUTPUT_HASH" "$SAPLING_PARAM_
 echo "==> Starting fresh regtest services"
 start_regtest_services
 
+# Keep the send test volumes and configuration independent of any other
+# scripts/nu7-regtest stack. Clean up only the project this run created.
+SEND_DIR="$(mktemp -d "$STATE_DIR/send-XXXXXXXX")"
+SEND_PROJECT="vizor-$(basename "$SEND_DIR" | tr '[:upper:]' '[:lower:]')"
+
 echo "==> Running Rust regtest integration tests"
 echo "==> Log file: $LOG_FILE"
 
@@ -147,12 +160,13 @@ echo "==> Log file: $LOG_FILE"
   fi
   for test_target in \
     regtest_receive_sync \
-    regtest_send \
     regtest_import \
     regtest_multi_account
   do
     cargo test --test "$test_target" -- --ignored --nocapture --test-threads=1
   done
+  export COMPOSE_PROJECT_NAME="$SEND_PROJECT" NU7_REGTEST_RUN_DIR="$SEND_DIR"
+  cargo test --test regtest_send -- --ignored --nocapture --test-threads=1
 ) 2>&1 | tee "$LOG_FILE"
 test_status=${PIPESTATUS[0]}
 

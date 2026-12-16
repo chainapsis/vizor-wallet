@@ -253,6 +253,24 @@ pub fn execute_send(
     to_address: &str,
     amount_zatoshi: u64,
 ) -> String {
+    execute_send_via(
+        LIGHTWALLETD_URL,
+        db_path,
+        sender_account_uuid,
+        sender_mnemonic,
+        to_address,
+        amount_zatoshi,
+    )
+}
+
+pub fn execute_send_via(
+    lightwalletd_url: &str,
+    db_path: &Path,
+    sender_account_uuid: &str,
+    sender_mnemonic: &str,
+    to_address: &str,
+    amount_zatoshi: u64,
+) -> String {
     let send_flow_id = "regtest-send-flow";
     let proposal = sync_api::propose_send(
         path_str(db_path),
@@ -278,7 +296,7 @@ pub fn execute_send(
 
     sync_api::execute_proposal(
         path_str(db_path),
-        LIGHTWALLETD_URL.into(),
+        lightwalletd_url.into(),
         proposal.proposal_id,
         send_flow_id.into(),
         sender_mnemonic.as_bytes().to_vec(),

@@ -102,7 +102,7 @@ current_height() {
 
 wait_for_zebra() {
   for _ in $(seq 1 180); do
-    if zebra_rpc getblockcount >/dev/null 2>&1; then
+    if zebra_rpc getbestblockhash >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
