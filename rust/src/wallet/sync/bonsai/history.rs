@@ -174,15 +174,13 @@ pub(crate) fn rows_on(
             destination: withdrawal.destination.into(),
         });
     }
-    // A TEX payment is done when leg B mines. The ordinary wallet may never learn B's
-    // status after a long gap, so a handed-off B is taken to follow a mined A unless
-    // the wallet saw B missing after its expiry. A B never handed off wasn't sent.
+    // A TEX payment is done when leg B mines, which the ordinary wallet records, even
+    // after a long gap (see `tex::reconcile_mined`). Until then it is pending.
     let mut tex = HashMap::new();
     if tracks_tex(conn)? {
         let mut stmt = conn
             .prepare(
-                "SELECT m.txid, CASE WHEN t.mined_height IS NOT NULL THEN t.mined_height
-                   WHEN t.id_tx IS NULL OR t.confirmed_unmined_at_height>=t.expiry_height THEN 0 END
+                "SELECT m.txid, COALESCE(t.mined_height,0)
                  FROM ext_vizor_bonsai_payments m
                  LEFT JOIN transactions t ON t.txid=unhex(m.payment_txid)
                  WHERE m.account_uuid=?1 AND m.txid IS NOT NULL AND m.payment_txid IS NOT NULL",
@@ -190,9 +188,10 @@ pub(crate) fn rows_on(
             .map_err(error)?;
         let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
         while let Some(r) = query.next().map_err(error)? {
-            if let Some(height) = r.get::<_, Option<u64>>(1).map_err(error)? {
-                tex.insert(r.get::<_, String>(0).map_err(error)?, height);
-            }
+            tex.insert(
+                r.get::<_, String>(0).map_err(error)?,
+                r.get(1).map_err(error)?,
+            );
         }
     }
     values

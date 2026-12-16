@@ -2390,8 +2390,7 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
         ("sent", 100_000)
     );
 
-    // Once A mines, the handed-off B is taken to follow it, since after a long gap
-    // the wallet may never check B. Seeing B missing after its expiry undoes that.
+    // The payment stays pending once A mines, until B does.
     conn.execute(
         "INSERT INTO pq_transparent_transactions (txid,mined_height,raw) VALUES (?1,5,X'00')",
         [a.txid().as_ref()],
@@ -2404,13 +2403,20 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
             .unwrap()
             .mined_height
     };
-    assert_eq!(height(), 5);
+    assert_eq!(height(), 0);
     conn.execute(
-        "UPDATE transactions SET confirmed_unmined_at_height=expiry_height WHERE txid=?1",
+        "UPDATE transactions SET mined_height=min_observed_height WHERE txid=?1",
         [b.txid().as_ref()],
     )
     .unwrap();
-    assert_eq!(height(), 0);
+    let b_height: u64 = conn
+        .query_row(
+            "SELECT mined_height FROM transactions WHERE txid=?1",
+            [b.txid().as_ref()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(height(), b_height);
 }
 
 /// Cancelled TEX reviews return their ephemeral address, so they cannot exhaust
