@@ -499,7 +499,7 @@ pub(crate) async fn finish(
     handle: u64,
     flow: &str,
     signed: Vec<u8>,
-) -> Result<send::ExecuteProposalResult, String> {
+) -> Result<send::ExecuteProposalResult, WalletFailure> {
     claim_execution(path, handle, flow)?
         .ok_or("Proposal not found")?
         .authorize(url, move |path, r, db, _, height| {

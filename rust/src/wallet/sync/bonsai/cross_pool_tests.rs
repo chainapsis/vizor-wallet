@@ -1095,6 +1095,29 @@ mod keystone_payments {
         assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn retries_the_same_keystone_reply_only_before_submission() {
+        let f = as_keystone(ironwood_fixture(1));
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let ahead = CapturingLwd::start_for_bonsai(tip.height + 1).await;
+        let current =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let handle = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send")
+            .unwrap()
+            .proposal_id;
+        let request = keystone::sign_request(f.path(), handle, "send")
+            .unwrap()
+            .unwrap();
+        let signed = sign(&request, &f.seed);
+        let finish = |url| keystone::finish(f.path(), url, handle, "send", signed.clone());
+        let error = finish(&ahead.url).await.err().unwrap();
+        assert_eq!(error.code, Some(FailureCode::RetryAfterRecovery));
+        assert_eq!(ahead.count("/SendTransaction"), 0);
+        assert_eq!(finish(&current.url).await.unwrap().status, "broadcasted");
+        assert_eq!(finish(&current.url).await.err().unwrap().code, None);
+        assert_eq!(current.count("/SendTransaction"), 1);
+    }
+
     /// Public funding spends a PQ coin alone or with a legacy coin, with PQ change.
     #[tokio::test(flavor = "multi_thread")]
     async fn shields_public_coins_into_ironwood() {

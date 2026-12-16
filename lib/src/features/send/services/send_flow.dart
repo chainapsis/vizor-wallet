@@ -207,6 +207,7 @@ class KeystoneBroadcastArgs {
     required this.pcztWithProofs,
     required this.pcztWithSignatures,
     this.isRecoveryRetry = false,
+    this.retryEndpoint,
     this.quantumSafe = false,
   });
 
@@ -214,22 +215,24 @@ class KeystoneBroadcastArgs {
   final List<List<int>> pcztWithProofs;
   final List<List<int>> pcztWithSignatures;
 
-  /// Rust already retained this batch. Dart must not discard its proposal if
-  /// a new attempt fails before reaching Rust.
+  /// Rust kept this proposal for another attempt with the same signature.
   final bool isRecoveryRetry;
 
   /// The device signed the full PQ request. Rust proves it after the QR round.
   final bool quantumSafe;
 
-  /// Reuses the signed payload after a retryable outcome. Local preparation
-  /// failures during this attempt preserve Rust's existing reservation.
-  KeystoneBroadcastArgs forRecoveryRetry() => KeystoneBroadcastArgs(
-    reviewArgs: reviewArgs,
-    pcztWithProofs: pcztWithProofs,
-    pcztWithSignatures: pcztWithSignatures,
-    quantumSafe: quantumSafe,
-    isRecoveryRetry: true,
-  );
+  /// The user's original server choice, preserved across automatic failover.
+  final RpcEndpointConfig? retryEndpoint;
+
+  KeystoneBroadcastArgs forRecoveryRetry({RpcEndpointConfig? endpoint}) =>
+      KeystoneBroadcastArgs(
+        retryEndpoint: retryEndpoint ?? endpoint,
+        reviewArgs: reviewArgs,
+        pcztWithProofs: pcztWithProofs,
+        pcztWithSignatures: pcztWithSignatures,
+        quantumSafe: quantumSafe,
+        isRecoveryRetry: true,
+      );
 }
 
 /// Direct-USB Ledger handoff payload. The device-signed PCZT is combined with
@@ -896,7 +899,7 @@ class SendBroadcastOutcome {
     this.statusMessage,
     this.error,
     this.errorHold,
-    this.canRetryBroadcast = false,
+    this.keystoneRetry,
     this.pendingLedgerPayment = false,
   });
 
@@ -907,11 +910,10 @@ class SendBroadcastOutcome {
   /// here unless the phase is [SendBroadcastPhase.aborted].
   final bool proposalConsumed;
 
-  /// Rust retained the validated signed batch and its proposal for another
-  /// attempt. Retry must reuse the same payload rather than create a new send.
-  /// The proposal is then not consumed: a caller that leaves without retrying
-  /// releases it, which Rust ignores once a submission has started.
-  final bool canRetryBroadcast;
+  /// While the receipt is open it owns this signed payload and the retained
+  /// proposal. Leaving without retrying releases the proposal.
+  final KeystoneBroadcastArgs? keystoneRetry;
+  bool get canRetryBroadcast => keystoneRetry != null;
 
   /// A single signed Ledger PQ payment that sync can submit in the background.
   final bool pendingLedgerPayment;
@@ -1089,7 +1091,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }) async {
   final hasHardwarePayload = ledger != null || keystone != null;
   var proposalConsumed = hasHardwarePayload;
-  var proposalReleased = keystone?.isRecoveryRetry ?? false;
+  // Only the batch API takes over cleanup before a recovery attempt.
+  var proposalReleased =
+      keystone != null && keystone.isRecoveryRetry && !keystone.quantumSafe;
   var keystoneRustAttempted = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
@@ -1130,17 +1134,18 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     proposalConsumed: proposalConsumed,
   );
 
-  /// The outcome when the signed Keystone batch stays retained for a retry.
-  /// The batch is the caller's again: a retry reuses it, and leaving, now or
-  /// later, releases it. Rust keeps the inputs locked through that release
-  /// once a submission has started.
-  Future<SendBroadcastOutcome> retainedForRetry(String error) async {
+  /// Hand the signed payment back to the receipt. If the receipt has already
+  /// closed, release the proposal here instead.
+  Future<SendBroadcastOutcome> retainedForRetry(
+    String error, {
+    RpcEndpointConfig? endpoint,
+  }) async {
     proposalReleased = false;
     if (await abortRequested()) return aborted();
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: false,
-      canRetryBroadcast: true,
+      keystoneRetry: keystone!.forRecoveryRetry(endpoint: endpoint),
       error: error,
     );
   }
@@ -1155,7 +1160,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     );
     final dbPath = await getWalletDbPath();
     secretGuard.check();
-    final endpointPreference = ref.read(rpcEndpointFailoverProvider).primary;
+    final endpointPreference =
+        keystone?.retryEndpoint ??
+        ref.read(rpcEndpointFailoverProvider).primary;
     var endpoint = await ref
         .read(rpcEndpointFailoverProvider.notifier)
         .ensureReady();
@@ -1168,7 +1175,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         if (await abortRequested()) return aborted();
         final downloadConfirmed = await confirmSaplingParamsDownload();
         if (!downloadConfirmed) {
-          if (keystone?.isRecoveryRetry ?? false) {
+          if (keystone != null &&
+              keystone.isRecoveryRetry &&
+              !keystone.quantumSafe) {
             return await retainedForRetry(
               l10n.sendBroadcastProofParamsRequired,
             );
@@ -1311,7 +1320,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           // change replaces it and must stop this signed payment.
           final route = ref.read(rpcEndpointFailoverProvider);
           if (!identical(route.primary, endpointPreference) ||
-              route.current.networkName != endpoint.networkName) {
+              route.current.networkName != endpointPreference.networkName) {
             throw StateError(
               'Endpoint settings changed during Keystone retry.',
             );
@@ -1322,20 +1331,40 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
+        bool retainedByRust(Object error) =>
+            walletErrorCode(error) ==
+            rust_sync.ApiWalletErrorCode.retryAfterRecovery;
         final rust_sync.ExecuteProposalResult result;
+        var catchingUp = false;
+        var resumeSync = keystone.isRecoveryRetry;
         try {
           result = await retryAfterQuantumSafeTipRace(
-            () => rust_sync.bonsaiKeystoneFinish(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              signedPczt: signed,
-            ),
-            catchUp: () async {
-              await syncNotifier.catchUpToTip(
-                accountUuid: args.proposalAccountUuid,
+            () {
+              catchingUp = false;
+              return rust_sync.bonsaiKeystoneFinish(
+                dbPath: dbPath,
+                lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                proposalId: args.proposalId,
+                sendFlowId: args.sendFlowId,
+                signedPczt: signed,
               );
+            },
+            retryStep: retainedByRust,
+            catchUpFirst: keystone.isRecoveryRetry,
+            catchUp: () async {
+              catchingUp = true;
+              if (resumeSync) {
+                // The scan keeps running after the receipt stops waiting.
+                resumeSync = false;
+                await syncNotifier.waitForAuthoritativeSpendable(
+                  accountUuid: args.proposalAccountUuid,
+                  requireScanComplete: true,
+                );
+              } else {
+                await syncNotifier.catchUpToTip(
+                  accountUuid: args.proposalAccountUuid,
+                );
+              }
               await refreshRetryEndpoint();
               // The wallet balance can be ready while PQ history is still behind.
               await ref
@@ -1346,6 +1375,15 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           );
         } on _SendAborted {
           return aborted();
+        } catch (error) {
+          final reusable = catchingUp
+              ? error is WalletSyncTimeout || isQuantumSafeTipRace(error)
+              : retainedByRust(error);
+          if (!reusable) rethrow;
+          return await retainedForRetry(
+            l10n.sendStatusRetryAfterSync,
+            endpoint: endpointPreference,
+          );
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
@@ -1706,6 +1744,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     // retained the signed proposal.
     final canRetryBroadcast =
         keystone != null &&
+        !keystone.quantumSafe &&
         ((keystone.isRecoveryRetry && !keystoneRustAttempted) ||
             walletErrorCode(e) ==
                 rust_sync.ApiWalletErrorCode.retryAfterRecovery);
@@ -1739,7 +1778,6 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     return SendBroadcastOutcome(
       phase: SendBroadcastPhase.failed,
       proposalConsumed: proposalConsumed,
-      canRetryBroadcast: canRetryBroadcast,
       error: message,
       errorHold: networkUpgradeHoldKind(e),
     );

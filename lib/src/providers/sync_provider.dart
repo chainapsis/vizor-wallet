@@ -1227,6 +1227,11 @@ bool shouldRestartSyncForMigrationEntry({
           activeSyncForegroundEpoch != currentForegroundEpoch);
 }
 
+/// The scan or balance read exceeded its deadline. The scan can still finish.
+class WalletSyncTimeout extends StateError {
+  WalletSyncTimeout() : super('Wallet sync is still finishing. Try again.');
+}
+
 class SyncNotifier extends AsyncNotifier<SyncState> {
   SyncNotifier({
     Future<String> Function()? walletDbPathResolver,
@@ -5205,7 +5210,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       }
       final remaining = deadline.difference(DateTime.now());
       if (remaining <= Duration.zero) {
-        throw StateError('Wallet sync is still finishing. Try again.');
+        throw WalletSyncTimeout();
       }
 
       if (nativeScanFinished()) {
@@ -5222,7 +5227,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             })().timeout(
               remaining,
               onTimeout: () {
-                throw StateError('Wallet sync is still finishing. Try again.');
+                throw WalletSyncTimeout();
               },
             );
         checkScope();

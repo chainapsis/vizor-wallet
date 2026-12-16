@@ -35,6 +35,7 @@ const _recipient = 'u1recipient000000000000000000000000000000';
 void main() {
   final rustApi = _ProposalRustApi();
   SendBroadcastOutcome? lastOutcome;
+  late Future<void> Function() retry;
   setUpAll(() => RustLib.initMock(api: rustApi));
   tearDownAll(RustLib.dispose);
 
@@ -43,6 +44,8 @@ void main() {
     rustApi.finished.clear();
     rustApi.finishUrls.clear();
     rustApi.tipRaces = 0;
+    rustApi.discarded.clear();
+    rustApi.finishError = null;
     rustApi.pqHistoryBehind = false;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
@@ -115,6 +118,18 @@ void main() {
       flowKind: flowKind,
       isPaymentRequest: isPaymentRequest,
     );
+    retry = () async {
+      final payload = lastOutcome!.keystoneRetry!;
+      lastOutcome = await tester.runAsync(
+        () => runSendBroadcast(
+          ref: widgetRef,
+          l10n: testL10n,
+          args: payload.reviewArgs,
+          keystone: payload,
+          confirmSaplingParamsDownload: () async => false,
+        ),
+      );
+    };
     lastOutcome = await tester.runAsync(
       () => runSendBroadcast(
         ref: widgetRef,
@@ -259,6 +274,96 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a signed deposit survives repeated sync deadlines and retries once',
+    (tester) async {
+      rustApi.tipRaces = 1;
+      var slow = true;
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+        onCatchUp: (_) async {
+          if (slow) throw WalletSyncTimeout();
+        },
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(lastOutcome?.error, testL10n.sendStatusRetryAfterSync);
+      expect(lastOutcome?.proposalConsumed, isFalse);
+      expect(lastOutcome?.txid, isNull);
+      final payload = lastOutcome!.keystoneRetry!;
+      expect(payload.isRecoveryRetry, isTrue);
+      expect(payload.quantumSafe, isTrue);
+      await retry();
+      expect(
+        lastOutcome?.keystoneRetry?.pcztWithSignatures,
+        same(payload.pcztWithSignatures),
+      );
+      expect(rustApi.finished, [
+        [9, 9],
+      ]);
+      expect(rustApi.discarded, isEmpty);
+
+      slow = false;
+      await retry();
+      expect(_syncSteps, [
+        ('wallet', _account),
+        ('wait', _account),
+        ('wait', _account),
+        ('pq', _account),
+      ]);
+      expect(rustApi.finished, [
+        [9, 9],
+        [9, 9],
+      ]);
+      expect(lastOutcome?.phase, SendBroadcastPhase.succeeded);
+      expect(lastOutcome?.txid, 'aa' * 32);
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(lastOutcome?.proposalConsumed, isTrue);
+      expect(rustApi.discarded, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a terminal error after retry releases the proposal even if its text mentions sync',
+    (tester) async {
+      rustApi.tipRaces = 3;
+      await broadcast(tester, keystone: true, quantumSafe: true);
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(rustApi.finished, hasLength(3));
+      rustApi.finishError = const ApiWalletError(
+        code: ApiWalletErrorCode.other,
+        message: 'Sync Quantum-Safe funds before sending',
+      );
+      await retry();
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(rustApi.finished, hasLength(4));
+      expect(rustApi.discarded, [(BigInt.one, 'test-send-flow')]);
+    },
+  );
+
+  testWidgets('a manual server change while waiting cancels the signed retry', (
+    tester,
+  ) async {
+    final endpoint = _TestEndpoint();
+    rustApi.tipRaces = 1;
+    await broadcast(
+      tester,
+      keystone: true,
+      quantumSafe: true,
+      endpoint: endpoint,
+      onCatchUp: (_) async => throw WalletSyncTimeout(),
+    );
+    endpoint.selectCustomServer();
+    await retry();
+    expect(lastOutcome?.canRetryBroadcast, isFalse);
+    expect(rustApi.finished, hasLength(1));
+    expect(rustApi.discarded, [(BigInt.one, 'test-send-flow')]);
+  });
+
   testWidgets('a completed software send records its recipient', (
     tester,
   ) async {
@@ -393,6 +498,17 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> restartSync() async {}
 
   @override
+  Future<void> waitForAuthoritativeSpendable({
+    required String accountUuid,
+    Duration timeout = const Duration(seconds: 30),
+    bool requireScanComplete = false,
+  }) async {
+    expect(requireScanComplete, isTrue);
+    _syncSteps.add(('wait', accountUuid));
+    await onCatchUp?.call(ref);
+  }
+
+  @override
   Future<void> catchUpToTip({required String accountUuid}) async {
     _syncSteps.add(('wallet', accountUuid));
     await onCatchUp?.call(ref);
@@ -492,6 +608,8 @@ class _ProposalRustApi extends Fake implements RustLibApi {
 
   /// Quantum-Safe Keystone finishes still to fail with the tip race.
   int tipRaces = 0;
+  ApiWalletError? finishError;
+  final discarded = <(BigInt, String)>[];
   bool pqHistoryBehind = false;
   final finished = <List<int>>[];
   final finishUrls = <String>[];
@@ -506,12 +624,13 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   }) async {
     finished.add(signedPczt);
     finishUrls.add(lightwalletdUrl);
-    if (pqHistoryBehind) {
-      throw Exception('Sync Quantum-Safe funds before sending');
-    }
-    if (tipRaces > 0) {
-      tipRaces--;
-      throw Exception('Sync Quantum-Safe funds before sending');
+    if (finishError != null) throw finishError!;
+    if (pqHistoryBehind || tipRaces > 0) {
+      if (tipRaces > 0) tipRaces--;
+      throw const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'Waiting for the wallet to catch up',
+      );
     }
     return _executed;
   }
@@ -520,7 +639,9 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
     required String sendFlowId,
-  }) async {}
+  }) async {
+    discarded.add((proposalId, sendFlowId));
+  }
 
   @override
   Future<void> crateApiSyncRetainProposalLockUntilExpiry({

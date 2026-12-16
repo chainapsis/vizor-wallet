@@ -264,6 +264,7 @@ void main() {
     (tester) async {
       final payload = KeystoneBroadcastArgs(
         reviewArgs: _args,
+        quantumSafe: true,
         pcztWithProofs: const [
           [3, 3, 3],
         ],
@@ -292,12 +293,13 @@ void main() {
                   same(payload.pcztWithSignatures),
                 );
                 expect(keystone.isRecoveryRetry, calls > 0);
+                expect(keystone.quantumSafe, isTrue);
                 calls++;
                 if (calls == 1) {
-                  return const SendBroadcastOutcome(
+                  return SendBroadcastOutcome(
                     phase: SendBroadcastPhase.failed,
                     proposalConsumed: false,
-                    canRetryBroadcast: true,
+                    keystoneRetry: keystone.forRecoveryRetry(),
                     error:
                         'Wait for wallet sync, then retry this signed transaction.',
                   );
@@ -334,23 +336,24 @@ void main() {
 
   testWidgets('leaving a Keystone retry releases the retained signed batch '
       'once', (tester) async {
+    final payload = KeystoneBroadcastArgs(
+      reviewArgs: _args,
+      pcztWithProofs: const [
+        [3, 3, 3],
+      ],
+      pcztWithSignatures: const [
+        [9, 9],
+      ],
+    );
     await tester.pumpWidget(
       _app(
-        keystone: KeystoneBroadcastArgs(
-          reviewArgs: _args,
-          pcztWithProofs: const [
-            [3, 3, 3],
-          ],
-          pcztWithSignatures: const [
-            [9, 9],
-          ],
-        ),
+        keystone: payload,
         broadcastRunner: _runner(
           Future.value(
-            const SendBroadcastOutcome(
+            SendBroadcastOutcome(
               phase: SendBroadcastPhase.failed,
               proposalConsumed: false,
-              canRetryBroadcast: true,
+              keystoneRetry: payload.forRecoveryRetry(),
               error:
                   'Wait for wallet sync, then retry this signed transaction.',
             ),

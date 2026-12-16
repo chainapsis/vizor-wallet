@@ -935,7 +935,7 @@ fn wire__crate__api__sync__bonsai_keystone_finish_impl(
             let api_signed_pczt = <Vec<u8>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_finish(
                         api_db_path,
                         api_lightwalletd_url,

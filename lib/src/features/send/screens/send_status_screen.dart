@@ -88,8 +88,9 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
   /// The running broadcast; a receipt left while still `sending` hands its
   /// completion to the terminal flag instead of a release of its own.
   Future<SendBroadcastOutcome>? _broadcast;
-  bool _canRetryBroadcast = false;
   KeystoneBroadcastArgs? _keystoneRecovery;
+  bool get _canRetryBroadcast =>
+      _phase == _SendStatusPhase.failed && _keystoneRecovery != null;
   String? _error;
   String? _statusMessage;
   String? _txid;
@@ -248,12 +249,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         (_phase == _SendStatusPhase.sending && _broadcast != null)) {
       return;
     }
-    if (_canRetryBroadcast) {
-      _keystoneRecovery = widget.keystone!.forRecoveryRetry();
-    }
     setState(() {
       _phase = _SendStatusPhase.sending;
-      _canRetryBroadcast = false;
       _statusMessage = null;
     });
     // A broadcast is starting: nothing is safe to leave yet.
@@ -290,7 +287,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       return;
     }
     setState(() {
-      _canRetryBroadcast = outcome.canRetryBroadcast;
+      _keystoneRecovery = outcome.keystoneRetry;
       _phase = switch (outcome.phase) {
         SendBroadcastPhase.succeeded => _SendStatusPhase.succeeded,
         SendBroadcastPhase.pendingBroadcast =>

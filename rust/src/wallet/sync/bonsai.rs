@@ -1730,6 +1730,7 @@ impl ExecutionClaim {
             Ok(pczt.serialize())
         })
         .await
+        .map_err(String::from)
     }
 
     async fn authorize(
@@ -1742,7 +1743,7 @@ impl ExecutionClaim {
             zip32::AccountId,
             BlockHeight,
         ) -> Result<Vec<u8>, String>,
-    ) -> Result<send::ExecuteProposalResult, String> {
+    ) -> Result<send::ExecuteProposalResult, WalletFailure> {
         self.authorize_with_channel(url, BroadcastChannel::Reuse, sign)
             .await
     }
@@ -1758,7 +1759,7 @@ impl ExecutionClaim {
             zip32::AccountId,
             BlockHeight,
         ) -> Result<Vec<u8>, String>,
-    ) -> Result<send::ExecuteProposalResult, String> {
+    ) -> Result<send::ExecuteProposalResult, WalletFailure> {
         let network = self.request.network;
         proposal_locks::require_active_session()?;
         let result = crate::wallet::network::in_pq_network(
@@ -1773,10 +1774,19 @@ impl ExecutionClaim {
             ),
         )
         .await;
-        if result.is_ok() {
-            self.on_drop = None;
+        match result {
+            Ok(result) => {
+                self.on_drop = None;
+                Ok(result)
+            }
+            // Only a failed preflight can return this claim to the caller.
+            // A failure after storage or submission must never offer a retry.
+            Err(message) if self.on_drop == Some(RequestState::Ready) => Err(WalletFailure::coded(
+                FailureCode::RetryAfterRecovery,
+                message,
+            )),
+            Err(message) => Err(message.into()),
         }
-        result
     }
 }
 
@@ -1827,6 +1837,7 @@ pub(crate) async fn execute_ledger(
             },
         )
         .await
+        .map_err(String::from)
 }
 
 /// The Quantum-Safe coins a Ledger signs for proposal `handle` of `flow`, or

@@ -86,8 +86,9 @@ class _MobileSendStatusScreenState
   /// The running broadcast; a receipt left while still `sending` hands its
   /// completion to the terminal flag instead of a release of its own.
   Future<SendBroadcastOutcome>? _broadcast;
-  bool _canRetryBroadcast = false;
   KeystoneBroadcastArgs? _keystoneRecovery;
+  bool get _canRetryBroadcast =>
+      _phase == _MobileSendStatusPhase.failed && _keystoneRecovery != null;
   String? _statusMessage;
   String? _error;
   NetworkUpgradeHold? _errorHold;
@@ -169,12 +170,8 @@ class _MobileSendStatusScreenState
         (_phase == _MobileSendStatusPhase.sending && _broadcast != null)) {
       return;
     }
-    if (_canRetryBroadcast) {
-      _keystoneRecovery = widget.keystone!.forRecoveryRetry();
-    }
     setState(() {
       _phase = _MobileSendStatusPhase.sending;
-      _canRetryBroadcast = false;
       _statusMessage = null;
     });
     // A broadcast is starting: nothing is safe to leave yet.
@@ -205,7 +202,7 @@ class _MobileSendStatusScreenState
     }
 
     setState(() {
-      _canRetryBroadcast = outcome.canRetryBroadcast;
+      _keystoneRecovery = outcome.keystoneRetry;
       _phase = switch (outcome.phase) {
         SendBroadcastPhase.succeeded => _MobileSendStatusPhase.succeeded,
         SendBroadcastPhase.pendingBroadcast =>

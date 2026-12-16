@@ -366,7 +366,7 @@ void main() {
         accountUuid: _accountUuid,
         timeout: const Duration(milliseconds: 200),
       ),
-      throwsStateError,
+      throwsA(isA<WalletSyncTimeout>()),
     );
     expect(container.read(syncProvider).requireValue, same(before));
   });
@@ -399,7 +399,7 @@ void main() {
         accountUuid: _accountUuid,
         timeout: const Duration(milliseconds: 100),
       ),
-      throwsStateError,
+      throwsA(isA<WalletSyncTimeout>()),
     );
     gate.complete();
     await pumpEventQueue();
