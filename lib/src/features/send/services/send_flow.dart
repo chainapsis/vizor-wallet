@@ -1314,11 +1314,22 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
               sendFlowId: args.sendFlowId,
               signedPczt: signed,
             ),
-            catchUp: () => syncNotifier.catchUpToTip(
-              accountUuid: args.proposalAccountUuid,
-            ),
+            catchUp: () async {
+              await syncNotifier.catchUpToTip(
+                accountUuid: args.proposalAccountUuid,
+              );
+              if (await abortRequested() || !ref.context.mounted) {
+                throw const _SendAborted();
+              }
+              // The wallet balance can be ready while PQ history is still behind.
+              await ref
+                  .read(quantumSafeDiscoveryProvider)
+                  .refresh(args.proposalAccountUuid);
+            },
             beforeRetry: () async {
-              if (await abortRequested()) throw const _SendAborted();
+              if (await abortRequested() || !ref.context.mounted) {
+                throw const _SendAborted();
+              }
             },
           );
         } on _SendAborted {
