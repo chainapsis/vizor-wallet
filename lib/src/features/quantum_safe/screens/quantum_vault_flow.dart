@@ -263,7 +263,7 @@ VaultAmountNotice? _amountNotice(
   required String pool,
   required BigInt? available,
   required BigInt? amount,
-  required TextEditingController controller,
+  required ValueChanged<BigInt> applySuggestion,
   required Object? error,
   required String? insufficient,
   required bool busy,
@@ -277,7 +277,9 @@ VaultAmountNotice? _amountNotice(
       kind: VaultNoticeKind.syncing,
     );
   }
-  if (insufficient != null) return VaultAmountNotice(insufficient);
+  if (insufficient != null) {
+    return VaultAmountNotice(insufficient);
+  }
   VoidCallback? retry;
   if (error == null) {
     if (account == null ||
@@ -320,7 +322,7 @@ VaultAmountNotice? _amountNotice(
     return VaultAmountNotice(
       l.postQuantumSignerLimit(limit.device, suggested),
       action: l.postQuantumUseAmount(suggested),
-      onAction: () => _fillMax(controller, limit.sendableZatoshi),
+      onAction: () => applySuggestion(limit.sendableZatoshi),
     );
   }
   final message = error.toString().toLowerCase();
@@ -353,12 +355,44 @@ VaultAmountNotice? _amountNotice(
   );
 }
 
-void _fillMax(TextEditingController controller, BigInt value) {
-  final text = ZecAmount.fromZatoshi(value).activityDetail.amountText;
-  controller.value = TextEditingValue(
-    text: text,
-    selection: TextSelection.collapsed(offset: text.length),
-  );
+/// Only a Max tap may replace the draft with the device limit. An exact
+/// amount entered by hand still gets an explicit choice in _amountNotice.
+class _VaultAmountController extends TextEditingController {
+  String? _limitedBy;
+
+  @override
+  set value(TextEditingValue next) {
+    if (next.text != text) _limitedBy = null;
+    super.value = next;
+  }
+
+  void fill(BigInt amount, {String? limitedBy}) {
+    final text = ZecAmount.fromZatoshi(amount).activityDetail.amountText;
+    value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _limitedBy = limitedBy;
+  }
+
+  Object? handleMaxError(Object error) {
+    final limit = quantumSafeSignerLimit(error);
+    if (limit == null || limit.sendableZatoshi <= BigInt.zero) return error;
+    fill(limit.sendableZatoshi, limitedBy: limit.device);
+    return null;
+  }
+
+  VaultAmountNotice? warning(BuildContext context, bool hidden) {
+    final device = _limitedBy;
+    if (device == null) return null;
+    return VaultAmountNotice(
+      context.l10n.postQuantumSignerLimit(
+        device,
+        _balance(parseZecAmount(text), hidden),
+      ),
+      kind: VaultNoticeKind.capped,
+    );
+  }
 }
 
 /// Settings › Quantum vault: first visit when empty, otherwise the vault.
@@ -481,7 +515,7 @@ WatchDepositBalances watchDepositBalances(String? account) => (ref) {
 
 class _QuantumVaultMoveInRouteState
     extends ConsumerState<QuantumVaultMoveInRoute> {
-  final _controller = TextEditingController();
+  final _controller = _VaultAmountController();
   final _focusNode = FocusNode();
   QuantumVaultSource? _source;
 
@@ -525,7 +559,7 @@ class _QuantumVaultMoveInRouteState
 
   Future<void> _run(
     Future<void> Function(String address) action, {
-    bool ironwoodQuote = false,
+    QuantumVaultSource? maxSource,
   }) async {
     final account = _account;
     final generation = _accountGeneration;
@@ -554,7 +588,7 @@ class _QuantumVaultMoveInRouteState
       }
       // A cached receiver suffices for a shielded quote. Never promote it
       // to the prepared address used by Continue or a transparent deposit.
-      final cached = ironwoodQuote
+      final cached = maxSource == QuantumVaultSource.shielded
           ? ref.read(vaultCachedReceiverProvider(account)).value
           : null;
       final receiver =
@@ -575,8 +609,14 @@ class _QuantumVaultMoveInRouteState
       await action(receiver);
     } catch (error) {
       if (mounted && _accountGeneration == generation && _account == account) {
-        _address = null;
-        if (sameDraft()) setState(() => _error = error);
+        if (quantumSafeSignerLimit(error) == null) _address = null;
+        if (sameDraft() && ModalRoute.of(context)?.isCurrent != false) {
+          setState(() {
+            _error = maxSource == null
+                ? error
+                : _controller.handleMaxError(error);
+          });
+        }
       }
     } finally {
       if (mounted && _accountGeneration == generation && _account == account) {
@@ -609,9 +649,9 @@ class _QuantumVaultMoveInRouteState
           _account == account &&
           _controller.text == originalText &&
           (_source ?? source) == source) {
-        _fillMax(_controller, estimate.amountZatoshi);
+        _controller.fill(estimate.amountZatoshi);
       }
-    }, ironwoodQuote: ironwoodQuote);
+    }, maxSource: source);
   }
 
   Future<void> _continue(
@@ -702,7 +742,10 @@ class _QuantumVaultMoveInRouteState
       pool: _depositFundingPool(source),
       available: available,
       amount: amount,
-      controller: _controller,
+      applySuggestion: (value) => setState(() {
+        _error = null;
+        _controller.fill(value);
+      }),
       error: _error,
       busy: _busy,
       hidden: hidden,
@@ -726,12 +769,14 @@ class _QuantumVaultMoveInRouteState
       priceLoading: _waitingForPrice(ref),
       vaultAddress: receiver ?? '',
       vaultBalance: _balance(vaultAccountTotal(ref), hidden),
-      notice: notice,
+      notice: notice ?? _controller.warning(context, hidden),
       onSourceChanged: (value) {
         if (_account != account || value == source) return;
         unawaited(AppHaptics.selection());
         setState(() {
           _source = value;
+          // Clearing an already empty field does not notify its listeners.
+          _error = null;
           _controller.clear();
         });
         // Back to the amount, which also keeps the switch free of a focus ring.
@@ -1205,7 +1250,7 @@ class _QuantumVaultMoveOutRouteState
   int _generation = 0;
   Future<String>? _receiver;
   String? _address;
-  final _amountController = TextEditingController();
+  final _amountController = _VaultAmountController();
 
   @override
   SendReviewArgs? get proposal => _args;
@@ -1335,7 +1380,7 @@ class _QuantumVaultMoveOutRouteState
           if (mounted &&
               currentDraft() &&
               ModalRoute.of(context)?.isCurrent != false) {
-            _fillMax(_amountController, max);
+            _amountController.fill(max);
           }
         } else {
           await _cleanup.trackCreation(account, () async {
@@ -1355,7 +1400,15 @@ class _QuantumVaultMoveOutRouteState
           });
         }
       } catch (error) {
-        if (currentDraft()) setState(() => _error = error);
+        if (mounted &&
+            currentDraft() &&
+            ModalRoute.of(context)?.isCurrent != false) {
+          setState(
+            () => _error = amount == null
+                ? _amountController.handleMaxError(error)
+                : error,
+          );
+        }
       } finally {
         if (mounted && _generation == generation) {
           setState(() {
@@ -1408,7 +1461,10 @@ class _QuantumVaultMoveOutRouteState
         pool: 'quantum_safe_only',
         available: available,
         amount: value,
-        controller: _amountController,
+        applySuggestion: (value) => setState(() {
+          _error = null;
+          _amountController.fill(value);
+        }),
         error: _error,
         busy: _busy,
         hidden: hidden,
@@ -1457,7 +1513,7 @@ class _QuantumVaultMoveOutRouteState
                   canConfirm
               ? () => unawaited(_run(account, amount: value))
               : null,
-          notice: notice,
+          notice: notice ?? _amountController.warning(context, hidden),
         ),
       );
     }

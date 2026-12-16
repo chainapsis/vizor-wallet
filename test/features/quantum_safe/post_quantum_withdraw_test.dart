@@ -525,6 +525,45 @@ void withdrawTests() {
   });
 
   testWidgets(
+    'Changing the deposit source clears the capped Max amount and warning',
+    (tester) async {
+      final pending = Completer<void>();
+      final sync = _DepositSync()..maxWait = pending.future;
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: true,
+        depositSync: sync,
+      );
+      amountView(tester).onMax!();
+      await tester.pump();
+      pending.completeError(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Native error',
+          signerLimit: rust_sync.ApiSignerLimit(
+            device: 'Ledger',
+            coins: 32,
+            needed: 101,
+            sendableZatoshi: BigInt.from(50000000),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(amountView(tester).controller.text, '0.50');
+      expect(find.textContaining('Ledger can’t'), findsOneWidget);
+      expect(amountView(tester).notice!.onAction, isNull);
+      tester
+          .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+          .onSourceChanged!(QuantumVaultSource.transparent);
+      await tester.pumpAndSettle();
+      expect(amountView(tester).controller.text, isEmpty);
+      expect(amountView(tester).notice, isNull);
+      expect(amountView(tester).onContinue, isNull);
+    },
+  );
+
+  testWidgets(
     'deposit shows the first confirming Ironwood receipt but never on transparent',
     (tester) async {
       final mounted = await mount(tester, cleanup: _Cleanup(), deposit: true);
@@ -651,7 +690,7 @@ void withdrawTests() {
 
   for (final deposit in [false, true]) {
     testWidgets(
-      'Vault Max keeps full draft until the user applies a signer limit (deposit=$deposit)',
+      'A manually entered amount still requires accepting the signer limit (deposit=$deposit)',
       (tester) async {
         final harness = await mount(
           tester,
@@ -674,10 +713,10 @@ void withdrawTests() {
             return BigInt.from(10000);
           },
         );
-        amountView(tester).onMax!();
+        amountView(tester).controller.text = '0.80';
         await tester.pumpAndSettle();
         final view = amountView(tester);
-        expect(view.controller.text, deposit ? '0.9999' : '0.99725');
+        expect(view.controller.text, '0.80');
         expect(view.onContinue, isNull);
         expect(
           find.textContaining(deposit ? 'Ledger can’t' : 'Keystone can’t'),
@@ -735,6 +774,80 @@ void withdrawTests() {
         expect(cleanup.released, hasLength(deposit ? 0 : 1));
       },
     );
+    for (final draft in [deposit ? '0.3' : '', '0.50']) {
+      testWidgets(
+        'Max fills the device limit and checks the fee before Continue (deposit=$deposit, draft=$draft)',
+        (tester) async {
+          final pending = Completer<void>();
+          final sync = _DepositSync()..maxWait = pending.future;
+          final checkedFee = Completer<BigInt>();
+          final quotes = <BigInt>[];
+          final harness = await mount(
+            tester,
+            cleanup: _Cleanup(),
+            deposit: deposit,
+            depositSync: deposit ? sync : null,
+            fee: (q) {
+              quotes.add(q.amount);
+              if (pending.isCompleted) return checkedFee.future;
+              return BigInt.from(10000);
+            },
+            max: (_, _, _) async {
+              await pending.future;
+              return BigInt.one;
+            },
+          );
+          final input = amountView(tester).controller;
+
+          input.value = TextEditingValue(
+            text: draft,
+            selection: TextSelection.collapsed(offset: draft.length),
+          );
+          await tester.pumpAndSettle();
+          quotes.clear();
+          amountView(tester).onMax!();
+          await tester.pump();
+          final suggestion = BigInt.from(50000000);
+          pending.completeError(
+            rust_sync.ApiWalletError(
+              code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+              message: 'Native error',
+              signerLimit: rust_sync.ApiSignerLimit(
+                device: deposit ? 'Ledger' : 'Keystone',
+                coins: deposit ? 32 : 8,
+                needed: deposit ? 101 : 51,
+                sendableZatoshi: suggestion,
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(input.text, '0.50');
+          expect(quotes.last, suggestion);
+          expect(amountView(tester).onContinue, isNull);
+          checkedFee.complete(BigInt.from(10000));
+          await tester.pumpAndSettle();
+          expect(amountView(tester).onContinue, isNotNull);
+          expect(amountView(tester).notice!.onAction, isNull);
+          expect(find.textContaining('Use 0.50'), findsNothing);
+          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          final privacy =
+              harness.container.read(privacyModeProvider.notifier) as _Privacy;
+          privacy.hide(true);
+          await tester.pump();
+          expect(find.textContaining('Move up to 0.50'), findsNothing);
+          expect(find.textContaining('Move up to ••••••'), findsOneWidget);
+          expect(input.text, '0.50');
+          privacy.hide(false);
+          await tester.pump();
+          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          input.text = '0.25';
+          await tester.pumpAndSettle();
+          expect(amountView(tester).notice, isNull);
+          expect(amountView(tester).onContinue, isNotNull);
+        },
+      );
+    }
     testWidgets('An edited amount ignores late Max errors (deposit=$deposit)', (
       tester,
     ) async {
@@ -758,7 +871,18 @@ void withdrawTests() {
       amountView(tester).onMax!();
       await tester.pump();
       amountView(tester).controller.text = '0.3';
-      pending.completeError(StateError('TooLarge'));
+      pending.completeError(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Native error',
+          signerLimit: rust_sync.ApiSignerLimit(
+            device: 'Ledger',
+            coins: 32,
+            needed: 33,
+            sendableZatoshi: BigInt.from(50000000),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(amountView(tester).notice, isNull);
       expect(amountView(tester).onContinue, isNotNull);

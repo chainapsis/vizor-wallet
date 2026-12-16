@@ -82,12 +82,15 @@ on each OS with compatible firmware.
   the shielded output locally and streams the Ironwood bundle for review.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/37).
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
-  Max quotes a signable amount. Vault Deposit and Withdraw preview the full
-  balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps
-  the draft and offers the amount the device can sign now. The user must
-  apply that suggestion explicitly. This also applies to deposits exceeding
-  the 32-action Ironwood limit and to new proposals after cancellation.
-  Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/33).
+  Max quotes a signable amount. Vault Deposit and Withdraw fill the full
+  balance after fees when it fits. If the transaction would exceed the
+  device or network limit, Max fills the highest signable amount after fees
+  and warns that the rest needs a separate transaction. Ties use fewer
+  inputs. Vizor checks the fee before enabling Continue. Editing the
+  amount or changing the deposit source clears the warning. For a manually
+  entered amount or a retry after cancellation, Vizor asks before replacing
+  the draft. These rules also apply to Keystone and Ironwood deposits.
+  Spending 9–32 inputs requires a Ledger app with [32-input support](https://github.com/valargroup/app-zcash/pull/36).
   Older builds also report version `3.13.0` and reject payments above eight inputs.
 - Change stays in the selected pool. For Quantum-Safe funding the device checks the change key.
 - When the device can't verify a payment it shows "Transaction cannot be
