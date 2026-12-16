@@ -151,16 +151,17 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ),
       ),
     );
-    // The same slot holds Copy and Share on every Keystone tab, including
-    // while the public key is being loaded or the address is refreshed.
+    // Hardware setup uses the same width as Copy, centered without options.
+    const hardwareActionWidth = mobile ? 192.0 : 172.0;
     final keystone = scanOptimized && transparentSelector != null;
     final split = mobile && box.maxWidth >= 560;
     final dock =
         (keystone || prompt != null) &&
         !split &&
         box.maxHeight < (mobile ? 720 : 650);
+    final setup = prompt?.action(context) ?? keyRequest;
     final primary =
-        keyRequest ??
+        setup ??
         (mobile
             ? LayoutBuilder(
                 builder: (context, constraints) => IntrinsicWidth(
@@ -202,14 +203,16 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 compact: true,
                 quantumSafe: quantumSafe,
               ));
-    final actions = prompt != null
-        ? prompt.action(context)
+    final actions = setup != null
+        ? Center(
+            child: SizedBox(width: hardwareActionWidth, child: primary),
+          )
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
                 child: SizedBox(
-                  width: keystone ? (mobile ? 192 : 172) : null,
+                  width: keystone ? hardwareActionWidth : null,
                   child: primary,
                 ),
               ),

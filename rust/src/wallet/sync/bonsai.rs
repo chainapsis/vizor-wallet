@@ -39,6 +39,7 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+pub(crate) mod holdings;
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
 #[cfg(feature = "bonsai-hardware")]
@@ -150,6 +151,11 @@ pub(crate) fn balance_with_pending(
     else {
         return Ok(None);
     };
+    if confirmed.tip.height != u64::from(u32::from(tip))
+        || (pending.tip_height != 0 && confirmed.tip.height != u64::from(pending.tip_height))
+    {
+        return Ok(None);
+    }
     // Only attach hints to the matching balance snapshot. Never let a
     // missing hint invalidate an otherwise usable balance.
     let expected = confirmed.value_pending_spendability.into_u64();
@@ -803,11 +809,7 @@ async fn rebroadcast_pending(
         match crate::wallet::sync_engine::send_transaction_with_status(channel, &raw).await {
             Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
                 None => {
-                    conn.execute(
-                        "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1",
-                        [proposal],
-                    )
-                    .map_err(error)?;
+                    mark_submitted(&conn, proposal)?;
                 }
                 Some(rejection) => log::warn!("Quantum-Safe: rebroadcast failed: {rejection}"),
             },
@@ -1892,6 +1894,15 @@ enum BroadcastChannel {
     Reconnect,
 }
 
+fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), String> {
+    conn.execute(
+        "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1 AND submitted=0",
+        [proposal],
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
 async fn execute_in_context(
     url: &str,
     handle: u64,
@@ -2034,6 +2045,12 @@ async fn execute_in_context(
     };
     if let Some(message) = &message {
         log::warn!("Quantum-Safe: first broadcast failed: {message}");
+    } else if let Err(e) = with_wallet_db_write_lock("bonsai.mark_submitted", || {
+        let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
+        mark_submitted(&conn, r.durable_id)
+    }) {
+        // A local bookkeeping failure must not turn a successful send into a retry.
+        log::warn!("Quantum-Safe: failed to record submission: {e}");
     }
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;

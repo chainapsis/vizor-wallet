@@ -58,9 +58,12 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   Object error, {
   LedgerRequestKind requestKind = LedgerRequestKind.send,
 }) {
-  if (error.toString().contains('ledger_combined_export_unsupported')) {
+  if (error.toString().contains(LedgerReviewRefused.prefix)) {
+    return LedgerFailureGuidance(l10n.ledgerFailureMsgReviewRefused);
+  }
+  if (error is LedgerBonsaiUpdateRequired) {
     return LedgerFailureGuidance(
-      l10n.ledgerCombinedExportUpdate,
+      l10n.ledgerBonsaiUpdateRequired,
       retryable: false,
       requiresAppUpdate: true,
     );
@@ -98,6 +101,15 @@ LedgerFailureGuidance? ledgerFailureGuidance(
         });
   }
   if (error is LedgerAppReadinessException) {
+    if (requestKind == LedgerRequestKind.viewingKey &&
+        error.reason == LedgerAppReadinessReason.updateRequired &&
+        error.requiredVersion == kMinimumLedgerZcashAppVersionForNewAccounts) {
+      return LedgerFailureGuidance(
+        _readinessMessage(l10n, error),
+        retryable: false,
+        requiresAppUpdate: true,
+      );
+    }
     final cause = error.cause;
     return (cause == null
             ? null

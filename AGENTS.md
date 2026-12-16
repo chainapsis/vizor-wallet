@@ -271,7 +271,7 @@ and refresh/check both copies with `scripts/sync-ios-native-tab-icons.py`.
 A transaction record opens on its type's icon (the one its activity row
 shows, from `activityKindIconName`) cast in liquid metal:
 `TransactionTypeHero` draws `assets/icons/<name>.svg` through `LiquidMetal`
-(`lib/src/core/widgets/liquid_metal.dart`, the NU7 announcement's shader) via
+(`lib/src/core/widgets/liquid_metal.dart`) via
 `SvgShapeImage`, which rasterizes the SVG for the shader's shape. A Gift Card
 record shows the card instead, at 70% of the full card. There are no 3D
 models. Tests hold every `LiquidMetal` still
@@ -523,7 +523,7 @@ with Gift creation; education completion never marks a seed backed up.
 
 A separate mobile reminder that asks new users to back up later is still being
 built (Tony Yoon’s version). Integrate it at `TODO(backup-reminder)` in
-`mobile_home_screen.dart`, beside the NU7 announcement host, and record its
+`mobile_home_screen.dart`, when Home is the visible route, and record its
 rules here when it lands.
 
 ### Gift Card Birthday Verification
@@ -1472,6 +1472,12 @@ change. The subsections below this list carry the detailed rules.
 
 **Controls**
 
+- On the mobile Home balance card, Send and Receive share the space left
+  by Pay, giving the longer label more room when needed. Once both fit
+  the longer action with 4dp extra per side, grow Pay until all three
+  widths match. On narrow screens reduce Pay's padding first, then the
+  other two buttons' padding, before stacking. Check the bundled fonts
+  at narrow, intermediate and wide widths and with larger text.
 - `AppButton`: one primary (black accent) action per view, secondary for
   alternatives, ghost for Cancel; full width (`expand: true`) at the bottom of
   a page. Disabled buttons are solid (`button.disabled`), so a floating button
