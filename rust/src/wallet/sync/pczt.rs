@@ -40,11 +40,10 @@
 //!    Transparent input authorization holds a SQLite writer reservation until
 //!    each request has been handed to the transport, so recovery cannot revoke
 //!    it between check and send. A rejected transaction is kept like an
-//!    ambiguous one, because nodes re-queue rejected transactions; a rejected
-//!    TEX first round, or one without an expiry height, stays out of the
-//!    wallet DB. After each ordered broadcast
-//!    attempt stops, the accepted-or-ambiguous prefix is persisted atomically;
-//!    a later store failure rolls back every earlier write in that prefix.
+//!    ambiguous one, because nodes re-queue rejected transactions. A rejection
+//!    without an expiry height stays out of the wallet DB. Storage is atomic
+//!    for the attempted prefix and, if TEX funding is ambiguous, its signed
+//!    payment. Sync retries the pair in dependency order.
 //!
 //! 3. **Sapling params must be passed to BOTH `add_proofs_to_pczt`
 //!    AND the final store/broadcast call whenever the PCZT contains a
@@ -1470,9 +1469,9 @@ fn pczt_broadcast_step(
         }),
         PcztBroadcastAttempt::TransportUnknown(error) => {
             PcztBroadcastStep::Stop(PcztBroadcastPlan {
-                // SendTransaction began, so this PCZT may already be on the
-                // network and must be persisted for conservative recovery.
-                persisted_prefix_len: index + 1,
+                // A TEX funding transaction may mine even when its reply is
+                // lost. Keep the signed spend of its ephemeral output too.
+                persisted_prefix_len: if total_count == 2 { 2 } else { index + 1 },
                 broadcasted_count: index as u32,
                 status: if index == 0 {
                     StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
@@ -1486,13 +1485,7 @@ fn pczt_broadcast_step(
                 )),
             })
         }
-        // A TEX first round pays only the wallet's ephemeral address; keeping
-        // it after a rejection would drop the signed payment round. Only a
-        // validated TEX pair has exactly two rounds.
-        PcztBroadcastAttempt::Rejected(error) if index == 0 && total_count == 2 => {
-            PcztBroadcastStep::Fail(error.into())
-        }
-        // Any other rejected transaction may still be mined, so keep it like
+        // A rejected transaction may still be mined, so keep it like
         // an unknown result: its inputs stay spent until it expires.
         PcztBroadcastAttempt::Rejected(error) => pczt_broadcast_step(
             index,
@@ -1672,7 +1665,8 @@ pub(crate) fn validate_signed_pczts(
 
 /// Legacy full-PCZT completion for transparent-input transactions. It
 /// validates every signed PCZT, broadcasts it in dependency order, and then
-/// atomically persists only the accepted-or-ambiguous prefix. Definite
+/// atomically persists the accepted-or-ambiguous prefix, including the
+/// signed payment when TEX funding has an uncertain outcome. Definite
 /// rejections are never written to the wallet DB. The outer SQLite transaction
 /// makes each PCZT-aware store participate in the same commit, so a later store
 /// failure rolls back every earlier item in the prefix.
@@ -1705,7 +1699,7 @@ pub async fn store_and_broadcast_signed_pczts_for_proposal(
 
 /// Validate a signatures-only Keystone response, broadcast the corresponding
 /// wallet-owned proof PCZTs in dependency order, and atomically persist the
-/// accepted-or-ambiguous prefix.
+/// accepted-or-ambiguous prefix plus the payment for ambiguous TEX funding.
 /// Incomplete mined evidence or a recovery read error preserves the proposal
 /// input lock so the same signed batch can be retried after sync.
 pub async fn store_and_broadcast_pczts_with_compact_signatures_for_proposal(
@@ -2002,28 +1996,30 @@ async fn store_and_broadcast_pczts_inner(
                 .map(|p| &p.extracted.tx)
                 .collect::<Vec<_>>();
             if newly_broadcasted == 0 && mined_count == 0 {
-                // A block that lands while the device signs leaves private
-                // recovery behind the wallet's tip for a moment. Wait for it
-                // before anything is retained, and keep the signed batch for a
-                // retry if it does not catch up in time.
-                match super::hardware_authority::await_authority(
-                    db_path,
-                    network,
-                    &item.extracted.tx,
-                    &earlier,
-                    latest_height,
-                )
-                .await
-                {
-                    Ok(()) => {}
-                    Err(refusal) if refusal.is_retryable() => {
-                        return Err(retryable_refusal(refusal));
-                    }
-                    Err(refusal) => {
-                        return release_signed_pczt_operation_after_failure(
-                            proposal,
-                            final_refusal(refusal),
-                        );
+                // Recovery may inherit the entire TEX pair even if only the
+                // funding transaction leaves the wallet. Check the payment's
+                // sole input against that parent before starting either round.
+                let rounds = if prepared.len() == 2 { 2 } else { 1 };
+                for (round, tx) in unmined[..rounds].iter().enumerate() {
+                    match super::hardware_authority::await_authority(
+                        db_path,
+                        network,
+                        tx,
+                        &unmined[..round],
+                        latest_height,
+                    )
+                    .await
+                    {
+                        Ok(()) => {}
+                        Err(refusal) if refusal.is_retryable() => {
+                            return Err(retryable_refusal(refusal))
+                        }
+                        Err(refusal) => {
+                            return release_signed_pczt_operation_after_failure(
+                                proposal,
+                                final_refusal(refusal),
+                            )
+                        }
                     }
                 }
             }
@@ -2103,6 +2099,17 @@ async fn store_and_broadcast_pczts_inner(
             };
             if matches!(attempt, PcztBroadcastAttempt::Accepted) {
                 newly_broadcasted += 1;
+            }
+            // The funding route checked both rounds. Its observation covers
+            // storage of the pending payment only. Sync rechecks before sending.
+            if index == 0
+                && total_count == 2
+                && matches!(
+                    attempt,
+                    PcztBroadcastAttempt::Rejected(_) | PcztBroadcastAttempt::TransportUnknown(_)
+                )
+            {
+                observations[1] = observations[0].clone();
             }
             match pczt_broadcast_step(index, prepared.len(), attempt) {
                 PcztBroadcastStep::Continue => {}
@@ -2231,6 +2238,14 @@ async fn store_and_broadcast_pczts_inner(
     );
 
     if let Err(storage_error) = store_result {
+        if ledger
+            && total_count == 2
+            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
+        {
+            // Acknowledging a result would delete the only durable copy of
+            // the signed payment. Retry from the Ledger checkpoint instead.
+            return Err(retry_after_recovery(storage_error));
+        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });
@@ -2254,7 +2269,7 @@ async fn store_and_broadcast_pczts_inner(
         });
     }
 
-    // The persisted network-touched prefix now owns recovery, so the original
+    // The persisted transactions now own recovery, so the original
     // proposal input lock is no longer needed.
     if let Some((proposal_id, send_flow_id)) = proposal {
         if let Err(error) = finish_stored_proposal(proposal_id, send_flow_id, false) {
@@ -3317,12 +3332,16 @@ mod tests {
     }
 
     #[test]
-    fn pczt_set_first_rejection_never_persists() {
-        // Keeping a TEX first round would drop the signed payment round.
+    fn tex_funding_rejection_keeps_the_payment_without_claiming_submission() {
         let step =
             pczt_broadcast_step(0, 2, PcztBroadcastAttempt::Rejected("rejected".to_string()));
 
-        assert_eq!(step, PcztBroadcastStep::Fail("rejected".into()));
+        let PcztBroadcastStep::Stop(plan) = step else {
+            panic!("the signed TEX pair must be retained");
+        };
+        assert_eq!(plan.persisted_prefix_len, 2);
+        assert_eq!(plan.broadcasted_count, 0);
+        assert_eq!(plan.status, StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN);
     }
 
     #[test]
@@ -3387,7 +3406,7 @@ mod tests {
     }
 
     #[test]
-    fn pczt_set_transport_unknown_persists_the_attempted_pczt() {
+    fn tex_funding_transport_failure_keeps_both_rounds() {
         let step = pczt_broadcast_step(
             0,
             2,
@@ -3397,7 +3416,7 @@ mod tests {
         let PcztBroadcastStep::Stop(plan) = step else {
             panic!("ambiguous broadcast must stop with a recovery plan");
         };
-        assert_eq!(plan.persisted_prefix_len, 1);
+        assert_eq!(plan.persisted_prefix_len, 2);
         assert_eq!(plan.broadcasted_count, 0);
         assert_eq!(plan.status, StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN);
     }
