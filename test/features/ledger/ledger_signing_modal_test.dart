@@ -23,6 +23,30 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 void main() {
+  testWidgets('review refusal explains both causes and keeps retry reachable', (
+    tester,
+  ) async {
+    var retries = 0;
+    await tester.pumpWidget(
+      _harness(
+        phase: LedgerSigningModalPhase.failed,
+        failure: LedgerSigningFailurePresentation(
+          title: testL10n.commonLedgerNeedsAttention,
+          statusLabel: testL10n.commonActionNeeded,
+          actionNeeded: true,
+          message: testL10n.ledgerFailureMsgReviewRefused,
+          showDeviceAppPrompt: false,
+          actionLabel: testL10n.commonTryAgain,
+        ),
+        onFailureAction: () => retries++,
+      ),
+    );
+    expect(find.text(testL10n.ledgerFailureMsgReviewRefused), findsOneWidget);
+    expect(find.text('Open Zcash app'), findsNothing);
+    await tester.tap(find.text(testL10n.commonTryAgain));
+    expect(retries, 1);
+    expect(tester.takeException(), isNull);
+  });
   for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
     testWidgets('$platform signing uses USB despite saved Bluetooth metadata', (
       tester,

@@ -372,7 +372,7 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
   }
 
   /// The spendable figure the pre-check reads, for the active account.
-  BigInt _spendableOf(SyncState? sync) => paymentRequestSpendableOf(
+  BigInt? _spendableOf(SyncState? sync) => paymentRequestSpendableOf(
     (sync ?? SyncState()).scopedToAccount(
       ref.read(accountProvider).value?.activeAccountUuid,
     ),
@@ -683,6 +683,9 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
     final spendable = paymentRequestSpendableOf(
       sync,
       gatedByMigration: ref.read(migrationSendGateProvider),
+      funding: current.prefill.fromVault
+          ? SendFunding.vault
+          : SendFunding.shielded,
     );
     // Only a balance from a finished scan may end the check as "not enough".
     // A restored last-completed snapshot is stale by construction, and a sync
@@ -690,8 +693,7 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
     // verdict to the proposal instead.
     // A settled shielded scan can precede the first vault discovery.
     final spendableIsAuthoritative =
-        sync.hasSettledSpendableBalance &&
-        (!current.prefill.fromVault || sync.displayQuantumSafeBalance != null);
+        sync.hasSettledSpendableBalance && spendable != null;
 
     final result = await ref
         .read(paymentRequestPrecheckProvider)
@@ -777,17 +779,14 @@ class PaymentRequestFlowNotifier extends Notifier<PaymentRequestFlowState?> {
     }
   }
 
-  /// [SyncState.hasSettledSpendableBalance] for the active account, from an
-  /// unscoped state.
-  ///
-  /// The one condition the whole `syncing` status hangs off. The pre-check's
-  /// own read, this watch, and the precheck provider's live re-read all go
-  /// through the same predicate rather than drifting into three nearly
-  /// identical ones.
-  bool _spendableIsSettled(SyncState? sync) => spendableIsSettledForAccount(
-    sync,
-    ref.read(accountProvider).value?.activeAccountUuid,
-  );
+  // Vault discovery can finish after the scan. Keep listening for that
+  // transition even when the ordinary account balance has already settled.
+  bool _spendableIsSettled(SyncState? sync) {
+    final account = ref.read(accountProvider).value?.activeAccountUuid;
+    return spendableIsSettledForAccount(sync, account) &&
+        (state?.prefill.fromVault != true ||
+            sync?.hasQuantumSafeBalanceData == true);
+  }
 
   Future<SyncState> _readSyncState() async {
     final current = ref.read(syncProvider);

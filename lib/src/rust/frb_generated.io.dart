@@ -502,6 +502,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  VaultHomeBalance dco_decode_box_autoadd_vault_home_balance(dynamic raw);
+
+  @protected
   VoteCommitStageKind dco_decode_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
@@ -1259,6 +1262,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  VaultHomeBalance? dco_decode_opt_box_autoadd_vault_home_balance(dynamic raw);
+
+  @protected
   VoteCommitStageKind? dco_decode_opt_box_autoadd_vote_commit_stage_kind(
     dynamic raw,
   );
@@ -1553,6 +1559,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  VaultHomeBalance dco_decode_vault_home_balance(dynamic raw);
 
   @protected
   VoteCommitStageKind dco_decode_vote_commit_stage_kind(dynamic raw);
@@ -2191,6 +2200,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  VaultHomeBalance sse_decode_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  );
 
   @protected
   VoteCommitStageKind sse_decode_box_autoadd_vote_commit_stage_kind(
@@ -3158,6 +3172,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  VaultHomeBalance? sse_decode_opt_box_autoadd_vault_home_balance(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   VoteCommitStageKind? sse_decode_opt_box_autoadd_vote_commit_stage_kind(
     SseDeserializer deserializer,
   );
@@ -3532,6 +3551,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  VaultHomeBalance sse_decode_vault_home_balance(SseDeserializer deserializer);
 
   @protected
   VoteCommitStageKind sse_decode_vote_commit_stage_kind(
@@ -4318,6 +4340,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_vote_commit_stage_kind(
@@ -5481,6 +5509,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_vault_home_balance(
+    VaultHomeBalance? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_vote_commit_stage_kind(
     VoteCommitStageKind? self,
     SseSerializer serializer,
@@ -5947,6 +5981,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_vault_home_balance(
+    VaultHomeBalance self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_vote_commit_stage_kind(

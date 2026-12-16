@@ -133,8 +133,15 @@ class _DepositSync extends FakeSyncNotifier {
 
 class _Cleanup extends QuantumVaultProposalCleanup {
   final released = <SendReviewArgs>[];
+
+  /// Releases still to fail, as with a busy wallet database.
+  int failures = 0;
   @override
   Future<bool> release(SendReviewArgs args, SyncNotifier sync) async {
+    if (failures > 0) {
+      failures--;
+      return false;
+    }
     released.add(args);
     return true;
   }
@@ -357,7 +364,7 @@ void withdrawTests() {
 
   if (kAppFormFactor == AppFormFactor.desktop) {
     testWidgets(
-      'Vault withdrawal cancels Keystone without sending or keeping inputs locked',
+      'Vault withdrawal cancels Keystone back to review without keeping inputs locked',
       (tester) async {
         final cleanup = _Cleanup();
         final h = await mount(tester, cleanup: cleanup, keystone: true);
@@ -365,14 +372,18 @@ void withdrawTests() {
         await tester.pump();
         amountView(tester).onContinue!();
         await tester.pumpAndSettle();
-        tester
-            .widget<QuantumVaultMoveOutView>(
-              find.byType(QuantumVaultMoveOutView),
-            )
-            .onConfirm!();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.text('Confirm with Keystone'), findsOneWidget);
+        Future<void> confirm() async {
+          tester
+              .widget<QuantumVaultMoveOutView>(
+                find.byType(QuantumVaultMoveOutView),
+              )
+              .onConfirm!();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(find.text('Confirm with Keystone'), findsOneWidget);
+        }
+
+        await confirm();
         expect(h.container.read(sendStatusRoutePayloadProvider), isNull);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
@@ -380,58 +391,89 @@ void withdrawTests() {
           cleanup.released.single.flowKind,
           SendFlowKind.quantumSafeMoveOut,
         );
-        expect(find.text('Vault'), findsOneWidget);
+        expect(find.text('Confirm with Keystone'), findsNothing);
+        expect(find.byType(QuantumVaultMoveOutView), findsOneWidget);
+        await confirm();
+        expect(cleanup.released, hasLength(1));
       },
     );
   }
   if (kAppFormFactor == AppFormFactor.mobile) {
+    testWidgets(
+      'a failed Keystone cancel release keeps Review until it succeeds',
+      (tester) async {
+        final cleanup = _Cleanup();
+        final h = await mount(tester, cleanup: cleanup, keystone: true);
+        amountView(tester).controller.text = '0.3';
+        await tester.pump();
+        amountView(tester).onContinue!();
+        await tester.pumpAndSettle();
+        QuantumVaultMoveOutView review() =>
+            tester.widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            );
+        review().onConfirm!();
+        await tester.pumpAndSettle();
+        final args = h.router.state.extra! as SendReviewArgs;
+        cleanup.failures = 2;
+        h.router.pop();
+        await tester.pumpAndSettle();
+        expect(cleanup.released, isEmpty);
+        expect(review().onConfirm, isNull);
+        review().onCancel!();
+        await tester.pumpAndSettle();
+        expect(cleanup.released, [args]);
+        expect(find.byType(QuantumVaultMoveOutRoute), findsNothing);
+      },
+    );
     for (final deposit in [true, false]) {
       for (final cancel in [true, false]) {
         testWidgets(
           'Vault waits for Keystone (deposit=$deposit, cancel=$cancel)',
           (tester) async {
             final cleanup = _Cleanup();
+            SendReviewArgs depositArgs(int id) => SendReviewArgs(
+              proposalId: BigInt.from(id),
+              sendFlowId: 'deposit-$id',
+              proposalAccountUuid: 'a',
+              address: 'test-receiver',
+              addressType: 'quantum_safe',
+              amountZatoshi: BigInt.from(30000000),
+              feeZatoshi: BigInt.from(10000),
+              needsSaplingParams: false,
+              fundingPool: 'ironwood',
+              flowKind: SendFlowKind.quantumSafeMoveIn,
+            );
             final h = await mount(
               tester,
               cleanup: cleanup,
               keystone: true,
               deposit: deposit,
+              retryDeposit: deposit ? depositArgs(2) : null,
             );
+            void confirm() => deposit
+                ? tester
+                      .widget<QuantumVaultReviewView>(
+                        find.byType(QuantumVaultReviewView),
+                      )
+                      .onConfirm!()
+                : tester
+                      .widget<QuantumVaultMoveOutView>(
+                        find.byType(QuantumVaultMoveOutView),
+                      )
+                      .onConfirm!();
             if (deposit) {
               unawaited(
-                h.router.push<void>(
-                  '/deposit-review',
-                  extra: SendReviewArgs(
-                    proposalId: BigInt.one,
-                    sendFlowId: 'deposit',
-                    proposalAccountUuid: 'a',
-                    address: 'test-receiver',
-                    addressType: 'quantum_safe',
-                    amountZatoshi: BigInt.from(30000000),
-                    feeZatoshi: BigInt.from(10000),
-                    needsSaplingParams: false,
-                    fundingPool: 'ironwood',
-                    flowKind: SendFlowKind.quantumSafeMoveIn,
-                  ),
-                ),
+                h.router.push<void>('/deposit-review', extra: depositArgs(1)),
               );
               await tester.pumpAndSettle();
-              tester
-                  .widget<QuantumVaultReviewView>(
-                    find.byType(QuantumVaultReviewView),
-                  )
-                  .onConfirm!();
             } else {
               amountView(tester).controller.text = '0.3';
               await tester.pump();
               amountView(tester).onContinue!();
               await tester.pumpAndSettle();
-              tester
-                  .widget<QuantumVaultMoveOutView>(
-                    find.byType(QuantumVaultMoveOutView),
-                  )
-                  .onConfirm!();
             }
+            confirm();
             await tester.pumpAndSettle();
             expect(find.text('Keystone signing'), findsOneWidget);
             expect(h.container.read(sendStatusRoutePayloadProvider), isNull);
@@ -459,8 +501,14 @@ void withdrawTests() {
                 find.byType(
                   deposit ? QuantumVaultReviewRoute : QuantumVaultMoveOutRoute,
                 ),
-                findsNothing,
+                findsOneWidget,
               );
+              // The next Confirm signs a new proposal, never the released one.
+              confirm();
+              await tester.pumpAndSettle();
+              expect(find.text('Keystone signing'), findsOneWidget);
+              expect(h.router.state.extra, isNot(same(args)));
+              expect(cleanup.released, [args]);
             } else {
               expect(h.router.state.extra, same(signed));
               expect(
@@ -523,6 +571,45 @@ void withdrawTests() {
     expect(preparations, [true]);
     expect(sync.discoveryRequests, [false, true]);
   });
+
+  testWidgets(
+    'Changing the deposit source clears the capped Max amount and warning',
+    (tester) async {
+      final pending = Completer<void>();
+      final sync = _DepositSync()..maxWait = pending.future;
+      await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: true,
+        depositSync: sync,
+      );
+      amountView(tester).onMax!();
+      await tester.pump();
+      pending.completeError(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Native error',
+          signerLimit: rust_sync.ApiSignerLimit(
+            device: 'Ledger',
+            coins: 32,
+            needed: 101,
+            sendableZatoshi: BigInt.from(50000000),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(amountView(tester).controller.text, '0.50');
+      expect(find.textContaining('Ledger can’t'), findsOneWidget);
+      expect(amountView(tester).notice!.onAction, isNull);
+      tester
+          .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
+          .onSourceChanged!(QuantumVaultSource.transparent);
+      await tester.pumpAndSettle();
+      expect(amountView(tester).controller.text, isEmpty);
+      expect(amountView(tester).notice, isNull);
+      expect(amountView(tester).onContinue, isNull);
+    },
+  );
 
   testWidgets(
     'deposit shows the first confirming Ironwood receipt but never on transparent',
@@ -651,7 +738,7 @@ void withdrawTests() {
 
   for (final deposit in [false, true]) {
     testWidgets(
-      'Vault Max keeps full draft until the user applies a signer limit (deposit=$deposit)',
+      'A manually entered amount still requires accepting the signer limit (deposit=$deposit)',
       (tester) async {
         final harness = await mount(
           tester,
@@ -674,10 +761,10 @@ void withdrawTests() {
             return BigInt.from(10000);
           },
         );
-        amountView(tester).onMax!();
+        amountView(tester).controller.text = '0.80';
         await tester.pumpAndSettle();
         final view = amountView(tester);
-        expect(view.controller.text, deposit ? '0.9999' : '0.99725');
+        expect(view.controller.text, '0.80');
         expect(view.onContinue, isNull);
         expect(
           find.textContaining(deposit ? 'Ledger can’t' : 'Keystone can’t'),
@@ -735,6 +822,80 @@ void withdrawTests() {
         expect(cleanup.released, hasLength(deposit ? 0 : 1));
       },
     );
+    for (final draft in [deposit ? '0.3' : '', '0.50']) {
+      testWidgets(
+        'Max fills the device limit and checks the fee before Continue (deposit=$deposit, draft=$draft)',
+        (tester) async {
+          final pending = Completer<void>();
+          final sync = _DepositSync()..maxWait = pending.future;
+          final checkedFee = Completer<BigInt>();
+          final quotes = <BigInt>[];
+          final harness = await mount(
+            tester,
+            cleanup: _Cleanup(),
+            deposit: deposit,
+            depositSync: deposit ? sync : null,
+            fee: (q) {
+              quotes.add(q.amount);
+              if (pending.isCompleted) return checkedFee.future;
+              return BigInt.from(10000);
+            },
+            max: (_, _, _) async {
+              await pending.future;
+              return BigInt.one;
+            },
+          );
+          final input = amountView(tester).controller;
+
+          input.value = TextEditingValue(
+            text: draft,
+            selection: TextSelection.collapsed(offset: draft.length),
+          );
+          await tester.pumpAndSettle();
+          quotes.clear();
+          amountView(tester).onMax!();
+          await tester.pump();
+          final suggestion = BigInt.from(50000000);
+          pending.completeError(
+            rust_sync.ApiWalletError(
+              code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+              message: 'Native error',
+              signerLimit: rust_sync.ApiSignerLimit(
+                device: deposit ? 'Ledger' : 'Keystone',
+                coins: deposit ? 32 : 8,
+                needed: deposit ? 101 : 51,
+                sendableZatoshi: suggestion,
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+          expect(input.text, '0.50');
+          expect(quotes.last, suggestion);
+          expect(amountView(tester).onContinue, isNull);
+          checkedFee.complete(BigInt.from(10000));
+          await tester.pumpAndSettle();
+          expect(amountView(tester).onContinue, isNotNull);
+          expect(amountView(tester).notice!.onAction, isNull);
+          expect(find.textContaining('Use 0.50'), findsNothing);
+          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          final privacy =
+              harness.container.read(privacyModeProvider.notifier) as _Privacy;
+          privacy.hide(true);
+          await tester.pump();
+          expect(find.textContaining('Move up to 0.50'), findsNothing);
+          expect(find.textContaining('Move up to ••••••'), findsOneWidget);
+          expect(input.text, '0.50');
+          privacy.hide(false);
+          await tester.pump();
+          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          input.text = '0.25';
+          await tester.pumpAndSettle();
+          expect(amountView(tester).notice, isNull);
+          expect(amountView(tester).onContinue, isNotNull);
+        },
+      );
+    }
     testWidgets('An edited amount ignores late Max errors (deposit=$deposit)', (
       tester,
     ) async {
@@ -758,7 +919,18 @@ void withdrawTests() {
       amountView(tester).onMax!();
       await tester.pump();
       amountView(tester).controller.text = '0.3';
-      pending.completeError(StateError('TooLarge'));
+      pending.completeError(
+        rust_sync.ApiWalletError(
+          code: rust_sync.ApiWalletErrorCode.quantumSafeSignerLimit,
+          message: 'Native error',
+          signerLimit: rust_sync.ApiSignerLimit(
+            device: 'Ledger',
+            coins: 32,
+            needed: 33,
+            sendableZatoshi: BigInt.from(50000000),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(amountView(tester).notice, isNull);
       expect(amountView(tester).onContinue, isNotNull);

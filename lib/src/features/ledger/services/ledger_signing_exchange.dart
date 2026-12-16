@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
 import '../../../rust/api/ledger.dart' as rust_ledger;
+import '../ledger_capability.dart';
+import '../ledger_error_codes.dart';
 import 'ledger_mobile_ble_service.dart';
 
 typedef LedgerDeviceAccountResponseValidator =
@@ -50,6 +52,7 @@ Future<List<Uint8List>> exchangeLedgerSigningPlan({
   required rust_ledger.LedgerPcztApduPlan plan,
   required void Function() check,
   required void Function(String) progress,
+  String? appVersion,
   LedgerDeviceAccountResponseValidator validateDeviceAccount =
       rust_ledger.ledgerValidateDeviceAccountResponse,
 }) async {
@@ -67,15 +70,51 @@ Future<List<Uint8List>> exchangeLedgerSigningPlan({
   );
   check();
 
-  if (mobile is LedgerProgressBleService) {
-    return (mobile as LedgerProgressBleService).exchangeApdusWithProgress(
-      plan.commands,
-      progress,
+  var reviewing = false;
+  void report(String phase) {
+    reviewing = phase == 'reviewing';
+    progress(phase);
+  }
+
+  try {
+    final List<Uint8List> responses;
+    if (mobile is LedgerProgressBleService) {
+      responses = await (mobile as LedgerProgressBleService)
+          .exchangeApdusWithProgress(plan.commands, report);
+    } else {
+      // Custom transports without native events cannot claim review is visible.
+      progress('sending');
+      responses = await mobile.exchangeApdus(plan.commands);
+    }
+    // Some transports return the failed APDU instead of throwing it. Refine
+    // only a review-packet Deny, after every preceding response succeeded.
+    for (var i = 0; i < responses.length && i < plan.commands.length; i++) {
+      final response = responses[i];
+      if (response.length < 2) break;
+      final status = response[response.length - 2] << 8 | response.last;
+      if (status == 0x9000) continue;
+      final command = plan.commands[i];
+      if (command.cla == 0xe0 &&
+          const {0x56, 0x58}.contains(command.ins) &&
+          command.p2 == 1 &&
+          const {0x5501, 0x6985}.contains(status) &&
+          ledgerDefersOutputRefusal(appVersion)) {
+        throw ledgerSigningError(
+          StateError(
+            'ledger_status_${status.toRadixString(16).padLeft(4, '0')}: Device refused review',
+          ),
+          appVersion: appVersion,
+          reviewing: true,
+        );
+      }
+      break;
+    }
+    progress('finishing');
+    return responses;
+  } catch (error, stack) {
+    Error.throwWithStackTrace(
+      ledgerSigningError(error, appVersion: appVersion, reviewing: reviewing),
+      stack,
     );
   }
-  // Custom/test transports without native events cannot claim review is visible.
-  progress('sending');
-  final responses = await mobile.exchangeApdus(plan.commands);
-  progress('finishing');
-  return responses;
 }

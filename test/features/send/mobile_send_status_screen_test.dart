@@ -16,10 +16,13 @@ import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/core/zcash/spendable_wait.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show TransactionFeeState, TransactionInfo;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
     show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -61,6 +64,7 @@ Widget _app({
   double textScale = 1,
   bool ledgerReview = false,
   KeystoneBroadcastArgs? keystone,
+  LedgerBroadcastArgs? ledger,
   SpendableWait? spendableWait,
 }) {
   return ProviderScope(
@@ -89,12 +93,42 @@ Widget _app({
           args: args ?? _args,
           ledgerReview: ledgerReview,
           keystone: keystone,
+          ledger: ledger,
           broadcastRunner: broadcastRunner,
         ),
       ),
     ),
   );
 }
+
+const _queuedTxid =
+    'd6e03b5276de779d532791a82a28da7fb6b60524bf5996f4d7629cd794682c01';
+const _otherTxid =
+    '1c826497dc926d4f6f99bf42506b6f7bda82a282a89127539d77ed6725b30e6d';
+
+/// Sync state whose history holds the queued payment at [height]; 0 is unmined.
+SyncState _syncWithPayment(BigInt height) => SyncState(
+  accountUuid: 'account-1',
+  recentTransactions: [
+    TransactionInfo(
+      txidHex: _queuedTxid,
+      minedHeight: height,
+      expiredUnmined: false,
+      accountBalanceDelta: 0,
+      fee: BigInt.zero,
+      feeState: TransactionFeeState.known,
+      blockTime: BigInt.zero,
+      isTransparent: true,
+      txKind: 'sent',
+      displayAmount: BigInt.one,
+      displayPool: 'transparent',
+      createdTime: BigInt.zero,
+      detailsComplete: true,
+      provisional: false,
+      amountIncludesFee: false,
+    ),
+  ],
+);
 
 /// The "safe to leave this receipt" flag the payment-URI drain reads.
 bool _sendStatusTerminal(WidgetTester tester) {
@@ -819,6 +853,83 @@ void main() {
     // A pending broadcast still renders as in progress, so it is not terminal.
     expect(_sendStatusTerminal(tester), isFalse);
   });
+
+  for (final (signer, mined) in [
+    for (final signer in ['Ledger', 'Keystone'])
+      for (final mined in [false, true]) (signer, mined),
+  ]) {
+    testWidgets(
+      'a queued $signer payment recovers on ${mined ? "mining" : "mempool observation"}',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            broadcastRunner: _runner(
+              Future.value(
+                const SendBroadcastOutcome(
+                  phase: SendBroadcastPhase.pendingBroadcast,
+                  proposalConsumed: true,
+                  txid: _queuedTxid,
+                  pendingQuantumSafePayment: true,
+                ),
+              ),
+            ),
+            ledger: signer == 'Ledger'
+                ? LedgerBroadcastArgs(
+                    reviewArgs: _args,
+                    operationId: 'send:account-1:flow-1',
+                  )
+                : null,
+            keystone: signer == 'Keystone'
+                ? KeystoneBroadcastArgs(
+                    reviewArgs: _args,
+                    pcztWithProofs: const [
+                      [3, 3, 3],
+                    ],
+                    pcztWithSignatures: const [
+                      [9, 9],
+                    ],
+                    quantumSafe: true,
+                  )
+                : null,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        );
+        final sync = container.read(syncProvider.notifier) as FakeSyncNotifier;
+        final evidence = container.read(
+          pendingActivityEvidenceProvider.notifier,
+        );
+        evidence.observe(accountUuid: 'another-account', txids: [_queuedTxid]);
+        evidence.observe(accountUuid: 'account-1', txids: [_otherTxid]);
+        sync.setSyncState(_syncWithPayment(BigInt.zero));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('mobile_send_status_pendingBroadcast')),
+          findsOne,
+        );
+        expect(_sendStatusTerminal(tester), isFalse);
+        if (mined) {
+          sync.setSyncState(_syncWithPayment(BigInt.from(42)));
+        } else {
+          final reversed = [
+            for (var i = 62; i >= 0; i -= 2) _queuedTxid.substring(i, i + 2),
+          ].join();
+          evidence.observe(accountUuid: 'account-1', txids: [reversed]);
+        }
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('mobile_send_status_succeeded')),
+          findsOne,
+        );
+        expect(_sendStatusTerminal(tester), isTrue);
+      },
+    );
+  }
 
   testWidgets('pending broadcast falls back to the generic retry copy', (
     tester,
