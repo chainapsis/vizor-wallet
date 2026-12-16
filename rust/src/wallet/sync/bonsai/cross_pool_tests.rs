@@ -870,6 +870,7 @@ mod keystone_payments {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn keystone_checks_expiry_before_releasing_the_qr() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let f = as_keystone(ironwood_fixture(1));
         let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
         let server = CapturingLwd::start_for_bonsai(10_000).await;
@@ -887,6 +888,7 @@ mod keystone_payments {
     /// The SDK accepts the device's Ironwood signature and Vizor's proof with change.
     #[tokio::test(flavor = "multi_thread")]
     async fn pays_a_quantum_safe_recipient_from_ironwood() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let f = as_keystone(ironwood_fixture(1));
         let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
         let server =
@@ -899,6 +901,7 @@ mod keystone_payments {
     /// Public funding spends a PQ coin alone or with a legacy coin, with PQ change.
     #[tokio::test(flavor = "multi_thread")]
     async fn shields_public_coins_into_ironwood() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         for legacy in [false, true] {
             let f = as_keystone(Fixture::new());
             if legacy {
