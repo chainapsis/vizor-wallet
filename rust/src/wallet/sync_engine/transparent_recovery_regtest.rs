@@ -7,9 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Match the Ironwood node and NU7 indexer in the two Compose harnesses.
+// The current proving library requires NU6.3 for new shielded transactions.
+const UPGRADE_HEIGHT: u32 = 200;
 const ZCASHD: &str =
-    "electriccoinco/zcashd@sha256:40cdcad6c32da8bedacf77caba149198c7674f79aeced4043128ffb3e967efba";
-const LIGHTWALLETD: &str = "electriccoinco/lightwalletd@sha256:a3dfb04b4054b78ae3107dcc804c3a15a6e38d1f0dfcadeac48da482dd1d3448";
+    "ghcr.io/shieldedlabs/zero-zcashd@sha256:dce56bfbfc64a3d7c5562ccd59d70aed005bea8cd68dce063d687bef7ce181f5";
+const LIGHTWALLETD: &str = "electriccoinco/lightwalletd@sha256:2ae3a551e1117eea17e9742b1360fc36db0e6d0613ddcbc7f5eed68a9b34e3db";
 
 fn docker(args: &[&str]) -> String {
     let result = Command::new("docker").args(args).output().unwrap();
@@ -79,9 +82,9 @@ impl Chain {
         // Receipts at heights 1 and 2 are genuinely pre-Overwinter/pre-Sapling.
         for branch in [
             "5ba81b19", "76b809bb", "2bb40e60", "f5b9230b", "e9ff75a6", "c2d6d0b4", "c8e71055",
-            "4dec4df0", "5437f330",
+            "4dec4df0", "5437f330", "37a5165b",
         ] {
-            config.push_str(&format!("nuparams={branch}:200\n"));
+            config.push_str(&format!("nuparams={branch}:{UPGRADE_HEIGHT}\n"));
         }
         if let Some(address) = miner {
             config.push_str(&format!("mineraddress={address}\nminetolocalwallet=0\n"));
@@ -100,6 +103,7 @@ impl Chain {
 #[test]
 #[ignore = "requires Docker; creates an isolated pre-Sapling regtest chain and proves recovered funds can be shielded"]
 fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(UPGRADE_HEIGHT).unwrap();
     let seed_phrase = keys::generate_mnemonic();
     let seed = keys::mnemonic_to_seed(&seed_phrase).unwrap();
     let addresses =
@@ -117,10 +121,13 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(chain.dir.path(), fs::Permissions::from_mode(0o777)).unwrap();
+        fs::set_permissions(chain.dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
     }
     chain.config(Some(&addresses[0]));
-    let mount = format!("{}:/work", chain.dir.path().display());
+    // Only the two configuration files belong on the host. Container storage
+    // survives node restarts and is removed with each container, even on Linux
+    // where the node and indexer use different UIDs from the test process.
+    let mount = format!("{}:/work:ro", chain.dir.path().display());
     docker(&[
         "run",
         "-d",
@@ -136,7 +143,7 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         "zcashd",
         ZCASHD,
         "-conf=/work/zcash.conf",
-        "-datadir=/work",
+        "-datadir=/tmp",
         "-printtoconsole",
     ]);
     chain.ready();
@@ -171,7 +178,7 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
         "--zcash-conf-path",
         "/work/lightwalletd.conf",
         "--data-dir",
-        "/work/lwd",
+        "/tmp/lwd",
         "--log-file",
         "/dev/stdout",
     ]);
@@ -329,9 +336,10 @@ fn pre_sapling_recovery_shields_and_other_wallet_detects_the_spend() {
             balance.transparent, 0,
             "a second wallet must detect the spend too"
         );
-        assert!(
-            balance.orchard > 0,
-            "shielded output must be mined and recovered"
+        assert_eq!(balance.orchard, 0, "shielding after NU6.3 targets Ironwood");
+        assert_eq!(
+            balance.ironwood, result.shielded_zatoshi,
+            "both wallets must recover the full mined shielding output"
         );
     }
     eprintln!("Pre-Sapling external/internal UTXOs recovered at birthday 350; shielding mined; second wallet detected spend.");
