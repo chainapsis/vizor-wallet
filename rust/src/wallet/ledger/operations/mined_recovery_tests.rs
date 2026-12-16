@@ -3,7 +3,7 @@ use super::*;
 use crate::wallet::sync::{store_and_broadcast_signed_pczts, StoreAndBroadcastPcztsResult};
 use std::sync::{Arc, Mutex};
 use transparent::bundle::OutPoint;
-use zcash_primitives::transaction::Transaction;
+use zcash_primitives::transaction::{Transaction, TransactionBranch};
 
 struct Signed {
     proof: Vec<u8>,
@@ -22,9 +22,19 @@ impl Signed {
     }
 
     fn with_key(prevout: OutPoint, value: u64, key: secp256k1::SecretKey) -> Self {
-        let (proof, signature, _) = super::tests::signed_pczt_with_input(200, key, prevout, value);
+        Self::on_branch(prevout, value, key, None)
+    }
+
+    fn on_branch(
+        prevout: OutPoint,
+        value: u64,
+        key: secp256k1::SecretKey,
+        branch: Option<TransactionBranch>,
+    ) -> Self {
+        let (proof, signature, _) =
+            super::tests::signed_pczt_on_branch(200, key, prevout, value, branch);
         let finalized = pczt::roles::spend_finalizer::SpendFinalizer::new(
-            pczt::Pczt::parse(&signature).unwrap(),
+            crate::wallet::sync::parse_payment_pczt(&signature).unwrap(),
         )
         .finalize_spends()
         .unwrap();
@@ -205,6 +215,10 @@ impl Wallet {
     /// funding output, so the broadcast authorization check accepts the
     /// signed inputs, as it does for a wallet's own hardware-signed spends.
     fn funded(batch: bool) -> Self {
+        Self::funded_on_branch(batch, None)
+    }
+
+    fn funded_on_branch(batch: bool, branch: Option<TransactionBranch>) -> Self {
         use secrecy::ExposeSecret as _;
         use transparent::{
             address::TransparentAddress, bundle::TxOut, keys::NonHardenedChildIndex,
@@ -267,14 +281,15 @@ impl Wallet {
             .unwrap()
             .is_some());
         drop(db);
-        let first = Signed::with_key(funding, 1_000_000, key);
+        let first = Signed::on_branch(funding, 1_000_000, key, branch);
         let mut signed = vec![first];
         if batch {
             // Chained: the second spends the first's output to the same key.
-            signed.push(Signed::with_key(
+            signed.push(Signed::on_branch(
                 OutPoint::new(*signed[0].tx.txid().as_ref(), 0),
                 990_000,
                 key,
+                branch,
             ));
         }
         Self {
@@ -697,6 +712,60 @@ async fn an_unobserved_transaction_still_expires_normally() {
     );
     assert_eq!(*service.calls.lock().unwrap(), ["tip"]);
     handle.abort();
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn changed_branch_does_not_keep_expired_ledger_payments_pending() {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    for mined_funding in [false, true] {
+        let wallet = Wallet::funded_on_branch(mined_funding, Some(branch));
+        if mined_funding {
+            wallet.store(0, Some(&wallet.signed[0].raw), Some(201));
+        }
+        wallet.checkpoint("changed", "send");
+        let pending = CapturingLwd::start_for_bonsai(205).await;
+        *pending.pq_branch.lock().unwrap() = branch.raw() + 1;
+        let recover = |url| {
+            broadcast(
+                &wallet.path,
+                url,
+                WalletNetwork::Regtest,
+                "changed",
+                None,
+                None,
+            )
+        };
+        let mismatch = recover(&pending.url).await.unwrap_err();
+        assert!(mismatch.message.contains("Payment branch changed"));
+        assert_eq!(pending.count("/SendTransaction"), 0);
+        let operations = || list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
+        assert_eq!(operations()[0].state, STATE_SIGNED_PENDING_BROADCAST);
+
+        let expiry = u32::from(wallet.signed[0].tx.expiry_height());
+        let expired = CapturingLwd::start_for_bonsai(expiry.into()).await;
+        *expired.pq_branch.lock().unwrap() = branch.raw() + 1;
+        let result = recover(&expired.url).await.unwrap();
+        assert_eq!(
+            result.status,
+            if mined_funding {
+                "partial_broadcast"
+            } else {
+                "expired"
+            }
+        );
+        assert_eq!(expired.count("/SendTransaction"), 0);
+        assert_eq!(operations()[0].state, STATE_RESULT_PENDING_ACK);
+        acknowledge(&wallet.path, WalletNetwork::Regtest, "changed").unwrap();
+        assert!(operations().is_empty());
+    }
 }
 
 #[tokio::test]
