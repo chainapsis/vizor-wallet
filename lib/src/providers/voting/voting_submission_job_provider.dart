@@ -259,6 +259,13 @@ class VotingSubmissionJobsNotifier extends Notifier<VotingSubmissionJobsState> {
     return key;
   }
 
+  VoidCallback? retainStatusView(VotingSessionKey key) {
+    if (!ref.mounted) return null;
+    return ref
+        .read(votingSubmissionJobProvider(key).notifier)
+        ._retainStatusView();
+  }
+
   Future<void> retry(VotingSessionKey key) async {
     state = state.addJobKey(key);
     await ref.read(votingSubmissionJobProvider(key).notifier).retry();
@@ -270,12 +277,16 @@ class VotingSubmissionJobsNotifier extends Notifier<VotingSubmissionJobsState> {
         .cancelLedgerSigning();
   }
 
+  void _forgetJob(VotingSessionKey key) {
+    ref.invalidate(votingSessionProvider(key.roundId));
+    state = state.removeJobKey(key);
+  }
+
   void dismiss(VotingSessionKey key) {
     final jobProvider = votingSubmissionJobProvider(key);
     if (ref.read(jobProvider).isInFlight) return;
     ref.read(jobProvider.notifier).dismiss();
-    ref.invalidate(votingSessionProvider(key.roundId));
-    state = state.removeJobKey(key);
+    _forgetJob(key);
   }
 
   Future<void> handleKeystoneBatchSignResponse(
@@ -389,6 +400,37 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   Future<void>? _expiryConfirmationCheck;
   VotingKeystoneSigningRound? _keystoneSigningRound;
   int _nextGeneration = 0;
+  int _statusViews = 0;
+  bool _leftStatus = false;
+  bool _savingKeystone = false;
+
+  // A scanner pushed above the status route keeps its view mounted. Only the
+  // last view leaving abandons interactive signing, never a submitted ballot.
+  VoidCallback _retainStatusView() {
+    _statusViews++;
+    _leftStatus = false;
+    return () {
+      if (--_statusViews != 0) return;
+      _leftStatus = true;
+      // Route disposal runs during the widget tree update.
+      scheduleMicrotask(_cancelAbandonedKeystoneSigning);
+    };
+  }
+
+  void _cancelAbandonedKeystoneSigning() {
+    if (!ref.mounted ||
+        !_leftStatus ||
+        _savingKeystone ||
+        state.status != VotingSubmissionJobStatus.waitingForKeystone) {
+      return;
+    }
+    _keystoneSigningRound = null;
+    _cancelCompletionPoll();
+    state = VotingSubmissionJobState(key: _key, generation: ++_nextGeneration);
+    _releaseSessionSubscription();
+    ref.read(votingSubmissionJobsProvider.notifier)._forgetJob(_key);
+    _releaseGuard();
+  }
 
   @override
   VotingSubmissionJobState build() {
@@ -466,12 +508,17 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     unawaited(_run(key: key, generation: generation));
   }
 
+  bool get _acceptsKeystoneInput =>
+      state.status == VotingSubmissionJobStatus.waitingForKeystone &&
+      !_leftStatus &&
+      !_savingKeystone;
+
   Future<void> handleKeystoneBatchSignResponse(List<int> responseCbor) async {
     final job = state;
     final key = job.key;
     final signingRound = _keystoneSigningRound;
     if (key == null ||
-        !job.isInFlight ||
+        !_acceptsKeystoneInput ||
         responseCbor.isEmpty ||
         signingRound == null) {
       return;
@@ -493,7 +540,18 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     }
 
     try {
-      await sessionNotifier.handleKeystoneBatchSignatures(batchSignatures);
+      if (!_acceptsKeystoneInput || signingRound != _keystoneSigningRound) {
+        return;
+      }
+      // Let an accepted write finish before releasing the account guard. Do
+      // not advance to delegation if the signing view left during that write.
+      _savingKeystone = true;
+      try {
+        await sessionNotifier.handleKeystoneBatchSignatures(batchSignatures);
+      } finally {
+        _savingKeystone = false;
+        _cancelAbandonedKeystoneSigning();
+      }
       if (!_isCurrentJob(key: key, generation: generation)) return;
       final session = _sessionForJob(key);
       if (session == null) return;
@@ -532,7 +590,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
   Future<void> skipRemainingKeystoneBundles() async {
     final job = state;
     final key = job.key;
-    if (key == null || !job.isInFlight) return;
+    if (key == null || !_acceptsKeystoneInput) return;
     final generation = job.generation;
     try {
       _setRunning(key: key, generation: generation);
@@ -1028,6 +1086,11 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       clearKeystoneQrError: true,
     );
     try {
+      // The view may have left while the signing requests were being built.
+      if (_leftStatus) {
+        _cancelAbandonedKeystoneSigning();
+        return;
+      }
       final round = await VotingKeystoneSigningRound.prepare(key, requests);
       if (!_isCurrentJob(key: key, generation: generation)) return;
       _keystoneSigningRound = round;

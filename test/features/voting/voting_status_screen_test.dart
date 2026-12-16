@@ -39,6 +39,7 @@ import 'package:zcash_wallet/src/features/voting/voting_routes.dart';
 import 'package:zcash_wallet/src/features/voting/widgets/voting_metadata_widgets.dart';
 import 'package:zcash_wallet/src/features/voting/widgets/voting_pane_scroll_area.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_config_provider.dart';
@@ -46,6 +47,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_config_source_provider.
 import 'package:zcash_wallet/src/providers/voting/voting_rounds_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_session_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
+import 'package:zcash_wallet/src/providers/voting/voting_submission_guard_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider.dart';
 import 'package:zcash_wallet/src/features/voting/voting_resume_plan.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
@@ -4388,6 +4390,70 @@ void main() {
     expect(container.read(externalActionGuardProvider).activeHoldCount, 0);
   });
 
+  for (final duringWrite in [false, true]) {
+    testWidgets(
+      'leaving Keystone signing cancels the wait (saving: $duringWrite)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final recovery = _MutableVotingRecoveryApi()..state = _recoveryState();
+        final gate = Completer<void>();
+        var saving = false;
+        final rust = _VotingStatusRustApi(recovery)
+          ..beforeStoreKeystoneSignatures = () async {
+            saving = true;
+            await gate.future;
+          };
+        final container = _statusContainer(
+          accountOverride: _HardwareAccountNotifier.new,
+          activeAccountUuid: () async => 'hardware-1',
+          accountIsHardware: true,
+          hardwareAccountUuids: const {'hardware-1'},
+          recoveryApi: recovery,
+          rust: rust,
+          hotkeyStore: const _FakeVotingHotkeyStore([9, 9, 9]),
+        );
+        addTearDown(container.dispose);
+        const key = VotingSessionKey(
+          roundId: _roundId,
+          accountUuid: 'hardware-1',
+        );
+        container.read(votingDraftProvider(key).notifier).setChoice(1, 0);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _statusHarness(),
+          ),
+        );
+        await _pumpUntilFound(tester, find.text('Sign 1 voting bundle'));
+        expect(container.read(votingSubmissionGuardProvider), hasLength(1));
+        final jobs = container.read(votingSubmissionJobsProvider.notifier);
+        if (duringWrite) {
+          unawaited(jobs.handleKeystoneBatchSignResponse(key, const [3]));
+          await _pumpUntilCondition(tester, () => saving);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        if (duringWrite) {
+          expect(container.read(votingSubmissionGuardProvider), hasLength(1));
+          gate.complete();
+        }
+        await _pumpUntilCondition(
+          tester,
+          () => container.read(votingSubmissionGuardProvider).isEmpty,
+        );
+        expect(
+          container.read(votingSubmissionJobProvider(key)).status,
+          VotingSubmissionJobStatus.idle,
+        );
+        expect(container.read(votingSubmissionJobsProvider).jobKeys, isEmpty);
+        await jobs.handleKeystoneBatchSignResponse(key, const [3]);
+        expect(rust.storedKeystoneSignatures.length, duringWrite ? 1 : 0);
+        expect(rust.chainDelegationAdvanceCalls, 0);
+      },
+    );
+  }
+
   testWidgets('hardware status screen scans Keystone signature and submits', (
     tester,
   ) async {
@@ -5201,6 +5267,8 @@ ProviderContainer _statusContainer({
       (accountIsHardware ? {'account-1', 'hardware-1'} : <String>{});
   return ProviderContainer(
     overrides: [
+      // Keep the endpoint polling timer out of these offline voting fixtures.
+      postQuantumRuntimeActiveProvider.overrideWith((_) async => false),
       votingHomeCacheStoreProvider.overrideWithValue(
         MemoryVotingHomeCacheStore(),
       ),
