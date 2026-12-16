@@ -2329,6 +2329,16 @@ async fn store_and_broadcast_pczts_inner(
                 BroadcastNotice::storage_failed(storage_error).sentence(),
             ));
         }
+        if proposal.is_some()
+            && total_count == 2
+            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
+        {
+            // Keystone holds the signed pair in the caller. Keep its retry
+            // capability and the reservation promoted before submission.
+            return Err(retry_after_recovery(
+                BroadcastNotice::storage_failed(storage_error).sentence(),
+            ));
+        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });
