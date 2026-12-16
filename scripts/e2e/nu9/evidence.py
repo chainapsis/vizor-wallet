@@ -1,6 +1,8 @@
 """Cross-check wallet results before a clip can receive a pass badge."""
 
+import base64
 import re
+from urllib.parse import parse_qs, urlsplit
 
 NAMES = [
     "zero-zec-onboarding-req-pqek",
@@ -40,6 +42,77 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def check_qr(payload, event):
+    """Check the wire format independently of the QR renderer and wallet hash."""
+    if event["stage"] == "request":
+        uri = urlsplit(payload.decode("ascii"))
+        keys = parse_qs(uri.query, keep_blank_values=True, strict_parsing=True).get("req-pqek", [])
+        require(
+            uri.scheme == "zcash"
+            and uri.path.startswith("uregtest1")
+            and not uri.netloc
+            and not uri.fragment
+            and len(keys) == 1
+            and re.fullmatch(r"[a-zA-Z0-9_-]{1579}", keys[0]),
+            "invalid full-key request",
+        )
+        key = base64.b64decode(keys[0] + "=", altchars=b"-_", validate=True)
+        require(
+            len(key) == event["keyBytes"] == 1184
+            and base64.urlsafe_b64encode(key).rstrip(b"=") == keys[0].encode("ascii"),
+            "invalid ML-KEM public key encoding",
+        )
+    else:
+        # d(11) || pk_d(32) || KeyDigest(32) || rank_index(4, little endian).
+        require(
+            len(payload) == event["bytes"] == 79
+            and int.from_bytes(payload[75:], "little") == event["rank"],
+            "invalid short receiver length or rank",
+        )
+
+
+REGISTRATION_STAGES = {"batch", "available", "unlock", "short", "register"}
+PAYMENT_STAGES = {
+    "pay",
+    "first",
+    "second",
+    "third",
+    "payFresh",
+    "gift",
+    "sweep",
+    "offline",
+    "burst",
+    "sendMixed",
+}
+
+
+def check_bundle(row, name):
+    """A missing field must fail the run, even if the UI can omit the label."""
+    stage = row["stage"]
+    if stage not in PAYMENT_STAGES | REGISTRATION_STAGES:
+        return
+    require(row.get("variant") == 2, f"{name} bundle variant")
+    require("txid" in row and row["height"] <= row["tip"], f"{name} inclusion")
+    if stage in REGISTRATION_STAGES:
+        require(
+            row["keyActionBytes"] == 1188
+            and row["keys"] + row["padding"] == 2
+            and row["fee"] == 12000,
+            f"{name} registration shape",
+        )
+        return
+    outputs = {"sendMixed": 3, "burst": 11}.get(stage, 2)
+    require(
+        row["bytes"] == 1120
+        and row["outputs"] == outputs
+        and row["extra"] == outputs * ((row["bytes"] + 271) // 272)
+        and row["logical"] == outputs + row["extra"]
+        and row["fee"] == row["logical"] * row["marginal"]
+        and row["marginal"] == 1000,
+        f"{name} delivery fee",
+    )
+
+
 def verify(rows):
     """The verifier is independent of the UI labels and of any requested send amount."""
     groups = {}
@@ -75,23 +148,7 @@ def verify(rows):
                 )
             if row["stage"] in QR_STAGES:
                 require(re.fullmatch("[a-f0-9]{64}", row["qrSha256"]), f"{name} missing QR hash")
-            if "variant" in row:
-                require(row["variant"] == 2, f"{name} bundle variant")
-                if "keys" in row:
-                    require(
-                        row["keyActionBytes"] == 1188
-                        and row["keys"] + row["padding"] == 2
-                        and row["fee"] == 12000,
-                        f"{name} registration shape",
-                    )
-                else:
-                    require(
-                        row["bytes"] == 1120
-                        and row["logical"] == row["outputs"] * 6
-                        and row["fee"] == row["logical"] * row["marginal"]
-                        and row["marginal"] == 1000,
-                        f"{name} delivery fee",
-                    )
+            check_bundle(row, name)
 
     def paid(outgoing, incoming):
         require(
@@ -115,9 +172,14 @@ def verify(rows):
         "unexpected registry traffic or debit",
     )
     paid(send, credit)
-    fresh, _, _, available, unlocked = groups[2]
+    fresh, _, inclusion, available, unlocked = groups[2]
     require(
-        fresh["balance"] == 0 and available["depth"] == 2 and available["selfCheck"] == 1,
+        fresh["balance"] == 0
+        and inclusion["registryRequests"] == 0
+        and inclusion["txid"] == available["txid"] == unlocked["txid"]
+        and available["confirmations"] == 3
+        and available["depth"] == 2
+        and available["selfCheck"] == available["registryRequests"] == 1,
         "publication depth",
     )
     for n in (2, 6):
@@ -128,7 +190,8 @@ def verify(rows):
             batch["keys"] == 2
             and batch["confirmations"] == 2
             and "qrSha256" not in batch
-            and batch["txid"] == qr["txid"],
+            and batch["txid"] == qr["txid"]
+            and batch["rank"] == qr["rank"],
             "relay batch",
         )
     for n in (2, 5, 6):
@@ -234,13 +297,16 @@ def verify(rows):
         and wrong["registryRequests"] == 1
         and {wrong["rank"], unlocked["rank"]} == {0, 1}
         and hint["discoveryRequests"] == 2
-        and hint["balance"] == retry["balance"],
+        and hint["balance"] == retry["balance"]
+        and hint["txid"] == retry["txid"],
         "guard checks",
     )
     _, quote, mixed, received = groups[10]
     require(
         quote["fee"] == mixed["fee"] == 18000
-        and mixed["outputs"] == 3
+        and mixed["outputs"] == quote["outputs"] == 3
+        and quote["pq"] == mixed["pq"]
+        and quote["legacy"] == mixed["legacy"]
         and quote["extra"] == 15
         and quote["logical"] == 18,
         "mixed fee",

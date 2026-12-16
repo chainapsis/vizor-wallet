@@ -9,7 +9,7 @@ import subprocess
 from html import escape
 from pathlib import Path
 
-from evidence import QR_STAGES, require, stem, verify
+from evidence import QR_STAGES, check_qr, require, stem, verify
 
 HERE = Path(__file__).resolve().parent
 # Each tuple gives the heading, purpose, poster stage and ordered still labels.
@@ -186,6 +186,7 @@ def keyframe(video, image, event):
             and hashlib.sha256(decoded[:-1]).hexdigest() == event["qrSha256"],
             f"QR payload mismatch in {image.name}",
         )
+        check_qr(decoded[:-1], event)
 
 
 def measurements(number, events):

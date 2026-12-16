@@ -1,11 +1,12 @@
 """Regression tests for the static gallery. No node, wallet or network needed."""
 
+import base64
 import threading
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 
-from evidence import NAMES, STAGES, verify
+from evidence import NAMES, STAGES, check_bundle, check_qr, verify
 from gallery import CASES
 from serve import Gallery, interval
 
@@ -24,6 +25,55 @@ class GalleryTests(unittest.TestCase):
     def test_incomplete_run_has_no_pass_badge(self):
         with self.assertRaisesRegex(ValueError, "wrong number of frames"):
             verify([])
+
+    def test_qr_requires_one_full_key_and_the_regtest_network(self):
+        key = base64.urlsafe_b64encode(bytes(1184)).rstrip(b"=")
+        uri = b"zcash:uregtest1receiver?req-pqek=" + key
+        event = {"stage": "request", "keyBytes": 1184}
+        check_qr(uri, event)
+        for bad in (
+            uri[:-1],
+            uri + b"=",
+            uri + b"&req-pqek=" + key,
+            uri.replace(b"uregtest1", b"u1"),
+        ):
+            with self.assertRaises(ValueError):
+                check_qr(bad, event)
+
+    def test_short_qr_carries_the_confirmed_rank_in_wire_order(self):
+        event = {"stage": "unlock", "bytes": 79, "rank": 258}
+        payload = bytes(75) + (258).to_bytes(4, "little")
+        check_qr(payload, event)
+        for bad in (payload[:-1], bytes(75) + (258).to_bytes(4, "big")):
+            with self.assertRaises(ValueError):
+                check_qr(bad, event)
+
+    def test_receipt_requires_variant_and_charges_for_change(self):
+        row = {
+            "stage": "pay",
+            "variant": 2,
+            "txid": "ab" * 32,
+            "height": 263,
+            "tip": 263,
+            "bytes": 1120,
+            "outputs": 2,
+            "extra": 10,
+            "logical": 12,
+            "fee": 12000,
+            "marginal": 1000,
+        }
+        check_bundle(row, "ordinary")
+        for bad in (
+            dict(row, fee=6000),
+            dict(row, outputs=1),
+            dict(row, extra=5),
+            dict(row, variant=1),
+        ):
+            with self.assertRaises(ValueError):
+                check_bundle(bad, "partial")
+        del row["variant"]
+        with self.assertRaises(ValueError):
+            check_bundle(row, "incomplete")
 
     def test_intervals(self):
         for value, expected in {
