@@ -36,6 +36,11 @@ STAGES = {
 }
 QR_STAGES = ("request", "short", "unlock")
 
+# The fixed 1620 × 1080 layout has a white wordmark at the top of the rail.
+# Until Flutter loads the SVG this rectangle is the plain rail background.
+# The rendered mark covers about 19% of the crop. Allow for rasterizer variation.
+LOGO_FILTER = "crop=168:60:36:44,blackframe=amount=93:threshold=150"
+
 
 def require(ok, message):
     if not ok:

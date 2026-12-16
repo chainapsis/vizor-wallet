@@ -11,19 +11,19 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from evidence import stem, verify
+from evidence import LOGO_FILTER, stem, verify
 from stack import live, stop
 
 ROOT = Path(__file__).resolve().parents[3]
 BUNDLE = ROOT / "build/linux/x64/debug/bundle"
 
 
-def capture():
+def capture(loglevel="error"):
     return [
         "ffmpeg",
         "-hide_banner",
         "-loglevel",
-        "error",
+        loglevel,
         "-y",
         "-f",
         "x11grab",
@@ -36,6 +36,24 @@ def capture():
         "-i",
         os.environ["DISPLAY"] + "+0,0",
     ]
+
+
+def wait_for_assets():
+    # endOfFrame can precede the asynchronous SVG paint, especially during
+    # a cold build. Check the actual X11 surface before starting the timer.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        probe = subprocess.run(
+            capture("info") + ["-vf", LOGO_FILTER, "-frames:v", "1", "-f", "null", "-"],
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            check=True,
+        )
+        if b"pblack:" not in probe.stderr:
+            return
+        time.sleep(0.1)
+    raise RuntimeError("Vizor logo did not render on the Xvfb display")
 
 
 def begin(path):
@@ -116,6 +134,8 @@ def drive(services, args, folder, resources):
         print("Verified", case, index, event["stage"], "tip", event["tip"], flush=True)
         if index == 0:
             time.sleep(1.05)
+            if not frames:
+                wait_for_assets()
             if recording:
                 video = begin(folder / (stem(case) + ".mp4"))
                 resources.callback(stop, video)

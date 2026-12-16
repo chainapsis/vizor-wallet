@@ -9,7 +9,7 @@ import subprocess
 from html import escape
 from pathlib import Path
 
-from evidence import QR_STAGES, check_qr, require, stem, verify
+from evidence import LOGO_FILTER, QR_STAGES, check_qr, require, stem, verify
 
 HERE = Path(__file__).resolve().parent
 # Each tuple gives the heading, purpose, poster stage and ordered still labels.
@@ -132,7 +132,7 @@ def inspect_video(path):
             "-i",
             path,
             "-vf",
-            "blackdetect=d=0.03:pic_th=0.98:pix_th=0.06",
+            f"blackdetect=d=0.03:pic_th=0.98:pix_th=0.06,{LOGO_FILTER}",
             "-f",
             "null",
             "-",
@@ -142,6 +142,7 @@ def inspect_video(path):
         timeout=100,
     )
     require(b"black_start:" not in decode.stderr, f"black frames in {path.name}")
+    require(b"pblack:" not in decode.stderr, f"missing Vizor logo in {path.name}")
     require(
         re.search(rb"frame=\s*" + str(frames).encode() + rb"\s", decode.stderr),
         "incomplete video decode",

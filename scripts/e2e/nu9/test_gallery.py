@@ -1,6 +1,7 @@
 """Regression tests for the static gallery. No node, wallet or network needed."""
 
 import base64
+import os
 import subprocess
 import threading
 import unittest
@@ -9,12 +10,37 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from check_public import check, fetch
-from evidence import NAMES, STAGES, check_bundle, check_qr, verify
+from evidence import LOGO_FILTER, NAMES, STAGES, check_bundle, check_qr, verify
 from gallery import CASES
+from record import wait_for_assets
 from serve import Gallery, interval
 
 
 class GalleryTests(unittest.TestCase):
+    @patch.dict(os.environ, DISPLAY=":99")
+    @patch("record.subprocess.run")
+    @patch("record.time.sleep")
+    def test_waits_for_the_first_complete_frame(self, sleep, run):
+        run.side_effect = [
+            subprocess.CompletedProcess([], 0, stderr=b"frame:0 pblack:100"),
+            subprocess.CompletedProcess([], 0, stderr=b"frame=1"),
+        ]
+        wait_for_assets()
+        sleep.assert_called_once()
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertIn(LOGO_FILTER, call.args[0])
+            self.assertIn(":99+0,0", call.args[0])
+
+    @patch.dict(os.environ, DISPLAY=":99")
+    @patch("record.time.monotonic", side_effect=[0, 0, 16])
+    @patch("record.subprocess.run")
+    def test_missing_assets_stop_the_recording(self, run, _clock):
+        run.return_value = subprocess.CompletedProcess([], 0, stderr=b"frame:0 pblack:100")
+        with self.assertRaisesRegex(RuntimeError, "logo did not render"):
+            wait_for_assets()
+        run.assert_called_once()
+
     @patch("check_public.subprocess.run")
     def test_public_dns_requires_an_external_peer_even_for_a_valid_response(self, run):
         url = "https://gallery.example:8443/"
