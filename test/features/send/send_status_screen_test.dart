@@ -2071,6 +2071,7 @@ class _RustApiFake implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required List<int> signedPczt,
+    Uint8List? paymentPczt,
   }) => _execute();
 
   @override
