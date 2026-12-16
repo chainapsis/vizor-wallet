@@ -25,10 +25,13 @@ selected server before showing a Keystone signing QR and checks again when
 the signed reply returns. If the branch changes while the QR is in flight,
 Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
-Before submitting or retrying a stored payment, Vizor checks the signed NU8
-or unfamiliar ID on the connection that will send it. A mismatch leaves the
-original bytes pending for retry. Vizor never rewrites a signed transaction
-to follow a new ID.
+Before submitting or retrying a stored payment, the foreground wallet decodes
+the complete transaction. It refuses unsupported versions and version groups,
+truncated encodings and trailing bytes. For V5 through V7 it compares the exact
+signed ID with the next-block branch on the connection that will send it,
+including known branches before NU8. Earlier formats have no embedded branch ID.
+A mismatch leaves the original bytes pending for retry. Vizor never rewrites
+a signed transaction to follow a new ID.
 
 For scheduled migration parts and denomination stages, the foreground wallet
 records a broadcast attempt only after the route and branch checks succeed.
@@ -37,8 +40,9 @@ resubmission during these checks prevents the next submission, including a
 retry. Once an attempt is recorded, an uncertain network response still
 requires reconciliation before its inputs can be released.
 
-Immediate migration (software and Keystone) and the iOS background migration
-outbox use compiled activation heights and skip the live branch ID check.
+Immediate migration (software and Keystone) also checks the transaction on
+the submission connection before marking an attempt. The separate iOS background
+migration outbox uses compiled activation heights and skips this live check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery

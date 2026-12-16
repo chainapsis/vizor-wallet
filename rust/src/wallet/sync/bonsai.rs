@@ -2020,7 +2020,11 @@ async fn execute_in_context(
                     .map_err(error)?;
             }
         }
-        checked_for_broadcast(path, r.account, r.durable_id, &mut client).await
+        let checked = checked_for_broadcast(path, r.account, r.durable_id, &mut client).await?;
+        if checked != raw {
+            return Err("Saved payment changed before broadcast".to_string());
+        }
+        Ok::<(), String>(())
     }
     .await;
     if let Err(e) = check {

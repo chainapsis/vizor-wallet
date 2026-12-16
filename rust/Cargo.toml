@@ -302,3 +302,26 @@ opt-level = 3
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+
+# Keep the voting and wallet dependencies on one source until wallet-libraries #595 is released.
+[patch.crates-io]
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "5b22f42c28d45ca3d9c1aee27c4a21ecaf7ff073" }
+
+# Use the same published PIR crates as the rest of Vizor while the wallet pin is temporary.
+[patch."https://github.com/valargroup/ipir-sp"]
+inspiring = { version = "=0.1.0-rc.3" }
+reinspiring = { version = "=0.1.3-rc.1" }

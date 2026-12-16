@@ -877,16 +877,14 @@ pub(crate) async fn complete_orchard_migration_immediate_pczt(
             return Err(error);
         }
     };
-    let mut client =
-        match crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url).await {
-            Ok(client) => client,
+    let mut checked =
+        match CheckedBroadcast::prepare(lightwalletd_url, network, &extracted.raw_tx, None).await {
+            Ok(checked) => checked,
             Err(error) => {
                 if let Ok(mut store) = keystone_immediate_migration_requests().lock() {
                     store.insert(request_id.to_string(), stored);
                 }
-                return Err(format!(
-                    "Connect to lightwalletd for Immediate migration failed: {error}"
-                ));
+                return Err(error);
             }
         };
     let mut input_lock = stored
@@ -899,8 +897,8 @@ pub(crate) async fn complete_orchard_migration_immediate_pczt(
     // input.
     input_lock.mark_broadcast_started()?;
     let response = match crate::wallet::sync_engine::send_transaction_with_status(
-        &mut client,
-        &extracted.raw_tx,
+        &mut checked.client,
+        checked.raw_tx,
     )
     .await
     {

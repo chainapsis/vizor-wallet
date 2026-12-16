@@ -681,6 +681,7 @@ mod tests {
     use super::*;
     use crate::network_privacy;
     use crate::wallet::network_upgrade;
+    use crate::wallet::sync_engine::test_lwd::v5_payment;
 
     struct MockInfoServer {
         url: String,
@@ -783,6 +784,13 @@ mod tests {
         assert_eq!(result.payment.branch().raw(), 0x12345678);
         assert_eq!(result.payment.branch().rules(), BranchId::Nu8);
         assert!(result.payment.require_device_support().is_err());
+        check_broadcast_branch(
+            &mut selected.client,
+            WalletNetwork::Main,
+            &v5_payment(0x12345678),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             result.checked_expiry(3_685_100.into()).unwrap(),
             3_685_019.into()
@@ -815,10 +823,9 @@ mod tests {
         let mut conflicting =
             MockInfoServer::start(info(3_684_999, BranchId::Nu7, "", 3_685_100)).await;
         assert!(resolve(conflicting.url.clone()).await.is_err());
-        let mut header = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        header.extend_from_slice(&u32::from(BranchId::Nu8).to_le_bytes());
+        let raw = v5_payment(BranchId::Nu8.into());
         assert!(
-            check_broadcast_branch(&mut conflicting.client, WalletNetwork::Main, &header)
+            check_broadcast_branch(&mut conflicting.client, WalletNetwork::Main, &raw)
                 .await
                 .is_err()
         );
@@ -1195,9 +1202,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resolved.payment.branch().rules(), BranchId::Nu8);
-        let mut header = vec![5, 0, 0, 128, 0, 0, 0, 0];
-        header.extend_from_slice(&u32::from(resolved.payment.branch().rules()).to_le_bytes());
-        check_broadcast_branch(&mut server.client, network, &header)
+        let raw = v5_payment(resolved.payment.branch().raw());
+        check_broadcast_branch(&mut server.client, network, &raw)
             .await
             .unwrap();
 
