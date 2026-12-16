@@ -244,6 +244,14 @@ ensure_faucet() {
   fi
   zcash_cli generate 110 >/dev/null
   wait_for_lightwalletd_tip "$(current_height)"
+  # The node can serve the tip before its wallet indexes the mined coins.
+  # Wait for a mature output without advancing toward the upgrade again.
+  for _ in $(seq 1 30); do
+    if faucet_sender >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
   faucet_sender >/dev/null
 }
 

@@ -409,37 +409,22 @@ PY
 }
 
 faucet_coinbase_ready() {
-  local raw
-  raw="$(zcash_cli listunspent 1 9999999 "[]" false 2>/dev/null || true)"
-  if [[ -z "$raw" ]]; then
-    return 1
-  fi
-  python3 - "$raw" <<'PY'
-import json
-import sys
-
-utxos = json.loads(sys.argv[1])
-for utxo in utxos:
-    if utxo.get("generated") and utxo.get("spendable") and int(utxo.get("amountZat", 0)) >= 625000000:
-        raise SystemExit(0)
-raise SystemExit(1)
-PY
+  faucet_transparent_sender >/dev/null 2>&1
 }
 
 faucet_transparent_sender() {
-  local raw
-  raw="$(zcash_cli listunspent 1 9999999 "[]" false)"
-  python3 - "$raw" <<'PY'
+  # A long regtest run produces more UTXOs than Linux can fit in one
+  # command-line argument. Read the RPC response from the pipe instead.
+  zcash_cli listunspent 1 9999999 "[]" false | python3 -c '
 import json
 import sys
 
-utxos = json.loads(sys.argv[1])
-for utxo in utxos:
+for utxo in json.load(sys.stdin):
     if utxo.get("generated") and utxo.get("spendable") and int(utxo.get("amountZat", 0)) >= 625000000:
         print(utxo["address"])
         raise SystemExit(0)
 raise SystemExit("No mature coinbase UTXO available")
-PY
+'
 }
 
 ensure_faucet_state() {
