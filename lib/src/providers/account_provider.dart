@@ -1585,10 +1585,14 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     } else {
       final prev = state.value ?? const AccountState();
       state = AsyncData(
-        // Preserve main's lock guard on platforms without keyring waits.
-        ref.read(appSecurityProvider).requiresUnlock
-            ? AccountState(accounts: prev.accounts, activeAccountUuid: uuid)
-            : prev.copyWith(activeAccountUuid: uuid, activeAddress: address),
+        // copyWith would keep the previous account's address on lookup failure.
+        AccountState(
+          accounts: prev.accounts,
+          activeAccountUuid: uuid,
+          activeAddress: ref.read(appSecurityProvider).requiresUnlock
+              ? null
+              : address,
+        ),
       );
     }
 

@@ -688,14 +688,17 @@ List<RouteBase> _walletRoutes() {
         ),
       ),
     ),
-    // Opened with the address it requests to, snapshotted by the caller.
+    // Opened with the account and address snapshotted by the caller.
     // Without one there is nothing to request to, so it falls back to Receive.
     GoRoute(
       path: kReceiveRequestPath,
-      redirect: (context, state) => state.extra is String ? null : '/receive',
+      redirect: (context, state) =>
+          state.extra is ReceiveRequestTarget ? null : '/receive',
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
-        child: MobileReceiveRequestScreen(address: state.extra! as String),
+        child: MobileReceiveRequestScreen(
+          target: state.extra! as ReceiveRequestTarget,
+        ),
       ),
     ),
     GoRoute(

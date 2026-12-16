@@ -24,31 +24,33 @@ import '../../../../core/widgets/app_toast.dart';
 import '../../../../core/widgets/mobile/mobile_memo_sheet.dart';
 import '../../../../core/zcash/zip321_payment_request.dart'
     show stripUnsupportedZip321MemoText;
+import '../../../../providers/account_provider.dart';
 import '../../../../providers/zec_price_change_provider.dart';
 import '../../services/request_qr_export.dart';
 import '../../services/zec_request_draft.dart';
 import '../../widgets/request/request_amount_model.dart';
 import '../../widgets/request/request_amount_steps.dart';
 
-/// Route of the request page. It takes the address as its `extra`.
+typedef ReceiveRequestTarget = ({String accountUuid, String address});
+
 const kReceiveRequestPath = '/receive/request';
 
-/// Opens the request page for [address].
+/// Opens the request page for [target].
 ///
 /// The address is snapshotted by the caller at the moment the page opens: a
 /// renewed shielded address, or a swipe to the other pool behind the page,
 /// must not repoint a link the user is in the middle of handing out.
 Future<void> openReceiveRequest(
-  BuildContext context, {
-  required String address,
-}) {
-  return context.push<void>(kReceiveRequestPath, extra: address);
+  BuildContext context,
+  ReceiveRequestTarget target,
+) {
+  return context.push<void>(kReceiveRequestPath, extra: target);
 }
 
 class MobileReceiveRequestScreen extends ConsumerStatefulWidget {
-  const MobileReceiveRequestScreen({required this.address, super.key});
+  const MobileReceiveRequestScreen({required this.target, super.key});
 
-  final String address;
+  final ReceiveRequestTarget target;
 
   @override
   ConsumerState<MobileReceiveRequestScreen> createState() =>
@@ -57,7 +59,7 @@ class MobileReceiveRequestScreen extends ConsumerStatefulWidget {
 
 class _MobileReceiveRequestScreenState
     extends ConsumerState<MobileReceiveRequestScreen> {
-  late ZecRequestDraft _draft = ZecRequestDraft(address: widget.address);
+  late ZecRequestDraft _draft = ZecRequestDraft(address: widget.target.address);
 
   /// The request as it was when the user pressed Create. The result step
   /// renders this snapshot, not the live draft: a USD request converts at the
@@ -84,6 +86,11 @@ class _MobileReceiveRequestScreenState
     _amountFocusNode.dispose();
     super.dispose();
   }
+
+  bool get _ownsRequest =>
+      mounted &&
+      ref.read(accountProvider).value?.activeAccountUuid ==
+          widget.target.accountUuid;
 
   void _close() {
     if (context.canPop()) {
@@ -133,7 +140,7 @@ class _MobileReceiveRequestScreenState
       clearLabel: l10n.commonClear,
       sanitize: stripUnsupportedZip321MemoText,
     );
-    if (next == null || !mounted) return;
+    if (next == null || !_ownsRequest) return;
     setState(
       () => _draft = next.isEmpty
           ? _draft.copyWith(clearMessage: true)
@@ -142,6 +149,7 @@ class _MobileReceiveRequestScreenState
   }
 
   void _createRequest() {
+    if (!_ownsRequest) return;
     final result = _draft.resolve(
       zecUsdUnitPrice: ref.read(zecLiveUsdUnitPriceProvider),
     );
@@ -161,6 +169,7 @@ class _MobileReceiveRequestScreenState
   /// happens, which reads exactly like a share they have not made yet. Each
   /// failure names the other hand-off, which is still one tap away.
   Future<void> _copyLink(String uri) async {
+    if (!_ownsRequest) return;
     try {
       await Clipboard.setData(ClipboardData(text: uri));
       unawaited(AppHaptics.copy());
@@ -180,6 +189,7 @@ class _MobileReceiveRequestScreenState
   }
 
   Future<void> _share(Uint8List png) async {
+    if (!_ownsRequest) return;
     try {
       await ref.read(requestShareHandlerProvider)(
         png: png,
@@ -218,6 +228,22 @@ class _MobileReceiveRequestScreenState
 
   @override
   Widget build(BuildContext context) {
+    final account = ref.watch(
+      accountProvider.select((state) => state.value?.activeAccountUuid),
+    );
+    if (account != widget.target.accountUuid) {
+      // Hide the request immediately, but never pop a sheet above it.
+      if (ModalRoute.isCurrentOf(context) == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              !_ownsRequest) {
+            _close();
+          }
+        });
+      }
+      return const SizedBox.shrink();
+    }
     final zecUsdUnitPrice = ref.watch(zecLiveUsdUnitPriceProvider);
     final request = _draft.resolve(zecUsdUnitPrice: zecUsdUnitPrice);
     final onToggleUnit = _draft.canToggleUnit(zecUsdUnitPrice)

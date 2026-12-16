@@ -98,6 +98,13 @@ AppBootstrapState _bootstrap(AccountState accountState) => AppBootstrapState(
 
 const _pq = 'turegtest1qx8f9d2k7m2pq4vz6wl0n3h5s8t2c7r9y4e6u1a3j5g7b9d2k7m2xa0';
 
+class _SwitchableAccounts extends AccountNotifier {
+  @override
+  AccountState build() => _accountState;
+
+  void select(AccountState account) => state = AsyncData(account);
+}
+
 class _BonsaiAddress extends BonsaiReceiveAddressNotifier {
   _BonsaiAddress(super.accountUuid);
   @override
@@ -216,8 +223,9 @@ Widget _app(
           ),
           GoRoute(
             path: kReceiveRequestPath,
-            builder: (_, state) =>
-                MobileReceiveRequestScreen(address: state.extra! as String),
+            builder: (_, state) => MobileReceiveRequestScreen(
+              target: state.extra! as ReceiveRequestTarget,
+            ),
           ),
         ],
       ),
@@ -1168,6 +1176,71 @@ void main() {
     expect(shares.single.fileName, kRequestQrShareFileName);
     expect(shares.single.pngBytes, greaterThan(0));
   });
+
+  for (final step in ['receive', 'compose', 'memo', 'result']) {
+    testWidgets('changing accounts on $step returns to the new receive QR', (
+      tester,
+    ) async {
+      final accounts = _SwitchableAccounts();
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        extraOverrides: [accountProvider.overrideWith(() => accounts)],
+      );
+      tester.view.physicalSize = const Size(1024, 900);
+      await _settle(tester);
+      if (step != 'receive') {
+        await _openRequestFromSheet(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('request_amount_input')),
+          '1',
+        );
+        await _settle(tester);
+      }
+      if (step == 'memo') {
+        await tester.tap(find.byKey(const ValueKey('request_message_row')));
+        await _settle(tester);
+      }
+      if (step == 'result') {
+        await tester.tap(find.byKey(const ValueKey('request_create_button')));
+        await _settle(tester);
+        accounts.select(_accountState.copyWith(activeAddress: 'u1renewed'));
+        await _settle(tester);
+        expect(
+          tester.widget<RequestQrSurface>(find.byType(RequestQrSurface)).data,
+          'zcash:$_shielded?amount=1',
+        );
+      }
+
+      accounts.select(
+        AccountState(
+          accounts: [
+            ..._accountState.accounts,
+            const AccountInfo(
+              uuid: 'account-2',
+              name: 'Second account',
+              order: 1,
+            ),
+          ],
+          activeAccountUuid: 'account-2',
+          activeAddress: 'u1secondaccount',
+        ),
+      );
+      await _settle(tester);
+      if (step == 'memo') {
+        expect(find.byType(MobileMemoSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
+      }
+      await _settle(tester);
+      expect(find.byType(MobileReceiveRequestScreen), findsNothing);
+      expect(find.byType(RequestQrSurface), findsNothing);
+      expect(
+        tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
+        'u1secondaccount',
+      );
+    });
+  }
 
   testWidgets('system Back on the request result returns to compose', (
     tester,

@@ -1093,11 +1093,16 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(_app(router));
     await tester.pumpAndSettle();
-    unawaited(router.push(kReceiveRequestPath, extra: 'u1requestaddress'));
+    unawaited(
+      router.push(
+        kReceiveRequestPath,
+        extra: (accountUuid: 'account-1', address: 'u1requestaddress'),
+      ),
+    );
     await tester.pumpAndSettle();
     final screen = find.byType(MobileReceiveRequestScreen);
     expect(
-      tester.widget<MobileReceiveRequestScreen>(screen).address,
+      tester.widget<MobileReceiveRequestScreen>(screen).target.address,
       'u1requestaddress',
     );
     expect(tester.getSize(screen), const Size(393, 852));
