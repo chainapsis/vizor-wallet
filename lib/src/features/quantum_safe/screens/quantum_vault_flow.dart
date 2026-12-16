@@ -963,6 +963,12 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       unawaited(_openStatus(args));
       return;
     }
+    await _signOnKeystone(args);
+  }
+
+  /// Shows [args] to the Keystone, then hands the signed payment to the
+  /// status screen. A cancelled request keeps Review open for a new proposal.
+  Future<void> _signOnKeystone(SendReviewArgs args) async {
     // The signer owns cleanup while its QR is live. Only a signed result
     // can transfer that responsibility to the status screen.
     setState(() {
@@ -982,11 +988,17 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       await _cleanup.release(args, _syncNotifier);
       return;
     }
-    if (signed == null ||
-        ref.read(accountProvider).value?.activeAccountUuid !=
-            args.proposalAccountUuid) {
+    if (ref.read(accountProvider).value?.activeAccountUuid !=
+        args.proposalAccountUuid) {
       setState(() => _handedOff = false);
       await cancel();
+      return;
+    }
+    if (signed == null) {
+      // Like a cancelled Ledger request, the next Confirm prepares a new
+      // proposal. Its creation retries this release if it fails now.
+      await _cleanup.release(args, _syncNotifier);
+      if (mounted && identical(proposal, args)) _signingCancelled();
       return;
     }
 
@@ -998,6 +1010,13 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       ),
     );
   }
+
+  /// Returns to Review after the old proposal was released.
+  void _signingCancelled() => setState(() {
+    _handedOff = false;
+    _desktopSigning = false;
+    _needsProposal = true;
+  });
 
   Future<void> _openStatus(SendReviewArgs args) async {
     setState(() => _handedOff = true);
@@ -1071,7 +1090,11 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           showAppToast(context, context.l10n.sendFeeUpdatedAfterSync);
           return;
         }
-        unawaited(_openStatus(next));
+        unawaited(
+          ref.read(accountProvider).value?.activeAccount?.isKeystone == true
+              ? _signOnKeystone(next)
+              : _openStatus(next),
+        );
       });
     } catch (error) {
       if (mounted && current()) {
@@ -1136,6 +1159,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       return SendReviewScreen.vaultKeystone(
         args: proposal!,
         vaultReview: child,
+        onCancelled: _signingCancelled,
       );
     }
     return PopScope<Object?>(

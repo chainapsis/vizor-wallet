@@ -90,16 +90,22 @@ final ledgerSendTexPcztsCreatorProvider = Provider<LedgerSendTexPcztsCreator>(
 );
 
 class SendReviewScreen extends ConsumerStatefulWidget {
-  const SendReviewScreen({super.key, required this.args}) : vaultReview = null;
+  const SendReviewScreen({super.key, required this.args})
+    : vaultReview = null,
+      onCancelled = null;
 
   /// A Vault move already has its own review. Only present the signer over it.
   const SendReviewScreen.vaultKeystone({
     super.key,
     required this.args,
     required Widget this.vaultReview,
+    required VoidCallback this.onCancelled,
   });
 
   final Widget? vaultReview;
+
+  /// Called once a cancelled Vault signing request has released its proposal.
+  final VoidCallback? onCancelled;
 
   final SendReviewArgs args;
 
@@ -1142,10 +1148,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       return;
     }
-    if (widget.vaultReview != null) {
+    if (widget.onCancelled case final onCancelled?) {
       // A cancelled Vault move must be recreated by the Vault, never by
       // ordinary Send with a different funding selection.
-      if (ModalRoute.of(context)?.isCurrent == true) context.pop();
+      onCancelled();
       return;
     }
     setState(() {
