@@ -831,7 +831,8 @@ mod tests {
         let rseed = orchard::note::RandomSeed::from_bytes(rseed_output, &rho).unwrap();
         let note = orchard::Note::from_parts(
             address,
-            orchard::value::NoteValue::ZERO,
+            // The current TX1 effects version pays the voting hotkey one zatoshi.
+            orchard::value::NoteValue::from_raw(1),
             rho,
             rseed,
             orchard::note::NoteVersion::V3,
