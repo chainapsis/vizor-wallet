@@ -173,7 +173,9 @@ remaining rounds on that connection. If a server rejects TEX funding with
 a finite expiry or loses its reply, the funding transaction can still mine.
 Vizor saves both signed rounds together as pending. Sync retries funding
 before the payment, skipping funding if it already mined. A failed local
-write leaves the Ledger checkpoint available for recovery.
+write leaves the Ledger checkpoint available for recovery. Keystone keeps
+the signed pair on the retry screen so the user can retry after sync without
+scanning the signatures again.
 
 If the server accepts the TEX funding
 transaction and the next check fails in the same batch, Vizor reports partial

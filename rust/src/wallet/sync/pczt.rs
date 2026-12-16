@@ -1849,10 +1849,23 @@ async fn store_and_broadcast_pczts_inner(
     }
 
     let mined_count = mined.iter().filter(|mined| **mined).count() as u32;
-    // A completed round makes the remaining batch a recovery obligation. RPC
-    // failures must preserve its proposal and input reservation for retry.
+    // A Keystone retry after a failed store can still have funding on the
+    // network even before sync observes it. Read the reservation before this
+    // attempt marks it, so a first preflight failure still releases the inputs.
+    let recovering_tex = match proposal {
+        Some((id, flow)) if total_count == 2 && mined_count == 0 => {
+            let lock = stored_proposal_lock(id, flow).map_err(retry_after_recovery)?;
+            super::proposal_locks::is_durable_with_timeout(
+                db_path,
+                lock.owner,
+                crate::wallet::db::READ_DB_BUSY_TIMEOUT,
+            )
+            .map_err(retry_after_recovery)?
+        }
+        _ => false,
+    };
     let rpc_failure = |error: String| {
-        if mined_count > 0 {
+        if mined_count > 0 || recovering_tex {
             Err(retry_after_recovery(error))
         } else {
             release_signed_pczt_operation_after_failure(proposal, error)
@@ -2238,6 +2251,16 @@ async fn store_and_broadcast_pczts_inner(
     );
 
     if let Err(storage_error) = store_result {
+        if proposal.is_some()
+            && total_count == 2
+            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
+        {
+            // Keystone holds the signed pair in the caller. Keep its retry
+            // capability and the reservation promoted before submission.
+            return Err(retry_after_recovery(
+                BroadcastNotice::storage_failed(storage_error).sentence(),
+            ));
+        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });

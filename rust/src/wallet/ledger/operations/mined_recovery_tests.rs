@@ -1821,6 +1821,52 @@ async fn ambiguous_tex_funding_keeps_the_signed_payment_for_sync() {
 }
 
 #[tokio::test]
+async fn keystone_keeps_the_signed_tex_pair_when_both_storage_paths_fail() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(true);
+    let proposal = SignedProposal::new(&wallet);
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse_storage BEFORE INSERT ON transactions
+        BEGIN SELECT RAISE(ABORT, 'forced wallet storage failure'); END;",
+    )
+    .unwrap();
+    let (url, service, handle) = server(205, 18).await;
+    let failure = proposal
+        .recover_batch(&wallet, &url)
+        .await
+        .err()
+        .expect("storage failed");
+    assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+    assert!(failure.message.contains("Do not send again"));
+    proposal.assert_retained(&wallet, true);
+    conn.execute_batch("DROP TRIGGER refuse_storage").unwrap();
+
+    // A failed retry before the funding round is observed must not give up
+    // the signed payment or unlock the original inputs.
+    *service.tip_unavailable.lock().unwrap() = true;
+    let offline = proposal
+        .recover_batch(&wallet, &url)
+        .await
+        .err()
+        .expect("tip unavailable");
+    assert_eq!(offline.code, Some(FailureCode::RetryAfterRecovery));
+    proposal.assert_retained(&wallet, true);
+    *service.tip_unavailable.lock().unwrap() = false;
+    *service.responses.lock().unwrap() = vec![0];
+    wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+    let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+    );
+    proposal.assert_retained(&wallet, false);
+    handle.abort();
+}
+
+#[tokio::test]
 async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
