@@ -1304,6 +1304,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
+        keystoneRustAttempted = true;
         final rust_sync.ExecuteProposalResult result;
         try {
           result = await retryAfterQuantumSafeTipRace(

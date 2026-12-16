@@ -652,6 +652,27 @@ async fn tip_races_reopen_only_the_unsigned_request() {
     assert!(claim_execution(f.path(), id, "retry").unwrap().is_none());
 }
 
+/// Discovery can index the live tip before the wallet scans that block.
+#[test]
+fn an_unscanned_live_tip_needs_sync() {
+    let f = Fixture::new();
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let live = zcash_client_backend::proto::service::BlockId {
+        height: 20,
+        hash: vec![0; 32],
+    };
+    require_live_index(f.path(), id, &live).unwrap();
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute("DELETE FROM blocks WHERE height=20", [])
+        .unwrap();
+    require_index(f.path(), id, 21.into()).unwrap();
+    assert_eq!(
+        require_live_index(f.path(), id, &live),
+        Err(SYNC_REQUIRED.into())
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn software_send_persists_verified_v7_and_retains_signed_reservations() {
     let f = Fixture::new();

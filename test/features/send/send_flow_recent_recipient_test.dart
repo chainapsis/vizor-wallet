@@ -41,6 +41,8 @@ void main() {
     rustApi.finished.clear();
     rustApi.tipRaces = 0;
     rustApi.pqHistoryBehind = false;
+    rustApi.finishFailure = null;
+    rustApi.discards = 0;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
     addTearDown(() => root.delete(recursive: true));
@@ -186,6 +188,23 @@ void main() {
         [9, 9],
         [9, 9],
       ]);
+    },
+  );
+
+  testWidgets(
+    'a Quantum-Safe Keystone send that Rust keeps open offers the same '
+    'signature again',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'transport error',
+      );
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(lastOutcome?.proposalConsumed, isFalse);
+      expect(rustApi.discards, 0);
     },
   );
 
@@ -404,6 +423,8 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   /// Quantum-Safe Keystone finishes still to fail with the tip race.
   int tipRaces = 0;
   bool pqHistoryBehind = false;
+  Object? finishFailure;
+  int discards = 0;
   final finished = <List<int>>[];
 
   @override
@@ -415,6 +436,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required List<int> signedPczt,
   }) async {
     finished.add(signedPczt);
+    if (finishFailure case final failure?) throw failure;
     if (pqHistoryBehind) {
       throw Exception('Sync Quantum-Safe funds before sending');
     }
@@ -429,7 +451,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
     required String sendFlowId,
-  }) async {}
+  }) async => discards++;
 
   @override
   Future<void> crateApiSyncRetainProposalLockUntilExpiry({
