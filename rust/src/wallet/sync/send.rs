@@ -1031,7 +1031,10 @@ pub(crate) fn propose_send(
     to_address: &str,
     amount_zatoshi: u64,
     memo_str: Option<&str>,
+    lightwalletd_url: Option<&str>,
 ) -> Result<ProposalResult, WalletFailure> {
+    #[cfg(not(feature = "bonsai-regtest"))]
+    let _ = lightwalletd_url;
     #[cfg(feature = "bonsai-regtest")]
     let _pq_network = crate::wallet::network::enter_pq_network(network);
     #[cfg(feature = "bonsai-regtest")]
@@ -1039,12 +1042,14 @@ pub(crate) fn propose_send(
         if memo_str.is_some_and(|m| !m.is_empty()) {
             return Err("Quantum-Safe recipients do not support memos".into());
         }
-        return super::bonsai::propose(
+        return super::bonsai::propose_for_pool(
             db_path,
             account_uuid,
             to_address,
             amount_zatoshi,
             send_flow_id,
+            "quantum_safe",
+            lightwalletd_url,
         );
     }
     propose_send_for_purpose(
