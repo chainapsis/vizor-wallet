@@ -1826,7 +1826,8 @@ dependencies = [
 [[package]]
 name = "imt-tree"
 version = "0.9.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ce94ee9cfcb88289faf931b1576827b079b675cd273bad2bc029e154f2fa7ce"
 dependencies = [
  "anyhow",
  "hex",
@@ -2511,7 +2512,8 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 [[package]]
 name = "pir-client"
 version = "0.11.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "17aced63aaa299f308ce07edc7b311871586756d8acf360559ee866a99faceb4"
 dependencies = [
  "anyhow",
  "futures",
@@ -2528,7 +2530,8 @@ dependencies = [
 [[package]]
 name = "pir-types"
 version = "0.10.1-rc.1"
-source = "git+https://github.com/valargroup/vote-nullifier-pir.git?rev=03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25#03ccd5fc6aa64ba9a1ff8cd56c08f1ef3bb60b25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c12e03e123215eb8d3c82d458eaccac9051899d4f7c50719057c54148363321e"
 dependencies = [
  "anyhow",
  "imt-tree",
@@ -4289,7 +4292,8 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.10.1-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02c8ab0aaf29d41393e92300a04bf62d25399448fad713bdc5777c370a6c20fd"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4300,7 +4304,8 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.12.1-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8daf32e7e408e1f68d2523ad0f62f7b1e03581ed044c65c0d594d19281a60f88"
 dependencies = [
  "base64",
  "hex",
@@ -4314,7 +4319,8 @@ dependencies = [
 [[package]]
 name = "voting-circuits"
 version = "0.16.1-rc.1"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=0a7e567e4f5fed307a9a65b2572115a08a93277e#0a7e567e4f5fed307a9a65b2572115a08a93277e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "365763dc94312f5a71bed34f3a105b0ca4d294673fef9700aee075823abdbe79"
 dependencies = [
  "blake2b_simd",
  "itertools 0.14.0",
@@ -4325,7 +4331,8 @@ dependencies = [
 [[package]]
 name = "voting-crypto-deps"
 version = "0.6.1-rc.1"
-source = "git+https://github.com/valargroup/voting-circuits.git?rev=0a7e567e4f5fed307a9a65b2572115a08a93277e#0a7e567e4f5fed307a9a65b2572115a08a93277e"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ff118409ddb5fe45c738203981e9692d9406a249c3e39f6642c88529433b0b2"
 dependencies = [
  "incrementalmerkletree",
  "rand 0.10.3",
@@ -6475,7 +6482,8 @@ dependencies = [
 [[package]]
 name = "zcash_voting"
 version = "5.5.2-rc.1"
-source = "git+https://github.com/valargroup/zcash_voting.git?rev=134d1348ea010458130027dec359d940ea1a43ab#134d1348ea010458130027dec359d940ea1a43ab"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08724e0dcfa524ffdf5bb799bbabd7cd797c1f2a8a5d0b856972724922b5d426"
 dependencies = [
  "anyhow",
  "base64",
