@@ -17,7 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
-    show quantumSafeWalletDbPathProvider;
+    show KeystoneBonsaiKeysNeeded, quantumSafeWalletDbPathProvider;
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart'
+    show KeystoneKeyRequestButton;
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -2934,6 +2936,56 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(find.text('Confirm & Send'), findsOneWidget);
     expect(find.text('—'), findsNothing);
+  });
+
+  testWidgets('review asks for Keystone keys instead of retrying the fee', (
+    tester,
+  ) async {
+    var keysShared = false;
+    final sync = _FundingSyncNotifier();
+    await tester.pumpWidget(
+      _app(
+        initialFundingPool: 'quantum_safe_only',
+        initialRecipient: _transparentAddress,
+        initialAmount: '1',
+        initialAmountReady: true,
+        initialReview: true,
+        refreshReviewFeeOnInit: true,
+        postQuantumActive: true,
+        syncNotifier: () => sync,
+        estimateFee:
+            ({
+              required dbPath,
+              required network,
+              required accountUuid,
+              required toAddress,
+              required amountZatoshi,
+              memo,
+            }) async {
+              if (!keysShared) throw const KeystoneBonsaiKeysNeeded();
+              return BigInt.from(10000);
+            },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mobile_send_confirm')), findsNothing);
+    expect(find.text('Fee unavailable. Try again.'), findsNothing);
+
+    sync.setPqBalance(BigInt.from(300000000));
+    keysShared = true;
+    tester
+        .widget<KeystoneKeyRequestButton>(find.byType(KeystoneKeyRequestButton))
+        .onShared!();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(KeystoneKeyRequestButton), findsNothing);
+    expect(
+      tester
+          .widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')))
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('insufficient review fee estimate does not offer retry', (
