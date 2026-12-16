@@ -11,14 +11,14 @@ postcard = { version = "1", default-features = false, features = ["alloc"], opti
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
-zakura-pq-keys = { version = "=0.2.0-rc.4", optional = true }
-zakura-pir-protocol = { version = "=0.2.0-rc.4", default-features = false, features = ["http-endpoint"] }
-zakura-pir-config = { version = "=0.2.0-rc.4" }
+zakura-pq-keys = { version = "=0.2.0-rc.6", optional = true }
+zakura-pir-protocol = { version = "=0.2.0-rc.6", default-features = false, features = ["http-endpoint"] }
+zakura-pir-config = { version = "=0.2.0-rc.6" }
 zakura-service-config = { version = "=0.1.0" }
-zakura-pir-client = { version = "=0.2.0-rc.4", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
-zakura-one-time-ivk = { version = "=0.2.0-rc.4" }
-zakura-near-intents = { version = "=0.2.0-rc.4" }
-zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.1-rc.1" }
+zakura-pir-client = { version = "=0.2.0-rc.6", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-one-time-ivk = { version = "=0.2.0-rc.6" }
+zakura-near-intents = { version = "=0.2.0-rc.6" }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.1-rc.2" }
 # The app installs its own redacting logger and panic hook.
 # Supported targets provide the atomic widths used by FRB.
 flutter_rust_bridge = { version = "=2.11.1", default-features = false, features = [
@@ -33,14 +33,14 @@ flutter_rust_bridge = { version = "=2.11.1", default-features = false, features 
 # Common uses the Zakura script fork; keep the upstream lib name.
 zcash_script = { package = "zakura-zcash-script", version = "=0.0.4" }
 voting-crypto-deps = { version = "=0.6.1-rc.1" }
-sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.1-rc.1", default-features = false, features = ["circuit"] }
+sapling-crypto = { package = "zakura-sapling-crypto", version = "=7.0.1-rc.2", default-features = false, features = ["circuit"] }
 uuid = "1.1"
 zip32 = "0.2"
-pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.1-rc.1" }
+pasta_curves = { package = "zakura-pasta-curves", version = "=7.0.1-rc.2" }
 ff = "0.14"
 # Required by no-op Sapling prover trait impls
-jubjub = { package = "zakura-jubjub", version = "=7.0.1-rc.1" }
-bls12_381 = { package = "zakura-bls12-381", version = "=7.0.1-rc.1" }
+jubjub = { package = "zakura-jubjub", version = "=7.0.1-rc.2" }
+bls12_381 = { package = "zakura-bls12-381", version = "=7.0.1-rc.2" }
 rand_core = "0.6"
 secp256k1 = "0.33"
 
@@ -121,29 +121,29 @@ tendermint-light-client-verifier = "0.40.4"
 # `use orchard` / `use zcash_client_backend` keep working.
 [dependencies.zcash_primitives]
 package = "zakura-primitives"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 features = ["non-standard-fees"]
 
 [dependencies.zcash_address]
 package = "zakura-address"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 
 [dependencies.zcash_keys]
 package = "zakura-keys"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 features = ["orchard"]
 
 [dependencies.zcash_protocol]
 package = "zakura-protocol"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 
 [dependencies.transparent]
 package = "zakura-transparent"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = [
     "orchard",
     "transparent-inputs",
@@ -156,7 +156,7 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
@@ -164,18 +164,18 @@ version = "=5.5.2-rc.1"
 
 [dependencies.orchard]
 package = "zakura-orchard"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 # Cargo unifies this feature with wallet-library Orchard and Ironwood tree hashing.
 features = ["weighted-merkle"]
 
 [dependencies.zcash_proofs]
 package = "zakura-proofs"
-version = "=7.0.1-rc.1"
+version = "=7.0.1-rc.2"
 features = ["local-prover"]
 
 [dependencies.pczt]
 package = "zakura-pczt"
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = [
     "orchard",
     "io-finalizer",
@@ -235,12 +235,12 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
@@ -251,16 +251,16 @@ features = ["test-fixtures"]
 # display publication the loop-4 tests serve, and a real shard service in
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 default-features = false
 features = ["testing"]
 
 [dev-dependencies.zakura-pir-query-server]
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = ["receiver"]
 
 [dev-dependencies.zakura-pir-publisher]
-version = "=0.2.0-rc.4"
+version = "=0.2.0-rc.6"
 features = ["receiver-crypto"]
 
 [dev-dependencies.ipir-sp]
