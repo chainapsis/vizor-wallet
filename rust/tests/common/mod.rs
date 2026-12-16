@@ -263,6 +263,7 @@ pub fn execute_send(
         amount_zatoshi,
         None,
         None,
+        None,
     )
     .expect("propose_send");
 

@@ -1486,6 +1486,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt amountZatoshi,
     String? memo,
     String? fundingPool,
+    String? lightwalletdUrl,
   });
 
   Future<ProposalResult> crateApiSyncProposeSwapFunding({
@@ -11225,6 +11226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BigInt amountZatoshi,
     String? memo,
     String? fundingPool,
+    String? lightwalletdUrl,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -11238,6 +11240,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_64(amountZatoshi, serializer);
           sse_encode_opt_String(memo, serializer);
           sse_encode_opt_String(fundingPool, serializer);
+          sse_encode_opt_String(lightwalletdUrl, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -11259,6 +11262,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           amountZatoshi,
           memo,
           fundingPool,
+          lightwalletdUrl,
         ],
         apiImpl: this,
       ),
@@ -11276,6 +11280,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       "amountZatoshi",
       "memo",
       "fundingPool",
+      "lightwalletdUrl",
     ],
   );
 

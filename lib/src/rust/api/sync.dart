@@ -396,6 +396,7 @@ Future<ProposalResult> proposeSend({
   required BigInt amountZatoshi,
   String? memo,
   String? fundingPool,
+  String? lightwalletdUrl,
 }) => RustLib.instance.api.crateApiSyncProposeSend(
   dbPath: dbPath,
   network: network,
@@ -405,6 +406,7 @@ Future<ProposalResult> proposeSend({
   amountZatoshi: amountZatoshi,
   memo: memo,
   fundingPool: fundingPool,
+  lightwalletdUrl: lightwalletdUrl,
 );
 
 Future<WalletFeePolicy> getWalletFeePolicy({

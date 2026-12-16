@@ -23,9 +23,14 @@ on that ID from two reviewed operators. Custom endpoints, testnet and regtest
 use the selected server alone. RPC metadata cannot prove rule compatibility.
 The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
-wallet's target and the server's next block. Hardware requires a known ID.
-A reviewed Quantum-Safe request must still match the live branch and fit
-its expiry window. Vizor checks the
+wallet's target and the server's next block. Keystone requires a known ID. Ledger can use the exact ID
+with firmware that supports [compatible branches](https://github.com/valargroup/app-zcash/pull/41).
+Older firmware may reject the request. Vizor never substitutes a known ID to
+obtain a signature. The Ledger mainnet restriction for PQ transparent payments
+still applies.
+
+A reviewed Quantum-Safe request
+must still match the live branch and fit its expiry window. Vizor checks the
 selected server before showing a Keystone signing QR and checks again when
 the signed reply returns. If the branch changes while the QR is in flight,
 Vizor refuses submission. This cannot revoke a signature held outside Vizor.

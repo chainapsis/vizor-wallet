@@ -551,10 +551,8 @@ pub(crate) async fn finish(
 ) -> Result<send::ExecuteProposalResult, WalletFailure> {
     let claim = claim_execution(path, handle, flow)?.ok_or("Proposal not found")?;
     claim
-        .authorize(url, move |path, r, db, _, height| {
+        .authorize(url, move |path, r, db, _, height, pczt| {
             keystone(db, r.account)?;
-            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             let payment = match (&r.tex, &payment) {
                 (Some(leg), Some(signed_b)) => {

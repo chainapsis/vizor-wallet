@@ -20,6 +20,7 @@ fn claim(
         50_000_000,
         None,
         None,
+        None,
     )
     .unwrap();
     let params = proposal
