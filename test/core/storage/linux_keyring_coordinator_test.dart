@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
@@ -13,6 +14,21 @@ void main() {
   late LinuxKeyringCoordinator coordinator;
   setUp(() => coordinator = LinuxKeyringCoordinator.testing());
   tearDown(() => coordinator.dispose());
+
+  test('an idle queue can resume after the caller zone has stopped', () {
+    final shared = fakeAsync((_) => LinuxKeyringCoordinator.testing());
+    addTearDown(shared.dispose);
+    for (final n in [1, 2]) {
+      fakeAsync((time) {
+        int? result;
+        shared.runStorageOperation(() async => n, isRead: true).then((value) {
+          result = value;
+        });
+        time.flushMicrotasks();
+        expect(result, n);
+      });
+    }
+  });
 
   test(
     'a locked read stays pending until explicit retry returns its result',

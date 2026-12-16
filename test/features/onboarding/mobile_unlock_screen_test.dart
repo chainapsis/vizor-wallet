@@ -379,6 +379,8 @@ void main() {
   tearDownAll(RustLib.dispose);
 
   setUp(() {
+    // Install the plugin mock before any unlock or reset UI can read storage.
+    FlutterSecureStorage.setMockInitialValues({});
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
     binding.platformDispatcher.views.first
       ..physicalSize = const Size(520, 1100)
@@ -633,7 +635,6 @@ void main() {
     testWidgets('biometric unlock opens the pending Gift Card once', (
       tester,
     ) async {
-      FlutterSecureStorage.setMockInitialValues({});
       await AppSecureStore.instance.writePlain(
         kBiometricUnlockEnabledKey,
         'true',
@@ -662,7 +663,6 @@ void main() {
 
   group('biometric opt-in', () {
     setUp(() async {
-      FlutterSecureStorage.setMockInitialValues({});
       await AppSecureStore.instance.configurePassword('123456');
       AppSecureStore.instance.clearSessionPassword();
     });
@@ -951,7 +951,6 @@ void main() {
 
   group('haptics', () {
     setUp(() {
-      FlutterSecureStorage.setMockInitialValues({});
       AppSecureStore.instance.clearSessionPassword();
     });
 
@@ -1016,7 +1015,6 @@ void main() {
 
   group('biometric unlock', () {
     setUp(() {
-      FlutterSecureStorage.setMockInitialValues({});
       AppSecureStore.instance.clearSessionPassword();
     });
 

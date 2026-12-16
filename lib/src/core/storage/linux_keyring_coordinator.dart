@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'secure_storage_diagnostics.dart';
+import 'storage_operation_queue.dart';
 
 final linuxKeyringCoordinatorProvider = Provider<LinuxKeyringCoordinator>(
   (_) => LinuxKeyringCoordinator.instance,
@@ -77,7 +78,7 @@ class LinuxKeyringCoordinator extends ChangeNotifier {
   static final instance = LinuxKeyringCoordinator._();
   final bool isEnabled;
   LinuxKeyringState _state = const LinuxKeyringState();
-  Future<void> _storageTail = Future<void>.value();
+  final _storageQueue = StorageOperationQueue();
   Completer<_RecoveryAction>? _recovery;
   int _nextRequestId = 0;
   bool _hasPendingMutation = false;
@@ -94,14 +95,7 @@ class LinuxKeyringCoordinator extends ChangeNotifier {
     required bool isRead,
   }) {
     if (!isEnabled) return action();
-    final result = _storageTail.then(
-      (_) => _runStorageOperation(action, isRead),
-    );
-    _storageTail = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return result;
+    return _storageQueue.run(() => _runStorageOperation(action, isRead));
   }
 
   Future<T> _runStorageOperation<T>(

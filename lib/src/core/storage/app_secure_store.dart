@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -20,6 +19,7 @@ import '../security/software_wallet_secret.dart';
 import '../../rust/api/secret.dart' as rust_secret;
 import 'voting_hotkey_store.dart';
 import 'secure_storage_diagnostics.dart';
+import 'storage_operation_queue.dart';
 import 'linux_keyring_coordinator.dart';
 import 'linux_keyring_value_codec.dart';
 
@@ -197,7 +197,7 @@ class AppSecureStore {
   final FlutterSecureStorage _mnemonicStorage;
   final SecureStorageDiagnostics _diagnostics;
   final LinuxKeyringCoordinator? _keyringCoordinator;
-  final _secretMutationLock = _AsyncLock();
+  final _secretMutationLock = StorageOperationQueue();
   final bool enforcesSessionGeneration;
 
   /// Whether stored values pass through the Linux keyring codec. See
@@ -1454,25 +1454,6 @@ class _AccountMnemonicMigrationResult {
 
   final bool mnemonicsAvailable;
   final bool legacyCleanupComplete;
-}
-
-class _AsyncLock {
-  Future<void> _tail = Future<void>.value();
-  int _pendingCount = 0;
-
-  Future<void>? get pendingCompletion => _pendingCount == 0 ? null : _tail;
-
-  Future<T> run<T>(Future<T> Function() action) {
-    final previous = _tail;
-    final completer = Completer<void>();
-    _tail = completer.future;
-    _pendingCount++;
-
-    return previous.then((_) => Future<T>.sync(action)).whenComplete(() {
-      _pendingCount--;
-      completer.complete();
-    });
-  }
 }
 
 class _PasswordRotationEntry {
