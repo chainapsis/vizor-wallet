@@ -120,6 +120,7 @@ pub(crate) struct ConsolidationBatchProposalResult {
     pub fee_zatoshi: u64,
     pub remaining_spendable_note_count: u32,
     pub needs_more_batches: bool,
+    pub needs_more_after_confirmation: bool,
 }
 
 /// Result of executing and broadcasting one software consolidation batch.
@@ -1016,6 +1017,7 @@ pub(crate) fn propose_consolidation_batch(
             fee_zatoshi: built.fee_zatoshi,
             remaining_spendable_note_count: built.remaining_spendable_note_count,
             needs_more_batches: built.needs_more_batches,
+            needs_more_after_confirmation: built.needs_more_after_confirmation,
         })
     })
 }
@@ -1444,7 +1446,7 @@ mod tests {
 
         // Hardware proposal locks 16 notes and discards cleanly; stale tip (>= 40 blocks behind) is rejected.
         let prop = propose_consolidation_batch(&db_path, net, &acct, "flow-hw-1", 0, Some(status.target_notes_max)).unwrap();
-        assert_eq!((prop.inputs_count, prop.fee_zatoshi, prop.output_zatoshi, prop.remaining_spendable_note_count, prop.needs_more_batches), (16, 80_000, 1_520_000, 50, false));
+        assert_eq!((prop.inputs_count, prop.fee_zatoshi, prop.output_zatoshi, prop.remaining_spendable_note_count, prop.needs_more_batches, prop.needs_more_after_confirmation), (16, 80_000, 1_520_000, 50, false, false));
         super::super::pczt::discard_proposal(prop.proposal_id, "flow-hw-1").unwrap();
         assert!(create_and_store_consolidation_tx(&db_path, net, &acct, SecretVec::new(vec![0x5Au8; 32]), 60, 0, Some(status.target_notes_max))
             .err().unwrap().contains("behind the live chain tip"));
@@ -1466,7 +1468,7 @@ mod tests {
         let lerr = super::super::send::estimate_send_max(&ldb, net, &lacct, &ltaddr, None).err().unwrap();
         assert!(lerr.message.starts_with("TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:") && lerr.message.contains(":consolidatable=true "));
         let lprop = propose_consolidation_batch(&ldb, net, &lacct, "flow-ledger-1", 0, Some(lstatus.target_notes_max)).unwrap();
-        assert_eq!((lprop.inputs_count, lprop.remaining_spendable_note_count, lprop.needs_more_batches), (16, 47, true));
+        assert_eq!((lprop.inputs_count, lprop.remaining_spendable_note_count, lprop.needs_more_batches, lprop.needs_more_after_confirmation), (16, 47, true, false));
         super::super::pczt::discard_proposal(lprop.proposal_id, "flow-ledger-1").unwrap();
     }
 

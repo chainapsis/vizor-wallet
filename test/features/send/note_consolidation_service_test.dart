@@ -87,9 +87,9 @@ void main() {
         actionsRequired: 20, actionsMax: 32, bytesEstimated: 245000, bytesMax: 240000,
         consolidatable: false, message: 'raw',
       );
-      expect(friendlyTxLimitExceededMessage(nonCons).toLowerCase(), isNot(contains('consolidate')));
-      expect(friendlyTxLimitExceededMessage(nonCons).toLowerCase(), contains('smaller amount'));
-      expect(friendlyTxLimitExceededMessage(byteOnly).toLowerCase(), contains('smaller amount'));
+      expect(friendlyTxLimitExceededMessage(testL10n, nonCons).toLowerCase(), isNot(contains('consolidate')));
+      expect(friendlyTxLimitExceededMessage(testL10n, nonCons).toLowerCase(), contains('smaller amount'));
+      expect(friendlyTxLimitExceededMessage(testL10n, byteOnly).toLowerCase(), contains('smaller amount'));
 
       final msgs = [
         friendlyProposeSendError(testL10n, raw, privacyModeEnabled: false),
@@ -124,7 +124,7 @@ void main() {
           return _batch('tx-${++batchCall}', needsMoreBatches: batchCall < 2);
         },
         refreshAfterSend: () async => refreshCalls += 1,
-      ).runSoftwareConsolidation(accountUuid: 'acct-1', onProgress: (p) => phases.add(p.phase));
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => phases.add(p.phase));
       expect((res.succeeded, res.completedBatches, res.inputsConsolidated, res.capReached), (true, 2, 32, false));
       expect((refreshCalls, phases.last), (1, NoteConsolidationPhase.completed));
       expect(seenPrior, [0, 1]);
@@ -136,7 +136,7 @@ void main() {
         status: _status(batchesNeededCount: 999),
         executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
             _batch('tx-${++capCalls}', needsMoreBatches: true),
-      ).runSoftwareConsolidation(accountUuid: 'acct-1', onProgress: (p) => capPhases.add(p.phase));
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => capPhases.add(p.phase));
       expect((capCalls, capRes.completedBatches, capRes.capReached, capPhases.last),
           (kNoteConsolidationMaxBatchesCap, kNoteConsolidationMaxBatchesCap, true, NoteConsolidationPhase.capReached));
     });
@@ -151,7 +151,7 @@ void main() {
         executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) =>
             ++batchCalls == 1 ? firstBatch.future : Future.value(_batch('tx-$batchCalls', needsMoreBatches: true)),
         refreshAfterSend: () async => refreshCalls += 1,
-      ).runSoftwareConsolidation(accountUuid: 'acct-1', cancelToken: cancelToken);
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', cancelToken: cancelToken);
 
       await Future<void>.delayed(Duration.zero);
       cancelToken.cancel();
@@ -169,7 +169,7 @@ void main() {
           return _batch('tx-rej', status: 'pending_broadcast', broadcastFailureKind: 'rejected',
               message: 'Broadcast rejected: consensus rule violation', needsMoreBatches: true);
         },
-      ).runSoftwareConsolidation(accountUuid: 'acct-1', onProgress: (p) => rejPhases.add(p.phase));
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => rejPhases.add(p.phase));
       expect((rejCalls, rej.succeeded, rej.completedBatches, rej.hasPendingBroadcast, rejPhases.last),
           (1, false, 0, false, NoteConsolidationPhase.failed));
       expect(rej.errorMessage, contains('rejected'));
@@ -183,7 +183,7 @@ void main() {
           return _batch('tx-unk', status: 'pending_broadcast', broadcastFailureKind: 'unknown',
               message: 'SendTransaction gRPC failed: timed out', needsMoreBatches: true);
         },
-      ).runSoftwareConsolidation(accountUuid: 'acct-1', onProgress: (p) => unkPhases.add(p.phase));
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => unkPhases.add(p.phase));
       expect((unkCalls, unk.succeeded, unk.completedBatches, unk.hasPendingBroadcast, unk.stoppedEarly, unkPhases.last),
           (1, true, 1, true, true, NoteConsolidationPhase.stopped));
     });
@@ -197,7 +197,7 @@ void main() {
           throw Exception('grpc connect failed: connection refused');
         },
         refreshAfterSend: () async => refreshes += 1,
-      ).runSoftwareConsolidation(accountUuid: 'acct-1');
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1');
       expect((partial.succeeded, partial.completedBatches, partial.inputsConsolidated, refreshes), (false, 1, 16, 1));
       expect(partial.errorMessage, 'Network error. Check your connection and try again.');
 
@@ -208,7 +208,7 @@ void main() {
         executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
             _batch('tx-${++dustCalls}'),
         refreshAfterSend: () async => dustRefreshes += 1,
-      ).runSoftwareConsolidation(accountUuid: 'acct-1');
+      ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1');
       expect((dust.succeeded, dust.completedBatches, dustCalls, dustRefreshes), (true, 0, 0, 0));
     });
   });

@@ -1488,7 +1488,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         if (txLimit != null &&
             (_amountSupportingText == null ||
                 _amountController.text.trim().isEmpty)) {
-          _amountSupportingText = friendlyTxLimitExceededMessage(txLimit);
+          _amountSupportingText = friendlyTxLimitExceededMessage(context.l10n, txLimit);
           _amountSupportingTextIsError = true;
         }
       });
@@ -1704,7 +1704,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         _fundingQuoteInProgress = false;
         _fundingQuote = null;
         _amountSupportingText = txLimit != null
-            ? friendlyTxLimitExceededMessage(txLimit)
+            ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
             : waitingForSync
             ? context.l10n.paymentLinkFeeEstimatedAfterSync
             : context.l10n.paymentLinkFeeEstimateFailed;
@@ -1977,7 +1977,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         final txLimit = parseTxLimitExceededError(error);
         _showError(
           txLimit != null
-              ? friendlyTxLimitExceededMessage(txLimit)
+              ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
               : networkUpgradeHoldMessage(context.l10n, error) ??
                     context.l10n.paymentLinkCreationFailed,
         );

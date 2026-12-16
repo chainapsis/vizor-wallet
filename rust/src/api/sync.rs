@@ -1954,6 +1954,7 @@ pub struct ConsolidationBatchProposalResult {
     pub fee_zatoshi: u64,
     pub remaining_spendable_note_count: u32,
     pub needs_more_batches: bool,
+    pub needs_more_after_confirmation: bool,
 }
 
 pub struct ConsolidationBatchResult {
@@ -2476,6 +2477,7 @@ pub fn propose_consolidation_batch(
             fee_zatoshi: result.fee_zatoshi,
             remaining_spendable_note_count: result.remaining_spendable_note_count,
             needs_more_batches: result.needs_more_batches,
+            needs_more_after_confirmation: result.needs_more_after_confirmation,
         })
     })
 }

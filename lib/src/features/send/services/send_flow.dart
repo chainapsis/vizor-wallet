@@ -159,6 +159,7 @@ class SendReviewArgs {
     this.consolidationTargetNotesMax,
     this.consolidationPriorPendingOutputsCount = 0,
     this.consolidationNeedsMoreBatches = false,
+    this.consolidationNeedsMoreAfterConfirmation = false,
   });
 
   final BigInt proposalId;
@@ -188,6 +189,10 @@ class SendReviewArgs {
 
   /// Whether additional consolidation batches are still needed after this batch.
   final bool consolidationNeedsMoreBatches;
+
+  /// Whether another consolidation wave is still needed after confirmations
+  /// when no immediately spendable notes remain.
+  final bool consolidationNeedsMoreAfterConfirmation;
 
   /// This send answers a ZIP-321 payment request rather than being composed
   /// from scratch. The review framing reads it, and a completed broadcast
@@ -801,7 +806,7 @@ String friendlyProposeSendError(
   final raw = error.toString();
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {
-    return friendlyTxLimitExceededMessage(txLimit);
+    return friendlyTxLimitExceededMessage(l10n, txLimit);
   }
   if (raw.contains('requires an Ironwood receiver')) {
     return l10n.sendQuantumSafeIronwoodRequired;
@@ -852,7 +857,7 @@ String friendlyBroadcastError(
 }) {
   final txLimit = parseTxLimitExceededError(raw);
   if (txLimit != null) {
-    return friendlyTxLimitExceededMessage(txLimit);
+    return friendlyTxLimitExceededMessage(l10n, txLimit);
   }
   if (sendNeedsWalletSync(raw)) return l10n.sendErrorSyncFinishing;
   if (raw.contains('ledger_shielding_unsupported:')) {

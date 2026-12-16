@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/widgets/review_info_row.dart';
 import '../../activity/vault_activity.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../core/l10n/l10n.dart';
@@ -34,6 +33,8 @@ import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
 import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../donation/widgets/donation_views.dart';
+import '../services/note_consolidation_service.dart'
+    show kNoteConsolidationConfirmations;
 import '../services/send_flow.dart';
 import '../widgets/sapling_params_prompt.dart';
 import '../widgets/send_recipient_resolver.dart';
@@ -549,10 +550,11 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                             : isConsolidation
                             ? switch (_phase) {
                                 _SendStatusPhase.failed =>
-                                  'Consolidation failed',
+                                  context.l10n.sendConsolidateStatusFailed,
                                 _SendStatusPhase.succeeded =>
-                                  'Consolidation sent',
-                                _ => 'Consolidating notes...',
+                                  context.l10n.sendConsolidateStatusSent,
+                                _ =>
+                                  context.l10n.sendConsolidateStatusInProgress,
                               }
                             : vaultTitle,
                         amountText: _formatAmount(widget.args.amountZatoshi),
@@ -588,8 +590,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                               )
                             : isConsolidation
                             ? ReviewInfoRow(
-                                label: 'To',
-                                value: 'Your own wallet',
+                                label: context.l10n.commonTo,
+                                value: context.l10n.sendConsolidateYourOwnWallet,
                                 leading: const ReviewInfoIconCircle(
                                   iconName: AppIcons.wallet,
                                 ),
@@ -598,7 +600,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                                 bottomLeftIconName: AppIcons.shieldKeyhole,
                                 bottomLeftIconColor:
                                     context.colors.text.brandCrimson,
-                                bottomLeftText: 'Shielded',
+                                bottomLeftText: context.l10n.poolShielded,
                               )
                             : null,
                         memoText: hasMemo ? memo : null,
@@ -608,8 +610,18 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                             : isConsolidation &&
                                   _phase == _SendStatusPhase.succeeded &&
                                   widget.args.consolidationNeedsMoreBatches
-                            ? 'More consolidation batches remain. Return to Send '
-                                  'to consolidate the next batch.'
+                            ? context
+                                  .l10n
+                                  .sendConsolidateStatusMoreBatchesNotice
+                            : isConsolidation &&
+                                  _phase == _SendStatusPhase.succeeded &&
+                                  widget
+                                      .args
+                                      .consolidationNeedsMoreAfterConfirmation
+                            ? context.l10n
+                                  .sendConsolidateStatusMoreAfterConfirmationNotice(
+                                    kNoteConsolidationConfirmations,
+                                  )
                             : _statusMessage,
                         onShowFullAddress:
                             isDonation || destination != null || isConsolidation

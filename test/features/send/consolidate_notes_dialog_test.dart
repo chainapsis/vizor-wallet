@@ -47,6 +47,7 @@ rust_sync.ConsolidationBatchProposalResult _proposal(int id) =>
       proposalId: BigInt.from(id), poolName: 'ironwood', inputsCount: 16,
       outputZatoshi: BigInt.from(1000000), feeZatoshi: BigInt.from(80000),
       remainingSpendableNoteCount: 40, needsMoreBatches: true,
+      needsMoreAfterConfirmation: false,
     );
 
 NoteConsolidationService _service({
@@ -289,6 +290,45 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('consolidate_done_button')));
       await tester.pump();
       expect(outcome, ConsolidateNotesModalOutcome.completed);
+    });
+
+    testWidgets('hardware batch with needsMoreAfterConfirmation surfaces deferred-wave notice', (tester) async {
+      await _pumpDialog(
+        tester,
+        key: const ValueKey('hw-deferred-wave'),
+        isHardware: true,
+        service: _service(
+          proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+              rust_sync.ConsolidationBatchProposalResult(
+                proposalId: BigInt.from(99),
+                poolName: 'ironwood',
+                inputsCount: 16,
+                outputZatoshi: BigInt.from(1000000),
+                feeZatoshi: BigInt.from(80000),
+                remainingSpendableNoteCount: 0,
+                needsMoreBatches: false,
+                needsMoreAfterConfirmation: true,
+              ),
+        ),
+        onStartHardwareBatch: ({
+          required proposal, required sendFlowId, required ownUnifiedAddress,
+          required targetNotesMax, required priorPendingOutputsCount,
+        }) async => ConsolidateNotesHardwareBatchResult(
+          status: ConsolidateNotesHardwareBatchStatus.broadcasted,
+          inputsConsolidated: proposal.inputsCount,
+          needsMoreBatches: proposal.needsMoreBatches,
+          needsMoreAfterConfirmation: proposal.needsMoreAfterConfirmation,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('More consolidation needed'), findsOneWidget);
+      expect(
+        find.text('Consolidated 16 notes in 1 transaction. Wait for 3 confirmations, then consolidate the remaining notes before sending.'),
+        findsOneWidget,
+      );
     });
   });
 }

@@ -359,6 +359,7 @@ pub(crate) fn validate_proposal_limits<FeeRuleT, NoteRef>(
             let consolidatable =
                 step_is_consolidatable(step, network, target_height, limits, is_legacy_v5)?;
             let exceeded = build_tx_limit_exceeded(
+                step,
                 metrics,
                 keystone_budget,
                 limits,
@@ -789,7 +790,8 @@ fn step_fits_within_limits(
     true
 }
 
-fn build_tx_limit_exceeded(
+fn build_tx_limit_exceeded<NoteRef>(
+    step: &Step<NoteRef>,
     metrics: StepLimitMetrics,
     keystone_budget: Option<KeystoneStepBudget>,
     limits: TxLimits,
@@ -805,15 +807,25 @@ fn build_tx_limit_exceeded(
             if budget.compact_cbor_bytes > cbor_max {
                 bytes_estimated = budget.compact_cbor_bytes;
                 bytes_max = cbor_max;
-                let dominant_action_bytes = if is_legacy_v5 {
+                // Use the smallest per-action CBOR byte saving among pools that
+                // have >= 2 consolidatable inputs so reducing actions down to
+                // `actions_max` guarantees enough CBOR byte reduction regardless
+                // of which pool `pick_next_pool` consolidates first.
+                let orchard_inputs = step.input_count_in_pool(PoolType::ORCHARD);
+                let ironwood_inputs = step.input_count_in_pool(PoolType::IRONWOOD);
+                let bytes_per_reduced_action = if is_legacy_v5 {
                     KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER
-                } else if metrics.orchard_actions_count > 0 {
-                    KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER
-                } else {
+                } else if ironwood_inputs >= 2 {
                     KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER
+                } else if orchard_inputs >= 2 {
+                    KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER
+                } else if metrics.ironwood_actions_count > 0 {
+                    KEYSTONE_V6_IRONWOOD_ACTION_CBOR_BYTES_UPPER
+                } else {
+                    KEYSTONE_V6_ORCHARD_ACTION_CBOR_BYTES_UPPER
                 };
                 let excess_bytes = budget.compact_cbor_bytes - cbor_max;
-                let excess_actions = excess_bytes.div_ceil(dominant_action_bytes).max(1);
+                let excess_actions = excess_bytes.div_ceil(bytes_per_reduced_action).max(1);
                 let cbor_actions_cap = metrics
                     .total_shielded_actions_count
                     .saturating_sub(excess_actions)
@@ -1103,6 +1115,25 @@ mod tests {
                 && mixed_ks_err.contains(":bytes_max=32768:consolidatable=true "),
             "unexpected error: {mixed_ks_err}"
         );
+
+        // Mixed 24 Orchard (1,100 B/action) + 30 Ironwood (502 B/action) on desktop Keystone:
+        // consolidation picks Ironwood first (30 > 24), so `actions_max` must use Ironwood's
+        // smaller per-action CBOR saving (502 B) rather than Orchard's (1,100 B). Otherwise
+        // reducing 16 Ironwood -> 1 (15 actions, saving 7,530 B) would leave > 32,768 B while
+        // reporting done (`actions_max = 35`, so `54 - 15 = 39 > 35` still requires more).
+        let mixed_24_30 = proposal(net, 100, 24, 30, 0, false);
+        let mixed_24_30_err = validate_proposal_limits(&mixed_24_30, net, keystone_desktop).unwrap_err();
+        assert!(
+            mixed_24_30_err.starts_with("TX_LIMIT_EXCEEDED:actions_required=54:actions_max=35:")
+                && mixed_24_30_err.contains(":bytes_max=32768:consolidatable=true "),
+            "unexpected error: {mixed_24_30_err}"
+        );
+        // After consolidating 16 Ironwood notes -> 1 (leaving 24 Orchard + 15 Ironwood = 39),
+        // the proposal still exceeds 32,768 B and must still fail limits.
+        assert!(validate_proposal_limits(&proposal(net, 100, 24, 15, 0, false), net, keystone_desktop).is_err());
+        // After reaching the computed actions_max (35) even via Ironwood-only reductions
+        // (24 Orchard + 11 Ironwood = 35), the proposal fits within 32,768 B.
+        assert!(validate_proposal_limits(&proposal(net, 100, 24, 11, 0, false), net, keystone_desktop).is_ok());
 
         // Mixed Orchard + Ironwood combined action cap (17+16=33 mobile, 32+33=65 desktop).
         let err = validate_proposal_limits(&proposal(net, 100, 17, 16, 0, false), net, mobile).unwrap_err();

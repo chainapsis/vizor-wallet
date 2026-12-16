@@ -1217,7 +1217,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       showAppToast(
         context,
         previous.flowKind == SendFlowKind.consolidation
-            ? friendlyConsolidationError(error)
+            ? friendlyConsolidationError(context.l10n, error)
             : friendlyProposeSendError(
                 context.l10n,
                 error,
@@ -1256,6 +1256,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       consolidationPriorPendingOutputsCount:
           previous.consolidationPriorPendingOutputsCount,
       consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+      consolidationNeedsMoreAfterConfirmation:
+          proposal.needsMoreAfterConfirmation,
     );
   }
 
@@ -1529,20 +1531,20 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
                         titleOverride:
                             _reviewArgs.flowKind == SendFlowKind.consolidation
-                            ? 'Consolidate notes'
+                            ? context.l10n.sendConsolidateAction
                             : null,
                         recipientRow:
                             _reviewArgs.flowKind == SendFlowKind.consolidation
                             ? ReviewInfoRow(
-                                label: 'To',
-                                value: 'Your own wallet',
+                                label: context.l10n.commonTo,
+                                value: context.l10n.sendConsolidateYourOwnWallet,
                                 leading: const ReviewInfoIconCircle(
                                   iconName: AppIcons.wallet,
                                 ),
                                 bottomLeftIconName: AppIcons.shieldKeyhole,
                                 bottomLeftIconColor:
                                     context.colors.text.brandCrimson,
-                                bottomLeftText: 'Shielded',
+                                bottomLeftText: context.l10n.poolShielded,
                               )
                             : null,
                         requestedAmountText: requestedAmountZatoshi == null

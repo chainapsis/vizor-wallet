@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../main.dart' show log;
+import '../../../core/l10n/l10n.dart';
 import '../../../core/storage/linux_keyring_coordinator.dart';
 import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
@@ -71,7 +72,7 @@ class TxLimitExceededInfo {
 
   @override
   String toString() =>
-      'TxLimitExceededInfo(actionsRequired: $actionsRequired, '
+      'TxLimitExceededInfo(actionsRequired: $actionsRequired, ' // l10n-ignore: debug representation
       'actionsMax: $actionsMax, bytesEstimated: $bytesEstimated, '
       'bytesMax: $bytesMax, consolidatable: $consolidatable, '
       'message: $message)';
@@ -146,63 +147,57 @@ TxLimitExceededInfo? parseTxLimitExceededError(Object error) {
     return null;
   }
 
-  final fallbackMessage = _defaultLimitMessage(consolidatable: consolidatable);
-
   return TxLimitExceededInfo(
     actionsRequired: actionsRequired,
     actionsMax: actionsMax,
     bytesEstimated: bytesEstimated,
     bytesMax: bytesMax,
     consolidatable: consolidatable,
-    message: tail.isEmpty ? fallbackMessage : tail,
+    message: tail,
   );
 }
 
-String _defaultLimitMessage({required bool consolidatable}) {
-  if (consolidatable) {
-    return 'This payment requires spending more notes at once than one '
-        'transaction allows. Consolidate notes first, then try again.';
-  }
-  return 'This payment is too large to send in one transaction. '
-      'Try sending a smaller amount in separate payments.';
-}
-
-/// Returns clean sentence-case user copy for [TxLimitExceededInfo].
+/// Returns clean localized user copy for [TxLimitExceededInfo].
 ///
 /// Never exposes raw `TX_LIMIT_EXCEEDED:` tokens.
-String friendlyTxLimitExceededMessage(TxLimitExceededInfo info) {
-  return _defaultLimitMessage(consolidatable: info.consolidatable);
+String friendlyTxLimitExceededMessage(
+  AppLocalizations l10n,
+  TxLimitExceededInfo info,
+) {
+  return info.consolidatable
+      ? l10n.sendTxLimitExceededConsolidatable
+      : l10n.sendTxLimitExceededTooLarge;
 }
 
 /// Formats an arbitrary error emitted during consolidation into clean
-/// sentence-case user copy.
-String friendlyConsolidationError(Object error) {
+/// localized user copy.
+String friendlyConsolidationError(AppLocalizations l10n, Object error) {
   final txLimit = parseTxLimitExceededError(error);
   if (txLimit != null) {
-    return friendlyTxLimitExceededMessage(txLimit);
+    return friendlyTxLimitExceededMessage(l10n, txLimit);
   }
   final lower = error.toString().toLowerCase();
   if (lower.contains('wallet sync is still finishing') ||
       lower.contains('wallet sync failed') ||
       lower.contains('wallet must sync')) {
-    return 'Finishing wallet sync. Try again shortly.';
+    return l10n.sendErrorSyncFinishing;
   }
   if (lower.contains('grpc connect failed') ||
       lower.contains('connection refused') ||
       lower.contains('dns error') ||
       lower.contains('tls error') ||
       lower.contains('timed out')) {
-    return 'Network error. Check your connection and try again.';
+    return l10n.sendErrorNetwork;
   }
   if (lower.contains('mnemonic not found')) {
-    return 'Wallet keys are unavailable. Unlock your wallet and try again.';
+    return l10n.sendConsolidateErrorKeysUnavailable;
   }
   if (lower.contains('no eligible') ||
       lower.contains('nothing to consolidate') ||
       lower.contains('dust')) {
-    return 'No eligible notes are left to consolidate right now.';
+    return l10n.sendConsolidateErrorNoEligibleNotes;
   }
-  return 'Note consolidation failed. Try again.';
+  return l10n.sendConsolidateErrorGeneric;
 }
 
 /// Cooperative cancellation token checked between consolidation batches.
@@ -449,7 +444,7 @@ class NoteConsolidationService {
                       .switchToFallbackFor(
                         result.message!,
                         endpoint: endpoint,
-                        operation: 'note consolidation broadcast',
+                        operation: 'note consolidation broadcast', // l10n-ignore: diagnostic operation label
                       );
                   if (switched) {
                     unawaited(ref.read(syncProvider.notifier).restartSync());
@@ -550,6 +545,7 @@ class NoteConsolidationService {
   /// batch stops the loop immediately so deterministic rejections surface as
   /// errors and uncertain broadcasts do not stack further transactions.
   Future<NoteConsolidationRunResult> runSoftwareConsolidation({
+    required AppLocalizations l10n,
     required String accountUuid,
     rust_sync.NoteConsolidationStatus? initialStatus,
     int? requiredActionReduction,
@@ -622,9 +618,8 @@ class NoteConsolidationService {
             final rawMessage = result.message ?? '';
             final txLimit = parseTxLimitExceededError(rawMessage);
             final errorMessage = txLimit != null
-                ? friendlyTxLimitExceededMessage(txLimit)
-                : 'A consolidation transaction was rejected by the network. '
-                      'Sync your wallet and try again.';
+                ? friendlyTxLimitExceededMessage(l10n, txLimit)
+                : l10n.sendConsolidateErrorRejected;
             onProgress?.call(
               NoteConsolidationProgress(
                 phase: NoteConsolidationPhase.failed,
@@ -683,7 +678,7 @@ class NoteConsolidationService {
         if (completed > 0) {
           await _refreshAfterSend();
         }
-        final friendly = friendlyConsolidationError(error);
+        final friendly = friendlyConsolidationError(l10n, error);
         onProgress?.call(
           NoteConsolidationProgress(
             phase: NoteConsolidationPhase.failed,

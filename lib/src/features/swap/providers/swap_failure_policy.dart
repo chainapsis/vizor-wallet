@@ -33,7 +33,11 @@ SwapMessage swapFailureMessage(
   }
   final txLimit = parseTxLimitExceededError(error);
   if (txLimit != null) {
-    return SwapLiteralMessage(friendlyTxLimitExceededMessage(txLimit));
+    return SwapNotice(
+      txLimit.consolidatable
+          ? SwapNoticeKind.txLimitConsolidatable
+          : SwapNoticeKind.txLimitTooLarge,
+    );
   }
   return SwapFailureMessage(
     operation,

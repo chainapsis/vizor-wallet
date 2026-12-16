@@ -3757,6 +3757,7 @@ class _RustApiFake implements RustLibApi {
       feeZatoshi: BigInt.from(80000),
       remainingSpendableNoteCount: 31,
       needsMoreBatches: true,
+      needsMoreAfterConfirmation: false,
     );
   }
 

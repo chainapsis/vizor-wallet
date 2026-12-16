@@ -16328,8 +16328,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   dco_decode_consolidation_batch_proposal_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return ConsolidationBatchProposalResult(
       proposalId: dco_decode_u_64(arr[0]),
       poolName: dco_decode_String(arr[1]),
@@ -16338,6 +16338,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       feeZatoshi: dco_decode_u_64(arr[4]),
       remainingSpendableNoteCount: dco_decode_u_32(arr[5]),
       needsMoreBatches: dco_decode_bool(arr[6]),
+      needsMoreAfterConfirmation: dco_decode_bool(arr[7]),
     );
   }
 
@@ -21389,6 +21390,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_feeZatoshi = sse_decode_u_64(deserializer);
     var var_remainingSpendableNoteCount = sse_decode_u_32(deserializer);
     var var_needsMoreBatches = sse_decode_bool(deserializer);
+    var var_needsMoreAfterConfirmation = sse_decode_bool(deserializer);
     return ConsolidationBatchProposalResult(
       proposalId: var_proposalId,
       poolName: var_poolName,
@@ -21397,6 +21399,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       feeZatoshi: var_feeZatoshi,
       remainingSpendableNoteCount: var_remainingSpendableNoteCount,
       needsMoreBatches: var_needsMoreBatches,
+      needsMoreAfterConfirmation: var_needsMoreAfterConfirmation,
     );
   }
 
@@ -27540,6 +27543,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.feeZatoshi, serializer);
     sse_encode_u_32(self.remainingSpendableNoteCount, serializer);
     sse_encode_bool(self.needsMoreBatches, serializer);
+    sse_encode_bool(self.needsMoreAfterConfirmation, serializer);
   }
 
   @protected

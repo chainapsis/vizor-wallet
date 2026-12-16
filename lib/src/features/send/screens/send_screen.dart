@@ -1132,7 +1132,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           _maxQuote = null;
           _amountError = null;
           _txLimitExceeded = txLimit;
-          _error = friendlyTxLimitExceededMessage(txLimit);
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
         });
         if (txLimit.consolidatable) {
           unawaited(_openConsolidateNotesModal(txLimit));
@@ -1297,7 +1297,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         setState(() {
           _amountError = null;
           _txLimitExceeded = txLimit;
-          _error = friendlyTxLimitExceededMessage(txLimit);
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
         });
         return;
       }
@@ -1369,6 +1369,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                   consolidationPriorPendingOutputsCount:
                       priorPendingOutputsCount,
                   consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+                  consolidationNeedsMoreAfterConfirmation:
+                      proposal.needsMoreAfterConfirmation,
                 );
                 return const ConsolidateNotesHardwareBatchResult.handedOff();
               }
@@ -1409,9 +1411,9 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           _isMaxMode = false;
           _maxQuote = null;
           _isResolvingMax = false;
-          _error =
-              'Consolidation sent. Wait for $kNoteConsolidationConfirmations '
-              'confirmations before sending max.';
+          _error = context.l10n.sendConsolidateSentWaitMaxNotice(
+            kNoteConsolidationConfirmations,
+          );
         });
       } else {
         setState(() {
@@ -1552,7 +1554,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       if (txLimit != null) {
         setState(() {
           _txLimitExceeded = txLimit;
-          _error = friendlyTxLimitExceededMessage(txLimit);
+          _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
           _isSending = false;
         });
         if (txLimit.consolidatable) {
@@ -1820,7 +1822,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                     )
                                   : Text(
                                       _canConsolidateCurrentLimit
-                                          ? 'Consolidate notes'
+                                          ? context.l10n.sendConsolidateAction
                                           : _reviewButtonLabel,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
