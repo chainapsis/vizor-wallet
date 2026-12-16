@@ -203,17 +203,16 @@ fn read(raw: &[u8]) -> Result<Transaction, String> {
     Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).map_err(error)
 }
 
-/// Submits proposal `proposal`'s leg B through `client`, then records both legs in
-/// the ordinary wallet, A at `a_mined` if known, unless it already holds B. Call
-/// once the server has accepted leg A. Returns B's txid and the server's refusal,
-/// if any. A refused B is still recorded, as for ordinary sends: the wallet
-/// resubmits it until it expires. With no `client`, as past expiry, only A is
-/// recorded.
+/// Submits proposal `proposal`'s leg B through `client`, then records both legs
+/// unmined in the ordinary wallet, unless it already holds B. Call once the server
+/// has accepted leg A. Returns B's txid and the server's refusal, if any. A refused
+/// B is still recorded, as for ordinary sends: the wallet resubmits it until it
+/// expires. With no `client`, as past expiry, B is recorded unsent: an earlier
+/// submission may still have mined it, which `reconcile_mined` finds out.
 pub(super) async fn hand_off(
     path: &str,
     client: Option<&mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>>,
     proposal: Uuid,
-    a_mined: Option<BlockHeight>,
 ) -> Result<(String, Option<String>), String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     let (a, b): (Vec<u8>, Vec<u8>) = conn
@@ -226,7 +225,6 @@ pub(super) async fn hand_off(
         .map_err(error)?;
     let (a, b_raw) = (read(&a)?, b);
     let b = read(&b_raw)?;
-    let sent = client.is_some();
     let refusal = match client {
         Some(client) => {
             match crate::wallet::sync_engine::send_transaction_with_status(client, &b_raw).await {
@@ -242,15 +240,12 @@ pub(super) async fn hand_off(
             return Ok(());
         }
         db.transactionally(|db| {
-            for (tx, mined) in [(&a, a_mined), (&b, None)]
-                .into_iter()
-                .take(1 + usize::from(sent))
-            {
+            for tx in [&a, &b] {
                 zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
                     &bonsai_network(),
                     db,
                     tx,
-                    mined,
+                    None,
                 )?;
                 // Without this record, private status fails the sync while a leg is unmined.
                 super::super::pczt::record_creation_of_fallback_round(db, &bonsai_network(), tx)?;
@@ -264,8 +259,7 @@ pub(super) async fn hand_off(
 
 /// Hands off account `id`'s TEX payments whose leg A the server accepted or mined
 /// but whose leg B the ordinary wallet doesn't hold yet. Past expiry, B can't be
-/// sent, so a mined A is recorded alone and its coins at the ephemeral address
-/// stay visible.
+/// sent, so a mined A is recorded with B unsent and left to `reconcile_mined`.
 pub(super) async fn hand_off_pending(
     path: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -276,7 +270,7 @@ pub(super) async fn hand_off_pending(
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     let pending = conn
         .prepare(
-            "SELECT proposal_id, expired, mined FROM (
+            "SELECT proposal_id, expired FROM (
                SELECT m.proposal_id, m.txid, m.submitted,
                       p.expiry_height>0 AND p.expiry_height<=?2 AS expired, x.mined_height AS mined
                FROM ext_vizor_bonsai_payments m
@@ -290,12 +284,12 @@ pub(super) async fn hand_off_pending(
         )
         .map_err(error)?
         .query_map(params![id.expose_uuid(), u32::from(tip)], |r| {
-            Ok((r.get::<_, Uuid>(0)?, r.get::<_, bool>(1)?, r.get::<_, Option<u32>>(2)?))
+            Ok((r.get::<_, Uuid>(0)?, r.get::<_, bool>(1)?))
         })
         .map_err(error)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(error)?;
-    for (proposal, expired, mined) in pending {
+    for (proposal, expired) in pending {
         // Like other resubmissions, so the payment can't be linked to the sync's traffic.
         let mut isolated = None;
         if !expired && crate::network_privacy::is_tor_desired() {
@@ -312,10 +306,7 @@ pub(super) async fn hand_off_pending(
             (false, Some(isolated)) => Some(isolated),
             (false, None) => Some(&mut *client),
         };
-        // Before expiry A goes in unmined: recorded mined beside a B the wallet may stop
-        // checking, its spent output would look spendable. See `reconcile_mined`.
-        let a_mined = mined.filter(|_| expired).map(BlockHeight::from);
-        if let Err(e) = hand_off(path, channel, proposal, a_mined).await {
+        if let Err(e) = hand_off(path, channel, proposal).await {
             log::warn!("Quantum-Safe: TEX payment not handed off: {e}");
         }
     }
