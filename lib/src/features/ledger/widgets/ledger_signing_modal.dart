@@ -75,16 +75,18 @@ LedgerSigningFailurePresentation ledgerMemoHashUpdateFailure(
   actionLabel: l10n.commonTryAgain,
 );
 
-/// An NU7 or Orchard-to-Ironwood transaction was refused because the app
-/// predates [kLedgerNu7AppVersion]; retrying after an update reads the new
+/// A transaction was refused because the app predates `version`:
+/// [kLedgerNu7AppVersion] for NU7 or Orchard to Ironwood,
+/// [kLedgerNu8AppVersion] for NU8. Retrying after an update reads the new
 /// version.
 LedgerSigningFailurePresentation ledgerAppUpdateFailure(
-  AppLocalizations l10n,
-) => LedgerSigningFailurePresentation(
+  AppLocalizations l10n, {
+  String version = kLedgerNu7AppVersion,
+}) => LedgerSigningFailurePresentation(
   title: l10n.ledgerAppUpdateRequiredTitle,
   statusLabel: l10n.commonActionNeeded,
   actionNeeded: true,
-  message: l10n.ledgerFailureMsgAppUpdateRequired(kLedgerNu7AppVersion),
+  message: l10n.ledgerFailureMsgAppUpdateRequired(version),
   showDeviceAppPrompt: false,
   actionLabel: l10n.commonTryAgain,
 );

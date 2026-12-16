@@ -5,12 +5,11 @@ import '../../../providers/sync_provider.dart';
 /// ([ironwoodOnly]).
 ///
 /// The desktop sidebar shows this same value, so the two cannot disagree.
-/// Transparent funds and funds a pending transaction holds are not part of
-/// it.
-BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) =>
-    ironwoodOnly
-    ? sync.displayIronwoodBalance + sync.displayIronwoodPendingBalance
-    : sync.displayShieldedBalance;
+/// Only self-transfers to the Vault can restore a reserved note here.
+BigInt homeDisplayedBalance(SyncState sync, {required bool ironwoodOnly}) {
+  final rows = sync.homeBalances;
+  return ironwoodOnly ? rows.ironwood : rows.shielded;
+}
 
 // The primary figure and sidebar remain Shielded; public pools have their own rows.
 BigInt homeDisplayedTotalBalance(

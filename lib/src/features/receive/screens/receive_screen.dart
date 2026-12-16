@@ -696,21 +696,15 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                     ledgerPrompt: ledgerPrompt
                         ? LedgerReceivePrompt(
                             error: quantumAddress.error!,
-                            onPrepare: () =>
-                                quantumAddress.error
-                                    is! HardwareAddressPreparationRequired
-                                ? ref.invalidate(
-                                    bonsaiReceiveAddressProvider(account),
+                            onPrepare: () => unawaited(
+                              ref
+                                  .read(
+                                    bonsaiReceiveAddressProvider(
+                                      account,
+                                    ).notifier,
                                   )
-                                : unawaited(
-                                    ref
-                                        .read(
-                                          bonsaiReceiveAddressProvider(
-                                            account,
-                                          ).notifier,
-                                        )
-                                        .prepareAddress(),
-                                  ),
+                                  .retryAddress(),
+                            ),
                           )
                         : null,
                     errorDetails: isShielded

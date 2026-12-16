@@ -232,7 +232,7 @@ class _MobileSendStatusScreenState
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
     final txid = outcome.txid;
-    if (outcome.pendingLedgerPayment &&
+    if (outcome.pendingQuantumSafePayment &&
         txid != null &&
         txid.isNotEmpty &&
         _phase == _MobileSendStatusPhase.pendingBroadcast) {

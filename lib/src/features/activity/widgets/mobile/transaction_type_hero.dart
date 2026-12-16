@@ -5,8 +5,7 @@ import '../../../../core/widgets/svg_shape_image.dart';
 
 /// The top of a transaction record: the transaction type's icon, the same
 /// one its activity row shows (a paper plane for a send, an arrow down for a
-/// receive, the shield for a shielding), cast in the liquid metal of the
-/// NU7 announcement.
+/// receive, the shield for a shielding), cast in liquid metal.
 ///
 /// Decorative: the title and status below already say what the record is.
 class TransactionTypeHero extends StatelessWidget {

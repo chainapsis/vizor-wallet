@@ -1,6 +1,6 @@
 //! Synthetic eligible notes, but real SDK delegation setup and signing requests.
 //! Do not replace these with a hand-built self-transfer: The device must review the
-//! SDK's zero-value output to a separate voting hotkey and its authorization memo.
+//! SDK's 1-zatoshi output to a separate voting hotkey and its authorization memo.
 
 use orchard::{
     keys::Scope,
@@ -124,13 +124,15 @@ fn build_requests(
                 return Err("SDK fixture must be an unpadded governance action".into());
             }
             let output = actions[0].output();
-            if output.value() != &Some(0)
+            // zcash_voting 5.5.1 pays the hotkey 1 zatoshi from TX1's 1-zatoshi
+            // spend, so Ledger's Zcash app has an output to show.
+            if output.value() != &Some(1)
                 || output.recipient()
                     == &Some(fvk.address_at(0u32, Scope::Internal).to_raw_address_bytes())
                 || output.recipient()
                     == &Some(fvk.address_at(0u32, Scope::External).to_raw_address_bytes())
             {
-                return Err("SDK fixture must pay zero to a separate voting hotkey".into());
+                return Err("SDK fixture must pay 1 zatoshi to a separate voting hotkey".into());
             }
             Ok(request)
         })

@@ -39,6 +39,7 @@ use zcash_protocol::{
 
 pub(crate) mod conversion;
 pub(crate) mod history;
+pub(crate) mod holdings;
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) mod keystone;
 #[cfg(feature = "bonsai-hardware")]
@@ -151,6 +152,11 @@ pub(crate) fn balance_with_pending(
     else {
         return Ok(None);
     };
+    if confirmed.tip.height != u64::from(u32::from(tip))
+        || (pending.tip_height != 0 && confirmed.tip.height != u64::from(pending.tip_height))
+    {
+        return Ok(None);
+    }
     // Only attach hints to the matching balance snapshot. Never let a
     // missing hint invalidate an otherwise usable balance.
     let expected = confirmed.value_pending_spendability.into_u64();
@@ -821,11 +827,7 @@ async fn rebroadcast_pending(
         match crate::wallet::sync_engine::send_transaction_with_status(channel, &raw).await {
             Ok(response) => match super::broadcast::send_response_rejection_error(&response) {
                 None => {
-                    conn.execute(
-                        "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1",
-                        [proposal],
-                    )
-                    .map_err(error)?;
+                    mark_submitted(&conn, proposal)?;
                 }
                 Some(rejection) => log::warn!("Quantum-Safe: rebroadcast failed: {rejection}"),
             },
@@ -939,13 +941,16 @@ impl Device {
 /// Quotes a payment of `amount` from the shortest prefix of `source` that covers it, or
 /// a Max payment (`None`) from every coin, and drops the coins it leaves unspent.
 ///
-/// When a `device` signs, Max spends the longest prefix whose payment the device signs
+/// Vault Max previews the full balance when it fits both the device and relay limits. Otherwise
+/// it offers the highest net amount the device can sign, preferring fewer inputs on ties.
+/// When a `device` signs, ordinary Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
 /// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
 fn select_quote(
     source: &mut Inputs,
     amount: Option<Zatoshis>,
     device: Option<Device>,
+    max_scope: MaxScope,
     quote: impl Fn(&[SelectedCoin], PaymentAmount) -> Result<QuotedPayment, payment::PaymentError>,
 ) -> Result<QuotedPayment, WalletFailure> {
     let failed = |e: payment::PaymentError| format!("Quantum-Safe payment: {e:?}").into();
@@ -953,10 +958,21 @@ fn select_quote(
     // A longer prefix never needs less room, so the first one that doesn't fit ends the
     // search. A prefix too small to pay its own fee may still precede one that fits.
     let signable_max = |device: Device| {
-        let mut best = None;
+        let mut best: Option<(usize, QuotedPayment)> = None;
         for end in 1..=source.selected.len() {
             match quote(&source.selected[..end], PaymentAmount::Max) {
-                Ok(q) if device.signs(&q.pczt, true) => best = Some((end, q)),
+                Ok(q) if device.signs(&q.pczt, true) => {
+                    // An extra input can cost more than it adds. The first prefix
+                    // reaching the best net amount also quotes it exactly without
+                    // change. Keep ordinary Send's longest-prefix selection.
+                    if max_scope == MaxScope::Signable
+                        || best
+                            .as_ref()
+                            .is_none_or(|(_, prev)| q.recipient_value > prev.recipient_value)
+                    {
+                        best = Some((end, q));
+                    }
+                }
                 Err(payment::PaymentError::TooLarge) if best.is_some() => break,
                 Ok(_) => break,
                 Err(payment::PaymentError::InsufficientFunds) => {}
@@ -973,11 +989,15 @@ fn select_quote(
         // A large wallet can exceed the transaction size limit before we get
         // a PCZT to check against the device. Try smaller prefixes in that case.
         match all {
-            Ok(q) if device.signs(&q.pczt, true) => return Ok(q),
+            Ok(q) if device.signs(&q.pczt, max_scope == MaxScope::Signable) => return Ok(q),
             Ok(_) | Err(payment::PaymentError::TooLarge) => {}
             Err(e) => return Err(failed(e)),
         }
         let (end, max) = signable_max(device)?;
+        if max_scope == MaxScope::Vault {
+            // Include the device name so Vault can explain the cap before review.
+            return Err(signer_limit(device, end, source.selected.len(), &max));
+        }
         source.truncate(end);
         return Ok(max);
     };
@@ -998,8 +1018,8 @@ fn select_quote(
     Err(insufficient())
 }
 
-/// The refusal of a payment that needs `needed` coins when `device` signs at most
-/// `coins`, whose Max payment is `max`.
+/// A payment needing `needed` coins could not be quoted or signed.
+/// The suggested payment `max` uses `coins` inputs.
 fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
     let limit = SignerLimit {
         device: device.name(),
@@ -1158,13 +1178,18 @@ fn require_live_index(
         .ok_or("Invalid chain height")?;
     require_index(path, id, height.into())?;
     let conn = open_readonly_conn(path)?;
-    let hash: Vec<u8> = conn
+    // Discovery can index the live tip before the wallet scans that block.
+    let Some(hash) = conn
         .query_row(
             "SELECT hash FROM blocks WHERE height=?1",
             [live.height],
-            |r| r.get(0),
+            |r| r.get::<_, Vec<u8>>(0),
         )
-        .map_err(error)?;
+        .optional()
+        .map_err(error)?
+    else {
+        return Err(SYNC_REQUIRED.into());
+    };
     if live.hash.len() != 32 || live.hash != hash {
         return Err(TIP_MISMATCH.into());
     }
@@ -1179,63 +1204,12 @@ enum Funding {
     Pq,
 }
 
-/// Mainnet uses ZIP 317 revision 3 at NU8. Keep the previous fee floor
-/// for test networks with older relays. Common discounts PQ bytes
-/// even with a custom divisor. Set the minimum for the *selected* coins so
-/// quote, Max and signing all use the same fee. A PQ spend returns change
-/// to a spent key, so only a shielded recipient adds two padded actions.
-fn transparent_fee_rule(
-    height: BlockHeight,
-    inputs: &[SelectedCoin],
-    recipient: &Destination,
-) -> Result<FeeRule, payment::PaymentError> {
-    use zcash_primitives::transaction::{
-        fees::zip317::{
-            GRACE_ACTIONS, P2PKH_STANDARD_INPUT_SIZE, P2PKH_STANDARD_OUTPUT_SIZE,
-            TRANSPARENT_INPUT_BYTES_PER_ACTION,
-        },
-        pq::{pq_input_size, single_key_script_sig_len},
-    };
-
-    if bonsai_network() == WalletNetwork::Main {
-        return shielded::rule(height).map_err(|_| payment::PaymentError::Build);
-    }
-
-    let mut bytes = 0;
-    for input in inputs {
-        bytes += match input {
-            SelectedCoin::Legacy { .. } => P2PKH_STANDARD_INPUT_SIZE,
-            SelectedCoin::PqTransparent {
-                coin, public_key, ..
-            } => {
-                let body = transparent::pq::single_key::body(coin.parameters(), public_key)
-                    .map_err(|_| payment::PaymentError::InvalidInput)?;
-                pq_input_size(single_key_script_sig_len(coin.parameters(), body.0.len()))
-            }
-            _ => return Err(payment::PaymentError::InvalidInput),
-        };
-    }
-    let shielded = if matches!(recipient, Destination::Ironwood { .. }) {
-        2
-    } else {
-        0
-    };
-    let actions = bytes.div_ceil(P2PKH_STANDARD_INPUT_SIZE) + shielded;
-    FeeRule::non_standard(
-        Zatoshis::const_from_u64(crate::wallet::fees::marginal_fee(&bonsai_network(), height)),
-        GRACE_ACTIONS.max(actions),
-        TRANSPARENT_INPUT_BYTES_PER_ACTION,
-        P2PKH_STANDARD_OUTPUT_SIZE,
-    )
-    .ok_or(payment::PaymentError::Build)
-}
-
-/// Vault Max previews the net balance before checking the exact amount
-/// against the device. Ordinary Send still fills a signable amount directly.
+/// Vault reports a capped quote with its signer limit. Ordinary Send
+/// returns the signable quote directly and reserves room for change.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MaxScope {
     Signable,
-    FullBalance,
+    Vault,
 }
 
 fn plan(
@@ -1292,6 +1266,7 @@ fn plan(
     if let (Some(v), Some((_, fee))) = (value, tex) {
         value = Some((v + fee).ok_or("Amount overflow")?);
     }
+    let fee_rule = shielded::rule(height)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
             path,
@@ -1317,11 +1292,8 @@ fn plan(
         let quote = select_quote(
             &mut source,
             value,
-            if max_scope == MaxScope::FullBalance && value.is_none() && reserve.is_none() {
-                None
-            } else {
-                device
-            },
+            device,
+            max_scope,
             |selected, payment_amount| {
                 payment::propose(
                     &bonsai_network(),
@@ -1333,7 +1305,7 @@ fn plan(
                         .is_none()
                         .then_some(change.as_ref())
                         .flatten(),
-                    &transparent_fee_rule(height, selected, &recipient)?,
+                    &fee_rule,
                 )
             },
         )?;
@@ -1510,7 +1482,7 @@ pub(crate) fn quote_vault_max(
         "quantum_safe_only" => Funding::Pq,
         _ => return Err("Expected an explicit vault funding pool".into()),
     };
-    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::FullBalance)?;
+    let (q, _, _) = plan(path, uuid, to, None, None, funding, MaxScope::Vault)?;
     Ok((q.recipient_value.into_u64(), q.fee.into_u64()))
 }
 
@@ -1685,6 +1657,17 @@ pub(super) fn claim_execution(
         request: r.clone(),
         on_drop: Some(RequestState::DiscardOnly),
     }))
+}
+
+/// Whether a failed execution left `handle` ready for another attempt with the
+/// same reviewed proposal. `execute_in_context` decides which failures do.
+#[cfg(feature = "bonsai-hardware")]
+fn reopened(handle: u64) -> bool {
+    REQUESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&handle)
+        .is_some_and(|r| r.state == RequestState::Ready)
 }
 
 impl Drop for ExecutionClaim {
@@ -1973,6 +1956,15 @@ enum BroadcastChannel {
     Reconnect,
 }
 
+fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), String> {
+    conn.execute(
+        "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1 AND submitted=0",
+        [proposal],
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
 async fn execute_in_context(
     url: &str,
     handle: u64,
@@ -1989,19 +1981,25 @@ async fn execute_in_context(
 ) -> Result<send::ExecuteProposalResult, String> {
     let path = r.path.as_str();
     let total_count = 1 + u32::from(r.tex.is_some());
-    // Like other sends, a payment's check and broadcast use their own Tor circuit.
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+    let connected = async {
+        // Like other sends, a payment's check and broadcast use their own Tor circuit.
+        let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        zcash_client_backend::pq_transparent::history::check_index(
+            &mut client,
+            bonsai_network().network_type(),
+        )
         .await
         .map_err(error)?;
-    zcash_client_backend::pq_transparent::history::check_index(
-        &mut client,
-        bonsai_network().network_type(),
-    )
-    .await
-    .map_err(error)?;
-    let live = crate::wallet::sync_engine::get_latest_block(&mut client)
-        .await
-        .map_err(error)?;
+        let live = crate::wallet::sync_engine::get_latest_block(&mut client)
+            .await
+            .map_err(error)?;
+        Ok::<_, String>((client, live))
+    }
+    .await;
+    // Nothing is stored or sent yet, so a Keystone's signature stays usable.
+    let (mut client, live) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
     let (signed, durable) = tokio::task::block_in_place(move || {
@@ -2012,7 +2010,8 @@ async fn execute_in_context(
             let db = open_wallet_db_for_read(path, bonsai_network())?;
             let index = account(&db, r.account)?;
             let height = target(&db)?;
-            // Only a pre-signing tip race may reuse this reviewed proposal.
+            // Besides a failed connection, only a pre-signing tip race may
+            // reuse this reviewed proposal.
             if let Err(e) = require_live_index(path, r.account, &live) {
                 if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
                     *on_drop = Some(RequestState::Ready);
@@ -2129,6 +2128,12 @@ async fn execute_in_context(
     };
     if let Some(message) = &message {
         log::warn!("Quantum-Safe: first broadcast failed: {message}");
+    } else if let Err(e) = with_wallet_db_write_lock("bonsai.mark_submitted", || {
+        let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
+        mark_submitted(&conn, r.durable_id)
+    }) {
+        // A local bookkeeping failure must not turn a successful send into a retry.
+        log::warn!("Quantum-Safe: failed to record submission: {e}");
     }
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;

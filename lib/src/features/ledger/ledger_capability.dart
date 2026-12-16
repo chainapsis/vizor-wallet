@@ -8,16 +8,21 @@ import '../../rust/wallet/ledger.dart' show LedgerAppSupport;
 import '../quantum_safe/quantum_safe_hardware.dart'
     show bonsaiHardwareEnabledProvider;
 
+/// Device-reported name of the Ledger app for Bonsai Testnet and Regtest.
+const kLedgerZcashTestAppName =
+    'Zcash Test'; // l10n-ignore: device-reported product name
+
 /// What Vizor may ask a connected Ledger Zcash app to do, by app version.
 /// Transaction budgets are enforced by Rust `ledger/limits.rs`;
 /// see `docs/ledger/limitations.md` for the full support/enforcement map.
 ///
-/// | Version   | New account | Signing | Memo shown as a hash | NU7 branch, Orchard to Ironwood |
-/// |-----------|-------------|---------|----------------------|---------------------------------|
-/// | < 3.9.3   | refused     | refused | —                    | —                               |
-/// | 3.9.3     | refused     | yes     | refused              | refused                         |
-/// | 3.9.4     | yes         | yes     | yes                  | refused                         |
-/// | >= 3.10.0 | yes         | yes     | yes                  | yes                             |
+/// | Version   | New account | Signing | Memo shown as a hash | NU7 branch, Orchard to Ironwood | NU8 branch |
+/// |-----------|-------------|---------|----------------------|---------------------------------|------------|
+/// | < 3.9.3   | refused     | refused | —                    | —                               | —          |
+/// | 3.9.3     | refused     | yes     | refused              | refused                         | refused    |
+/// | 3.9.4     | refused     | yes     | yes                  | refused                         | refused    |
+/// | 3.10–3.11 | refused     | yes     | yes                  | yes                             | refused    |
+/// | >= 3.12.0 | yes         | yes     | yes                  | yes                             | yes        |
 ///
 /// The app shows a memo as text only when every byte is printable ASCII, and
 /// as a hash otherwise.
@@ -42,10 +47,29 @@ const ledgerMemoHashUnsupportedError =
 /// latest firmware.
 const kLedgerNu7AppVersion = '3.10.0';
 
+/// The app can reproduce the entered unified address from output metadata.
+const kLedgerUserAddressAppVersion = '3.11.0';
+
+bool ledgerSupportsUserAddress(String? appVersion) =>
+    appVersion != null && _atLeast(appVersion, kLedgerUserAddressAppVersion);
+
+bool ledgerDefersOutputRefusal(String? appVersion) =>
+    appVersion != null && _atLeast(appVersion, '3.11.1');
+
 /// Shown when Rust refuses either for an older app. Keep this identical to
 /// `LEDGER_APP_UPDATE_REQUIRED` in `rust/src/wallet/ledger/parse.rs`.
 const ledgerAppUpdateRequiredError =
     'Update your Ledger and its Zcash app to $kLedgerNu7AppVersion or newer ' // l10n-ignore: matches the Rust error; shown via ledgerFailureMsgAppUpdateRequired
+    'in Ledger Wallet.';
+
+/// Before this version the app rejects the NU8 consensus branch.
+const kLedgerNu8AppVersion = '3.12.0';
+
+/// Shown when Rust refuses an NU8 transaction for an older app. Keep this
+/// identical to `LEDGER_NU8_APP_UPDATE_REQUIRED` in
+/// `rust/src/wallet/ledger/parse.rs`.
+const ledgerNu8AppUpdateRequiredError =
+    'Update your Ledger and its Zcash app to $kLedgerNu8AppVersion or newer ' // l10n-ignore: matches the Rust error; shown via ledgerFailureMsgAppUpdateRequired
     'in Ledger Wallet.';
 
 /// Shown when Rust refuses a transaction that keeps change in Orchard: the app
@@ -56,9 +80,20 @@ const ledgerOrchardChangeUnsupportedError =
     "Ledger can't sign a transaction that keeps change in Orchard. Migrate " // l10n-ignore: matches the Rust error; shown via ledgerFailureMsgOrchardChange
     'your Orchard balance to Ironwood first.';
 
-/// Accounts connected from now on start without the 3.9.3 memo limit; those
-/// connected earlier keep signing from [kMinimumLedgerZcashAppVersion].
-const kMinimumLedgerZcashAppVersionForNewAccounts = kLedgerMemoHashAppVersion;
+/// New accounts must be able to sign on NU8. Existing accounts keep their
+/// transaction-specific signing checks.
+const kMinimumLedgerZcashAppVersionForNewAccounts = kLedgerNu8AppVersion;
+
+/// Later releases may support Bonsai. Only the device can confirm support.
+bool ledgerCanRequestBonsaiKey(String version) {
+  final parsed = _parseVersion(version);
+  return parsed != null &&
+      _compareVersion(parsed, _parseVersion('3.12.0')!) > 0;
+}
+
+class LedgerBonsaiUpdateRequired implements Exception {
+  const LedgerBonsaiUpdateRequired();
+}
 
 /// Ledger's device-review budget, shared by the supported 3.9.3 to 3.10.0 apps.
 /// This is independent of the 32-action budget per shielded pool: internal
@@ -79,6 +114,9 @@ bool ledgerSupportsMemoHash(String? appVersion) =>
 bool ledgerSupportsNu7Branch(String? appVersion) =>
     appVersion != null && _atLeast(appVersion, kLedgerNu7AppVersion);
 
+bool ledgerSupportsNu8Branch(String? appVersion) =>
+    appVersion != null && _atLeast(appVersion, kLedgerNu8AppVersion);
+
 /// What the Rust signing entry points may send to the app at `appVersion`.
 LedgerAppSupport ledgerAppSupport(String? appVersion) {
   final fromNu7App = ledgerSupportsNu7Branch(appVersion);
@@ -86,14 +124,29 @@ LedgerAppSupport ledgerAppSupport(String? appVersion) {
     memoHash: ledgerSupportsMemoHash(appVersion),
     nu7Branch: fromNu7App,
     orchardToIronwood: fromNu7App,
+    userAddress: ledgerSupportsUserAddress(appVersion),
+    nu8Branch: ledgerSupportsNu8Branch(appVersion),
   );
 }
 
 bool isLedgerMemoHashUnsupported(Object error) =>
     error.toString().contains(ledgerMemoHashUnsupportedError);
 
+/// The app version that Rust's update refusal names, or null for any other
+/// error.
+String? ledgerAppUpdateRequiredVersion(Object error) {
+  final message = error.toString();
+  if (message.contains(ledgerNu8AppUpdateRequiredError)) {
+    return kLedgerNu8AppVersion;
+  }
+  if (message.contains(ledgerAppUpdateRequiredError)) {
+    return kLedgerNu7AppVersion;
+  }
+  return null;
+}
+
 bool isLedgerAppUpdateRequired(Object error) =>
-    error.toString().contains(ledgerAppUpdateRequiredError);
+    ledgerAppUpdateRequiredVersion(error) != null;
 
 bool isLedgerOrchardChangeUnsupported(Object error) =>
     error.toString().contains(ledgerOrchardChangeUnsupportedError);
