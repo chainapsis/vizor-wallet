@@ -258,6 +258,24 @@ pub(crate) fn evict_db(path: &str) {
 #[path = "history_pages/tests.rs"]
 mod tests;
 
+/// The account's history bases, without each Vault TEX payment's leg B, which its
+/// Vault payment row stands for.
+fn read_bases(
+    tx: &rusqlite::Connection,
+    path: &str,
+    network: WalletNetwork,
+    account: AccountUuid,
+) -> Result<Vec<TxBase>, String> {
+    #[allow(unused_mut)]
+    let mut bases = read_history_bases_with_claim_state(tx, path, network, account)?;
+    #[cfg(feature = "bonsai-regtest")]
+    {
+        let hidden = super::super::bonsai::history::tex_payments(tx, account)?;
+        bases.retain(|b| !hidden.contains(&b.txid));
+    }
+    Ok(bases)
+}
+
 fn with_snapshot<T>(
     path: &str,
     network: WalletNetwork,
@@ -311,7 +329,7 @@ fn with_snapshot<T>(
             if !rebase_unchanged_summary {
                 return Ok(None);
             }
-            let bases = read_history_bases_with_claim_state(&tx, path, network, account)?;
+            let bases = read_bases(&tx, path, network, account)?;
             if bases != saved.bases || quantum_rows(&tx, network, account)? != saved.quantum {
                 return Ok(None);
             }
@@ -335,13 +353,7 @@ fn with_snapshot<T>(
         saved.id = next_snapshot_id();
         saved.refresh_on_next_index = false;
     } else if snapshot.as_ref().is_none_or(|s| s.version != version) {
-        #[allow(unused_mut)]
-        let mut bases = read_history_bases_with_claim_state(&tx, path, network, account)?;
-        #[cfg(feature = "bonsai-regtest")]
-        {
-            let hidden = super::super::bonsai::history::tex_payments(&tx, account)?;
-            bases.retain(|b| !hidden.contains(&b.txid));
-        }
+        let bases = read_bases(&tx, path, network, account)?;
         let mut order: Vec<_> = (0..bases.len()).collect();
         order.sort_by_cached_key(|&i| std::cmp::Reverse(bases[i].history_sort_key()));
         let by_txid = bases

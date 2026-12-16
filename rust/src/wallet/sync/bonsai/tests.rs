@@ -2619,6 +2619,30 @@ async fn tex_payment_back_after_expiry(
     (f, a_id, b_id, b)
 }
 
+/// An Activity page stays valid across an unrelated write once a TEX payment's leg B
+/// is in the ordinary wallet, which the page index leaves out.
+#[tokio::test(flavor = "multi_thread")]
+async fn activity_snapshot_survives_a_write_beside_a_tex_payment() {
+    let (f, a, _, _) = tex_payment_back_after_expiry().await;
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let index =
+        super::super::transactions::history_pages::index(f.path(), WalletNetwork::Regtest, id)
+            .unwrap();
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated_write(x)")
+        .unwrap();
+    let page = super::super::transactions::history_pages::rows(
+        f.path(),
+        WalletNetwork::Regtest,
+        id,
+        &index.snapshot_id,
+        &[hex::encode(a.as_ref())],
+    )
+    .unwrap();
+    assert!(!page.stale);
+}
+
 /// Runs the Vault's pending-payment pass for `f`'s account against `url`.
 async fn rebroadcast_against(f: &Fixture, url: &str) {
     let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
