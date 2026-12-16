@@ -20,6 +20,7 @@ import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.d
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
@@ -31,10 +32,15 @@ const _recipient = 'u1recipient000000000000000000000000000000';
 
 void main() {
   final rustApi = _ProposalRustApi();
+  SendBroadcastOutcome? lastOutcome;
   setUpAll(() => RustLib.initMock(api: rustApi));
   tearDownAll(RustLib.dispose);
 
   setUp(() async {
+    _syncSteps.clear();
+    rustApi.finished.clear();
+    rustApi.tipRaces = 0;
+    rustApi.pqHistoryBehind = false;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
     addTearDown(() => root.delete(recursive: true));
@@ -61,6 +67,9 @@ void main() {
           ),
           accountProvider.overrideWith(_FakeAccountNotifier.new),
           appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
+          quantumSafeDiscoveryProvider.overrideWith(
+            (ref) => _FakeDiscovery(ref, rustApi),
+          ),
           syncProvider.overrideWith(_FakeSyncNotifier.new),
           ledgerSignedOperationServiceProvider.overrideWithValue(
             _FakeLedgerSignedOperationService(status),
@@ -79,19 +88,21 @@ void main() {
       ),
     );
     await tester.pump();
+    final isDeposit = flowKind == SendFlowKind.quantumSafeMoveIn;
     final args = SendReviewArgs(
       proposalId: BigInt.one,
       sendFlowId: 'test-send-flow',
       proposalAccountUuid: _account,
       address: _recipient,
-      addressType: 'unified',
+      addressType: isDeposit ? 'quantum_safe' : 'unified',
+      fundingPool: isDeposit ? 'ironwood' : null,
       amountZatoshi: BigInt.from(100000),
       feeZatoshi: BigInt.from(10000),
       needsSaplingParams: false,
       flowKind: flowKind,
       isPaymentRequest: isPaymentRequest,
     );
-    await tester.runAsync(
+    lastOutcome = await tester.runAsync(
       () => runSendBroadcast(
         ref: widgetRef,
         l10n: testL10n,
@@ -146,15 +157,35 @@ void main() {
     'submits the same signature again',
     (tester) async {
       rustApi.tipRaces = 1;
-      _catchUps = 0;
       final store = await broadcast(tester, keystone: true, quantumSafe: true);
 
-      expect(_catchUps, 1);
+      expect(_syncSteps, [('wallet', _account), ('pq', _account)]);
       expect(rustApi.finished, [
         [9, 9],
         [9, 9],
       ]);
       expect(store.records, [(_account, _recipient, true)]);
+    },
+  );
+
+  testWidgets(
+    'a Keystone deposit retries the same signature after PQ history catches up',
+    (tester) async {
+      rustApi.pqHistoryBehind = true;
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        flowKind: SendFlowKind.quantumSafeMoveIn,
+      );
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.succeeded);
+      expect(lastOutcome?.txid, 'aa' * 32);
+      expect(_syncSteps, [('wallet', _account), ('pq', _account)]);
+      expect(rustApi.finished, [
+        [9, 9],
+        [9, 9],
+      ]);
     },
   );
 
@@ -242,7 +273,22 @@ class _FakeAppSecurityNotifier extends AppSecurityNotifier {
   String requireSessionPasswordForNativeSecretUse() => 'test-password';
 }
 
-var _catchUps = 0;
+final _syncSteps = <(String, String)>[];
+
+class _FakeDiscovery extends QuantumSafeDiscovery {
+  _FakeDiscovery(super.ref, this.rustApi);
+
+  final _ProposalRustApi rustApi;
+
+  @override
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    _syncSteps.add(('pq', accountUuid));
+    rustApi.pqHistoryBehind = false;
+  }
+}
 
 class _FakeSyncNotifier extends SyncNotifier {
   @override
@@ -259,7 +305,9 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> restartSync() async {}
 
   @override
-  Future<void> catchUpToTip({required String accountUuid}) async => _catchUps++;
+  Future<void> catchUpToTip({required String accountUuid}) async {
+    _syncSteps.add(('wallet', accountUuid));
+  }
 }
 
 class _FakeLedgerSignedOperationService
@@ -355,6 +403,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
 
   /// Quantum-Safe Keystone finishes still to fail with the tip race.
   int tipRaces = 0;
+  bool pqHistoryBehind = false;
   final finished = <List<int>>[];
 
   @override
@@ -366,6 +415,9 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required List<int> signedPczt,
   }) async {
     finished.add(signedPczt);
+    if (pqHistoryBehind) {
+      throw Exception('Sync Quantum-Safe funds before sending');
+    }
     if (tipRaces > 0) {
       tipRaces--;
       throw Exception('Sync Quantum-Safe funds before sending');
