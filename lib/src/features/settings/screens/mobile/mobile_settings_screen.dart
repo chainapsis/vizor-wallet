@@ -8,6 +8,8 @@ import '../../../../core/layout/mobile/mobile_navigation_scope.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
@@ -407,9 +409,10 @@ class MobileSettingsScreen extends ConsumerWidget {
                       _toggleFlipToHide(context, ref, enabled: flipToHide),
                     ),
                   ),
-                  if (donationFeatureEnabledForNetwork(
-                    endpointConfig.networkName,
-                  )) ...[
+                  if (defaultTargetPlatform != TargetPlatform.iOS &&
+                      donationFeatureEnabledForNetwork(
+                        endpointConfig.networkName,
+                      )) ...[
                     const SizedBox(height: AppSpacing.md),
                     _SettingsGroup(
                       title: context.l10n.settingsSectionMisc,

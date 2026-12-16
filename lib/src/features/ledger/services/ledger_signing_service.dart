@@ -7,6 +7,7 @@ import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/ledger.dart' as rust_ledger;
 import '../../../rust/wallet/ledger.dart' show LedgerAppSupport;
 import '../ledger_capability.dart';
+import '../ledger_error_codes.dart';
 import 'ledger_app_readiness_service.dart';
 import 'ledger_connection_service.dart';
 import 'ledger_device_request.dart';
@@ -146,6 +147,7 @@ final ledgerPcztSignerProvider = Provider<LedgerPcztSigner>((ref) {
                   plan: plan,
                   check: check,
                   progress: progress,
+                  appVersion: _readyAppVersion(ref),
                 );
                 check();
                 return rust_ledger.ledgerFinalizeMobilePcztFullSigning(
@@ -214,6 +216,7 @@ LedgerVotingPcztSigner _compactLedgerSigner(Ref ref, {required bool voting}) {
                   pcztBytes: pcztBytes,
                   networkName: networkName,
                   appSupport: ledgerAppSupport(_readyAppVersion(ref)),
+                  appVersion: _readyAppVersion(ref),
                 ),
               ),
         );
@@ -245,6 +248,7 @@ Future<List<rust_ledger.LedgerActionSig>> _signMobileVotingPczt({
   required List<int> pcztBytes,
   required String networkName,
   required LedgerAppSupport appSupport,
+  required String? appVersion,
 }) async {
   check();
   final plan = await rust_ledger.ledgerBuildPcztSigningApduPlan(
@@ -260,6 +264,7 @@ Future<List<rust_ledger.LedgerActionSig>> _signMobileVotingPczt({
     plan: plan,
     check: check,
     progress: progress,
+    appVersion: appVersion,
   );
   check();
   if (voting && ledgerRejectedIronwoodData(plan.commands, responses)) {
@@ -288,6 +293,7 @@ Future<rust_ledger.LedgerSigningEvent> _signUsbWithProgress({
 }) async {
   rust_ledger.LedgerSigningEvent? result;
   var rejectedIronwoodData = false;
+  var reviewing = false;
   await for (final event in rust_ledger.ledgerSignWithProgress(
     dbPath: dbPath,
     accountUuid: accountUuid,
@@ -306,11 +312,16 @@ Future<rust_ledger.LedgerSigningEvent> _signUsbWithProgress({
       if (voting && rejectedIronwoodData) {
         throw LedgerIronwoodDataRejected(error);
       }
-      throw StateError(error);
+      throw ledgerSigningError(
+        StateError(error),
+        appVersion: appVersion,
+        reviewing: reviewing,
+      );
     }
     if (event.phase == 'complete') {
       result = event;
     } else {
+      reviewing = event.phase == 'reviewing';
       progress(event.phase, deviceModel: event.deviceModel);
     }
   }

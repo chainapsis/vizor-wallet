@@ -176,7 +176,8 @@ void main() {
       tester.getSize(
         find.byKey(const ValueKey('mobile_import_review_seed_card')),
       ),
-      const Size(408, 385),
+      // Five rows of 15 words under the card header.
+      const Size(408, 212),
     );
   });
 
@@ -311,12 +312,15 @@ void main() {
     expect(find.text('Review Import'), findsOneWidget);
     expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
     expect(find.text('Confirm & continue'), findsOneWidget);
-    expect(find.text('Clear secret passphrase'), findsOneWidget);
+    expect(find.text('Clear secret passphrase'), findsNothing);
+    expect(find.text('Secret Passphrase'), findsOneWidget);
+    expect(find.text('Clear'), findsOneWidget);
     final clearButton = tester.widget<AppButton>(
       find.byKey(const ValueKey('mobile_import_review_clear')),
     );
-    expect(clearButton.variant, AppButtonVariant.ghost);
-    expect(clearButton.expand, isTrue);
+    expect(clearButton.variant, AppButtonVariant.secondary);
+    expect(clearButton.height, 24);
+    expect(find.text('Add BIP39 Passphrase (Optional)'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('mobile_import_review_seed_card')),
       findsOneWidget,
@@ -325,7 +329,7 @@ void main() {
       tester.getSize(
         find.byKey(const ValueKey('mobile_import_review_seed_card')),
       ),
-      const Size(353, 385),
+      const Size(353, 184),
     );
     expect(find.text('01 caution'), findsNothing);
     expect(find.text('01'), findsOneWidget);
@@ -339,7 +343,7 @@ void main() {
             find.byKey(const ValueKey('mobile_import_review_word_chip_1')),
           )
           .width,
-      90,
+      closeTo(101.66, 0.01),
     );
   });
 
@@ -354,7 +358,7 @@ void main() {
       tester.getSize(
         find.byKey(const ValueKey('mobile_import_review_seed_card')),
       ),
-      const Size(353, 385),
+      const Size(353, 212),
     );
     expect(find.text('15'), findsOneWidget);
     expect(find.text('modify'), findsOneWidget);
@@ -377,7 +381,7 @@ void main() {
             find.byKey(const ValueKey('mobile_import_review_word_chip_1')),
           )
           .width,
-      90,
+      closeTo(101.66, 0.01),
     );
   });
 
@@ -510,7 +514,7 @@ void main() {
       final lastChip = find.byKey(
         const ValueKey('mobile_import_review_word_chip_24'),
       );
-      expect(tester.getSize(firstChip).width, closeTo(85.33, 0.01));
+      expect(tester.getSize(firstChip).width, closeTo(93.33, 0.01));
       expect(
         tester.getBottomRight(lastChip).dy,
         lessThanOrEqualTo(tester.getBottomRight(card).dy),
@@ -523,7 +527,7 @@ void main() {
   ) async {
     await _pumpUseCase(tester, buildMobileImportReviewUseCase);
 
-    await tester.tap(find.text('Clear secret passphrase'));
+    await tester.tap(find.byKey(const ValueKey('mobile_import_review_clear')));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);

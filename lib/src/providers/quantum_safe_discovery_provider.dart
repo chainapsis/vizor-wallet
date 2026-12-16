@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/linux_secret_operation_guard.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/ledger/ledger_capability.dart';
 import '../features/ledger/services/ledger_bonsai_ble.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
@@ -134,6 +135,9 @@ class QuantumSafeDiscovery {
         accountUuid,
         (version, ble) {
           checkEndpoint();
+          if (!ledgerCanRequestBonsaiKey(version)) {
+            throw const LedgerBonsaiUpdateRequired();
+          }
           return ble == null
               ? rust_ledger.ledgerBonsaiRefresh(
                   dbPath: path,

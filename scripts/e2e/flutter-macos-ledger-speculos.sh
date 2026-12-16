@@ -47,6 +47,12 @@ fi
 
 cd "$ROOT_DIR"
 
+if [[ "$SCENARIO_FILTER" == 'imports with Ledger through Speculos' ||
+      "$SCENARIO_FILTER" == 'imports and sends with Ledger through Speculos' ]]; then
+  export VIZOR_LEDGER_E2E_SKIP_VOTING_FIXTURE=true
+else
+  export VIZOR_LEDGER_E2E_SKIP_VOTING_FIXTURE=false
+fi
 echo "preparing isolated Ledger fixture in $FIXTURE_DIR"
 cargo run --manifest-path rust/Cargo.toml --quiet \
   --example ledger_zcash_speculos_poc -- \
@@ -58,22 +64,29 @@ cargo run --manifest-path rust/Cargo.toml --quiet \
   ${migration_fixture_args[@]+"${migration_fixture_args[@]}"}
 
 FIXTURE_UFVK="$(jq -r '.ufvk' "$FIXTURE_JSON")"
+FIXTURE_APP_VERSION="$(jq -er '.appVersion' "$FIXTURE_JSON")"
 FIXTURE_SEED_FINGERPRINT="$(jq -r '.seedFingerprint' "$FIXTURE_JSON")"
 FIXTURE_ACCOUNT_UUID="$(jq -r '.accountUuid' "$FIXTURE_JSON")"
 FIXTURE_TRANSPARENT_ADDRESS="$(jq -r '.transparentAddress' "$FIXTURE_JSON")"
 FIXTURE_TEX_ADDRESS="$(jq -r '.texAddress' "$FIXTURE_JSON")"
 FIXTURE_TEX_STEP_1_PCZT="$(jq -r '.texStep1PcztPath' "$FIXTURE_JSON")"
 FIXTURE_TEX_STEP_2_PCZT="$(jq -r '.texStep2PcztPath' "$FIXTURE_JSON")"
-FIXTURE_VOTING_BUNDLE_1_PCZT="$(jq -r '.votingBundle1PcztPath' "$FIXTURE_JSON")"
-FIXTURE_VOTING_BUNDLE_2_PCZT="$(jq -r '.votingBundle2PcztPath' "$FIXTURE_JSON")"
+FIXTURE_VOTING_BUNDLE_1_PCZT="$(jq -r '.votingBundle1PcztPath // empty' "$FIXTURE_JSON")"
+FIXTURE_VOTING_BUNDLE_2_PCZT="$(jq -r '.votingBundle2PcztPath // empty' "$FIXTURE_JSON")"
 FIXTURE_ORCHARD_TO_IRONWOOD_V6_PCZT="$(jq -r '.orchardToIronwoodV6PcztPath' "$FIXTURE_JSON")"
-FIXTURE_VOTING_BUNDLE_1_ACTION_INDEX="$(jq -r '.votingBundle1ActionIndex' "$FIXTURE_JSON")"
-FIXTURE_VOTING_BUNDLE_2_ACTION_INDEX="$(jq -r '.votingBundle2ActionIndex' "$FIXTURE_JSON")"
+FIXTURE_VOTING_BUNDLE_1_ACTION_INDEX="$(jq -r '.votingBundle1ActionIndex // -1' "$FIXTURE_JSON")"
+FIXTURE_VOTING_BUNDLE_2_ACTION_INDEX="$(jq -r '.votingBundle2ActionIndex // -1' "$FIXTURE_JSON")"
 FIXTURE_PCZT_BASE64="$(base64 -i "$FIXTURE_PCZT" | tr -d '\n')"
 FIXTURE_TEX_STEP_1_PCZT_BASE64="$(base64 -i "$FIXTURE_TEX_STEP_1_PCZT" | tr -d '\n')"
 FIXTURE_TEX_STEP_2_PCZT_BASE64="$(base64 -i "$FIXTURE_TEX_STEP_2_PCZT" | tr -d '\n')"
-FIXTURE_VOTING_BUNDLE_1_PCZT_BASE64="$(base64 -i "$FIXTURE_VOTING_BUNDLE_1_PCZT" | tr -d '\n')"
-FIXTURE_VOTING_BUNDLE_2_PCZT_BASE64="$(base64 -i "$FIXTURE_VOTING_BUNDLE_2_PCZT" | tr -d '\n')"
+FIXTURE_VOTING_BUNDLE_1_PCZT_BASE64=""
+if [[ -n "$FIXTURE_VOTING_BUNDLE_1_PCZT" ]]; then
+  FIXTURE_VOTING_BUNDLE_1_PCZT_BASE64="$(base64 -i "$FIXTURE_VOTING_BUNDLE_1_PCZT" | tr -d '\n')"
+fi
+FIXTURE_VOTING_BUNDLE_2_PCZT_BASE64=""
+if [[ -n "$FIXTURE_VOTING_BUNDLE_2_PCZT" ]]; then
+  FIXTURE_VOTING_BUNDLE_2_PCZT_BASE64="$(base64 -i "$FIXTURE_VOTING_BUNDLE_2_PCZT" | tr -d '\n')"
+fi
 FIXTURE_ORCHARD_TO_IRONWOOD_V6_PCZT_BASE64="$(base64 -i "$FIXTURE_ORCHARD_TO_IRONWOOD_V6_PCZT" | tr -d '\n')"
 FIXTURE_DB_GZIP_BASE64="$(gzip -c "$FIXTURE_DB" | base64 | tr -d '\n')"
 FIXTURE_MIGRATION_DB_GZIP_BASE64=""
@@ -97,6 +110,7 @@ run_flutter_scenario() {
     integration_test/ledger_speculos_desktop_test.dart \
     -d "$FLUTTER_DEVICE" \
     --plain-name "$test_name" \
+    --dart-define=VIZOR_LEDGER_E2E_APP_VERSION="$FIXTURE_APP_VERSION" \
     --dart-define=VIZOR_LEDGER_E2E_UFVK="$FIXTURE_UFVK" \
     --dart-define=VIZOR_LEDGER_E2E_SEED_FINGERPRINT="$FIXTURE_SEED_FINGERPRINT" \
     --dart-define=VIZOR_LEDGER_E2E_ACCOUNT_UUID="$FIXTURE_ACCOUNT_UUID" \

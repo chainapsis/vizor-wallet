@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/widgets/review_info_row.dart';
+import '../../activity/vault_activity.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/sync_provider.dart';
@@ -309,7 +311,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
     final txid = outcome.txid;
-    if (outcome.pendingLedgerPayment &&
+    if (outcome.pendingQuantumSafePayment &&
         txid != null &&
         txid.isNotEmpty &&
         _phase == _SendStatusPhase.pendingBroadcast) {
@@ -405,15 +407,22 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
       _SendStatusPhase.succeeded => SendStatusPhase.completed,
       _SendStatusPhase.failed => SendStatusPhase.failed,
     };
-    final vaultTitle = switch ((widget.args.flowKind, _phase)) {
-      (SendFlowKind.quantumSafeMoveIn, _SendStatusPhase.succeeded) =>
+    final destination = switch (widget.args.flowKind) {
+      SendFlowKind.quantumSafeMoveIn => VaultBalance.vault,
+      SendFlowKind.quantumSafeMoveOut => VaultBalance.shielded,
+      _ => null,
+    };
+    final vaultTitle = switch ((destination, _phase)) {
+      (VaultBalance.vault, _SendStatusPhase.succeeded) =>
         context.l10n.postQuantumDeposited,
-      (SendFlowKind.quantumSafeMoveOut, _SendStatusPhase.succeeded) =>
+      (VaultBalance.shielded, _SendStatusPhase.succeeded) =>
         context.l10n.postQuantumWithdrawn,
-      (SendFlowKind.quantumSafeMoveIn, _SendStatusPhase.failed) =>
+      (VaultBalance.vault, _SendStatusPhase.failed) =>
         context.l10n.postQuantumDepositFailed,
-      (SendFlowKind.quantumSafeMoveOut, _SendStatusPhase.failed) =>
+      (VaultBalance.shielded, _SendStatusPhase.failed) =>
         context.l10n.postQuantumWithdrawFailed,
+      (VaultBalance.vault, _) => context.l10n.activityVaultDepositing,
+      (VaultBalance.shielded, _) => context.l10n.activityVaultWithdrawing,
       _ => null,
     };
     final isDonation = widget.args.flowKind == SendFlowKind.donation;
@@ -549,7 +558,19 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         feeText: _formatFee(widget.args.feeZatoshi),
                         isShieldedRecipient: widget.args.isShielded,
                         recipientAddressType: widget.args.addressType,
-                        recipientRow: isDonation
+                        recipientRow: destination != null
+                            ? ReviewInfoRow(
+                                label: context.l10n.commonTo,
+                                value: destination.nameForReceipt(context.l10n),
+                                leading: ReviewInfoIconCircle(
+                                  iconName: destination.icon,
+                                ),
+                                bottomLeftText:
+                                    context.l10n.sendPaymentRequestYourAccount,
+                                struckThrough:
+                                    statusPhase == SendStatusPhase.failed,
+                              )
+                            : isDonation
                             ? DonationRecipientInfoRow(
                                 struckThrough:
                                     _phase == _SendStatusPhase.failed,
@@ -560,7 +581,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                         noticeText: _phase == _SendStatusPhase.failed
                             ? (_error ?? context.l10n.commonSendFailed)
                             : _statusMessage,
-                        onShowFullAddress: isDonation
+                        onShowFullAddress: isDonation || destination != null
                             ? null
                             : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: () => setState(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_error_codes.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_connection_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
@@ -17,6 +18,44 @@ void main() {
   final api = _Api();
   setUpAll(() => RustLib.initMock(api: api));
   tearDownAll(RustLib.dispose);
+
+  for (final compact in [false, true]) {
+    for (final version in ['3.11.0', '3.11.2']) {
+      test(
+        'USB review refusal on $version is scoped to the signing attempt ($compact)',
+        () async {
+          final c = ProviderContainer(
+            overrides: [
+              appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+              ledgerStaticCapabilityProvider.overrideWithValue(
+                const LedgerCapability.supported(),
+              ),
+              ledgerWalletDbPathProvider.overrideWithValue(
+                () async => '/fixture.db',
+              ),
+              ledgerConnectionServiceProvider.overrideWith(
+                (ref) => _ReadyUsbConnection(ref, version),
+              ),
+            ],
+          );
+          addTearDown(c.dispose);
+          api.failure = 'ledger_status_5501: Device declined';
+          addTearDown(() => api.failure = null);
+          final signing = compact
+              ? c.read(ledgerActionPcztSignerProvider)('account', [1])
+              : c.read(ledgerPcztSignerProvider)('account', [1]);
+          await expectLater(
+            signing,
+            throwsA(
+              version == '3.11.2'
+                  ? isA<LedgerReviewRefused>()
+                  : isA<StateError>(),
+            ),
+          );
+        },
+      );
+    }
+  }
 
   for (final compact in [false, true]) {
     test(
@@ -74,10 +113,15 @@ void main() {
   }
 
   for (final compact in [false, true]) {
-    for (final (version, memoHash, nu7Branch) in [
-      ('3.9.3', false, false),
-      ('3.9.4', true, false),
-      ('3.10.0', true, true),
+    for (final (version, memoHash, nu7Branch, nu8Branch) in [
+      ('3.9.3', false, false, false),
+      ('3.9.4', true, false, false),
+      ('3.10.0', true, true, false),
+      ('3.11.0', true, true, false),
+      ('3.11.1', true, true, false),
+      ('3.11.2', true, true, false),
+      ('3.11.3', true, true, false),
+      ('3.12.0', true, true, true),
     ]) {
       test('USB ${compact ? "action" : "full"} signer tells Rust what '
           'app $version can sign', () async {
@@ -109,6 +153,8 @@ void main() {
             memoHash: memoHash,
             nu7Branch: nu7Branch,
             orchardToIronwood: nu7Branch,
+            userAddress: ledgerSupportsUserAddress(version),
+            nu8Branch: nu8Branch,
           ),
         );
         // The signing session is held to the app readiness verified.
@@ -157,6 +203,7 @@ class _Api extends RustLibApi {
   bool? compact;
   LedgerAppSupport? appSupport;
   String? appVersion;
+  String? failure;
 
   @override
   Stream<LedgerSigningEvent> crateApiLedgerLedgerSignWithProgress({
@@ -178,6 +225,12 @@ class _Api extends RustLibApi {
         signatures: const [],
       ),
       const LedgerSigningEvent(phase: 'reviewing', signatures: []),
+      if (failure != null)
+        LedgerSigningEvent(
+          phase: 'failed',
+          error: failure,
+          signatures: const [],
+        ),
       const LedgerSigningEvent(phase: 'finishing', signatures: []),
       LedgerSigningEvent(
         phase: 'complete',

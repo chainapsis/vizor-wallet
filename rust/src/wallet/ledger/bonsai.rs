@@ -485,7 +485,7 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
         .transparent()
         .outputs()
         .iter()
-        .map(convert_transparent_output)
+        .map(|output| convert_transparent_output(output, global(pczt).coin_type))
         .collect::<Result<Vec<_>, _>>()?;
 
     if let (Some(input), Some(change)) =
@@ -516,7 +516,7 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
         },
         CommandPackets {
             instruction: INS_PCZT_TRANSPARENT_OUTPUT,
-            packets: serialize_transparent_outputs(&transparent_outputs)?,
+            packets: serialize_transparent_outputs(&transparent_outputs, false)?,
             finishes_pczt: false,
         },
     ];
@@ -541,7 +541,7 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
             },
             CommandPackets {
                 instruction: 0x58,
-                packets: super::serializer::serialize_ironwood_bundle(Some(&ironwood))?,
+                packets: super::serializer::serialize_ironwood_bundle(Some(&ironwood), true)?,
                 finishes_pczt: false,
             },
         ]);

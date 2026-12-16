@@ -14,6 +14,8 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_onboarding_routes.dart';
 import 'package:zcash_wallet/src/core/privacy/sensitive_privacy_overlay.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_bip39_passphrase_sheet.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_manual_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_review_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/mobile/mobile_import_screens.dart';
@@ -65,7 +67,14 @@ Widget _entryAppWithBirthdayProbe() {
         builder: (_, state) {
           final args =
               mobileOnboardingPayload(state.extra) as ImportBirthdayArgs;
-          return Scaffold(body: Text('Birthday: ${args.mnemonic}'));
+          return Scaffold(
+            body: Column(
+              children: [
+                Text('Birthday: ${args.mnemonic}'),
+                Text('Passphrase: ${args.bip39Passphrase}'),
+              ],
+            ),
+          );
         },
       ),
     ],
@@ -452,6 +461,164 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Birthday: $_validMnemonic'), findsOneWidget);
+  });
+
+  testWidgets('review adds a BIP39 passphrase and passes it to birthday', (
+    tester,
+  ) async {
+    _mockClipboard(tester, _validMnemonic);
+    await tester.pumpWidget(_entryAppWithBirthdayProbe());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_import_paste')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add BIP39 Passphrase (Optional)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('bip39_passphrase_action')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('mobile_bip39_passphrase_sheet')),
+      findsOneWidget,
+    );
+    expect(find.text('BIP39 Passphrase (Optional)'), findsOneWidget);
+    expect(find.text('1–100 characters'), findsOneWidget);
+    final addButton = find.byKey(
+      const ValueKey('bip39_passphrase_save_button'),
+    );
+    expect(tester.widget<AppButton>(addButton).onPressed, isNull);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('bip39_passphrase_field')),
+        matching: find.byType(EditableText),
+      ),
+      'correct horse battery',
+    );
+    await tester.pump();
+    expect(tester.widget<AppButton>(addButton).onPressed, isNotNull);
+
+    await tester.tap(addButton);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('mobile_bip39_passphrase_sheet')),
+      findsNothing,
+    );
+    expect(
+      find.text('BIP39 Passphrase: correct horse battery'),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_import_review_continue')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Birthday: $_validMnemonic'), findsOneWidget);
+    expect(find.text('Passphrase: correct horse battery'), findsOneWidget);
+  });
+
+  testWidgets('review seed rows grow with large accessibility text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(393, 852),
+          textScaler: TextScaler.linear(2),
+        ),
+        child: _reviewApp(),
+      ),
+    );
+    await tester.pump();
+
+    final chip = tester.getSize(
+      find.byKey(const ValueKey('mobile_import_review_word_chip_1')),
+    );
+    final index = tester.getSize(
+      find.byKey(const ValueKey('mobile_import_review_word_index_1')),
+    );
+    expect(chip.height, greaterThan(24));
+    expect(chip.height, greaterThanOrEqualTo(index.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('BIP39 passphrase sheet shields a typed passphrase', (
+    tester,
+  ) async {
+    final privacyController = SensitivePrivacyOverlayController(
+      initiallySafe: false,
+    );
+    addTearDown(privacyController.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        home: AppTheme(
+          data: AppThemeData.light,
+          child: Scaffold(
+            body: MobileBip39PassphraseSheet(
+              initial: '',
+              privacyOverlayController: privacyController,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // An empty field has nothing to hide, even when unsafe.
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
+
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('bip39_passphrase_field')),
+        matching: find.byType(EditableText),
+      ),
+      'correct horse',
+    );
+    await tester.pump();
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsOneWidget);
+
+    privacyController.markSafe();
+    await tester.pump();
+    expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
+  });
+
+  testWidgets('cancelling the BIP39 passphrase sheet keeps the review empty', (
+    tester,
+  ) async {
+    _mockClipboard(tester, _validMnemonic);
+    await tester.pumpWidget(_entryAppWithBirthdayProbe());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_import_paste')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('bip39_passphrase_action')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('bip39_passphrase_field')),
+        matching: find.byType(EditableText),
+      ),
+      'not saved',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('bip39_passphrase_cancel_button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add BIP39 Passphrase (Optional)'), findsOneWidget);
+    expect(find.textContaining('not saved'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_import_review_continue')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passphrase: '), findsOneWidget);
   });
 
   testWidgets('review releases sensitive visibility after birthday covers it', (
