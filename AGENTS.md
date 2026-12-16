@@ -271,7 +271,7 @@ and refresh/check both copies with `scripts/sync-ios-native-tab-icons.py`.
 A transaction record opens on its type's icon (the one its activity row
 shows, from `activityKindIconName`) cast in liquid metal:
 `TransactionTypeHero` draws `assets/icons/<name>.svg` through `LiquidMetal`
-(`lib/src/core/widgets/liquid_metal.dart`, the NU7 announcement's shader) via
+(`lib/src/core/widgets/liquid_metal.dart`) via
 `SvgShapeImage`, which rasterizes the SVG for the shader's shape. A Gift Card
 record shows the card instead, at 70% of the full card. There are no 3D
 models. Tests hold every `LiquidMetal` still
@@ -523,7 +523,7 @@ with Gift creation; education completion never marks a seed backed up.
 
 A separate mobile reminder that asks new users to back up later is still being
 built (Tony Yoon’s version). Integrate it at `TODO(backup-reminder)` in
-`mobile_home_screen.dart`, beside the NU7 announcement host, and record its
+`mobile_home_screen.dart`, when Home is the visible route, and record its
 rules here when it lands.
 
 ### Gift Card Birthday Verification

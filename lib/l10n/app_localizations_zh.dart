@@ -2181,24 +2181,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get homeNu7FasterBody => '首次确认的平均等待时间从约 75 秒缩短到约 25 秒。';
-
-  @override
-  String get homeNu7FasterTitle => '出块速度提升至约 3 倍';
-
-  @override
-  String get homeNu7GotIt => '知道了';
-
-  @override
-  String get homeNu7ThroughputBody => '网络每个区块可处理的隐私交易数量提升至 2.3 倍。';
-
-  @override
-  String get homeNu7ThroughputTitle => '隐私交易吞吐量提高';
-
-  @override
-  String get homeNu7Title => 'NU7 升级已上线。\n这意味着什么？';
-
-  @override
   String get homePasswordChangeUnverified => '无法确认之前的密码更改。请重试或重新启动 Vizor。';
 
   @override
@@ -3860,16 +3842,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationAnalyzingSemanticsLabel => '正在准备私密迁移计划';
 
   @override
-  String get migrationAnnouncementBody =>
-      'Ironwood 是 Zcash 最新的隐私资金池。\n它是首个经过形式化验证的资金池，\n采用前沿密码学技术。';
-
-  @override
-  String get migrationAnnouncementReleaseNote => '官方发布说明';
-
-  @override
-  String get migrationAnnouncementStart => '开始迁移';
-
-  @override
   String get migrationBackAbout => '关于迁移';
 
   @override
@@ -4533,16 +4505,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobileActionSubmittingScheduled => '正在提交已安排的交易...';
-
-  @override
-  String get migrationMobileAnnouncementBody =>
-      'Zcash 最新的隐私资金池，采用前沿密码学和形式化验证。\n\n你的隐私余额需要迁移到 Ironwood（只需迁移一次）。';
-
-  @override
-  String get migrationMobileAnnouncementOfficial => '官方公告';
-
-  @override
-  String get migrationMobileAnnouncementUpgrade => '升级到 Ironwood';
 
   @override
   String get migrationMobileAttentionContinueTitle => '继续你的迁移';
