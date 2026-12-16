@@ -1362,6 +1362,81 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn stored_payment_stays_pending_when_readback_fails() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "readback").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // Keep the exact bytes, but make the first read as a BLOB fail.
+    conn.execute_batch(
+        "CREATE TRIGGER unreadable AFTER UPDATE OF signed_tx ON pq_transparent_proposals
+         BEGIN UPDATE pq_transparent_proposals SET signed_tx=CAST(NEW.signed_tx AS TEXT)
+         WHERE id=NEW.id; END",
+    )
+    .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "readback",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    assert!(result.txids.is_empty());
+    assert_eq!(server.count("/SendTransaction"), 0);
+    assert!(!REQUESTS.lock().unwrap().contains_key(&p.proposal_id));
+    conn.execute_batch(
+        "DROP TRIGGER unreadable;
+         UPDATE pq_transparent_proposals SET signed_tx=CAST(signed_tx AS BLOB)",
+    )
+    .unwrap();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    rebroadcast_pending(
+        f.path(),
+        &mut server.client.clone(),
+        &server.url,
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(server.count("/SendTransaction"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stored_payment_stays_pending_when_the_account_changes_before_submission() {
+    let f = Fixture::new();
+    let p = propose(f.path(), &f.uuid, &f.address, 100_000, "account").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER switch_account AFTER UPDATE OF txid ON ext_vizor_bonsai_payments
+         BEGIN UPDATE accounts SET account_kind=1, has_spend_key=0,
+             hd_seed_fingerprint=NULL, hd_account_index=NULL; END",
+    )
+    .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "account",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "pending_broadcast");
+    assert_eq!(
+        result.message.as_deref(),
+        Some("Account has no software signer")
+    );
+    assert_eq!(result.txids.len(), 64);
+    assert_eq!(server.count("/SendTransaction"), 0);
+    assert!(!REQUESTS.lock().unwrap().contains_key(&p.proposal_id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn signed_metadata_failure_stays_pending_and_retries_identical_bytes() {
     let f = Fixture::new();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "stored").unwrap();

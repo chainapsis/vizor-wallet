@@ -1894,10 +1894,11 @@ async fn execute_in_context(
         .map_err(error)?;
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
-    let (signed, durable) = tokio::task::block_in_place(move || {
+    let (signed, stored, txid) = tokio::task::block_in_place(move || {
         let _network = crate::wallet::network::enter_pq_network(r.network);
         let flow = r.flow.as_str();
-        let mut durable = None;
+        let mut stored = false;
+        let mut txid = String::new();
         let signed = (|| {
             let db = open_wallet_db_for_read(path, bonsai_network())?;
             let index = account(&db, r.account)?;
@@ -1924,6 +1925,9 @@ async fn execute_in_context(
                 }
                 db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
                     .map_err(error)?;
+                // Sync can rebroadcast as soon as the SDK commits. Even if we
+                // cannot read the transaction ID yet, this payment is pending.
+                stored = true;
                 // Extraction creates a binding signature. Always use the first bytes
                 // committed by the SDK, including on this initial network attempt.
                 let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -1937,29 +1941,26 @@ async fn execute_in_context(
                 let signed =
                     Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
                         .map_err(error)?;
-                durable = Some((signed.txid().to_string(), raw.clone()));
+                txid = signed.txid().to_string();
                 conn.execute("UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",params![r.durable_id,hex::encode(signed.txid().as_ref())]).map_err(error)?;
                 Ok::<_, String>(raw)
             })
         })();
-        (signed, durable)
+        (signed, stored, txid)
     });
+    let pending = |message| send::ExecuteProposalResult {
+        txids: txid.clone(),
+        status: "pending_broadcast".into(),
+        broadcasted_count: 0,
+        total_count: 1,
+        message: Some(message),
+        notices: vec![],
+        broadcast_failure_kind: Some("unknown".into()),
+    };
     let raw = match signed {
         Ok(raw) => raw,
-        Err(e) => {
-            if let Some((txid, _)) = durable {
-                return Ok(send::ExecuteProposalResult {
-                    txids: txid,
-                    status: "pending_broadcast".into(),
-                    broadcasted_count: 0,
-                    total_count: 1,
-                    message: Some(e),
-                    notices: vec![],
-                    broadcast_failure_kind: Some("unknown".into()),
-                });
-            }
-            return Err(e);
-        }
+        Err(e) if stored => return Ok(pending(e)),
+        Err(e) => return Err(e),
     };
     // Ledger signing can leave the preflight connection idle for several minutes.
     // A connection failure here must leave the saved payment pending, just like a
@@ -1974,25 +1975,17 @@ async fn execute_in_context(
                     .map_err(error)?;
             }
         }
-        checked_for_broadcast(path, r.account, r.durable_id, &mut client).await
+        checked_for_broadcast(path, r.account, r.durable_id, &mut client).await?;
+        // A session or account change still stops this submission. It cannot
+        // undo the signed payment the wallet has already saved.
+        proposal_locks::require_active_session()?;
+        account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
+        Ok::<_, String>(())
     }
     .await;
     if let Err(e) = check {
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-            .map_err(error)?;
-        return Ok(send::ExecuteProposalResult {
-            txids: tx.txid().to_string(),
-            status: "pending_broadcast".into(),
-            broadcasted_count: 0,
-            total_count: 1,
-            message: Some(e.to_string()),
-            notices: vec![],
-            broadcast_failure_kind: Some("unknown".into()),
-        });
+        return Ok(pending(e));
     }
-    // Recheck session/account after signing and before the first network submission.
-    proposal_locks::require_active_session()?;
-    account(&open_wallet_db_for_read(path, bonsai_network())?, r.account)?;
     let response =
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
     // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
@@ -2013,10 +2006,8 @@ async fn execute_in_context(
         // A local bookkeeping failure must not turn a successful send into a retry.
         log::warn!("Quantum-Safe: failed to record submission: {e}");
     }
-    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        .map_err(error)?;
     Ok(send::ExecuteProposalResult {
-        txids: tx.txid().to_string(),
+        txids: txid,
         status: if message.is_none() {
             "broadcasted"
         } else {

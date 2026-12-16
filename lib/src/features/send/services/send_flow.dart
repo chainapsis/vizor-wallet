@@ -1435,6 +1435,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
             endpoint: endpointPreference,
           );
         }
+        // The signed payment is now stored, even when its ID is not yet
+        // available. Sync owns any further attempts.
+        proposalReleased = true;
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = false;
@@ -1693,7 +1696,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     }
 
     final canReadProviders =
-        owner.mounted || (!ledgerStarted && !secretGuard.enabled);
+        owner.mounted ||
+        (keystone == null && !ledgerStarted && !secretGuard.enabled);
     if (canReadProviders &&
         ledger == null &&
         !broadcastComplete &&

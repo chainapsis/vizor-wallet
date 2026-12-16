@@ -385,6 +385,26 @@ void main() {
     expect(rustApi.discarded, [(BigInt.one, 'test-send-flow')]);
   });
 
+  testWidgets(
+    'a saved Keystone payment without a transaction ID stays pending',
+    (tester) async {
+      final store = await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        status: 'pending_broadcast',
+      );
+      expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+      expect(lastOutcome?.statusMessage, testL10n.sendBroadcastLocalRetry);
+      expect(lastOutcome?.txid, isNull);
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(lastOutcome?.proposalConsumed, isTrue);
+      expect(rustApi.finished, hasLength(1));
+      expect(rustApi.discarded, isEmpty);
+      expect(store.records, isEmpty);
+    },
+  );
+
   testWidgets('a completed software send records its recipient', (
     tester,
   ) async {
@@ -573,7 +593,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
 
   ExecuteProposalResult get _executed => ExecuteProposalResult(
     notices: const [],
-    txids: 'aa' * 32,
+    txids: status == 'pending_broadcast' ? '' : 'aa' * 32,
     status: status,
     broadcastedCount: status == 'broadcasted' ? 1 : 0,
     totalCount: 1,
