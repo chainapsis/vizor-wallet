@@ -591,10 +591,11 @@ fn ledger_tex_limit_offers_the_tex_amount() {
     let f = Fixture::with_coins(true, 33);
     let to = super::super::tests::tex_address();
     let (amount, _) = quote_pq(f.path(), &f.uuid, &to, None).unwrap();
-    let (full, _) = quote_vault_max(f.path(), &f.uuid, &to, "quantum_safe_only").unwrap();
-    let Err(failure) = quote_pq(f.path(), &f.uuid, &to, Some(full)) else {
+    let capped = quote_vault_max(f.path(), &f.uuid, &to, "quantum_safe_only").unwrap_err();
+    let Err(failure) = quote_pq(f.path(), &f.uuid, &to, Some(amount + 1)) else {
         panic!("A 33-input payment should fail before review");
     };
+    assert_eq!(capped.code, failure.code);
     assert!(matches!(
         failure.code,
         Some(FailureCode::QuantumSafeSignerLimit(SignerLimit { sendable_zatoshi, .. }))
