@@ -23,27 +23,6 @@ use crate::wallet::{db::open_wallet_db_with_timeout, network::WalletNetwork};
 
 use super::SYNC_DB_BUSY_TIMEOUT;
 
-/// Serialize a complete v5 transaction so the broadcast check reaches branch lookup.
-pub(crate) fn broadcast_tx(branch: zcash_protocol::consensus::BranchId) -> Vec<u8> {
-    use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
-
-    let tx = TransactionData::<Authorized>::from_parts(
-        TxVersion::V5,
-        branch,
-        0,
-        zcash_protocol::consensus::BlockHeight::from_u32(0),
-        None,
-        None,
-        None,
-        None,
-    )
-    .freeze()
-    .unwrap();
-    let mut raw = Vec::new();
-    tx.write(&mut raw).unwrap();
-    raw
-}
-
 type OnRequest = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Transactions `GetTransaction` answers, by txid: raw bytes and height.
@@ -64,6 +43,44 @@ pub(crate) struct CapturingLwd {
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
+}
+
+/// A complete payment encoding for route checks. The test server never verifies signatures.
+pub(crate) fn v5_payment(branch_id: u32) -> Vec<u8> {
+    use transparent::{
+        address::Script,
+        bundle::{self, OutPoint, TxIn, TxOut},
+    };
+    use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+    use zcash_protocol::{consensus::BranchId, value::Zatoshis};
+
+    let tx = TransactionData::<Authorized>::from_parts(
+        TxVersion::V5,
+        BranchId::Nu8,
+        0,
+        3_685_030.into(),
+        Some(bundle::Bundle {
+            vin: vec![TxIn::from_parts(
+                OutPoint::new([1; 32], 0),
+                Script::default(),
+                u32::MAX,
+            )],
+            vout: vec![TxOut::new(
+                Zatoshis::from_u64(1).unwrap(),
+                Script::default(),
+            )],
+            authorization: bundle::Authorized,
+        }),
+        None,
+        None,
+        None,
+    )
+    .freeze()
+    .unwrap();
+    let mut raw = Vec::new();
+    tx.write(&mut raw).unwrap();
+    raw[8..12].copy_from_slice(&branch_id.to_le_bytes());
+    raw
 }
 
 impl CapturingLwd {

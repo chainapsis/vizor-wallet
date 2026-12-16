@@ -918,12 +918,13 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
         let address = shielded::fvk(&db, id)
             .unwrap()
             .address_at(0u32, orchard::keys::Scope::External);
-        // A signer cannot reconstruct this address from the Ironwood receiver alone.
-        let legacy = transparent::address::TransparentAddress::PublicKeyHash([7; 20]);
+        // A second receiver distinguishes the entered address from an Ironwood-only encoding.
         zcash_keys::address::UnifiedAddress::from_receivers(
             Some(address),
             None,
-            Some(legacy),
+            Some(transparent::address::TransparentAddress::PublicKeyHash(
+                [7; 20],
+            )),
             None,
             None,
         )
@@ -941,14 +942,16 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
         .get(&proposal.proposal_id)
         .cloned()
         .unwrap();
-    let pczt = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
-    let bundle = pczt.ironwood_bundle().unwrap().unwrap();
-    let recipients: Vec<_> = bundle
-        .actions()
+    let mut envelope = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+    envelope.finalize_io().unwrap();
+    let review = envelope.review_shielded().unwrap();
+    let shown: Vec<_> = review
+        .ironwood
         .iter()
-        .filter_map(|action| action.output().user_address().as_deref())
+        .filter_map(|action| action.user_address)
         .collect();
-    assert_eq!(recipients, [ironwood.as_str()]);
+    assert_eq!(shown, [ironwood.as_str()]);
+    super::super::pczt::discard_proposal(proposal.proposal_id, "max").unwrap();
 }
 
 #[test]
