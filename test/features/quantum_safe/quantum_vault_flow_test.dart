@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_move_in.dart';
@@ -57,7 +58,13 @@ class _ReceiveService implements ReceiveAddressService {
 
 String _receiveAddress(WidgetTester tester) {
   final qr = find.descendant(
-    of: find.byKey(const ValueKey('receive_qr_transparent')),
+    of: find.byKey(
+      const ValueKey(
+        kAppFormFactor == AppFormFactor.mobile
+            ? 'mobile_receive_qr_transparent'
+            : 'receive_qr_transparent',
+      ),
+    ),
     matching: find.byType(ReceiveQrSurface),
   );
   return tester.any(qr) ? tester.widget<ReceiveQrSurface>(qr).address : '';
