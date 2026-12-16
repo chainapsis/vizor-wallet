@@ -5,6 +5,7 @@
 import '../../support/test_l10n.dart';
 import 'dart:async';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
@@ -28,6 +29,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/navigation/windows_update_prompt_policy.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_pane_modal_overlay.dart';
@@ -45,6 +47,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operatio
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_signing_modal.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
+import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
@@ -1194,6 +1197,54 @@ void main() {
     await tester.pump();
     expect(rustApi.discardCalls, isEmpty);
   });
+
+  testWidgets(
+    'Keystone Vault payment started from Home leaves status to Home',
+    (tester) async {
+      final args = _reviewArgs(
+        addressType: 'unified',
+        fundingPool: SendFunding.vault.pool,
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          args,
+          bootstrap: _bootstrap(isHardware: true),
+          initialLocation: '/home',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final home = tester.element(find.text('home-route'));
+      final router = GoRouter.of(home);
+      // Home opening the vault Send notes where it started.
+      vaultSendPrefill(home);
+      unawaited(
+        router.push(sendReviewRouteLocation(args.sendFlowId), extra: args),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      await tester.tap(find.text('Get signature'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('keystone-scan-route'));
+      await tester.pumpAndSettle();
+      expect(find.text('status-route'), findsOneWidget);
+      // The Windows update gate reads the base route, which must be status
+      // while it broadcasts.
+      expect(
+        canShowWindowsUpdatePromptAtLocation(
+          router.routerDelegate.currentConfiguration.uri.path,
+        ),
+        isFalse,
+      );
+
+      returnToQuantumSafeStorage(tester.element(find.text('status-route')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('home-route'), findsOneWidget);
+    },
+  );
 
   testWidgets('donation Keystone scan preserves suppressed selection', (
     tester,
@@ -3478,6 +3529,7 @@ SendReviewArgs _reviewArgs({
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
+  String? fundingPool,
 }) {
   return SendReviewArgs(
     proposalId: BigInt.one,
@@ -3495,6 +3547,7 @@ SendReviewArgs _reviewArgs({
     requestedBy: requestedBy,
     requestedAmountZatoshi: requestedAmountZatoshi,
     flowKind: flowKind,
+    fundingPool: fundingPool,
   );
 }
 
