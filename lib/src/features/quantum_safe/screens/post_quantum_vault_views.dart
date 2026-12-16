@@ -1,5 +1,5 @@
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart' show Scaffold;
+import 'package:flutter/material.dart' show Scaffold, TooltipState;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/config/network_config.dart';
@@ -430,17 +430,31 @@ class PostQuantumVaultContent extends StatelessWidget {
     );
     final message = balanceTooltip;
     if (message == null) return amount;
+    final target = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Center(widthFactor: 1, heightFactor: 1, child: amount),
+      ),
+    );
     return AppTooltip(
       message: message,
       preferBelow: true,
       tapToShow: _mobile,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Center(widthFactor: 1, heightFactor: 1, child: amount),
-        ),
-      ),
+      child: _mobile
+          ? Builder(
+              builder: (context) => Semantics(
+                button: true,
+                label: context.l10n.commonShowDetails,
+                value: '$amountText $kZcashDefaultCurrencyTicker',
+                excludeSemantics: true,
+                onTap: () => context
+                    .findAncestorStateOfType<TooltipState>()
+                    ?.ensureTooltipVisible(),
+                child: target,
+              ),
+            )
+          : target,
     );
   }
 

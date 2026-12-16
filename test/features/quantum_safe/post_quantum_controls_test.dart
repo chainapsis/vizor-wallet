@@ -274,6 +274,24 @@ void postQuantumControlTests() {
       expect(bounds.contains(tester.getCenter(hourglass)), isTrue);
       final amount = bounds.centerLeft + const Offset(3, 0);
       if (kAppFormFactor == AppFormFactor.mobile) {
+        final details = find.semantics.byLabel('Show details');
+        expect(
+          details.evaluate().single,
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            value: '1 $kZcashDefaultCurrencyTicker',
+            tooltip: message,
+          ),
+        );
+        tester.semantics.tap(details);
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        await render(null);
+        await tester.pumpAndSettle();
+        expect(details, findsNothing);
+        expect(find.text(message), findsNothing);
+        await render(message);
         await tester.tapAt(amount);
       } else {
         const device = 42;
