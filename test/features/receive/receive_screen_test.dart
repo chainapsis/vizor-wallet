@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -240,6 +241,16 @@ void main() {
   for (final (platform, failure, guidance) in [
     (
       TargetPlatform.macOS,
+      const LedgerBonsaiUpdateRequired(),
+      testL10n.ledgerBonsaiUpdateRequired,
+    ),
+    (
+      TargetPlatform.macOS,
+      'ledger_status_6d00: Unsupported instruction',
+      testL10n.ledgerBonsaiUpdateRequired,
+    ),
+    (
+      TargetPlatform.macOS,
       'ledger_transport: No Ledger device found.',
       testL10n.ledgerErrorConnectAndUnlock(
         testL10n.ledgerOpenAppOnLedger('Zcash'),
@@ -279,6 +290,22 @@ void main() {
       await tester.tap(find.text('Transparent'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
+      void expectPromptSurface(String message) {
+        final body = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.text(message),
+                matching: find.byType(Container),
+              )
+              .first,
+        );
+        expect(
+          (body.decoration as BoxDecoration).color,
+          AppThemeData.light.colors.surface.card,
+        );
+      }
+
+      expectPromptSurface(testL10n.receivePrepareLedgerBody);
       expect(service.requests, 0);
       await tester.tap(
         find.byKey(const ValueKey('receive_prepare_ledger_address')),
@@ -286,6 +313,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(guidance), findsOneWidget);
+      expectPromptSurface(guidance);
       expect(service.requests, 1);
       await tester.tap(
         find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
@@ -324,6 +352,18 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text(testL10n.receivePrepareLedgerBody), findsOneWidget);
+    final prepare = find.byKey(
+      const ValueKey('receive_prepare_ledger_address'),
+    );
+    expect(tester.getSize(prepare), const Size(172, 36));
+    expect(tester.widget<AppButton>(prepare).leading, isNull);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('receive_options')), findsNothing);
     expect(find.text(testL10n.keystoneBonsaiAddressBody), findsNothing);
     expect(
       find
@@ -334,9 +374,7 @@ void main() {
     expect(copy, findsNothing);
   });
 
-  testWidgets('Keystone keeps Copy and Share aligned across address tabs', (
-    tester,
-  ) async {
+  testWidgets('Keystone centers Share across address tabs', (tester) async {
     await loadAppTestFonts();
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -359,7 +397,13 @@ void main() {
     final label = find.text(testL10n.keystoneBonsaiShare);
     final button = find.ancestor(of: label, matching: find.byType(AppButton));
     expect(label.hitTestable(), findsOneWidget);
-    expect(tester.getRect(button), bounds);
+
+    expect(tester.getSize(button), bounds.size);
+    expect(
+      tester.getCenter(button).dx,
+      tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
+    );
+    expect(find.byKey(const ValueKey('receive_options')), findsNothing);
     expect(copy, findsNothing);
     await tester.tap(
       find.byKey(const ValueKey('receive_transparent_kind_legacy')),
@@ -367,6 +411,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(tester.getRect(copy), bounds);
+    expect(find.byKey(const ValueKey('receive_options')), findsOneWidget);
     expect(label, findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -1958,7 +2003,7 @@ class _FakeReceiveAddressService extends ReceiveAddressService {
 
 class _LedgerReceiveService extends _FakeReceiveAddressService {
   _LedgerReceiveService(super.ref, this.failure);
-  final String failure;
+  final Object failure;
   int requests = 0;
 
   @override
@@ -1971,7 +2016,7 @@ class _LedgerReceiveService extends _FakeReceiveAddressService {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) async {
     expect(policy, HardwareKeyPolicy.userInitiated);
-    if (++requests == 1) throw StateError(failure);
+    if (++requests == 1) throw failure;
     return _transparentAddress;
   }
 }

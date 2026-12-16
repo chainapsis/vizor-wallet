@@ -46,8 +46,10 @@ VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
 
 ## Environment and results
 
-- App: Zcash 3.10.0, `LedgerHQ/app-zcash` commit
-  `2db9d5a900f27074ba19b90a7217dcc4318a5f24`, the build Ledger deployed.
+- Desktop and mobile import scenarios use Zcash 3.12.0, `LedgerHQ/app-zcash`
+  commit `3cabb65494fa76b496f0886828a092c7883c1737`. New accounts require at
+  least this version. The standalone smoke lanes retain 3.10.0,
+  `2db9d5a900f27074ba19b90a7217dcc4318a5f24`.
 - Official builder and Speculos image digests are pinned in
   [`ledger-speculos-docker.sh`](../../scripts/e2e/ledger-speculos-docker.sh).
   Overrides: `VIZOR_LEDGER_BUILDER_IMAGE`, `VIZOR_LEDGER_SPECULOS_IMAGE`.

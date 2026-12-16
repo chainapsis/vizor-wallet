@@ -5000,6 +5000,12 @@ abstract class AppLocalizations {
   /// **'Bluetooth permission is required to find your Ledger. Allow it in Settings, then try again.'**
   String get ledgerBluetoothPermissionRequired;
 
+  /// Ledger address setup. The connected app cannot provide a Quantum-Safe public key.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Zcash app on your Ledger to use post-quantum addresses. Then reconnect and try again.'**
+  String get ledgerBonsaiUpdateRequired;
+
   /// Shown in the Bluetooth access checker when permission is granted.
   ///
   /// In en, this message translates to:
@@ -5347,12 +5353,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not finish cleanup. Try again.'**
   String get ledgerCleanupFailed;
-
-  /// Ledger account setup. The test app rejected combined key export. No minimum version is known.
-  ///
-  /// In en, this message translates to:
-  /// **'Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.'**
-  String get ledgerCombinedExportUpdate;
 
   /// Body of recovery step 2 in the desktop dialog. 'Find Ledger' is the button label below.
   ///
@@ -14789,7 +14789,7 @@ abstract class AppLocalizations {
   /// Shown when the Ledger account has no saved receiving key.
   ///
   /// In en, this message translates to:
-  /// **'Approve on your Ledger to prepare a Quantum-Safe address.'**
+  /// **'Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.'**
   String get receivePrepareLedgerBody;
 
   /// Error toast on the Receive screen when saving the payment-request QR image fails.

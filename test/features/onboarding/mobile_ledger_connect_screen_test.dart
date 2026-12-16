@@ -402,7 +402,7 @@ void main() {
           ufvk: 'uview-100',
           seedFingerprint: [1, 2, 3],
           accountIndex: 100,
-          appVersion: '3.9.4',
+          appVersion: '3.12.0',
         ),
       );
       await tester.pumpAndSettle();
@@ -430,7 +430,7 @@ void main() {
                   ufvk: 'test',
                   seedFingerprint: const [],
                   accountIndex: index,
-                  appVersion: '3.9.4',
+                  appVersion: '3.12.0',
                 );
               },
             ),
@@ -505,7 +505,7 @@ void main() {
                 ufvk: 'test',
                 seedFingerprint: const [],
                 accountIndex: index,
-                appVersion: '3.9.4',
+                appVersion: '3.12.0',
               );
             },
           ),
@@ -563,7 +563,7 @@ void main() {
   }
 
   testWidgets(
-    'viewing-key-only app asks to update instead of retrying export',
+    'old app requires an update before the viewing-key request',
     (tester) async {
       final ble = _FakeBleService();
       var exports = 0;
@@ -572,14 +572,22 @@ void main() {
           ble: ble,
           connector: (_) async {
             exports++;
-            throw StateError('ledger_combined_export_unsupported');
+            throw const LedgerAppReadinessException(
+              LedgerAppReadinessFailure.unsupportedVersion,
+              'Update required',
+              reason: LedgerAppReadinessReason.updateRequired,
+              requiredVersion: kMinimumLedgerZcashAppVersionForNewAccounts,
+            );
           },
         ),
       );
       await _selectLedger(tester, ble);
       await _capture(tester, 'connect-update-required');
       expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
-      expect(find.text(testL10n.ledgerCombinedExportUpdate), findsOneWidget);
+      expect(
+        find.text(testL10n.ledgerReadinessUpdateApp('3.12.0')),
+        findsOneWidget,
+      );
       expect(find.text(testL10n.commonTryAgain), findsNothing);
       await tester.tap(
         find.descendant(
@@ -667,7 +675,7 @@ void main() {
           ufvk: 'late',
           seedFingerprint: [1],
           accountIndex: 0,
-          appVersion: '3.9.4',
+          appVersion: '3.12.0',
         ),
       );
       await tester.pump();
@@ -756,7 +764,7 @@ void main() {
             ufvk: 'late',
             seedFingerprint: [1],
             accountIndex: 7,
-            appVersion: '3.9.4',
+            appVersion: '3.12.0',
           ),
         );
         await tester.pump();
@@ -798,7 +806,7 @@ void main() {
             ufvk: 'other',
             seedFingerprint: [2],
             accountIndex: 7,
-            appVersion: '3.9.4',
+            appVersion: '3.12.0',
           ),
         );
         await tester.pumpAndSettle();
@@ -1160,7 +1168,7 @@ void main() {
       );
       expect(pending, findsOneWidget);
       await _capture(tester, 'connect-opening');
-      readiness.update(const LedgerAppReadinessState.ready('3.9.4'));
+      readiness.update(const LedgerAppReadinessState.ready('3.12.0'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(
@@ -1168,7 +1176,7 @@ void main() {
         same(surface),
       );
       expect(
-        find.text('Approve sharing the viewing key for Account #0.'),
+        find.text('Approve sharing the viewing key for Account #1.'),
         findsOneWidget,
       );
       expect(find.text('Continue'), findsNothing);
@@ -1176,7 +1184,7 @@ void main() {
       expect(
         tester
             .widget<Text>(
-              find.text('Approve sharing the viewing key for Account #0.'),
+              find.text('Approve sharing the viewing key for Account #1.'),
             )
             .style
             ?.fontWeight,
@@ -1741,7 +1749,7 @@ class _FakeSyncNotifier extends SyncNotifier {
 class _FakeReadinessController extends LedgerAppReadinessController {
   @override
   LedgerAppReadinessState build() =>
-      const LedgerAppReadinessState.ready('3.10.0');
+      const LedgerAppReadinessState.ready('3.12.0');
 }
 
 class _FakeBleService implements LedgerMobileBleService {

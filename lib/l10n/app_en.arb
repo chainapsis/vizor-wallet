@@ -3804,6 +3804,10 @@
   "@ledgerBluetoothPermissionRequired": {
     "description": "Error in the mobile device sheet when the Bluetooth permission was not granted."
   },
+  "ledgerBonsaiUpdateRequired": "Update the Zcash app on your Ledger to use post-quantum addresses. Then reconnect and try again.",
+  "@ledgerBonsaiUpdateRequired": {
+    "description": "Ledger address setup. The connected app cannot provide a Quantum-Safe public key."
+  },
   "ledgerBtAccessAllowed": "Permission is allowed. Try again when ready.",
   "@ledgerBtAccessAllowed": {
     "description": "Shown in the Bluetooth access checker when permission is granted."
@@ -4041,10 +4045,6 @@
   "ledgerCleanupFailed": "Could not finish cleanup. Try again.",
   "@ledgerCleanupFailed": {
     "description": "Error in the desktop Bluetooth dialog when closing the Ledger session failed."
-  },
-  "ledgerCombinedExportUpdate": "Update Zcash Test on your Ledger to a version that can share both the viewing key and the Bonsai public key. Then reconnect.",
-  "@ledgerCombinedExportUpdate": {
-    "description": "Ledger account setup. The test app rejected combined key export. No minimum version is known."
   },
   "ledgerComeBackFindLedger": "Keep your Ledger unlocked, then select Find Ledger below.",
   "@ledgerComeBackFindLedger": {
@@ -11504,7 +11504,7 @@
   "@receivePrepareAddress": {
     "description": "Button to start a user-approved Ledger address request."
   },
-  "receivePrepareLedgerBody": "Approve on your Ledger to prepare a Quantum-Safe address.",
+  "receivePrepareLedgerBody": "Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.",
   "@receivePrepareLedgerBody": {
     "description": "Shown when the Ledger account has no saved receiving key."
   },
