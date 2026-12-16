@@ -24,6 +24,7 @@ import '../../../../rust/api/keystone.dart' as rust_keystone;
 import '../../../../rust/api/sync.dart' as rust_sync;
 import '../../../../services/camera_permission_settings.dart';
 import '../../../../services/qr_scanner.dart';
+import '../../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import '../../../keystone/services/keystone_qr_config.dart';
 import '../../../address_scan/widgets/mobile_address_scan_view.dart'
     show MobileScanCameraErrorOverlay;
@@ -624,7 +625,14 @@ class _MobileKeystoneShieldScreenState
               : terminal
               ? context.l10n.homeShieldAttentionTitle
               : context.l10n.homeShieldingBalance,
-          body: terminal ? _statusMessage ?? _error : null,
+          body: terminal
+              ? _statusMessage ?? _error
+              : _stage == _ShieldSignStage.showQr &&
+                    ref.watch(keystoneNetworkUpgradeNoticeProvider)
+              ? context.l10n.keystoneUpgradeFirmwareNotice(
+                  'keyst.one/firmware', // l10n-ignore: URL
+                )
+              : null,
           keystoneFocus: KeystoneShieldFocus(
             stage: _started && !_done && !terminal
                 ? scanning

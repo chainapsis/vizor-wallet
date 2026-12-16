@@ -2854,6 +2854,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keystoneTryAgainWithKeystone => 'Try again with Keystone';
 
   @override
+  String keystoneUpgradeFirmwareNotice(String link) {
+    return 'If your Keystone says this QR code is invalid, its firmware does not support the latest network upgrade yet. Check for an update at $link';
+  }
+
+  @override
   String get ledgerAccountIndexFieldLabel => 'Ledger account index (0–100)';
 
   @override

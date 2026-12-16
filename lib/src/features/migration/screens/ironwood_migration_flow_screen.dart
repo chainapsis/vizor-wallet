@@ -1,3 +1,4 @@
+import '../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'dart:async';
 import '../../../core/navigation/mobile_sidebar_exit.dart';
 import 'dart:convert';

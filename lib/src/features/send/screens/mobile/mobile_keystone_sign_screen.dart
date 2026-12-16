@@ -1,6 +1,7 @@
 import '../../../quantum_safe/quantum_safe_hardware.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
+import '../../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -125,6 +126,9 @@ class _MobileKeystoneSignScreenState
         child: AbsorbPointer(
           absorbing: _cancelRequested,
           child: MobileKeystonePcztSigningFlow(
+            networkUpgradeNotice: ref.watch(
+              keystoneNetworkUpgradeNoticeProvider,
+            ),
             key: ValueKey('mobile_keystone_sign_round_${_rounds.index}'),
             title: _cancelRequested
                 ? context.l10n.commonCancelling

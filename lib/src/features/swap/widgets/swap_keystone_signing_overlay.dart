@@ -1,3 +1,4 @@
+import '../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -359,6 +360,9 @@ class _SwapKeystoneSigningOverlayState
         AppPaneModalOverlay(
           onDismiss: _cancel,
           child: KeystoneSigningModal(
+            networkUpgradeNotice: ref.watch(
+              keystoneNetworkUpgradeNoticeProvider,
+            ),
             phase: modalPhase,
             urParts: _urParts,
             error: _error,

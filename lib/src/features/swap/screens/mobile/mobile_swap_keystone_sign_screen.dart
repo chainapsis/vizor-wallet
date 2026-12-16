@@ -1,5 +1,6 @@
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
+import '../../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -130,6 +131,9 @@ class _MobileSwapKeystoneSignScreenState
         child: AbsorbPointer(
           absorbing: _cancelling,
           child: MobileKeystonePcztSigningFlow(
+            networkUpgradeNotice: ref.watch(
+              keystoneNetworkUpgradeNoticeProvider,
+            ),
             title: _cancelling
                 ? context.l10n.commonCancelling
                 : context.l10n.swapSignZecDeposit,

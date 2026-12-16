@@ -1342,6 +1342,9 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           : AppPaneModalOverlay(
               onDismiss: () => unawaited(_returnToReview()),
               child: KeystoneSigningModal(
+                networkUpgradeNotice: ref.watch(
+                  keystoneNetworkUpgradeNoticeProvider,
+                ),
                 key: const ValueKey(
                   'ironwood_immediate_keystone_signing_modal',
                 ),
@@ -1446,6 +1449,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
     return MobileIronwoodKeystoneSigningView(
       state: MobileIronwoodKeystoneSigningViewState.ready,
       round: round,
+      networkUpgradeNotice: ref.watch(keystoneNetworkUpgradeNoticeProvider),
       signingRoundLabel: _signingRoundLabel(context.l10n),
       signingMessageCountLabel: _signingMessageCountLabel(context.l10n),
       qrParts: _urParts,

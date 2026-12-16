@@ -1,3 +1,4 @@
+import '../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -513,6 +514,9 @@ class _PaymentLinkKeystoneSigningOverlayState
           child: AppPaneModalOverlay(
             onDismiss: _cancel,
             child: KeystoneSigningModal(
+              networkUpgradeNotice: ref.watch(
+                keystoneNetworkUpgradeNoticeProvider,
+              ),
               phase: modalPhase,
               urParts: _urParts,
               error: _error,
@@ -571,6 +575,9 @@ class _PaymentLinkKeystoneSigningOverlayState
           child: AbsorbPointer(
             absorbing: _cancelling,
             child: MobileKeystonePcztSigningFlow(
+              networkUpgradeNotice: ref.watch(
+                keystoneNetworkUpgradeNoticeProvider,
+              ),
               title: _cancelling
                   ? context.l10n.commonCancelling
                   : context.l10n.paymentLinkConfirmGiftCardTitle,

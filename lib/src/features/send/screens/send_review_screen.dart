@@ -37,6 +37,7 @@ import '../../address_book/providers/address_book_provider.dart';
 import '../../keystone/services/keystone_batch_signing.dart';
 import '../../keystone/services/keystone_qr_config.dart';
 import '../../donation/widgets/donation_views.dart';
+import '../../keystone/providers/keystone_network_upgrade_notice_provider.dart';
 import '../../keystone/widgets/keystone_signing_modal.dart';
 import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/ledger_capability.dart';
@@ -1318,6 +1319,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           barrierDismissible: false,
           onDismiss: () => unawaited(_cancelSigningAndRefreshReview()),
           child: KeystoneSigningModal(
+            networkUpgradeNotice: ref.watch(
+              keystoneNetworkUpgradeNoticeProvider,
+            ),
             phase: keystonePhase,
             urParts: _keystoneUrParts,
             error: _keystoneError,
