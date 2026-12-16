@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
@@ -6,10 +7,13 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../providers/receive_address_provider.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
+import '../../ledger/ledger_error_codes.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
+import '../../ledger/widgets/ledger_device_app_prompt.dart';
 
 /// Replaces only the missing PQ QR. Sync never asks the user for device access.
-class LedgerReceivePrompt extends StatelessWidget {
+class LedgerReceivePrompt extends ConsumerWidget {
   const LedgerReceivePrompt({
     super.key,
     required this.error,
@@ -51,15 +55,32 @@ class LedgerReceivePrompt extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  String _message(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final message = _syncing
-        ? l.receiveSyncingAddress
-        : _missingKey
-        ? l.receivePrepareLedgerBody
-        : ledgerFailureGuidance(l, error)?.message ??
-              l.receiveAddressLoadFailed;
+    if (_syncing) return l.receiveSyncingAddress;
+    if (_missingKey) return l.receivePrepareLedgerBody;
+    if (classifyLedgerError(error) == LedgerFailureKind.userRejected) {
+      return l.ledgerMobileRequestRejected;
+    }
+    final guidance = ledgerFailureGuidance(
+      l,
+      error,
+      requestKind: LedgerRequestKind.viewingKey,
+    );
+    if (guidance != null) return guidance.message;
+    final network = ref.watch(rpcEndpointProvider.select((s) => s.networkName));
+    return ledgerUsbErrorMessage(
+          l,
+          error,
+          appInstruction: ledgerZcashAppOpenErrorInstruction(l, network),
+        ) ??
+        l.receiveAddressLoadFailed;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final message = _message(context, ref);
     final text = context.colors.text;
     return Center(
       child: SingleChildScrollView(

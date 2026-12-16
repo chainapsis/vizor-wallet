@@ -1,16 +1,19 @@
 # Ledger Bonsai signing
 
-This branch enables the Rust `bonsai-hardware` feature by default. Ledger
-Quantum-Safe payments are for Regtest and Bonsai Testnet. Mainnet uses the
+Vizor enables the Rust `bonsai-hardware` feature by default. Ledger PQ
+transparent payments are available on Regtest and Testnet. Mainnet uses the
 ordinary Ledger Zcash app and account export.
 
 ## Device and transport
 
-- Use the **Zcash Test** app (coin type 1) with combined viewing key and
-  first receive key export (`GET_VK` mode 2). Version alone cannot distinguish
+- Use the **Zcash Test** app (coin type 1) with [combined viewing key and
+  first receive key export](https://github.com/valargroup/app-zcash/pull/40)
+  (`GET_VK` mode 2). Version alone cannot distinguish
   compatible firmware. If the device rejects the mode, update the app.
 - On desktop use USB. Debug builds can also use
-  [Speculos](speculos.md) via `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL`.
+  [Speculos](speculos.md) with a compatible **Zcash Test** build. Point both
+  `VIZOR_LEDGER_SPECULOS_UFVK_API_URL` and
+  `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` at the local emulator.
 - On Android and iOS use a Bluetooth-capable Ledger. Rust issues the same
   commands over a callback scoped to one operation. The mobile transport
   stops on cancellation, disconnection or reconnection. Only an explicit
@@ -33,7 +36,7 @@ on each OS with compatible firmware.
 ## Connecting a Ledger
 
 - Mainnet and existing account verification use the viewing key flow.
-- For a new Bonsai account, ask for the viewing key and Bonsai public key
+- For a new Testnet or Regtest account, ask for the viewing key and Bonsai public key
   together. Both the approval prompt and the device must name both keys.
   After approval, show address preparation until the full export is verified.
 - Use the reply to the first mode 2 request to detect support. Some builds
@@ -67,16 +70,14 @@ on each OS with compatible firmware.
 
 ## Limits
 
-- For a Quantum-Safe recipient, choose one funding source in Send. Quantum-Safe
-  is the default. Shielded spends Ironwood notes and Transparent spends legacy
-  transparent coins. Each choice has its own balance, fee and Max. Vizor
-  generates Ironwood proofs locally and checks each device signature before
-  broadcast. These payments skip the empty PQ input command.
-- Quantum-Safe coins can also pay a transparent or unified address with an
-  Ironwood receiver. For shielding, choose Quantum-Safe as
-  the funding source in Send. Vizor proves the output locally and streams
-  the complete Ironwood bundle for review before requesting PQ signatures.
-  This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/32).
+- Ordinary Send pays a PQ transparent recipient from Ironwood. To spend
+  PQ transparent funds, start Send in the vault. The vault can pay a PQ
+  transparent or legacy transparent address, or a unified address with an
+  Ironwood receiver. Each entry point keeps its funding source through review.
+- Deposit moves Ironwood or legacy transparent funds into the vault. Withdraw
+  moves PQ transparent funds to the account’s Ironwood receiver. Vizor proves
+  the shielded output locally and streams the Ironwood bundle for review.
+  This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/37).
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw preview the full
   balance after fees. When a transfer exceeds the Ledger limit, Vizor keeps

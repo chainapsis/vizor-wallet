@@ -237,6 +237,70 @@ void main() {
     },
   );
 
+  for (final (platform, failure, guidance) in [
+    (
+      TargetPlatform.macOS,
+      'ledger_transport: No Ledger device found.',
+      testL10n.ledgerErrorConnectAndUnlock(
+        testL10n.ledgerOpenAppOnLedger('Zcash'),
+      ),
+    ),
+    (
+      TargetPlatform.linux,
+      'ledger_linux_usb_access: Open Ledger HID device: Permission denied',
+      testL10n.ledgerUsbPermissionLinux,
+    ),
+    (
+      TargetPlatform.macOS,
+      'ledger_status_6985: Approval declined',
+      testL10n.ledgerMobileRequestRejected,
+    ),
+  ]) {
+    testWidgets('Ledger Receive retries preparation after $failure', (
+      tester,
+    ) async {
+      await loadAppTestFonts();
+      await tester.binding.setSurfaceSize(const Size(1120, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      late _LedgerReceiveService service;
+      await tester.pumpWidget(
+        _receiveHarness(
+          bootstrap: _ledgerBootstrap,
+          receiveAddressService: (ref) =>
+              service = _LedgerReceiveService(ref, failure),
+          extraOverrides: [
+            postQuantumActiveProvider.overrideWithValue(true),
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          ],
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Transparent'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(service.requests, 0);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_prepare_ledger_address')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text(guidance), findsOneWidget);
+      expect(service.requests, 1);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(service.requests, 2);
+      expect(
+        find.byKey(const ValueKey('receive_copy_address_button')),
+        findsOneWidget,
+      );
+      expect(find.text(guidance), findsNothing);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
   testWidgets('Ledger missing its key offers only the Ledger action', (
     tester,
   ) async {
@@ -1889,6 +1953,26 @@ class _FakeReceiveAddressService extends ReceiveAddressService {
   @override
   Future<String> renewShieldedAddress({required String accountUuid}) async {
     return _shieldedAddress;
+  }
+}
+
+class _LedgerReceiveService extends _FakeReceiveAddressService {
+  _LedgerReceiveService(super.ref, this.failure);
+  final String failure;
+  int requests = 0;
+
+  @override
+  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) async =>
+      null;
+
+  @override
+  Future<String> prepareBonsaiReceiveAddress(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) async {
+    expect(policy, HardwareKeyPolicy.userInitiated);
+    if (++requests == 1) throw StateError(failure);
+    return _transparentAddress;
   }
 }
 

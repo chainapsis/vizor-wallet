@@ -417,6 +417,26 @@ void main() {
       },
     );
 
+    test('Retry after a failed address read never asks for a device', () async {
+      api.failCachedRead = true;
+      api.keysMissing = true;
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).hasError, isTrue);
+
+      api.failCachedRead = false;
+      api.cachedAddress = 'cached-a';
+      await c.read(provider.notifier).retryAddress();
+      await c.pump();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'cached-a');
+      expect(api.deviceReads, 0);
+      expect(api.refills, 0);
+    });
+
     test('a stored key waits for discovery without another approval', () async {
       api.storedKey = true;
       final provider = bonsaiReceiveAddressProvider('a');
@@ -450,7 +470,7 @@ void main() {
         expect(api.deviceReads, 0);
         expect(api.refills, 0);
 
-        await c.read(provider.notifier).prepareAddress();
+        await c.read(provider.notifier).retryAddress();
         expect(c.read(provider).hasError, isTrue);
         expect(api.deviceReads, 1);
         api.connected = true;
@@ -462,7 +482,7 @@ void main() {
         expect(api.deviceReads, 1);
         expect(api.refills, 0);
 
-        await c.read(provider.notifier).prepareAddress();
+        await c.read(provider.notifier).retryAddress();
         expect(c.read(provider).value, 'tutest-disposable');
         expect(api.refills, 1);
         expect(api.secretCalls, 0);
