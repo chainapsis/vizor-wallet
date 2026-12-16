@@ -163,6 +163,7 @@ void main() {
           nu7Branch: true,
           orchardToIronwood: true,
           userAddress: false,
+          nu8Branch: false,
         ),
       );
       expect(
@@ -172,6 +173,7 @@ void main() {
           nu7Branch: false,
           orchardToIronwood: false,
           userAddress: false,
+          nu8Branch: false,
         ),
       );
       expect(
@@ -181,10 +183,59 @@ void main() {
           nu7Branch: false,
           orchardToIronwood: false,
           userAddress: false,
+          nu8Branch: false,
         ),
       );
     },
   );
+
+  test('the NU8 branch is supported from app 3.12.0', () {
+    for (final version in ['3.12.0', '3.12.1', '3.13.0', '4.0.0']) {
+      expect(ledgerSupportsNu8Branch(version), isTrue, reason: version);
+    }
+    for (final version in ['3.11.3', '3.10.0', '3.9.4', 'unknown', '', null]) {
+      expect(ledgerSupportsNu8Branch(version), isFalse, reason: '$version');
+    }
+    expect(
+      ledgerAppSupport('3.11.3'),
+      const LedgerAppSupport(
+        memoHash: true,
+        nu7Branch: true,
+        orchardToIronwood: true,
+        userAddress: true,
+        nu8Branch: false,
+      ),
+    );
+    expect(
+      ledgerAppSupport('3.12.0'),
+      const LedgerAppSupport(
+        memoHash: true,
+        nu7Branch: true,
+        orchardToIronwood: true,
+        userAddress: true,
+        nu8Branch: true,
+      ),
+    );
+  });
+
+  test('each update refusal names the app version that signs it', () {
+    expect(
+      ledgerAppUpdateRequiredVersion(StateError(ledgerAppUpdateRequiredError)),
+      kLedgerNu7AppVersion,
+    );
+    expect(
+      ledgerAppUpdateRequiredVersion(
+        StateError(ledgerNu8AppUpdateRequiredError),
+      ),
+      kLedgerNu8AppVersion,
+    );
+    expect(ledgerNu8AppUpdateRequiredError, contains('3.12.0'));
+    expect(ledgerAppUpdateRequiredVersion(StateError('other')), isNull);
+    expect(
+      isLedgerAppUpdateRequired(StateError(ledgerNu8AppUpdateRequiredError)),
+      isTrue,
+    );
+  });
 
   test('classifies Bluetooth support from the Ledger model', () {
     for (final model in ['Nano X', 'Ledger Stax', 'Flex', 'Nano Gen5']) {

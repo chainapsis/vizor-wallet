@@ -124,6 +124,21 @@ void main() {
     );
   });
 
+  test('an NU8 transaction refused for an older app names app 3.12.0', () {
+    final error = StateError(ledgerNu8AppUpdateRequiredError);
+    final guidance = ledgerFailureGuidance(testL10n, error);
+    expect(
+      guidance?.message,
+      testL10n.ledgerFailureMsgAppUpdateRequired(kLedgerNu8AppVersion),
+    );
+    expect(guidance?.message, contains('3.12.0'));
+    expect(guidance?.retryable, isTrue);
+    expect(
+      LedgerRequestFailure.fromError(error),
+      LedgerRequestFailure.appUpdateRequired,
+    );
+  });
+
   test('a transaction keeping Orchard change says why it cannot be signed', () {
     final guidance = ledgerFailureGuidance(
       testL10n,

@@ -73,7 +73,12 @@ VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
   mismatched expected key, and then signs/finalizes through the production API.
 - Its pre-Ironwood fixture activates NU6.2 and leaves NU6.3/NU7/NU8 inactive, so a
   newly added SDK upgrade cannot silently turn this V5 smoke into an unsupported
-  future-branch transaction.
+  future-branch transaction. `VIZOR_LEDGER_SMOKE_ALL_UPGRADES=1` activates every
+  upgrade, so the PCZT carries the newest branch (NU8).
+- Signing smoke lets the app sign anything by default, so the device decides.
+  `VIZOR_LEDGER_SMOKE_APP_POLICY=1` applies Vizor's app-version policy instead:
+  with NU8 active, 3.11.3 then gets the update copy naming 3.12.0 before any
+  PCZT APDU.
 - UFVK export needs a four-second status-screen wait in the Rust harness and
   Flutter import/send scenario. This adds no delay to production UFVK handling.
 - The synthetic DB includes a transparent UTXO and completed external/change

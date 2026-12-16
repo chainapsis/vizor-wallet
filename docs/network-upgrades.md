@@ -282,9 +282,10 @@ The hold, stop, expiry cap and copy use the activation heights from
 - **Hardware signing.** Check
   `orchard_circuit_version_for_consensus_branch` in `pczt.rs`: it keys on the
   branch's Orchard protocol revision. Also check whether Keystone and Ledger
-  firmware accept the new branch. Ledger apps before 3.10.0 reject NU7, so
-  the serializer refuses an NU7 PCZT unless `LedgerAppSupport.nu7_branch`
-  says the connected app accepts it; a new branch needs its own flag and
-  minimum version in `ledger_capability.dart`.
+  firmware accept the new branch. Ledger apps before 3.10.0 reject NU7 and
+  apps before 3.12.0 reject NU8, so the serializer refuses such a PCZT unless
+  `LedgerAppSupport.nu7_branch` or `nu8_branch` says the connected app
+  accepts it. A new branch needs its own flag and minimum version in
+  `ledger_capability.dart`.
 - **Announcement.** Retire outdated content and decide whether to add a new
   [Home upgrade announcement](#home-upgrade-announcements).

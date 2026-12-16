@@ -79,6 +79,7 @@ const CANARY_APP_SUPPORT: LedgerAppSupport = LedgerAppSupport {
     nu7_branch: true,
     orchard_to_ironwood: true,
     user_address: false,
+    nu8_branch: true,
 };
 /// The fixture wallet's only transparent UTXO, held at external index 0. The
 /// shielding, swap, pay, and TEX step 1 fixtures all spend it: each scenario
@@ -136,6 +137,8 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
     // Read the app on its own session and hold export and signing to it, as
     // the product's USB readiness does.
     let app_version = ledger_device_app()?.app_version;
+    let app_support = desktop_smoke_app_support(&app_version)?;
+    println!("app_version={app_version} app_support={app_support:?}");
     let approval = config
         .auto_approve
         .then(|| ApprovalWorker::start(client.clone()));
@@ -163,12 +166,19 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
         None,
     )?;
     let pczt = transparent_smoke_pczt(&export.ufvk, &export.seed_fingerprint)?;
+    let parsed = pczt::Pczt::parse(&pczt.bytes)
+        .map_err(|error| format!("Parse desktop smoke PCZT: {error:?}"))?;
+    println!(
+        "pczt_tx_version={} pczt_consensus_branch_id={:#010x}",
+        parsed.global().tx_version(),
+        parsed.global().consensus_branch_id()
+    );
     let plan = ledger_build_pczt_full_signing_apdu_plan(
         db_path.clone(),
         account.account_uuid.clone(),
         pczt.bytes.clone(),
         config.network.clone(),
-        CANARY_APP_SUPPORT,
+        app_support,
     )?;
     verify_smoke_account_preflight(&signing_client, &plan)?;
     let approval = config
@@ -179,7 +189,7 @@ fn run_desktop_smoke(config: Config) -> Result<(), String> {
         account.account_uuid,
         pczt.bytes.clone(),
         config.network,
-        CANARY_APP_SUPPORT,
+        app_support,
         Some(app_version),
     );
     let automated_signing_review = approval
@@ -1321,6 +1331,29 @@ fn require_supported_zcash_app(name: &str, version: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// The canary's support by default. VIZOR_LEDGER_SMOKE_APP_POLICY applies
+/// Vizor's version policy instead, to check that the serializer refuses what an
+/// older app cannot sign before any PCZT APDU.
+fn desktop_smoke_app_support(app_version: &str) -> Result<LedgerAppSupport, String> {
+    if std::env::var_os("VIZOR_LEDGER_SMOKE_APP_POLICY").is_none() {
+        return Ok(CANARY_APP_SUPPORT);
+    }
+    parse_app_version(app_version)
+        .map(app_support_for_version)
+        .ok_or_else(|| format!("Ledger Zcash app version {app_version:?} is invalid"))
+}
+
+/// Mirrors `ledgerAppSupport` in `lib/src/features/ledger/ledger_capability.dart`.
+fn app_support_for_version(version: (u64, u64, u64)) -> LedgerAppSupport {
+    LedgerAppSupport {
+        memo_hash: version >= (3, 9, 4),
+        nu7_branch: version >= (3, 10, 0),
+        orchard_to_ironwood: version >= (3, 10, 0),
+        user_address: version >= (3, 11, 0),
+        nu8_branch: version >= (3, 12, 0),
+    }
+}
+
 fn parse_app_version(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim().split('.');
     let parsed = (
@@ -1628,6 +1661,24 @@ mod tests {
         assert!(require_supported_zcash_app("BOLOS", "1.0.0")
             .unwrap_err()
             .contains("Open Ledger Zcash app"));
+    }
+
+    #[test]
+    fn version_policy_matches_the_flutter_table() {
+        let support = |version| app_support_for_version(parse_app_version(version).unwrap());
+        assert!(!support("3.9.3").memo_hash);
+        assert!(support("3.9.4").memo_hash && !support("3.9.4").nu7_branch);
+        assert!(support("3.10.0").nu7_branch && support("3.10.0").orchard_to_ironwood);
+        assert!(!support("3.11.3").nu8_branch);
+        assert!(!support("3.10.0").user_address);
+        assert!(support("3.11.0").user_address);
+        assert_eq!(
+            support("3.12.0"),
+            LedgerAppSupport {
+                user_address: true,
+                ..CANARY_APP_SUPPORT
+            }
+        );
     }
 
     #[test]
