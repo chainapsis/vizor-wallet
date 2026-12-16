@@ -1,0 +1,256 @@
+"""Cross-check wallet results before a clip can receive a pass badge."""
+
+import re
+
+NAMES = [
+    "zero-zec-onboarding-req-pqek",
+    "benefactor-relay-sponsored-registration",
+    "short-address-pki-pir-first-contact-payment",
+    "bilateral-channel-recurring-payments",
+    "self-registration-diversified-address",
+    "bearer-gift-link-pq-onboarding",
+    "seed-restore-overflow-and-multi-span-recovery",
+    "chain-reorg-503-recovery-and-parity",
+    "adversarial-stale-map-and-tampered-pir-rejection",
+    "multi-output-mixed-pq-and-fee-breakdown",
+]
+
+
+def stem(case):
+    return f"{case:02d}-{NAMES[case - 1]}"
+
+
+STAGES = {
+    1: "request paste pay incoming",
+    2: "newKey sponsor batch available unlock",
+    3: "short lookup pay paidShort",
+    4: "channel first second third synced",
+    5: "diversify register unlock lookup payFresh receivedFresh",
+    6: "giftDraft gift open sweep claimed sponsor batch unlock",
+    7: "backup wipe offline burst restore history",
+    8: "fork separate rejoin retry",
+    9: "stale wrongKey badHint downgrade",
+    10: "mixed quote sendMixed receivedMixed",
+}
+QR_STAGES = ("request", "short", "unlock")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def verify(rows):
+    """The verifier is independent of the UI labels and of any requested send amount."""
+    groups = {}
+    require(
+        len(rows) == sum(len(sequence.split()) for sequence in STAGES.values()),
+        "wrong number of frames",
+    )
+    for number, sequence in STAGES.items():
+        events = [r for r in rows if r["case"] == number]
+        require([r["stage"] for r in events] == sequence.split(), f"case {number} incomplete")
+        groups[number] = events
+        for index, row in enumerate(events):
+            name = f"{number} / {row['stage']}"
+            require(
+                row["step"] == index and row["last"] == (index == len(events) - 1), f"{name} order"
+            )
+            require(
+                row["tip"] >= 256 and (not index or row["tip"] >= events[index - 1]["tip"]),
+                f"{name} tip",
+            )
+            require(
+                row["time"] == 0 if not index else row["time"] > events[index - 1]["time"],
+                f"{name} time",
+            )
+            if row["last"]:
+                require(re.fullmatch("[a-f0-9]{64}", row["tipHash"]), f"{name} node agreement")
+            if "txid" in row:
+                require(re.fullmatch("[a-f0-9]{64}", row["txid"]), f"{name} transaction")
+            if "confirmations" in row:
+                require(
+                    row["confirmations"] == row["tip"] - row["height"] + 1,
+                    f"{name} confirmation count",
+                )
+            if row["stage"] in QR_STAGES:
+                require(re.fullmatch("[a-f0-9]{64}", row["qrSha256"]), f"{name} missing QR hash")
+            if "variant" in row:
+                require(row["variant"] == 2, f"{name} bundle variant")
+                if "keys" in row:
+                    require(
+                        row["keyActionBytes"] == 1188
+                        and row["keys"] + row["padding"] == 2
+                        and row["fee"] == 12000,
+                        f"{name} registration shape",
+                    )
+                else:
+                    require(
+                        row["bytes"] == 1120
+                        and row["logical"] == row["outputs"] * 6
+                        and row["fee"] == row["logical"] * row["marginal"]
+                        and row["marginal"] == 1000,
+                        f"{name} delivery fee",
+                    )
+
+    def paid(outgoing, incoming):
+        require(
+            outgoing["variant"] == 2
+            and outgoing["txid"] == incoming["txid"]
+            and incoming["balance"] == outgoing["amount"] > 0
+            and incoming["discoveryRequests"] >= 1,
+            "unconfirmed payment",
+        )
+
+    request, paste, send, credit = groups[1]
+    require(
+        request["balance"] == request["registered"] == 0
+        and request["keyBytes"] == 1184
+        and request["qrSha256"] == paste["qrSha256"],
+        "full request mismatch",
+    )
+    require(
+        paste["registryHttp"] == 0
+        and paste["balance"] == send["amount"] + send["fee"] + send["change"],
+        "unexpected registry traffic or debit",
+    )
+    paid(send, credit)
+    fresh, _, _, available, unlocked = groups[2]
+    require(
+        fresh["balance"] == 0 and available["depth"] == 2 and available["selfCheck"] == 1,
+        "publication depth",
+    )
+    for n in (2, 6):
+        steps = {event["stage"]: event for event in groups[n]}
+        sponsoring, batch, qr = steps["sponsor"], steps["batch"], steps["unlock"]
+        require(sponsoring["bits"] == 20 and sponsoring["relaySubmissions"] == 2, "relay intake")
+        require(
+            batch["keys"] == 2
+            and batch["confirmations"] == 2
+            and "qrSha256" not in batch
+            and batch["txid"] == qr["txid"],
+            "relay batch",
+        )
+    for n in (2, 5, 6):
+        qr = next(e for e in groups[n] if e["stage"] == "unlock")
+        require(
+            qr["confirmations"] == 10 and qr["bytes"] == 79 and qr["selfCheck"] == 1,
+            "short receiver threshold",
+        )
+    for n in (3, 5):
+        qr, lookup, paid_out, paid_in = groups[n][-4:]
+        require(
+            qr["qrSha256"] == lookup["qrSha256"]
+            and lookup["rank"] == qr["rank"]
+            and lookup["bytes"] == 79,
+            "short receiver transfer",
+        )
+        require(
+            lookup["queries"] == lookup["registryRequests"] == 1
+            and lookup["amount"] == paid_out["amount"],
+            "first-contact lookup",
+        )
+        paid(paid_out, paid_in)
+    require(groups[3][0]["qrSha256"] == unlocked["qrSha256"], "different registered recipient")
+    base, *payments, synced = groups[4]
+    require(
+        base["txid"] == groups[3][-1]["txid"] and [p["counter"] for p in payments] == [0, 1, 2],
+        "channel counter",
+    )
+    require(
+        len({p["tag"] for p in payments}) == len({p["txid"] for p in payments}) == 3
+        and all(p["registryHttp"] == 0 for p in payments),
+        "tag reuse or extra registry request",
+    )
+    require(
+        synced["discoveryRequests"] >= 3
+        and synced["balance"] == base["balance"] + sum(p["amount"] for p in payments),
+        "channel balance",
+    )
+    fresh, publish, qr, _, other, _ = groups[5]
+    require(
+        fresh["index"] == 1
+        and publish["keys"] == publish["padding"] == 1
+        and publish["txid"] == qr["txid"],
+        "self registration",
+    )
+    require(
+        other["change"] + other["amount"] + other["fee"] == credit["balance"],
+        "first credit not spent",
+    )
+    draft, gift, opened, swept, received, _, sponsored, _ = groups[6]
+    require(
+        draft["amount"] == gift["amount"] == opened["amount"] == swept["amount"] + swept["fee"]
+        and swept["change"] == opened["balance"] == 0,
+        "gift accounting",
+    )
+    paid(swept, received)
+    require(
+        gift["txid"] == received["funding"]
+        and received["confirmations"] >= 10
+        and received["tip"] < sponsored["height"]
+        and len({gift["txid"], swept["txid"], sponsored["txid"]}) == 3,
+        "gift registration isolation",
+    )
+    backup, wipe, first, burst, restored, history = groups[7]
+    require(
+        wipe["erased"]
+        and backup["balance"] == 0
+        and first["height"] < first["boundary"] == burst["height"] == 3712,
+        "span transition",
+    )
+    require(
+        burst["count"] == 10 and burst["rowEntries"] == 7 and burst["overflowEntries"] == 3,
+        "row overflow",
+    )
+    require(
+        restored["spans"] == restored["discoveryRequests"] == 2
+        and restored["overflowRequests"] == 1,
+        "discovery traffic",
+    )
+    require(
+        history["notes"] == history["expectedNotes"] == burst["count"] + 1
+        and history["transactions"] == 2
+        and history["balance"] == first["amount"] + burst["amount"],
+        "restore history",
+    )
+    original, orphan, syncing, retry = groups[8]
+    require(
+        syncing["registry"] == syncing["discovery"] == 503
+        and syncing["balance"] == original["balance"] == orphan["balance"]
+        and syncing["pending"] == orphan["pending"],
+        "reorg gate",
+    )
+    require(
+        retry["parity"]
+        and retry["orphan"] == orphan["txid"] != retry["txid"] == syncing["txid"]
+        and retry["balance"] != orphan["pending"]
+        and orphan["registration"] != syncing["registration"],
+        "winning branch",
+    )
+    stale, wrong, hint, _ = groups[9]
+    require(
+        all(e["rejected"] and e["tip"] == stale["tip"] for e in groups[9])
+        and wrong["registryRequests"] == 1
+        and {wrong["rank"], unlocked["rank"]} == {0, 1}
+        and hint["discoveryRequests"] == 2
+        and hint["balance"] == retry["balance"],
+        "guard checks",
+    )
+    _, quote, mixed, received = groups[10]
+    require(
+        quote["fee"] == mixed["fee"] == 18000
+        and mixed["outputs"] == 3
+        and quote["extra"] == 15
+        and quote["logical"] == 18,
+        "mixed fee",
+    )
+    require(
+        mixed["pq"] == received["balance"]
+        and 0 < mixed["legacy"] == received["legacy"]
+        and mixed["amount"] == mixed["pq"] + mixed["legacy"]
+        and mixed["change"] > 0
+        and mixed["txid"] == received["txid"],
+        "mixed outputs",
+    )
+    return groups

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>Ironwood payments — Vizor Wallet QA</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="topline">
+        <span>Vizor Wallet <span class="dot">/</span> Linux desktop</span>
+        <a href="#verification">Verification ↓</a>
+      </div>
+      <h1>Ironwood payments <span>·</span> NU9 regtest</h1>
+      <p class="sub">A Linux debug build of Vizor drives two Ziggura nodes with Variant 2 delivery from block 256.
+        The wallet uses <code>/registry/v1</code> for key lookup, <code>/discovery/v1</code> to find payments
+        and <code>/relay/v1</code> for sponsored registration.</p>
+      <div class="overview">
+        <span class="badge">10 of 10 passed</span>
+        <span>{{time}} of video</span><span>50 keyframes</span><span>Regtest funds only</span>
+      </div>
+    </header>
+    <section class="grid" aria-label="Recorded wallet flows">
+      {{cards}}
+    </section>
+    <section id="verification">
+      <div class="topline"><h2>Verification</h2><a href="verification.json">Run data and hashes ↗</a></div>
+      <p>Vizor created disposable wallets with its Flutter Rust Bridge. Its regtest worker proved and broadcast
+        shielded transactions, checked Ziggura blocks and decrypted notes using native P8 results.
+        Both nodes agreed after each case. Recovery ran last and reached block {{tip}}.
+        Open the run details on any card to check its measurements and hashes.</p>
+      <p>The publisher waits for two blocks <em>after</em> inclusion. Case 02 shows the transaction at two
+        confirmations and the first verified lookup at three. Ten confirmations unlock the everyday QR.
+        The permanent QR threshold is 1,000.</p>
+      <p>Every clip passed a full decode and a black-frame check. All five on-screen QR codes decoded to
+        the original wallet bytes. Select a keyframe to inspect it or play from that step.</p>
+      <div class="formats">H.264 · 1620 × 1080 · 30 fps · yuv420p · fast start · lossless WebP</div>
+    </section>
+  </main>
+  <dialog aria-labelledby="frame-title">
+    <div class="topline">
+      <strong id="frame-title"></strong>
+      <button id="close" type="button" aria-label="Close preview">Close</button>
+    </div>
+    <img id="still" alt="">
+    <nav aria-label="Keyframe controls">
+      <button id="back" type="button" aria-label="Previous keyframe">←</button>
+      <button id="forward" type="button" aria-label="Next keyframe">→</button>
+      <a id="open" target="_blank" rel="noopener">WebP ↗</a>
+      <button id="jump" type="button">Play from here</button>
+    </nav>
+  </dialog>
+</body>
+</html>

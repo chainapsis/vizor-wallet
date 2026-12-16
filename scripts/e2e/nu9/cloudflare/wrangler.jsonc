@@ -1,0 +1,14 @@
+{
+  "name": "vizor-ironwood-pir-qa",
+  "main": "./range.mjs",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "pir.fastz.cash", "custom_domain": true }],
+  "assets": {
+    "directory": "./site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*.mp4"],
+    "not_found_handling": "none"
+  }
+}

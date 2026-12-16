@@ -1,0 +1,14 @@
+[Unit]
+Description=Vizor Ironwood QA static gallery on loopback
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/vizor-nu9-qa
+ExecStart=/usr/bin/python3 -IB %h/.local/share/vizor-nu9-qa/serve.py %h/.local/share/vizor-nu9-qa/site --port 8001
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target
