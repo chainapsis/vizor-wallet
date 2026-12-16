@@ -562,7 +562,9 @@ impl Session {
         let fork = self.fork.as_ref().context("missing fork")?;
         let winner = fork.winning.as_ref().context("missing winning branch")?;
         let mut client = registry(&self.net)?;
-        let short = receiver(&self.sender.key, &self.net.node, 5)?
+        let winning_key = receiver(&self.sender.key, &self.net.node, 5)?;
+        queries::check_rejoined_relay(&self.net, &winning_key).await?;
+        let short = winning_key
             .identity
             .short_receiver(&self.net.node.genesis, fork.orphan_rank);
         resolve(&self.net, &mut client, &short).await?;

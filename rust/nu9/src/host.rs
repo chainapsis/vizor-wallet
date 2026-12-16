@@ -22,7 +22,8 @@ use std::{
     },
     time::Duration,
 };
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::watch};
+use tower::{ServiceExt, service_fn};
 
 #[derive(Deserialize)]
 pub struct Endpoint {
@@ -105,9 +106,14 @@ pub async fn run() -> Result<()> {
     let mut publisher = Publisher::new(node.genesis)?;
     let traffic = Arc::new(Traffic::default());
     let stats = traffic.clone();
+    // Rejoining the fork restarts one daemon with a new RPC port. Keep the
+    // HTTP listener, application queue, quotas and sponsor's purse intact.
+    let (intake, route) = watch::channel(relay.router(node.clone()));
     let router = publisher
         .router()
-        .merge(relay.router(node.clone()))
+        .fallback_service(service_fn(move |request: Request| {
+            route.borrow().clone().oneshot(request)
+        }))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             let stats = stats.clone();
             async move {
@@ -165,6 +171,7 @@ pub async fn run() -> Result<()> {
                 let peer = op.peer.context("missing peer")?.connect().await?;
                 publisher.sync(&current).await?;
                 parity(&publisher, &url, &peer).await?;
+                let _ = intake.send_replace(relay.router(peer));
                 result["parity"] = json!(true);
             }
             "stats" => (),

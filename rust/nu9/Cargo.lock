@@ -2459,6 +2459,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "zcash_note_encryption",
  "zeroize",
  "zip32",

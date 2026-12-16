@@ -82,7 +82,11 @@ pub async fn resolve(
     ))
 }
 
-pub async fn submit(net: &Network, wallet: &Wallet, client_id: &str) -> Result<u32> {
+async fn application(
+    net: &Network,
+    wallet: &Wallet,
+    client_id: &str,
+) -> Result<(reqwest::Response, KeyDigest, u32)> {
     let client = reqwest::Client::new();
     let digest = wallet.identity.ek_digest(&net.node.genesis);
     let challenge: PowChallenge = client
@@ -114,6 +118,11 @@ pub async fn submit(net: &Network, wallet: &Wallet, client_id: &str) -> Result<u
         .json(&request)
         .send()
         .await?;
+    Ok((response, digest, bits))
+}
+
+pub async fn submit(net: &Network, wallet: &Wallet, client_id: &str) -> Result<u32> {
+    let (response, digest, bits) = application(net, wallet, client_id).await?;
     ensure!(
         response.status() == StatusCode::ACCEPTED,
         "relay status {}",
@@ -122,6 +131,18 @@ pub async fn submit(net: &Network, wallet: &Wallet, client_id: &str) -> Result<u
     let receipt: HttpSubmitResponse = response.json().await?;
     ensure!(receipt.status == "queued" && receipt.digest == digest);
     Ok(bits)
+}
+
+/// A valid application for a key mined only on the winning branch must hit
+/// the relay's duplicate check. A disconnected relay instead returns 503.
+pub async fn check_rejoined_relay(net: &Network, winner: &Wallet) -> Result<()> {
+    let (response, _, _) = application(net, winner, "vizor").await?;
+    ensure!(
+        response.status() == StatusCode::CONFLICT,
+        "expected the relay to recognize the winning registration, got {}",
+        response.status()
+    );
+    Ok(())
 }
 
 #[derive(Serialize, Clone)]
