@@ -19,20 +19,22 @@ the installed NU8 rules. Built-in public mainnet endpoints require agreement
 on that ID from two reviewed operators. Custom endpoints, testnet and regtest
 use the selected server alone. RPC metadata cannot prove rule compatibility.
 The selected ID stays local to the payment and its announced next upgrade
-bounds expiry. Keystone requires a known ID. Ledger can use the exact ID
+bounds expiry. Keystone requires a known ID for ordinary v5 and v6 payments.
+Ledger can use the exact ID
 with firmware that supports [compatible branches](https://github.com/valargroup/app-zcash/pull/41).
 Older firmware may reject the request. Vizor never substitutes a known ID to
 obtain a signature. The Ledger mainnet restriction for PQ transparent payments
 still applies.
 
-With a server selected, software and Ledger Vault proposals use its live
-payment branch before reserving inputs, including automatic funding.
-Keystone requires a recognized branch at proposal time. A reviewed
-Quantum-Safe request must still match the live branch and fit its expiry
-window. Vizor checks the
-selected server before showing a Keystone signing QR and checks again when
-the signed reply returns. If the branch changes while the QR is in flight,
-Vizor refuses submission. This cannot revoke a signature held outside Vizor.
+With a server selected, Vault proposals use its live payment branch before
+reserving inputs, including automatic funding. For v7 payments, Keystone
+needs [compatible firmware](https://github.com/KeystoneHQ/keystone3-firmware/pull/2380)
+to sign an unfamiliar ID. Earlier firmware can refuse the QR. The device
+checks the supported format offline and signs the exact ID.
+
+Vizor checks the live branch and expiry before showing the Keystone signing
+QR and again when the signed reply returns. A branch change requires a new
+review. Vizor cannot revoke a signature held outside the wallet.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the

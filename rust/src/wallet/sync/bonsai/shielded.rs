@@ -357,6 +357,8 @@ pub(super) fn register(
             account: id,
             flow: flow.into(),
             durable_id: durable,
+            #[cfg(feature = "bonsai-hardware")]
+            branch: q.pczt.transaction_branch(),
             envelope: q.pczt.serialize(),
             funding: vec![],
             legacy: vec![],
