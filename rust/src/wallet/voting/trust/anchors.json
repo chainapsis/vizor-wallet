@@ -1,9 +1,9 @@
 {
   "main": {
     "chain_id": "zvote-1",
-    "validator_set_hash": "C2CD3D284498035F3237D4072E1D65E6CB1D8D4962C43AD628B84821014D7866",
-    "captured_at": "2026-11-16",
-    "height": 10885512
+    "validator_set_hash": "B3B18D1537F87F93C0461ED9EC49BF8160DDAD867478286C896278E34BCA24C3",
+    "captured_at": "2026-12-16",
+    "height": 12707737
   },
   "test": {
     "chain_id": "svote-1",

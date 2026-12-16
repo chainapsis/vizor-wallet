@@ -7,6 +7,8 @@ mod gift_card;
 mod migration;
 #[path = "ledger_zcash_speculos_poc/regtest.rs"]
 mod regtest;
+#[path = "ledger_zcash_speculos_poc/user_address.rs"]
+mod user_address;
 #[path = "support/voting_fixture.rs"]
 mod voting;
 
@@ -76,6 +78,7 @@ const CANARY_APP_SUPPORT: LedgerAppSupport = LedgerAppSupport {
     memo_hash: true,
     nu7_branch: true,
     orchard_to_ironwood: true,
+    user_address: false,
 };
 /// The fixture wallet's only transparent UTXO, held at external index 0. The
 /// shielding, swap, pay, and TEX step 1 fixtures all spend it: each scenario
@@ -93,6 +96,9 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|arg| arg == "address-smoke") {
+        return user_address::run(&args);
+    }
     if args
         .iter()
         .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
@@ -268,6 +274,7 @@ fn run_prepare_fixture(config: Config) -> Result<(), String> {
         })
         .transpose()?;
     let metadata = json!({
+        "appVersion": client.app_and_version()?.1,
         "accountUuid": account_uuid,
         "ufvk": export.ufvk,
         "seedFingerprint": hex::encode(export.seed_fingerprint),
@@ -1173,6 +1180,11 @@ impl SpeculosClient {
     }
 
     fn require_supported_zcash_app(&self) -> Result<(), String> {
+        let (name, version) = self.app_and_version()?;
+        require_supported_zcash_app(&name, &version)
+    }
+
+    fn app_and_version(&self) -> Result<(String, String), String> {
         let response = self.exchange_apdu(&LedgerApduCommand {
             cla: BOLOS_CLA,
             ins: GET_APP_AND_VERSION,
@@ -1187,8 +1199,7 @@ impl SpeculosClient {
             ));
         }
         let payload = &response[..response.len() - 2];
-        let (name, version) = decode_app_and_version_response(payload)?;
-        require_supported_zcash_app(&name, &version)
+        decode_app_and_version_response(payload)
     }
 
     fn current_screen_text(&self) -> Result<String, String> {

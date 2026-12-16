@@ -80,7 +80,7 @@ const kIronwoodMigrationStartPhases = {
 /// Deliberately over-inclusive. `awaiting_denomination_signature` and `paused`
 /// are unreachable (see their declarations), but every consumer of this set is a
 /// fail-safe gate — routing a run to its status screen, holding the privacy
-/// lock, blocking account deletion, keeping the announcement live. Dropping an
+/// lock, blocking account deletion, keeping the resume CTA visible. Dropping an
 /// unreachable phase here would convert a hypothetical Rust change into a
 /// user-visible dead end (bounced to home, lock released mid-run), so the
 /// entries stay. Only the phase-specific *presentation* branches are dead code.

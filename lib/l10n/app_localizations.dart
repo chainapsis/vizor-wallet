@@ -3938,42 +3938,6 @@ abstract class AppLocalizations {
   /// **'{amount} still migrating'**
   String homeMigrationStillMigrating(String amount);
 
-  /// Body of the first NU7 announcement point; s means seconds.
-  ///
-  /// In en, this message translates to:
-  /// **'Average wait for first confirmation drops from ~75s to ~25s.'**
-  String get homeNu7FasterBody;
-
-  /// Heading of the first NU7 announcement point: blocks arrive about three times as often.
-  ///
-  /// In en, this message translates to:
-  /// **'~3× faster blocks'**
-  String get homeNu7FasterTitle;
-
-  /// Button that dismisses the NU7 announcement.
-  ///
-  /// In en, this message translates to:
-  /// **'Got it'**
-  String get homeNu7GotIt;
-
-  /// Body of the second NU7 announcement point.
-  ///
-  /// In en, this message translates to:
-  /// **'Network can handle 2.3x more shielded transactions per block.'**
-  String get homeNu7ThroughputBody;
-
-  /// Heading of the second NU7 announcement point. See the glossary entry for shielded.
-  ///
-  /// In en, this message translates to:
-  /// **'Higher shielded throughput'**
-  String get homeNu7ThroughputTitle;
-
-  /// Two-line title of the announcement shown after the NU7 network upgrade activates.
-  ///
-  /// In en, this message translates to:
-  /// **'NU7 Update is live.\nWhat does this mean?'**
-  String get homeNu7Title;
-
   /// [security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed.
   ///
   /// In en, this message translates to:
@@ -5648,6 +5612,12 @@ abstract class AppLocalizations {
   /// **'Close and reopen the Zcash app.'**
   String get ledgerFailureMsgReopenZcash;
 
+  /// Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure.
+  ///
+  /// In en, this message translates to:
+  /// **'The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.'**
+  String get ledgerFailureMsgReviewRefused;
+
   /// Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name.
   ///
   /// In en, this message translates to:
@@ -6998,24 +6968,6 @@ abstract class AppLocalizations {
   /// **'Preparing private migration plan'**
   String get migrationAnalyzingSemanticsLabel;
 
-  /// Body of the announcement modal about the new Ironwood pool, split over three lines.
-  ///
-  /// In en, this message translates to:
-  /// **'Ironwood is the latest Zcash shielded pool.\nIt\'s the first formally verified pool with\ncutting edge cryptography.'**
-  String get migrationAnnouncementBody;
-
-  /// Button in the announcement modal that opens the official release note.
-  ///
-  /// In en, this message translates to:
-  /// **'Official Release Note'**
-  String get migrationAnnouncementReleaseNote;
-
-  /// Button in the announcement modal that starts the migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Start Migration'**
-  String get migrationAnnouncementStart;
-
   /// Back-link label that returns to the migration introduction.
   ///
   /// In en, this message translates to:
@@ -8070,24 +8022,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Submitting scheduled transaction...'**
   String get migrationMobileActionSubmittingScheduled;
-
-  /// Body of the bottom sheet announcing the Ironwood pool; two paragraphs separated by a blank line. The apostrophe is a curly one.
-  ///
-  /// In en, this message translates to:
-  /// **'Zcash’s latest shielded pool, bringing cutting-edge cryptography and formal verification.\n\nYour shielded balance needs a one-time migration to Ironwood.'**
-  String get migrationMobileAnnouncementBody;
-
-  /// Ghost button of the Ironwood announcement sheet that opens the official announcement in the browser.
-  ///
-  /// In en, this message translates to:
-  /// **'Official announcement'**
-  String get migrationMobileAnnouncementOfficial;
-
-  /// Primary button of the Ironwood announcement sheet that starts the migration flow.
-  ///
-  /// In en, this message translates to:
-  /// **'Upgrade to Ironwood'**
-  String get migrationMobileAnnouncementUpgrade;
 
   /// Title of the Home sheet asking the user to continue the Ironwood migration.
   ///

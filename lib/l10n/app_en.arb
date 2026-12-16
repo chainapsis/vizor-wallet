@@ -3026,30 +3026,6 @@
       }
     }
   },
-  "homeNu7FasterBody": "Average wait for first confirmation drops from ~75s to ~25s.",
-  "@homeNu7FasterBody": {
-    "description": "Body of the first NU7 announcement point; s means seconds."
-  },
-  "homeNu7FasterTitle": "~3× faster blocks",
-  "@homeNu7FasterTitle": {
-    "description": "Heading of the first NU7 announcement point: blocks arrive about three times as often."
-  },
-  "homeNu7GotIt": "Got it",
-  "@homeNu7GotIt": {
-    "description": "Button that dismisses the NU7 announcement."
-  },
-  "homeNu7ThroughputBody": "Network can handle 2.3x more shielded transactions per block.",
-  "@homeNu7ThroughputBody": {
-    "description": "Body of the second NU7 announcement point."
-  },
-  "homeNu7ThroughputTitle": "Higher shielded throughput",
-  "@homeNu7ThroughputTitle": {
-    "description": "Heading of the second NU7 announcement point. See the glossary entry for shielded."
-  },
-  "homeNu7Title": "NU7 Update is live.\nWhat does this mean?",
-  "@homeNu7Title": {
-    "description": "Two-line title of the announcement shown after the NU7 network upgrade activates."
-  },
   "homePasswordChangeUnverified": "We couldn't verify the previous password change. Try again or restart Vizor.",
   "@homePasswordChangeUnverified": {
     "description": "[security] Notice on desktop Home when the outcome of an earlier wallet password change could not be confirmed."
@@ -4272,6 +4248,8 @@
   "@ledgerFailureMsgReopenZcash": {
     "description": "Message asking the user to close and reopen the Zcash app on the Ledger."
   },
+  "ledgerFailureMsgReviewRefused": "The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.",
+  "@ledgerFailureMsgReviewRefused": {"description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."},
   "ledgerFailureMsgSaplingRecipient": "Your Ledger can’t send to a Sapling address. Create a new request.",
   "@ledgerFailureMsgSaplingRecipient": {
     "description": "Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name."
@@ -5286,18 +5264,6 @@
   "@migrationAnalyzingSemanticsLabel": {
     "description": "Screen-reader label of the progress ring shown while the private migration plan is computed."
   },
-  "migrationAnnouncementBody": "Ironwood is the latest Zcash shielded pool.\nIt's the first formally verified pool with\ncutting edge cryptography.",
-  "@migrationAnnouncementBody": {
-    "description": "Body of the announcement modal about the new Ironwood pool, split over three lines."
-  },
-  "migrationAnnouncementReleaseNote": "Official Release Note",
-  "@migrationAnnouncementReleaseNote": {
-    "description": "Button in the announcement modal that opens the official release note."
-  },
-  "migrationAnnouncementStart": "Start Migration",
-  "@migrationAnnouncementStart": {
-    "description": "Button in the announcement modal that starts the migration."
-  },
   "migrationBackAbout": "About Migration",
   "@migrationBackAbout": {
     "description": "Back-link label that returns to the migration introduction."
@@ -6202,18 +6168,6 @@
   "migrationMobileActionSubmittingScheduled": "Submitting scheduled transaction...",
   "@migrationMobileActionSubmittingScheduled": {
     "description": "Label of the action button while the late scheduled transaction is being submitted."
-  },
-  "migrationMobileAnnouncementBody": "Zcash’s latest shielded pool, bringing cutting-edge cryptography and formal verification.\n\nYour shielded balance needs a one-time migration to Ironwood.",
-  "@migrationMobileAnnouncementBody": {
-    "description": "Body of the bottom sheet announcing the Ironwood pool; two paragraphs separated by a blank line. The apostrophe is a curly one."
-  },
-  "migrationMobileAnnouncementOfficial": "Official announcement",
-  "@migrationMobileAnnouncementOfficial": {
-    "description": "Ghost button of the Ironwood announcement sheet that opens the official announcement in the browser."
-  },
-  "migrationMobileAnnouncementUpgrade": "Upgrade to Ironwood",
-  "@migrationMobileAnnouncementUpgrade": {
-    "description": "Primary button of the Ironwood announcement sheet that starts the migration flow."
   },
   "migrationMobileAttentionContinueTitle": "Continue your migration",
   "@migrationMobileAttentionContinueTitle": {

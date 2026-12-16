@@ -2281,26 +2281,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeNu7FasterBody =>
-      'Average wait for first confirmation drops from ~75s to ~25s.';
-
-  @override
-  String get homeNu7FasterTitle => '~3× faster blocks';
-
-  @override
-  String get homeNu7GotIt => 'Got it';
-
-  @override
-  String get homeNu7ThroughputBody =>
-      'Network can handle 2.3x more shielded transactions per block.';
-
-  @override
-  String get homeNu7ThroughputTitle => 'Higher shielded throughput';
-
-  @override
-  String get homeNu7Title => 'NU7 Update is live.\nWhat does this mean?';
-
-  @override
   String get homePasswordChangeUnverified =>
       'We couldn\'t verify the previous password change. Try again or restart Vizor.';
 
@@ -3311,6 +3291,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ledgerFailureMsgReopenZcash => 'Close and reopen the Zcash app.';
 
   @override
+  String get ledgerFailureMsgReviewRefused =>
+      'The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.';
+
+  @override
   String get ledgerFailureMsgSaplingRecipient =>
       'Your Ledger can’t send to a Sapling address. Create a new request.';
 
@@ -4125,16 +4109,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Preparing private migration plan';
 
   @override
-  String get migrationAnnouncementBody =>
-      'Ironwood is the latest Zcash shielded pool.\nIt\'s the first formally verified pool with\ncutting edge cryptography.';
-
-  @override
-  String get migrationAnnouncementReleaseNote => 'Official Release Note';
-
-  @override
-  String get migrationAnnouncementStart => 'Start Migration';
-
-  @override
   String get migrationBackAbout => 'About Migration';
 
   @override
@@ -4866,16 +4840,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationMobileActionSubmittingScheduled =>
       'Submitting scheduled transaction...';
-
-  @override
-  String get migrationMobileAnnouncementBody =>
-      'Zcash’s latest shielded pool, bringing cutting-edge cryptography and formal verification.\n\nYour shielded balance needs a one-time migration to Ironwood.';
-
-  @override
-  String get migrationMobileAnnouncementOfficial => 'Official announcement';
-
-  @override
-  String get migrationMobileAnnouncementUpgrade => 'Upgrade to Ironwood';
 
   @override
   String get migrationMobileAttentionContinueTitle => 'Continue your migration';

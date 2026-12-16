@@ -1,14 +1,5 @@
 [
   {
-    "address": "0FAC503D507629C6B0DF21FBA91A50AEE59D7AD6",
-    "proposer_priority": "0",
-    "pub_key": {
-      "type": "tendermint/PubKeyEd25519",
-      "value": "WWkA3Nnz7CnCpogzSY18pdnIkMJjMwD89E0XxmYzeZ8="
-    },
-    "voting_power": "10"
-  },
-  {
     "address": "2E9FAC00C16EE424CD0A14FC917AA0654FEB68DC",
     "proposer_priority": "0",
     "pub_key": {

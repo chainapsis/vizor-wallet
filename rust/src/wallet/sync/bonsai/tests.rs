@@ -1327,6 +1327,16 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         };
         check_history();
         if explicit_transparent {
+            // Existing Vault funds stay spendable while the newly submitted
+            // deposit is only a display credit. Debit the source just once.
+            let balance =
+                crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+                    .unwrap();
+            let home = balance.vault_home.unwrap();
+            assert_eq!(home.transparent, Some(2_000_000 - amount - p.fee_zatoshi));
+            assert_eq!(home.quantum_safe, Some(1_000_000 + amount));
+            assert_eq!(home.quantum_safe_confirming, Some(amount));
+            assert_eq!(balance.quantum_safe_spendable, Some(1_000_000));
             let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
             zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
                 &WalletNetwork::Regtest,

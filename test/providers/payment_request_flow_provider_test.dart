@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
@@ -304,6 +305,71 @@ void main() {
         'quantum_safe_only',
       );
       expect(api.proposeAttempts, 1);
+    },
+  );
+
+  SyncState vaultRead(int? spendable) =>
+      syncedState(spendable: BigInt.zero).copyWith(
+        hasQuantumSafeBalanceData: spendable != null,
+        quantumSafeBalance: BigInt.from(spendable ?? 0),
+        quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+          total: BigInt.zero,
+          spendable: BigInt.zero,
+          tipHeight: 3000000,
+        ),
+      );
+
+  Future<void> presentVaultRequest(ProviderContainer container) async {
+    await pumpEventQueue();
+    await container
+        .read(paymentRequestFlowProvider.notifier)
+        .present(
+          request('u1a'),
+          source: PaymentRequestSource.qrCode,
+          fromVault: true,
+        );
+    await pumpEventQueue();
+  }
+
+  for (final (scenario, initial, loseDuringValidation) in [
+    ('missing live read', null, false),
+    ('read lost during validation', 0, true),
+    ('new credit', 100000000, false),
+  ]) {
+    test(
+      'a retained Vault snapshot cannot reject a QR payment ($scenario)',
+      () async {
+        final api = _FakeSendApi();
+        final sync = vaultRead(initial);
+        expect(sync.displayQuantumSafeBalance, BigInt.zero);
+        final container = makeContainer(api, sync: sync);
+        if (loseDuringValidation) {
+          api.whileValidating = () =>
+              syncNotifier(container).emit(vaultRead(null));
+        }
+        await presentVaultRequest(container);
+        expect(api.proposeAttempts, 1);
+        expect(
+          flowState(container)!.reviewArgs?.fundingPool,
+          'quantum_safe_only',
+        );
+      },
+    );
+  }
+
+  test(
+    'a native shortfall without a live Vault quote rechecks on discovery',
+    () async {
+      final api = _FakeSendApi()..proposeThrows = 'insufficient funds';
+      final container = makeContainer(api, sync: vaultRead(null));
+      await presentVaultRequest(container);
+      expect(flowState(container)!.view.status, PaymentRequestStatus.syncing);
+      expect(api.proposeAttempts, 1);
+      api.proposeThrows = null;
+      syncNotifier(container).emit(vaultRead(100000000));
+      await pumpEventQueue();
+      expect(api.proposeAttempts, 2);
+      expect(flowState(container)!.view.status, PaymentRequestStatus.ready);
     },
   );
 
