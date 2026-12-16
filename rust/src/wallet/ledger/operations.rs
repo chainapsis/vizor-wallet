@@ -1770,6 +1770,7 @@ mod tests {
             data_api::{wallet::decrypt_and_store_transaction, WalletWrite},
             wallet::WalletTransparentOutput,
         };
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
         let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
