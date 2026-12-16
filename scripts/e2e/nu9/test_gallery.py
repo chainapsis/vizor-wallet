@@ -1,17 +1,44 @@
 """Regression tests for the static gallery. No node, wallet or network needed."""
 
 import base64
+import subprocess
 import threading
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from unittest.mock import patch
 
+from check_public import check, fetch
 from evidence import NAMES, STAGES, check_bundle, check_qr, verify
 from gallery import CASES
 from serve import Gallery, interval
 
 
 class GalleryTests(unittest.TestCase):
+    @patch("check_public.subprocess.run")
+    def test_public_dns_requires_an_external_peer_even_for_a_valid_response(self, run):
+        url = "https://gallery.example:8443/"
+        resolver = "https://dns.example/query"
+        for peer in ("127.0.0.1", "100.64.0.5", "fd7a:115c:a1e0::1"):
+            result = f"hello\n200\ttext/html; charset=utf-8\t{peer}".encode()
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=result)
+            self.assertEqual(fetch(url, "text/html"), b"hello")
+            self.assertNotIn("--doh-url", run.call_args.args[0])
+            with self.assertRaisesRegex(ValueError, "non-public"):
+                fetch(url, "text/html", doh_url=resolver)
+        run.return_value = subprocess.CompletedProcess(
+            [], 0, stdout=b"ok\n206\tvideo/mp4\t2606:4700:4700::1111"
+        )
+        self.assertEqual(fetch(url, "video/mp4", 206, "--range", "0-1", doh_url=resolver), b"ok")
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--doh-url") + 1], resolver)
+        self.assertEqual(args[args.index("--range") + 1], "0-1")
+
+    def test_resolver_requires_a_valid_https_url(self):
+        for resolver in ("", "http://dns.example/query", "https:///query"):
+            with self.assertRaisesRegex(ValueError, "HTTPS URL"):
+                check(None, "https://gallery.example", resolver)
+
     def test_poster_and_step_labels_match_all_scenarios(self):
         self.assertEqual(len(STAGES), len(NAMES))
         self.assertEqual(len(STAGES), 10)
