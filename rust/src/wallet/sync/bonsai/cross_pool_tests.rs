@@ -307,6 +307,7 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
             100_000,
             None,
             policy(),
+            None,
         )
     };
     let first = propose().unwrap();

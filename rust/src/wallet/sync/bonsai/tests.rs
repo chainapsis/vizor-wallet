@@ -1307,6 +1307,7 @@ fn shielded_only_never_falls_back_to_public_inputs() {
                 100_000,
                 None,
                 pool,
+                None,
             )
         };
 
@@ -1368,6 +1369,7 @@ fn explicit_pq_funding_never_borrows_legacy_inputs() {
         100_000,
         None,
         Some("quantum_safe_only".into()),
+        None,
     )
     .unwrap();
     let request = REQUESTS

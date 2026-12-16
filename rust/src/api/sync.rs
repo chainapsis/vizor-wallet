@@ -2072,6 +2072,7 @@ pub fn propose_send(
     amount_zatoshi: u64,
     memo: Option<String>,
     funding_pool: Option<String>,
+    lightwalletd_url: Option<String>,
 ) -> Result<ProposalResult, ApiWalletError> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
@@ -2095,41 +2096,15 @@ pub fn propose_send(
             require_bonsai_funding(network, pool, memo.as_deref())?;
             #[cfg(feature = "bonsai-regtest")]
             {
-                let proposal = if pool == "ironwood" {
-                    wallet_sync::bonsai::shielded::propose(
-                        &db_path,
-                        &account_uuid,
-                        &to_address,
-                        amount_zatoshi,
-                        &send_flow_id,
-                    )?
-                } else if pool == "transparent" {
-                    wallet_sync::bonsai::propose_transparent(
-                        &db_path,
-                        &account_uuid,
-                        &to_address,
-                        amount_zatoshi,
-                        &send_flow_id,
-                    )?
-                } else {
-                    if pool == "quantum_safe_only" {
-                        wallet_sync::bonsai::propose_pq(
-                            &db_path,
-                            &account_uuid,
-                            &to_address,
-                            amount_zatoshi,
-                            &send_flow_id,
-                        )?
-                    } else {
-                        wallet_sync::bonsai::propose(
-                            &db_path,
-                            &account_uuid,
-                            &to_address,
-                            amount_zatoshi,
-                            &send_flow_id,
-                        )?
-                    }
-                };
+                let proposal = wallet_sync::bonsai::propose_for_pool(
+                    &db_path,
+                    &account_uuid,
+                    &to_address,
+                    amount_zatoshi,
+                    &send_flow_id,
+                    pool,
+                    lightwalletd_url.as_deref(),
+                )?;
                 return Ok(api_proposal_result(proposal));
             }
         }

@@ -9357,6 +9357,7 @@ fn wire__crate__api__sync__propose_send_impl(
             let api_amount_zatoshi = <u64>::sse_decode(&mut deserializer);
             let api_memo = <Option<String>>::sse_decode(&mut deserializer);
             let api_funding_pool = <Option<String>>::sse_decode(&mut deserializer);
+            let api_lightwalletd_url = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
@@ -9369,6 +9370,7 @@ fn wire__crate__api__sync__propose_send_impl(
                         api_amount_zatoshi,
                         api_memo,
                         api_funding_pool,
+                        api_lightwalletd_url,
                     )?;
                     Ok(output_ok)
                 })())

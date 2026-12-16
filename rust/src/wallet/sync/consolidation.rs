@@ -2342,6 +2342,7 @@ pub(crate) async fn complete_keystone_consolidation_round(
         lightwalletd_url,
         network,
         scope,
+        false,
         &unmined,
     )
     .await

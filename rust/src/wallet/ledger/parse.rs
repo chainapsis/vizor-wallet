@@ -140,19 +140,18 @@ pub(super) fn parse_pczt_with_viewing_key(
     if crate::wallet::sync::is_bonsai_pczt(bytes) {
         return Err("Ledger Bonsai signing is unavailable for this wallet derivation".into());
     }
-    let pczt = Pczt::parse(bytes).map_err(|e| format!("PCZT parse failed: {e:?}"))?;
+    let pczt = crate::wallet::sync::parse_payment_pczt(bytes)?;
 
     if !pczt.sapling().spends().is_empty() || !pczt.sapling().outputs().is_empty() {
         return Err("Ledger PoC does not support Sapling spends or outputs".into());
     }
 
     let global = parse_global(&pczt)?;
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| {
-        format!(
-            "Unrecognized consensus branch id {:#010x}",
-            global.consensus_branch_id
-        )
-    })?;
+    let branch = pczt
+        .global()
+        .transaction_branch()
+        .ok_or("Missing Ledger branch rules")?
+        .rules();
     let shielded_derivation =
         fallback_shielded_derivation(&pczt, global.coin_type, global.tx_version >= V6_TX_VERSION)?;
 
@@ -566,7 +565,7 @@ pub(super) fn shielding_bundle(
         ],
         seed_fingerprint: [0; 32],
     };
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    let branch = BranchId::try_from(global.consensus_branch_id).unwrap_or(BranchId::Nu8);
     let mut review = convert_ironwood_bundle(bundle, branch, Some(&path), global.coin_type, None)?
         .ok_or("Empty Ironwood bundle")?;
     // Regtest and Testnet share coin type 1 but encode different addresses.
@@ -628,7 +627,7 @@ pub(super) fn ironwood_funding(
             Ok(())
         })
         .map_err(|_| "Cannot set Ironwood signing path")?;
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
+    let branch = BranchId::try_from(global.consensus_branch_id).unwrap_or(BranchId::Nu8);
     convert_ironwood_bundle(&bundle, branch, Some(&path), global.coin_type, None)?
         .ok_or_else(|| "Empty Ironwood bundle".into())
 }
