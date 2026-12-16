@@ -1767,38 +1767,154 @@ async fn rejection_after_full_submission_keeps_the_spend_until_expiry() {
     }
 }
 
-/// A TEX pair's first round pays only the wallet's ephemeral address. Keeping
-/// it after a rejection would drop the signed payment round, so the pair still
-/// fails, stores nothing, and releases its inputs for a retry.
 #[tokio::test]
-async fn rejected_first_round_of_a_pair_still_fails() {
+async fn ambiguous_tex_funding_keeps_the_signed_payment_for_sync() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    for response in [18, -1] {
+        let wallet = Wallet::funded(true);
+        let proposal = SignedProposal::new(&wallet);
+        let (url, service, handle) = server(205, response).await;
+        let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+        assert_eq!(result.status, "broadcast_unknown");
+        assert_eq!((result.broadcasted_count, result.total_count), (0, 2));
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone()]
+        );
+        proposal.assert_retained(&wallet, false);
+        drop(proposal);
+        handle.abort();
+
+        // Simulate sync observing the funding transaction after a restart.
+        // Recovery must need neither the original proposal nor the signer.
+        {
+            let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+            for signed in &wallet.signed {
+                let raw: Vec<u8> = conn
+                    .query_row(
+                        "SELECT raw FROM transactions WHERE txid=?1 AND mined_height IS NULL",
+                        [signed.tx.txid().as_ref()],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(raw, signed.raw);
+            }
+            conn.execute(
+                "UPDATE transactions SET mined_height=205 WHERE txid=?1",
+                [wallet.signed[0].tx.txid().as_ref()],
+            )
+            .unwrap();
+        }
+        let (url, service, handle) = server(206, 0).await;
+        let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(&url)
+            .await
+            .unwrap();
+        crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Regtest,
+            &wallet.path,
+            &url,
+            &mut client,
+            206,
+            &Default::default(),
+            || false,
+        )
+        .await;
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[1].raw.clone()]
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
     let wallet = Wallet::funded(true);
-    let proposal = SignedProposal::new(&wallet);
+    wallet.checkpoint("tex", "send");
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER refuse_payment BEFORE INSERT ON transactions WHEN NEW.txid = X'{}'
+         BEGIN SELECT RAISE(ABORT, 'forced payment storage failure'); END;",
+        hex::encode(wallet.signed[1].tx.txid().as_ref())
+    ))
+    .unwrap();
     let (url, service, handle) = server(205, 18).await;
-    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
-        panic!("a rejected first round must fail the pair");
-    };
-    assert!(error.message.contains("code 18"), "{error}");
+    let network = WalletNetwork::Regtest;
+    let failure = broadcast(&wallet.path, &url, network, "tex", None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
     assert_eq!(
-        *service.submitted.lock().unwrap(),
-        [wallet.signed[0].raw.clone()]
+        list(&wallet.path, network, None).unwrap()[0].state,
+        STATE_SIGNED_PENDING_BROADCAST
     );
-    let stored: u32 = rusqlite::Connection::open(&wallet.path)
-        .unwrap()
+    let stored: bool = conn
         .query_row(
-            "SELECT COUNT(*) FROM transactions WHERE txid IN (?1, ?2)",
-            params![
-                wallet.signed[0].tx.txid().as_ref(),
-                wallet.signed[1].tx.txid().as_ref()
-            ],
+            "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1)",
+            [wallet.signed[0].tx.txid().as_ref()],
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(stored, 0);
-    proposal.assert_retained(&wallet, false);
+    assert!(
+        !stored,
+        "the funding insert must roll back with the payment"
+    );
+    conn.execute_batch("DROP TRIGGER refuse_payment").unwrap();
+    wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+    *service.responses.lock().unwrap() = vec![0];
+    let result = broadcast(&wallet.path, &url, network, "tex", None, None)
+        .await
+        .unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+    );
     handle.abort();
+}
+
+#[tokio::test]
+async fn ledger_acknowledgement_keeps_both_tex_rounds_on_a_compatible_branch() {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let wallet = Wallet::funded_on_branch(true, Some(branch));
+    wallet.checkpoint("tex", "send");
+    let server = CapturingLwd::start_for_bonsai_rejecting_at_tip(205, [5; 32]).await;
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let network = WalletNetwork::Regtest;
+    let result = broadcast(&wallet.path, &server.url, network, "tex", None, None)
+        .await
+        .unwrap();
+    assert_eq!(result.status, "broadcast_unknown");
+    assert_eq!(server.count("/SendTransaction"), 1);
+    acknowledge(&wallet.path, network, "tex").unwrap();
+    assert!(list(&wallet.path, network, None).unwrap().is_empty());
+    let retry = CapturingLwd::start_for_bonsai(205).await;
+    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(&retry.url)
+        .await
+        .unwrap();
+    for (id, count) in [(branch.raw() + 1, 0), (branch.raw(), 2)] {
+        *retry.pq_branch.lock().unwrap() = id;
+        crate::wallet::sync::resubmit_pending_transactions(
+            network,
+            &wallet.path,
+            &retry.url,
+            &mut client,
+            205,
+            &Default::default(),
+            || false,
+        )
+        .await;
+        assert_eq!(retry.count("/SendTransaction"), count);
+    }
 }
 
 #[tokio::test]
