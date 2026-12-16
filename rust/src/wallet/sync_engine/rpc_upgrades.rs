@@ -445,7 +445,8 @@ fn chain_name_matches(network: WalletNetwork, chain_name: &str) -> bool {
     match network {
         WalletNetwork::Main => matches!(name.as_str(), "main" | "mainnet"),
         WalletNetwork::Test => matches!(name.as_str(), "test" | "testnet"),
-        WalletNetwork::Regtest => name == "regtest",
+        // zcashd reports "regtest", but Zebra reports its regtest as "test".
+        WalletNetwork::Regtest => matches!(name.as_str(), "regtest" | "test"),
     }
 }
 
@@ -976,6 +977,16 @@ mod tests {
         )
         .await
         .is_ok());
+    }
+
+    #[test]
+    fn regtest_accepts_zcashd_and_zebra_chain_names() {
+        for name in ["regtest", "test"] {
+            assert!(chain_name_matches(WalletNetwork::Regtest, name));
+        }
+        assert!(!chain_name_matches(WalletNetwork::Regtest, "main"));
+        assert!(!chain_name_matches(WalletNetwork::Main, "regtest"));
+        assert!(!chain_name_matches(WalletNetwork::Test, "regtest"));
     }
 
     #[test]
