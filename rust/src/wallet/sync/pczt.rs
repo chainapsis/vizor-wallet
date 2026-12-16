@@ -485,7 +485,7 @@ fn orchard_proving_key_for_consensus_branch(
 
 /// Builds the Orchard verifying key for the circuit implied by a PCZT's
 /// consensus branch (see [`orchard_circuit_version_for_consensus_branch`]).
-fn orchard_verifying_key_for_consensus_branch(
+pub(super) fn orchard_verifying_key_for_consensus_branch(
     consensus_branch_id: u32,
 ) -> orchard::circuit::VerifyingKey {
     orchard::circuit::VerifyingKey::build(orchard_circuit_version_for_consensus_branch(
@@ -584,6 +584,9 @@ pub async fn create_pczt_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        let limits = super::tx_limits::tx_limits_for_account(&db, stored.account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&stored.proposal, network, limits)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -687,6 +690,9 @@ pub async fn create_tex_pczts_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        let limits = super::tx_limits::tx_limits_for_account(&db, stored.account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&stored.proposal, network, limits)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -1255,7 +1261,7 @@ fn load_sapling_verifying_keys(
 /// redacted signed PCZT) and [`apply_sigs_and_extract`] (which applies a
 /// compact signature list directly onto the proofs-PCZT) funnel into here, so
 /// the two produce identical transactions by construction.
-fn finalize_and_extract(
+pub(super) fn finalize_and_extract(
     combined: pczt::Pczt,
     sapling_vks: Option<&(
         sapling_crypto::circuit::SpendVerifyingKey,
@@ -1268,6 +1274,8 @@ fn finalize_and_extract(
     let finalized_pczt = SpendFinalizer::new(combined)
         .finalize_spends()
         .map_err(|e| format!("Finalize transparent spends in PCZT: {e:?}"))?;
+    let estimated_tx_bytes =
+        super::tx_limits::estimate_pczt_tx_size_bytes_upper_bound(&finalized_pczt)?;
 
     let consensus_branch_id = *finalized_pczt.global().consensus_branch_id();
     // A single branch-keyed verifying key covers every Orchard-shaped bundle:
@@ -1287,6 +1295,11 @@ fn finalize_and_extract(
     let mut raw_tx = Vec::new();
     tx.write(&mut raw_tx)
         .map_err(|e| format!("Serialize TX: {e}"))?;
+    super::tx_limits::validate_serialized_tx_bytes(
+        raw_tx.len(),
+        Some(estimated_tx_bytes),
+        super::tx_limits::TX_SIZE_BYTES_MAX,
+    )?;
 
     Ok(ExtractedPcztTransaction { txid, raw_tx, tx })
 }
@@ -2249,7 +2262,7 @@ impl From<SpendAuthSignatureError> for String {
 /// uses the pre-authorization sighash, and
 /// `Signer::apply_orchard_spend_auth_signature` verifies each signature
 /// against the selected action's `rk` before storing it.
-fn apply_compact_orchard_spend_auth_signatures(
+pub(super) fn apply_compact_orchard_spend_auth_signatures(
     pczt: pczt::Pczt,
     sigs: &[pczt::roles::signer::SpendAuthSignature],
 ) -> Result<pczt::Pczt, SpendAuthSignatureError> {

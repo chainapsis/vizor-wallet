@@ -1932,6 +1932,79 @@ pub fn propose_quantum_safe_conversion(
     })
 }
 
+pub struct NoteConsolidationStatus {
+    pub spendable_note_count: u32,
+    pub orchard_spendable_note_count: u32,
+    pub ironwood_spendable_note_count: u32,
+    pub tx_actions_count_max: u32,
+    pub target_notes_max: u32,
+    pub max_inputs_per_batch: u32,
+    pub batches_needed_count: u32,
+    pub notes_to_consolidate_count: u32,
+    pub estimated_total_fee_zatoshi: u64,
+    pub can_consolidate: bool,
+    pub pool_name: String,
+}
+
+pub struct ConsolidationBatchProposalResult {
+    pub proposal_id: u64,
+    pub pool_name: String,
+    pub inputs_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_batches: bool,
+    pub needs_more_after_confirmation: bool,
+}
+
+pub struct ConsolidationBatchResult {
+    pub txid: String,
+    pub status: String,
+    pub inputs_consolidated_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_batches: bool,
+    pub message: Option<String>,
+    pub broadcast_failure_kind: Option<String>,
+}
+
+pub struct KeystoneConsolidationRoundMessage {
+    pub id: String,
+    pub redacted_pczt: Vec<u8>,
+    pub expected_signature_count: u32,
+    pub inputs_count: u32,
+    pub output_zatoshi: u64,
+    pub fee_zatoshi: u64,
+}
+
+pub struct KeystoneConsolidationRoundResult {
+    pub request_id: String,
+    pub pool_name: String,
+    pub batch_count: u32,
+    pub total_inputs_count: u32,
+    pub total_output_zatoshi: u64,
+    pub total_fee_zatoshi: u64,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_rounds: bool,
+    pub ur_parts: Vec<String>,
+    pub messages: Vec<KeystoneConsolidationRoundMessage>,
+}
+
+pub struct KeystoneConsolidationCompleteResult {
+    pub txids: Vec<String>,
+    pub status: String,
+    pub broadcasted_count: u32,
+    pub total_count: u32,
+    pub inputs_consolidated_count: u32,
+    pub remaining_spendable_note_count: u32,
+    pub needs_more_rounds: bool,
+    pub needs_more_after_confirmation: bool,
+    pub message: Option<String>,
+    pub broadcast_failure_kind: Option<String>,
+}
+
+/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
 pub fn propose_send(
     db_path: String,
     network: String,
@@ -2376,6 +2449,254 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
             broadcast_failure_kind: r.broadcast_failure_kind,
         })
     })
+}
+
+/// Inspect authoritative spendable Orchard/Ironwood note counts and plan how
+/// many single-tx consolidation batches are needed to fit within transaction
+/// limits.
+pub fn get_note_consolidation_status(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    required_action_reduction: Option<u32>,
+) -> Result<NoteConsolidationStatus, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let status = wallet_sync::get_note_consolidation_status(
+            &db_path,
+            network,
+            &account_uuid,
+            required_action_reduction,
+        )?;
+        Ok(NoteConsolidationStatus {
+            spendable_note_count: status.spendable_note_count,
+            orchard_spendable_note_count: status.orchard_spendable_note_count,
+            ironwood_spendable_note_count: status.ironwood_spendable_note_count,
+            tx_actions_count_max: status.tx_actions_count_max,
+            target_notes_max: status.target_notes_max,
+            max_inputs_per_batch: status.max_inputs_per_batch,
+            batches_needed_count: status.batches_needed_count,
+            notes_to_consolidate_count: status.notes_to_consolidate_count,
+            estimated_total_fee_zatoshi: status.estimated_total_fee_zatoshi,
+            can_consolidate: status.can_consolidate,
+            pool_name: status.pool_name,
+        })
+    })
+}
+
+/// Propose one single-transaction consolidation batch and store it in the
+/// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
+pub fn propose_consolidation_batch(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    send_flow_id: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+) -> Result<ConsolidationBatchProposalResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let result = wallet_sync::propose_consolidation_batch(
+            &db_path,
+            network,
+            &account_uuid,
+            &send_flow_id,
+            prior_pending_outputs_count,
+            target_notes_max,
+        )?;
+        Ok(ConsolidationBatchProposalResult {
+            proposal_id: result.proposal_id,
+            pool_name: result.pool_name,
+            inputs_count: result.inputs_count,
+            output_zatoshi: result.output_zatoshi,
+            fee_zatoshi: result.fee_zatoshi,
+            remaining_spendable_note_count: result.remaining_spendable_note_count,
+            needs_more_batches: result.needs_more_batches,
+            needs_more_after_confirmation: result.needs_more_after_confirmation,
+        })
+    })
+}
+
+/// Execute and broadcast one software-signed note consolidation batch.
+pub fn execute_consolidation_batch(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    mnemonic_bytes: Vec<u8>,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+) -> Result<ConsolidationBatchResult, String> {
+    catch(|| {
+        let mnemonic_bytes = Zeroizing::new(mnemonic_bytes);
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let seed = keys::mnemonic_bytes_to_seed(mnemonic_bytes.as_slice())?;
+        drop(mnemonic_bytes);
+
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::consolidate_one_batch(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            seed,
+            prior_pending_outputs_count,
+            target_notes_max,
+        ))?;
+        Ok(ConsolidationBatchResult {
+            txid: r.txid,
+            status: r.status,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            output_zatoshi: r.output_zatoshi,
+            fee_zatoshi: r.fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_batches: r.needs_more_batches,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// macOS-only software consolidation path that loads and decrypts the stored
+/// mnemonic inside Rust, derives the seed, and zeroizes intermediate material.
+pub fn execute_consolidation_batch_with_macos_stored_mnemonic(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    password: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+) -> Result<ConsolidationBatchResult, String> {
+    catch(|| {
+        let password = Zeroizing::new(password.into_bytes());
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::consolidate_one_batch_with_seed_loader(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            prior_pending_outputs_count,
+            target_notes_max,
+            move |network, account_id| {
+                secret_store::seed_from_macos_stored_mnemonic(
+                    network,
+                    &account_id.expose_uuid().to_string(),
+                    password,
+                )
+            },
+        ))?;
+        Ok(ConsolidationBatchResult {
+            txid: r.txid,
+            status: r.status,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            output_zatoshi: r.output_zatoshi,
+            fee_zatoshi: r.fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_batches: r.needs_more_batches,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// Prepare one multi-transaction Keystone batch consolidation signing round
+/// (`zcash-sign-batch`) bounded by Keystone firmware 3.1.4+ UR/signature caps.
+pub fn prepare_keystone_consolidation_round(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    prior_pending_outputs_count: u32,
+    target_notes_max: Option<u32>,
+    max_fragment_len: usize,
+) -> Result<KeystoneConsolidationRoundResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::prepare_keystone_consolidation_round(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            prior_pending_outputs_count,
+            target_notes_max,
+            max_fragment_len,
+        ))?;
+        Ok(KeystoneConsolidationRoundResult {
+            request_id: r.request_id,
+            pool_name: r.pool_name,
+            batch_count: r.batch_count,
+            total_inputs_count: r.total_inputs_count,
+            total_output_zatoshi: r.total_output_zatoshi,
+            total_fee_zatoshi: r.total_fee_zatoshi,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_rounds: r.needs_more_rounds,
+            ur_parts: r.ur_parts,
+            messages: r
+                .messages
+                .into_iter()
+                .map(|m| KeystoneConsolidationRoundMessage {
+                    id: m.id,
+                    redacted_pczt: m.redacted_pczt,
+                    expected_signature_count: m.expected_signature_count,
+                    inputs_count: m.inputs_count,
+                    output_zatoshi: m.output_zatoshi,
+                    fee_zatoshi: m.fee_zatoshi,
+                })
+                .collect(),
+        })
+    })
+}
+
+/// Prove all unproved PCZTs in a prepared Keystone consolidation round in the
+/// background while the user scans the batch QR on Keystone.
+pub fn prove_keystone_consolidation_round(request_id: String) -> Result<(), String> {
+    catch(|| wallet_sync::prove_keystone_consolidation_round(&request_id))
+}
+
+/// Verify compact Keystone signatures, finalize all transactions, broadcast
+/// each independent consolidation transaction, store the accepted-or-ambiguous
+/// prefix, and reconcile SQLite locks.
+pub fn complete_keystone_consolidation_round(
+    db_path: String,
+    lightwalletd_url: String,
+    network: String,
+    account_uuid: String,
+    request_id: String,
+    response_cbor: Vec<u8>,
+) -> Result<KeystoneConsolidationCompleteResult, String> {
+    catch(|| {
+        let network = parse_network_and_migrate(&db_path, &network)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let r = rt.block_on(wallet_sync::complete_keystone_consolidation_round(
+            &db_path,
+            &lightwalletd_url,
+            network,
+            &account_uuid,
+            &request_id,
+            &response_cbor,
+        ))?;
+        Ok(KeystoneConsolidationCompleteResult {
+            txids: r.txids,
+            status: r.status,
+            broadcasted_count: r.broadcasted_count,
+            total_count: r.total_count,
+            inputs_consolidated_count: r.inputs_consolidated_count,
+            remaining_spendable_note_count: r.remaining_spendable_note_count,
+            needs_more_rounds: r.needs_more_rounds,
+            needs_more_after_confirmation: r.needs_more_after_confirmation,
+            message: r.message,
+            broadcast_failure_kind: r.broadcast_failure_kind,
+        })
+    })
+}
+
+/// Idempotently discard a prepared Keystone consolidation round and unlock its
+/// reserved SQLite inputs.
+pub fn discard_keystone_consolidation_round(request_id: String) -> Result<(), String> {
+    catch(|| wallet_sync::discard_keystone_consolidation_round(&request_id))
 }
 
 pub fn migrate_orchard_to_ironwood(
