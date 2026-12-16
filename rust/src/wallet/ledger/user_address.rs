@@ -79,7 +79,6 @@ pub(super) fn checked_user_address(
         return Ok(None);
     };
     let network = match coin_type {
-        133 => NetworkType::Main,
         // Regtest shares coin type 1 with Testnet but encodes addresses differently.
         1 if ZcashAddress::try_from_encoded(original).is_ok_and(|a| {
             a.convert_if_network::<AddressKind>(NetworkType::Regtest)
@@ -88,14 +87,17 @@ pub(super) fn checked_user_address(
         {
             NetworkType::Regtest
         }
-        1 => NetworkType::Test,
-        _ => {
-            return Err(
-                "ledger_user_address: Ledger user address has an unsupported network".into(),
-            )
-        }
+        _ => network_for_coin_type(coin_type)?,
     };
     checked_user_address_for_network(original, paid, network)
+}
+
+pub(super) fn network_for_coin_type(coin_type: u32) -> Result<NetworkType, String> {
+    match coin_type {
+        133 => Ok(NetworkType::Main),
+        1 => Ok(NetworkType::Test),
+        _ => Err("ledger_user_address: Ledger user address has an unsupported network".into()),
+    }
 }
 
 pub(super) fn checked_user_address_for_network(
