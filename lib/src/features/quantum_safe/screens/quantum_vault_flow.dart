@@ -996,9 +996,13 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     }
     if (signed == null) {
       // Like a cancelled Ledger request, the next Confirm prepares a new
-      // proposal. Its creation retries this release if it fails now.
-      await _cleanup.release(args, _syncNotifier);
-      if (mounted && identical(proposal, args)) _signingCancelled();
+      // proposal. A failed release leaves through Cancel, which retries it.
+      if (await _cleanup.release(args, _syncNotifier)) {
+        if (mounted && identical(proposal, args)) _signingCancelled();
+      } else if (mounted) {
+        setState(() => _handedOff = false);
+        await cancel();
+      }
       return;
     }
 
@@ -1011,12 +1015,21 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     );
   }
 
-  /// Returns to Review after the old proposal was released.
-  void _signingCancelled() => setState(() {
-    _handedOff = false;
-    _desktopSigning = false;
-    _needsProposal = true;
-  });
+  /// Returns to Review after the old proposal was released. A signature
+  /// that came back after an account switch closes Review instead.
+  void _signingCancelled() {
+    setState(() {
+      _handedOff = false;
+      _desktopSigning = false;
+      _needsProposal = true;
+    });
+    final args = proposal;
+    if (args != null &&
+        ref.read(accountProvider).value?.activeAccountUuid !=
+            args.proposalAccountUuid) {
+      unawaited(cancel());
+    }
+  }
 
   Future<void> _openStatus(SendReviewArgs args) async {
     setState(() => _handedOff = true);

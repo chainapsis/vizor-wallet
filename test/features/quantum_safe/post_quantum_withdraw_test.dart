@@ -133,8 +133,15 @@ class _DepositSync extends FakeSyncNotifier {
 
 class _Cleanup extends QuantumVaultProposalCleanup {
   final released = <SendReviewArgs>[];
+
+  /// Releases still to fail, as with a busy wallet database.
+  int failures = 0;
   @override
   Future<bool> release(SendReviewArgs args, SyncNotifier sync) async {
+    if (failures > 0) {
+      failures--;
+      return false;
+    }
     released.add(args);
     return true;
   }
@@ -392,6 +399,33 @@ void withdrawTests() {
     );
   }
   if (kAppFormFactor == AppFormFactor.mobile) {
+    testWidgets(
+      'a failed Keystone cancel release keeps Review until it succeeds',
+      (tester) async {
+        final cleanup = _Cleanup();
+        final h = await mount(tester, cleanup: cleanup, keystone: true);
+        amountView(tester).controller.text = '0.3';
+        await tester.pump();
+        amountView(tester).onContinue!();
+        await tester.pumpAndSettle();
+        QuantumVaultMoveOutView review() =>
+            tester.widget<QuantumVaultMoveOutView>(
+              find.byType(QuantumVaultMoveOutView),
+            );
+        review().onConfirm!();
+        await tester.pumpAndSettle();
+        final args = h.router.state.extra! as SendReviewArgs;
+        cleanup.failures = 2;
+        h.router.pop();
+        await tester.pumpAndSettle();
+        expect(cleanup.released, isEmpty);
+        expect(review().onConfirm, isNull);
+        review().onCancel!();
+        await tester.pumpAndSettle();
+        expect(cleanup.released, [args]);
+        expect(find.byType(QuantumVaultMoveOutRoute), findsNothing);
+      },
+    );
     for (final deposit in [true, false]) {
       for (final cancel in [true, false]) {
         testWidgets(
