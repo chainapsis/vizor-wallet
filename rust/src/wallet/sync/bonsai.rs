@@ -1714,7 +1714,7 @@ pub(crate) fn quote_pq_coins(
     Ok(u32::try_from(count).map_err(error)?)
 }
 
-/// Select the Ledger branch before reserving inputs. A reviewed envelope
+/// Select the payment branch before reserving inputs. A reviewed envelope
 /// cannot change its ID or expiry after the user sees the proposal.
 pub(crate) fn propose_for_pool(
     path: &str,
@@ -1725,7 +1725,7 @@ pub(crate) fn propose_for_pool(
     pool: &str,
     url: Option<&str>,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    let payment = ledger_payment_branch(path, uuid, url)?;
+    let payment = payment_branch(path, uuid, url)?;
     if pool == "ironwood" {
         return shielded::propose_on_branch(path, uuid, to, amount, flow, payment);
     }
@@ -1737,31 +1737,33 @@ pub(crate) fn propose_for_pool(
     propose_with_source(path, uuid, to, amount, flow, funding, payment)
 }
 
-fn ledger_payment_branch(
+fn payment_branch(
     path: &str,
     uuid: &str,
     url: Option<&str>,
 ) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
+    let Some(url) = url else {
+        return Ok(zcash_protocol::consensus::BranchId::Nu8.into());
+    };
+    let network = bonsai_network();
+    let runtime = tokio::runtime::Runtime::new().map_err(error)?;
+    let live = runtime
+        .block_on(crate::wallet::sync_engine::resolve_send_network(
+            url,
+            network,
+            |_| false,
+        ))
+        .map_err(error)?;
     #[cfg(feature = "bonsai-hardware")]
-    if let Some(url) = url {
-        let id = keys::parse_account_uuid(uuid)?;
-        let network = bonsai_network();
-        let device = Device::of(&open_wallet_db_for_read(path, network)?, id)?;
-        if matches!(device, Some(Device::Ledger)) {
-            let runtime = tokio::runtime::Runtime::new().map_err(error)?;
-            let live = runtime
-                .block_on(crate::wallet::sync_engine::resolve_send_network(
-                    url,
-                    network,
-                    |_| false,
-                ))
-                .map_err(error)?;
-            return Ok(live.payment);
-        }
+    if keystone::is_keystone(
+        &open_wallet_db_for_read(path, network)?,
+        keys::parse_account_uuid(uuid)?,
+    )? {
+        live.payment.require_device_support().map_err(error)?;
     }
     #[cfg(not(feature = "bonsai-hardware"))]
-    let _ = (path, uuid, url);
-    Ok(zcash_protocol::consensus::BranchId::Nu8.into())
+    let _ = (path, uuid);
+    Ok(live.payment)
 }
 
 #[cfg(test)]
@@ -1782,6 +1784,7 @@ pub(crate) fn propose_pq(
         zcash_protocol::consensus::BranchId::Nu8.into(),
     )
 }
+#[cfg(test)]
 pub(crate) fn propose(
     path: &str,
     uuid: &str,

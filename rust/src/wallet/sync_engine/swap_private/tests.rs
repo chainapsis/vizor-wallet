@@ -269,6 +269,7 @@ fn seed_loading_proposal(wallet: &Wallet, account: &fixture::Account, flow: &str
         &recipient,
         1_000_000,
         None,
+        None,
     )
     .unwrap()
     .proposal_id
@@ -632,6 +633,7 @@ fn paid_receipts_are_credited_spent_and_not_resurrected_on_another_device() {
         "spend",
         &to,
         amount,
+        None,
         None,
     )
     .unwrap();

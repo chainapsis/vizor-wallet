@@ -29,8 +29,11 @@ Older firmware may reject the request. Vizor never substitutes a known ID to
 obtain a signature. The Ledger mainnet restriction for PQ transparent payments
 still applies.
 
-A reviewed Quantum-Safe request
-must still match the live branch and fit its expiry window. Vizor checks the
+With a server selected, software and Ledger Vault proposals use its live
+payment branch before reserving inputs, including automatic funding.
+Keystone requires a recognized branch at proposal time. A reviewed
+Quantum-Safe request must still match the live branch and fit its expiry
+window. Vizor checks the
 selected server before showing a Keystone signing QR and checks again when
 the signed reply returns. If the branch changes while the QR is in flight,
 Vizor refuses submission. This cannot revoke a signature held outside Vizor.
