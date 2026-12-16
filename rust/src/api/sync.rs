@@ -4760,7 +4760,7 @@ pub fn bonsai_keystone_finish(
     proposal_id: u64,
     send_flow_id: String,
     signed_pczt: Vec<u8>,
-) -> Result<ExecuteProposalResult, String> {
+) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
@@ -4791,7 +4791,7 @@ pub fn bonsai_keystone_finish(
                 send_flow_id,
                 signed_pczt,
             );
-            Err(BONSAI_HARDWARE_UNAVAILABLE.into())
+            Err(BONSAI_HARDWARE_UNAVAILABLE.to_owned().into())
         }
     })
 }

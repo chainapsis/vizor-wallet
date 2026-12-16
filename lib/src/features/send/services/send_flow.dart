@@ -897,7 +897,7 @@ class SendBroadcastOutcome {
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
-    this.pendingLedgerPayment = false,
+    this.pendingQuantumSafePayment = false,
   });
 
   final SendBroadcastPhase phase;
@@ -913,8 +913,9 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Ledger PQ payment that sync can submit in the background.
-  final bool pendingLedgerPayment;
+  /// A single signed Quantum-Safe hardware payment that sync can submit in
+  /// the background.
+  final bool pendingQuantumSafePayment;
   final String? txid;
   final String? statusMessage;
   final String? error;
@@ -1089,7 +1090,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
 }) async {
   final hasHardwarePayload = ledger != null || keystone != null;
   var proposalConsumed = hasHardwarePayload;
-  var proposalReleased = keystone?.isRecoveryRetry ?? false;
+  // Rust keeps a retried Quantum-Safe request open, so Dart still releases it.
+  var proposalReleased =
+      (keystone?.isRecoveryRetry ?? false) && !keystone!.quantumSafe;
   var keystoneRustAttempted = false;
   var ledgerStarted = false;
   var ledgerReviewing = false;
@@ -1321,16 +1324,25 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         // A block that lands while the device signs fails the pre-broadcast
         // check before anything is stored, and the signature stays valid, so
         // catch up and submit the same signed PCZT again.
+        keystoneRustAttempted = true;
+        Object? lastFailure;
         final rust_sync.ExecuteProposalResult result;
         try {
           result = await retryAfterQuantumSafeTipRace(
-            () => rust_sync.bonsaiKeystoneFinish(
-              dbPath: dbPath,
-              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-              proposalId: args.proposalId,
-              sendFlowId: args.sendFlowId,
-              signedPczt: signed,
-            ),
+            () async {
+              try {
+                return await rust_sync.bonsaiKeystoneFinish(
+                  dbPath: dbPath,
+                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+                  proposalId: args.proposalId,
+                  sendFlowId: args.sendFlowId,
+                  signedPczt: signed,
+                );
+              } catch (e) {
+                lastFailure = e;
+                rethrow;
+              }
+            },
             catchUp: () async {
               await syncNotifier.catchUpToTip(
                 accountUuid: args.proposalAccountUuid,
@@ -1345,6 +1357,16 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           );
         } on _SendAborted {
           return aborted();
+        } catch (e) {
+          // A failed catch-up between attempts leaves Rust's request open.
+          final failure = lastFailure;
+          if (failure != null &&
+              !identical(e, failure) &&
+              walletErrorCode(failure) ==
+                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+            throw failure;
+          }
+          rethrow;
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
@@ -1677,7 +1699,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingLedgerPayment: ledgerBonsai && !broadcastComplete,
+      pendingQuantumSafePayment:
+          (ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete,
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

@@ -48,6 +48,9 @@ void main() {
     rustApi.ledgerStarted = false;
     rustApi.tipRaces = 0;
     rustApi.pqHistoryBehind = false;
+    rustApi.finishFailure = null;
+    rustApi.discards = 0;
+    _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
     addTearDown(() => root.delete(recursive: true));
@@ -59,6 +62,7 @@ void main() {
     String status = 'broadcasted',
     bool keystone = false,
     bool quantumSafe = false,
+    bool recoveryRetry = false,
     bool software = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
@@ -139,6 +143,7 @@ void main() {
                   [9, 9],
                 ],
                 quantumSafe: quantumSafe,
+                isRecoveryRetry: recoveryRetry,
               )
             : null,
         ledger: keystone || software || nativeLedger
@@ -210,6 +215,68 @@ void main() {
       ]);
     },
   );
+
+  testWidgets(
+    'a Quantum-Safe Keystone send that Rust keeps open offers the same '
+    'signature again',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'transport error',
+      );
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.phase, SendBroadcastPhase.failed);
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(lastOutcome?.proposalConsumed, isFalse);
+      expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a failed catch-up keeps the Keystone signature Rust still holds',
+    (tester) async {
+      rustApi.finishFailure = const ApiWalletError(
+        code: ApiWalletErrorCode.retryAfterRecovery,
+        message: 'Sync Quantum-Safe funds before sending',
+      );
+      _catchUpFailure = StateError('sync timed out');
+      await broadcast(tester, keystone: true, quantumSafe: true);
+
+      expect(lastOutcome?.canRetryBroadcast, isTrue);
+      expect(rustApi.discards, 0);
+    },
+  );
+
+  testWidgets(
+    'a retried Quantum-Safe Keystone payment releases a request Rust closed',
+    (tester) async {
+      rustApi.finishFailure = Exception('Invalid Keystone reply');
+      await broadcast(
+        tester,
+        keystone: true,
+        quantumSafe: true,
+        recoveryRetry: true,
+      );
+
+      expect(lastOutcome?.canRetryBroadcast, isFalse);
+      expect(rustApi.discards, 1);
+    },
+  );
+
+  testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
+    tester,
+  ) async {
+    await broadcast(
+      tester,
+      keystone: true,
+      quantumSafe: true,
+      status: 'pending_broadcast',
+    );
+
+    expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+    expect(lastOutcome?.pendingQuantumSafePayment, isTrue);
+  });
 
   for (final wallet in ['Keystone', 'software', 'Ledger']) {
     final software = wallet == 'software';
@@ -383,6 +450,7 @@ class _FakeAppSecurityNotifier extends AppSecurityNotifier {
 }
 
 final _syncSteps = <(String, String)>[];
+Object? _catchUpFailure;
 
 class _FakeDiscovery extends QuantumSafeDiscovery {
   _FakeDiscovery(super.ref, this.rustApi);
@@ -435,6 +503,7 @@ class _FakeSyncNotifier extends SyncNotifier {
   Future<void> catchUpToTip({required String accountUuid}) async {
     _syncSteps.add(('wallet', accountUuid));
     await onCatchUp?.call(ref);
+    if (_catchUpFailure case final failure?) throw failure;
   }
 }
 
@@ -574,6 +643,8 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   bool ledgerStarted = false;
   int tipRaces = 0;
   bool pqHistoryBehind = false;
+  Object? finishFailure;
+  int discards = 0;
   final finished = <List<int>>[];
   final attemptUrls = <String>[];
 
@@ -586,6 +657,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required List<int> signedPczt,
   }) async {
     finished.add(signedPczt);
+    if (finishFailure case final failure?) throw failure;
     return _attempt(lightwalletdUrl);
   }
 
@@ -605,7 +677,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
   Future<void> crateApiSyncDiscardProposal({
     required BigInt proposalId,
     required String sendFlowId,
-  }) async {}
+  }) async => discards++;
 
   @override
   Future<void> crateApiSyncRetainProposalLockUntilExpiry({

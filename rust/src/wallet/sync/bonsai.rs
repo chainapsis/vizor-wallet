@@ -1160,13 +1160,18 @@ fn require_live_index(
         .ok_or("Invalid chain height")?;
     require_index(path, id, height.into())?;
     let conn = open_readonly_conn(path)?;
-    let hash: Vec<u8> = conn
+    // Discovery can index the live tip before the wallet scans that block.
+    let Some(hash) = conn
         .query_row(
             "SELECT hash FROM blocks WHERE height=?1",
             [live.height],
-            |r| r.get(0),
+            |r| r.get::<_, Vec<u8>>(0),
         )
-        .map_err(error)?;
+        .optional()
+        .map_err(error)?
+    else {
+        return Err(SYNC_REQUIRED.into());
+    };
     if live.hash.len() != 32 || live.hash != hash {
         return Err(TIP_MISMATCH.into());
     }
@@ -1575,6 +1580,17 @@ pub(super) fn claim_execution(
     }))
 }
 
+/// Whether a failed execution left `handle` ready for another attempt with the
+/// same reviewed proposal. `execute_in_context` decides which failures do.
+#[cfg(feature = "bonsai-hardware")]
+fn reopened(handle: u64) -> bool {
+    REQUESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&handle)
+        .is_some_and(|r| r.state == RequestState::Ready)
+}
+
 impl Drop for ExecutionClaim {
     fn drop(&mut self) {
         // A cancelled future or an error cannot reopen a signing capability.
@@ -1868,19 +1884,25 @@ async fn execute_in_context(
     on_drop: &mut Option<RequestState>,
 ) -> Result<send::ExecuteProposalResult, String> {
     let path = r.path.as_str();
-    // Like other sends, a payment's check and broadcast use their own Tor circuit.
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+    let connected = async {
+        // Like other sends, a payment's check and broadcast use their own Tor circuit.
+        let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        zcash_client_backend::pq_transparent::history::check_index(
+            &mut client,
+            bonsai_network().network_type(),
+        )
         .await
         .map_err(error)?;
-    zcash_client_backend::pq_transparent::history::check_index(
-        &mut client,
-        bonsai_network().network_type(),
-    )
-    .await
-    .map_err(error)?;
-    let live = crate::wallet::sync_engine::get_latest_block(&mut client)
-        .await
-        .map_err(error)?;
+        let live = crate::wallet::sync_engine::get_latest_block(&mut client)
+            .await
+            .map_err(error)?;
+        Ok::<_, String>((client, live))
+    }
+    .await;
+    // Nothing is stored or sent yet, so a Keystone's signature stays usable.
+    let (mut client, live) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
     let (signed, durable) = tokio::task::block_in_place(move || {
@@ -1891,7 +1913,8 @@ async fn execute_in_context(
             let db = open_wallet_db_for_read(path, bonsai_network())?;
             let index = account(&db, r.account)?;
             let height = target(&db)?;
-            // Only a pre-signing tip race may reuse this reviewed proposal.
+            // Besides a failed connection, only a pre-signing tip race may
+            // reuse this reviewed proposal.
             if let Err(e) = require_live_index(path, r.account, &live) {
                 if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
                     *on_drop = Some(RequestState::Ready);

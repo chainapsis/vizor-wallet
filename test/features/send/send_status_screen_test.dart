@@ -418,28 +418,53 @@ void main() {
     expect(find.text('Shielded'), findsNothing);
   });
 
-  for (final mined in [false, true]) {
+  for (final (signer, mined) in [
+    for (final signer in ['Ledger', 'Keystone'])
+      for (final mined in [false, true]) (signer, mined),
+  ]) {
     testWidgets(
-      'a queued Ledger payment recovers on ${mined ? "mining" : "mempool observation"}',
+      'a queued $signer payment recovers on ${mined ? "mining" : "mempool observation"}',
       (tester) async {
-        final payment = StreamController<LedgerBonsaiPaymentEvent>();
-        rustApi.ledgerBonsaiPayment = payment;
         await _setDesktopViewport(tester);
-        await tester.pumpWidget(
-          _harness(_reviewArgs(), isHardware: true, isLedger: true),
-        );
-        await tester.pump();
-        await _flushBroadcast(tester);
-        payment.add(
-          LedgerBonsaiPaymentEvent(
-            step: LedgerBonsaiPaymentStep.done,
-            coin: 0,
-            coins: 0,
-            result: _executeResult(status: 'pending_broadcast'),
-          ),
-        );
-        unawaited(payment.close());
-        await _flushBroadcast(tester);
+        if (signer == 'Keystone') {
+          rustApi.executeResult = _executeResult(status: 'pending_broadcast');
+          await tester.pumpWidget(
+            _harness(
+              _reviewArgs(),
+              keystone: KeystoneBroadcastArgs(
+                reviewArgs: _reviewArgs(),
+                pcztWithProofs: const [
+                  [3, 3, 3],
+                ],
+                pcztWithSignatures: const [
+                  [9, 9],
+                ],
+                quantumSafe: true,
+              ),
+              isHardware: true,
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+        } else {
+          final payment = StreamController<LedgerBonsaiPaymentEvent>();
+          rustApi.ledgerBonsaiPayment = payment;
+          await tester.pumpWidget(
+            _harness(_reviewArgs(), isHardware: true, isLedger: true),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+          payment.add(
+            LedgerBonsaiPaymentEvent(
+              step: LedgerBonsaiPaymentStep.done,
+              coin: 0,
+              coins: 0,
+              result: _executeResult(status: 'pending_broadcast'),
+            ),
+          );
+          unawaited(payment.close());
+          await _flushBroadcast(tester);
+        }
         final container = ProviderScope.containerOf(
           tester.element(find.byType(MaterialApp)),
           listen: false,
@@ -2038,6 +2063,15 @@ class _RustApiFake implements RustLibApi {
     if (error != null) throw error;
     return executeResult!;
   }
+
+  @override
+  Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required List<int> signedPczt,
+  }) => _execute();
 
   @override
   bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiPayment != null;

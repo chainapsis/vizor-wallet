@@ -1095,6 +1095,34 @@ mod keystone_payments {
         assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
     }
 
+    /// A failed connection stores and sends nothing, so the device's signature
+    /// can be sent again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_connection_keeps_the_signature() {
+        let f = as_keystone(ironwood_fixture(1));
+        let tip = shielded::tip(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+        let server =
+            CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
+        let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+            .unwrap()
+            .unwrap();
+        let signed = sign(&request, &f.seed);
+        let offline = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", offline.local_addr().unwrap());
+        drop(offline);
+        let Err(failure) =
+            keystone::finish(f.path(), &url, p.proposal_id, "send", signed.clone()).await
+        else {
+            panic!("Sent without a connection")
+        };
+        assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+        let result = keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed)
+            .await
+            .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    }
+
     /// Public funding spends a PQ coin alone or with a legacy coin, with PQ change.
     #[tokio::test(flavor = "multi_thread")]
     async fn shields_public_coins_into_ironwood() {
