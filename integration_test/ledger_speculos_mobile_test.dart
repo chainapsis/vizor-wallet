@@ -427,7 +427,13 @@ Future<void> _runMobileImportScenario(WidgetTester tester) async {
   expect(exported!.ufvk, fixture.ufvk);
   expect(exported.seedFingerprint, fixture.seedFingerprint);
   expect(exported.accountIndex, fixture.accountIndex);
-  expect(exported.appVersion, '3.10.0');
+  expect(
+    exported.appVersion,
+    const String.fromEnvironment(
+      'VIZOR_LEDGER_E2E_APP_VERSION',
+      defaultValue: '3.10.0',
+    ),
+  );
   expect(exported.transport, LedgerConnectionTransport.bluetooth);
   expect(exported.device?.id, 'speculos');
   expect(firstAccountImport.name, 'Speculos Ledger');
@@ -2013,6 +2019,13 @@ class _AcceptingLightwalletd extends service_grpc.CompactTxStreamerServiceBase {
     await _server?.shutdown();
     _server = null;
   }
+
+  @override
+  Future<service.LightdInfo> getLightdInfo(
+    grpc.ServiceCall call,
+    service.Empty request,
+  ) async =>
+      service.LightdInfo(chainName: 'main', blockHeight: Int64(chainHeight));
 
   @override
   Future<service.BlockID> getLatestBlock(

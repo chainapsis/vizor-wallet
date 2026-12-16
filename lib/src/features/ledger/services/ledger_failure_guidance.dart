@@ -58,6 +58,9 @@ LedgerFailureGuidance? ledgerFailureGuidance(
   Object error, {
   LedgerRequestKind requestKind = LedgerRequestKind.send,
 }) {
+  if (error.toString().contains(LedgerReviewRefused.prefix)) {
+    return LedgerFailureGuidance(l10n.ledgerFailureMsgReviewRefused);
+  }
   if (error.toString().contains('ledger_combined_export_unsupported')) {
     return LedgerFailureGuidance(
       l10n.ledgerCombinedExportUpdate,

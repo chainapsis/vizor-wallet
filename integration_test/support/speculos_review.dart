@@ -5,27 +5,87 @@ import 'dart:io';
 Future<bool> approveNextSpeculosReview(
   String apiUrl, {
   bool reject = false,
+  List<String> expectedUnifiedAddresses = const [],
+  bool allowAddressWarning = true,
 }) async {
   final client = HttpClient();
   final deadline = DateTime.now().add(const Duration(minutes: 2));
   var reviewStarted = false;
+  var addressWarning = false;
+  var verificationFailed = false;
+  final screens = <String>[];
   try {
     while (DateTime.now().isBefore(deadline)) {
       final screen = await _currentScreenText(client, apiUrl);
-      final normalized = screen.toLowerCase();
+      if (screens.lastOrNull != screen) screens.add(screen);
+      final normalized = screen
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .toLowerCase();
+      if (normalized.contains('address cannot be checked')) {
+        if (!allowAddressWarning) {
+          throw StateError(
+            'The device could not display the original test address.',
+          );
+        }
+        addressWarning = true;
+        reviewStarted = true;
+      }
+      if (normalized.contains('transaction cannot be verified')) {
+        verificationFailed = true;
+        reviewStarted = true;
+      }
       if (normalized.contains('review') ||
           normalized.contains('export') ||
           normalized.contains('viewing key')) {
         reviewStarted = true;
       }
       if (reviewStarted) {
+        if (addressWarning && normalized == 'continue' && !reject) {
+          // Continue past this expected fixture warning; approval is still required.
+          await _pressButton(client, apiUrl, 'both');
+          addressWarning = false;
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          continue;
+        }
+        final rejectionChoice = const {
+          'reject',
+          'reject transaction',
+          'reject export',
+          'cancel',
+          'close',
+        }.contains(normalized);
+        if (verificationFailed && rejectionChoice && !reject) {
+          await _pressButton(client, apiUrl, 'both');
+          throw StateError('The device could not verify the test transaction.');
+        }
         final actionable = reject
-            ? normalized.contains('reject') || normalized.contains('cancel')
+            ? rejectionChoice
             : normalized.contains('approve') ||
                   normalized.contains('accept') ||
                   normalized.contains('confirm') ||
                   normalized.contains('sign transaction');
         if (actionable) {
+          if (!reject && expectedUnifiedAddresses.isNotEmpty) {
+            final addressText = screens
+                .expand((text) => text.split(RegExp(r'\s+')))
+                .where(
+                  (word) =>
+                      word.isNotEmpty &&
+                      word.codeUnits.every(
+                        (c) => 'qpzry9x8gf2tvdw0s3jn54khce6mua7l1'.codeUnits
+                            .contains(c),
+                      ),
+                )
+                .join();
+            for (final address in expectedUnifiedAddresses) {
+              if (!addressText.contains(address)) {
+                throw StateError(
+                  'The complete original UA was missing from device review.',
+                );
+              }
+            }
+          }
           await _pressButton(client, apiUrl, 'both');
           return true;
         }

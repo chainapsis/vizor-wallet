@@ -5,11 +5,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LANE="${1:-desktop}"
 case "$LANE" in
   -h|--help)
-    echo 'Usage: scripts/e2e/ledger-speculos-docker.sh [desktop|mobile|smoke|signing-smoke|voting-tally]'
+    echo 'Usage: scripts/e2e/ledger-speculos-docker.sh [desktop|mobile|smoke|signing-smoke|address-smoke|voting-tally]'
     echo 'Optional: VIZOR_LEDGER_SPECULOS_ELF, VIZOR_LEDGER_E2E_SCENARIO, FLUTTER_DEVICE'
     echo 'See docs/ledger/speculos.md for setup, pinned versions, and limitations.'
     exit 0 ;;
-  desktop|mobile|smoke|signing-smoke|voting-tally) ;;
+  desktop|mobile|smoke|signing-smoke|address-smoke|voting-tally) ;;
   *) echo "Unknown lane: $LANE" >&2; exit 2 ;;
 esac
 source "$ROOT_DIR/scripts/e2e/ledger-speculos-scenarios.sh"
@@ -32,7 +32,7 @@ if [[ "$LANE" == desktop || "$LANE" == mobile ]]; then
     exit 2
   fi
 fi
-if [[ "$LANE" == signing-smoke ]]; then
+if [[ "$LANE" == signing-smoke || "$LANE" == address-smoke ]]; then
   command -v cargo >/dev/null || { echo "Missing command: cargo" >&2; exit 1; }
 fi
 for cmd in docker git curl jq; do
@@ -95,7 +95,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$RUN_DIR/elf"
 echo "Ledger Speculos artifacts: $RUN_DIR"
-printf 'app_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
+printf 'default_app_commit=%s\nbuilder=%s\nspeculos=%s\n' "$APP_COMMIT" "$BUILDER_IMAGE" "$SPECULOS_IMAGE" > "$RUN_DIR/versions.txt"
 ELF="${VIZOR_LEDGER_SPECULOS_ELF:-}"
 if [[ "$LANE" == voting-tally ]]; then
   ELF="${VIZOR_LEDGER_SPECULOS_TESTNET_ELF:-}"
@@ -183,6 +183,11 @@ run_flutter_scenario() {
       --example ledger_zcash_speculos_poc -- desktop-smoke \
       --api-url "$INSTANCE_URL" --signing-api-url "$INSTANCE_URL" \
       > "$RUN_DIR/scenario-$COUNT.log" 2>&1 || code=$?
+  elif [[ "$LANE" == address-smoke ]]; then
+    cargo run --manifest-path "$ROOT_DIR/rust/Cargo.toml" --locked \
+      --example ledger_zcash_speculos_poc -- address-smoke \
+      "$INSTANCE_URL" "$RUN_DIR/address-smoke" \
+      > "$RUN_DIR/scenario-$COUNT.log" 2>&1 || code=$?
   else
     local runner=macos
     if [[ "$LANE" == mobile ]]; then runner=mobile; fi
@@ -233,6 +238,9 @@ elif [[ "$LANE" == smoke ]]; then
 elif [[ "$LANE" == signing-smoke ]]; then
   FILTER=""
   run_flutter_scenario 'UFVK export then signing on one device'
+elif [[ "$LANE" == address-smoke ]]; then
+  FILTER=""
+  run_flutter_scenario 'Whole user-address review, refusal and retry'
 else
   ledger_speculos_scenarios "$LANE"
 fi
