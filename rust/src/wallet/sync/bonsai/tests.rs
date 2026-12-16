@@ -940,15 +940,40 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
         let address = shielded::fvk(&db, id)
             .unwrap()
             .address_at(0u32, orchard::keys::Scope::External);
-        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
-            .unwrap()
-            .to_zcash_address(bonsai_network().network_type())
-            .to_string()
+        // A second receiver distinguishes the entered address from an Ironwood-only encoding.
+        zcash_keys::address::UnifiedAddress::from_receivers(
+            Some(address),
+            None,
+            Some(transparent::address::TransparentAddress::PublicKeyHash(
+                [7; 20],
+            )),
+            None,
+            None,
+        )
+        .unwrap()
+        .to_zcash_address(bonsai_network().network_type())
+        .to_string()
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
     assert_eq!((max, fee), (2_987_000, 13_000));
-    propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
+    let proposal = propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&proposal.proposal_id)
+        .cloned()
+        .unwrap();
+    let mut envelope = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+    envelope.finalize_io().unwrap();
+    let review = envelope.review_shielded().unwrap();
+    let shown: Vec<_> = review
+        .ironwood
+        .iter()
+        .filter_map(|action| action.user_address)
+        .collect();
+    assert_eq!(shown, [ironwood.as_str()]);
+    super::super::pczt::discard_proposal(proposal.proposal_id, "max").unwrap();
 }
 
 #[test]
