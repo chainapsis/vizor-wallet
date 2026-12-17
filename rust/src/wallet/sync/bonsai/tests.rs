@@ -2426,3 +2426,461 @@ fn automatic_pq_refresh_requires_provisioned_keys() {
     assert!(has_pq_keys(&conn, provisioned).unwrap());
     assert!(!has_pq_keys(&conn, unknown).unwrap());
 }
+
+fn tex_address() -> String {
+    use zcash_address::ToAddress;
+    zcash_address::ZcashAddress::from_tex(zcash_protocol::consensus::NetworkType::Regtest, [5; 20])
+        .to_string()
+}
+
+/// A Vault payment to TEX funds an ephemeral address (leg A) that pays the TEX
+/// (leg B). After A is accepted the ordinary wallet holds both legs and resubmits B,
+/// and Activity shows the pair as one Vault payment.
+#[tokio::test(flavor = "multi_thread")]
+async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
+    let f = Fixture::new();
+    let to = tex_address();
+    let b_fee = tex::fee(21.into()).unwrap().into_u64();
+    assert_eq!(
+        quote_pq(f.path(), &f.uuid, &to, Some(100_000)).unwrap(),
+        (100_000, 10_000 + b_fee)
+    );
+    let (max, max_fee) = quote_pq(f.path(), &f.uuid, &to, None).unwrap();
+    assert_eq!(max + max_fee, 1_000_000);
+    assert!(
+        propose(f.path(), &f.uuid, &to, 100_000, "send").is_err(),
+        "only Vault funds may pay TEX"
+    );
+
+    let p = propose_pq(f.path(), &f.uuid, &to, 100_000, "send").unwrap();
+    assert_eq!(p.fee_zatoshi, 10_000 + b_fee);
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "send",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+    assert_eq!((result.broadcasted_count, result.total_count), (2, 2));
+    assert_eq!(server.count("/SendTransaction"), 2);
+
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b): (Vec<u8>, Vec<u8>) = conn
+        .query_row(
+            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let read =
+        |raw: &[u8]| Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    let (a, b) = (read(&a), read(&b));
+    assert_eq!(result.txids, format!("{},{}", a.txid(), b.txid()));
+    let funding = &a.transparent_bundle().unwrap().vout;
+    assert_eq!(funding.len(), 1);
+    assert_eq!(funding[0].value().into_u64(), 100_000 + b_fee);
+    let payment = b.transparent_bundle().unwrap();
+    assert_eq!(payment.vin.len(), 1);
+    assert_eq!(
+        payment.vin[0].prevout(),
+        &OutPoint::new(*a.txid().as_ref(), 0)
+    );
+    assert_eq!(payment.vout.len(), 1);
+    assert_eq!(payment.vout[0].value().into_u64(), 100_000);
+    assert_eq!(
+        payment.vout[0].recipient_address(),
+        Some(transparent::address::TransparentAddress::PublicKeyHash(
+            [5; 20]
+        ))
+    );
+    assert_eq!(b.expiry_height(), a.expiry_height());
+
+    // The ordinary wallet holds both legs, B spends the ephemeral output, and B is
+    // resubmitted until it is mined or expires.
+    let stored = |txid: zcash_protocol::TxId| -> u32 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM transactions WHERE txid=?1",
+            [txid.as_ref()],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!((stored(a.txid()), stored(b.txid())), (1, 1));
+    let spent: u32 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM transparent_received_output_spends s
+             JOIN transactions t ON t.id_tx=s.transaction_id WHERE t.txid=?1",
+            [b.txid().as_ref()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(spent, 1);
+    assert!(
+        crate::wallet::sync::transactions::get_resubmittable_txs(f.path(), 21)
+            .unwrap()
+            .iter()
+            .any(|t| t.txid_bytes == b.txid().as_ref())
+    );
+
+    let rows = crate::wallet::sync::transactions::get_transaction_history(
+        f.path(),
+        WalletNetwork::Regtest,
+        None,
+        &f.uuid,
+    )
+    .unwrap();
+    let b_hex = hex::encode(b.txid().as_ref());
+    assert!(
+        !rows.iter().any(|r| r.txid_hex == b_hex),
+        "leg B has no row of its own"
+    );
+    let a_hex = hex::encode(a.txid().as_ref());
+    let a_rows: Vec<_> = rows.iter().filter(|r| r.txid_hex == a_hex).collect();
+    assert_eq!(a_rows.len(), 1);
+    assert_eq!(
+        (a_rows[0].tx_kind.as_str(), a_rows[0].display_amount),
+        ("sent", 100_000)
+    );
+
+    // The payment stays pending once A mines, until B does.
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions (txid,mined_height,raw) VALUES (?1,5,X'00')",
+        [a.txid().as_ref()],
+    )
+    .unwrap();
+    let height = || {
+        let rows = super::history::rows(f.path(), &f.uuid).unwrap();
+        rows.iter()
+            .find(|r| r.txid_hex == a_hex)
+            .unwrap()
+            .mined_height
+    };
+    assert_eq!(height(), 0);
+    conn.execute(
+        "UPDATE transactions SET mined_height=min_observed_height WHERE txid=?1",
+        [b.txid().as_ref()],
+    )
+    .unwrap();
+    let b_height: u64 = conn
+        .query_row(
+            "SELECT mined_height FROM transactions WHERE txid=?1",
+            [b.txid().as_ref()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(height(), b_height);
+}
+
+/// Cancelled TEX reviews return their ephemeral address, so they cannot exhaust
+/// the ephemeral gap limit.
+#[test]
+fn cancelled_tex_review_returns_its_ephemeral_address() {
+    let f = Fixture::new();
+    let to = tex_address();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    for _ in 0..25 {
+        let p = propose_pq(f.path(), &f.uuid, &to, 100_000, "flow").unwrap();
+        super::super::pczt::discard_proposal(p.proposal_id, "flow").unwrap();
+        let exposed: u32 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM addresses WHERE key_scope=2 AND exposed_at_height IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(exposed, 0);
+    }
+}
+
+/// When leg A's first broadcast doesn't go through, its rebroadcast also submits
+/// leg B and hands both to the ordinary wallet.
+#[tokio::test(flavor = "multi_thread")]
+async fn rebroadcast_hands_off_a_pending_tex_payment() {
+    let (f, server, _) = unsent_tex_payment(false).await;
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let held = || -> u32 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM transactions t JOIN ext_vizor_bonsai_payments m ON t.txid=unhex(m.payment_txid)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(held(), 0);
+    let sent = server.count("/SendTransaction");
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(server.count("/SendTransaction"), sent + 2);
+    assert_eq!(held(), 1);
+}
+
+/// A signed TEX payment whose send stopped before leg A's receipt was saved, so neither
+/// leg reached the ordinary wallet. With `mined`, the Vault then saw A mined at height 5.
+async fn unsent_tex_payment(
+    mined: bool,
+) -> (
+    Fixture,
+    crate::wallet::sync_engine::test_lwd::CapturingLwd,
+    zcash_protocol::TxId,
+) {
+    let f = Fixture::new();
+    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // Keep the signed payment unsent, as in `awaiting_rebroadcast_tracks_an_unsent_payment`.
+    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "tex",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    let raw: Vec<u8> = conn
+        .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let a = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+        .unwrap()
+        .txid();
+    if mined {
+        conn.execute(
+            "UPDATE ext_vizor_bonsai_payments SET txid=?1",
+            [hex::encode(a.as_ref())],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_transactions (txid,mined_height,raw) VALUES (?1,5,?2)",
+            params![a.as_ref(), raw],
+        )
+        .unwrap();
+    }
+    (f, server, a)
+}
+
+/// A payment that expired before leg B reached the ordinary wallet still records both
+/// legs, B unsent, as a crash after an earlier submission may have lost a B that mined.
+/// A counts as mined only once B's status is known: recorded alone, its output, spent
+/// by B, would look spendable.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_tex_payment_records_both_legs() {
+    let (f, server, a) = unsent_tex_payment(true).await;
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute("UPDATE pq_transparent_proposals SET expiry_height=1", [])
+        .unwrap();
+    let b_raw: Vec<u8> = conn
+        .query_row(
+            "SELECT payment_tx FROM ext_vizor_bonsai_payments",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let b = Transaction::read(b_raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+        .unwrap()
+        .txid();
+    let sent = server.count("/SendTransaction");
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(server.count("/SendTransaction"), sent, "B is past expiry");
+    assert_eq!(
+        (leg_status(&f, a), leg_status(&f, b)),
+        ((None, None), (None, None))
+    );
+    let a_hex = hex::encode(a.as_ref());
+    let height = || {
+        super::history::rows(f.path(), &f.uuid)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.txid_hex == a_hex)
+            .unwrap()
+            .mined_height
+    };
+    assert_eq!(height(), 0);
+
+    // Once both legs are past expiry, the B that did mine is found.
+    conn.execute("UPDATE transactions SET expiry_height=10", [])
+        .unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(
+        20,
+        vec![(*b.as_ref(), b_raw, 6)],
+    )
+    .await;
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(
+        (leg_status(&f, a).0, leg_status(&f, b).0),
+        (Some(5), Some(6))
+    );
+    assert_eq!(height(), 6);
+}
+
+/// A leg A that mined before its payment was handed off goes into the ordinary
+/// wallet unmined while leg B can still mine, so its spent output can't look
+/// spendable if the wallet stops checking B.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_funding_leg_mined_before_hand_off_is_stored_unmined() {
+    let (f, server, a) = unsent_tex_payment(true).await;
+    let sent = server.count("/SendTransaction");
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(
+        server.count("/SendTransaction"),
+        sent + 2,
+        "both legs submitted"
+    );
+    assert_eq!(leg_status(&f, a), (None, None));
+}
+/// A TEX payment sent and handed off, whose leg A the Vault then saw mined at height
+/// 5 while the ordinary wallet, back after a long absence, holds both legs unmined
+/// and past their expiry. Returns the fixture, A, and B with its raw bytes.
+async fn tex_payment_back_after_expiry(
+) -> (Fixture, zcash_protocol::TxId, zcash_protocol::TxId, Vec<u8>) {
+    let f = Fixture::new();
+    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "tex",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b): (Vec<u8>, Vec<u8>) = conn
+        .query_row(
+            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let txid = |raw: &[u8]| {
+        Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8)
+            .unwrap()
+            .txid()
+    };
+    let (a_id, b_id) = (txid(&a), txid(&b));
+    conn.execute(
+        "INSERT INTO pq_transparent_transactions (txid,mined_height,raw) VALUES (?1,5,?2)",
+        params![a_id.as_ref(), a],
+    )
+    .unwrap();
+    conn.execute("UPDATE transactions SET expiry_height=10", [])
+        .unwrap();
+    (f, a_id, b_id, b)
+}
+
+/// An Activity page stays valid across an unrelated write once a TEX payment's leg B
+/// is in the ordinary wallet, which the page index leaves out.
+#[tokio::test(flavor = "multi_thread")]
+async fn activity_snapshot_survives_a_write_beside_a_tex_payment() {
+    let (f, a, _, _) = tex_payment_back_after_expiry().await;
+    let id = keys::parse_account_uuid(&f.uuid).unwrap();
+    let index =
+        super::super::transactions::history_pages::index(f.path(), WalletNetwork::Regtest, id)
+            .unwrap();
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated_write(x)")
+        .unwrap();
+    let page = super::super::transactions::history_pages::rows(
+        f.path(),
+        WalletNetwork::Regtest,
+        id,
+        &index.snapshot_id,
+        &[hex::encode(a.as_ref())],
+    )
+    .unwrap();
+    assert!(!page.stale);
+}
+
+/// Runs the Vault's pending-payment pass for `f`'s account against `url`.
+async fn rebroadcast_against(f: &Fixture, url: &str) {
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let mut client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(
+        tonic::transport::Endpoint::from_shared(url.to_string()).unwrap().connect_lazy(),
+    );
+    rebroadcast_pending(
+        f.path(),
+        &mut client,
+        url,
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .await
+    .unwrap();
+}
+
+/// Each leg's mined height and the height the wallet saw it missing at.
+fn leg_status(f: &Fixture, txid: zcash_protocol::TxId) -> (Option<u32>, Option<u32>) {
+    open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .query_row(
+            "SELECT mined_height, confirmed_unmined_at_height FROM transactions WHERE txid=?1",
+            [txid.as_ref()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
+/// Back after a long absence, the wallet asks once about leg B and records both
+/// legs mined, so A's ephemeral address counts as used.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mined_tex_payment_is_recorded_after_a_long_absence() {
+    let (f, a, b, b_raw) = tex_payment_back_after_expiry().await;
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_serving(
+        20,
+        vec![(*b.as_ref(), b_raw, 6)],
+    )
+    .await;
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(server.count("/GetTransaction"), 1);
+    assert_eq!(
+        (leg_status(&f, a).0, leg_status(&f, b).0),
+        (Some(5), Some(6))
+    );
+    let a_hex = hex::encode(a.as_ref());
+    let rows = super::history::rows(f.path(), &f.uuid).unwrap();
+    assert_eq!(
+        rows.iter()
+            .find(|r| r.txid_hex == a_hex)
+            .unwrap()
+            .mined_height,
+        6
+    );
+
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(
+        server.count("/GetTransaction"),
+        1,
+        "a recorded payment isn't asked about again"
+    );
+}
+
+/// When leg B never mined, the wallet records it missing past its expiry along with
+/// A, so A's coins at the ephemeral address are spendable again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tex_payment_whose_second_leg_expired_frees_its_funding() {
+    let (f, a, b, _) = tex_payment_back_after_expiry().await;
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    rebroadcast_against(&f, &server.url).await;
+    assert_eq!(leg_status(&f, a).0, Some(5));
+    assert_eq!(leg_status(&f, b), (None, Some(20)));
+}
+
+/// If leg B's status can't be read, neither leg is recorded: A mined beside a B
+/// that looks expired would count A's spent output as spendable.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tex_payment_stays_unrecorded_without_its_second_legs_status() {
+    let (f, a, b, _) = tex_payment_back_after_expiry().await;
+    rebroadcast_against(&f, "http://127.0.0.1:1").await;
+    assert_eq!(
+        (leg_status(&f, a), leg_status(&f, b)),
+        ((None, None), (None, None))
+    );
+}

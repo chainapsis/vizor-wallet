@@ -1255,7 +1255,7 @@ fn load_sapling_verifying_keys(
 /// redacted signed PCZT) and [`apply_sigs_and_extract`] (which applies a
 /// compact signature list directly onto the proofs-PCZT) funnel into here, so
 /// the two produce identical transactions by construction.
-fn finalize_and_extract(
+pub(super) fn finalize_and_extract(
     combined: pczt::Pczt,
     sapling_vks: Option<&(
         sapling_crypto::circuit::SpendVerifyingKey,

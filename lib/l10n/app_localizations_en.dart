@@ -10032,9 +10032,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendUseMaxSemanticsShort => 'Use maximum spendable balance';
 
   @override
-  String get sendVaultTexUnsupported => 'For TEX, withdraw to Shielded first.';
-
-  @override
   String get sendVaultUnsupported =>
       'This address can’t receive funds from the vault.';
 

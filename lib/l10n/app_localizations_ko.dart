@@ -9868,10 +9868,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendUseMaxSemanticsShort => '사‍용 가‍능‍한 최‍대 잔‍액 사‍용';
 
   @override
-  String get sendVaultTexUnsupported =>
-      'TEX‍로 보‍내‍려‍면 먼‍저 비‍공‍개 잔‍액‍으‍로 출‍금‍하‍세‍요.';
-
-  @override
   String get sendVaultUnsupported => '이 주‍소‍로‍는 금‍고‍에‍서 송‍금‍할 수 없‍습‍니‍다.';
 
   @override

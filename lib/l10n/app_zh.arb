@@ -2710,7 +2710,6 @@
   "sendUseMax": "最大",
   "sendUseMaxSemantics": "使用最大可用余额，可用 {spendable}",
   "sendUseMaxSemanticsShort": "使用最大可用余额",
-  "sendVaultTexUnsupported": "请先提取到隐私余额，再向 TEX 地址转账。",
   "sendVaultUnsupported": "无法从金库向此地址转账。",
   "sendVerifyAddressPreviousTransactions": "{count, plural, other{{count} 笔历史交易}}",
   "sendWaitingMoreInMinutes": "+{amount}，{min}–{max} 分钟后",

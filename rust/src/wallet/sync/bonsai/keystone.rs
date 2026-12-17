@@ -509,7 +509,7 @@ pub(crate) async fn finish(
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             if !pczt.has_shielded_activity() {
-                return Ok(signed);
+                return Ok((signed, None));
             }
             // Prove after signing to keep the proof out of both QRs.
             let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
@@ -517,7 +517,7 @@ pub(crate) async fn finish(
             signed
                 .prove(super::super::pczt::ironwood_orchard_proving_key())
                 .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-            Ok(signed.serialize())
+            Ok((signed.serialize(), None))
         })
         .await
         .map_err(|e| {

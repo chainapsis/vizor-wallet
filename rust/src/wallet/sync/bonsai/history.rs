@@ -58,6 +58,36 @@ impl PaymentSummary {
     }
 }
 
+/// Whether the payments table has its TEX columns. History can run before the
+/// first refresh adds them.
+fn tracks_tex(conn: &rusqlite::Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ext_vizor_bonsai_payments') WHERE name='payment_txid')",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(error)
+}
+
+/// Leg B of `account`'s TEX payments. Each one's Vault payment row stands for it.
+pub(crate) fn tex_payments(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+) -> Result<BTreeSet<Vec<u8>>, String> {
+    if !tracks_tex(conn)? {
+        return Ok(BTreeSet::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT unhex(payment_txid) FROM ext_vizor_bonsai_payments WHERE account_uuid=?1 AND payment_txid IS NOT NULL")
+        .map_err(error)?;
+    let txids = stmt
+        .query_map([account.expose_uuid()], |r| r.get(0))
+        .map_err(error)?
+        .collect::<Result<_, _>>()
+        .map_err(error);
+    txids
+}
+
 pub(crate) fn rows(path: &str, uuid: &str) -> Result<Vec<TransactionInfo>, String> {
     let conn = open_readonly_conn(path)?;
     let tx = conn.unchecked_transaction().map_err(error)?;
@@ -144,9 +174,30 @@ pub(crate) fn rows_on(
             destination: withdrawal.destination.into(),
         });
     }
+    // A TEX payment is done when leg B mines, which the ordinary wallet records, even
+    // after a long gap (see `tex::reconcile_mined`). Until then it is pending.
+    let mut tex = HashMap::new();
+    if tracks_tex(conn)? {
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.txid, COALESCE(t.mined_height,0)
+                 FROM ext_vizor_bonsai_payments m
+                 LEFT JOIN transactions t ON t.txid=unhex(m.payment_txid)
+                 WHERE m.account_uuid=?1 AND m.txid IS NOT NULL AND m.payment_txid IS NOT NULL",
+            )
+            .map_err(error)?;
+        let mut query = stmt.query([id.expose_uuid()]).map_err(error)?;
+        while let Some(r) = query.next().map_err(error)? {
+            tex.insert(
+                r.get::<_, String>(0).map_err(error)?,
+                r.get(1).map_err(error)?,
+            );
+        }
+    }
     values
         .into_iter()
         .map(|(txid, (height, received, spent, created))| {
+            let height = tex.get(&txid).copied().unwrap_or(height);
             let known = local.get(&txid);
             let sent = known.is_some() || spent > received;
             let delta = if let Some(payment) = known {

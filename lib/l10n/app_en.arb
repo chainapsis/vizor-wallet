@@ -12763,10 +12763,6 @@
   "@sendUseMaxSemanticsShort": {
     "description": "Accessibility label of the Max button on the mobile amount step."
   },
-  "sendVaultTexUnsupported": "For TEX, withdraw to Shielded first.",
-  "@sendVaultTexUnsupported": {
-    "description": "Vault Send cannot pay TEX directly. Withdraw to Shielded before using ordinary Send."
-  },
   "sendVaultUnsupported": "This address can’t receive funds from the vault.",
   "@sendVaultUnsupported": {
     "description": "Valid recipient without an output supported by Post-quantum vault Send."
