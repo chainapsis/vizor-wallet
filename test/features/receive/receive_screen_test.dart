@@ -324,9 +324,16 @@ void main() {
 
       expectPromptSurface(testL10n.receivePrepareLedgerBody);
       expect(service.requests, 0);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_prepare_ledger_address')),
+      final action = find.byKey(
+        const ValueKey('receive_prepare_ledger_address'),
       );
+      await tester.tap(action);
+      await tester.pump();
+      expectPromptSurface(testL10n.receivePrepareLedgerBody);
+      final busy = tester.widget<AppButton>(action);
+      expect(busy.onPressed, isNull);
+      expect((busy.leading as AppIcon).name, AppIcons.loader);
+      service.approval.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(guidance), findsOneWidget);
@@ -2047,6 +2054,7 @@ class _FakeReceiveAddressService extends ReceiveAddressService {
 class _LedgerReceiveService extends _FakeReceiveAddressService {
   _LedgerReceiveService(super.ref, this.failure);
   final Object failure;
+  final approval = Completer<void>();
   int requests = 0;
 
   @override
@@ -2059,7 +2067,10 @@ class _LedgerReceiveService extends _FakeReceiveAddressService {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) async {
     expect(policy, HardwareKeyPolicy.userInitiated);
-    if (++requests == 1) throw failure;
+    if (++requests == 1) {
+      await approval.future;
+      throw failure;
+    }
     return _transparentAddress;
   }
 }

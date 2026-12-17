@@ -219,51 +219,49 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 compact: true,
                 quantumSafe: quantumSafe,
               ));
-    final actions = prompt?.syncing == true
-        ? primary
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: SizedBox(
-                  width: hardware ? hardwareActionWidth : null,
-                  child: primary,
-                ),
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: SizedBox(
+            width: hardware ? hardwareActionWidth : null,
+            child: primary,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        if (prompt != null)
+          prompt.secondary(context, onKeyHelp)
+        else if (mobile)
+          Builder(
+            builder: (anchor) => AppButton(
+              key: const ValueKey('receive_options'),
+              variant: AppButtonVariant.secondary,
+              height: 44,
+              minWidth: 44,
+              contentPadding: EdgeInsets.zero,
+              onPressed: address.isEmpty
+                  ? null
+                  : () => onMobileOptions!(anchor),
+              child: const RotatedBox(
+                quarterTurns: 1,
+                child: AppIcon(AppIcons.options),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              if (prompt != null)
-                prompt.secondary(context, onKeyHelp)
-              else if (mobile)
-                Builder(
-                  builder: (anchor) => AppButton(
-                    key: const ValueKey('receive_options'),
-                    variant: AppButtonVariant.secondary,
-                    height: 44,
-                    minWidth: 44,
-                    contentPadding: EdgeInsets.zero,
-                    onPressed: address.isEmpty
-                        ? null
-                        : () => onMobileOptions!(anchor),
-                    child: const RotatedBox(
-                      quarterTurns: 1,
-                      child: AppIcon(AppIcons.options),
-                    ),
-                  ),
-                )
-              else
-                _ReceiveOptions(
-                  address: address,
-                  poolName: type == ReceiveAddressType.shielded
-                      ? l.poolShielded
-                      : quantumSafe
-                      ? l.poolQuantumSafe
-                      : l.poolTransparent,
-                  quantumSafe: quantumSafe,
-                  onRequest: onRequest!,
-                  onAbout: onAbout,
-                ),
-            ],
-          );
+            ),
+          )
+        else
+          _ReceiveOptions(
+            address: address,
+            poolName: type == ReceiveAddressType.shielded
+                ? l.poolShielded
+                : quantumSafe
+                ? l.poolQuantumSafe
+                : l.poolTransparent,
+            quantumSafe: quantumSafe,
+            onRequest: onRequest!,
+            onAbout: onAbout,
+          ),
+      ],
+    );
     // Reserve the same information and action slots for all three receivers.
     // A PQ explanation rearranges content inside them, not the whole page.
     final bottom = TweenAnimationBuilder<double>(

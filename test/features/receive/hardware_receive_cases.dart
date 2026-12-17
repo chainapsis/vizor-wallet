@@ -28,6 +28,9 @@ class _HardwareAddress extends BonsaiReceiveAddressNotifier {
     StackTrace.current,
   );
 
+  @override
+  Object? get preparationPrompt => const HardwareAddressPreparationRequired();
+
   void loading() => state = const AsyncLoading();
   void syncing() => state = AsyncError(
     const HardwareAddressSyncPending(),
@@ -47,7 +50,7 @@ void registerHardwareReceiveTests(
   }
 
   testWidgets(
-    'Ledger keeps the setup card behind the picker and shows sync progress',
+    'Ledger keeps progress in the button before, during and after selection',
     (tester) async {
       await loadAppTestFonts();
       late _HardwareAddress address;
@@ -74,29 +77,40 @@ void registerHardwareReceiveTests(
         prepareDiscovery: () async {},
         verify: (_, _, _) async => true,
       );
+      final action = find.byKey(
+        const ValueKey('receive_prepare_ledger_address'),
+      );
+      final buttonRect = tester.getRect(action);
+      void expectBusyButton() {
+        expect(tester.getRect(card), position);
+        expect(tester.getRect(action), buttonRect);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(tester.widget<AppButton>(action).onPressed, isNull);
+        final loader = find.byWidgetPredicate(
+          (w) => w is AppIcon && w.name == AppIcons.loader,
+        );
+        expect(find.descendant(of: action, matching: loader), findsOneWidget);
+        expect(find.descendant(of: card, matching: loader), findsNothing);
+      }
+
       address.loading();
+      await settle(tester);
+      expectBusyButton();
       final cancelled = expectLater(
         container.read(ledgerDeviceSelectionProvider.notifier).request(request),
         throwsA(isA<LedgerMobileException>()),
       );
       await settle(tester);
-      expect(tester.getRect(card), position);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      final action = find.byKey(
-        const ValueKey('receive_prepare_ledger_address'),
-      );
-      expect(tester.widget<AppButton>(action).onPressed, isNull);
+      expectBusyButton();
       expect(find.text(testL10n.receivePrepareLedgerBody), findsOneWidget);
       request.cancel();
       await cancelled;
       await settle(tester);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expectBusyButton();
       address.syncing();
       await settle(tester);
       expect(find.text(testL10n.receiveSyncingAddress), findsOneWidget);
-      final icon = find.descendant(of: card, matching: find.byType(AppIcon));
-      expect(tester.widget<AppIcon>(icon).name, AppIcons.loader);
-      expect(action, findsNothing);
+      expectBusyButton();
     },
   );
 

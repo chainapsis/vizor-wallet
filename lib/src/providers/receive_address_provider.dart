@@ -10,6 +10,7 @@ import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
 import '../features/ledger/services/ledger_mobile_ble_service.dart';
+import '../features/ledger/services/ledger_receive_progress.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
@@ -306,6 +307,10 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   bool _reading = false;
   bool _pendingRead = false;
   bool _retryPreparation = false;
+  Object? _preparationPrompt;
+
+  /// Preserve the action that started the request while the address is loading.
+  Object? get preparationPrompt => _preparationPrompt;
 
   @override
   AsyncValue<String> build() {
@@ -323,6 +328,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _reading = false;
     _pendingRead = false;
     _retryPreparation = false;
+    _preparationPrompt = null;
     ref.onDispose(() => _generation++);
     if (locked ||
         account.$1 != accountUuid ||
@@ -369,8 +375,17 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       ref.invalidateSelf();
       return;
     }
+    _preparationPrompt = error;
     state = const AsyncLoading();
-    await _reload(_generation, prepare: true, userInitiated: true);
+    Future<void> prepare() =>
+        _reload(_generation, prepare: true, userInitiated: true);
+    if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      await ref
+          .read(ledgerReceiveProgressProvider.notifier)
+          .run(accountUuid, prepare);
+    } else {
+      await prepare();
+    }
   }
 
   Future<void> _reload(
@@ -424,6 +439,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       }
     } finally {
       if (generation == _generation) {
+        _preparationPrompt = null;
         _reading = false;
         if (_pendingRead) {
           _pendingRead = false;

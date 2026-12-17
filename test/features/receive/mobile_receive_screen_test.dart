@@ -464,7 +464,7 @@ void main() {
           find
               .byKey(const ValueKey('receive_prepare_ledger_address'))
               .hitTestable(),
-          pending ? findsNothing : findsOneWidget,
+          findsOneWidget,
         );
         expect(find.text(testL10n.keystoneBonsaiKeysTitle), findsNothing);
         expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);

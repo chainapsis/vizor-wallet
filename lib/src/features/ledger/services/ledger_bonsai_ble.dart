@@ -10,12 +10,13 @@ import 'ledger_connection_service.dart';
 import 'ledger_device_request.dart';
 import 'ledger_device_selection.dart';
 import 'ledger_mobile_ble_service.dart';
+import 'ledger_receive_progress.dart';
 import 'ledger_signing_status_gate.dart';
 
 /// A Rust stream must never continue on a replacement BLE connection. Report
 /// the transport error to the initiating UI after Rust releases its resources.
 class LedgerBonsaiBle {
-  LedgerBonsaiBle(this.mobile, this.check)
+  LedgerBonsaiBle(this.mobile, this.check, {this.onReceiveStep})
     : _id = mobile.connectedDeviceId,
       _epoch = _connectionEpoch(mobile);
   static int? _connectionEpoch(LedgerMobileBleService service) =>
@@ -23,6 +24,7 @@ class LedgerBonsaiBle {
       ? service.connectionEpoch
       : null;
 
+  final void Function(LedgerReceiveStep)? onReceiveStep;
   final int? _epoch;
   final LedgerMobileBleService mobile;
   final void Function() check;
@@ -47,6 +49,10 @@ class LedgerBonsaiBle {
   Future<Uint8List> exchange(rust.LedgerApduCommand command) async {
     try {
       requireCurrent();
+      // Rust requests top leaves only after key setup has been approved.
+      // See INS_BONSAI_KEY_SETUP and INS_BONSAI_TOP_LEAVES in ledger/bonsai.rs.
+      if (command.ins == 0x60) onReceiveStep?.call(LedgerReceiveStep.approving);
+      if (command.ins == 0x61) onReceiveStep?.call(LedgerReceiveStep.preparing);
       final transport = mobile;
       final response = transport is MethodChannelLedgerMobileBleService
           ? await transport.exchangeBonsaiPacket(command)
@@ -99,6 +105,14 @@ class LedgerBonsaiTransport {
       throw UnsupportedError('Ledger Bonsai unavailable on this network');
     }
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
+    final report = discovery ? LedgerReceiveController.reporter(account) : null;
+    Future<T> request(String version, LedgerBonsaiBle? ble) async {
+      report?.call(LedgerReceiveStep.approving);
+      final result = await action(version, ble);
+      report?.call(LedgerReceiveStep.preparing);
+      return result;
+    }
+
     final platform = ref.read(ledgerTargetPlatformProvider);
     if (!ledgerSupportsBluetooth(platform)) {
       final String version;
@@ -120,7 +134,7 @@ class LedgerBonsaiTransport {
             .waitForOpenApp(checkCancelled: checkCancelled);
       }
       check();
-      return action(version, null);
+      return request(version, null);
     }
     final gate = ref.read(ledgerMobileSigningStatusGateProvider);
     final connection = ref.read(ledgerConnectionServiceProvider);
@@ -141,12 +155,12 @@ class LedgerBonsaiTransport {
           if (!ledgerSupportsUsb(platform)) {
             throw UnsupportedError('Ledger USB unavailable on mobile');
           }
-          return action(verifiedVersion(), null);
+          return request(verifiedVersion(), null);
         },
         bluetooth: (mobile) async {
           final version = verifiedVersion();
-          final ble = LedgerBonsaiBle(mobile, check);
-          return gate.run(() => ble.run(() => action(version, ble)));
+          final ble = LedgerBonsaiBle(mobile, check, onReceiveStep: report);
+          return gate.run(() => ble.run(() => request(version, ble)));
         },
       ),
     );

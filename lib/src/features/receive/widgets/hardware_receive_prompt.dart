@@ -15,7 +15,6 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/ledger_error_codes.dart';
-import '../../ledger/services/ledger_device_selection.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import 'receive_key_help.dart';
@@ -41,25 +40,18 @@ class HardwareReceivePrompt {
     AsyncValue<String>? address,
   ) {
     if (account == null || !account.isHardware || address == null) return null;
-    // The picker already shows connection progress. Keep the setup card
-    // behind it without masking normal address loads or a pending sync.
-    if (account.isLedger &&
-        address is AsyncLoading<String> &&
-        !address.hasValue &&
-        !address.hasError &&
-        ref.watch(
-          ledgerDeviceSelectionProvider.select(
-            (request) =>
-                request?.useBonsaiPicker == true &&
-                request?.accountUuid == account.uuid,
-          ),
-        )) {
-      return HardwareReceivePrompt._(
-        HardwareSignerKind.ledger,
-        account.uuid,
-        const HardwareAddressPreparationRequired(),
-        null,
-      );
+    if (account.isLedger && address.isLoading && !address.hasValue) {
+      final prompt = ref
+          .read(bonsaiReceiveAddressProvider(account.uuid).notifier)
+          .preparationPrompt;
+      if (prompt != null) {
+        return HardwareReceivePrompt._(
+          HardwareSignerKind.ledger,
+          account.uuid,
+          prompt,
+          null,
+        );
+      }
     }
     final error = address.error;
     if (error == null) return null;
@@ -75,8 +67,9 @@ class HardwareReceivePrompt {
 
   bool get _ledger => signer == HardwareSignerKind.ledger;
   bool get syncing => error is HardwareAddressSyncPending;
+  bool get _busy => _ledger && (retry == null || syncing);
   bool get _setup => _ledger
-      ? error is HardwareAddressPreparationRequired
+      ? syncing || error is HardwareAddressPreparationRequired
       : error is KeystoneBonsaiKeysNeeded;
 
   String title(AppLocalizations l) => syncing
@@ -120,11 +113,7 @@ class HardwareReceivePrompt {
       painter: _PlaceholderGrid(color, dots: _ledger),
       child: Center(
         child: AppIcon(
-          syncing
-              ? AppIcons.loader
-              : _setup
-              ? signer.icon
-              : AppIcons.warningCircle,
+          _setup ? signer.icon : AppIcons.warningCircle,
           size: _setup ? 52 : 44,
           color: color,
         ),
@@ -135,7 +124,6 @@ class HardwareReceivePrompt {
   static const _height = kAppFormFactor == AppFormFactor.mobile ? 44.0 : 36.0;
 
   Widget primary(BuildContext context) {
-    if (syncing) return const SizedBox(height: _height);
     if (_setup && !_ledger) {
       return KeystoneKeyRequestButton.receive(accountUuid: accountUuid);
     }
@@ -151,8 +139,12 @@ class HardwareReceivePrompt {
       contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
       constrainContent: true,
       growWithContent: true,
-      leading: _setup ? null : const AppIcon(AppIcons.renew, size: 16),
-      onPressed: retry,
+      leading: _busy
+          ? const AppIcon(AppIcons.loader, size: 16)
+          : _setup
+          ? null
+          : const AppIcon(AppIcons.renew, size: 16),
+      onPressed: _busy ? null : retry,
       child: Text(
         _setup ? context.l10n.receivePrepareAddress : context.l10n.commonRetry,
         textAlign: TextAlign.center,

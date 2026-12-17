@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +7,11 @@ import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_receive_progress.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_device_request.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_host.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_progress_panel.dart';
@@ -19,6 +23,42 @@ import 'ledger_device_selection_test.dart' show pumpFrames;
 import 'ledger_pairing_recovery_test.dart' as fixture;
 
 void main() {
+  test(
+    'a cancelled Receive cannot reopen progress or clear a later request',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final controller = c.read(ledgerReceiveProgressProvider.notifier);
+      final first = Completer<void>();
+      late void Function(LedgerReceiveStep) stale;
+      final pending = controller.run('a', () {
+        expect(LedgerReceiveController.reporter('b'), isNull);
+        stale = LedgerReceiveController.reporter('a')!;
+        stale(LedgerReceiveStep.approving);
+        return first.future;
+      });
+      expect(LedgerReceiveController.reporter('a'), isNull);
+      c.read(ledgerDeviceRequestsProvider).cancel();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(ledgerReceiveProgressProvider), isNull);
+      await expectLater(
+        controller.run<void>('a', () async {
+          LedgerReceiveController.reporter('a')!(LedgerReceiveStep.approving);
+          stale(LedgerReceiveStep.preparing);
+          first.complete();
+          await pending;
+          expect(
+            c.read(ledgerReceiveProgressProvider)?.step,
+            LedgerReceiveStep.approving,
+          );
+          throw StateError('rejected');
+        }),
+        throwsStateError,
+      );
+      expect(c.read(ledgerReceiveProgressProvider), isNull);
+    },
+  );
+
   for (final discovery in [true, false]) {
     test(
       'mainnet refuses Bonsai before connecting (discovery=$discovery)',
@@ -105,18 +145,31 @@ void main() {
             ),
           );
           var calls = 0;
-          final result = c
+          final approved = Completer<void>();
+          final addressReady = Completer<void>();
+          Future<(String, LedgerMobileBleService?)> connect() => c
               .read(ledgerBonsaiTransportProvider)
               .run(
                 'a',
                 (version, session) async {
                   calls++;
+                  if (discovery) await approved.future;
                   session?.requireCurrent();
                   return (version, session?.mobile);
                 },
                 discovery: discovery,
                 inlinePicker: !discovery,
               );
+          final result = discovery
+              ? c.read(ledgerReceiveProgressProvider.notifier).run(
+                  'a',
+                  () async {
+                    final value = await connect();
+                    await addressReady.future;
+                    return value;
+                  },
+                )
+              : connect();
           final settled = expectLater(
             result,
             transport == null
@@ -161,7 +214,25 @@ void main() {
           expect(c.read(ledgerDeviceSelectionProvider), isNull);
           expect(calls, transport == null ? 0 : 1);
           expect(checks, [?transport]);
+          if (discovery && transport != null) {
+            final procedure = find.byType(LedgerProcedure);
+            expect(tester.widget<LedgerProcedure>(procedure).currentStep, 2);
+            expect(
+              find.text(
+                'Review and approve the public key request on your Ledger.',
+              ),
+              findsOneWidget,
+            );
+            approved.complete();
+            await pumpFrames(tester);
+            expect(tester.widget<LedgerProcedure>(procedure).currentStep, 3);
+            expect(find.text('Cancel'), findsNothing);
+            addressReady.complete();
+          }
           await settled;
+          await pumpFrames(tester);
+          expect(c.read(ledgerReceiveProgressProvider), isNull);
+          if (discovery) expect(find.byType(LedgerProcedure), findsNothing);
         },
       );
     }
