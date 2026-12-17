@@ -247,7 +247,7 @@ pub(super) async fn live_send_context(
     refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
-    let expiry_height = resolved.checked_expiry(expiry_height)?;
+    let expiry_height = resolved.checked_expiry(min_target_height, expiry_height)?;
     Ok(LiveSendContext {
         payment: resolved.payment,
         network: resolved.network,
@@ -1733,7 +1733,7 @@ fn checked_shielding_expiry(
             return Err(network_upgrade::SEND_HOLD_MESSAGE.to_string());
         }
     }
-    resolved.checked_expiry(expiry)
+    resolved.checked_expiry(min_target, expiry)
 }
 
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
@@ -6567,17 +6567,24 @@ async fn broadcast_pending_denomination_stages(
                 )
             })
             .await?;
-        if matches!(result, MigrationSubmission::Cancelled) {
-            break;
-        }
-        if let MigrationSubmission::Failed(e) = result {
-            if migration_broadcast_failure_requires_rebuild(&e) {
-                super::migration::clear_denomination_broadcast_attempted(
-                    db_path,
-                    run_id,
-                    &stage.expected_txid_hex,
-                )?;
+        let failure = match result {
+            MigrationSubmission::Cancelled => break,
+            MigrationSubmission::Accepted => None,
+            // Nothing was sent, but an earlier attempt may have been, so
+            // its marker stays until that attempt is reconciled.
+            MigrationSubmission::BranchChanged(e) => Some(e),
+            MigrationSubmission::Failed(e) => {
+                if migration_broadcast_failure_requires_rebuild(&e) {
+                    super::migration::clear_denomination_broadcast_attempted(
+                        db_path,
+                        run_id,
+                        &stage.expected_txid_hex,
+                    )?;
+                }
+                Some(e)
             }
+        };
+        if let Some(e) = failure {
             return Ok(Some(CreatedBroadcastResult {
                 broadcast_failure_kind: None,
                 txids,
@@ -6833,7 +6840,7 @@ async fn broadcast_due_scheduled_migration_txs(
             migration_result_from_pending_totals(
                 totals_before,
                 super::migration::PHASE_BROADCAST_SCHEDULED,
-                Some("Background migration stopped before the next broadcast.".to_string()),
+                Some(MIGRATION_BROADCAST_STOPPED.to_string()),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
             ),
@@ -6842,6 +6849,7 @@ async fn broadcast_due_scheduled_migration_txs(
 
     super::migration::mark_run_phase(db_path, run_id, super::migration::PHASE_BROADCASTING, None)?;
     let mut accepted_txids = Vec::new();
+    let mut cancelled = false;
     for pending in due.into_iter().take(policy.limit(usize::MAX)) {
         let result = submit_migration_transaction(
             lightwalletd_url,
@@ -6862,11 +6870,13 @@ async fn broadcast_due_scheduled_migration_txs(
                 db_path,
                 run_id,
                 super::migration::PHASE_BROADCAST_SCHEDULED,
-                Some("Background migration stopped before the next broadcast."),
+                Some(MIGRATION_BROADCAST_STOPPED),
             )?;
+            cancelled = true;
             break;
         }
-        if let MigrationSubmission::Failed(e) = result {
+        let requires_rebuild = migration_submission_requires_rebuild(&result);
+        if let MigrationSubmission::Failed(e) | MigrationSubmission::BranchChanged(e) = result {
             log::error!(
                 "migration: broadcast failed for {}: {}",
                 pending.txid_hex,
@@ -6876,7 +6886,7 @@ async fn broadcast_due_scheduled_migration_txs(
                 "Migration broadcast failed for {}. Error: {e}",
                 pending.txid_hex
             );
-            if migration_broadcast_failure_requires_rebuild(&e) {
+            if requires_rebuild {
                 if network_upgrade_stopped_run_after_rejection(
                     db_path,
                     lightwalletd_url,
@@ -7029,23 +7039,38 @@ async fn broadcast_due_scheduled_migration_txs(
         }
         Err(error) => return Err(error),
     };
-    let message = if scheduled_remaining > 0 {
-        "Due migration transactions were submitted. More are scheduled.".to_string()
-    } else if status == super::migration::PHASE_BROADCAST_SCHEDULED {
-        "Due migration transactions were submitted. More proofs remain to prepare.".to_string()
-    } else {
-        "Migration transactions were broadcast on the saved schedule.".to_string()
-    };
+    let message = scheduled_broadcast_message(cancelled, scheduled_remaining > 0, &status);
     Ok(MigrationBroadcastAdvance {
         result: migration_result_from_pending_totals(
             totals,
             &status,
-            Some(message),
+            Some(message.to_string()),
             fallback_total_count,
             fallback_migrated_zatoshi,
         ),
         accepted_txids,
     })
+}
+
+const MIGRATION_BROADCAST_STOPPED: &str = "Background migration stopped before the next broadcast.";
+
+/// The summary after a pass over the due transactions. A cancelled pass
+/// reports the stop even when some transactions were submitted before it:
+/// their IDs are returned separately.
+fn scheduled_broadcast_message(
+    cancelled: bool,
+    more_scheduled: bool,
+    status: &str,
+) -> &'static str {
+    if cancelled {
+        MIGRATION_BROADCAST_STOPPED
+    } else if more_scheduled {
+        "Due migration transactions were submitted. More are scheduled."
+    } else if status == super::migration::PHASE_BROADCAST_SCHEDULED {
+        "Due migration transactions were submitted. More proofs remain to prepare."
+    } else {
+        "Migration transactions were broadcast on the saved schedule."
+    }
 }
 
 fn migration_broadcast_failure_requires_rebuild(error: &str) -> bool {
@@ -7582,17 +7607,21 @@ impl<'a> CheckedBroadcast<'a> {
         network: WalletNetwork,
         raw_tx: &'a [u8],
         direct: Option<&BroadcastClient>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, sync_engine::BroadcastCheckError> {
         // Never share a Tor circuit across independent payments, including retries.
         let mut client = match direct {
             Some(client) if !crate::network_privacy::is_tor_desired() => client.clone(),
             _ => sync_engine::open_isolated_lwd_channel(url)
                 .await
-                .map_err(|e| format!("Open isolated broadcast route: {e}"))?,
+                .map_err(|e| {
+                    sync_engine::BroadcastCheckError::Other(format!(
+                        "Open isolated broadcast route: {e}"
+                    ))
+                })?,
         };
         sync_engine::check_broadcast_branch(&mut client, network, raw_tx)
             .await
-            .map_err(|e| format!("Check branch before broadcast: {e}"))?;
+            .map_err(|e| e.context("Check branch before broadcast"))?;
         Ok(Self { client, raw_tx })
     }
 
@@ -7609,8 +7638,21 @@ impl<'a> CheckedBroadcast<'a> {
 
 enum MigrationSubmission {
     Cancelled,
+    /// The server's next block is on a different branch from the signed
+    /// bytes. Nothing was sent.
+    BranchChanged(String),
     Failed(String),
     Accepted,
+}
+
+/// Whether the network will never accept these signed bytes, so the run must
+/// stop for the upgrade or be rebuilt. Other failures retry the same bytes.
+fn migration_submission_requires_rebuild(submission: &MigrationSubmission) -> bool {
+    match submission {
+        MigrationSubmission::BranchChanged(_) => true,
+        MigrationSubmission::Failed(error) => migration_broadcast_failure_requires_rebuild(error),
+        MigrationSubmission::Cancelled | MigrationSubmission::Accepted => false,
+    }
 }
 
 /// A failed route or branch check is safe to abandon. Once the attempt is
@@ -7631,7 +7673,10 @@ async fn submit_migration_transaction(
     }
     let tx = match checked {
         Ok(tx) => tx,
-        Err(e) => return Ok(MigrationSubmission::Failed(e)),
+        Err(sync_engine::BroadcastCheckError::BranchChanged(e)) => {
+            return Ok(MigrationSubmission::BranchChanged(e));
+        }
+        Err(e) => return Ok(MigrationSubmission::Failed(e.into())),
     };
     record_attempt()?;
     Ok(match tx.send().await {
@@ -7823,7 +7868,7 @@ where
             }
             Some(match checked {
                 Ok(tx) => tx.send().await,
-                Err(e) => Err(e),
+                Err(e) => Err(e.into()),
             })
         };
         let Some(first_attempt) = submit().await else {
@@ -8214,7 +8259,10 @@ mod tip_request_scope_tests {
         let failed = submit(&raw, || panic!("recorded an unsubmitted transaction"))
             .await
             .unwrap();
-        assert!(matches!(failed, MigrationSubmission::Failed(e) if e.contains("Check branch")));
+        assert!(
+            matches!(failed, MigrationSubmission::BranchChanged(ref e) if e.contains("Check branch"))
+        );
+        assert!(migration_submission_requires_rebuild(&failed));
         let valid = v5_payment(consensus::BranchId::Nu8.into());
         let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
         assert_eq!(blocked.err().as_deref(), Some("cannot record attempt"));
@@ -8229,6 +8277,70 @@ mod tip_request_scope_tests {
             .unwrap();
         assert!(matches!(result, MigrationSubmission::Accepted));
         assert_eq!(server.count("/SendTransaction"), 1);
+    }
+
+    /// A route that cannot be reached says nothing about the signed bytes,
+    /// so the run retries them.
+    #[tokio::test]
+    async fn migration_route_failure_keeps_the_signed_bytes() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let raw = v5_payment(consensus::BranchId::Nu8.into());
+        let result = submit_migration_transaction(
+            &url,
+            WalletNetwork::Main,
+            &raw,
+            MigrationBroadcastPolicy::FOREGROUND,
+            || panic!("recorded an unsubmitted transaction"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::Failed(_)));
+        assert!(!migration_submission_requires_rebuild(&result));
+    }
+
+    #[test]
+    fn migration_rebuilds_only_for_bytes_the_network_refuses() {
+        let rebuild = |submission| migration_submission_requires_rebuild(&submission);
+        assert!(rebuild(MigrationSubmission::BranchChanged(
+            "Check branch before broadcast: Network upgrade changed.".into()
+        )));
+        assert!(rebuild(MigrationSubmission::Failed(
+            "Broadcast rejected: bad-txns-inputs-spent (code 18)".into()
+        )));
+        for retry in [
+            "Check branch before broadcast: Refresh wallet sync before sending",
+            "Open isolated broadcast route: connection refused",
+            "SendTransaction gRPC failed: deadline exceeded",
+        ] {
+            assert!(
+                !rebuild(MigrationSubmission::Failed(retry.into())),
+                "{retry}"
+            );
+        }
+        assert!(!rebuild(MigrationSubmission::Cancelled));
+        assert!(!rebuild(MigrationSubmission::Accepted));
+    }
+
+    #[test]
+    fn cancelled_scheduled_broadcast_reports_the_stop() {
+        let scheduled = super::super::migration::PHASE_BROADCAST_SCHEDULED;
+        for more_scheduled in [false, true] {
+            assert_eq!(
+                scheduled_broadcast_message(true, more_scheduled, scheduled),
+                MIGRATION_BROADCAST_STOPPED
+            );
+        }
+        assert_eq!(
+            scheduled_broadcast_message(false, true, scheduled),
+            "Due migration transactions were submitted. More are scheduled."
+        );
+        assert_eq!(
+            scheduled_broadcast_message(false, false, scheduled),
+            "Due migration transactions were submitted. More proofs remain to prepare."
+        );
     }
 
     #[tokio::test]

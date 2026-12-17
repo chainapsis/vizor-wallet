@@ -70,10 +70,107 @@ pub(crate) struct ResolvedSendNetwork {
 }
 
 impl ResolvedSendNetwork {
-    pub(crate) fn checked_expiry(self, requested: BlockHeight) -> Result<BlockHeight, String> {
+    /// Caps `requested` at the branch's last block and requires the relay
+    /// margin after `target`, the height the transaction is built for. Nodes
+    /// refuse a transaction that expires within three blocks of the next block
+    /// they would mine. The wallet's target can be ahead of this server's, so
+    /// the margin counts from the later of the two.
+    pub(crate) fn checked_expiry(
+        self,
+        target: BlockHeight,
+        requested: BlockHeight,
+    ) -> Result<BlockHeight, String> {
+        let server_target = BlockHeight::from(self.tip_height.saturating_add(1));
         self.payment
-            .checked_expiry(self.tip_height.saturating_add(1).into(), requested)
+            .checked_expiry(target.max(server_target), requested)
             .map_err(|_| crate::wallet::network_upgrade::SEND_HOLD_MESSAGE.to_string())
+    }
+}
+
+/// lightwalletd answers `GetLatestBlock` from a block cache that its ingestor
+/// refreshes every two seconds once it has caught up, and `GetLightdInfo` from
+/// the node. For about two seconds after each block the two heights differ,
+/// and the library's immediate retry of the pair usually lands in the same
+/// window. These waits outlast it; a server whose heights still differ after
+/// them fails the payment.
+const STALE_TIP_RETRY_DELAYS: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_millis(1_000),
+    Duration::from_millis(1_500),
+];
+
+fn is_stale_tip(error: &BranchFetchError) -> bool {
+    matches!(error, BranchFetchError::Branch(BranchError::StaleTip))
+}
+
+/// Reads the tip and payment branch, waiting while the server's two heights differ.
+async fn settled_payment_target(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: &impl Parameters,
+) -> Result<zcash_client_backend::proto::PaymentTarget, BranchFetchError> {
+    let mut delays = STALE_TIP_RETRY_DELAYS.iter();
+    loop {
+        match client.fetch_payment_branch(network).await {
+            Err(e) if is_stale_tip(&e) => match delays.next() {
+                Some(delay) => tokio::time::sleep(*delay).await,
+                None => return Err(e),
+            },
+            result => return result,
+        }
+    }
+}
+
+/// Compares the signed branch with the server's, waiting while the server's
+/// two heights differ.
+async fn settled_transaction_branch(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: &impl Parameters,
+    raw: &[u8],
+) -> Result<(), BranchFetchError> {
+    let mut delays = STALE_TIP_RETRY_DELAYS.iter();
+    loop {
+        match client.check_transaction_branch(network, raw).await {
+            Err(e) if is_stale_tip(&e) => match delays.next() {
+                Some(delay) => tokio::time::sleep(*delay).await,
+                None => return Err(e),
+            },
+            result => return result,
+        }
+    }
+}
+
+/// Why a signed transaction was not sent.
+#[derive(Debug)]
+pub(crate) enum BroadcastCheckError {
+    /// The server's next block is on a different branch from the signed one,
+    /// so it will not accept these bytes.
+    BranchChanged(String),
+    /// Every other failure, including transport errors and bytes that do not
+    /// decode. The same bytes may still be accepted later.
+    Other(String),
+}
+
+impl fmt::Display for BroadcastCheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BranchChanged(message) | Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl BroadcastCheckError {
+    /// Prefixes the message and keeps the kind.
+    pub(crate) fn context(self, prefix: &str) -> Self {
+        match self {
+            Self::BranchChanged(message) => Self::BranchChanged(format!("{prefix}: {message}")),
+            Self::Other(message) => Self::Other(format!("{prefix}: {message}")),
+        }
+    }
+}
+
+impl From<BroadcastCheckError> for String {
+    fn from(error: BroadcastCheckError) -> Self {
+        error.to_string()
     }
 }
 
@@ -205,8 +302,7 @@ pub(crate) async fn fresh_payment_target(
     scope.ensure_current(|| false)?;
     let runtime = broadcast_network(client, network).await?;
     scope.ensure_current(|| false)?;
-    let target = client
-        .fetch_payment_branch(&runtime)
+    let target = settled_payment_target(client, &runtime)
         .await
         .map_err(|e| SyncError::net(format!("Read payment branch: {e}")))?;
     scope.ensure_current(|| false)?;
@@ -223,17 +319,22 @@ pub(crate) async fn check_broadcast_branch(
     client: &mut CompactTxStreamerClient<Channel>,
     network: WalletNetwork,
     raw: &[u8],
-) -> Result<(), String> {
+) -> Result<(), BroadcastCheckError> {
+    let other = |e: &dyn fmt::Display| BroadcastCheckError::Other(e.to_string());
     let scope = TipRequestScope::capture();
     let runtime = broadcast_network(client, network)
         .await
-        .map_err(|e| e.to_string())?;
-    scope.ensure_current(|| false).map_err(|e| e.to_string())?;
-    client
-        .check_transaction_branch(&runtime, raw)
+        .map_err(|e| other(&e))?;
+    scope.ensure_current(|| false).map_err(|e| other(&e))?;
+    settled_transaction_branch(client, &runtime, raw)
         .await
-        .map_err(|e| e.to_string())?;
-    scope.ensure_current(|| false).map_err(|e| e.to_string())
+        .map_err(|e| match e {
+            BranchFetchError::Branch(BranchError::BranchChanged) => {
+                BroadcastCheckError::BranchChanged(e.to_string())
+            }
+            e => other(&e),
+        })?;
+    scope.ensure_current(|| false).map_err(|e| other(&e))
 }
 
 pub(crate) async fn resolve_send_network(
@@ -303,8 +404,7 @@ async fn resolve_with_policy(
             Ok(payment) => (height, payment),
             Err(BranchFetchError::Branch(BranchError::StaleTip)) => {
                 scope.ensure_current(|| false)?;
-                let fresh = client
-                    .fetch_payment_branch(&network)
+                let fresh = settled_payment_target(client, &network)
                     .await
                     .map_err(|e| SyncError::net(format!("Refresh payment branch: {e}")))?;
                 (u32::from(fresh.target_height()) - 1, fresh.selection())
@@ -699,6 +799,14 @@ mod tests {
 
     impl MockInfoServer {
         async fn start(info: LightdInfo) -> Self {
+            Self::start_lagging(info, Duration::ZERO).await
+        }
+
+        /// Like lightwalletd just after a block: for `lag` after the server
+        /// starts, `GetLatestBlock` reads a block cache that still ends one
+        /// block before the node's tip, which `GetLightdInfo` reports.
+        async fn start_lagging(info: LightdInfo, lag: Duration) -> Self {
+            let cache_current_at = std::time::Instant::now() + lag;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let calls = Arc::new(AtomicUsize::new(0));
@@ -712,8 +820,9 @@ mod tests {
                             async move {
                                 let mut payload = Vec::new();
                                 if req.uri().path().ends_with("/GetLatestBlock") {
+                                    let cached = std::time::Instant::now() >= cache_current_at;
                                     zcash_client_backend::proto::service::BlockId {
-                                        height: info.block_height,
+                                        height: info.block_height - u64::from(!cached),
                                         hash: vec![],
                                     }
                                     .encode(&mut payload)
@@ -792,11 +901,32 @@ mod tests {
         )
         .await
         .unwrap();
+        let server_target = BlockHeight::from(tip as u32 + 1);
         assert_eq!(
-            result.checked_expiry(3_685_100.into()).unwrap(),
+            result
+                .checked_expiry(server_target, 3_685_100.into())
+                .unwrap(),
             3_685_019.into()
         );
-        assert!(result.checked_expiry(3_685_013.into()).is_err());
+        assert!(result
+            .checked_expiry(server_target, 3_685_013.into())
+            .is_err());
+        // The wallet can target a later block than this server's tip. Nodes
+        // count the relay margin from the next block they mine, so the later
+        // target sets the margin, and an earlier one cannot widen it.
+        assert_eq!(
+            result
+                .checked_expiry(server_target, 3_685_014.into())
+                .unwrap(),
+            3_685_014.into()
+        );
+        assert!(result
+            .checked_expiry(server_target + 1, 3_685_014.into())
+            .is_err());
+        assert!(result
+            .checked_expiry(3_685_017.into(), 3_685_100.into())
+            .is_err());
+        assert!(result.checked_expiry(1.into(), 3_685_013.into()).is_err());
 
         for raw in ["12345678", "87654321"] {
             let peer = MockInfoServer::start(LightdInfo {
@@ -838,6 +968,113 @@ mod tests {
                 .payment
                 .branch(),
             BranchId::Nu8.into()
+        );
+    }
+
+    /// lightwalletd's block cache trails its node for about two seconds
+    /// after each block. Every branch read waits that out on its connection.
+    #[tokio::test]
+    async fn branch_reads_wait_for_the_block_cache() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_685_010;
+        let lagging = || {
+            MockInfoServer::start_lagging(
+                info(tip, BranchId::Nu8, "", 0),
+                Duration::from_millis(1_200),
+            )
+        };
+
+        let mut server = lagging().await;
+        let target = fresh_payment_target(&mut server.client, WalletNetwork::Main)
+            .await
+            .unwrap();
+        assert_eq!(target.target_height(), (tip as u32 + 1).into());
+
+        let mut server = lagging().await;
+        check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap();
+
+        let server = lagging().await;
+        let resolved = resolve_send_network(&server.url, WalletNetwork::Main, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(resolved.tip_height, tip as u32);
+    }
+
+    /// A server whose heights never agree fails after the bounded waits.
+    #[tokio::test]
+    async fn branch_reads_stop_waiting_for_a_stale_cache() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let mut server = MockInfoServer::start_lagging(
+            info(3_685_010, BranchId::Nu8, "", 0),
+            Duration::from_secs(3_600),
+        )
+        .await;
+        let started = std::time::Instant::now();
+        let error = check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, BroadcastCheckError::Other(_)), "{error}");
+        assert!(error.to_string().contains("Refresh wallet sync"), "{error}");
+        let waited: Duration = STALE_TIP_RETRY_DELAYS.iter().sum();
+        assert!(started.elapsed() >= waited);
+        // Two reads of the pair per library call, one call per wait and one more.
+        assert_eq!(
+            server.calls.load(Ordering::SeqCst),
+            2 * (STALE_TIP_RETRY_DELAYS.len() + 1)
+        );
+    }
+
+    /// Only a mismatch between the signed and the server's branch is a
+    /// branch change; it is the one failure that resending cannot fix.
+    #[tokio::test]
+    async fn broadcast_check_separates_branch_changes_from_other_failures() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let mut server = MockInfoServer::start(info(3_685_010, BranchId::Nu8, "", 0)).await;
+        let changed = check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu7.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(changed, BroadcastCheckError::BranchChanged(_)),
+            "{changed}"
+        );
+        let mut truncated = v5_payment(BranchId::Nu8.into());
+        truncated.truncate(12);
+        let invalid = check_broadcast_branch(&mut server.client, WalletNetwork::Main, &truncated)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(invalid, BroadcastCheckError::Other(_)),
+            "{invalid}"
+        );
+        let mut testnet = MockInfoServer::start(LightdInfo {
+            chain_name: "test".into(),
+            ..info(3_685_010, BranchId::Nu8, "", 0)
+        })
+        .await;
+        let wrong_network = check_broadcast_branch(
+            &mut testnet.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(wrong_network, BroadcastCheckError::Other(_)),
+            "{wrong_network}"
         );
     }
 
