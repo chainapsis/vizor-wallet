@@ -17,7 +17,9 @@ use transparent::address::TransparentAddress;
 use zakura_pir_client::transparent::testing::events::{
     ReceiveEvent, SpendEvent, TransparentEvent, Txid,
 };
-use zakura_pir_client::transparent::testing::filter::{BlockHash, Recut, ScriptBytes, ShardMap};
+use zakura_pir_client::transparent::testing::filter::{
+    BlockHash, LookupKey, Recut, ScriptBytes, ShardMap,
+};
 use zakura_pir_client::transparent::testing::service::{publish, superseded, InProcess, SEAL};
 
 pub(super) use zakura_pir_client::transparent::testing::service::ShardSpec;
@@ -25,10 +27,10 @@ pub(super) use zakura_pir_client::transparent::testing::service::ShardSpec;
 use crate::wallet::sync_engine::enhancement::{ObservedRequest, RequestObserver};
 
 /// The pay-to-public-key-hash script of `address`.
-pub(super) fn script(address: TransparentAddress) -> ScriptBytes {
+pub(super) fn script(address: TransparentAddress) -> LookupKey {
     match address {
         TransparentAddress::PublicKeyHash(hash) => {
-            ScriptBytes::new([&[0x76, 0xa9, 20][..], &hash, &[0x88, 0xac]].concat())
+            ScriptBytes::new([&[0x76, 0xa9, 20][..], &hash, &[0x88, 0xac]].concat()).into()
         }
         TransparentAddress::ScriptHash(_) => panic!("derived addresses pay to public key hashes"),
     }
@@ -47,6 +49,7 @@ pub(super) fn tagged(tag: u64) -> Txid {
 pub(super) fn receive(height: u64, tag: u64) -> TransparentEvent {
     TransparentEvent::Receive(ReceiveEvent {
         metadata: None,
+        pq: false,
         height: height as u32,
         txid: tagged(tag),
         transaction_index: 1,
@@ -64,6 +67,7 @@ pub(super) const RECEIVED: u64 = 50_000;
 pub(super) fn spend(height: u64, tag: u64, spent: u64) -> TransparentEvent {
     TransparentEvent::Spend(SpendEvent {
         metadata: None,
+        pq: false,
         height: height as u32,
         spending_txid: tagged(tag),
         transaction_index: 1,
@@ -75,7 +79,7 @@ pub(super) fn spend(height: u64, tag: u64, spent: u64) -> TransparentEvent {
 
 /// Receives to scripts no account derives, spread over `[start, end]`, so that
 /// a test's scripts are not alone in a shard.
-pub(super) fn noise(start: u64, end: u64, salt: u32) -> Vec<(ScriptBytes, TransparentEvent)> {
+pub(super) fn noise(start: u64, end: u64, salt: u32) -> Vec<(LookupKey, TransparentEvent)> {
     (0..40u32)
         .map(|n| {
             let tag = salt * 1_000 + n;
@@ -85,7 +89,7 @@ pub(super) fn noise(start: u64, end: u64, salt: u32) -> Vec<(ScriptBytes, Transp
             bytes.extend_from_slice(&[0x88, 0xac]);
             let height = start + u64::from(n * 7) % (end - start + 1);
             (
-                ScriptBytes::new(bytes),
+                ScriptBytes::new(bytes).into(),
                 receive(height, u64::from(tag) + 100_000),
             )
         })

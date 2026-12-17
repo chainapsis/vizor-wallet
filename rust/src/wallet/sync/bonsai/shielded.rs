@@ -34,6 +34,7 @@ pub(super) fn destination(
                 network: bonsai_network().network_type(),
                 address,
                 ovk: Some(fvk(db, id)?.to_ovk(Scope::External)),
+                user_address: Some(a.to_zcash_address(bonsai_network().network_type())),
             })
         }
         _ => Err("Unsupported cross-pool recipient".into()),
@@ -384,6 +385,7 @@ pub(crate) fn shield(
             network: bonsai_network().network_type(),
             address,
             ovk: None,
+            user_address: None,
         };
         let coins = spendable_coins(path, id, height)?;
         let selected = coins
