@@ -2,13 +2,17 @@
 
 import base64
 import hashlib
+import json
 import os
 import queue
+import shutil
 import subprocess
+import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import patch
 
 from check_public import check, fetch
@@ -17,6 +21,7 @@ from gallery import CASES
 from package_gallery import CAPTIONS, captions, timestamp
 from qr_video import recover
 from record import (
+    begin,
     check_clipboard,
     click,
     copy_and_check,
@@ -28,6 +33,40 @@ from serve import Gallery, interval
 
 
 class GalleryTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_a_missing_capture_tick_keeps_the_duration_and_frame_clock(self):
+        # A two-second source with frame 15 missing and all timestamps intact.
+        source = [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x90:r=30:d=2,select='not(eq(n,15))'",
+        ]
+        with tempfile.TemporaryDirectory() as folder, patch("record.capture", return_value=source):
+            output = Path(folder) / "clock.mp4"
+            with begin(output) as encoder:
+                self.assertEqual(encoder.wait(timeout=15), 0)
+            info = subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-of",
+                    "json",
+                    "-show_entries",
+                    "stream=avg_frame_rate,nb_frames,duration",
+                    output,
+                ],
+                timeout=15,
+            )
+        (stream,) = json.loads(info)["streams"]
+        self.assertEqual(stream["avg_frame_rate"], "30/1")
+        self.assertEqual(int(stream["nb_frames"]), 60)
+        self.assertEqual(float(stream["duration"]), 2)
+
     @patch.dict(os.environ, DISPLAY=":99")
     @patch("record.subprocess.run")
     @patch("record.time.sleep")

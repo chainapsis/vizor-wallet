@@ -13,6 +13,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from evidence import LOGO_FILTER, QR_STAGES, check_qr, stem, verify
+from qr_video import FPS
 from stack import live, stop
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -31,7 +32,7 @@ def capture(loglevel="error"):
         "-draw_mouse",
         "0",
         "-framerate",
-        "30",
+        str(FPS),
         "-video_size",
         "1620x1080",
         "-i",
@@ -58,9 +59,16 @@ def wait_for_assets():
 
 
 def begin(path):
+    # X11 can miss a sampling tick while another process is busy. Keep the
+    # wall-clock timestamps and hold the last frame for that tick. The QR
+    # verifier checks for missing parts and long holds in the actual movie.
     return subprocess.Popen(
         capture()
         + [
+            "-r:v",
+            str(FPS),
+            "-fps_mode:v",
+            "cfr",
             "-c:v",
             "libx264",
             "-threads",
