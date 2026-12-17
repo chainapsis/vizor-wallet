@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/figma_compare/mobile_receive_capture.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_request_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/mobile/mobile_receive_screen.dart';
 import 'package:zcash_wallet/src/features/receive/widgets/receive_address_widgets.dart';
 import 'package:zcash_wallet/src/services/native_mobile_navigation_geometry.dart';
@@ -54,7 +55,9 @@ Widget _app({
       ),
       GoRoute(
         path: '/receive/request',
-        builder: (_, state) => Text('request route ${state.extra}'),
+        builder: (_, state) => Text(
+          'request route ${(state.extra! as ReceiveRequestTarget).address}',
+        ),
       ),
     ],
   ),

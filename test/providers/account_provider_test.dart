@@ -250,6 +250,23 @@ void main() {
       );
     });
 
+    test('a failed lookup never carries an address across accounts', () async {
+      await accounts.switchAccount('account-2');
+      expect(
+        container.read(accountProvider).requireValue.activeAddress,
+        'u1account-2-address',
+      );
+      _rustApi.lookupStarted = Completer<void>();
+      _rustApi.lookupGate = Completer<String>();
+      final switching = accounts.switchAccount('account-1');
+      await _rustApi.lookupStarted.future;
+      _rustApi.lookupGate!.completeError(StateError('address unavailable'));
+      await switching;
+      final selected = container.read(accountProvider).requireValue;
+      expect(selected.activeAccountUuid, 'account-1');
+      expect(selected.activeAddress, isNull);
+    });
+
     for (final lookupFails in [false, true]) {
       test(
         'locking during lookup keeps the selected account without an address (failure: $lookupFails)',

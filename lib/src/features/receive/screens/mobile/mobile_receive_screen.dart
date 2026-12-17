@@ -258,6 +258,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     final address = _selectedAddress;
     if (address.isEmpty) return;
     final account = _activeAccountUuid;
+    if (account == null) return;
     final type = _selectedType;
     final pq = !_isShielded && _usesQuantumSafe;
     final action = await showReceiveAddressActions(
@@ -287,7 +288,10 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
           if (mounted) showAppToast(context, context.l10n.receiveShareFailed);
         }
       case ReceiveAddressAction.request:
-        await openReceiveRequest(context, address: address);
+        await openReceiveRequest(context, (
+          accountUuid: account,
+          address: address,
+        ));
       case ReceiveAddressAction.about:
         _showAbout();
     }
