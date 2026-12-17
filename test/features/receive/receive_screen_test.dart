@@ -49,7 +49,7 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
-  registerHardwareReceiveTests((tester, ledger) async {
+  registerHardwareReceiveTests((tester, ledger, address) async {
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -58,9 +58,7 @@ void main() {
         extraOverrides: [
           postQuantumActiveProvider.overrideWithValue(true),
           quantumSafeReceiveAvailableProvider.overrideWithValue(true),
-          bonsaiReceiveAddressProvider.overrideWith2(
-            ledger ? _MissingLedgerKey.new : _MissingKeystoneKeys.new,
-          ),
+          address,
         ],
       ),
     );

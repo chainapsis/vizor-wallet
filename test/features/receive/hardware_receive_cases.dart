@@ -1,30 +1,119 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show CircularProgressIndicator;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_modal_card.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
+import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
+import 'package:zcash_wallet/src/providers/receive_address_provider.dart';
 
 import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
 
+class _HardwareAddress extends BonsaiReceiveAddressNotifier {
+  _HardwareAddress(super.accountUuid, this.ledger);
+  final bool ledger;
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    ledger
+        ? const HardwareAddressPreparationRequired()
+        : const KeystoneBonsaiKeysNeeded(),
+    StackTrace.current,
+  );
+
+  void loading() => state = const AsyncLoading();
+  void syncing() => state = AsyncError(
+    const HardwareAddressSyncPending(),
+    StackTrace.current,
+  );
+}
+
 void registerHardwareReceiveTests(
-  Future<void> Function(WidgetTester tester, bool ledger) pumpReceive,
+  Future<void> Function(WidgetTester tester, bool ledger, Override address)
+  pumpReceive,
 ) {
   const mobile = kAppFormFactor == AppFormFactor.mobile;
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets(
+    'Ledger keeps the setup card behind the picker and shows sync progress',
+    (tester) async {
+      await loadAppTestFonts();
+      late _HardwareAddress address;
+      await pumpReceive(
+        tester,
+        true,
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (id) => address = _HardwareAddress(id, true),
+        ),
+      );
+      await settle(tester);
+      await tester.tap(find.text('Transparent'));
+      await settle(tester);
+      final card = find.byKey(const ValueKey('receive_hardware_placeholder'));
+      final position = tester.getRect(card);
+      final container = ProviderScope.containerOf(
+        tester.element(card),
+        listen: false,
+      );
+      final request = LedgerDeviceSelectionRequest(
+        accountUuid: address.accountUuid,
+        useBonsaiPicker: true,
+        check: () {},
+        prepareDiscovery: () async {},
+        verify: (_, _, _) async => true,
+      );
+      address.loading();
+      final cancelled = expectLater(
+        container.read(ledgerDeviceSelectionProvider.notifier).request(request),
+        throwsA(isA<LedgerMobileException>()),
+      );
+      await settle(tester);
+      expect(tester.getRect(card), position);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final action = find.byKey(
+        const ValueKey('receive_prepare_ledger_address'),
+      );
+      expect(tester.widget<AppButton>(action).onPressed, isNull);
+      expect(find.text(testL10n.receivePrepareLedgerBody), findsOneWidget);
+      request.cancel();
+      await cancelled;
+      await settle(tester);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      address.syncing();
+      await settle(tester);
+      expect(find.text(testL10n.receiveSyncingAddress), findsOneWidget);
+      final icon = find.descendant(of: card, matching: find.byType(AppIcon));
+      expect(tester.widget<AppIcon>(icon).name, AppIcons.loader);
+      expect(action, findsNothing);
+    },
+  );
+
   for (final ledger in [false, true]) {
     final device = ledger ? 'Ledger' : 'Keystone';
     testWidgets(
       '$device keeps setup visible through both page transitions',
       (tester) async {
         await loadAppTestFonts();
-        await pumpReceive(tester, ledger);
-        Future<void> settle() async {
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          await tester.pump(const Duration(milliseconds: 300));
-        }
-
-        await settle();
+        await pumpReceive(
+          tester,
+          ledger,
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _HardwareAddress(id, ledger),
+          ),
+        );
+        await settle(tester);
         final pager = find.byKey(
           const ValueKey(
             mobile ? 'mobile_receive_qr_pager' : 'receive_qr_pager',
@@ -58,10 +147,10 @@ void registerHardwareReceiveTests(
         expectPartialPage();
         await gesture.moveBy(Offset(-width * .35, 0));
         await gesture.up();
-        await settle();
+        await settle(tester);
         expect(copy, findsNothing);
         await tester.tap(help);
-        await settle();
+        await settle(tester);
         expect(
           find.text(testL10n.receiveHardwareHelpTitle(device)),
           findsOneWidget,
@@ -97,14 +186,14 @@ void registerHardwareReceiveTests(
           expect(modal.bottom - button.bottom, 24);
         }
         await tester.tap(done);
-        await settle();
+        await settle(tester);
         expect(done, findsNothing);
         expect(help.hitTestable(), findsOneWidget);
         await tester.tap(find.text('Shielded'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
         expectPartialPage();
-        await settle();
+        await settle(tester);
         expect(tester.takeException(), isNull);
       },
       variant: ledger && !mobile

@@ -15,6 +15,7 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/ledger_error_codes.dart';
+import '../../ledger/services/ledger_device_selection.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import 'receive_key_help.dart';
@@ -32,14 +33,36 @@ class HardwareReceivePrompt {
   final HardwareSignerKind signer;
   final String accountUuid;
   final Object error;
-  final VoidCallback retry;
+  final VoidCallback? retry;
 
   static HardwareReceivePrompt? resolve(
     WidgetRef ref,
     AccountInfo? account,
-    Object? error,
+    AsyncValue<String>? address,
   ) {
-    if (account == null || !account.isHardware || error == null) return null;
+    if (account == null || !account.isHardware || address == null) return null;
+    // The picker already shows connection progress. Keep the setup card
+    // behind it without masking normal address loads or a pending sync.
+    if (account.isLedger &&
+        address is AsyncLoading<String> &&
+        !address.hasValue &&
+        !address.hasError &&
+        ref.watch(
+          ledgerDeviceSelectionProvider.select(
+            (request) =>
+                request?.useBonsaiPicker == true &&
+                request?.accountUuid == account.uuid,
+          ),
+        )) {
+      return HardwareReceivePrompt._(
+        HardwareSignerKind.ledger,
+        account.uuid,
+        const HardwareAddressPreparationRequired(),
+        null,
+      );
+    }
+    final error = address.error;
+    if (error == null) return null;
     return HardwareReceivePrompt._(
       account.hardwareSignerKind!,
       account.uuid,

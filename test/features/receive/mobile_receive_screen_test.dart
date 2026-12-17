@@ -248,23 +248,14 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
-  registerHardwareReceiveTests((tester, ledger) async {
+  registerHardwareReceiveTests((tester, ledger, address) async {
     await _pumpReceive(
       tester,
       _FakeReceiveAddressService(),
       accountState: ledger ? _ledgerAccountState : _keystoneAccountState,
       extraOverrides: [
         quantumSafeReceiveAvailableProvider.overrideWithValue(true),
-        bonsaiReceiveAddressProvider.overrideWith2(
-          (id) => _RetryAddress(
-            () => AsyncError(
-              ledger
-                  ? const HardwareAddressPreparationRequired()
-                  : const KeystoneBonsaiKeysNeeded(),
-              StackTrace.current,
-            ),
-          ),
-        ),
+        address,
       ],
     );
     tester.view.physicalSize = const Size(393, 852);
