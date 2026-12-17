@@ -8,6 +8,7 @@
 
 mod coordinator;
 mod diagnostics;
+pub(super) mod local;
 pub(super) mod private;
 pub(super) mod public;
 pub(in crate::wallet::sync_engine) mod queue;
