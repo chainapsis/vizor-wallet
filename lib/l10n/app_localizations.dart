@@ -4514,10 +4514,10 @@ abstract class AppLocalizations {
   /// **'It helps us import your wallet faster.'**
   String get keystoneBirthdaySubtitle;
 
-  /// Explanation inside the Receive folder when a Keystone address is unavailable.
+  /// Receive setup guidance for an account missing its Keystone public key.
   ///
   /// In en, this message translates to:
-  /// **'Vizor needs a public key from your Keystone to show your vault address.'**
+  /// **'Share your Keystone public key to see your vault address.'**
   String get keystoneBonsaiAddressBody;
 
   /// Short heading inside the post-quantum Receive folder.
@@ -14702,6 +14702,138 @@ abstract class AppLocalizations {
   /// **'Generate new shielded address'**
   String get receiveGenerateNewShieldedAddress;
 
+  /// Receive. Last Ledger step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Approve on Ledger'**
+  String get receiveHardwareApprove;
+
+  /// Receive. Last Ledger step on platforms with a Bluetooth picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Select your Ledger if prompted, then approve sharing your public key.'**
+  String get receiveHardwareApproveBluetooth;
+
+  /// Receive. Last Ledger step on USB-only desktops.
+  ///
+  /// In en, this message translates to:
+  /// **'Review and approve the public key request on your Ledger.'**
+  String get receiveHardwareApproveDesktop;
+
+  /// Receive. First mobile Ledger step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Bluetooth'**
+  String get receiveHardwareBluetooth;
+
+  /// Receive. First mobile Ledger step.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable Bluetooth on your phone and Ledger, then unlock your Ledger.'**
+  String get receiveHardwareBluetoothBody;
+
+  /// Receive. Heading after the vault address could not be loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load your address'**
+  String get receiveHardwareErrorTitle;
+
+  /// Receive. Dismiss the public key instructions.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get receiveHardwareHelpDone;
+
+  /// Receive. Help button and dialog title. {device} is Keystone or Ledger.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your {device} public key'**
+  String receiveHardwareHelpTitle(String device);
+
+  /// Receive. Second Ledger step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare your address'**
+  String get receiveHardwarePrepare;
+
+  /// Receive. Second desktop Ledger step. {appName} is the device app. {action} is Prepare address.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {appName} on your Ledger, then click {action} in Vizor.'**
+  String receiveHardwarePrepareDesktop(String appName, String action);
+
+  /// Receive. Second mobile Ledger step. {appName} is the device app. {action} is Prepare address.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {appName} on your Ledger, then tap {action} in Vizor.'**
+  String receiveHardwarePrepareMobile(String appName, String action);
+
+  /// Receive. Guidance when the hardware wallet has no more specific error.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again in a moment.'**
+  String get receiveHardwareRetryHint;
+
+  /// Receive. Last Keystone step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Vizor'**
+  String get receiveHardwareScanReply;
+
+  /// Receive. Last desktop Keystone step. {action} is Open camera.
+  ///
+  /// In en, this message translates to:
+  /// **'Click {action}, then scan the QR code on your Keystone.'**
+  String receiveHardwareScanReplyDesktop(String action);
+
+  /// Receive. Last mobile Keystone step. {action} is Next step.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {action}, then scan the QR code on your Keystone.'**
+  String receiveHardwareScanReplyMobile(String action);
+
+  /// Receive. Second Keystone step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Keystone'**
+  String get receiveHardwareScanRequest;
+
+  /// Receive. Second Keystone step, scanning the request.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your Keystone camera to scan the QR code in Vizor.'**
+  String get receiveHardwareScanRequestBody;
+
+  /// Receive. First Keystone step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Start in Vizor'**
+  String get receiveHardwareStart;
+
+  /// Receive. First desktop Keystone step. {action} is Share public key.
+  ///
+  /// In en, this message translates to:
+  /// **'Click {action} on the Receive screen.'**
+  String receiveHardwareStartDesktop(String action);
+
+  /// Receive. First mobile Keystone step. {action} is Share public key.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap {action} on the Receive screen.'**
+  String receiveHardwareStartMobile(String action);
+
+  /// Receive. First desktop Ledger step title.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect via USB'**
+  String get receiveHardwareUsb;
+
+  /// Receive. First desktop Ledger step.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect your Ledger to your computer via USB and unlock it.'**
+  String get receiveHardwareUsbBody;
+
   /// [security] Bullet in the shielded address explainer: new addresses come from the same key and reach the same wallet.
   ///
   /// In en, this message translates to:
@@ -14789,7 +14921,7 @@ abstract class AppLocalizations {
   /// Shown when the Ledger account has no saved receiving key.
   ///
   /// In en, this message translates to:
-  /// **'Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.'**
+  /// **'Share your Ledger public key to see your vault address.'**
   String get receivePrepareLedgerBody;
 
   /// Error toast on the Receive screen when saving the payment-request QR image fails.

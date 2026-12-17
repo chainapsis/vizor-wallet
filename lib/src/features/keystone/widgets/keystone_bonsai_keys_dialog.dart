@@ -266,7 +266,7 @@ class _KeystoneKeyRequestButtonState extends State<KeystoneKeyRequestButton> {
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         constrainContent: true,
         growWithContent: true,
-        leading: const AppIcon(AppIcons.qr, size: 16),
+        leading: const AppIcon(AppIcons.keystoneScan, size: 16),
         onPressed: _busy ? null : _request,
         child: Text(
           context.l10n.keystoneBonsaiShare,

@@ -2491,7 +2491,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
-  String get keystoneBonsaiAddressBody => 'Vizor 需要 Keystone 的公钥才能显示你的金库地址。';
+  String get keystoneBonsaiAddressBody => '共享 Keystone 公钥即可查看金库地址。';
 
   @override
   String get keystoneBonsaiAddressTitle => '设置地址';
@@ -8296,6 +8296,86 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveGenerateNewShieldedAddress => '生成新的隐私地址';
 
   @override
+  String get receiveHardwareApprove => '在 Ledger 上批准';
+
+  @override
+  String get receiveHardwareApproveBluetooth => '如有提示，请选择你的 Ledger，然后批准共享公钥。';
+
+  @override
+  String get receiveHardwareApproveDesktop => '在 Ledger 上核对并批准共享公钥的请求。';
+
+  @override
+  String get receiveHardwareBluetooth => '打开蓝牙';
+
+  @override
+  String get receiveHardwareBluetoothBody => '打开手机和 Ledger 的蓝牙，然后解锁 Ledger。';
+
+  @override
+  String get receiveHardwareErrorTitle => '无法加载地址';
+
+  @override
+  String get receiveHardwareHelpDone => '知道了';
+
+  @override
+  String receiveHardwareHelpTitle(String device) {
+    return '如何共享 $device 公钥';
+  }
+
+  @override
+  String get receiveHardwarePrepare => '准备地址';
+
+  @override
+  String receiveHardwarePrepareDesktop(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用，然后在 Vizor 中点击“$action”。';
+  }
+
+  @override
+  String receiveHardwarePrepareMobile(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用，然后在 Vizor 中点按“$action”。';
+  }
+
+  @override
+  String get receiveHardwareRetryHint => '请稍后重试。';
+
+  @override
+  String get receiveHardwareScanReply => '用 Vizor 扫码';
+
+  @override
+  String receiveHardwareScanReplyDesktop(String action) {
+    return '点击“$action”，然后扫描 Keystone 上的二维码。';
+  }
+
+  @override
+  String receiveHardwareScanReplyMobile(String action) {
+    return '点按“$action”，然后扫描 Keystone 上的二维码。';
+  }
+
+  @override
+  String get receiveHardwareScanRequest => '用 Keystone 扫码';
+
+  @override
+  String get receiveHardwareScanRequestBody => '用 Keystone 的摄像头扫描 Vizor 中的二维码。';
+
+  @override
+  String get receiveHardwareStart => '在 Vizor 中开始';
+
+  @override
+  String receiveHardwareStartDesktop(String action) {
+    return '在接收页面点击“$action”。';
+  }
+
+  @override
+  String receiveHardwareStartMobile(String action) {
+    return '在接收页面点按“$action”。';
+  }
+
+  @override
+  String get receiveHardwareUsb => '通过 USB 连接';
+
+  @override
+  String get receiveHardwareUsbBody => '通过 USB 将 Ledger 连接到电脑并解锁。';
+
+  @override
   String get receiveInfoShieldedDiversified =>
       '新地址都由同一密钥派生。无论使用哪个地址，资金都会进入同一个钱包。';
 
@@ -8347,8 +8427,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receivePrepareAddress => '准备地址';
 
   @override
-  String get receivePrepareLedgerBody =>
-      '如有需要，请先更新 Zcash 应用，然后连接 Ledger 并批准共享公钥。';
+  String get receivePrepareLedgerBody => '共享 Ledger 公钥即可查看金库地址。';
 
   @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';

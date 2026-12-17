@@ -36,6 +36,7 @@ import '../../support/test_l10n.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
+import 'hardware_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 const _shielded = 'u1tvg2412a23kshieldedaddressk64123hhq6d';
@@ -247,6 +248,28 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerHardwareReceiveTests((tester, ledger) async {
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: ledger ? _ledgerAccountState : _keystoneAccountState,
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          (id) => _RetryAddress(
+            () => AsyncError(
+              ledger
+                  ? const HardwareAddressPreparationRequired()
+                  : const KeystoneBonsaiKeysNeeded(),
+              StackTrace.current,
+            ),
+          ),
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(393, 852);
+  });
+
   for (final pool in ['shielded', 'post-quantum', 'legacy']) {
     testWidgets(
       'NU8 options share the selected $pool address and open its help',
@@ -438,7 +461,7 @@ void main() {
           expect(tester.widget<AppButton>(prepare).leading, isNull);
           expect(
             find.byWidgetPredicate(
-              (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+              (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 52,
             ),
             findsOneWidget,
           );
@@ -462,6 +485,55 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'Keystone lookup failure offers details and retries without setup',
+    (tester) async {
+      await loadAppTestFonts();
+      var reads = 0;
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        accountState: _keystoneAccountState,
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _RetryAddress(
+              () => ++reads == 1
+                  ? AsyncError(StateError('lookup failed'), StackTrace.current)
+                  : const AsyncData(_pq),
+            ),
+          ),
+        ],
+      );
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
+      expect(find.text(testL10n.receiveHardwareRetryHint), findsOneWidget);
+      expect(find.text(testL10n.keystoneBonsaiShare), findsNothing);
+      expect(find.byKey(const ValueKey('receive_key_help')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('untranslated_details_button')),
+      );
+      await _settle(tester);
+      final details = find.byKey(const ValueKey('untranslated_details_text'));
+      expect(
+        tester.widget<SelectableText>(details).data,
+        contains('lookup failed'),
+      );
+      Navigator.of(tester.element(details)).pop();
+      await _settle(tester);
+      expect(reads, 1);
+      await tester.tap(find.text(testL10n.commonRetry));
+      await _settle(tester);
+      expect(reads, 2);
+      expect(find.byKey(const ValueKey('mobile_receive_copy')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('receive_hardware_placeholder')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('Ledger Receive offers retry after an app update', (
     tester,
   ) async {
@@ -525,7 +597,7 @@ void main() {
             .hitTestable(),
         findsOneWidget,
       );
-      expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
       expect(find.text(testL10n.receivePrepareAddress), findsNothing);
       ready = true;
       await tester.tap(
@@ -533,11 +605,11 @@ void main() {
       );
       await _settle(tester);
       expect(find.byKey(const ValueKey('mobile_receive_copy')), findsOneWidget);
-      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsNothing);
     },
   );
   for (final size in [const Size(320, 568), const Size(393, 852)]) {
-    testWidgets('Keystone centers Share on $size', (tester) async {
+    testWidgets('Keystone aligns Share with Copy on $size', (tester) async {
       await loadAppTestFonts();
       var ready = false;
       await _pumpReceive(
@@ -571,9 +643,10 @@ void main() {
       expect(share.hitTestable(), findsOneWidget);
       final button = find.ancestor(of: share, matching: find.byType(AppButton));
       expect(tester.getSize(button), bounds.size);
+      expect(tester.getRect(button), bounds);
       expect(
-        tester.getCenter(button).dx,
-        tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
+        find.byKey(const ValueKey('receive_key_help')).hitTestable(),
+        findsOneWidget,
       );
       expect(find.byKey(const ValueKey('receive_options')), findsNothing);
       expect(copy, findsNothing);
