@@ -254,39 +254,47 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Private queries refusal explains the PQ tab and opens Settings',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1512, 982));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        _receiveHarness(
-          extraOverrides: [
-            postQuantumActiveProvider.overrideWithValue(true),
-            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
-            bonsaiReceiveAddressProvider.overrideWith2(
-              _PrivateQueriesRefused.new,
-            ),
-          ],
-        ),
-      );
-      await tester.pump();
-      await tester.tap(find.text('Transparent'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(
-        find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
-        findsOneWidget,
-      );
-      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
-      expect(find.text(testL10n.commonShowDetails), findsNothing);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_private_queries_settings')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('settings route'), findsOneWidget);
-    },
-  );
+  for (final (label, bootstrap) in [
+    ('software', null),
+    ('Keystone', _hardwareBootstrap),
+    ('Ledger', _ledgerBootstrap),
+  ]) {
+    testWidgets(
+      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      (tester) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(true),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+              bonsaiReceiveAddressProvider.overrideWith2(
+                _PrivateQueriesRefused.new,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Transparent'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          findsOneWidget,
+        );
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        expect(find.text(testL10n.commonShowDetails), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_private_queries_settings')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('settings route'), findsOneWidget);
+      },
+    );
+  }
 
   for (final (platform, failure, guidance) in [
     (
