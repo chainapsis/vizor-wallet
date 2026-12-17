@@ -441,6 +441,32 @@ void main() {
   });
 
   testWidgets(
+    'the complete disclosure scrolls into view below a long activity list',
+    (tester) async {
+      await _desktop(tester);
+      await tester.pumpWidget(_app(Scenario.recurring, Stage.third));
+      final toggle = find.text('Technical details');
+      final original = tester.getCenter(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Private payment searches').hitTestable(),
+        findsOneWidget,
+      );
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(find.text('Done').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('nu9.account')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(toggle), original);
+      expect(find.text('Private payment searches'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'payment details keep the inclusion height when the chain advances',
     (tester) async {
       await _desktop(tester);

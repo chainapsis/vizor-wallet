@@ -13,6 +13,27 @@ class _TechnicalDetails extends StatefulWidget {
 class _TechnicalDetailsState extends State<_TechnicalDetails> {
   bool _open = false;
 
+  void _toggle() {
+    setState(() => _open = !_open);
+    if (!_open) return;
+    // On a long receipt the last fields and Done can fall below Activity.
+    // Wait until layout includes the new rows before measuring the end.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_open) return;
+      final position = Scrollable.of(context).position;
+      if (position.extentAfter == 0) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        position.jumpTo(position.maxScrollExtent);
+      } else {
+        position.animateTo(
+          position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.data;
@@ -30,7 +51,7 @@ class _TechnicalDetailsState extends State<_TechnicalDetails> {
           child: AppButton(
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.medium,
-            onPressed: () => setState(() => _open = !_open),
+            onPressed: _toggle,
             trailing: AppIcon(
               _open ? AppIcons.arrowUpward : AppIcons.arrowDown,
               size: 16,
