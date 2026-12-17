@@ -816,7 +816,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   SendRecipientTarget get _recipientTarget => SendRecipientTarget(
     address: _addressController.text.trim(),
     addressType: _addressType,
-    texAddress: _fromVault ? null : _texAddress,
+    texAddress: _texAddress,
     requiresTransparentInputs: _requiresTransparentInputs,
   );
 
@@ -3146,6 +3146,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               child: MobileSurfaceCard(
                 key: const ValueKey('mobile_send_transparent_inputs_card'),
                 child: TransparentInputsOption(
+                  fromVault: _fromVault,
                   value: _requiresTransparentInputs,
                   onChanged: _isConfirmingSend
                       ? null

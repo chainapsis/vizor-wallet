@@ -164,14 +164,16 @@ class SendReviewArgs {
   final bool requiresTransparentInputs;
   final String? texAddress;
 
+  // Opted-in P2PKH sends retain the original address type for display.
+  bool get _paysTex => addressType == 'tex' || requiresTransparentInputs;
+
   /// The ordinary two-transaction TEX send. A Vault payment to TEX is a
   /// Quantum-Safe payment instead (see [vaultTex]).
-  bool get usesTexFlow =>
-      !fromVault && (addressType == 'tex' || requiresTransparentInputs);
+  bool get usesTexFlow => !fromVault && _paysTex;
 
   /// A Vault payment to a TEX address. A Keystone signs its Quantum-Safe
   /// payment, then the transaction that pays the TEX.
-  bool get vaultTex => fromVault && addressType == 'tex';
+  bool get vaultTex => fromVault && _paysTex;
   final BigInt amountZatoshi;
   final BigInt feeZatoshi;
   final bool needsSaplingParams;

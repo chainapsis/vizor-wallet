@@ -10021,6 +10021,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendTransparentInputsRequired => 'Unshield and send';
 
   @override
+  String get sendTransparentInputsWithdraw => 'Withdraw and send';
+
+  @override
   String get sendUseMax => 'Use Max';
 
   @override

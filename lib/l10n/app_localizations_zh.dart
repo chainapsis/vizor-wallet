@@ -9229,6 +9229,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendTransparentInputsRequired => '转为公开余额并发送';
 
   @override
+  String get sendTransparentInputsWithdraw => '提取并发送';
+
+  @override
   String get sendUseMax => '最大';
 
   @override
