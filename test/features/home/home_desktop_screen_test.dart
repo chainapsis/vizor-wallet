@@ -31,6 +31,7 @@ import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
 import 'package:zcash_wallet/src/features/receive/screens/receive_screen.dart';
+import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_screen.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/pay_selected_asset_store.dart';
@@ -46,6 +47,8 @@ import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
 import 'package:zcash_wallet/src/features/activity/activity_eta_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -493,6 +496,70 @@ void main() {
 
     expect(contentCenter, moreOrLessEquals(paneCenter, epsilon: 0.1));
     expect(contentTop, moreOrLessEquals(expectedContentTop, epsilon: 0.1));
+  });
+
+  testWidgets('a wallet with funds only in the vault offers Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness('/home', syncState: _vaultOnlySyncState, quantumSafe: true),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PostQuantumHomeRow), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_receive_first_button')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Send on a vault-only wallet opens the vault Send', (
+    tester,
+  ) async {
+    final extra = await _sendExtraFromHome(tester, _vaultOnlySyncState);
+
+    expect(extra, isA<SendPrefillArgs>());
+    expect((extra! as SendPrefillArgs).fromVault, isTrue);
+  });
+
+  testWidgets('Send with Shielded and vault funds opens the ordinary Send', (
+    tester,
+  ) async {
+    final extra = await _sendExtraFromHome(
+      tester,
+      SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        orchardBalance: BigInt.from(100000000),
+        spendableBalance: BigInt.from(100000000),
+        totalBalance: BigInt.from(100000000),
+        quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
+      ),
+    );
+
+    expect(extra, isNull);
+  });
+
+  testWidgets('Send after migration with Sapling and vault funds opens the '
+      'ordinary Send', (tester) async {
+    final extra = await _sendExtraFromHome(
+      tester,
+      SyncState(
+        accountUuid: 'account-1',
+        hasAccountScopedData: true,
+        saplingBalance: BigInt.from(100000000),
+        spendableBalance: BigInt.from(100000000),
+        totalBalance: BigInt.from(100000000),
+        quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
+      ),
+      balancePresentation: IronwoodHomeBalancePresentationMode.ironwoodOnly,
+    );
+
+    expect(extra, isNull);
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -2366,6 +2433,43 @@ class _EmptyLedgerSignedOperationService
   Future<void> acknowledge(String operationId) => throw UnimplementedError();
 }
 
+/// Taps Home's Send for a quantum-safe account and returns the `/send` extra.
+Future<Object?> _sendExtraFromHome(
+  WidgetTester tester,
+  SyncState sync, {
+  IronwoodHomeBalancePresentationMode? balancePresentation,
+}) async {
+  Object? extra;
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: '/send',
+        builder: (_, state) {
+          extra = state.extra;
+          return const Text('send route');
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    _appHarness(
+      '/home',
+      router: router,
+      syncState: sync,
+      quantumSafe: true,
+      ironwoodHomeBalancePresentationMode: balancePresentation,
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('home_desktop_send_button')));
+  await tester.pumpAndSettle();
+  expect(find.text('send route'), findsOneWidget);
+  return extra;
+}
+
 Future<void> _pumpUntilPresent(WidgetTester tester, Finder finder) async {
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 50));
@@ -2409,6 +2513,17 @@ AppBootstrapState _bootstrap(
 final _syncedSyncState = SyncState(
   accountUuid: 'account-1',
   hasAccountScopedData: true,
+);
+
+/// Nothing Shielded or transparent, 4.8 ZEC in the vault.
+final _vaultOnlySyncState = SyncState(
+  accountUuid: 'account-1',
+  hasAccountScopedData: true,
+  quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+    total: BigInt.from(480000000),
+    spendable: BigInt.from(480000000),
+    tipHeight: 100,
+  ),
 );
 
 class _FakeMigrationCoordinator extends IronwoodMigrationCoordinator {

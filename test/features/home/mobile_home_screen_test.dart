@@ -54,6 +54,10 @@ import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/sync_keep_awake_provider.dart';
 import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/home/widgets/post_quantum_home.dart';
+import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/activity/activity_eta_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/core/widgets/app_tooltip.dart';
@@ -255,6 +259,7 @@ Widget _app(
   AccountState accountState = _accountState,
   Widget Function(GoRouterState)? receiptBuilder,
   bool privateQueriesEnabled = false,
+  bool quantumSafe = false,
 }) {
   final effectiveSyncNotifier = syncNotifier ?? FakeSyncNotifier(syncState);
   final popupObserver = MobileSidebarRouteObserver();
@@ -293,7 +298,13 @@ Widget _app(
         path: '/setup/backup',
         builder: (_, state) => Text('backup route ${state.extra}'),
       ),
-      GoRoute(path: '/send', builder: (_, _) => const Text('send route')),
+      GoRoute(
+        path: '/send',
+        builder: (_, state) => Text(switch (state.extra) {
+          SendPrefillArgs(fromVault: true) => 'vault send route',
+          _ => 'send route',
+        }),
+      ),
       GoRoute(path: '/receive', builder: (_, _) => const Text('receive route')),
       GoRoute(
         path: '/payment-links',
@@ -400,6 +411,7 @@ Widget _app(
         ),
       accountProvider.overrideWith(AccountNotifier.new),
       syncProvider.overrideWith(() => effectiveSyncNotifier),
+      if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       if (privateQueriesEnabled)
         enhancePirProvider.overrideWith(() => FakeEnhancePirNotifier(true)),
       if (syncKeepAwakeNotifier != null)
@@ -450,6 +462,13 @@ Widget _app(
     ),
   );
 }
+
+/// 4.8 ZEC in the vault.
+final _vaultSnapshot = QuantumSafeBalanceSnapshot(
+  total: BigInt.from(480000000),
+  spendable: BigInt.from(480000000),
+  tipHeight: 0,
+);
 
 SyncState _syncedState({
   BigInt? orchardBalance,
@@ -3298,6 +3317,62 @@ void main() {
     expect(amountSpan.style?.height, 1);
     expect(tickerSpan.style?.fontSize, 28);
     expect(tickerSpan.style?.height, 30 / 28);
+  });
+
+  testWidgets('a wallet with funds only in the vault offers Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        _syncedState().copyWith(
+          quantumSafeSnapshot: QuantumSafeBalanceSnapshot(
+            total: BigInt.from(480000000),
+            spendable: BigInt.from(480000000),
+            tipHeight: 0,
+          ),
+        ),
+        quantumSafe: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(PostQuantumHomeRow), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Receive your first ZEC'), findsNothing);
+  });
+
+  testWidgets('Send on a vault-only wallet opens the vault Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        _syncedState().copyWith(quantumSafeSnapshot: _vaultSnapshot),
+        quantumSafe: true,
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_home_send')));
+    await tester.pumpAndSettle();
+    expect(find.text('vault send route'), findsOneWidget);
+  });
+
+  testWidgets('Send with Shielded and vault funds opens the ordinary Send', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        _syncedState(
+          orchardBalance: BigInt.from(100000000),
+        ).copyWith(quantumSafeSnapshot: _vaultSnapshot),
+        quantumSafe: true,
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('mobile_home_send')));
+    await tester.pumpAndSettle();
+    expect(find.text('send route'), findsOneWidget);
   });
 
   testWidgets('zero balance offers the first-receive action', (tester) async {

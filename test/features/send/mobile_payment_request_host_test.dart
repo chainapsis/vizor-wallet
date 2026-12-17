@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/core/navigation/mobile_routes.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/features/send/services/send_proving_key_warmup.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -188,6 +189,7 @@ Future<_Harness> _pumpHost(
   FutureOr<Map<String, AccountInfo>> ownAccounts = const {},
   PaymentRequestScanner? scanner,
   bool nativeTabRoot = false,
+  BigInt? vaultBalance,
 }) async {
   tester.view.physicalSize = const Size(393, 852);
   tester.view.devicePixelRatio = 1.0;
@@ -260,6 +262,8 @@ Future<_Harness> _pumpHost(
               chainTipHeight: 3000000,
               scannedHeight: 3000000,
               spendableBalance: BigInt.from(100000000),
+              quantumSafeBalance: vaultBalance,
+              quantumSafeTotalBalance: vaultBalance,
             ),
           ),
         ),
@@ -1031,6 +1035,41 @@ void main() {
       expect(draft.requestedBy, 'Coffee shop');
     },
   );
+
+  testWidgets('a vault request in a Send that Home opened leaves to Home', (
+    tester,
+  ) async {
+    final harness = await _pumpHost(
+      tester,
+      vaultBalance: BigInt.from(100000000),
+    );
+    unawaited(
+      harness.router.push(
+        '/send',
+        extra: vaultSendPrefill(tester.element(find.text('screen /home'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    harness.container
+        .read(paymentRequestFlowProvider.notifier)
+        .present(
+          _request,
+          fromVault: true,
+          source: PaymentRequestSource.qrCode,
+        );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('payment_request_continue')));
+    await tester.pumpAndSettle();
+    expect(harness.location, '/send/review');
+
+    returnToQuantumSafeStorage(
+      tester.element(find.text('screen /send/review')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(harness.location, '/home');
+  });
 
   testWidgets('a route change during the hand-back cancels it', (tester) async {
     final harness = await _pumpHost(tester);

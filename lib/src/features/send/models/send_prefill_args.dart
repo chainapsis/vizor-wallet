@@ -5,6 +5,9 @@ import '../../../core/zcash/zip321_payment_request.dart';
 /// reads it to keep the payment-request framing on the review screen.
 const kPaymentUriPrefillSource = 'zcash-uri';
 
+/// [SendPrefillArgs.source] for a Send that spends only the post-quantum vault.
+const kPostQuantumVaultPrefillSource = 'post-quantum-vault';
+
 /// Input provenance, not authentication of the requester.
 ///
 /// [pastedLink] is a link pasted into the send recipient field, or content
@@ -31,7 +34,8 @@ class SendPrefillArgs {
 
   /// Set locally by the composer, never by a payment URI.
   final bool vaultRequest;
-  bool get fromVault => source == 'post-quantum-vault' || vaultRequest;
+  bool get fromVault =>
+      source == kPostQuantumVaultPrefillSource || vaultRequest;
   final String address;
   final String? amountText;
   final String? memoText;

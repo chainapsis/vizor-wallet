@@ -3,7 +3,6 @@ import '../../receive/screens/mobile/mobile_receive_screen.dart';
 import '../../../core/widgets/app_icon.dart';
 import 'post_quantum_amount_view.dart';
 import '../../../providers/post_quantum_intro_provider.dart';
-import '../../send/models/send_prefill_args.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
 /// Source choices stay exclusive through native funding selection.
@@ -443,11 +442,7 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
           : () => unawaited(
               context.push(
                 '/send',
-                extra: SendPrefillArgs(
-                  id: newSendFlowId(),
-                  source: 'post-quantum-vault',
-                  address: '',
-                ),
+                extra: vaultSendPrefill(context),
               ),
             ),
       onMoveIn: moveIn,

@@ -12,6 +12,7 @@ import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_scanner.dart';
@@ -232,6 +233,7 @@ Future<ProviderContainer> _pumpHost(
   WidgetBuilder? homeScreen,
   PaymentRequestScanner? scanner,
   bool privacyModeEnabled = false,
+  BigInt? vaultBalance,
 }) async {
   tester.view.physicalSize = const Size(1280, 900);
   tester.view.devicePixelRatio = 1.0;
@@ -246,6 +248,8 @@ Future<ProviderContainer> _pumpHost(
         '/send',
         '/send/review',
         '/send/request-scan',
+        '/settings',
+        kQuantumSafeStorageRoute,
       ])
         GoRoute(
           path: path,
@@ -280,6 +284,8 @@ Future<ProviderContainer> _pumpHost(
               chainTipHeight: 3000000,
               scannedHeight: 3000000,
               spendableBalance: BigInt.from(100000000),
+              quantumSafeBalance: vaultBalance,
+              quantumSafeTotalBalance: vaultBalance,
             ),
           ),
         ),
@@ -663,6 +669,82 @@ void main() {
       container.read(externalActionGuardProvider).pendingNavigationCount,
       0,
     );
+  });
+
+  testWidgets('a vault request in a Send that Home opened leaves to Home', (
+    tester,
+  ) async {
+    final container = await _pumpHost(
+      tester,
+      vaultBalance: BigInt.from(100000000),
+    );
+    unawaited(
+      _routers[container]!.push(
+        '/send',
+        extra: vaultSendPrefill(tester.element(find.text('screen /home'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    container
+        .read(paymentRequestFlowProvider.notifier)
+        .present(
+          _request,
+          fromVault: true,
+          source: PaymentRequestSource.qrCode,
+        );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Review payment'));
+    await tester.pumpAndSettle();
+    expect(_location(container), '/send/review');
+
+    returnToQuantumSafeStorage(
+      tester.element(find.text('screen /send/review')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(_location(container), '/home');
+  });
+
+  testWidgets('a vault request restored after unlock leaves to the Vault', (
+    tester,
+  ) async {
+    final container = await _pumpHost(
+      tester,
+      vaultBalance: BigInt.from(100000000),
+    );
+    final router = _routers[container]!;
+    unawaited(router.push(kQuantumSafeStorageRoute));
+    await tester.pumpAndSettle();
+    unawaited(
+      router.push(
+        '/send',
+        extra: vaultSendPrefill(
+          tester.element(find.text('screen $kQuantumSafeStorageRoute')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Unlock lands on Home and shows the parked request there.
+    router.go('/home');
+    await tester.pumpAndSettle();
+    container
+        .read(paymentRequestFlowProvider.notifier)
+        .present(
+          _request,
+          fromVault: true,
+          source: PaymentRequestSource.qrCode,
+        );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Review payment'));
+    await tester.pumpAndSettle();
+    returnToQuantumSafeStorage(
+      tester.element(find.text('screen /send/review')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('screen $kQuantumSafeStorageRoute'), findsOneWidget);
   });
 
   testWidgets('Cancel dismisses the card and releases the proposal', (
