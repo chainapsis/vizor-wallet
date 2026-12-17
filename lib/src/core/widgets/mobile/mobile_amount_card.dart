@@ -20,6 +20,7 @@ class MobileAmountCard extends StatelessWidget {
     required this.amount,
     required this.conversion,
     this.header,
+    this.footer,
     this.minimumHeight = height,
     this.radius = cornerRadius,
     this.shadows,
@@ -52,6 +53,10 @@ class MobileAmountCard extends StatelessWidget {
   /// The row above the amount, [headerHeight] tall. Null leaves it out.
   final Widget? header;
 
+  /// A line 8 under the unit switch that keeps its place while its content
+  /// changes (the vault notice slot); the room below it is then 12, not 24.
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) {
     return MobileSurfaceCard(
@@ -76,7 +81,10 @@ class MobileAmountCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
             ],
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              padding: EdgeInsets.only(
+                top: AppSpacing.md,
+                bottom: footer == null ? AppSpacing.md : AppSpacing.s,
+              ),
               // Centred: the amount row spans the card, the unit switch takes
               // only its own width so its tap area hugs its text.
               child: Column(
@@ -95,6 +103,10 @@ class MobileAmountCard extends StatelessWidget {
                     ),
                     child: Center(child: conversion),
                   ),
+                  if (footer != null) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    footer!,
+                  ],
                 ],
               ),
             ),

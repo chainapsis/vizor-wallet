@@ -35,6 +35,8 @@ import '../../ledger/ledger_bonsai.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
+import '../../settings/settings_focus.dart';
+import '../private_retrieval.dart';
 import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
@@ -319,12 +321,22 @@ VaultAmountNotice? _amountNotice(
       (amount == null || limit.sendableZatoshi < amount)) {
     final suggested = _balance(limit.sendableZatoshi, hidden);
     return VaultAmountNotice(
-      l.postQuantumSignerLimit(limit.device, suggested),
-      action: l.postQuantumUseAmount(suggested),
+      l.postQuantumSignerLimit(suggested),
+      action: l.postQuantumUseAmount,
       onAction: () => applySuggestion(limit.sendableZatoshi),
     );
   }
   final message = error.toString().toLowerCase();
+  // Retrying can't help; only the setting can.
+  if (isPrivateRetrievalRequired(error)) {
+    return VaultAmountNotice(
+      l.postQuantumPrivateQueriesBlocked,
+      kind: VaultNoticeKind.blocked,
+      action: l.navSettings,
+      onAction: () =>
+          openSettingsAt(context, ref, SettingsFocus.privateQueries),
+    );
+  }
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&
@@ -386,7 +398,6 @@ class _VaultAmountController extends TextEditingController {
     if (device == null) return null;
     return VaultAmountNotice(
       context.l10n.postQuantumSignerLimit(
-        device,
         _balance(parseZecAmount(text), hidden),
       ),
       kind: VaultNoticeKind.capped,

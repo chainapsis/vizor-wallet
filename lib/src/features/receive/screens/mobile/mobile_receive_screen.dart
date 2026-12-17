@@ -18,7 +18,9 @@ import '../../../../core/widgets/app_toast.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/receive_address_provider.dart';
 import '../../../../providers/sync_provider.dart';
+import '../../../quantum_safe/private_retrieval.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
+import '../../../settings/settings_focus.dart';
 import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
 import '../../widgets/hardware_receive_prompt.dart';
@@ -336,11 +338,17 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
       activeAccount,
       _usesQuantumSafe ? quantumAddress : null,
     );
+    // Retrying or showing the SDK text can't help: explain and offer Settings.
+    final privateQueries =
+        _usesQuantumSafe &&
+        prompt == null &&
+        isPrivateRetrievalRequired(quantumAddress.error);
     final showQuantumError =
         !_isShielded &&
         _usesQuantumSafe &&
         quantumAddress.hasError &&
-        prompt == null;
+        prompt == null &&
+        !privateQueries;
     return Scaffold(
       backgroundColor: context.colors.background.window,
       body: AppToastHost(
@@ -390,6 +398,13 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                       renewing: _renewing,
                       onRenew: () => unawaited(_renewShieldedAddress()),
                       hardwarePrompt: prompt,
+                      onPrivateQueriesSettings: privateQueries
+                          ? () => openSettingsAt(
+                              context,
+                              ref,
+                              SettingsFocus.privateQueries,
+                            )
+                          : null,
                       onKeyHelp: (signer) =>
                           unawaited(showMobileReceiveKeyHelp(context, signer)),
                       errorDetails: showQuantumError

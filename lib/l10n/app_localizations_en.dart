@@ -8695,12 +8695,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumEntireBalance => 'Entire balance';
 
   @override
-  String get postQuantumFeeShortfall =>
-      'Not enough ZEC to cover the amount and fee.';
+  String get postQuantumFeeShortfall => 'Not enough ZEC for the fee.';
 
   @override
-  String get postQuantumFeeUnavailable =>
-      'Couldn’t estimate the fee. Check your connection and try again.';
+  String get postQuantumFeeUnavailable => 'Couldn’t estimate the fee.';
 
   @override
   String get postQuantumFinishingSync => 'Finishing sync…';
@@ -8729,14 +8727,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumOpenShort => 'Open';
 
   @override
+  String get postQuantumPrivateQueriesBlocked => 'Can’t check privately yet.';
+
+  @override
   String get postQuantumProtected => 'Protected by Bonsai keys';
 
   @override
   String get postQuantumProtectedTitle => 'Protected against quantum computers';
 
   @override
-  String postQuantumSignerLimit(String device, String amount) {
-    return '$device can’t sign the full amount at once. Move up to $amount now and the rest in a separate transaction.';
+  String postQuantumSignerLimit(String amount) {
+    return 'Up to $amount at once.';
   }
 
   @override
@@ -8746,15 +8747,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumTransactionTooLarge =>
-      'This transaction is too large. Try a smaller amount.';
+      'Too large. Try a smaller amount.';
 
   @override
   String get postQuantumUpgrade => 'Zcash Bonsai Update';
 
   @override
-  String postQuantumUseAmount(String amount) {
-    return 'Use $amount';
-  }
+  String get postQuantumUseAmount => 'Use';
 
   @override
   String get postQuantumVisible =>
@@ -8839,8 +8838,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'I understand that my funds will be visible to everyone, and that withdrawing assets from a post-quantum vault will be more costly.';
 
   @override
-  String get quantumSafeMoveInFailed =>
-      'Couldn\'t prepare the move. Try again later.';
+  String get quantumSafeMoveInFailed => 'Couldn’t prepare the move.';
 
   @override
   String get quantumSafeMoveInSyncing =>
@@ -9117,6 +9115,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receiveLegacy => 'Legacy';
+
+  @override
+  String get receivePostQuantumPrivateQueries =>
+      'Post-quantum addresses can’t be checked privately yet.';
 
   @override
   String get receivePrepareAddress => 'Prepare address';

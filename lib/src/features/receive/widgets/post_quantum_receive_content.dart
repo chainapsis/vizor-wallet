@@ -12,6 +12,7 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_context_menu.dart';
 import '../../../core/widgets/app_modal_card.dart';
+import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
@@ -40,6 +41,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.errorDetails,
     this.onRetry,
     this.hardwarePrompt,
+    this.onPrivateQueriesSettings,
     required this.onKeyHelp,
     this.onRenew,
     this.legacyTransparentAddress,
@@ -68,6 +70,10 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final VoidCallback? onRetry;
   final HardwareSignerKind? signer;
   final HardwareReceivePrompt? hardwarePrompt;
+
+  /// Set when Private queries keep the Post-quantum address from being
+  /// checked: the card explains it and offers the setting instead of a QR.
+  final VoidCallback? onPrivateQueriesSettings;
   final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
@@ -391,7 +397,12 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     postQuantumAddress: postQuantumAddress,
                     selector: transparentSelector,
                     placeholder: pool == ReceiveAddressType.transparent
-                        ? hardwarePrompt?.placeholder(context)
+                        ? hardwarePrompt?.placeholder(context) ??
+                              (onPrivateQueriesSettings == null
+                                  ? null
+                                  : _PrivateQueriesPlaceholder(
+                                      onSettings: onPrivateQueriesSettings!,
+                                    ))
                         : null,
                     renewing: renewing,
                     onRenew: onRenew,
@@ -676,4 +687,51 @@ class _ReceivePagerFade extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// In place of the Post-quantum QR while Private queries is on: what can't be
+/// done yet, and a way to the setting. It doesn't ask to turn it off.
+class _PrivateQueriesPlaceholder extends StatelessWidget {
+  const _PrivateQueriesPlaceholder({required this.onSettings});
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, l = context.l10n;
+    return Center(
+      key: const ValueKey('receive_private_queries_placeholder'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppIcon(AppIcons.warningCircle, size: 28, color: c.icon.muted),
+          const SizedBox(height: AppSpacing.s),
+          Text(
+            l.receivePostQuantumPrivateQueries,
+            textAlign: TextAlign.center,
+            style: AppTypography.bodyMedium.copyWith(color: c.text.secondary),
+          ),
+          // The vault notice's text action, with room for a 24pt target.
+          AppTappable(
+            key: const ValueKey('receive_private_queries_settings'),
+            onTap: onSettings,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.xs,
+              ),
+              child: Text(
+                l.navSettings,
+                style: AppTypography.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: c.text.accent,
+                  decoration: TextDecoration.underline,
+                  decorationColor: c.text.accent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

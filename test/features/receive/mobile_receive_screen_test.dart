@@ -223,6 +223,10 @@ Widget _app(
             builder: (_, _) => const Text('Vault help'),
           ),
           GoRoute(
+            path: '/settings',
+            builder: (_, _) => const Text('Settings screen'),
+          ),
+          GoRoute(
             path: kReceiveRequestPath,
             builder: (_, state) => MobileReceiveRequestScreen(
               target: state.extra! as ReceiveRequestTarget,
@@ -667,6 +671,43 @@ void main() {
       expect(tester.getRect(copy), bounds);
     });
   }
+  testWidgets(
+    'Private queries refusal explains the PQ tab and opens Settings',
+    (tester) async {
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider('account-1').overrideWith(
+            () => _RetryAddress(
+              () => AsyncError(
+                StateError(
+                  'message: "private retrieval is required, so PQ transparent '
+                  'addresses are not sent to the index"',
+                ),
+                StackTrace.current,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(
+        find.text(testL10n.receivePostQuantumPrivateQueries),
+        findsOneWidget,
+      );
+      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+      expect(find.text(testL10n.commonRetry), findsNothing);
+      expect(find.text(testL10n.commonShowDetails), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('receive_private_queries_settings')),
+      );
+      await _settle(tester);
+      expect(find.text('Settings screen'), findsOneWidget);
+    },
+  );
   testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
     tester,
   ) async {

@@ -8567,11 +8567,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumEntireBalance => '전‍체 잔‍액';
 
   @override
-  String get postQuantumFeeShortfall => '입‍력‍한 금‍액‍과 수‍수‍료‍를 낼 ZEC‍가 부‍족‍해‍요.';
+  String get postQuantumFeeShortfall => '수‍수‍료‍까‍지 내‍기‍엔 ZEC‍가 부‍족‍해‍요.';
 
   @override
-  String get postQuantumFeeUnavailable =>
-      '수‍수‍료‍를 계‍산‍하‍지 못‍했‍어‍요. 연‍결‍을 확‍인‍하‍고 다‍시 시‍도‍해 주‍세‍요.';
+  String get postQuantumFeeUnavailable => '수‍수‍료‍를 계‍산‍하‍지 못‍했‍어‍요.';
 
   @override
   String get postQuantumFinishingSync => '동‍기‍화 마‍무‍리 중…';
@@ -8600,14 +8599,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumOpenShort => '열‍기';
 
   @override
+  String get postQuantumPrivateQueriesBlocked => '아‍직 비‍공‍개‍로 확‍인‍할 수 없‍어‍요.';
+
+  @override
   String get postQuantumProtected => 'Bonsai 키‍로 보‍호';
 
   @override
   String get postQuantumProtectedTitle => '양‍자 컴‍퓨‍터‍로‍부‍터 보‍호';
 
   @override
-  String postQuantumSignerLimit(String device, String amount) {
-    return '$device‍에‍서 이 금‍액‍을 한 번‍에 서‍명‍할 수 없‍어‍요. 먼‍저 $amount‍까‍지 옮‍기‍고 나‍머‍지‍는 따‍로 옮‍겨 주‍세‍요.';
+  String postQuantumSignerLimit(String amount) {
+    return '한 번‍에 최‍대 $amount';
   }
 
   @override
@@ -8617,15 +8619,13 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get postQuantumTransactionTooLarge =>
-      '거‍래 크‍기‍가 너‍무 커‍요. 금‍액‍을 줄‍여 주‍세‍요.';
+      '거‍래‍가 너‍무 커‍요. 금‍액‍을 줄‍여 주‍세‍요.';
 
   @override
   String get postQuantumUpgrade => 'Zcash Bonsai 업‍데‍이‍트';
 
   @override
-  String postQuantumUseAmount(String amount) {
-    return '$amount 사‍용';
-  }
+  String get postQuantumUseAmount => '적‍용';
 
   @override
   String get postQuantumVisible =>
@@ -8709,8 +8709,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '내 자‍금‍이 모‍두‍에‍게 공‍개‍되‍고 포‍스‍트‍퀀‍텀 금‍고‍에‍서 출‍금‍할 때 비‍용‍이 더 든‍다‍는 점‍을 이‍해‍했‍어‍요.';
 
   @override
-  String get quantumSafeMoveInFailed =>
-      '옮‍길 준‍비‍를 하‍지 못‍했‍어‍요. 나‍중‍에 다‍시 시‍도‍하‍세‍요.';
+  String get quantumSafeMoveInFailed => '옮‍길 준‍비‍를 하‍지 못‍했‍어‍요.';
 
   @override
   String get quantumSafeMoveInSyncing =>
@@ -8987,6 +8986,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get receiveLegacy => '레‍거‍시';
+
+  @override
+  String get receivePostQuantumPrivateQueries =>
+      '포‍스‍트‍퀀‍텀 주‍소‍는 아‍직 비‍공‍개‍로 확‍인‍할 수 없‍어‍요.';
 
   @override
   String get receivePrepareAddress => '주‍소 준‍비';

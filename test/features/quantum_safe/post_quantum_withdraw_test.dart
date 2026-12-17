@@ -28,6 +28,7 @@ import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/post_quantum_amount_view.dart';
+import 'package:zcash_wallet/src/features/settings/settings_focus.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_vault_proposal_cleanup.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -221,6 +222,10 @@ void withdrawTests() {
           builder: (_, _) => const Text('Keystone signing'),
         ),
         GoRoute(path: '/send/status', builder: (_, _) => const Text('Status')),
+        GoRoute(
+          path: '/settings',
+          builder: (_, _) => const Text('Settings screen'),
+        ),
         GoRoute(
           path: '/withdraw',
           builder: (_, _) => depositReview != null
@@ -599,7 +604,7 @@ void withdrawTests() {
       );
       await tester.pumpAndSettle();
       expect(amountView(tester).controller.text, '0.50');
-      expect(find.textContaining('Ledger can’t'), findsOneWidget);
+      expect(find.textContaining('Up to 0.50'), findsOneWidget);
       expect(amountView(tester).notice!.onAction, isNull);
       tester
           .widget<QuantumVaultMoveInView>(find.byType(QuantumVaultMoveInView))
@@ -766,10 +771,7 @@ void withdrawTests() {
         final view = amountView(tester);
         expect(view.controller.text, '0.80');
         expect(view.onContinue, isNull);
-        expect(
-          find.textContaining(deposit ? 'Ledger can’t' : 'Keystone can’t'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Up to 0.50'), findsOneWidget);
         final privacy =
             harness.container.read(privacyModeProvider.notifier) as _Privacy;
         privacy.hide(true);
@@ -777,7 +779,7 @@ void withdrawTests() {
         expect(find.textContaining('0.50'), findsNothing);
         privacy.hide(false);
         await tester.pump();
-        await tester.tap(find.textContaining('Use 0.50'));
+        await tester.tap(find.text('Use'));
         await tester.pumpAndSettle();
         expect(view.controller.text, '0.50');
         expect(amountView(tester).notice, isNull);
@@ -877,18 +879,18 @@ void withdrawTests() {
           await tester.pumpAndSettle();
           expect(amountView(tester).onContinue, isNotNull);
           expect(amountView(tester).notice!.onAction, isNull);
-          expect(find.textContaining('Use 0.50'), findsNothing);
-          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          expect(find.text('Use'), findsNothing);
+          expect(find.textContaining('Up to 0.50'), findsOneWidget);
           final privacy =
               harness.container.read(privacyModeProvider.notifier) as _Privacy;
           privacy.hide(true);
           await tester.pump();
-          expect(find.textContaining('Move up to 0.50'), findsNothing);
-          expect(find.textContaining('Move up to ••••••'), findsOneWidget);
+          expect(find.textContaining('Up to 0.50'), findsNothing);
+          expect(find.textContaining('Up to ••••••'), findsOneWidget);
           expect(input.text, '0.50');
           privacy.hide(false);
           await tester.pump();
-          expect(find.textContaining('Move up to 0.50'), findsOneWidget);
+          expect(find.textContaining('Up to 0.50'), findsOneWidget);
           input.text = '0.25';
           await tester.pumpAndSettle();
           expect(amountView(tester).notice, isNull);
@@ -972,6 +974,42 @@ void withdrawTests() {
       },
     );
   }
+  testWidgets('Private queries refusal points to Settings instead of a retry', (
+    tester,
+  ) async {
+    final h = await mount(
+      tester,
+      cleanup: _Cleanup(),
+      deposit: true,
+      depositSync: _DepositSync(),
+      receiverLoader: (_, _, {prepareForSend = false}) async {
+        // The SDK refuses PQ discovery locally under Private queries.
+        throw StateError(
+          'status: FailedPrecondition, message: "private retrieval is '
+          'required, so PQ transparent addresses are not sent to the index"',
+        );
+      },
+    );
+    amountView(tester).controller.text = '0.25';
+    await tester.pumpAndSettle();
+    amountView(tester).onContinue!();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Can’t check privately yet.'), findsOneWidget);
+    expect(amountView(tester).notice!.kind, VaultNoticeKind.blocked);
+    expect(amountView(tester).onContinue, isNull);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(VaultAmountNotice),
+        matching: find.text('Settings'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Settings screen'), findsOneWidget);
+    expect(
+      h.container.read(settingsFocusRequestProvider),
+      SettingsFocus.privateQueries,
+    );
+  });
   testWidgets('A draft waits for sync and resumes without editing', (
     tester,
   ) async {
@@ -1020,7 +1058,7 @@ void withdrawTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Not enough ZEC to cover'), findsOneWidget);
+    expect(find.textContaining('Not enough ZEC for the fee'), findsOneWidget);
     expect(amountView(tester).onContinue, isNull);
     input.text = '0.3';
     await tester.pumpAndSettle();
@@ -1178,7 +1216,7 @@ void withdrawTests() {
           expect(attempts, 2);
           expect(amountView(tester).controller.text, '0.8');
           expect(amountView(tester).onContinue, isNull);
-          await tester.tap(find.textContaining('Use 0.50'));
+          await tester.tap(find.text('Use'));
           await tester.pumpAndSettle();
           expect(amountView(tester).controller.text, '0.50');
           expect(amountView(tester).onContinue, isNotNull);

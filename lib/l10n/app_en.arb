@@ -11109,13 +11109,13 @@
   "@postQuantumEntireBalance": {
     "description": "Post-quantum vault: postQuantumEntireBalance. Figma-authored UI copy."
   },
-  "postQuantumFeeShortfall": "Not enough ZEC to cover the amount and fee.",
+  "postQuantumFeeShortfall": "Not enough ZEC for the fee.",
   "@postQuantumFeeShortfall": {
-    "description": "Vault deposit and withdrawal. Amount fits but the fee does not."
+    "description": "Vault deposit and withdrawal. Amount fits but the fee does not. One line in the amount card at the mobile width; keep it short."
   },
-  "postQuantumFeeUnavailable": "Couldn’t estimate the fee. Check your connection and try again.",
+  "postQuantumFeeUnavailable": "Couldn’t estimate the fee.",
   "@postQuantumFeeUnavailable": {
-    "description": "Vault deposit and withdrawal. Fee estimation failed."
+    "description": "Vault deposit and withdrawal. Fee estimation failed; a Retry action follows on the same line. One line in the amount card at the mobile width; keep it short."
   },
   "postQuantumFinishingSync": "Finishing sync…",
   "@postQuantumFinishingSync": {
@@ -11154,6 +11154,10 @@
   "@postQuantumOpenShort": {
     "description": "Compact Open action beside the Post-quantum balance on mobile Home. Opens the vault."
   },
+  "postQuantumPrivateQueriesBlocked": "Can’t check privately yet.",
+  "@postQuantumPrivateQueriesBlocked": {
+    "description": "Vault deposit and withdrawal. The vault can’t be checked while Private queries is on, so nothing can move yet; a Settings action follows on the same line. Do not tell the user to turn the setting off. One line in the amount card at the mobile width; keep it short."
+  },
   "postQuantumProtected": "Protected by Bonsai keys",
   "@postQuantumProtected": {
     "description": "Post-quantum vault: postQuantumProtected. Figma-authored UI copy."
@@ -11162,13 +11166,10 @@
   "@postQuantumProtectedTitle": {
     "description": "Post-quantum vault: postQuantumProtectedTitle. Figma-authored UI copy."
   },
-  "postQuantumSignerLimit": "{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.",
+  "postQuantumSignerLimit": "Up to {amount} at once.",
   "@postQuantumSignerLimit": {
-    "description": "Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.",
+    "description": "Vault deposit and withdrawal. The hardware wallet can sign at most this amount in one transaction; a Use action may follow on the same line. Amount includes the currency or a privacy mask. One line in the amount card at the mobile width; keep it short.",
     "placeholders": {
-      "device": {
-        "type": "String"
-      },
       "amount": {
         "type": "String"
       }
@@ -11183,22 +11184,17 @@
       }
     }
   },
-  "postQuantumTransactionTooLarge": "This transaction is too large. Try a smaller amount.",
+  "postQuantumTransactionTooLarge": "Too large. Try a smaller amount.",
   "@postQuantumTransactionTooLarge": {
-    "description": "Vault deposit and withdrawal. Transaction size limit."
+    "description": "Vault deposit and withdrawal. Transaction size limit. One line in the amount card at the mobile width; keep it short."
   },
   "postQuantumUpgrade": "Zcash Bonsai Update",
   "@postQuantumUpgrade": {
     "description": "Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy."
   },
-  "postQuantumUseAmount": "Use {amount}",
+  "postQuantumUseAmount": "Use",
   "@postQuantumUseAmount": {
-    "description": "Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.",
-    "placeholders": {
-      "amount": {
-        "type": "String"
-      }
-    }
+    "description": "Vault deposit and withdrawal. Action after the signing-limit notice, on the same line: put the suggested amount in the field. One word."
   },
   "postQuantumVisible": "Assets in the post-quantum vault are not shielded, and are visible onchain",
   "@postQuantumVisible": {
@@ -11277,7 +11273,7 @@
   "@quantumSafeBeforeUnderstand": {
     "description": "[security] Move-in \"Before you move\" page of Quantum-Safe storage (Bonsai Regtest). Acknowledgement the user must select before Continue opens Review."
   },
-  "quantumSafeMoveInFailed": "Couldn't prepare the move. Try again later.",
+  "quantumSafeMoveInFailed": "Couldn’t prepare the move.",
   "@quantumSafeMoveInFailed": {
     "description": "Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason."
   },
@@ -11648,6 +11644,10 @@
   "receiveLegacy": "Legacy",
   "@receiveLegacy": {
     "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
+  },
+  "receivePostQuantumPrivateQueries": "Post-quantum addresses can’t be checked privately yet.",
+  "@receivePostQuantumPrivateQueries": {
+    "description": "Receive, Post-quantum transparent tab: shown in place of the QR code when Private queries is on, because the address can't be checked privately yet. A Settings button follows. Do not tell the user to turn the setting off."
   },
   "receivePrepareAddress": "Prepare address",
   "@receivePrepareAddress": {
