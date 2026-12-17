@@ -2359,6 +2359,7 @@
   "postQuantumOpen": "금고 열기",
   "postQuantumOpenShort": "열기",
   "postQuantumPrivateQueriesBody": "그동안 비공개 조회가 켜져 있으면 금고로 옮기거나 꺼낼 수 없어요. 지금 옮기려면 설정에서 비공개 조회를 잠시 꺼 주세요.",
+  "postQuantumPrivateQueriesComing": "준비 중",
   "postQuantumPrivateQueriesSettings": "설정 열기",
   "postQuantumPrivateQueriesTitle": "금고용 비공개 조회는 준비 중이에요",
   "postQuantumProtected": "Bonsai 키로 보호",

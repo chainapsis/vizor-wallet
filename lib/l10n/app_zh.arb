@@ -2359,6 +2359,7 @@
   "postQuantumOpen": "打开金库",
   "postQuantumOpenShort": "打开",
   "postQuantumPrivateQueriesBody": "在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。",
+  "postQuantumPrivateQueriesComing": "即将推出",
   "postQuantumPrivateQueriesSettings": "打开设置",
   "postQuantumPrivateQueriesTitle": "保险库的隐私查询即将推出",
   "postQuantumProtected": "由 Bonsai 密钥保护",

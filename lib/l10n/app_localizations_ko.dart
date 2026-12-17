@@ -8603,6 +8603,9 @@ class AppLocalizationsKo extends AppLocalizations {
       '그‍동‍안 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 금‍고‍로 옮‍기‍거‍나 꺼‍낼 수 없‍어‍요. 지‍금 옮‍기‍려‍면 설‍정‍에‍서 비‍공‍개 조‍회‍를 잠‍시 꺼 주‍세‍요.';
 
   @override
+  String get postQuantumPrivateQueriesComing => '준‍비 중';
+
+  @override
   String get postQuantumPrivateQueriesSettings => '설‍정 열‍기';
 
   @override

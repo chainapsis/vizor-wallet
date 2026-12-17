@@ -11158,6 +11158,10 @@
   "@postQuantumPrivateQueriesBody": {
     "description": "Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now."
   },
+  "postQuantumPrivateQueriesComing": "Coming soon",
+  "@postQuantumPrivateQueriesComing": {
+    "description": "Small badge above the title of the vault Private queries dialog or sheet. Two or three words."
+  },
   "postQuantumPrivateQueriesSettings": "Open settings",
   "@postQuantumPrivateQueriesSettings": {
     "description": "Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row."
