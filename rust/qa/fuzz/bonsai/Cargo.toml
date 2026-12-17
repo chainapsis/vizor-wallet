@@ -1,0 +1,35 @@
+[package]
+name = "vizor-bonsai-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Matches Zakura's qa/fuzz/*/Cargo.toml property-registry convention:
+# maps every fuzz target to its decoder version and ZIP conformance property IDs
+# from valargroup/zips#45.
+[package.metadata.zakura-machine.targets]
+pq_address_and_uivk = { decoder = 2, properties = ["address-2", "address-3", "address-11"] }
+pczt_v3_and_signing_checks = { decoder = 2, properties = ["transaction-3", "transaction-11", "device-omission-gate"] }
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rust_lib_zcash_wallet = { path = "../../..", features = ["bonsai-fuzz"] }
+
+[[bin]]
+name = "pq_address_and_uivk"
+path = "fuzz_targets/pq_address_and_uivk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pczt_v3_and_signing_checks"
+path = "fuzz_targets/pczt_v3_and_signing_checks.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

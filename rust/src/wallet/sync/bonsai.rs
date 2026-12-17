@@ -38,6 +38,8 @@ use zcash_protocol::{
 };
 
 pub(crate) mod conversion;
+#[cfg(feature = "bonsai-fuzz")]
+pub mod fuzz;
 pub(crate) mod history;
 pub(crate) mod holdings;
 #[cfg(feature = "bonsai-hardware")]
@@ -2204,5 +2206,7 @@ async fn execute_in_context(
     })
 }
 
+#[cfg(test)]
+mod conformance_tests;
 #[cfg(test)]
 mod tests;

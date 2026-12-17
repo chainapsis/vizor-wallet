@@ -225,6 +225,25 @@ impl CapturingLwd {
         .await
     }
 
+    /// Regtest lightwalletd advertising `chain_name = "regtest"` WITHOUT PQ
+    /// transparent indexing support (`pq_transparent_support = false`), so
+    /// tests can distinguish missing PQ support from a network mismatch.
+    #[cfg(feature = "bonsai-regtest")]
+    pub(crate) async fn start_for_bonsai_regtest_without_pq_support(tip_height: u64) -> Self {
+        Self::start_inner_config(
+            WalletNetwork::Regtest,
+            Vec::new(),
+            tip_height,
+            |_| {},
+            true,
+            None,
+            Served::default(),
+            vec![0; 32],
+            false,
+        )
+        .await
+    }
+
     /// Like [`Self::start_for_bonsai`], but runs `on_request` with each request
     /// path before answering, as [`Self::start_with`] does.
     pub(crate) async fn start_for_bonsai_with(
@@ -436,7 +455,9 @@ impl CapturingLwd {
                                 } else if path.ends_with("/GetAddressUtxos") && pq {
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&*utxos.lock().unwrap())))
-                                } else if path.ends_with("/GetBlock") && pq {
+                                } else if path.ends_with("/GetBlock")
+                                    && (pq || matches!(network, WalletNetwork::Regtest))
+                                {
                                     // PQ discovery checks the tip hash after each key's read.
                                     let message = CompactBlock {
                                         height: tip_height,
