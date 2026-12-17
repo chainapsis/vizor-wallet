@@ -18,7 +18,7 @@ class PaymentLinkQrFullscreenView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
+    return Material(
       key: const ValueKey('payment_link_qr_fullscreen'),
       color: context.colors.background.base,
       child: SafeArea(
