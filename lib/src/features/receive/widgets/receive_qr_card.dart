@@ -18,7 +18,7 @@ class ReceiveQrCard extends StatelessWidget {
     required this.quantumSafe,
     required this.scanOptimized,
     this.selector,
-    this.keyRequest,
+    this.placeholder,
     this.renewing = false,
     this.onRenew,
     this.legacyTransparentAddress,
@@ -29,7 +29,7 @@ class ReceiveQrCard extends StatelessWidget {
   final ReceiveAddressType type;
   final bool loading, quantumSafe, scanOptimized, renewing;
   final TransparentReceiveSelector? selector;
-  final Widget? keyRequest;
+  final Widget? placeholder;
   final VoidCallback? onRenew;
   final String? legacyTransparentAddress, postQuantumAddress;
   static const _mobile = kAppFormFactor == AppFormFactor.mobile;
@@ -73,10 +73,8 @@ class ReceiveQrCard extends StatelessWidget {
             ),
     );
     if (!shielded && selector != null) {
-      final singleCard = scanOptimized || keyRequest != null;
-      // Only dark desktop Ledger prompts blend into the tab background.
-      final useCardSurface =
-          keyRequest != null && (!dark || _mobile || scanOptimized);
+      final singleCard = scanOptimized || placeholder != null;
+      final useCardSurface = scanOptimized && (placeholder != null || loading);
       final tabHeight = TransparentReceiveSelector.preferredHeight(
         context,
         width,
@@ -122,7 +120,7 @@ class ReceiveQrCard extends StatelessWidget {
                             color: useCardSurface ? c.surface.card : background,
                             borderRadius: BorderRadius.circular(32),
                           ),
-                          child: keyRequest ?? qr(),
+                          child: placeholder ?? qr(),
                         )
                       : _TransparentQrPair(
                           legacyAddress:

@@ -875,6 +875,8 @@ class _ReceiveCopyAddressButtonState extends State<ReceiveCopyAddressButton> {
   Widget build(BuildContext context) {
     if (widget.compact) {
       return AppButton(
+        // Paint the whole action slot even when the translated label is short.
+        expand: true,
         variant: AppButtonVariant.primary,
         height: 36,
         onPressed: widget.enabled ? widget.onTap : null,

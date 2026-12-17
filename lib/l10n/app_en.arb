@@ -3445,9 +3445,9 @@
   "@keystoneBirthdaySubtitle": {
     "description": "Subtitle under the wallet birthday heading explaining why the date is asked."
   },
-  "keystoneBonsaiAddressBody": "Vizor needs a public key from your Keystone to show your vault address.",
+  "keystoneBonsaiAddressBody": "Share your Keystone public key to see your vault address.",
   "@keystoneBonsaiAddressBody": {
-    "description": "Explanation inside the Receive folder when a Keystone address is unavailable."
+    "description": "Receive setup guidance for an account missing its Keystone public key."
   },
   "keystoneBonsaiAddressTitle": "Set up your address",
   "@keystoneBonsaiAddressTitle": {
@@ -11443,6 +11443,135 @@
   "@receiveGenerateNewShieldedAddress": {
     "description": "Accessibility label of the renew button that generates a new shielded address."
   },
+  "receiveHardwareApprove": "Approve on Ledger",
+  "@receiveHardwareApprove": {
+    "description": "Receive. Last Ledger step title."
+  },
+  "receiveHardwareApproveBluetooth": "Select your Ledger if prompted, then approve sharing your public key.",
+  "@receiveHardwareApproveBluetooth": {
+    "description": "Receive. Last Ledger step on platforms with a Bluetooth picker."
+  },
+  "receiveHardwareApproveDesktop": "Review and approve the public key request on your Ledger.",
+  "@receiveHardwareApproveDesktop": {
+    "description": "Receive. Last Ledger step on USB-only desktops."
+  },
+  "receiveHardwareBluetooth": "Turn on Bluetooth",
+  "@receiveHardwareBluetooth": {
+    "description": "Receive. First mobile Ledger step title."
+  },
+  "receiveHardwareBluetoothBody": "Enable Bluetooth on your phone and Ledger, then unlock your Ledger.",
+  "@receiveHardwareBluetoothBody": {
+    "description": "Receive. First mobile Ledger step."
+  },
+  "receiveHardwareErrorTitle": "Couldn't load your address",
+  "@receiveHardwareErrorTitle": {
+    "description": "Receive. Heading after the vault address could not be loaded."
+  },
+  "receiveHardwareHelpDone": "Got it",
+  "@receiveHardwareHelpDone": {
+    "description": "Receive. Dismiss the public key instructions."
+  },
+  "receiveHardwareHelpTitle": "Share your {device} public key",
+  "@receiveHardwareHelpTitle": {
+    "description": "Receive. Help button and dialog title. {device} is Keystone or Ledger.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwarePrepare": "Prepare your address",
+  "@receiveHardwarePrepare": {
+    "description": "Receive. Second Ledger step title."
+  },
+  "receiveHardwarePrepareDesktop": "Open {appName} on your Ledger, then click {action} in Vizor.",
+  "@receiveHardwarePrepareDesktop": {
+    "description": "Receive. Second desktop Ledger step. {appName} is the device app. {action} is Prepare address.",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwarePrepareMobile": "Open {appName} on your Ledger, then tap {action} in Vizor.",
+  "@receiveHardwarePrepareMobile": {
+    "description": "Receive. Second mobile Ledger step. {appName} is the device app. {action} is Prepare address.",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwareRetryHint": "Try again in a moment.",
+  "@receiveHardwareRetryHint": {
+    "description": "Receive. Guidance when the hardware wallet has no more specific error."
+  },
+  "receiveHardwareScanReply": "Scan with Vizor",
+  "@receiveHardwareScanReply": {
+    "description": "Receive. Last Keystone step title."
+  },
+  "receiveHardwareScanReplyDesktop": "Click {action}, then scan the QR code on your Keystone.",
+  "@receiveHardwareScanReplyDesktop": {
+    "description": "Receive. Last desktop Keystone step. {action} is Open camera.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwareScanReplyMobile": "Tap {action}, then scan the QR code on your Keystone.",
+  "@receiveHardwareScanReplyMobile": {
+    "description": "Receive. Last mobile Keystone step. {action} is Next step.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwareScanRequest": "Scan with Keystone",
+  "@receiveHardwareScanRequest": {
+    "description": "Receive. Second Keystone step title."
+  },
+  "receiveHardwareScanRequestBody": "Use your Keystone camera to scan the QR code in Vizor.",
+  "@receiveHardwareScanRequestBody": {
+    "description": "Receive. Second Keystone step, scanning the request."
+  },
+  "receiveHardwareStart": "Start in Vizor",
+  "@receiveHardwareStart": {
+    "description": "Receive. First Keystone step title."
+  },
+  "receiveHardwareStartDesktop": "Click {action} on the Receive screen.",
+  "@receiveHardwareStartDesktop": {
+    "description": "Receive. First desktop Keystone step. {action} is Share public key.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwareStartMobile": "Tap {action} on the Receive screen.",
+  "@receiveHardwareStartMobile": {
+    "description": "Receive. First mobile Keystone step. {action} is Share public key.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwareUsb": "Connect via USB",
+  "@receiveHardwareUsb": {
+    "description": "Receive. First desktop Ledger step title."
+  },
+  "receiveHardwareUsbBody": "Connect your Ledger to your computer via USB and unlock it.",
+  "@receiveHardwareUsbBody": {
+    "description": "Receive. First desktop Ledger step."
+  },
   "receiveInfoShieldedDiversified": "Each new address is a diversified address derived from the same key. They all receive to the same wallet.",
   "@receiveInfoShieldedDiversified": {
     "description": "[security] Bullet in the shielded address explainer: new addresses come from the same key and reach the same wallet."
@@ -11504,7 +11633,7 @@
   "@receivePrepareAddress": {
     "description": "Button to start a user-approved Ledger address request."
   },
-  "receivePrepareLedgerBody": "Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.",
+  "receivePrepareLedgerBody": "Share your Ledger public key to see your vault address.",
   "@receivePrepareLedgerBody": {
     "description": "Shown when the Ledger account has no saved receiving key."
   },

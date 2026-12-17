@@ -2629,7 +2629,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneBonsaiAddressBody =>
-      'Vizor needs a public key from your Keystone to show your vault address.';
+      'Share your Keystone public key to see your vault address.';
 
   @override
   String get keystoneBonsaiAddressTitle => 'Set up your address';
@@ -8972,6 +8972,91 @@ class AppLocalizationsEn extends AppLocalizations {
       'Generate new shielded address';
 
   @override
+  String get receiveHardwareApprove => 'Approve on Ledger';
+
+  @override
+  String get receiveHardwareApproveBluetooth =>
+      'Select your Ledger if prompted, then approve sharing your public key.';
+
+  @override
+  String get receiveHardwareApproveDesktop =>
+      'Review and approve the public key request on your Ledger.';
+
+  @override
+  String get receiveHardwareBluetooth => 'Turn on Bluetooth';
+
+  @override
+  String get receiveHardwareBluetoothBody =>
+      'Enable Bluetooth on your phone and Ledger, then unlock your Ledger.';
+
+  @override
+  String get receiveHardwareErrorTitle => 'Couldn\'t load your address';
+
+  @override
+  String get receiveHardwareHelpDone => 'Got it';
+
+  @override
+  String receiveHardwareHelpTitle(String device) {
+    return 'Share your $device public key';
+  }
+
+  @override
+  String get receiveHardwarePrepare => 'Prepare your address';
+
+  @override
+  String receiveHardwarePrepareDesktop(String appName, String action) {
+    return 'Open $appName on your Ledger, then click $action in Vizor.';
+  }
+
+  @override
+  String receiveHardwarePrepareMobile(String appName, String action) {
+    return 'Open $appName on your Ledger, then tap $action in Vizor.';
+  }
+
+  @override
+  String get receiveHardwareRetryHint => 'Try again in a moment.';
+
+  @override
+  String get receiveHardwareScanReply => 'Scan with Vizor';
+
+  @override
+  String receiveHardwareScanReplyDesktop(String action) {
+    return 'Click $action, then scan the QR code on your Keystone.';
+  }
+
+  @override
+  String receiveHardwareScanReplyMobile(String action) {
+    return 'Tap $action, then scan the QR code on your Keystone.';
+  }
+
+  @override
+  String get receiveHardwareScanRequest => 'Scan with Keystone';
+
+  @override
+  String get receiveHardwareScanRequestBody =>
+      'Use your Keystone camera to scan the QR code in Vizor.';
+
+  @override
+  String get receiveHardwareStart => 'Start in Vizor';
+
+  @override
+  String receiveHardwareStartDesktop(String action) {
+    return 'Click $action on the Receive screen.';
+  }
+
+  @override
+  String receiveHardwareStartMobile(String action) {
+    return 'Tap $action on the Receive screen.';
+  }
+
+  @override
+  String get receiveHardwareUsb => 'Connect via USB';
+
+  @override
+  String get receiveHardwareUsbBody =>
+      'Connect your Ledger to your computer via USB and unlock it.';
+
+  @override
   String get receiveInfoShieldedDiversified =>
       'Each new address is a diversified address derived from the same key. They all receive to the same wallet.';
 
@@ -9026,7 +9111,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get receivePrepareLedgerBody =>
-      'Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.';
+      'Share your Ledger public key to see your vault address.';
 
   @override
   String get receiveQrSaveFailed =>

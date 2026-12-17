@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
-import '../../../../providers/quantum_safe_discovery_provider.dart';
 import '../../../../../main.dart' show log;
 import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -23,7 +21,8 @@ import '../../../../providers/sync_provider.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../widgets/mobile/receive_address_actions_sheet.dart';
 import '../../widgets/mobile/receive_address_info_sheet.dart';
-import '../../widgets/ledger_receive_prompt.dart';
+import '../../widgets/hardware_receive_prompt.dart';
+import '../../widgets/receive_key_help.dart';
 import '../../widgets/post_quantum_receive_content.dart';
 import '../../widgets/receive_address_widgets.dart';
 import '../../widgets/receive_qr_card.dart';
@@ -331,20 +330,17 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
     final quantumAddress = supportsQuantumSafe && account != null
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
-    final ledgerPrompt =
-        !_isShielded &&
-        _usesQuantumSafe &&
-        account != null &&
-        ref.watch(accountProvider).value?.activeAccount?.isLedger == true &&
-        quantumAddress.hasError;
-    final needsKeys =
-        !_isShielded &&
-        _usesQuantumSafe &&
-        quantumAddress.error is KeystoneBonsaiKeysNeeded;
-
-    final showQuantumError =
-        !_isShielded && _usesQuantumSafe && quantumAddress.hasError;
     final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    final prompt = HardwareReceivePrompt.resolve(
+      ref,
+      activeAccount,
+      _usesQuantumSafe ? quantumAddress.error : null,
+    );
+    final showQuantumError =
+        !_isShielded &&
+        _usesQuantumSafe &&
+        quantumAddress.hasError &&
+        prompt == null;
     return Scaffold(
       backgroundColor: context.colors.background.window,
       body: AppToastHost(
@@ -381,7 +377,7 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                           : _transparentAddress == null,
                       accountName: activeAccount?.name ?? '',
                       pictureId: activeAccount?.profilePictureId,
-                      scanOptimized: activeAccount?.isKeystone ?? false,
+                      signer: activeAccount?.hardwareSignerKind,
                       quantumSafe: _usesQuantumSafe,
                       transparentSelector: supportsQuantumSafe
                           ? TransparentReceiveSelector(
@@ -393,35 +389,13 @@ class _MobileReceiveScreenState extends ConsumerState<MobileReceiveScreen> {
                           : null,
                       renewing: _renewing,
                       onRenew: () => unawaited(_renewShieldedAddress()),
-                      // The QR placeholder already shows the address load error.
-                      keyRequest: needsKeys && account != null
-                          ? KeystoneKeyRequestButton.receive(
-                              accountUuid: account,
-                            )
-                          : null,
-                      ledgerPrompt: ledgerPrompt
-                          ? LedgerReceivePrompt(
-                              error: quantumAddress.error!,
-                              onPrepare: () => unawaited(
-                                ref
-                                    .read(
-                                      bonsaiReceiveAddressProvider(
-                                        account,
-                                      ).notifier,
-                                    )
-                                    .retryAddress(),
-                              ),
-                            )
-                          : null,
-                      errorDetails:
-                          showQuantumError && !needsKeys && !ledgerPrompt
+                      hardwarePrompt: prompt,
+                      onKeyHelp: (signer) =>
+                          unawaited(showMobileReceiveKeyHelp(context, signer)),
+                      errorDetails: showQuantumError
                           ? quantumAddress.error?.toString()
                           : null,
-                      onRetry:
-                          !ledgerPrompt &&
-                              !needsKeys &&
-                              showQuantumError &&
-                              account != null
+                      onRetry: showQuantumError && account != null
                           ? () => ref.invalidate(
                               bonsaiReceiveAddressProvider(account),
                             )

@@ -32,6 +32,7 @@ import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
+import 'hardware_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 /// A price the test can move after the request was created.
@@ -48,6 +49,23 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerHardwareReceiveTests((tester, ledger) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: ledger ? _ledgerBootstrap : _hardwareBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            ledger ? _MissingLedgerKey.new : _MissingKeystoneKeys.new,
+          ),
+        ],
+      ),
+    );
+  });
+
   testWidgets(
     'pool mouse clicks switch addresses without leaving a focus ring',
     (tester) async {
@@ -291,17 +309,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       void expectPromptSurface(String message) {
+        expect(find.text(message), findsOneWidget);
         final body = tester.widget<Container>(
           find
               .ancestor(
-                of: find.text(message),
+                of: find.byKey(const ValueKey('receive_hardware_placeholder')),
                 matching: find.byType(Container),
               )
               .first,
         );
         expect(
           (body.decoration as BoxDecoration).color,
-          AppThemeData.light.colors.surface.card,
+          AppThemeData.light.colors.background.ground,
         );
       }
 
@@ -314,6 +333,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(guidance), findsOneWidget);
       expectPromptSurface(guidance);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
+      if (failure == 'ledger_status_6985: Approval declined') {
+        await tester.tap(
+          find.byKey(const ValueKey('untranslated_details_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('0x6985'), findsOneWidget);
+        expect(find.text(failure.toString()), findsNothing);
+        Navigator.of(
+          tester.element(
+            find.byKey(const ValueKey('untranslated_details_text')),
+          ),
+        ).pop();
+        await tester.pumpAndSettle();
+      }
       expect(service.requests, 1);
       await tester.tap(
         find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
@@ -359,7 +393,7 @@ void main() {
     expect(tester.widget<AppButton>(prepare).leading, isNull);
     expect(
       find.byWidgetPredicate(
-        (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+        (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 52,
       ),
       findsOneWidget,
     );
@@ -374,7 +408,9 @@ void main() {
     expect(copy, findsNothing);
   });
 
-  testWidgets('Keystone centers Share across address tabs', (tester) async {
+  testWidgets('Keystone aligns Share with Copy across address tabs', (
+    tester,
+  ) async {
     await loadAppTestFonts();
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -391,6 +427,14 @@ void main() {
     await tester.pump();
     final copy = find.byKey(const ValueKey('receive_copy_address_button'));
     final bounds = tester.getRect(copy);
+    expect(
+      tester.getRect(
+        find
+            .descendant(of: copy, matching: find.byType(AnimatedContainer))
+            .first,
+      ),
+      bounds,
+    );
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -399,9 +443,10 @@ void main() {
     expect(label.hitTestable(), findsOneWidget);
 
     expect(tester.getSize(button), bounds.size);
+    expect(tester.getRect(button), bounds);
     expect(
-      tester.getCenter(button).dx,
-      tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
+      find.byKey(const ValueKey('receive_key_help')).hitTestable(),
+      findsOneWidget,
     );
     expect(find.byKey(const ValueKey('receive_options')), findsNothing);
     expect(copy, findsNothing);
