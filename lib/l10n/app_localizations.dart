@@ -14258,16 +14258,16 @@ abstract class AppLocalizations {
   /// **'Entire balance'**
   String get postQuantumEntireBalance;
 
-  /// Vault deposit and withdrawal. Amount fits but the fee does not.
+  /// Vault deposit and withdrawal. Amount fits but the fee does not. One line in the amount card at the mobile width; keep it short.
   ///
   /// In en, this message translates to:
-  /// **'Not enough ZEC to cover the amount and fee.'**
+  /// **'Not enough ZEC for the fee.'**
   String get postQuantumFeeShortfall;
 
-  /// Vault deposit and withdrawal. Fee estimation failed.
+  /// Vault deposit and withdrawal. Fee estimation failed; a Retry action follows on the same line. One line in the amount card at the mobile width; keep it short.
   ///
   /// In en, this message translates to:
-  /// **'Couldn’t estimate the fee. Check your connection and try again.'**
+  /// **'Couldn’t estimate the fee.'**
   String get postQuantumFeeUnavailable;
 
   /// Vault deposit and withdrawal. Wallet is catching up.
@@ -14318,6 +14318,30 @@ abstract class AppLocalizations {
   /// **'Open'**
   String get postQuantumOpenShort;
 
+  /// Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now.
+  ///
+  /// In en, this message translates to:
+  /// **'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.'**
+  String get postQuantumPrivateQueriesBody;
+
+  /// Small badge above the title of the vault Private queries dialog or sheet. Two or three words.
+  ///
+  /// In en, this message translates to:
+  /// **'Coming soon'**
+  String get postQuantumPrivateQueriesComing;
+
+  /// Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get postQuantumPrivateQueriesSettings;
+
+  /// Title of the vault dialog or sheet shown when Private queries blocked a deposit or withdrawal.
+  ///
+  /// In en, this message translates to:
+  /// **'Private queries for the vault are coming'**
+  String get postQuantumPrivateQueriesTitle;
+
   /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.
   ///
   /// In en, this message translates to:
@@ -14330,11 +14354,11 @@ abstract class AppLocalizations {
   /// **'Protected against quantum computers'**
   String get postQuantumProtectedTitle;
 
-  /// Vault deposit and withdrawal. Device signing limit. Amount includes the currency or a privacy mask.
+  /// Vault deposit and withdrawal. The hardware wallet can sign at most this amount in one transaction; a Use action may follow on the same line. Amount includes the currency or a privacy mask. One line in the amount card at the mobile width; keep it short.
   ///
   /// In en, this message translates to:
-  /// **'{device} can’t sign the full amount at once. Move up to {amount} now and the rest in a separate transaction.'**
-  String postQuantumSignerLimit(String device, String amount);
+  /// **'Up to {amount} at once.'**
+  String postQuantumSignerLimit(String amount);
 
   /// Destination in the vault amount card.
   ///
@@ -14342,10 +14366,10 @@ abstract class AppLocalizations {
   /// **'To {pool}'**
   String postQuantumToPool(String pool);
 
-  /// Vault deposit and withdrawal. Transaction size limit.
+  /// Vault deposit and withdrawal. Transaction size limit. One line in the amount card at the mobile width; keep it short.
   ///
   /// In en, this message translates to:
-  /// **'This transaction is too large. Try a smaller amount.'**
+  /// **'Too large. Try a smaller amount.'**
   String get postQuantumTransactionTooLarge;
 
   /// Post-quantum vault: postQuantumUpgrade. Figma-authored UI copy.
@@ -14354,11 +14378,11 @@ abstract class AppLocalizations {
   /// **'Zcash Bonsai Update'**
   String get postQuantumUpgrade;
 
-  /// Vault deposit and withdrawal. Apply the suggested amount including currency or privacy mask.
+  /// Vault deposit and withdrawal. Action after the signing-limit notice, on the same line: put the suggested amount in the field. One word.
   ///
   /// In en, this message translates to:
-  /// **'Use {amount}'**
-  String postQuantumUseAmount(String amount);
+  /// **'Use'**
+  String get postQuantumUseAmount;
 
   /// Post-quantum vault: postQuantumVisible. Figma-authored UI copy.
   ///
@@ -14471,7 +14495,7 @@ abstract class AppLocalizations {
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status when the move could not be quoted for another reason.
   ///
   /// In en, this message translates to:
-  /// **'Couldn\'t prepare the move. Try again later.'**
+  /// **'Couldn’t prepare the move.'**
   String get quantumSafeMoveInFailed;
 
   /// Move-in Overview page of Quantum-Safe storage (Bonsai Regtest). Status while the wallet is syncing; Continue is disabled.
@@ -14929,6 +14953,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Legacy'**
   String get receiveLegacy;
+
+  /// Receive, Post-quantum tab, in place of the QR code under the title while Private queries is on. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'Until then, this address can’t be shown while Private queries is on.'**
+  String get receivePostQuantumPrivateQueriesBody;
+
+  /// Receive, Post-quantum tab: title in place of the QR code while Private queries is on. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'Private queries for post-quantum addresses are coming'**
+  String get receivePostQuantumPrivateQueriesTitle;
 
   /// Button to start a user-approved Ledger address request.
   ///

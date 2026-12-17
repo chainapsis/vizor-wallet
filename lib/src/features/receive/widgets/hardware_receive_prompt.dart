@@ -17,6 +17,7 @@ import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../ledger/ledger_error_codes.dart';
 import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
+import '../../quantum_safe/private_retrieval.dart';
 import 'receive_key_help.dart';
 
 /// The transparent page can already be visible while Shielded is selected.
@@ -54,7 +55,8 @@ class HardwareReceivePrompt {
       }
     }
     final error = address.error;
-    if (error == null) return null;
+    // A Private queries refusal isn't a device problem; the screen explains it.
+    if (error == null || isPrivateRetrievalRequired(error)) return null;
     return HardwareReceivePrompt._(
       account.hardwareSignerKind!,
       account.uuid,

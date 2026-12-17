@@ -6,6 +6,8 @@ import '../src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import '../src/features/quantum_safe/quantum_safe_move_in.dart';
 import '../src/features/quantum_safe/screens/quantum_safe_storage_screens.dart';
 import '../src/features/quantum_safe/screens/quantum_vault_screens.dart';
+import '../src/features/quantum_safe/screens/post_quantum_amount_view.dart';
+import '../src/features/quantum_safe/screens/vault_private_queries_notice.dart';
 import '../src/features/send/screens/mobile/mobile_send_status_screen.dart';
 import '../src/features/home/widgets/desktop_home_setup_carousel.dart'
     show quantumVaultNoticeProvider;
@@ -66,6 +68,7 @@ import '../src/core/privacy/sensitive_privacy_overlay.dart';
 import '../src/core/security/software_wallet_secret.dart';
 import '../src/core/profile_pictures.dart';
 import '../src/core/l10n/app_language.dart';
+import '../src/core/l10n/l10n.dart';
 import '../src/core/theme/app_theme.dart';
 import 'keystone_use_cases.dart' show keystonePreviewUrParts;
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
@@ -8156,6 +8159,93 @@ Widget buildPostQuantumDepositCapture(
         hasQuantumSafeBalanceData: true,
       ),
 );
+
+/// Which notice the deposit amount card's slot shows in a capture.
+enum PostQuantumNoticeCapture { blocked, checking, signerLimit }
+
+/// The deposit amount page with a fixed notice in the card's slot.
+Widget buildPostQuantumDepositNoticeCapture(
+  BuildContext context,
+  PostQuantumNoticeCapture notice,
+) => _buildQuantumSafeUseCase(
+  kQuantumSafeMoveInRoute,
+  Builder(
+    builder: (context) {
+      final l10n = context.l10n;
+      final limited = notice == PostQuantumNoticeCapture.signerLimit;
+      final view = QuantumVaultMoveInView(
+        source: QuantumVaultSource.shielded,
+        shieldedText: '0.005', // l10n-ignore: preview amount
+        transparentText: '13.1233120', // l10n-ignore: preview amount
+        amountText: limited ? '0.8' : '0.003',
+        fiatText: limited ? r'$56.00' : r'$0.21',
+        vaultAddress: _vaultAddress,
+        vaultBalance: '0 ZEC', // l10n-ignore: preview amount
+        onSourceChanged: (_) {},
+        onMax: () {},
+        notice: switch (notice) {
+          PostQuantumNoticeCapture.blocked => null,
+          PostQuantumNoticeCapture.checking => VaultAmountNotice(
+            l10n.postQuantumCheckingFee,
+            kind: VaultNoticeKind.checking,
+          ),
+          PostQuantumNoticeCapture.signerLimit => VaultAmountNotice(
+            // l10n-ignore: preview amount
+            l10n.postQuantumSignerLimit('0.12345678 ZEC'),
+            action: l10n.postQuantumUseAmount,
+            onAction: () {},
+          ),
+        },
+      );
+      return notice == PostQuantumNoticeCapture.blocked
+          ? _VaultPrivateQueriesCapture(child: view)
+          : view;
+    },
+  ),
+  mobile: kAppFormFactor == AppFormFactor.mobile,
+);
+
+/// Opens the Private queries explanation over [child], as a refused move does.
+class _VaultPrivateQueriesCapture extends ConsumerStatefulWidget {
+  const _VaultPrivateQueriesCapture({required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<_VaultPrivateQueriesCapture> createState() =>
+      _VaultPrivateQueriesCaptureState();
+}
+
+class _VaultPrivateQueriesCaptureState
+    extends ConsumerState<_VaultPrivateQueriesCapture> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(showVaultPrivateQueriesNotice(context, ref));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+Widget buildPostQuantumDepositNoticeBlockedCapture(BuildContext context) =>
+    buildPostQuantumDepositNoticeCapture(
+      context,
+      PostQuantumNoticeCapture.blocked,
+    );
+
+Widget buildPostQuantumDepositNoticeCheckingCapture(BuildContext context) =>
+    buildPostQuantumDepositNoticeCapture(
+      context,
+      PostQuantumNoticeCapture.checking,
+    );
+
+Widget buildPostQuantumDepositNoticeSignerCapture(BuildContext context) =>
+    buildPostQuantumDepositNoticeCapture(
+      context,
+      PostQuantumNoticeCapture.signerLimit,
+    );
 
 Widget buildPostQuantumBeforeMoveCapture(BuildContext context) =>
     _buildQuantumSafeUseCase(

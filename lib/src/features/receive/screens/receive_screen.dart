@@ -27,6 +27,8 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../quantum_safe/private_retrieval.dart';
+import '../../settings/settings_focus.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
@@ -614,6 +616,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       _usesQuantumSafe ? quantumAddress : null,
     );
     final quantumSafe = _usesQuantumSafe;
+    // Retrying or showing the SDK text can't help: explain and offer Settings.
+    final privateQueries =
+        quantumSafe &&
+        prompt == null &&
+        isPrivateRetrievalRequired(quantumAddress.error);
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe
         ? quantumAddress.isLoading && !quantumAddress.hasValue
@@ -622,7 +629,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final selectedErrorText = isShielded
         ? _errorText
         : quantumSafe
-        ? (prompt == null && quantumAddress.hasError
+        ? (prompt == null && quantumAddress.hasError && !privateQueries
               ? context.l10n.receiveAddressLoadFailed
               : null)
         : _transparentErrorText;
@@ -678,12 +685,19 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           )
                         : null,
                     hardwarePrompt: prompt,
+                    onPrivateQueriesSettings: privateQueries
+                        ? () => openSettingsAt(
+                            context,
+                            ref,
+                            SettingsFocus.privateQueries,
+                          )
+                        : null,
                     onKeyHelp: (signer) => setState(() => _helpSigner = signer),
                     errorText: selectedErrorText,
                     errorDetails: isShielded
                         ? _errorDetails
                         : quantumSafe
-                        ? prompt == null
+                        ? prompt == null && !privateQueries
                               ? quantumAddress.error?.toString()
                               : null
                         : _transparentErrorDetails,

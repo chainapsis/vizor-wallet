@@ -254,6 +254,48 @@ void main() {
     },
   );
 
+  for (final (label, bootstrap) in [
+    ('software', null),
+    ('Keystone', _hardwareBootstrap),
+    ('Ledger', _ledgerBootstrap),
+  ]) {
+    testWidgets(
+      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      (tester) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(true),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+              bonsaiReceiveAddressProvider.overrideWith2(
+                _PrivateQueriesRefused.new,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Transparent'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          findsOneWidget,
+        );
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        expect(find.text(testL10n.commonShowDetails), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_private_queries_settings')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('settings route'), findsOneWidget);
+      },
+    );
+  }
+
   for (final (platform, failure, guidance) in [
     (
       TargetPlatform.macOS,
@@ -1844,6 +1886,10 @@ Widget _receiveHarness({
         path: '/activity',
         builder: (_, _) => const Text('activity route'),
       ),
+      GoRoute(
+        path: '/settings',
+        builder: (_, _) => const Text('settings route'),
+      ),
     ],
   );
 
@@ -1999,6 +2045,19 @@ const _freshTransparentAddress =
     't1freshtransparentaddress222222222222222222222222222222222222';
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
+
+class _PrivateQueriesRefused extends BonsaiReceiveAddressNotifier {
+  _PrivateQueriesRefused(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    StateError(
+      'message: "private retrieval is required, so PQ transparent addresses '
+      'are not sent to the index"',
+    ),
+    StackTrace.current,
+  );
+}
 
 class _MissingLedgerKey extends BonsaiReceiveAddressNotifier {
   _MissingLedgerKey(super.accountUuid);

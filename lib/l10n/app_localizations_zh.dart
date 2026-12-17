@@ -8041,10 +8041,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumEntireBalance => '全部余额';
 
   @override
-  String get postQuantumFeeShortfall => 'ZEC 不足以支付该金额和手续费。';
+  String get postQuantumFeeShortfall => 'ZEC 不足以支付手续费。';
 
   @override
-  String get postQuantumFeeUnavailable => '无法估算手续费。请检查网络连接并重试。';
+  String get postQuantumFeeUnavailable => '无法估算手续费。';
 
   @override
   String get postQuantumFinishingSync => '正在完成同步…';
@@ -8073,14 +8073,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumOpenShort => '打开';
 
   @override
+  String get postQuantumPrivateQueriesBody =>
+      '在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。';
+
+  @override
+  String get postQuantumPrivateQueriesComing => '即将推出';
+
+  @override
+  String get postQuantumPrivateQueriesSettings => '打开设置';
+
+  @override
+  String get postQuantumPrivateQueriesTitle => '保险库的隐私查询即将推出';
+
+  @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';
 
   @override
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
-  String postQuantumSignerLimit(String device, String amount) {
-    return '$device 无法一次签署全部金额。请先转移最多 $amount，然后另行转移剩余部分。';
+  String postQuantumSignerLimit(String amount) {
+    return '单次最多 $amount';
   }
 
   @override
@@ -8095,9 +8108,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
-  String postQuantumUseAmount(String amount) {
-    return '使用 $amount';
-  }
+  String get postQuantumUseAmount => '使用';
 
   @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
@@ -8174,7 +8185,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeBeforeUnderstand => '我了解我的资金将对所有人公开，且从后量子金库提取资产的费用更高。';
 
   @override
-  String get quantumSafeMoveInFailed => '无法准备移动。请稍后再试。';
+  String get quantumSafeMoveInFailed => '无法准备转移。';
 
   @override
   String get quantumSafeMoveInSyncing => '正在完成同步… 完成后即可移动资金。';
@@ -8433,6 +8444,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveLegacy => '传统';
+
+  @override
+  String get receivePostQuantumPrivateQueriesBody => '在此之前，开启隐私查询时无法显示此地址。';
+
+  @override
+  String get receivePostQuantumPrivateQueriesTitle => '后量子地址的隐私查询即将推出';
 
   @override
   String get receivePrepareAddress => '准备地址';
