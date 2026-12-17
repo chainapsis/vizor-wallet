@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_receive_progress.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +49,27 @@ void main() {
       expect(await ble.run(() => ble.exchange(command)), [42, 0x90, 0]);
       expect(await ble.exchange(command), isEmpty);
       expect(packets, 1);
+    },
+  );
+  test(
+    'Ledger Receive advances when Rust starts reading the approved key',
+    () async {
+      final steps = <LedgerReceiveStep>[];
+      final ble = LedgerBonsaiBle(service, () {}, onReceiveStep: steps.add);
+      await ble.run(() async {
+        for (final ins in [0x60, 0x61, 0x62]) {
+          await ble.exchange(
+            LedgerApduCommand(
+              cla: command.cla,
+              ins: ins,
+              p1: 0,
+              p2: 0,
+              data: Uint8List(0),
+            ),
+          );
+        }
+      });
+      expect(steps, [LedgerReceiveStep.approving, LedgerReceiveStep.preparing]);
     },
   );
   test('reconnecting the same device cannot resume an old signature', () async {

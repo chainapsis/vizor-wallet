@@ -611,7 +611,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final prompt = HardwareReceivePrompt.resolve(
       ref,
       activeAccount,
-      _usesQuantumSafe ? quantumAddress.error : null,
+      _usesQuantumSafe ? quantumAddress : null,
     );
     final quantumSafe = _usesQuantumSafe;
     final isShielded = _selectedType == ReceiveAddressType.shielded;

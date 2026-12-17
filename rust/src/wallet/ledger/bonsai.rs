@@ -241,6 +241,10 @@ pub(crate) fn export_account(
 ) -> Result<crate::wallet::keys::HardwareReceiveKey, String> {
     use super::device_account::DeviceAccountKey;
     use crate::wallet::keys;
+    #[cfg(target_os = "macos")]
+    if mobile::exchange_active() {
+        return mobile::export_account(network, account, coin, version, approved);
+    }
     let operation = super::lock_operation()?;
     let device = super::transport::LedgerTransport::connect_ufvk(operation.context())?;
     super::require_readiness_app(&device.current_app()?, version)?;
@@ -727,6 +731,10 @@ pub(crate) fn set_up_keys(
     expected_app_version: &str,
     indices: &[u32],
 ) -> Result<Vec<LedgerBonsaiKey>, String> {
+    #[cfg(target_os = "macos")]
+    if mobile::exchange_active() {
+        return mobile::set_up_keys(account_key, expected_app_version, indices);
+    }
     let operation = super::lock_operation()?;
     let transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
@@ -756,6 +764,18 @@ pub(crate) fn sign_payment(
     payment: Option<&SecondLeg>,
     progress: &dyn Fn(PaymentProgress),
 ) -> Result<Option<Vec<u8>>, String> {
+    #[cfg(target_os = "macos")]
+    if mobile::exchange_active() {
+        return mobile::sign_payment(
+            account_key,
+            expected_app_version,
+            pczt,
+            funding,
+            source,
+            payment,
+            progress,
+        );
+    }
     // Refuse what the device cannot sign before asking for the review.
     commands(pczt, source)?;
     let operation = super::lock_operation()?;
@@ -807,10 +827,12 @@ pub(crate) fn sign_second_leg(
     super::finalize_pczt_full_signing(&leg, &responses)
 }
 
-#[cfg(any(target_os = "ios", target_os = "android", test))]
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos", test))]
 pub(crate) mod mobile;
+#[cfg(any(target_os = "ios", target_os = "android", target_os = "macos"))]
+pub(crate) use mobile::with_exchange;
 #[cfg(any(target_os = "ios", target_os = "android"))]
-pub(crate) use mobile::{export_account, set_up_keys, sign_payment, with_exchange};
+pub(crate) use mobile::{export_account, set_up_keys, sign_payment};
 
 /// The error for a payment that spends more coins than the device reviews.
 pub(crate) fn too_many_inputs(count: usize) -> String {

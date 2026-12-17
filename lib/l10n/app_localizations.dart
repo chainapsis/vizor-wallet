@@ -14732,6 +14732,18 @@ abstract class AppLocalizations {
   /// **'Enable Bluetooth on your phone and Ledger, then unlock your Ledger.'**
   String get receiveHardwareBluetoothBody;
 
+  /// Receive. First Ledger step title when USB and Bluetooth are available.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect your Ledger'**
+  String get receiveHardwareConnect;
+
+  /// Receive. First Ledger step on macOS.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock your Ledger and plug it in via USB or turn on Bluetooth.'**
+  String get receiveHardwareConnectBody;
+
   /// Receive. Heading after the vault address could not be loaded.
   ///
   /// In en, this message translates to:
@@ -14761,6 +14773,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open {appName} on your Ledger, then click {action} in Vizor.'**
   String receiveHardwarePrepareDesktop(String appName, String action);
+
+  /// Receive. Second Ledger step on macOS. {appName} is the Ledger app. {action} is Prepare address.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {appName} on your Ledger. In Vizor, click {action} and choose USB or Bluetooth.'**
+  String receiveHardwarePrepareMac(String appName, String action);
 
   /// Receive. Second mobile Ledger step. {appName} is the device app. {action} is Prepare address.
   ///

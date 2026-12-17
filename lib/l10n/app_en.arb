@@ -11463,6 +11463,14 @@
   "@receiveHardwareBluetoothBody": {
     "description": "Receive. First mobile Ledger step."
   },
+  "receiveHardwareConnect": "Connect your Ledger",
+  "@receiveHardwareConnect": {
+    "description": "Receive. First Ledger step title when USB and Bluetooth are available."
+  },
+  "receiveHardwareConnectBody": "Unlock your Ledger and plug it in via USB or turn on Bluetooth.",
+  "@receiveHardwareConnectBody": {
+    "description": "Receive. First Ledger step on macOS."
+  },
   "receiveHardwareErrorTitle": "Couldn't load your address",
   "@receiveHardwareErrorTitle": {
     "description": "Receive. Heading after the vault address could not be loaded."
@@ -11487,6 +11495,18 @@
   "receiveHardwarePrepareDesktop": "Open {appName} on your Ledger, then click {action} in Vizor.",
   "@receiveHardwarePrepareDesktop": {
     "description": "Receive. Second desktop Ledger step. {appName} is the device app. {action} is Prepare address.",
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      },
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "receiveHardwarePrepareMac": "Open {appName} on your Ledger. In Vizor, click {action} and choose USB or Bluetooth.",
+  "@receiveHardwarePrepareMac": {
+    "description": "Receive. Second Ledger step on macOS. {appName} is the Ledger app. {action} is Prepare address.",
     "placeholders": {
       "appName": {
         "type": "String"

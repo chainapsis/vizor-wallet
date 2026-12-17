@@ -62,7 +62,7 @@ import 'src/features/migration/services/ironwood_migration_background_credential
 import 'src/features/donation/donation_config.dart';
 import 'src/features/donation/screens/donation_screen.dart';
 import 'src/features/ledger/ledger_capability.dart';
-import 'src/features/ledger/widgets/mobile/mobile_ledger_bonsai_host.dart';
+import 'src/features/ledger/widgets/ledger_bonsai_host.dart';
 import 'src/features/ledger/services/ledger_account_service.dart';
 import 'src/features/ledger/services/ledger_operation_recovery.dart';
 import 'src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
@@ -2024,13 +2024,9 @@ class ZcashWalletApp extends ConsumerWidget {
                                               router: router,
                                               child: AppReviewHost(
                                                 router: router,
-                                                child:
-                                                    kAppFormFactor ==
-                                                        AppFormFactor.mobile
-                                                    ? MobileLedgerBonsaiHost(
-                                                        child: child!,
-                                                      )
-                                                    : child!,
+                                                child: LedgerBonsaiHost(
+                                                  child: child!,
+                                                ),
                                               ),
                                             ),
                                           ),

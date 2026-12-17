@@ -230,7 +230,11 @@ pub(super) fn sign_payment(
                 Box::pin(async move { raw })
             }),
             || {
-                device::mobile::sign_payment(
+                #[cfg(not(target_os = "macos"))]
+                use device::mobile::sign_payment as sign_ble;
+                #[cfg(target_os = "macos")]
+                use device::sign_payment as sign_ble;
+                sign_ble(
                     account_key,
                     app_version,
                     pczt,

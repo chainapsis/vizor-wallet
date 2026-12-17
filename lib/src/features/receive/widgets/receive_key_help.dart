@@ -11,6 +11,7 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
 import '../../../providers/account_models.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
+import '../../ledger/ledger_capability.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 
 extension ReceiveKeyHelp on HardwareSignerKind {
@@ -55,6 +56,7 @@ class ReceiveKeyGuide extends ConsumerWidget {
     final steps = signer == HardwareSignerKind.ledger
         ? _ledgerSteps(
             l,
+            ledgerSupportsBluetooth(ref.watch(ledgerTargetPlatformProvider)),
             ledgerZcashAppName(
               ref.watch(rpcEndpointProvider.select((s) => s.networkName)),
             ),
@@ -162,23 +164,27 @@ class ReceiveKeyGuide extends ConsumerWidget {
     ];
   }
 
-  List<_Step> _ledgerSteps(AppLocalizations l, String app) {
+  List<_Step> _ledgerSteps(AppLocalizations l, bool bluetooth, String app) {
     final prepare = l.receivePrepareAddress;
     return [
       if (_mobile)
         _Step(l.receiveHardwareBluetooth, l.receiveHardwareBluetoothBody)
+      else if (bluetooth)
+        _Step(l.receiveHardwareConnect, l.receiveHardwareConnectBody)
       else
         _Step(l.receiveHardwareUsb, l.receiveHardwareUsbBody),
       _Step(
         l.receiveHardwarePrepare,
         _mobile
             ? l.receiveHardwarePrepareMobile(app, prepare)
+            : bluetooth
+            ? l.receiveHardwarePrepareMac(app, prepare)
             : l.receiveHardwarePrepareDesktop(app, prepare),
         [app, prepare],
       ),
       _Step(
         l.receiveHardwareApprove,
-        _mobile
+        _mobile || bluetooth
             ? l.receiveHardwareApproveBluetooth
             : l.receiveHardwareApproveDesktop,
       ),

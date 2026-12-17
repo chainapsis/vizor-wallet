@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../rust/api/ledger.dart' as rust_ledger;
+import '../../providers/account_models.dart';
 import '../../providers/pending_activity_evidence_provider.dart';
 import '../../providers/sync_provider.dart';
 
@@ -41,6 +42,7 @@ class LedgerBonsaiPaymentProgress {
     required this.step,
     this.isSyncing = false,
     this.onCancel,
+    this.transport,
     this.coin = 0,
     this.coins = 0,
     this.coinStartedAt,
@@ -50,6 +52,7 @@ class LedgerBonsaiPaymentProgress {
   final String sendFlowId;
   final bool isSyncing;
   final VoidCallback? onCancel;
+  final LedgerConnectionTransport? transport;
   final rust_ledger.LedgerBonsaiPaymentStep step;
 
   /// The coin being signed, counting from 1, while [step] is `signing`.
@@ -106,10 +109,15 @@ class LedgerBonsaiPaymentProgressNotifier
   /// Forgets the last payment, so a new one shows no step until its first.
   void clear() => state = null;
 
-  void preparing(String sendFlowId, {VoidCallback? onCancel}) {
+  void preparing(
+    String sendFlowId, {
+    VoidCallback? onCancel,
+    LedgerConnectionTransport? transport,
+  }) {
     state = LedgerBonsaiPaymentProgress(
       sendFlowId: sendFlowId,
       onCancel: onCancel,
+      transport: transport,
       step: rust_ledger.LedgerBonsaiPaymentStep.sending,
     );
   }
@@ -134,6 +142,7 @@ class LedgerBonsaiPaymentProgressNotifier
     state = LedgerBonsaiPaymentProgress(
       sendFlowId: sendFlowId,
       step: event.step,
+      transport: previous?.transport,
       coin: event.coin,
       coins: event.coins,
       coinStartedAt: signing ? at : previous?.coinStartedAt,

@@ -13,6 +13,13 @@ pub(crate) fn with_exchange<T>(exchange: Exchange, operation: impl FnOnce() -> T
     EXCHANGE.sync_scope(exchange, operation)
 }
 
+/// macOS also has USB. Route by the operation's scoped callback, never by
+/// connection status: a failed BLE packet must not start a USB request.
+#[cfg(target_os = "macos")]
+pub(super) fn exchange_active() -> bool {
+    EXCHANGE.try_with(|_| ()).is_ok()
+}
+
 struct BleDevice(OperationContext);
 impl Device for BleDevice {
     fn signature_received(&mut self) -> Result<(), String> {

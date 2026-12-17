@@ -1466,8 +1466,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       final guard = secretGuard;
       Future<rust_sync.ExecuteProposalResult> executeOnce() async {
         if (ledgerBonsai) {
-          // Only the USB readiness poll is cancellable here. The mobile picker
-          // owns its cancellation and the native signer owns device review.
+          // The picker owns cancellation on macOS and mobile. USB-only
+          // desktops can cancel the readiness poll before device review.
           var cancelled = false;
           void checkCancelled() {
             if (cancelled) throw const _LedgerPreparationCancelled();
@@ -1493,7 +1493,12 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                     throw const _SendAborted();
                   }
                   checkCancelled();
-                  progress.preparing(args.sendFlowId);
+                  progress.preparing(
+                    args.sendFlowId,
+                    transport: ble == null
+                        ? LedgerConnectionTransport.usb
+                        : LedgerConnectionTransport.bluetooth,
+                  );
                   rust_sync.ExecuteProposalResult? result;
                   try {
                     final events = ble == null
@@ -1537,7 +1542,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
                       ));
                 },
                 checkCancelled: checkCancelled,
-                inlinePicker: kAppFormFactor == AppFormFactor.mobile,
+                // Both signing surfaces render the pending device picker.
+                inlinePicker: true,
               );
         }
         if (Platform.isMacOS && !guard.enabled) {

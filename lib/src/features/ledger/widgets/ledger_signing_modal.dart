@@ -100,6 +100,7 @@ class LedgerSigningModal extends ConsumerWidget {
     this.cancelLabel,
     this.accountUuid,
     this.connectionScope,
+    this.activeTransport,
     this.signingStage,
     this.roundFeeNotice,
     this.roundNumber = 1,
@@ -127,6 +128,7 @@ class LedgerSigningModal extends ConsumerWidget {
   final String? cancelLabel;
   final String? accountUuid;
   final LedgerConnectionScope? connectionScope;
+  final LedgerConnectionTransport? activeTransport;
   final LedgerSigningStage? signingStage;
   final String? roundFeeNotice;
   final int roundNumber;
@@ -148,6 +150,7 @@ class LedgerSigningModal extends ConsumerWidget {
     final account = _ledgerAccount(ref, accountUuid);
     final selection = ref.watch(ledgerDeviceSelectionProvider);
     if (selection != null &&
+        !selection.useBonsaiPicker &&
         selection.accountUuid == accountUuid &&
         account != null) {
       return LedgerAccessRecoveryModal(
@@ -270,11 +273,11 @@ class LedgerSigningModal extends ConsumerWidget {
     final model = progress?.accountUuid == accountUuid
         ? progress?.deviceModel
         : null;
+    final transport = activeTransport ?? connectionScope?.transport;
     final bluetooth =
         ledgerSupportsBluetooth(platform) &&
-        (connectionScope?.transport == LedgerConnectionTransport.bluetooth ||
-            (connectionScope?.transport == null &&
-                account?.ledgerDeviceId != null));
+        (transport == LedgerConnectionTransport.bluetooth ||
+            (transport == null && account?.ledgerDeviceId != null));
     final identity = selected != null
         ? ledgerDeviceLabel(selected)
         : account?.ledgerDeviceName ??

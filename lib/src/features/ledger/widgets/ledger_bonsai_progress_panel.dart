@@ -26,6 +26,7 @@ class LedgerBonsaiSigningModal extends StatelessWidget {
     final payment = progress;
     return LedgerSigningModal(
       accountUuid: accountUuid,
+      activeTransport: payment?.transport,
       phase: switch (payment?.step) {
         LedgerBonsaiPaymentStep.awaitingApproval =>
           LedgerSigningModalPhase.awaitingDevice,

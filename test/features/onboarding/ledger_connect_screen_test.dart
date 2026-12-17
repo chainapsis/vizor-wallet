@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/theme/legacy_material_theme.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
@@ -28,6 +29,7 @@ import 'package:zcash_wallet/src/features/ledger/widgets/ledger_modal_content.da
 import 'package:zcash_wallet/src/features/onboarding/ledger/ledger_connect_screen.dart';
 import 'package:zcash_wallet/src/features/onboarding/ledger/ledger_setup_args.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart' as rust_ledger;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -35,6 +37,105 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 void main() {
+  for (final transport in LedgerConnectionTransport.values) {
+    testWidgets(
+      'custom index shows approval then address preparation over ${transport.name}',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final pending = Completer<LedgerDeviceAccount>();
+        int? requested;
+        Future<LedgerDeviceAccount> connect(int index) {
+          requested = index;
+          return pending.future;
+        }
+
+        await tester.pumpWidget(
+          _harness(
+            network: 'regtest',
+            readiness: const LedgerAppReadinessState.ready('3.13.0'),
+            bleService: _FakeLedgerBleService(),
+            connector: connect,
+            bluetoothConnector: (index, _) => connect(index),
+            importer:
+                ({
+                  required name,
+                  required account,
+                  required birthdayHeight,
+                  required profilePictureId,
+                }) async {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bluetooth = transport == LedgerConnectionTransport.bluetooth;
+        if (bluetooth) {
+          await tester.tap(
+            find.byKey(const ValueKey('ledger_transport_bluetooth')),
+          );
+        }
+
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+
+        await tester.tap(
+          find.byKey(const ValueKey('ledger_advanced_options_disclosure')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('ledger_account_index_field')),
+          '3',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+        await advance();
+        if (bluetooth) {
+          await tester.tap(
+            find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
+          );
+          await advance();
+        }
+        expect(requested, 3);
+        final progress = ProviderScope.containerOf(
+          tester.element(find.byType(AppDesktopPane)),
+          listen: false,
+        ).read(ledgerCombinedExportStepProvider.notifier);
+        progress.update(LedgerCombinedExportStep.approving);
+        await advance();
+        expect(
+          find.text(testL10n.ledgerApproveShareAccountKeysForAccount('4')),
+          findsOneWidget,
+        );
+        progress.update(LedgerCombinedExportStep.preparingAddress);
+        await advance();
+        expect(find.text('Preparing address…'), findsOneWidget);
+        expect(find.text(testL10n.ledgerStepApproveViewingKey), findsNothing);
+        expect(
+          tester
+              .widget<LedgerProcedure>(find.byType(LedgerProcedure))
+              .steps
+              .last
+              .requiresDeviceAction,
+          isFalse,
+        );
+        progress.update(LedgerCombinedExportStep.idle);
+        pending.complete(
+          LedgerDeviceAccount(
+            ufvk: 'approved',
+            seedFingerprint: const [1],
+            accountIndex: 3,
+            appVersion: '3.13.0',
+            transport: transport,
+            receiveKey: 'key',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('birthday-approved'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets(
     'USB waits for the whole approved export and retries a lost connection',
     (tester) async {
@@ -1596,58 +1697,71 @@ void main() {
     }
   }, tags: ['figma-capture']);
 
-  testWidgets('imports the approved Ledger account over macOS Bluetooth', (
-    tester,
-  ) async {
-    await _setDesktopViewport(tester);
-    final ble = _FakeLedgerBleService();
-    LedgerBleDevice? requestedDevice;
+  for (final network in ['main', 'regtest', 'test']) {
+    testWidgets(
+      'imports the approved Ledger account over macOS Bluetooth on $network',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final ble = _FakeLedgerBleService();
+        LedgerBleDevice? requestedDevice;
+        LedgerDeviceAccount? approved;
+        final receiveKey = network == 'main' ? null : 'ble-key';
 
-    await tester.pumpWidget(
-      _harness(
-        connector: (_) => Future.error(StateError('USB should not be used')),
-        bluetoothConnector: (accountIndex, device) async {
-          requestedDevice = device;
-          await ble.requestOpenZcashApp();
-          return LedgerDeviceAccount(
-            ufvk: 'uview-bluetooth',
-            seedFingerprint: const [4, 5, 6],
-            accountIndex: accountIndex,
-            appVersion: '3.9.3',
-            transport: LedgerConnectionTransport.bluetooth,
-            device: device,
-          );
-        },
-        importer:
-            ({
-              required name,
-              required account,
-              required birthdayHeight,
-              required profilePictureId,
-            }) async {},
-        bleService: ble,
-      ),
+        await tester.pumpWidget(
+          _harness(
+            network: network,
+            onBirthday: (account) => approved = account,
+            connector: (_) =>
+                Future.error(StateError('USB should not be used')),
+            bluetoothConnector: (accountIndex, device) async {
+              requestedDevice = device;
+              await ble.requestOpenZcashApp();
+              return LedgerDeviceAccount(
+                ufvk: 'uview-bluetooth',
+                seedFingerprint: const [4, 5, 6],
+                accountIndex: accountIndex,
+                appVersion: '3.13.0',
+                transport: LedgerConnectionTransport.bluetooth,
+                device: device,
+                receiveKey: receiveKey,
+              );
+            },
+            importer:
+                ({
+                  required name,
+                  required account,
+                  required birthdayHeight,
+                  required profilePictureId,
+                }) async {},
+            bleService: ble,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('ledger_transport_bluetooth')),
+        );
+        await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(ble.connectedDeviceId, 'ledger-1');
+        expect(approved?.receiveKey, receiveKey);
+        expect(approved?.transport, LedgerConnectionTransport.bluetooth);
+        expect(ble.openAppCalls, 1);
+        expect(requestedDevice?.model, 'Ledger Flex');
+        expect(find.text('birthday-uview-bluetooth'), findsOneWidget);
+      },
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const ValueKey('ledger_transport_bluetooth')));
-    await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(ble.connectedDeviceId, 'ledger-1');
-    expect(ble.openAppCalls, 1);
-    expect(requestedDevice?.model, 'Ledger Flex');
-    expect(find.text('birthday-uview-bluetooth'), findsOneWidget);
-  });
+  }
 
   for (final (error, message) in [
     (
@@ -1707,6 +1821,7 @@ Widget _harness({
   LedgerAppReadinessState readiness = const LedgerAppReadinessState.idle(),
   LedgerMobileBleService? bleService,
   LedgerOperationCanceller? canceller,
+  String? network,
   TargetPlatform platform = TargetPlatform.macOS,
   AppThemeData theme = AppThemeData.light,
   TextScaler textScaler = TextScaler.noScaling,
@@ -1735,6 +1850,8 @@ Widget _harness({
     overrides: [
       appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
       ledgerTargetPlatformProvider.overrideWithValue(platform),
+      if (network != null)
+        rpcEndpointProvider.overrideWith(() => _Endpoint(network)),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
       ledgerAccountConnectorProvider.overrideWithValue(connector),
       ledgerBluetoothAccountConnectorProvider.overrideWithValue(
@@ -1856,4 +1973,12 @@ class _FakeLedgerBleService implements LedgerMobileBleService {
     stopCalls++;
     await stopGate;
   }
+}
+
+class _Endpoint extends RpcEndpointNotifier {
+  _Endpoint(this.network);
+  final String network;
+
+  @override
+  RpcEndpointConfig build() => defaultRpcEndpointConfig(network);
 }

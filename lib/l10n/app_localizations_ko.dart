@@ -8859,6 +8859,13 @@ class AppLocalizationsKo extends AppLocalizations {
       '휴‍대‍폰‍과 Ledger‍에‍서 Bluetooth‍를 켜‍고 Ledger‍의 잠‍금‍을 푸‍세‍요.';
 
   @override
+  String get receiveHardwareConnect => 'Ledger 연‍결‍하‍기';
+
+  @override
+  String get receiveHardwareConnectBody =>
+      'Ledger 잠‍금‍을 풀‍고 USB 케‍이‍블‍을 연‍결‍하‍거‍나 Bluetooth‍를 켜‍세‍요.';
+
+  @override
   String get receiveHardwareErrorTitle => '주‍소‍를 불‍러‍오‍지 못‍했‍어‍요';
 
   @override
@@ -8875,6 +8882,11 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String receiveHardwarePrepareDesktop(String appName, String action) {
     return 'Ledger‍에‍서 $appName 앱‍을 열‍고 Vizor‍에‍서 $action‍를 클‍릭‍하‍세‍요.';
+  }
+
+  @override
+  String receiveHardwarePrepareMac(String appName, String action) {
+    return 'Ledger‍에‍서 $appName 앱‍을 여‍세‍요. Vizor‍에‍서 $action‍를 클‍릭‍한 뒤 USB 또‍는 Bluetooth‍를 선‍택‍하‍세‍요.';
   }
 
   @override
