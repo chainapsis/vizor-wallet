@@ -10,10 +10,10 @@ ordinary Ledger Zcash app and account export.
   first receive key export](https://github.com/valargroup/app-zcash/pull/40)
   (`GET_VK` mode 2). Version alone cannot distinguish
   compatible firmware.
-- On macOS, choose USB or Bluetooth for an existing account's receiving key
-  or vault payment. Pairing a new Bluetooth device can require a separate
-  viewing-key approval. Select the verified device again when prompted.
-  Importing a new Bonsai account on desktop still requires USB.
+- On macOS, choose USB or Bluetooth to import an account, request a missing
+  receive key or sign a vault payment. When pairing a different Ledger with
+  an existing account, approve the viewing key if prompted, then select the
+  verified device again.
 - Windows and Linux use USB. Desktop debug builds can also use
   [Speculos](speculos.md) with a compatible **Zcash Test** build. Point both
   `VIZOR_LEDGER_SPECULOS_UFVK_API_URL` and
