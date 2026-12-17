@@ -174,6 +174,7 @@ def verify(rows):
                 )
             if row["stage"] in QR_STAGES:
                 require(re.fullmatch("[a-f0-9]{64}", row["qrSha256"]), f"{name} missing QR hash")
+                require(row.get("clipboardVerified") is True, f"{name} unverified QR clipboard")
             if row["stage"] in (*QR_STAGES, "gift"):
                 require(row.get("copied") is True, f"{name} missing clipboard confirmation")
             if row["stage"] in ("pay", "payFresh", "first", "second", "third", "gift"):

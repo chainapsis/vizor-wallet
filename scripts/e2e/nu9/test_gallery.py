@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import os
+import queue
 import subprocess
 import threading
 import unittest
@@ -15,7 +16,14 @@ from evidence import LOGO_FILTER, NAMES, OWNERS, STAGES, check_bundle, check_qr,
 from gallery import CASES
 from package_gallery import CAPTIONS, captions, timestamp
 from qr_video import recover
-from record import click, park_pointer, wait_for_assets
+from record import (
+    check_clipboard,
+    click,
+    copy_and_check,
+    park_pointer,
+    prepare_camera,
+    wait_for_assets,
+)
 from serve import Gallery, interval
 
 
@@ -116,6 +124,62 @@ class GalleryTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 check_qr(bad, event)
+
+    @patch("record.subprocess.check_output")
+    def test_only_public_qr_text_is_read_back_from_the_clipboard(self, read):
+        check_clipboard({"stage": "gift"})
+        read.assert_not_called()
+        address = base64.urlsafe_b64encode(bytes(79)).rstrip(b"=")
+        event = {
+            "stage": "unlock",
+            "bytes": 79,
+            "rank": 0,
+            "qrSha256": hashlib.sha256(address).hexdigest(),
+        }
+        read.return_value = base64.urlsafe_b64encode(b"a" + bytes(78)).rstrip(b"=")
+        with self.assertRaisesRegex(ValueError, "clipboard"):
+            check_clipboard(event)
+        self.assertNotIn("clipboardVerified", event)
+        read.return_value = address
+        check_clipboard(event)
+        self.assertTrue(event["clipboardVerified"])
+        self.assertIn("UTF8_STRING", read.call_args.args[0])
+
+    @patch("record.time.sleep")
+    @patch("record.park_pointer")
+    @patch("record.click")
+    @patch("record.subprocess.check_output")
+    def test_preflight_cannot_verify_the_filmed_copy_or_touch_a_gift(
+        self, read, press, park, sleep
+    ):
+        events = queue.Queue()
+        request = b"zcash:uregtest1receiver?req-pqek=" + base64.urlsafe_b64encode(
+            bytes(1184)
+        ).rstrip(b"=")
+        read.return_value = request
+        event = {
+            "stage": "request",
+            "keyBytes": 1184,
+            "qrSha256": hashlib.sha256(request).hexdigest(),
+            "copy": [700, 800],
+        }
+        with self.assertRaisesRegex(RuntimeError, "public request"):
+            prepare_camera({"stage": "gift"}, events)
+        press.assert_not_called()
+        events.put("NU9_COPIED request")
+        prepare_camera(event, events)
+        park.assert_called_once()
+        sleep.assert_called_once()
+        self.assertNotIn("clipboardVerified", event)
+        self.assertNotIn("copied", event)
+        events.put("NU9_COPIED short")
+        with self.assertRaisesRegex(RuntimeError, "did not confirm"):
+            copy_and_check(event, events)
+        events.put("NU9_COPIED request")
+        copy_and_check(event, events)
+        self.assertEqual(read.call_count, 2)
+        self.assertTrue(event["clipboardVerified"])
+        self.assertTrue(event["copied"])
 
     def test_short_qr_carries_the_confirmed_rank_in_wire_order(self):
         event = {"stage": "unlock", "bytes": 79, "rank": 258}

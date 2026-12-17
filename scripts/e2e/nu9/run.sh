@@ -27,7 +27,7 @@ if [[ ! -x "$zig/tools/zig" || ! -f "$pir/crates/regtest/src/lib.rs" ]]; then
     echo "Set ZIGGURA_DIR and IRONWOOD_PIR_DIR to the two NU9 sources. See --help." >&2
     exit 1
 fi
-tools=(fvm cargo ffmpeg xvfb-run xdotool dbus-run-session python3)
+tools=(fvm cargo ffmpeg xvfb-run xdotool xclip dbus-run-session python3)
 if [[ $# == 0 ]]; then tools+=(ffprobe zbarimg); fi
 for cmd in "${tools[@]}"; do
     command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }
@@ -43,15 +43,17 @@ fi
 cargo +1.97.1 build --locked --manifest-path rust/nu9/Cargo.toml --target-dir build/nu9/target
 fvm flutter pub get --enforce-lockfile
 # Height 1 here is Vizor’s existing NU6.3 setting. Modern Ziggura activates
-# NU9 at 256, checked independently by the Rust host and wallet.
+# NU9 at 256, checked independently by the Rust host and wallet. Use AOT
+# for capture so the first click and toast cannot trigger JIT compilation.
 CMAKE_POLICY_VERSION_MINIMUM=3.5 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=12 \
-    fvm flutter build linux --debug --no-pub -t lib/nu9_regtest.dart \
+    fvm flutter build linux --profile --no-pub -t lib/nu9_regtest.dart \
+        --dart-define=VIZOR_NU9_RECORDING=true \
         --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
         --dart-define=VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true \
         --dart-define=VIZOR_DEEPLINK_BASE_URL=https://example.invalid \
         --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=1
-install -Dm755 build/nu9/target/debug/vizor-nu9 build/linux/x64/debug/bundle/libexec/vizor-nu9
-install -Dm644 lib/src/features/nu9/copy.json build/linux/x64/debug/bundle/libexec/nu9.json
+install -Dm755 build/nu9/target/debug/vizor-nu9 build/linux/x64/profile/bundle/libexec/vizor-nu9
+install -Dm644 lib/src/features/nu9/copy.json build/linux/x64/profile/bundle/libexec/nu9.json
 unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 export XDG_CURRENT_DESKTOP=X11 GTK_USE_PORTAL=0 RAYON_NUM_THREADS=10 GDK_BACKEND=x11
 export LIBGL_ALWAYS_SOFTWARE=1 GDK_SCALE=1 NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost

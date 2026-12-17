@@ -1,6 +1,7 @@
 """Drive the real desktop wallet on a dedicated Xvfb display. Never record the host desktop."""
 
 import argparse
+import hashlib
 import json
 import os
 import queue
@@ -11,11 +12,11 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from evidence import LOGO_FILTER, stem, verify
+from evidence import LOGO_FILTER, QR_STAGES, check_qr, stem, verify
 from stack import live, stop
 
 ROOT = Path(__file__).resolve().parents[3]
-BUNDLE = ROOT / "build/linux/x64/debug/bundle"
+BUNDLE = ROOT / "build/linux/x64/profile/bundle"
 
 
 def capture(loglevel="error"):
@@ -118,6 +119,41 @@ def click(point):
     )
 
 
+def check_clipboard(event):
+    """Read back public QR text on the disposable X display. Never read a gift."""
+    if event["stage"] not in QR_STAGES:
+        return
+    data = subprocess.check_output(
+        ["xclip", "-selection", "clipboard", "-out", "-target", "UTF8_STRING"], timeout=5
+    )
+    check_qr(data, event)
+    if hashlib.sha256(data).hexdigest() != event["qrSha256"]:
+        raise ValueError("clipboard and displayed address differ")
+    event["clipboardVerified"] = True
+
+
+def copy_and_check(event, events):
+    click(event["copy"])
+    if events.get(timeout=10) != "NU9_COPIED " + event["stage"]:
+        raise RuntimeError("wallet did not confirm the copy")
+    check_clipboard(event)
+    event["copied"] = True
+
+
+def prepare_camera(event, events):
+    """Check clipboard support and warm the first animated toast before filming.
+
+    On a cold Xvfb software renderer the first fade can block presentation
+    for several hundred milliseconds. Exercise only the public request and
+    discard this probe. The recorded copy must pass the same checks again.
+    """
+    if event["stage"] != "request":
+        raise RuntimeError("expected the public request first")
+    copy_and_check(event.copy(), events)
+    park_pointer()
+    time.sleep(3.2)  # let the initial toast enter, rest and leave
+
+
 def dwell(stage):
     if stage == "request":
         return 7.2  # two entire 13-part cycles plus decoder/recording margin
@@ -175,6 +211,10 @@ def drive(services, args, folder, resources):
                     "NU9_FAILED" in line
                     or "EXCEPTION CAUGHT" in line
                     or "Unhandled Exception" in line
+                    # The Linux single-instance guard can open a blocking
+                    # dialog before Flutter starts. Leave its owner alone.
+                    or "is already running in another session." in line
+                    or "could not safely open wallet storage." in line
                 ):
                     events.put(False)
         events.put(False)
@@ -197,6 +237,8 @@ def drive(services, args, folder, resources):
             time.sleep(1.05)
             if not frames:
                 wait_for_assets()
+                if recording:
+                    prepare_camera(event, events)
             if recording:
                 video = begin(folder / (stem(case) + ".mp4"))
                 resources.callback(stop, video)
@@ -211,10 +253,7 @@ def drive(services, args, folder, resources):
         elif "action" in event:
             time.sleep(dwell(event["stage"]))
         if "copy" in event:
-            click(event["copy"])
-            if events.get(timeout=10) != "NU9_COPIED " + event["stage"]:
-                raise RuntimeError("wallet did not confirm the copy")
-            event["copied"] = True
+            copy_and_check(event, events)
             time.sleep(1.9 if recording else 0.25)
         if "feeInfo" in event:
             click(event["feeInfo"])

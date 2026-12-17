@@ -24,12 +24,15 @@ int _paymentAmount(Scenario scenario) => switch (scenario) {
 };
 
 void checkRegtest() {
-  if (!kDebugMode ||
+  // Compile the recording ahead of time. JIT compilation of the first
+  // desktop click can block the QR playback clock for several frames.
+  const recording = kProfileMode && bool.fromEnvironment('VIZOR_NU9_RECORDING');
+  if ((!kDebugMode && !recording) ||
       !Platform.isLinux ||
       kZcashDefaultNetworkName != _network ||
       !kPaymentLinkRegtestEnabled ||
       !Platform.environment.containsKey('VIZOR_NU9_SOCKET')) {
-    throw StateError('Requires an isolated NU9 Linux debug regtest session.');
+    throw StateError('Requires an isolated NU9 Linux regtest session.');
   }
 }
 
