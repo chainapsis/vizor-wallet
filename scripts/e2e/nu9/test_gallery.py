@@ -163,6 +163,8 @@ class GalleryTests(unittest.TestCase):
             frames[:30] + frames[36:],
             frames[:25] + [b"UR:BYTES/11-13/CHANGED"] + frames[26:],
             [p for p in parts for _ in range(8)],
+            # A copy action that interrupts the clock after two good cycles.
+            frames + [parts[-1]] * 9 + [b"UR:BYTES/2-13/ABC"] * 6,
         ):
             with self.assertRaises(ValueError):
                 recover(bad, event, "worker")

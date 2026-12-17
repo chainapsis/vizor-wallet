@@ -1,8 +1,43 @@
 part of 'screen.dart';
 
-class _Receive extends StatelessWidget {
+class _Receive extends StatefulWidget {
   const _Receive(this.screen);
   final Nu9Screen screen;
+
+  @override
+  State<_Receive> createState() => _ReceiveState();
+}
+
+class _ReceiveState extends State<_Receive> {
+  Nu9Screen get screen => widget.screen;
+  late List<String> _parts;
+  late KeystoneQrSizing _sizing;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCode();
+  }
+
+  @override
+  void didUpdateWidget(_Receive oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (screen.stage != oldWidget.screen.stage ||
+        !identical(screen.data, oldWidget.screen.data)) {
+      _loadCode();
+    }
+  }
+
+  void _loadCode() {
+    if (!screen.stage.isQr) return;
+    // Keystone caches the rendered symbols by list identity. A fresh cast
+    // view or sizing pass when Copy changes the presenter state can stall
+    // playback long enough for a camera to miss a fragment.
+    _parts = screen.stage == Stage.request
+        ? List<String>.unmodifiable(screen.data['frames'] as List)
+        : [receiveText(screen.stage, screen.data)];
+    _sizing = KeystoneQrSizing.fromParts(_parts);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,10 +79,7 @@ class _Receive extends StatelessWidget {
         : context.demo(DemoLabel.shortReady);
     // Let the column grow when rounding the pitch up and adding the four
     // quiet modules would otherwise push the pattern below 360 logical px.
-    final parts = request
-        ? (screen.data['frames'] as List).cast<String>()
-        : [text];
-    final size = KeystoneQrSizing.fromParts(parts).sizeForPattern(
+    final size = _sizing.sizeForPattern(
       request ? 360 : 270,
       MediaQuery.devicePixelRatioOf(context),
     );
@@ -69,7 +101,7 @@ class _Receive extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             KeystoneSigningQr(
               phase: KeystonePcztQrStagePhase.ready,
-              urParts: parts,
+              urParts: _parts,
               error: null,
               focusTitle: title,
               caption: _Hint(context.demo(DemoLabel.animated)),
@@ -78,7 +110,7 @@ class _Receive extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             KeystonePcztQrStage(
               phase: KeystonePcztQrStagePhase.ready,
-              urParts: parts,
+              urParts: _parts,
               error: null,
               wholePixelModules: true,
               size: size,

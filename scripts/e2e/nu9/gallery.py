@@ -157,7 +157,7 @@ def inspect_video(path):
     }
 
 
-def keyframe(video, image, event):
+def keyframe(video, image, event, until):
     # The screen stays visible at least three seconds. Capture after animation.
     run(
         "ffmpeg",
@@ -184,7 +184,7 @@ def keyframe(video, image, event):
     if event["stage"] in QR_STAGES:
         decoded = run("zbarimg", "--set", "qrcode.binary=1", "--raw", "--nodbus", "-q", image)
         require(decoded.endswith(b"\n"), f"undecodable poster {image.name}")
-        return verify_code(video, event, decoded[:-1])
+        return verify_code(video, event, decoded[:-1], until)
 
 
 def measurements(number, events):
@@ -292,7 +292,7 @@ def card(case):
             else "Still · "
         )
         codes += (
-            f"<p>{timing}{code['framesChecked']} video frames checked<br>"
+            f"<p>{timing}{code['framesChecked']} video frames checked in {code['secondsChecked']:.2f} s<br>"
             f"QR version {code['version']}-{code['level']} · {code['pitch']} px per module · "
             f"{code['pattern']} px pattern · {code['quietModules']}-module quiet zone</p>"
             f"<div>{caption} SHA-256<code>{code['sha256']}</code></div>"
@@ -335,10 +335,11 @@ def render(source, dest):
         shutil.copyfile(video, dest / video.name)
         stills = []
         codes = []
-        for event, label in zip(events, names.split("|"), strict=True):
+        stops = [e["time"] for e in events[1:]] + [info["frames"] / 30]
+        for event, label, until in zip(events, names.split("|"), stops, strict=True):
             suffix = "" if event["stage"] == poster else "-" + event["stage"]
             name = f"keyframes/{stem(number)}{suffix}.webp"
-            code = keyframe(video, dest / name, event)
+            code = keyframe(video, dest / name, event, until)
             if code:
                 codes.append(code)
             stills.append(

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import re
 import subprocess
 from dataclasses import dataclass
@@ -175,25 +176,35 @@ def recover(readings, event, worker):
     return {"parts": total, "cyclesVerified": 2, "meanIntervalMs": round(average, 2)}
 
 
-def verify_code(video, event, poster, worker=WORKER):
+def verify_code(video, event, poster, until, worker=WORKER):
     animated = event["stage"] == "request"
-    frames = 198 if animated else 90
+    # Check the whole time the code is visible, including the copy action
+    # and its toast. The next step timestamp includes a short settling delay.
+    frames = round(until * FPS) - math.ceil(event["time"] * FPS)
+    require(0 < frames <= 30 * FPS, "invalid QR time window")
     cache = {}
     readings = []
+    ended = False
     for frame in samples(video, event["time"], frames):
         if not readings:
             symbol = locate(frame)
             if animated:
                 require(symbol.pitch * symbol.count >= 360, "request data pattern below 360 px")
         square = symbol.crop(frame).translate(BINARY)
+        if square[: symbol.size].count(255) < symbol.size // 2:
+            ended = True
+            continue
+        require(not ended, "QR vanished during playback")
         # Repeated raster frames share the same module and decoder checks.
         if square not in cache:
             cache[square] = decode_image(square, symbol)
         readings.append(cache[square])
+    require(len(readings) >= (6 if animated else 3) * FPS, "QR was visible too briefly")
     require(poster in readings, "poster QR not found in video")
     result = {
         "stage": event["stage"],
-        "framesChecked": frames,
+        "framesChecked": len(readings),
+        "secondsChecked": round(len(readings) / FPS, 3),
         "version": symbol.version,
         "level": "M",
         "pitch": symbol.pitch,

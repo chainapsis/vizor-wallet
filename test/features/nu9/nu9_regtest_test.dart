@@ -82,6 +82,8 @@ Widget _app(
   String language = 'en',
   VoidCallback? register,
   VoidCallback? copied,
+  Evidence? snapshot,
+  bool confirmed = false,
   Future<ShareResult> Function(ShareParams)? share,
 }) => ProviderScope(
   overrides: [privacyModeProvider.overrideWith(RegtestPrivacy.new)],
@@ -99,7 +101,7 @@ Widget _app(
       home: Nu9Screen(
         scenario: scenario,
         step: scenario.steps.indexOf(stage),
-        data: _example(stage),
+        data: snapshot ?? _example(stage),
         onNext: () {},
         actionKey: _primary,
         copyKey: _copy,
@@ -107,7 +109,7 @@ Widget _app(
         onCopied: copied ?? () {},
         share: share ?? (_) async => ShareResult.unavailable,
         copyGift: () async {},
-        copied: false,
+        copied: confirmed,
         busy: false,
       ),
     ),
@@ -330,6 +332,32 @@ void main() {
     expect(find.text('Address verified'), findsOneWidget);
     expect(tester.getCenter(find.text('To')), before);
   });
+
+  testWidgets(
+    'copy confirmation keeps the same Keystone playback and symbol cache',
+    (tester) async {
+      await _desktop(tester);
+      final data = _example(Stage.request);
+      Widget app(bool confirmed) => _app(
+        Scenario.full,
+        Stage.request,
+        snapshot: data,
+        confirmed: confirmed,
+      );
+      KeystonePcztQrStage code() => tester.widget<KeystonePcztQrStage>(
+        find.byKey(const ValueKey('keystone_qr_normal')),
+      );
+      await tester.pumpWidget(app(false));
+      final original = code();
+      await tester.pump(keystoneQrFrameInterval);
+      final index = original.playback!.value;
+      await tester.pumpWidget(app(true));
+      expect(code().urParts, same(original.urParts));
+      expect(code().playback, same(original.playback));
+      await tester.pump(keystoneQrFrameInterval);
+      expect(code().playback!.value, index + 1);
+    },
+  );
 
   testWidgets(
     'copy and share transfer the exact public text and confirm the action',
