@@ -161,6 +161,12 @@ impl EnhancementSession {
         should_exit: &(impl Fn() -> bool + Sync),
     ) -> Result<bool, SyncError> {
         self.policy.configure_db(db);
+        // Use retained payloads before taking the network work snapshot.
+        if let Err(error) =
+            payload::local::recover_shared_sends(db, &self.db_path, self.network, should_exit)
+        {
+            log::warn!("sync: shared payment recovery deferred: {error}");
+        }
         // The private work as it stands before any reply at this drain point.
         // The work replies add waits for the next block: whether more
         // lookups follow, now or after a restart at this tip, must not

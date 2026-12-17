@@ -66,7 +66,15 @@ The entire sync loop runs in Rust (`rust/src/wallet/sync_engine/mod.rs`). A sing
    checkpoints and prunes only some of them once inserts begin: about 1.4
    million Ironwood rows after a full restore, or about 1,600 with the history
    skip above, against 784 with the pruning.
-5. Enhancement: process each work queue separately. Status observations come
+5. Enhancement: before routing requests, try to restore missing sent records
+   for mined Ironwood payments between wallet accounts. Deleting the sender
+   can leave the transaction with the recipient. After reimport, the scan
+   rediscovers the spent note. If the complete transaction is queued and
+   stored locally, the wallet can decrypt it again without a network lookup.
+   This also works for requests from an earlier policy generation. It never
+   renews their network authorization. See the
+   [enhancement guide](../rust/src/wallet/sync_engine/enhancement/README.md#local-shared-payments).
+   Status observations come
    from `transaction_status_work()`, which routes each obligation to public
    `GetTransaction` or private Status PIR. Payload recovery comes from
    `transaction_enhancement_work()`. `transaction_data_requests()` feeds only
