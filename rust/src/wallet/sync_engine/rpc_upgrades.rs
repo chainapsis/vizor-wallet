@@ -396,7 +396,7 @@ async fn resolve_with_policy(
         )
         .await?;
         let height =
-            u32::try_from(tip.height).map_err(|_| SyncError::parse("invalid payment tip"))?;
+            u32::try_from(tip.height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
         let (tip_height, payment) = match client
             .fetch_payment_branch_at_tip(&network, height.into())
             .await
