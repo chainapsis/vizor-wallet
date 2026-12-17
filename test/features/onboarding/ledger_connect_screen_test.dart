@@ -37,6 +37,105 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../figma_compare/figma_compare_font_loader.dart';
 
 void main() {
+  for (final transport in LedgerConnectionTransport.values) {
+    testWidgets(
+      'custom index shows approval then address preparation over ${transport.name}',
+      (tester) async {
+        await _setDesktopViewport(tester);
+        final pending = Completer<LedgerDeviceAccount>();
+        int? requested;
+        Future<LedgerDeviceAccount> connect(int index) {
+          requested = index;
+          return pending.future;
+        }
+
+        await tester.pumpWidget(
+          _harness(
+            network: 'regtest',
+            readiness: const LedgerAppReadinessState.ready('3.13.0'),
+            bleService: _FakeLedgerBleService(),
+            connector: connect,
+            bluetoothConnector: (index, _) => connect(index),
+            importer:
+                ({
+                  required name,
+                  required account,
+                  required birthdayHeight,
+                  required profilePictureId,
+                }) async {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bluetooth = transport == LedgerConnectionTransport.bluetooth;
+        if (bluetooth) {
+          await tester.tap(
+            find.byKey(const ValueKey('ledger_transport_bluetooth')),
+          );
+        }
+
+        Future<void> advance() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+
+        await tester.tap(
+          find.byKey(const ValueKey('ledger_advanced_options_disclosure')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('ledger_account_index_field')),
+          '3',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('ledger_connect_button')));
+        await advance();
+        if (bluetooth) {
+          await tester.tap(
+            find.byKey(const ValueKey('ledger_desktop_ble_device_ledger-1')),
+          );
+          await advance();
+        }
+        expect(requested, 3);
+        final progress = ProviderScope.containerOf(
+          tester.element(find.byType(AppDesktopPane)),
+          listen: false,
+        ).read(ledgerCombinedExportStepProvider.notifier);
+        progress.update(LedgerCombinedExportStep.approving);
+        await advance();
+        expect(
+          find.text(testL10n.ledgerApproveShareAccountKeysForAccount('4')),
+          findsOneWidget,
+        );
+        progress.update(LedgerCombinedExportStep.preparingAddress);
+        await advance();
+        expect(find.text('Preparing address…'), findsOneWidget);
+        expect(find.text(testL10n.ledgerStepApproveViewingKey), findsNothing);
+        expect(
+          tester
+              .widget<LedgerProcedure>(find.byType(LedgerProcedure))
+              .steps
+              .last
+              .requiresDeviceAction,
+          isFalse,
+        );
+        progress.update(LedgerCombinedExportStep.idle);
+        pending.complete(
+          LedgerDeviceAccount(
+            ufvk: 'approved',
+            seedFingerprint: const [1],
+            accountIndex: 3,
+            appVersion: '3.13.0',
+            transport: transport,
+            receiveKey: 'key',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('birthday-approved'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets(
     'USB waits for the whole approved export and retries a lost connection',
     (tester) async {

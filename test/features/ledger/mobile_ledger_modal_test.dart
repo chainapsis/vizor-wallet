@@ -135,6 +135,7 @@ void main() {
         fixture.FakeAccounts(
           initial: fixture.account.copyWith(ledgerDeviceId: fixture.device.id),
         ),
+        bonsai: true,
         platform: TargetPlatform.iOS,
       );
       addTearDown(c.dispose);

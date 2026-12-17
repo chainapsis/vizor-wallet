@@ -278,6 +278,27 @@ void main() {
   }
 
   test(
+    'macOS mainnet BLE only exports the viewing key for a custom index',
+    () async {
+      final c = containerFor(
+        '3.13.0',
+        combined: true,
+        platform: TargetPlatform.macOS,
+      );
+      api.completePlan();
+      final account = await c.read(ledgerBluetoothAccountConnectorProvider)(
+        3,
+        _device,
+      );
+      expect(account.accountIndex, 3);
+      expect(account.receiveKey, isNull);
+      expect(api.combinedCalls, 0);
+      expect(api.planRequested.isCompleted, isTrue);
+      expect(api.exportedAppVersion, isNull);
+    },
+  );
+
+  test(
     'a hardware build keeps ordinary mainnet imports on the standard path',
     () async {
       final container = containerFor('3.13.0', combined: true);

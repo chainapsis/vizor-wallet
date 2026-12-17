@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/ledger.dart' as rust;
 import '../ledger_capability.dart';
 import 'ledger_app_readiness_service.dart';
@@ -92,6 +93,11 @@ class LedgerBonsaiTransport {
     void Function()? checkCancelled,
   }) async {
     ref.read(ledgerStaticCapabilityProvider).requireSupported();
+    if (!ledgerSupportsBonsaiNetwork(
+      ref.read(rpcEndpointProvider).networkName,
+    )) {
+      throw UnsupportedError('Ledger Bonsai unavailable on this network');
+    }
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
     final platform = ref.read(ledgerTargetPlatformProvider);
     if (!ledgerSupportsBluetooth(platform)) {

@@ -211,6 +211,13 @@ class LedgerCapability {
   }
 }
 
+/// Ledger Bonsai uses the Zcash Test app and coin type 1.
+bool ledgerSupportsBonsaiNetwork(String networkName) =>
+    switch (zcashNetworkFromName(networkName)) {
+      ZcashNetwork.regtest || ZcashNetwork.testnet => true,
+      ZcashNetwork.mainnet => false,
+    };
+
 /// What this build lets a Ledger do on [networkName]. Mainnet only, except that
 /// a build with hardware vault signing ([bonsaiHardware]) also supports USB or Bluetooth
 /// on Regtest, and on Testnet when it serves a Bonsai Testnet

@@ -20,6 +20,32 @@ import 'ledger_pairing_recovery_test.dart' as fixture;
 
 void main() {
   for (final discovery in [true, false]) {
+    test(
+      'mainnet refuses Bonsai before connecting (discovery=$discovery)',
+      () async {
+        final c = ProviderContainer(
+          overrides: [
+            rpcEndpointProvider.overrideWith(fixture.FakeRpc.new),
+            ledgerStaticCapabilityProvider.overrideWithValue(
+              const LedgerCapability.supported(),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        await expectLater(
+          c
+              .read(ledgerBonsaiTransportProvider)
+              .run<void>(
+                'a',
+                (_, _) async =>
+                    fail('Must not request Ledger keys or signatures'),
+                discovery: discovery,
+              )
+              .timeout(const Duration(seconds: 2)),
+          throwsUnsupportedError,
+        );
+      },
+    );
     for (final transport in [...LedgerConnectionTransport.values, null]) {
       testWidgets(
         'macOS Bonsai ${discovery ? "key request" : "signing"} with ${transport?.name ?? "cancel"}',
@@ -33,7 +59,9 @@ void main() {
           final checks = <LedgerConnectionTransport>[];
           final c = ProviderContainer(
             overrides: [
-              rpcEndpointProvider.overrideWith(fixture.FakeRpc.new),
+              rpcEndpointProvider.overrideWith(
+                () => fixture.FakeRpc("regtest"),
+              ),
               ledgerStaticCapabilityProvider.overrideWithValue(
                 const LedgerCapability.supported(),
               ),

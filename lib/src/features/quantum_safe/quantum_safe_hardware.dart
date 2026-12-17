@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/account_models.dart';
 import '../../rust/api/sync.dart' as rust_sync;
 import '../ledger/ledger_capability.dart'
-    show ledgerSupportsUsb, isLedgerMobilePlatform;
+    show ledgerSupportsBonsaiNetwork, ledgerSupportsUsb, isLedgerMobilePlatform;
 
 /// Whether this build signs Quantum vault payments with a hardware wallet. Only
 /// a build of the Rust library with the `bonsai-hardware` feature does (on by
@@ -36,6 +36,6 @@ bool quantumSafeAccountSupported(
         (bonsaiHardware &&
             (account.isKeystone ||
                 (account.isLedger &&
-                    networkName != 'main' &&
+                    ledgerSupportsBonsaiNetwork(networkName) &&
                     (ledgerSupportsUsb(defaultTargetPlatform) ||
                         isLedgerMobilePlatform(defaultTargetPlatform))))));

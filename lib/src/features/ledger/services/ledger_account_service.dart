@@ -203,7 +203,7 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
       : null;
   final combined =
       newAccount &&
-      networkName != 'main' &&
+      ledgerSupportsBonsaiNetwork(networkName) &&
       ledgerCanRequestBonsaiKey(appVersion) &&
       ref.read(bonsaiConfiguredProvider) &&
       ref.read(bonsaiHardwareEnabledProvider);
