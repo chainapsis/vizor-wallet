@@ -698,39 +698,48 @@ class _PrivateQueriesPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors, l = context.l10n;
+    // The card is a fixed square; larger text scrolls rather than clipping.
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    final body = mobile ? AppTypography.bodyMedium : AppTypography.bodySmall;
     return Center(
       key: const ValueKey('receive_private_queries_placeholder'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppIcon(AppIcons.warningCircle, size: 28, color: c.icon.muted),
-          const SizedBox(height: AppSpacing.s),
-          Text(
-            l.receivePostQuantumPrivateQueries,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodyMedium.copyWith(color: c.text.secondary),
-          ),
-          // The vault notice's text action, with room for a 24pt target.
-          AppTappable(
-            key: const ValueKey('receive_private_queries_settings'),
-            onTap: onSettings,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xs,
-                vertical: AppSpacing.xs,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l.receivePostQuantumPrivateQueriesTitle,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                fontWeight: FontWeight.w600,
+                color: c.text.accent,
               ),
-              child: Text(
-                l.navSettings,
-                style: AppTypography.bodyMedium.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: c.text.accent,
-                  decoration: TextDecoration.underline,
-                  decorationColor: c.text.accent,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              l.receivePostQuantumPrivateQueriesBody,
+              textAlign: TextAlign.center,
+              style: body.copyWith(color: c.text.secondary),
+            ),
+            // The vault notice's text action, with room for a 24pt target.
+            AppTappable(
+              key: const ValueKey('receive_private_queries_settings'),
+              onTap: onSettings,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Text(
+                  l.postQuantumPrivateQueriesSettings,
+                  style: AppTypography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: c.text.accent,
+                    decoration: TextDecoration.underline,
+                    decorationColor: c.text.accent,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

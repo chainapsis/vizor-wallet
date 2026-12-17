@@ -695,15 +695,18 @@ void main() {
       await tester.tap(find.text('Transparent'));
       await _settle(tester);
       expect(
-        find.text(testL10n.receivePostQuantumPrivateQueries),
+        find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
         findsOneWidget,
       );
       expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
       expect(find.text(testL10n.commonRetry), findsNothing);
       expect(find.text(testL10n.commonShowDetails), findsNothing);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_private_queries_settings')),
+      final settings = find.byKey(
+        const ValueKey('receive_private_queries_settings'),
       );
+      await tester.ensureVisible(settings);
+      await _settle(tester);
+      await tester.tap(settings);
       await _settle(tester);
       expect(find.text('Settings screen'), findsOneWidget);
     },

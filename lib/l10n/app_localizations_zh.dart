@@ -8073,7 +8073,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumOpenShort => '打开';
 
   @override
-  String get postQuantumPrivateQueriesBlocked => '暂无法隐私检查保险库。';
+  String get postQuantumPrivateQueriesBody =>
+      '在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。';
+
+  @override
+  String get postQuantumPrivateQueriesSettings => '打开设置';
+
+  @override
+  String get postQuantumPrivateQueriesTitle => '保险库的隐私查询即将推出';
 
   @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';
@@ -8436,7 +8443,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
-  String get receivePostQuantumPrivateQueries => '暂无法以隐私方式检查后量子地址。';
+  String get receivePostQuantumPrivateQueriesBody => '在此之前，开启隐私查询时无法显示此地址。';
+
+  @override
+  String get receivePostQuantumPrivateQueriesTitle => '后量子地址的隐私查询即将推出';
 
   @override
   String get receivePrepareAddress => '准备地址';

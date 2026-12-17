@@ -14318,11 +14318,23 @@ abstract class AppLocalizations {
   /// **'Open'**
   String get postQuantumOpenShort;
 
-  /// Vault deposit and withdrawal. The vault can’t be checked while Private queries is on, so nothing can move yet; a Settings action follows on the same line. Do not tell the user to turn the setting off. One line in the amount card at the mobile width; keep it short.
+  /// Vault deposit and withdrawal dialog or sheet shown when Private queries blocked the move. Do not tell the user the setting is wrong; offer turning it off only as a way to move now.
   ///
   /// In en, this message translates to:
-  /// **'Can’t check privately yet.'**
-  String get postQuantumPrivateQueriesBlocked;
+  /// **'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.'**
+  String get postQuantumPrivateQueriesBody;
+
+  /// Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get postQuantumPrivateQueriesSettings;
+
+  /// Title of the vault dialog or sheet shown when Private queries blocked a deposit or withdrawal.
+  ///
+  /// In en, this message translates to:
+  /// **'Private queries for the vault are coming'**
+  String get postQuantumPrivateQueriesTitle;
 
   /// Post-quantum vault: postQuantumProtected. Figma-authored UI copy.
   ///
@@ -14936,11 +14948,17 @@ abstract class AppLocalizations {
   /// **'Legacy'**
   String get receiveLegacy;
 
-  /// Receive, Post-quantum transparent tab: shown in place of the QR code when Private queries is on, because the address can't be checked privately yet. A Settings button follows. Do not tell the user to turn the setting off.
+  /// Receive, Post-quantum tab, in place of the QR code under the title while Private queries is on. Keep it short: the card has a fixed height.
   ///
   /// In en, this message translates to:
-  /// **'Post-quantum addresses can’t be checked privately yet.'**
-  String get receivePostQuantumPrivateQueries;
+  /// **'Until then, this address can’t be shown while Private queries is on.'**
+  String get receivePostQuantumPrivateQueriesBody;
+
+  /// Receive, Post-quantum tab: title in place of the QR code while Private queries is on. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'Private queries for post-quantum addresses are coming'**
+  String get receivePostQuantumPrivateQueriesTitle;
 
   /// Button to start a user-approved Ledger address request.
   ///

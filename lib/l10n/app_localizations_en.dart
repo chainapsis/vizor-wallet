@@ -8727,7 +8727,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumOpenShort => 'Open';
 
   @override
-  String get postQuantumPrivateQueriesBlocked => 'Can’t check privately yet.';
+  String get postQuantumPrivateQueriesBody =>
+      'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.';
+
+  @override
+  String get postQuantumPrivateQueriesSettings => 'Open settings';
+
+  @override
+  String get postQuantumPrivateQueriesTitle =>
+      'Private queries for the vault are coming';
 
   @override
   String get postQuantumProtected => 'Protected by Bonsai keys';
@@ -9117,8 +9125,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveLegacy => 'Legacy';
 
   @override
-  String get receivePostQuantumPrivateQueries =>
-      'Post-quantum addresses can’t be checked privately yet.';
+  String get receivePostQuantumPrivateQueriesBody =>
+      'Until then, this address can’t be shown while Private queries is on.';
+
+  @override
+  String get receivePostQuantumPrivateQueriesTitle =>
+      'Private queries for post-quantum addresses are coming';
 
   @override
   String get receivePrepareAddress => 'Prepare address';

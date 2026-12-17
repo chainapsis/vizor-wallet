@@ -31,8 +31,7 @@ import 'quantum_vault_screens.dart' show QuantumVaultSource;
 
 const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
-/// `blocked`: only a setting change clears it, so Continue stays off.
-enum VaultNoticeKind { invalid, retry, blocked, syncing, checking, capped }
+enum VaultNoticeKind { invalid, retry, syncing, checking, capped }
 
 /// One centred line in the amount card's notice slot: an icon, the message,
 /// and an optional action on the same line. Copy is kept to one line at the

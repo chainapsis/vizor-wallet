@@ -974,42 +974,43 @@ void withdrawTests() {
       },
     );
   }
-  testWidgets('Private queries refusal points to Settings instead of a retry', (
-    tester,
-  ) async {
-    final h = await mount(
-      tester,
-      cleanup: _Cleanup(),
-      deposit: true,
-      depositSync: _DepositSync(),
-      receiverLoader: (_, _, {prepareForSend = false}) async {
-        // The SDK refuses PQ discovery locally under Private queries.
-        throw StateError(
-          'status: FailedPrecondition, message: "private retrieval is '
-          'required, so PQ transparent addresses are not sent to the index"',
-        );
-      },
-    );
-    amountView(tester).controller.text = '0.25';
-    await tester.pumpAndSettle();
-    amountView(tester).onContinue!();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Can’t check privately yet.'), findsOneWidget);
-    expect(amountView(tester).notice!.kind, VaultNoticeKind.blocked);
-    expect(amountView(tester).onContinue, isNull);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(VaultAmountNotice),
-        matching: find.text('Settings'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Settings screen'), findsOneWidget);
-    expect(
-      h.container.read(settingsFocusRequestProvider),
-      SettingsFocus.privateQueries,
-    );
-  });
+  testWidgets(
+    'Private queries refusal explains itself in a dialog with Settings',
+    (tester) async {
+      final h = await mount(
+        tester,
+        cleanup: _Cleanup(),
+        deposit: true,
+        depositSync: _DepositSync(),
+        receiverLoader: (_, _, {prepareForSend = false}) async {
+          // The SDK refuses PQ discovery locally under Private queries.
+          throw StateError(
+            'status: FailedPrecondition, message: "private retrieval is '
+            'required, so PQ transparent addresses are not sent to the index"',
+          );
+        },
+      );
+      amountView(tester).controller.text = '0.25';
+      await tester.pumpAndSettle();
+      amountView(tester).onContinue!();
+      await tester.pumpAndSettle();
+      // Explained once in a dialog, not as an amount notice.
+      expect(
+        find.text('Private queries for the vault are coming'),
+        findsOneWidget,
+      );
+      expect(amountView(tester).notice, isNull);
+      await tester.tap(
+        find.byKey(const ValueKey('vault_private_queries_settings')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Settings screen'), findsOneWidget);
+      expect(
+        h.container.read(settingsFocusRequestProvider),
+        SettingsFocus.privateQueries,
+      );
+    },
+  );
   testWidgets('A draft waits for sync and resumes without editing', (
     tester,
   ) async {

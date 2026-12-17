@@ -35,7 +35,7 @@ import '../../ledger/ledger_bonsai.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
-import '../../settings/settings_focus.dart';
+import 'vault_private_queries_notice.dart';
 import '../private_retrieval.dart';
 import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
@@ -256,6 +256,24 @@ final vaultFeeProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
+/// A refusal under Private queries is explained once in a dialog or sheet,
+/// not in the amount card: retrying can't help, only the setting can.
+void _explainPrivateQueries(
+  State<StatefulWidget> state,
+  WidgetRef ref,
+  Object? Function() error,
+  VoidCallback clear,
+) {
+  final refused = error();
+  if (!isPrivateRetrievalRequired(refused)) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Once per refusal, however often the page rebuilt before this frame.
+    if (!state.mounted || !identical(error(), refused)) return;
+    clear();
+    unawaited(showVaultPrivateQueriesNotice(state.context, ref));
+  });
+}
+
 VaultAmountNotice? _amountNotice(
   BuildContext context,
   WidgetRef ref, {
@@ -327,16 +345,8 @@ VaultAmountNotice? _amountNotice(
     );
   }
   final message = error.toString().toLowerCase();
-  // Retrying can't help; only the setting can.
-  if (isPrivateRetrievalRequired(error)) {
-    return VaultAmountNotice(
-      l.postQuantumPrivateQueriesBlocked,
-      kind: VaultNoticeKind.blocked,
-      action: l.navSettings,
-      onAction: () =>
-          openSettingsAt(context, ref, SettingsFocus.privateQueries),
-    );
-  }
+  // Explained in a dialog instead (_explainPrivateQueries).
+  if (isPrivateRetrievalRequired(error)) return null;
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&
@@ -740,6 +750,12 @@ class _QuantumVaultMoveInRouteState
         (account == null
             ? null
             : ref.watch(vaultCachedReceiverProvider(account)).value);
+    _explainPrivateQueries(
+      this,
+      ref,
+      () => _error,
+      () => setState(() => _error = null),
+    );
     final notice = _amountNotice(
       context,
       ref,
@@ -1496,6 +1512,12 @@ class _QuantumVaultMoveOutRouteState
       final waitLabel = short && _error == null && !_busy
           ? wait?.label(context, value)
           : null;
+      _explainPrivateQueries(
+        this,
+        ref,
+        () => _error,
+        () => setState(() => _error = null),
+      );
       final notice = _amountNotice(
         context,
         ref,

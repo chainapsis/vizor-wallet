@@ -275,7 +275,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        find.text(testL10n.receivePostQuantumPrivateQueries),
+        find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
         findsOneWidget,
       );
       expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
