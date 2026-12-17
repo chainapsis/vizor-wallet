@@ -31,6 +31,7 @@ import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
@@ -1835,8 +1836,10 @@ Widget _harness(
       appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
       ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.macOS),
-      if (isLedger)
+      if (isLedger) ...[
+        bonsaiHardwareEnabledProvider.overrideWithValue(true),
         ledgerMobileBleServiceProvider.overrideWithValue(fixture.FakeBle()),
+      ],
       ledgerSignedOperationServiceProvider.overrideWithValue(
         ledgerOperationService ?? _FakeLedgerSignedOperationService(),
       ),
@@ -1892,6 +1895,10 @@ class _FakeLedgerSignedOperationService
 }
 
 AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
+  // These Ledger scenarios sign Bonsai payments, which mainnet disallows.
+  final network = isLedger
+      ? ZcashNetwork.regtest.name
+      : kZcashDefaultNetworkName;
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -1910,8 +1917,8 @@ AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
       activeAddress: 'u1activeaddress',
     ),
     initialSyncSnapshot: AppSyncSnapshot.empty,
-    network: kZcashDefaultNetworkName,
-    rpcEndpointConfig: _fixedRpcEndpoint(kZcashDefaultNetworkName),
+    network: network,
+    rpcEndpointConfig: _fixedRpcEndpoint(network),
     themeMode: ThemeMode.system,
     privacyModeEnabled: false,
     isPasswordConfigured: true,
