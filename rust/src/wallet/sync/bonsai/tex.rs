@@ -205,6 +205,13 @@ pub(super) fn payment_bytes(
         .map_err(|e| format!("Serialize TEX payment: {e:?}"))
 }
 
+/// Leg B's bytes from the signed PCZT a Ledger returned for [`payment_bytes`].
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn signed_payment(signed: Vec<u8>) -> Result<Vec<u8>, String> {
+    let pczt = ::pczt::Pczt::parse(&signed).map_err(|e| format!("Invalid TEX payment: {e:?}"))?;
+    Ok(super::super::pczt::finalize_and_extract(pczt, None)?.raw_tx)
+}
+
 /// Signs leg B with the account's ephemeral key and returns its bytes.
 pub(super) fn sign(
     pczt: ::pczt::Pczt,

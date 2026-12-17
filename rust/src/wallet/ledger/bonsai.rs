@@ -753,8 +753,9 @@ pub(crate) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     source: &Funding,
+    payment: Option<&SecondLeg>,
     progress: &dyn Fn(PaymentProgress),
-) -> Result<(), String> {
+) -> Result<Option<Vec<u8>>, String> {
     // Refuse what the device cannot sign before asking for the review.
     commands(pczt, source)?;
     let operation = super::lock_operation()?;
@@ -762,7 +763,48 @@ pub(crate) fn sign_payment(
     let mut transport = super::transport::LedgerTransport::connect_signing(operation.context())?;
     super::require_readiness_app(&transport.current_app()?, expected_app_version)?;
     transport.verify_account(account_key)?;
-    sign(&mut transport, pczt, funding, source, progress)
+    sign(&mut transport, pczt, funding, source, progress)?;
+    payment
+        .map(|payment| {
+            super::wait_for_signed_status(transport.operation())?;
+            sign_second_leg(&transport, pczt, payment, progress)
+        })
+        .transpose()
+}
+
+/// Builds the ordinary PCZT of a payment's second leg from its signed first leg.
+pub(crate) type SecondLeg<'a> = dyn Fn(&Pczt) -> Result<Vec<u8>, String> + 'a;
+
+/// Signs the second leg that `payment` builds from the signed `pczt`, through the
+/// Zcash app's ordinary full signing on the same session. The device reviews it
+/// on its own. Returns the signed leg's PCZT.
+pub(crate) fn sign_second_leg(
+    device: &impl Device,
+    pczt: &Pczt,
+    payment: &SecondLeg,
+    progress: &dyn Fn(PaymentProgress),
+) -> Result<Vec<u8>, String> {
+    let leg = payment(pczt)?;
+    let plan = super::build_pczt_full_signing_plan(&leg, super::LedgerAppSupport::NEWEST)?;
+    // The review starts on the last packet before the first signature request.
+    let review = plan
+        .iter()
+        .position(|c| matches!(c.ins, 0x55 | 0x57 | 0x59))
+        .map(|first| first.saturating_sub(1));
+    // `Device::exchange` strips the success status the plan's decoder expects.
+    let responses = plan
+        .into_iter()
+        .enumerate()
+        .map(|(index, c)| {
+            if Some(index) == review {
+                progress(PaymentProgress::AwaitingApproval);
+            }
+            let mut reply = device.exchange(c.ins, c.p1, c.p2, c.data)?;
+            reply.extend_from_slice(&[0x90, 0x00]);
+            Ok(reply)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    super::finalize_pczt_full_signing(&leg, &responses)
 }
 
 #[cfg(any(target_os = "ios", target_os = "android", test))]

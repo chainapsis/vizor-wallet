@@ -80,6 +80,10 @@ on each OS with compatible firmware.
   moves PQ transparent funds to the account’s Ironwood receiver. Vizor proves
   the shielded output locally and streams the Ironwood bundle for review.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/37).
+- The vault pays a TEX address through two reviews in one session. The
+  first is the PQ transparent payment to one of the account's ZIP 320
+  ephemeral addresses. The second is an ordinary transparent payment from
+  that address to the TEX, signed with the Zcash app's usual full signing.
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw fill the full
   balance after fees when it fits. If the transaction would exceed the

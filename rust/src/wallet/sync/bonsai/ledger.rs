@@ -524,15 +524,17 @@ fn independent_funding(
 }
 
 /// Signs the payment on the Ledger, after checking it pays the
-/// change key the proposal reserved. Reports `Broadcasting` once the device is
-/// done, since storing and broadcasting are all that's left.
+/// change key the proposal reserved, then the second leg `payment` builds from
+/// it, if any, and returns that leg's signed PCZT. Reports `Broadcasting` once
+/// the device is done, since storing and broadcasting are all that's left.
 pub(super) fn sign(
     path: &str,
     r: &Request,
     pczt: &mut Pczt,
     app_version: &str,
+    payment: Option<&device::SecondLeg>,
     progress: &dyn Fn(PaymentProgress),
-) -> Result<(), String> {
+) -> Result<Option<Vec<u8>>, String> {
     let account = device_account(path, r.account)?;
     let source = if r.pq_keys.is_empty() {
         independent_funding(path, r, pczt, account.account_index)?
@@ -556,9 +558,17 @@ pub(super) fn sign(
             return Err("Change does not belong to the signing account".into());
         }
     }
-    sign_payment(&account, app_version, pczt, &r.funding, &source, progress)?;
+    let signed = sign_payment(
+        &account,
+        app_version,
+        pczt,
+        &r.funding,
+        &source,
+        payment,
+        progress,
+    )?;
     progress(PaymentProgress::Broadcasting);
-    Ok(())
+    Ok(signed)
 }
 
 #[cfg(test)]

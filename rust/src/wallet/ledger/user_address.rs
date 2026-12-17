@@ -80,6 +80,14 @@ pub(super) fn checked_user_address(
     };
     let network = match coin_type {
         133 => NetworkType::Main,
+        // Regtest shares coin type 1 with Testnet but encodes addresses differently.
+        1 if ZcashAddress::try_from_encoded(original).is_ok_and(|a| {
+            a.convert_if_network::<AddressKind>(NetworkType::Regtest)
+                .is_ok()
+        }) =>
+        {
+            NetworkType::Regtest
+        }
         1 => NetworkType::Test,
         _ => {
             return Err(

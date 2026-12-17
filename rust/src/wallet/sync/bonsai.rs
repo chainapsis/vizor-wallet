@@ -1255,11 +1255,7 @@ fn plan(
         None => shielded::destination(&db, id, to, height)?,
     };
     let device = Device::of(&db, id)?;
-    #[cfg(feature = "bonsai-hardware")]
-    let signer_builds_tex = !matches!(device, Some(Device::Ledger));
-    #[cfg(not(feature = "bonsai-hardware"))]
-    let signer_builds_tex = device.is_none();
-    if tex.is_some() && (funding != Funding::Pq || !signer_builds_tex) {
+    if tex.is_some() && funding != Funding::Pq {
         return Err("For TEX, withdraw to Shielded first.".into());
     }
     // Ledger funding sources are selected independently.
@@ -1944,8 +1940,20 @@ pub(crate) async fn execute_ledger(
                 let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                     .map_err(|e| format!("Invalid proposal: {e:?}"))?;
                 signing_checks::inputs(path, r, &pczt)?;
-                ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
-                Ok((pczt.serialize(), None))
+                let payment = r.tex.as_ref().map(|leg| {
+                    move |a: &Pczt| {
+                        let a = tex::funding(&a.serialize(), height)?;
+                        tex::payment_bytes(path, r.account, leg, &a, height)
+                    }
+                });
+                let payment = payment
+                    .as_ref()
+                    .map(|p| p as &crate::wallet::ledger::bonsai::SecondLeg);
+                let signed = ledger::sign(path, r, &mut pczt, &app_version, payment, &progress)?;
+                Ok((
+                    pczt.serialize(),
+                    signed.map(tex::signed_payment).transpose()?,
+                ))
             },
         )
         .await
