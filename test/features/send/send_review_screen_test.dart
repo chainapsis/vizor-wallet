@@ -3125,6 +3125,50 @@ void main() {
   );
 
   testWidgets(
+    'Vault payment to TEX signs both transactions before entering status',
+    (tester) async {
+      final extras = <Object?>[];
+      final args = _reviewArgs(
+        addressType: 'tex',
+        address: _texAddress,
+        fundingPool: 'quantum_safe_only',
+      );
+      expect(args.vaultTex, isTrue);
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          args,
+          bootstrap: _bootstrap(isHardware: true),
+          statusExtras: extras,
+          vault: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pump();
+      await _flushRealAsync(tester);
+      for (var round = 0; round < 2; round++) {
+        expect(extras, isEmpty);
+        await tester.tap(find.text('Get signature'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('keystone-scan-route'));
+        await tester.pumpAndSettle();
+        await _flushRealAsync(tester);
+        await tester.pumpAndSettle();
+      }
+      expect(rustApi.texRequests, [_fakeSignatureBytes]);
+      final signed = extras.last as KeystoneBroadcastArgs;
+      expect(signed.quantumSafe, isTrue);
+      expect(signed.pcztWithSignatures, [
+        _fakeSignatureBytes,
+        _fakeSignatureBytes,
+      ]);
+    },
+  );
+
+  testWidgets(
     'Keystone cancel then re-sign hands off the fresh proposal and fee',
     (tester) async {
       final statusExtras = <Object?>[];
@@ -3656,6 +3700,7 @@ class _RustApiFake implements RustLibApi {
   int prepareBatchCalls = 0;
   int encodeBatchCalls = 0;
   int encodeFullPcztCalls = 0;
+  final texRequests = <List<int>>[];
   int decodeBatchCalls = 0;
   int redactPcztCalls = 0;
   int addProofsCalls = 0;
@@ -3864,7 +3909,12 @@ class _RustApiFake implements RustLibApi {
     required String dbPath,
     required BigInt proposalId,
     required String sendFlowId,
-  }) async => Uint8List.fromList([1, 2, 3]);
+    Uint8List? signedPczt,
+  }) async {
+    if (signedPczt == null) return Uint8List.fromList([1, 2, 3]);
+    texRequests.add(signedPczt);
+    return Uint8List.fromList([4, 5, 6]);
+  }
 
   @override
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({

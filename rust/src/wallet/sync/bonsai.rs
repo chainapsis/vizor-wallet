@@ -1021,12 +1021,16 @@ fn select_quote(
 /// A payment needing `needed` coins could not be quoted or signed.
 /// The suggested payment `max` uses `coins` inputs.
 fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
-    let limit = SignerLimit {
+    limit_failure(SignerLimit {
         device: device.name(),
         coins: u32::try_from(coins).unwrap_or(u32::MAX),
         needed: u32::try_from(needed).unwrap_or(u32::MAX),
         sendable_zatoshi: max.recipient_value.into_u64(),
-    };
+    })
+}
+
+/// The refusal [`signer_limit`] describes, offering `limit.sendable_zatoshi`.
+fn limit_failure(limit: SignerLimit) -> WalletFailure {
     let (whole, fraction) = (
         limit.sendable_zatoshi / 100_000_000,
         limit.sendable_zatoshi % 100_000_000,
@@ -1251,7 +1255,11 @@ fn plan(
         None => shielded::destination(&db, id, to, height)?,
     };
     let device = Device::of(&db, id)?;
-    if tex.is_some() && (funding != Funding::Pq || device.is_some()) {
+    #[cfg(feature = "bonsai-hardware")]
+    let signer_builds_tex = !matches!(device, Some(Device::Ledger));
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let signer_builds_tex = device.is_none();
+    if tex.is_some() && (funding != Funding::Pq || !signer_builds_tex) {
         return Err("For TEX, withdraw to Shielded first.".into());
     }
     // Ledger funding sources are selected independently.
@@ -1308,7 +1316,17 @@ fn plan(
                     &fee_rule,
                 )
             },
-        )?;
+        )
+        .map_err(|failure| match (tex, failure.code) {
+            // The TEX receives the limit's leg A amount less leg B's fee.
+            (Some((_, fee)), Some(FailureCode::QuantumSafeSignerLimit(limit))) => {
+                limit_failure(SignerLimit {
+                    sendable_zatoshi: limit.sendable_zatoshi.saturating_sub(fee.into_u64()),
+                    ..limit
+                })
+            }
+            _ => failure,
+        })?;
         Ok((source, quote))
     };
     // A payment to an Ironwood address that leaves no change has no transparent output,
@@ -1824,11 +1842,7 @@ impl ExecutionClaim {
             .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
             let payment = match &r.tex {
                 Some(leg) => {
-                    // A finalized copy gives leg A's txid, which signatures don't change.
-                    let funding = Pczt::parse(&pczt.serialize(), &bonsai_network(), height)
-                        .and_then(Pczt::finalize)
-                        .and_then(|p| p.extract())
-                        .map_err(|e| format!("Extract TEX funding: {e:?}"))?;
+                    let funding = tex::funding(&pczt.serialize(), height)?;
                     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
                     let b = tex::payment_pczt(&mut db, r.account, leg, &funding, height)?;
                     Some(tex::sign(b, &usk, leg)?)

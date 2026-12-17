@@ -4695,19 +4695,27 @@ pub fn bonsai_keystone_provision(
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+/// With `signed_pczt`, the payload Keystone signed first, returns instead the second
+/// payload of a payment to a TEX address, or `None` for any other payment.
 pub fn bonsai_keystone_sign_request(
     db_path: String,
     proposal_id: u64,
     send_flow_id: String,
+    signed_pczt: Option<Vec<u8>>,
 ) -> Result<Option<Vec<u8>>, String> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
-            wallet_sync::bonsai::keystone::sign_request(&db_path, proposal_id, &send_flow_id)
+            wallet_sync::bonsai::keystone::sign_request(
+                &db_path,
+                proposal_id,
+                &send_flow_id,
+                signed_pczt.as_deref(),
+            )
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {
-            let _ = (db_path, proposal_id, send_flow_id);
+            let _ = (db_path, proposal_id, send_flow_id, signed_pczt);
             Ok(None)
         }
     })
@@ -4753,13 +4761,15 @@ pub fn bonsai_keystone_signing_time(
 }
 
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
-/// [`bonsai_keystone_sign_request`].
+/// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
+/// `payment_pczt`, the PCZT Keystone signed second.
 pub fn bonsai_keystone_finish(
     db_path: String,
     lightwalletd_url: String,
     proposal_id: u64,
     send_flow_id: String,
     signed_pczt: Vec<u8>,
+    payment_pczt: Option<Vec<u8>>,
 ) -> Result<ExecuteProposalResult, ApiWalletError> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
@@ -4771,6 +4781,7 @@ pub fn bonsai_keystone_finish(
                 proposal_id,
                 &send_flow_id,
                 signed_pczt,
+                payment_pczt,
             ))?;
             Ok(ExecuteProposalResult {
                 txids: r.txids,
@@ -4790,6 +4801,7 @@ pub fn bonsai_keystone_finish(
                 proposal_id,
                 send_flow_id,
                 signed_pczt,
+                payment_pczt,
             );
             Err(BONSAI_HARDWARE_UNAVAILABLE.to_owned().into())
         }

@@ -44,7 +44,7 @@ class MobileKeystoneSignScreen extends ConsumerStatefulWidget {
 
 class MobileKeystoneSigningRounds {
   MobileKeystoneSigningRounds({required this.args})
-    : count = args.usesTexFlow ? 2 : 1;
+    : count = args.usesTexFlow || args.vaultTex ? 2 : 1;
 
   final SendReviewArgs args;
   final int count;
@@ -129,7 +129,7 @@ class _MobileKeystoneSignScreenState
             title: _cancelRequested
                 ? context.l10n.commonCancelling
                 : _rounds.title(context.l10n),
-            description: widget.args.usesTexFlow
+            description: _rounds.count == 2
                 ? context.l10n.sendKeystoneTexTwoApprovals(_rounds.index + 1)
                 : context.l10n.commonKeystoneScanTransaction,
             preparePczt: _preparePczt,
@@ -196,6 +196,27 @@ class _MobileKeystoneSignScreenState
     if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
       throw const MobileKeystonePcztSigningAborted();
     }
+    if (_rounds.quantumSafe && _rounds.index > 0) {
+      // Leg B spends leg A's output, so its request needs the signed leg A.
+      final payment = await rust_sync.bonsaiKeystoneSignRequest(
+        dbPath: dbPath,
+        proposalId: widget.args.proposalId,
+        sendFlowId: widget.args.sendFlowId,
+        signedPczt: Uint8List.fromList(_rounds.signatures.first),
+      );
+      if (payment == null) throw StateError('Missing Keystone TEX request.');
+      final parts = await rust_keystone.encodePcztUrParts(
+        pcztBytes: payment,
+        maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+      );
+      if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
+        throw const MobileKeystonePcztSigningAborted();
+      }
+      return MobileKeystonePcztSigningPayload(
+        urParts: parts,
+        pcztWithProofs: Future.value(const []),
+      );
+    }
     var saplingParams = await loadSaplingParamsStatus();
     if (!mounted || _cancelRequested || _proposalOwnershipTransferred) {
       throw const MobileKeystonePcztSigningAborted();
@@ -243,7 +264,7 @@ class _MobileKeystoneSignScreenState
           throw const MobileKeystonePcztSigningAborted();
         }
         setState(() => _rounds.quantumSafe = true);
-        _batchRequests = [null];
+        _batchRequests = List.filled(_rounds.count, null);
         // The Bonsai signer returns a signed PCZT. Rust proves it after scanning.
         return MobileKeystonePcztSigningPayload(
           urParts: parts,

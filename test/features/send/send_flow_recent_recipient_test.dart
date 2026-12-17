@@ -655,6 +655,7 @@ class _ProposalRustApi extends Fake implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required List<int> signedPczt,
+    Uint8List? paymentPczt,
   }) async {
     finished.add(signedPczt);
     if (finishFailure case final failure?) throw failure;

@@ -1559,14 +1559,18 @@ Future<void> bonsaiKeystoneProvision({
 
 /// Returns the `zcash-pczt` payload Keystone signs for a Quantum-Safe proposal, or `None`
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
+/// With `signed_pczt`, the payload Keystone signed first, returns instead the second
+/// payload of a payment to a TEX address, or `None` for any other payment.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
   required BigInt proposalId,
   required String sendFlowId,
+  Uint8List? signedPczt,
 }) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
   dbPath: dbPath,
   proposalId: proposalId,
   sendFlowId: sendFlowId,
+  signedPczt: signedPczt,
 );
 
 /// How long the Keystone takes to sign a reviewed Quantum-Safe proposal and Vizor to scan
@@ -1583,19 +1587,22 @@ Future<ApiKeystoneSigningTime?> bonsaiKeystoneSigningTime({
 );
 
 /// Stores and broadcasts a Quantum-Safe payment from the PCZT Keystone signed for
-/// [`bonsai_keystone_sign_request`].
+/// [`bonsai_keystone_sign_request`]. A payment to a TEX address also needs
+/// `payment_pczt`, the PCZT Keystone signed second.
 Future<ExecuteProposalResult> bonsaiKeystoneFinish({
   required String dbPath,
   required String lightwalletdUrl,
   required BigInt proposalId,
   required String sendFlowId,
   required List<int> signedPczt,
+  Uint8List? paymentPczt,
 }) => RustLib.instance.api.crateApiSyncBonsaiKeystoneFinish(
   dbPath: dbPath,
   lightwalletdUrl: lightwalletdUrl,
   proposalId: proposalId,
   sendFlowId: sendFlowId,
   signedPczt: signedPczt,
+  paymentPczt: paymentPczt,
 );
 
 /// Lightweight account-wide ordering metadata. Reused while this DB snapshot

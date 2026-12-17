@@ -231,7 +231,7 @@ fn transparent_output_user_address(
 /// transparent output to carry the matching legacy t-address. The first round
 /// also needs its BIP 44 metadata so the device displays the ephemeral output
 /// as wallet-owned change rather than as a payment.
-fn prepare_tex_pczt_for_keystone(
+pub(super) fn prepare_tex_pczt_for_keystone(
     pczt_bytes: &[u8],
     network: WalletNetwork,
     owned_output_derivation: Option<(usize, [u8; 33], transparent::pczt::Bip32Derivation)>,
@@ -1183,7 +1183,7 @@ fn parse_32_byte_hex(value: &str, label: &str) -> Result<[u8; 32], String> {
     Ok(bytes)
 }
 
-fn combine_pczts(proofs: &[u8], sigs: &[u8]) -> Result<pczt::Pczt, String> {
+pub(super) fn combine_pczts(proofs: &[u8], sigs: &[u8]) -> Result<pczt::Pczt, String> {
     use pczt::roles::{combiner::Combiner, redactor::Redactor};
 
     let p = pczt::Pczt::parse(proofs).map_err(|e| format!("Parse PCZT with proofs: {e:?}"))?;
@@ -1202,7 +1202,7 @@ fn combine_pczts(proofs: &[u8], sigs: &[u8]) -> Result<pczt::Pczt, String> {
         .map_err(|e| format!("Combine PCZTs: {e:?}"))
 }
 
-fn ensure_signed_pczt_matches_base(proofs: &[u8], sigs: &[u8]) -> Result<(), String> {
+pub(super) fn ensure_signed_pczt_matches_base(proofs: &[u8], sigs: &[u8]) -> Result<(), String> {
     let expected = txid_from_io_finalized_pczt(proofs)?;
     let actual = txid_from_io_finalized_pczt(sigs)?;
     if expected != actual {

@@ -1062,11 +1062,11 @@ mod keystone_payments {
 
     /// Completes one QR round and reads back the transaction accepted by the SDK.
     async fn broadcast(f: &Fixture, handle: u64, server: &CapturingLwd) -> Transaction {
-        let request = keystone::sign_request(f.path(), handle, "send")
+        let request = keystone::sign_request(f.path(), handle, "send", None)
             .unwrap()
             .unwrap();
         let signed = sign(&request, &f.seed);
-        let result = keystone::finish(f.path(), &server.url, handle, "send", signed)
+        let result = keystone::finish(f.path(), &server.url, handle, "send", signed, None)
             .await
             .unwrap();
         assert_eq!(result.status, "broadcasted", "{:?}", result.message);
@@ -1104,7 +1104,7 @@ mod keystone_payments {
         let server =
             CapturingLwd::start_for_bonsai_at_tip(tip.height, tip.hash.try_into().unwrap()).await;
         let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
-        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
             .unwrap()
             .unwrap();
         let signed = sign(&request, &f.seed);
@@ -1112,12 +1112,12 @@ mod keystone_payments {
         let url = format!("http://{}", offline.local_addr().unwrap());
         drop(offline);
         let Err(failure) =
-            keystone::finish(f.path(), &url, p.proposal_id, "send", signed.clone()).await
+            keystone::finish(f.path(), &url, p.proposal_id, "send", signed.clone(), None).await
         else {
             panic!("Sent without a connection")
         };
         assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
-        let result = keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed)
+        let result = keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed, None)
             .await
             .unwrap();
         assert_eq!(result.status, "broadcasted", "{:?}", result.message);
@@ -1140,6 +1140,53 @@ mod keystone_payments {
             assert_eq!(tx.pq_parts().unwrap().inputs().len(), 1);
             assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
         }
+    }
+
+    /// A Vault payment to TEX takes two rounds: the Bonsai request for leg A, then
+    /// the ordinary PCZT for leg B, built from the signed leg A.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pays_a_tex_address_in_two_rounds() {
+        use zcash_address::ToAddress;
+        let f = as_keystone(Fixture::new());
+        let to = zcash_address::ZcashAddress::from_tex(NetworkType::Regtest, [5; 20]).to_string();
+        let p = propose_pq(f.path(), &f.uuid, &to, 100_000, "send").unwrap();
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
+            .unwrap()
+            .unwrap();
+        let signed = sign(&request, &f.seed);
+        let payment = keystone::sign_request(f.path(), p.proposal_id, "send", Some(&signed))
+            .unwrap()
+            .unwrap();
+        // The device signs leg B with the account's first ephemeral key.
+        let usk = UnifiedSpendingKey::from_seed(
+            &WalletNetwork::Regtest,
+            f.seed.expose_secret(),
+            zip32::AccountId::ZERO,
+        )
+        .unwrap();
+        let key = usk
+            .transparent()
+            .derive_secret_key(TransparentKeyScope::EPHEMERAL, NonHardenedChildIndex::ZERO)
+            .unwrap();
+        let mut signer =
+            ::pczt::roles::signer::Signer::new(::pczt::Pczt::parse(&payment).unwrap()).unwrap();
+        signer.sign_transparent(0, &key).unwrap();
+        let payment = signer.finish().serialize().unwrap();
+
+        let server = CapturingLwd::start_for_bonsai(20).await;
+        let result = keystone::finish(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "send",
+            signed,
+            Some(payment),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!((result.broadcasted_count, result.total_count), (2, 2));
+        assert_eq!(server.count("/SendTransaction"), 2);
     }
 
     /// The shielding reply also carries the Ironwood signatures, so it fits seven PQ coins.
@@ -1187,7 +1234,7 @@ mod keystone_payments {
             .unwrap()
             .unwrap();
         assert_eq!(time.coins, 14);
-        let request = keystone::sign_request(f.path(), p.proposal_id, "send")
+        let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
             .unwrap()
             .unwrap();
         let cbor: Vec<u8> = ur_registry::zcash::zcash_pczt::ZcashPczt::new(request.clone())

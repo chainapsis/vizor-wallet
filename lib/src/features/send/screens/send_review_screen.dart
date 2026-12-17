@@ -1,5 +1,6 @@
 import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1244,7 +1245,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       '/send/keystone/scan',
       extra: _keystoneBatchRequestsByRound[_keystoneRound] == null
           ? KeystoneSendScanArgs(
-              quantumSafeTime: _keystoneQuantumSafe
+              quantumSafeTime: _keystoneQuantumSafe && _keystoneRound == 0
                   ? _keystoneSigningTime
                   : null,
               suppressSidebarSelection:
@@ -1263,12 +1264,41 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     try {
       final batchRequest = _keystoneBatchRequestsByRound[_keystoneRound];
-      if (batchRequest == null) {
-        _keystoneSignatures.add(response);
-      } else {
-        _keystoneSignatures.addAll(await batchRequest.decodeResponse(response));
-      }
+      final signatures = batchRequest == null
+          ? [response]
+          : await batchRequest.decodeResponse(response);
+      // Leg B spends leg A's output, so its request needs the signed leg A.
+      // A scan that can't build it is dropped, so the user can scan again.
+      final payment =
+          _reviewArgs.vaultTex && _keystoneQuantumSafe && _keystoneRound == 0
+          ? await rust_sync.bonsaiKeystoneSignRequest(
+              dbPath: await getWalletDbPath(),
+              proposalId: _reviewArgs.proposalId,
+              sendFlowId: _reviewArgs.sendFlowId,
+              signedPczt: Uint8List.fromList(response),
+            )
+          : null;
+      final paymentParts = payment == null
+          ? null
+          : await rust_keystone.encodePcztUrParts(
+              pcztBytes: payment,
+              maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+            );
       if (!mounted || _proposalAbandoned || generation != _signingGeneration) {
+        return;
+      }
+      _keystoneSignatures.addAll(signatures);
+      if (paymentParts != null) {
+        setState(() {
+          _keystoneError = null;
+          _keystoneRound++;
+          _keystoneUrPartsByRound = [..._keystoneUrPartsByRound, paymentParts];
+          _keystoneBatchRequestsByRound = [
+            ..._keystoneBatchRequestsByRound,
+            null,
+          ];
+          _keystoneUrParts = paymentParts;
+        });
         return;
       }
       setState(() => _keystoneError = null);
@@ -1328,7 +1358,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
             urParts: _keystoneUrParts,
             error: _keystoneError,
             title: context.l10n.commonConfirmWithKeystone,
-            subtitle: _keystoneUrPartsByRound.length == 2
+            subtitle:
+                _keystoneUrPartsByRound.length == 2 || _reviewArgs.vaultTex
                 ? context.l10n.sendKeystoneTransactionOfTwo(_keystoneRound + 1)
                 : context.l10n.commonScanWithYourKeystone,
             instruction:
