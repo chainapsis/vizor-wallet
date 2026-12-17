@@ -3112,6 +3112,18 @@ void main() {
       await _flushRealAsync(tester);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      // Without a Material the text falls back to the debug underline.
+      final title = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('Confirm with Keystone'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(title.text.style?.decoration, isNot(TextDecoration.underline));
+      expect(
+        tester.getRect(find.byType(AppPaneModalOverlay)),
+        tester.getRect(find.byType(AppDesktopPane)),
+      );
       await tester.tap(find.text('Get signature'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('keystone-scan-route'));
