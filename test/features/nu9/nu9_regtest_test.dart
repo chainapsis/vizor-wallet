@@ -10,6 +10,7 @@ import 'package:zcash_wallet/nu9_regtest.dart' show RegtestPrivacy;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 import 'package:zcash_wallet/src/core/privacy/privacy_mask.dart';
+import 'package:zcash_wallet/src/core/profile_pictures.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme_host.dart';
 import 'package:zcash_wallet/src/core/theme/legacy_material_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
@@ -221,7 +222,7 @@ void main() {
             find.descendant(
               of: chip,
               matching: find.text(
-                _catalog[DemoLabel.values.byName(owner.name)]![language]!,
+                _catalog[DemoLabel.values.byName(owner.labelKey)]![language]!,
               ),
             ),
             findsOneWidget,
@@ -401,7 +402,10 @@ void main() {
       );
       for (final (flow, stage, text) in [
         (Scenario.full, Stage.request, _full),
+        (Scenario.relay, Stage.unlock, _short),
         (Scenario.contact, Stage.short, _short),
+        (Scenario.diversified, Stage.unlock, _short),
+        (Scenario.gift, Stage.unlock, _short),
       ]) {
         String? shared;
         var copied = false;
@@ -444,9 +448,41 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(shared, text);
         expect(find.text('Ready to share'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(milliseconds: 300));
       }
     },
   );
+
+  testWidgets('the empty device has its own avatar until the account returns', (
+    tester,
+  ) async {
+    await _desktop(tester);
+    Future<String> avatar(Scenario flow, Stage stage) async {
+      await tester.pumpWidget(_app(flow, stage));
+      final picture = find.descendant(
+        of: find.byKey(const ValueKey('nu9.account')),
+        matching: find.byType(AppProfilePicture),
+      );
+      return tester.widget<AppProfilePicture>(picture).profilePictureId;
+    }
+
+    final gift = await avatar(Scenario.gift, Stage.unlock);
+    final saved = await avatar(Scenario.restore, Stage.backup);
+    expect(gift, isNot(kDefaultProfilePictureId));
+    expect(saved, isNot(kDefaultProfilePictureId));
+    for (final stage in [
+      Stage.wipe,
+      Stage.offline,
+      Stage.burst,
+      Stage.restoring,
+    ]) {
+      expect(await avatar(Scenario.restore, stage), kDefaultProfilePictureId);
+      expect(find.text('New wallet'), findsOneWidget);
+    }
+    expect(await avatar(Scenario.restore, Stage.restore), saved);
+    expect(await avatar(Scenario.restore, Stage.history), saved);
+  });
 
   testWidgets(
     'the welcome view retains no deleted account or shifting action',

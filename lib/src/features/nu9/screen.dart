@@ -221,7 +221,7 @@ class _Presenter extends StatelessWidget {
       Stage.unlock when step + 1 < flow.steps.length => context.demo(
         DemoLabel.switchTo,
         context.demo(
-          DemoLabel.values.byName(flow.owner(flow.steps[step + 1]).name),
+          DemoLabel.values.byName(flow.owner(flow.steps[step + 1]).labelKey),
         ),
       ),
       Stage.gift => context.demo(DemoLabel.openGift),
@@ -350,7 +350,7 @@ class _WalletHeader extends ConsumerWidget {
                 ),
                 const SizedBox(width: AppSpacing.s),
                 Text(
-                  context.demo(DemoLabel.values.byName(account.name)),
+                  context.demo(DemoLabel.values.byName(account.labelKey)),
                   style: AppTypography.bodyLarge.copyWith(color: c.text.accent),
                 ),
               ],

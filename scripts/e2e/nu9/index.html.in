@@ -42,7 +42,7 @@
       <p>Every clip passed a full decode and a black-frame check. The verifier reassembled the animated
         request twice from the recorded frames and matched its SHA-256 to the URI that Alice pasted.
         All four still codes decoded to the exact short address text on the clipboard.
-        For cases 01 and 02, a local receiver checked that Share gave it the same text.
+        For all five codes, a local receiver checked that Share gave it the same text.
         No message left the test desktop.
         Select a keyframe to inspect it or play from that step.</p>
       <div class="formats">H.264 · 1620 × 1080 · 30 fps · yuv420p · fast start · lossless WebP</div>

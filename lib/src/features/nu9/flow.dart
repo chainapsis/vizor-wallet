@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../core/profile_pictures.dart' show kDefaultProfilePictureId;
+
 /// The presentation follows these screens in order. Automatic progress belongs
 /// to the wallet. Actor changes and network events belong to the presenter.
 enum Stage {
@@ -95,12 +97,16 @@ enum Account {
   alice('pfp-03'),
   bob('pfp-02'),
   newWallet('pfp-11'),
+  empty(kDefaultProfilePictureId),
   morgan('pfp-05'),
   sam('pfp-08'),
   robin('pfp-07');
 
   const Account(this.avatar);
   final String avatar;
+
+  // The empty device and the gift recipient have the same visible name.
+  String get labelKey => this == empty ? newWallet.name : name;
 }
 
 enum Scenario {
@@ -186,7 +192,7 @@ enum Scenario {
       Stage.wipe ||
       Stage.offline ||
       Stage.burst ||
-      Stage.restoring => Account.newWallet,
+      Stage.restoring => Account.empty,
       _ => Account.morgan,
     },
     reorg || checks => Account.sam,

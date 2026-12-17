@@ -225,6 +225,33 @@ class GalleryTests(unittest.TestCase):
             self.assertTrue(event["shareVerified"])
             self.assertFalse(receipt.exists())
 
+    @patch("record.click")
+    def test_share_checks_all_five_public_codes_and_never_the_gift(self, press):
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "share"
+            for case, stage in [
+                (1, "request"),
+                (2, "unlock"),
+                (3, "short"),
+                (5, "unlock"),
+                (6, "unlock"),
+            ]:
+                row = {
+                    "case": case,
+                    "stage": stage,
+                    "qrSha256": hashlib.sha256(stage.encode()).hexdigest(),
+                    "share": [900, 810],
+                    "clipboardVerified": True,
+                }
+                press.side_effect = lambda _, value=row["qrSha256"]: receipt.write_text(value)
+                share_and_check(row, receipt)
+                self.assertTrue(row["shareVerified"])
+                self.assertFalse(receipt.exists())
+            for case, stage in [(6, "gift"), (6, "open"), (1, "unlock"), (9, "short")]:
+                with self.assertRaises(ValueError):
+                    share_and_check(dict(row, case=case, stage=stage), receipt)
+            self.assertEqual(press.call_count, 5)
+
     @patch("record.time.sleep")
     @patch("record.click")
     def test_disclosure_must_open_then_return_to_the_same_position(self, press, sleep):

@@ -12,7 +12,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from evidence import LOGO_FILTER, QR_STAGES, check_qr, stem, verify
+from evidence import LOGO_FILTER, QR_STAGES, STAGES, check_qr, stem, verify
 from qr_video import FPS
 from share_probe import install_share_probe
 from stack import live, stop
@@ -151,8 +151,10 @@ def copy_and_check(event, events):
 
 def share_and_check(event, receipt):
     """Verify a new local Share handoff against the QR and clipboard digest."""
-    if (event["case"], event["stage"]) not in ((1, "request"), (2, "unlock")) or not event.get(
-        "clipboardVerified"
+    if (
+        event["stage"] not in QR_STAGES
+        or event["stage"] not in STAGES.get(event["case"], "").split()
+        or event.get("clipboardVerified") is not True
     ):
         raise ValueError("only a verified public request or address can be shared")
     if receipt.exists():

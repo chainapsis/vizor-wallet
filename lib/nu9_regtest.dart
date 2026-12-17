@@ -168,9 +168,7 @@ class _SessionState extends State<_Session> {
         'owner': scenario.owner(stage).name,
         if (!stage.automatic) 'action': _center(_action),
         if (stage.hasCopy) 'copy': _center(_copy),
-        if (stage.isQr &&
-            (scenario == Scenario.full || scenario == Scenario.relay))
-          'share': _center(_share),
+        if (stage.isQr) 'share': _center(_share),
         if (_details.currentContext != null) 'details': _center(_details),
         if (stage == Stage.quote)
           'feeInfo': _center(_feeRow, trailingIcon: true),
