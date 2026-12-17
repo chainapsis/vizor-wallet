@@ -593,13 +593,15 @@ impl Session {
         ensure!(
             settled.len() == 1
                 && settled[0].txid == winner.txid
+                && settled[0].height == winner.height
                 && balance(&settled) == winner.amount
                 && settled[0].txid != fork.losing.txid
         );
         let agree = self.net.control("agree").await?;
         self.owner.settled = settled;
         Ok(
-            json!({"balance":balance(&self.owner.settled),"txid":winner.txid,"orphan":fork.losing.txid,
+            json!({"balance":balance(&self.owner.settled),"txid":winner.txid,
+            "height":winner.height,"orphan":fork.losing.txid,
             "parity":parity["parity"],"hash":agree["hash"],"history":self.owner.settled}),
         )
     }
@@ -740,7 +742,8 @@ impl Session {
                 let credits = self.owner.first_credits(&self.net, &mut self.chain).await?;
                 ensure!(credits.len() == 1);
                 queries::reject_hint(&self.net, &self.owner.wallet, &credits[0]).await?;
-                Ok(json!({"rejected":true,"balance":balance(&credits),"txid":credits[0].txid}))
+                Ok(json!({"rejected":true,"balance":balance(&credits),
+                    "txid":credits[0].txid,"height":credits[0].height}))
             }
             "downgrade" => {
                 let uri = self.owner.wallet.request()?;

@@ -109,10 +109,12 @@ PAYMENT_STAGES = {
 def check_bundle(row, name):
     """A missing field must fail the run, even if the UI can omit the label."""
     stage = row["stage"]
+    if "txid" in row:
+        require(256 <= row.get("height", 0) <= row["tip"], f"{name} inclusion height")
     if stage not in PAYMENT_STAGES | REGISTRATION_STAGES:
         return
     require(row.get("variant") == 2, f"{name} bundle variant")
-    require("txid" in row and row["height"] <= row["tip"], f"{name} inclusion")
+    require("txid" in row, f"{name} inclusion")
     if stage in REGISTRATION_STAGES:
         require(
             row["keyActionBytes"] == 1188
@@ -189,6 +191,7 @@ def verify(rows):
         require(
             outgoing["variant"] == 2
             and outgoing["txid"] == incoming["txid"]
+            and outgoing["height"] == incoming["height"]
             and incoming["balance"] == prior + outgoing["amount"]
             and incoming["amount"] == outgoing["amount"] > 0
             and incoming["discoveryRequests"] >= 1,
@@ -331,6 +334,7 @@ def verify(rows):
     require(
         retry["parity"]
         and retry["orphan"] == orphan["txid"] != retry["txid"] == syncing["txid"]
+        and retry["height"] == syncing["height"] < retry["tip"]
         and retry["balance"] == 260000
         and orphan["registration"] != syncing["registration"],
         "winning branch",
@@ -343,7 +347,8 @@ def verify(rows):
         and hint["discoveryRequests"] == restored["spans"] + 1
         and hint["overflowRequests"] == 1
         and hint["balance"] == retry["balance"]
-        and hint["txid"] == retry["txid"],
+        and hint["txid"] == retry["txid"]
+        and hint["height"] == retry["height"],
         "guard checks",
     )
     quote, mixed, received = groups[10]
@@ -364,7 +369,8 @@ def verify(rows):
         & received.keys()
         and mixed["amount"] == mixed["pq"] + mixed["legacy"]
         and mixed["change"] > 0
-        and mixed["txid"] == received["txid"],
+        and mixed["txid"] == received["txid"]
+        and mixed["height"] == received["height"],
         "mixed outputs",
     )
     return groups

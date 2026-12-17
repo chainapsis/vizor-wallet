@@ -19,7 +19,9 @@ class _TechnicalDetailsState extends State<_TechnicalDetails> {
     final numbers = NumberFormat.decimalPattern(
       Localizations.localeOf(context).toLanguageTag(),
     );
-    final height = d['height'] ?? d['tip'];
+    // The tip can advance between inclusion and discovery. Never attribute
+    // the latest block to an earlier payment on its receipt.
+    final height = d['height'] ?? (d['txid'] == null ? d['tip'] : null);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [

@@ -262,6 +262,15 @@ class GalleryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_bundle(row, "incomplete")
 
+    def test_recovered_receipts_require_their_own_block_height(self):
+        for stage in ("retry", "badHint"):
+            row = {"stage": stage, "txid": "ef" * 32, "tip": 3726}
+            with self.assertRaisesRegex(ValueError, "inclusion height"):
+                check_bundle(row, stage)
+            with self.assertRaisesRegex(ValueError, "inclusion height"):
+                check_bundle(dict(row, height=3727), stage)
+            check_bundle(dict(row, height=3716), stage)
+
     def test_intervals(self):
         for value, expected in {
             "bytes=0-0": (0, 1),

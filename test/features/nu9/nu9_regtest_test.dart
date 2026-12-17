@@ -441,6 +441,30 @@ void main() {
   });
 
   testWidgets(
+    'payment details keep the inclusion height when the chain advances',
+    (tester) async {
+      await _desktop(tester);
+      for (final (scenario, stage) in [
+        (Scenario.reorg, Stage.retry),
+        (Scenario.checks, Stage.badHint),
+      ]) {
+        await tester.pumpWidget(_app(scenario, stage));
+        await tester.tap(find.text('Technical details'));
+        await tester.pump();
+        expect(find.text('Transaction ID'), findsOneWidget);
+        expect(find.text('3,712'), findsOneWidget);
+        expect(find.text('3,714'), findsNothing);
+        await tester.pumpWidget(
+          _app(scenario, stage, snapshot: _example(stage)..remove('height')),
+        );
+        expect(find.text('Transaction ID'), findsOneWidget);
+        expect(find.text('Block height'), findsNothing);
+        expect(find.text('3,714'), findsNothing);
+      }
+    },
+  );
+
+  testWidgets(
     'payments wait for review and recurring sends get separate receipts',
     (tester) async {
       await _desktop(tester);
