@@ -52,7 +52,7 @@ def load_site(folder):
             if not re.fullmatch(r"keyframes/[0-9]{2}-[a-zA-Z0-9-]+\.webp", still["file"]):
                 raise ValueError("Invalid poster name")
             add(still["file"], still["sha256"])
-    counts = [4, 5, 6, 7, 7, 8, 7, 4, 4, 3]
+    counts = [4, 5, 6, 7, 7, 7, 7, 4, 4, 3]
     if (
         len(files) != 4 + len(counts) + sum(counts)
         or [case["number"] for case in manifest["cases"]] != list(range(1, 11))

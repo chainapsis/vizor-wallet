@@ -32,7 +32,7 @@ from record import (
     share_and_check,
     wait_for_assets,
 )
-from serve import Gallery, interval
+from serve import Gallery, interval, load_site
 from share_probe import DESKTOP, digest_public_qr, install_share_probe
 
 
@@ -133,6 +133,33 @@ class GalleryTests(unittest.TestCase):
     def test_incomplete_run_has_no_pass_badge(self):
         with self.assertRaisesRegex(ValueError, "wrong number of frames"):
             verify([])
+
+    def test_static_server_accepts_the_recorder_sequence_and_no_extra_files(self):
+        with tempfile.TemporaryDirectory() as work:
+            site = Path(work).resolve()
+            (site / "keyframes").mkdir()
+
+            def asset(name):
+                data = name.encode()
+                (site / name).write_bytes(data)
+                return {"file": name, "sha256": hashlib.sha256(data).hexdigest()}
+
+            for name in ("index.html", "gallery.js", "gallery.css", "evidence.json"):
+                asset(name)
+            cases = []
+            for n, stages in STAGES.items():
+                stills = [asset(f"keyframes/{n:02}-{step}.webp") for step in stages.split()]
+                cases.append({**asset(f"{n:02}-test.mp4"), "number": n, "stills": stills})
+            manifest = site / "verification.json"
+            manifest.write_text(json.dumps({"cases": cases}))
+            files = load_site(site)
+            self.assertNotIn("/evidence.json", files)
+            self.assertEqual(len(files), 1 + 4 + 10 + 54)
+            # One missing screen must fail even if another case has an extra one.
+            cases[5]["stills"].append(cases[6]["stills"].pop())
+            manifest.write_text(json.dumps({"cases": cases}))
+            with self.assertRaisesRegex(ValueError, "Incomplete recording set"):
+                load_site(site)
 
     def test_presenter_gallery_and_downloads_use_the_same_titles(self):
         source = Path(__file__).resolve().parents[3] / "lib/src/features/nu9/copy.json"
