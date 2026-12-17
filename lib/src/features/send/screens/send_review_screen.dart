@@ -1,6 +1,7 @@
 import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
 
+import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1375,7 +1376,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           fit: StackFit.expand,
           children: [
             IgnorePointer(child: review),
-            ..._keystoneOverlays(_keystonePhase),
+            // The review paints its own shell. This transparent one places
+            // the modal over that pane and gives its text a Material.
+            AppDesktopShell(
+              backgroundColor: Colors.transparent,
+              sidebar: const SizedBox.shrink(),
+              pane: Stack(
+                fit: StackFit.expand,
+                children: _keystoneOverlays(_keystonePhase),
+              ),
+            ),
           ],
         ),
       );
