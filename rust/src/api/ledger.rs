@@ -1004,7 +1004,7 @@ pub fn ledger_mobile_export_account_with_receive_key(
 ) -> Result<(), String> {
     #[cfg(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     ))]
     {
         ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
@@ -1013,7 +1013,7 @@ pub fn ledger_mobile_export_account_with_receive_key(
     }
     #[cfg(not(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     )))]
     {
         let _ = (exchange, account_index, network, app_version);

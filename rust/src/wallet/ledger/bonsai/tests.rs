@@ -353,7 +353,11 @@ fn ble_combined_export_binds_the_viewing_key_and_first_tree_to_the_device() {
             Box::pin(async move { reply })
         }),
         || {
-            mobile::export_account(network, 0, 1, "3.13.0", || {
+            #[cfg(target_os = "macos")]
+            use super::export_account;
+            #[cfg(not(target_os = "macos"))]
+            use mobile::export_account;
+            export_account(network, 0, 1, "3.13.0", || {
                 approvals += 1;
                 Ok(())
             })

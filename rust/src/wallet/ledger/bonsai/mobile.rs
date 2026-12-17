@@ -2,7 +2,6 @@
 //! thread (including block_in_place); no callback is shared across payments.
 use super::super::{apdu, device_account::DeviceAccountKey, lock_operation, OperationContext};
 use super::*;
-#[cfg(any(target_os = "ios", target_os = "android", test))]
 use crate::wallet::{keys, network::WalletNetwork};
 use flutter_rust_bridge::DartFnFuture;
 use std::time::Instant;
@@ -71,7 +70,6 @@ impl BleDevice {
     }
 }
 
-#[cfg(any(target_os = "ios", target_os = "android", test))]
 pub(crate) fn export_account(
     network: WalletNetwork,
     account: u32,

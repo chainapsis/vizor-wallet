@@ -241,6 +241,10 @@ pub(crate) fn export_account(
 ) -> Result<crate::wallet::keys::HardwareReceiveKey, String> {
     use super::device_account::DeviceAccountKey;
     use crate::wallet::keys;
+    #[cfg(target_os = "macos")]
+    if mobile::exchange_active() {
+        return mobile::export_account(network, account, coin, version, approved);
+    }
     let operation = super::lock_operation()?;
     let device = super::transport::LedgerTransport::connect_ufvk(operation.context())?;
     super::require_readiness_app(&device.current_app()?, version)?;
