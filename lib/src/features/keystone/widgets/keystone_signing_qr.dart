@@ -19,6 +19,8 @@ class KeystoneSigningQr extends StatefulWidget {
     required this.error,
     this.previousSurfaceSize = 264,
     this.minimumPatternSize = 360,
+    this.focusTitle,
+    this.caption,
     super.key,
   });
 
@@ -27,6 +29,10 @@ class KeystoneSigningQr extends StatefulWidget {
   final String? error;
   final double previousSurfaceSize;
   final double minimumPatternSize;
+
+  /// Alternate camera instructions for uses outside the signing flow.
+  final String? focusTitle;
+  final Widget? caption;
 
   @override
   State<KeystoneSigningQr> createState() => _KeystoneSigningQrState();
@@ -105,7 +111,8 @@ class _KeystoneSigningQrState extends State<KeystoneSigningQr> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        context.l10n.commonScanWithKeystone,
+                        widget.focusTitle ??
+                            context.l10n.commonScanWithKeystone,
                         style: AppTypography.headlineSmall.copyWith(
                           color: context.colors.text.accent,
                         ),
@@ -170,6 +177,10 @@ class _KeystoneSigningQrState extends State<KeystoneSigningQr> {
               ),
             ),
           ),
+          if (widget.caption case final caption?) ...[
+            const SizedBox(height: AppSpacing.xs),
+            caption,
+          ],
           const SizedBox(height: AppSpacing.xs),
           AppButton(
             key: const ValueKey('keystone_qr_enlarge'),

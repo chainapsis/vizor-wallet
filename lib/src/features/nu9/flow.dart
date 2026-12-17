@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../../core/l10n/l10n.dart';
-
+/// The presentation follows these screens in order. Automatic progress belongs
+/// to the wallet. Actor changes and network events belong to the presenter.
 enum Stage {
   request,
   paste,
@@ -14,14 +14,19 @@ enum Stage {
   available,
   unlock,
   short,
+  lookingUp,
+  verified,
   lookup,
   paidShort,
   channel,
   first,
+  secondReview,
   second,
+  thirdReview,
   third,
   synced,
   diversify,
+  registerReview,
   register,
   payFresh,
   receivedFresh,
@@ -34,6 +39,7 @@ enum Stage {
   wipe,
   offline,
   burst,
+  restoring,
   restore,
   history,
   fork,
@@ -44,102 +50,95 @@ enum Stage {
   wrongKey,
   badHint,
   downgrade,
-  mixed,
   quote,
   sendMixed,
   receivedMixed;
 
-  String title(AppLocalizations l) => switch (this) {
-    request => l.nu9StepFull,
-    paste => l.nu9StepPaste,
-    pay || payFresh => l.nu9StepSend,
-    incoming ||
-    paidShort ||
-    receivedFresh ||
-    claimed ||
-    receivedMixed => l.nu9StepReceive,
-    newKey || backup || fork || mixed => l.nu9StepAccount,
-    sponsor => l.nu9StepQueue,
-    batch => l.nu9StepBatch,
-    available => l.nu9StepPublished,
-    unlock || short => l.nu9StepShort,
-    lookup => l.nu9StepLookup,
-    channel => l.nu9StepReady,
-    first || second || third => '${l.nu9StepTag} · ${index - first.index}',
-    synced => l.nu9StepSync,
-    diversify => l.nu9StepFresh,
-    register => l.nu9StepSelf,
-    giftDraft => l.nu9LabelGift,
-    gift => l.nu9StepLink,
-    open => l.nu9StepOpen,
-    sweep => l.nu9StepSweep,
-    wipe => l.nu9StepWipe,
-    offline => l.nu9StepOffline,
-    burst => l.nu9StepBurst,
-    restore => l.nu9StepRestore,
-    history => l.nu9StepHistory,
-    separate => l.nu9StepPartition,
-    rejoin => l.nu9StepRejoin,
-    retry => l.nu9StepRetry,
-    stale => l.nu9StepStale,
-    wrongKey => l.nu9StepMismatch,
-    badHint => l.nu9StepMac,
-    downgrade => l.nu9StepDowngrade,
-    quote => l.nu9StepQuote,
-    sendMixed => l.nu9StepMixed,
+  bool get isQr => this == request || this == short || this == unlock;
+  bool get hasCopy => isQr || this == gift;
+  bool get automatic => switch (this) {
+    sponsor ||
+    batch ||
+    available ||
+    lookingUp ||
+    sweep ||
+    restoring ||
+    rejoin => true,
+    _ => false,
   };
 
-  String action(AppLocalizations l) => switch (this) {
-    paste || lookup => l.sendPasteAction,
-    pay || first || second || third || payFresh || sendMixed => l.homeSend,
-    incoming ||
-    paidShort ||
-    synced ||
-    receivedFresh ||
-    claimed ||
-    receivedMixed => l.nu9ActionSync,
-    sponsor => l.nu9ActionRelay,
-    register => l.nu9ActionSelf,
-    gift => l.nu9ActionCreateGift,
-    open => l.nu9ActionOpenGift,
-    sweep => l.nu9ActionSweep,
-    wipe => l.nu9ActionErase,
-    restore => l.nu9ActionRestore,
-    separate => l.nu9ActionFork,
-    rejoin => l.nu9ActionRejoin,
-    retry => l.commonRetry,
-    wrongKey || badHint || downgrade => l.nu9ActionCheck,
-    quote => l.nu9ActionReview,
-    _ => l.commonContinue,
+  bool get presenterAction => switch (this) {
+    request ||
+    short ||
+    unlock ||
+    gift ||
+    backup ||
+    wipe ||
+    offline ||
+    fork ||
+    separate ||
+    retry ||
+    history ||
+    synced => true,
+    _ => false,
   };
+
+  bool get isRecurringResult =>
+      this == first || this == second || this == third;
+  bool get isRecurringReview =>
+      this == channel || this == secondReview || this == thirdReview;
+  bool get notice =>
+      this == stale || this == wrongKey || this == badHint || this == downgrade;
+}
+
+enum Account {
+  alice('pfp-03'),
+  bob('pfp-02'),
+  newWallet('pfp-11'),
+  morgan('pfp-05'),
+  sam('pfp-08'),
+  robin('pfp-07');
+
+  const Account(this.avatar);
+  final String avatar;
 }
 
 enum Scenario {
-  full(1, [Stage.request, Stage.paste, Stage.pay, Stage.incoming]),
-  relay(2, [
+  full([Stage.request, Stage.paste, Stage.pay, Stage.incoming]),
+  relay([
     Stage.newKey,
     Stage.sponsor,
     Stage.batch,
     Stage.available,
     Stage.unlock,
   ]),
-  contact(3, [Stage.short, Stage.lookup, Stage.pay, Stage.paidShort]),
-  recurring(4, [
+  contact([
+    Stage.short,
+    Stage.lookingUp,
+    Stage.verified,
+    Stage.lookup,
+    Stage.pay,
+    Stage.paidShort,
+  ]),
+  recurring([
     Stage.channel,
     Stage.first,
+    Stage.secondReview,
     Stage.second,
+    Stage.thirdReview,
     Stage.third,
     Stage.synced,
   ]),
-  diversified(5, [
+  diversified([
     Stage.diversify,
+    Stage.registerReview,
     Stage.register,
     Stage.unlock,
     Stage.lookup,
     Stage.payFresh,
     Stage.receivedFresh,
   ]),
-  gift(6, [
+  gift([
     Stage.giftDraft,
     Stage.gift,
     Stage.open,
@@ -149,55 +148,66 @@ enum Scenario {
     Stage.batch,
     Stage.unlock,
   ]),
-  // The deep history case deliberately runs last, beyond the first full span.
-  reorg(8, [Stage.fork, Stage.separate, Stage.rejoin, Stage.retry]),
-  checks(9, [Stage.stale, Stage.wrongKey, Stage.badHint, Stage.downgrade]),
-  mixed(10, [Stage.mixed, Stage.quote, Stage.sendMixed, Stage.receivedMixed]),
-  restore(7, [
+  restore([
     Stage.backup,
     Stage.wipe,
     Stage.offline,
     Stage.burst,
+    Stage.restoring,
     Stage.restore,
     Stage.history,
-  ]);
+  ]),
+  reorg([Stage.fork, Stage.separate, Stage.rejoin, Stage.retry]),
+  checks([Stage.stale, Stage.wrongKey, Stage.badHint, Stage.downgrade]),
+  mixed([Stage.quote, Stage.sendMixed, Stage.receivedMixed]);
 
-  const Scenario(this.id, this.steps);
-  final int id;
+  const Scenario(this.steps);
   final List<Stage> steps;
+  int get id => index + 1;
 
-  String title(AppLocalizations l) => switch (this) {
-    full => l.nu9TitleFull,
-    relay => l.nu9TitleRelay,
-    contact => l.nu9TitleShort,
-    recurring => l.nu9TitleChannel,
-    diversified => l.nu9TitleDiversify,
-    gift => l.nu9TitleGift,
-    reorg => l.nu9TitleFork,
-    checks => l.nu9TitleGuards,
-    mixed => l.nu9TitleMixed,
-    restore => l.nu9TitleRestore,
+  Account owner(Stage stage) => switch (this) {
+    full || contact => switch (stage) {
+      Stage.request ||
+      Stage.short ||
+      Stage.incoming ||
+      Stage.paidShort => Account.bob,
+      _ => Account.alice,
+    },
+    relay => Account.bob,
+    recurring => stage == Stage.synced ? Account.bob : Account.alice,
+    diversified =>
+      stage == Stage.lookup || stage == Stage.payFresh
+          ? Account.bob
+          : Account.alice,
+    gift =>
+      stage == Stage.giftDraft || stage == Stage.gift
+          ? Account.alice
+          : Account.newWallet,
+    restore => Account.morgan,
+    reorg || checks => Account.sam,
+    mixed => stage == Stage.receivedMixed ? Account.robin : Account.alice,
   };
 }
 
 typedef Evidence = Map<String, dynamic>;
 
-/// The request QR carries UTF-8. Short addresses are encoded directly as 79
-/// binary bytes. Only the clipboard representation uses unpadded base64url.
-Uint8List? paymentPayload(Stage stage, Evidence data) {
-  final text =
-      switch (stage) {
-            Stage.request => data['uri'],
-            Stage.short || Stage.unlock => data['short'],
-            Stage.lookup || Stage.paste => data['pasted'],
-            _ => null,
-          }
-          as String?;
-  if (text == null) return null;
-  if (stage == Stage.request || stage == Stage.paste) {
-    return utf8.encode(text);
-  }
+/// The 79-byte receiver has one canonical base64url spelling. Text scanners,
+/// the clipboard, and the sender all use those same UTF-8 bytes.
+String receiveText(Stage stage, Evidence data) {
+  if (stage == Stage.request) return data['uri'] as String;
+  final text = data['short'] as String;
   final bytes = base64Url.decode(base64Url.normalize(text));
-  if (bytes.length != 79) throw const FormatException('Short receiver length');
-  return bytes;
+  if (bytes.length != 79 ||
+      base64Url.encode(bytes).replaceAll('=', '') != text) {
+    throw const FormatException('Invalid short receiver');
+  }
+  return text;
+}
+
+Uint8List? paymentPayload(Stage stage, Evidence data) {
+  if (stage.isQr) return utf8.encode(receiveText(stage, data));
+  if (stage == Stage.paste || stage == Stage.lookup) {
+    return utf8.encode(data['pasted'] as String);
+  }
+  return null;
 }

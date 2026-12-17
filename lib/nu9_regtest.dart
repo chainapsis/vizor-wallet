@@ -6,15 +6,16 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app.dart' show initializeZcashWalletRuntime;
 import 'src/core/l10n/app_language.dart';
-import 'src/core/l10n/l10n.dart';
 import 'src/core/l10n/locale_typography.dart';
 import 'src/core/logging/log_redaction.dart';
 import 'src/core/theme/app_theme_host.dart';
 import 'src/core/theme/legacy_material_theme.dart';
+import 'src/features/nu9/copy.dart';
 import 'src/features/nu9/flow.dart';
 import 'src/features/nu9/screen.dart';
 import 'src/features/nu9/wallet.dart';
@@ -36,20 +37,28 @@ Future<void> main() async {
   await initializeZcashWalletRuntime();
   await windowManager.setSize(const Size(1620, 1080));
   await windowManager.setPosition(Offset.zero);
+  final catalog = DemoCopy.parse(
+    await File.fromUri(
+      File(Platform.resolvedExecutable).parent.uri.resolve('libexec/nu9.json'),
+    ).readAsString(),
+  );
   final wallet = await Nu9Wallet.open();
   runApp(
     ProviderScope(
       overrides: [privacyModeProvider.overrideWith(RegtestPrivacy.new)],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        supportedLocales: appSupportedLocales(),
-        localizationsDelegates: appLocalizationsDelegates,
-        theme: buildLegacyDarkTheme(),
-        builder: (_, child) => AppThemeHost(
-          themeMode: ThemeMode.dark,
-          child: LocaleTypography(child: child!),
+      child: DemoCopy(
+        catalog: catalog,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          supportedLocales: appSupportedLocales(),
+          localizationsDelegates: appLocalizationsDelegates,
+          theme: buildLegacyDarkTheme(),
+          builder: (_, child) => AppThemeHost(
+            themeMode: ThemeMode.dark,
+            child: LocaleTypography(child: child!),
+          ),
+          home: _Session(wallet),
         ),
-        home: _Session(wallet),
       ),
     ),
   );
@@ -67,6 +76,12 @@ class _SessionState extends State<_Session> {
   int _step = -1;
   bool _busy = false;
   bool _failed = false;
+  bool _copied = false;
+  bool _registrationOnly = false;
+  Timer? _timer;
+  GlobalKey _action = GlobalKey();
+  GlobalKey _copy = GlobalKey();
+  final _feeRow = GlobalKey();
   Evidence? _data;
 
   @override
@@ -75,13 +90,39 @@ class _SessionState extends State<_Session> {
     unawaited(_advance());
   }
 
-  Future<void> _advance() async {
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  // The recorder clicks real, rendered controls. Report their centres instead
+  // of hard-coding positions that depend on the label, font and layout.
+  List<int> _center(GlobalKey key, {bool trailingIcon = false}) {
+    final box = key.currentContext!.findRenderObject()! as RenderBox;
+    final local = trailingIcon
+        ? Offset(box.size.width - 16, box.size.height / 2)
+        : box.size.center(Offset.zero);
+    final point =
+        box.localToGlobal(local) *
+        View.of(key.currentContext!).devicePixelRatio;
+    return [point.dx.round(), point.dy.round()];
+  }
+
+  Future<void> _advance({bool register = false}) async {
     if (_busy || _failed) return;
+    _timer?.cancel();
     setState(() => _busy = true);
     var index = _case;
     var step = _step + 1;
-    if (step == Scenario.values[index].steps.length) {
-      index++;
+    if (register) {
+      // The manual shortcut skips the first payment. Later scenarios rely
+      // on that payment, so this path ends after the short address is ready.
+      _registrationOnly = true;
+      index = Scenario.relay.index;
+      step = 0;
+    } else if (step == Scenario.values[index].steps.length) {
+      index = _registrationOnly ? Scenario.values.length : index + 1;
       step = 0;
     }
     try {
@@ -102,15 +143,31 @@ class _SessionState extends State<_Session> {
         _step = step;
         _data = data;
         _busy = false;
+        _copied = false;
+        _action = GlobalKey();
+        _copy = GlobalKey();
       });
       // Allow-list the evidence sent to the X11 runner. No links, seeds or
       // account payloads are ever written to its log.
       await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
       final payload = paymentPayload(stage, data);
+      // Some screens present an earlier result. Count network traffic only
+      // at the operation that produced it, even when the review reuses it.
+      final reused =
+          stage == Stage.short ||
+          stage == Stage.history ||
+          stage == Stage.registerReview ||
+          (stage == Stage.lookup && scenario == Scenario.contact);
       final evidence = {
         'case': scenario.id,
         'step': step,
         'stage': stage.name,
+        'owner': scenario.owner(stage).name,
+        if (!stage.automatic) 'action': _center(_action),
+        if (stage.hasCopy) 'copy': _center(_copy),
+        if (stage == Stage.quote)
+          'feeInfo': _center(_feeRow, trailingIcon: true),
         'last': step == scenario.steps.length - 1,
         if (payload != null) 'qrSha256': sha256.convert(payload).toString(),
         for (final key in const [
@@ -119,6 +176,7 @@ class _SessionState extends State<_Session> {
           'height',
           'txid',
           'amount',
+          'card',
           'balance',
           'fee',
           'bytes',
@@ -138,15 +196,9 @@ class _SessionState extends State<_Session> {
           'rank',
           'depth',
           'keys',
-          'queries',
-          'registryRequests',
-          'discoveryRequests',
-          'overflowRequests',
           'confirmations',
           'selfCheck',
           'variant',
-          'registryHttp',
-          'relaySubmissions',
           'counter',
           'tag',
           'erased',
@@ -169,10 +221,23 @@ class _SessionState extends State<_Session> {
           'padding',
         ])
           if (data.containsKey(key)) key: data[key],
+        if (!reused)
+          for (final field in const [
+            'queries',
+            'registryRequests',
+            'discoveryRequests',
+            'overflowRequests',
+            'registryHttp',
+            'relaySubmissions',
+          ])
+            if (data.containsKey(field)) field: data[field],
       };
       stdout.writeln(
         'NU9_FRAME ${jsonEncode(evidence)}',
       ); // l10n-ignore: runner protocol
+      if (stage.automatic) {
+        _timer = Timer(const Duration(milliseconds: 4000), _advance);
+      }
     } catch (error, trace) {
       stderr.writeln(
         'NU9_FAILED ${error.runtimeType} at $index / $step\n$trace', // l10n-ignore: runner diagnostic
@@ -184,7 +249,9 @@ class _SessionState extends State<_Session> {
   @override
   Widget build(BuildContext context) {
     if (_failed) {
-      return Scaffold(body: Center(child: Text(context.l10n.nu9LabelStopped)));
+      return Scaffold(
+        body: Center(child: Text(context.demo(DemoLabel.stopped))),
+      );
     }
     if (_data == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -194,6 +261,26 @@ class _SessionState extends State<_Session> {
       step: _step,
       data: _data!,
       onNext: _advance,
+      onRegister: () => _advance(register: true),
+      actionKey: _action,
+      copyKey: _copy,
+      feeKey: _feeRow,
+      onFeeOpened: () {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            stdout.writeln('NU9_FEE ${jsonEncode(_center(_action))}');
+          }
+        });
+      },
+      copied: _copied,
+      copyGift: widget.wallet.copyGift,
+      share: SharePlus.instance.share,
+      onCopied: () {
+        setState(() => _copied = true);
+        stdout.writeln(
+          'NU9_COPIED ${Scenario.values[_case].steps[_step].name}',
+        );
+      },
       busy: _busy,
     );
   }

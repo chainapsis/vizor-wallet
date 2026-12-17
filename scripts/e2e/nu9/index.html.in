@@ -23,23 +23,26 @@
         and <code>/relay/v1</code> for sponsored registration.</p>
       <div class="overview">
         <span class="badge">10 of 10 passed</span>
-        <span>{{time}} of video</span><span>50 keyframes</span><span>Regtest funds only</span>
+        <span>{{time}} of video</span><span>{{count}} keyframes</span><span>Regtest funds only</span>
+        <button id="layout" hidden type="button" aria-pressed="false" aria-controls="flows">Larger videos</button>
       </div>
     </header>
-    <section class="grid" aria-label="Recorded wallet flows">
+    <section class="grid" id="flows" aria-label="Recorded wallet flows">
       {{cards}}
     </section>
     <section id="verification">
       <div class="topline"><h2>Verification</h2><a href="verification.json">Run data and hashes ↗</a></div>
       <p>Vizor created disposable wallets with its Flutter Rust Bridge. Its regtest worker proved and broadcast
         shielded transactions, checked Ziggura blocks and decrypted notes using native P8 results.
-        Both nodes agreed after each case. Recovery ran last and reached block {{tip}}.
+        Both nodes agreed after each case. The ten cases ran in order and reached block {{tip}}.
         Open the run details on any card to check its measurements and hashes.</p>
       <p>The publisher waits for two blocks <em>after</em> inclusion. Case 02 shows the transaction at two
         confirmations and the first verified lookup at three. Ten confirmations unlock the everyday QR.
         The permanent QR threshold is 1,000.</p>
-      <p>Every clip passed a full decode and a black-frame check. All five on-screen QR codes decoded to
-        the original wallet bytes. Select a keyframe to inspect it or play from that step.</p>
+      <p>Every clip passed a full decode and a black-frame check. The verifier reassembled the animated
+        request twice from the recorded frames and matched its SHA-256 to the URI that Alice pasted.
+        All four still codes decoded to the exact short address text on the clipboard.
+        Select a keyframe to inspect it or play from that step.</p>
       <div class="formats">H.264 · 1620 × 1080 · 30 fps · yuv420p · fast start · lossless WebP</div>
     </section>
   </main>

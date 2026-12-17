@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/config/network_config.dart';
 import '../../rust/api/wallet.dart' as wallet;
+import '../keystone/services/keystone_qr_config.dart';
 import '../payment_links/models/vizor_payment_link.dart';
 import 'flow.dart';
 
@@ -55,6 +56,7 @@ class Nu9Wallet {
   String? _claim;
   int? _claimAmount;
   bool _closed = false;
+  final List<Evidence> _sent = [];
 
   static Future<Nu9Wallet> open() async {
     checkRegtest();
@@ -79,6 +81,7 @@ class Nu9Wallet {
     String? phrase,
     String? input,
     int? amount,
+    int? fragmentLength,
   }) async {
     _worker.stdin.writeln(
       jsonEncode({
@@ -86,6 +89,7 @@ class Nu9Wallet {
         'phrase': ?phrase,
         'input': ?input,
         'amount': ?amount,
+        'fragmentLength': ?fragmentLength,
       }),
     );
     await _worker.stdin.flush();
@@ -111,7 +115,11 @@ class Nu9Wallet {
       Directory('${_root.path}/${_sequence++}').create();
   String _db(Directory folder) => '${folder.path}/zcash_wallet_regtest.db';
 
-  Future<Evidence> _create({bool fund = false, bool backup = false}) async {
+  Future<Evidence> _create({
+    bool fund = false,
+    bool backup = false,
+    bool request = false,
+  }) async {
     final folder = await _folder();
     final account = await wallet.createWallet(
       network: _network,
@@ -121,6 +129,7 @@ class Nu9Wallet {
     final data = await _invoke(
       fund ? 'fund' : 'create',
       phrase: account.mnemonic,
+      fragmentLength: request ? keystoneQrFragmentLength : null,
     );
     _verify(data, account.unifiedAddress);
     if (backup) {
@@ -175,8 +184,16 @@ class Nu9Wallet {
     return result;
   }
 
+  /// Never put the gift link in widget data or in the recorder's receipts.
+  Future<void> copyGift() async {
+    final link = _link ?? (throw StateError('No gift to share.'));
+    await Clipboard.setData(ClipboardData(text: link.toString()));
+  }
+
   Future<Evidence> _openLink() async {
-    final parsed = VizorPaymentLink.parse(_link.toString());
+    final text = await _pasted(_link!.toString());
+    await Clipboard.setData(const ClipboardData(text: ''));
+    final parsed = VizorPaymentLink.parse(text);
     _link = null;
     if (parsed.network != _network) {
       throw StateError('Unexpected gift network.');
@@ -198,32 +215,51 @@ class Nu9Wallet {
     )) {
       throw StateError('Claim wallet is not independent.');
     }
-    return {...data, 'amount': _claimAmount};
+    final quote = await _invoke('quotePayment');
+    return {...data, 'amount': _claimAmount, 'fee': quote['fee']};
   }
 
-  Future<Evidence> _paste(String op, String text, Scenario scenario) async {
-    await Clipboard.setData(ClipboardData(text: text));
+  Future<String> _pasted(String text) async {
     final pasted = await Clipboard.getData(Clipboard.kTextPlain);
     if (pasted?.text != text) {
       throw StateError('Incomplete clipboard transfer.');
     }
-    final result = await _invoke(op, input: pasted!.text);
+    return pasted!.text!;
+  }
+
+  Future<Evidence> _paste(String op, String text, Scenario scenario) async {
+    final pasted = await _pasted(text);
+    final result = await _invoke(op, input: pasted);
     return {
       ...result,
-      'pasted': pasted.text,
+      'pasted': pasted,
+      'recipient': op == 'pasteFull' ? _recipient : pasted,
       'amount': _paymentAmount(scenario),
+    };
+  }
+
+  Future<Evidence> _mixedReview(Scenario scenario) async {
+    await _create();
+    return {
+      ...await _invoke('quoteMixed'),
+      'pq': _paymentAmount(scenario),
+      'legacy': _paymentAmount(scenario) ~/ 2,
     };
   }
 
   Future<Evidence> perform(Scenario scenario, Stage stage) async {
     final current = switch (stage) {
-      Stage.request ||
-      Stage.newKey ||
-      Stage.fork ||
-      Stage.mixed => await _create(),
+      Stage.request => await _create(request: true),
+      Stage.newKey => await _invoke('registrationOffer'),
+      Stage.fork => await _create(),
       Stage.backup => await _create(backup: true),
       Stage.paste => await _paste('pasteFull', _uri, scenario),
-      Stage.pay => await _invoke('pay', amount: _last['amount'] as int),
+      Stage.pay => {
+        ...await _invoke('pay', amount: _last['amount'] as int),
+        'recipient': _last['recipient'],
+        'digest': _last['digest'],
+        'addressLookups': _last['registryRequests'],
+      },
       Stage.incoming => await _invoke('receiveFull'),
       Stage.sponsor => await _invoke(
         'queue',
@@ -232,30 +268,36 @@ class Nu9Wallet {
       Stage.batch => await _invoke('batch'),
       Stage.available => await _invoke('discoverable'),
       Stage.unlock => _short = await _invoke('unlock'),
-      Stage.short => _short,
-      Stage.lookup => await _paste(
+      Stage.short => {..._short},
+      Stage.lookingUp => {
+        'tip': _tip,
+        'recipient': await _pasted(_short['short'] as String),
+      },
+      Stage.lookup when scenario == Scenario.contact => {..._last},
+      Stage.lookup || Stage.verified => await _paste(
         'pasteShort',
         _short['short'] as String,
         scenario,
       ),
       Stage.paidShort => await _invoke('receiveShort'),
-      Stage.channel => {
-        'tip': _tip,
-        'digest': _short['digest'],
-        'txid': _last['txid'],
-        'balance': _last['balance'],
+      Stage.channel || Stage.secondReview || Stage.thirdReview => {
+        ...await _invoke('quotePayment'),
+        'recipient': _short['short'],
         'amount': _recurringAmount,
       },
       Stage.first ||
       Stage.second ||
-      Stage.third => await _invoke('recurring', amount: _recurringAmount),
+      Stage.third => await _invoke('recurring', amount: _last['amount'] as int),
       Stage.synced => await _invoke('syncChannel'),
       Stage.diversify => await _invoke('diversify'),
+      Stage.registerReview => {..._last},
       Stage.register => await _invoke('registerSelf'),
-      Stage.payFresh => await _invoke(
-        'payDiversified',
-        amount: _last['amount'] as int,
-      ),
+      Stage.payFresh => {
+        ...await _invoke('payDiversified', amount: _last['amount'] as int),
+        'recipient': _last['recipient'],
+        'digest': _last['digest'],
+        'addressLookups': _last['registryRequests'],
+      },
       Stage.receivedFresh => await _invoke('receiveDiversified'),
       Stage.giftDraft => await _invoke('quoteGift', amount: _giftAmount),
       Stage.gift => await _fundLink(),
@@ -269,20 +311,17 @@ class Nu9Wallet {
       Stage.wipe => await _wipe(),
       Stage.offline => await _invoke('offline', input: _uri, amount: 90000),
       Stage.burst => await _invoke('burst', input: _uri, amount: 25000),
+      Stage.restoring => {'tip': _tip},
       Stage.restore => await _restore(),
-      Stage.history => _last,
+      Stage.history => {..._last},
       Stage.separate => await _invoke('partition', amount: 180000),
       Stage.rejoin => await _invoke('rejoin', amount: 260000),
-      Stage.retry => await _invoke('retry'),
+      Stage.retry => {...await _invoke('retry'), 'pending': _last['pending']},
       Stage.stale => await _invoke('stale'),
       Stage.wrongKey => await _invoke('wrongKey'),
       Stage.badHint => await _invoke('badHint'),
       Stage.downgrade => await _invoke('downgrade'),
-      Stage.quote => {
-        ...await _invoke('quoteMixed'),
-        'pq': _paymentAmount(scenario),
-        'legacy': _paymentAmount(scenario) ~/ 2,
-      },
+      Stage.quote => await _mixedReview(scenario),
       Stage.sendMixed => await _invoke(
         'mixed',
         phrase: wallet.generateMnemonic(),
@@ -290,7 +329,8 @@ class Nu9Wallet {
       ),
       Stage.receivedMixed => await _invoke('receiveMixed'),
     };
-    if (stage == Stage.pay ||
+    if (stage.isRecurringResult ||
+        stage == Stage.pay ||
         stage == Stage.payFresh ||
         stage == Stage.gift ||
         stage == Stage.sendMixed) {
@@ -301,7 +341,25 @@ class Nu9Wallet {
         throw StateError('Receipt does not match approved payment.');
       }
     }
-    if (stage == Stage.sweep) _claim = null;
+    if (stage.isRecurringResult) {
+      _sent.add({'amount': current['amount'], 'txid': current['txid']});
+      current['history'] = List<Evidence>.of(_sent);
+    }
+    if (stage == Stage.register && current['fee'] != _last['fee']) {
+      throw StateError('Registration fee changed.');
+    }
+    if (stage == Stage.sweep) {
+      _claim = null;
+      if (current['fee'] != _last['fee'] ||
+          (current['amount'] as int) + (current['fee'] as int) !=
+              _claimAmount) {
+        throw StateError('Redemption differs from the review.');
+      }
+    }
+    if (stage == Stage.claimed) {
+      current['fee'] = _last['fee'];
+      current['card'] = _claimAmount;
+    }
     if (stage == scenario.steps.last) {
       final agree = await _invoke('agree');
       if (agree['height'] != current['tip']) {

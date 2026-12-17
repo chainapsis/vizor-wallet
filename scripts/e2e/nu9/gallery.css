@@ -40,6 +40,10 @@ header .topline { padding-bottom: 16px; border-bottom: 1px solid var(--border); 
 header .topline > span { color: var(--accent); font-weight: 500; }
 .overview { margin-top: 18px; color: var(--muted); font-size: 13px; gap: 10px 20px; font-variant-numeric: tabular-nums; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 20px; }
+.grid.large { grid-template-columns: minmax(0, 1fr); }
+#layout { margin-left: auto; }
+#layout[aria-pressed="true"] { border-color: var(--pass); color: var(--pass); }
+@media (max-width: 1019px) { #layout { display: none; } }
 .card, #verification {
   display: flex;
   flex-direction: column;
@@ -100,8 +104,18 @@ summary:hover { color: var(--pass); }
 details dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; }
 details dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
 details code { display: block; margin: 4px 0 8px; overflow-wrap: anywhere; }
-.card:has(details[open]) + .card,
-.card:has(+ .card details[open]) { align-self: start; }
+/* Keep paired players level even when one case has two lines of keyframes. */
+@media (min-width: 1020px) {
+  @supports (grid-template-rows: subgrid) {
+    .grid:not(.large) .card {
+      display: grid;
+      grid-row: span 6;
+      grid-template-rows: subgrid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+    }
+  }
+}
 #verification { margin-top: 20px; padding: 24px; }
 #verification h2 { color: var(--text); }
 #verification p { max-width: 960px; font-size: 14px; }

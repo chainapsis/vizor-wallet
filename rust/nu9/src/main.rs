@@ -4,6 +4,7 @@ mod host;
 mod network;
 mod payment;
 mod queries;
+mod request_qr;
 mod session;
 
 use anyhow::{Context, Result, bail};
@@ -39,6 +40,12 @@ async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("host") => host::run().await,
         Some("wallet") => wallet().await,
-        _ => bail!("choose host or wallet mode"),
+        Some("verify-ur") => {
+            // Offline verifier input is the sequence decoded from the movie.
+            let parts: Vec<String> = serde_json::from_reader(io::stdin().lock())?;
+            io::stdout().write_all(&request_qr::decode(&parts)?)?;
+            Ok(())
+        }
+        _ => bail!("choose host, wallet or verify-ur mode"),
     }
 }

@@ -7,7 +7,8 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 if [[ $# -lt 1 || $# -gt 2 || $1 == --help || (${2:-} != "" && $2 != --inspect) ]]; then
     echo "Usage: ZIGGURA_DIR=/path/to/ziggura IRONWOOD_PIR_DIR=/path/to/ironwood-pki-pir $0 NEW_DIRECTORY [--inspect]"
     echo "Use Ziggura 01677a0 and ironwood-pki-pir bd6f731, FVM and Rust 1.97.1."
-    echo "The verified gallery is in NEW_DIRECTORY/site. --inspect saves PNGs instead of videos."
+    echo "The verified gallery is in NEW_DIRECTORY/site and offline files are in NEW_DIRECTORY/offline."
+    echo "--inspect saves PNGs instead of videos."
     if [[ ${1:-} == --help ]]; then exit 0; fi
     exit 2
 fi
@@ -50,6 +51,7 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=12 \
         --dart-define=VIZOR_DEEPLINK_BASE_URL=https://example.invalid \
         --dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=1
 install -Dm755 build/nu9/target/debug/vizor-nu9 build/linux/x64/debug/bundle/libexec/vizor-nu9
+install -Dm644 lib/src/features/nu9/copy.json build/linux/x64/debug/bundle/libexec/nu9.json
 unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 export XDG_CURRENT_DESKTOP=X11 GTK_USE_PORTAL=0 RAYON_NUM_THREADS=10 GDK_BACKEND=x11
 export LIBGL_ALWAYS_SOFTWARE=1 GDK_SCALE=1 NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
@@ -59,4 +61,5 @@ xvfb-run -a -s '-screen 0 1620x1080x24 -nolisten tcp -noreset' \
 if [[ $# == 0 ]]; then
     python3 -Bu "$here/gallery.py" "$out" "$out/site"
     printf 'Verified static gallery in %s/site\n' "$out"
+    python3 -Bu "$here/package_gallery.py" "$out/site" "$out/offline"
 fi

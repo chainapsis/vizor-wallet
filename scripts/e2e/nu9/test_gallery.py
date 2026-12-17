@@ -1,6 +1,7 @@
 """Regression tests for the static gallery. No node, wallet or network needed."""
 
 import base64
+import hashlib
 import os
 import subprocess
 import threading
@@ -10,9 +11,11 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from check_public import check, fetch
-from evidence import LOGO_FILTER, NAMES, STAGES, check_bundle, check_qr, verify
+from evidence import LOGO_FILTER, NAMES, OWNERS, STAGES, check_bundle, check_qr, verify
 from gallery import CASES
-from record import wait_for_assets
+from package_gallery import CAPTIONS, captions, timestamp
+from qr_video import recover
+from record import click, park_pointer, wait_for_assets
 from serve import Gallery, interval
 
 
@@ -68,16 +71,37 @@ class GalleryTests(unittest.TestCase):
     def test_poster_and_step_labels_match_all_scenarios(self):
         self.assertEqual(len(STAGES), len(NAMES))
         self.assertEqual(len(STAGES), 10)
-        self.assertEqual(sum(len(s.split()) for s in STAGES.values()), 50)
+        self.assertEqual(sum(len(s.split()) for s in STAGES.values()), 55)
         self.assertEqual(STAGES.keys(), CASES.keys())
         for case, stages in STAGES.items():
             _, _, poster, labels = CASES[case]
+            self.assertEqual(len(OWNERS[case].split()), len(stages.split()))
             self.assertIn(poster, stages.split())
             self.assertEqual(len(labels.split("|")), len(stages.split()))
 
     def test_incomplete_run_has_no_pass_badge(self):
         with self.assertRaisesRegex(ValueError, "wrong number of frames"):
             verify([])
+
+    def test_caption_cues_match_the_reviewed_steps_and_reject_rushed_cuts(self):
+        cases = []
+        for case, stages in STAGES.items():
+            count = len(stages.split())
+            self.assertEqual(len(CAPTIONS[case]), count)
+            cases.append(
+                {
+                    "number": case,
+                    "stills": [{"time": i * 4} for i in range(count)],
+                    "frames": count * 4 * 30,
+                }
+            )
+        srt, ass = captions(cases)
+        self.assertEqual(timestamp(366102), "01:01:01,020")
+        self.assertEqual(srt.count(" --> "), 55)
+        self.assertEqual(ass.count("Dialogue: "), 55)
+        cases[1]["stills"][1]["time"] = 1
+        with self.assertRaisesRegex(ValueError, "too fast"):
+            captions(cases)
 
     def test_qr_requires_one_full_key_and_the_regtest_network(self):
         key = base64.urlsafe_b64encode(bytes(1184)).rstrip(b"=")
@@ -96,10 +120,54 @@ class GalleryTests(unittest.TestCase):
     def test_short_qr_carries_the_confirmed_rank_in_wire_order(self):
         event = {"stage": "unlock", "bytes": 79, "rank": 258}
         payload = bytes(75) + (258).to_bytes(4, "little")
-        check_qr(payload, event)
-        for bad in (payload[:-1], bytes(75) + (258).to_bytes(4, "big")):
+        text = base64.urlsafe_b64encode(payload).rstrip(b"=")
+        check_qr(text, event)
+        for bad in (
+            payload,
+            text[:-1],
+            text + b"==",
+            base64.urlsafe_b64encode(bytes(75) + (258).to_bytes(4, "big")).rstrip(b"="),
+        ):
             with self.assertRaises(ValueError):
                 check_qr(bad, event)
+
+    @patch("record.subprocess.check_output")
+    def test_hover_or_clipping_stops_recording(self, position):
+        position.return_value = b"X=1000\nY=972\n"
+        with self.assertRaisesRegex(RuntimeError, "pointer"):
+            park_pointer()
+        position.return_value = b"X=1\nY=1\n"
+        park_pointer()
+        with self.assertRaisesRegex(ValueError, "clipped"):
+            click([800, 1081])
+
+    @patch("qr_video.subprocess.run")
+    def test_ur_requires_two_complete_passes_and_the_original_uri(self, run):
+        request = b"zcash:uregtest1receiver?req-pqek=" + base64.urlsafe_b64encode(
+            bytes(1184)
+        ).rstrip(b"=")
+        run.return_value = subprocess.CompletedProcess([], 0, stdout=request)
+        event = {
+            "stage": "request",
+            "keyBytes": 1184,
+            "qrSha256": hashlib.sha256(request).hexdigest(),
+        }
+        parts = [f"UR:BYTES/{i % 13 + 1}-13/ABC".encode() for i in range(6, 39)]
+        frames = [p for p in parts for _ in range(6)]
+        report = recover(frames, event, "worker")
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(report, {"parts": 13, "cyclesVerified": 2, "meanIntervalMs": 200.0})
+        for bad in (
+            frames[:165],
+            [parts[0]] * 198,
+            frames[:30] + frames[36:],
+            frames[:25] + [b"UR:BYTES/11-13/CHANGED"] + frames[26:],
+            [p for p in parts for _ in range(8)],
+        ):
+            with self.assertRaises(ValueError):
+                recover(bad, event, "worker")
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            recover(frames, dict(event, qrSha256="0" * 64), "worker")
 
     def test_receipt_requires_variant_and_charges_for_change(self):
         row = {

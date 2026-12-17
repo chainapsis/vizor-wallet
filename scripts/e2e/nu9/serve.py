@@ -52,7 +52,12 @@ def load_site(folder):
             if not re.fullmatch(r"keyframes/[0-9]{2}-[a-zA-Z0-9-]+\.webp", still["file"]):
                 raise ValueError("Invalid poster name")
             add(still["file"], still["sha256"])
-    if len(files) != 64 or len(manifest["cases"]) != 10:
+    counts = [4, 5, 6, 7, 7, 8, 7, 4, 4, 3]
+    if (
+        len(files) != 4 + len(counts) + sum(counts)
+        or [case["number"] for case in manifest["cases"]] != list(range(1, 11))
+        or [len(case["stills"]) for case in manifest["cases"]] != counts
+    ):
         raise ValueError("Incomplete recording set")
     files["/"] = files["/index.html"]
     return files

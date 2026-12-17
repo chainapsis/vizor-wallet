@@ -25,21 +25,32 @@ def stem(case):
 STAGES = {
     1: "request paste pay incoming",
     2: "newKey sponsor batch available unlock",
-    3: "short lookup pay paidShort",
-    4: "channel first second third synced",
-    5: "diversify register unlock lookup payFresh receivedFresh",
+    3: "short lookingUp verified lookup pay paidShort",
+    4: "channel first secondReview second thirdReview third synced",
+    5: "diversify registerReview register unlock lookup payFresh receivedFresh",
     6: "giftDraft gift open sweep claimed sponsor batch unlock",
-    7: "backup wipe offline burst restore history",
+    7: "backup wipe offline burst restoring restore history",
     8: "fork separate rejoin retry",
     9: "stale wrongKey badHint downgrade",
-    10: "mixed quote sendMixed receivedMixed",
+    10: "quote sendMixed receivedMixed",
 }
 QR_STAGES = ("request", "short", "unlock")
+OWNERS = {
+    1: "bob alice alice bob",
+    2: "bob " * 5,
+    3: "bob alice alice alice alice bob",
+    4: "alice " * 6 + "bob",
+    5: "alice alice alice alice bob bob alice",
+    6: "alice alice " + "newWallet " * 6,
+    7: "morgan " * 7,
+    8: "sam " * 4,
+    9: "sam " * 4,
+    10: "alice alice robin",
+}
 
-# The fixed 1620 × 1080 layout has a white wordmark at the top of the rail.
-# Until Flutter loads the SVG this rectangle is the plain rail background.
-# The rendered mark covers about 19% of the crop. Allow for rasterizer variation.
-LOGO_FILTER = "crop=168:60:36:44,blackframe=amount=93:threshold=150"
+# The wallet header contains the Vizor wordmark at native scale. Until
+# Flutter loads its SVG, this rectangle shows only the wallet background.
+LOGO_FILTER = "crop=116:42:210:106,blackframe=amount=93:threshold=150"
 
 
 def require(ok, message):
@@ -68,10 +79,14 @@ def check_qr(payload, event):
             "invalid ML-KEM public key encoding",
         )
     else:
+        # A stock text scanner and the clipboard must yield the same address.
+        require(re.fullmatch(rb"[A-Za-z0-9_-]{106}", payload), "invalid short address text")
+        raw = base64.b64decode(payload + b"==", altchars=b"-_", validate=True)
         # d(11) || pk_d(32) || KeyDigest(32) || rank_index(4, little endian).
         require(
-            len(payload) == event["bytes"] == 79
-            and int.from_bytes(payload[75:], "little") == event["rank"],
+            len(raw) == event["bytes"] == 79
+            and base64.urlsafe_b64encode(raw).rstrip(b"=") == payload
+            and int.from_bytes(raw[75:], "little") == event["rank"],
             "invalid short receiver length or rank",
         )
 
@@ -125,12 +140,18 @@ def verify(rows):
         len(rows) == sum(len(sequence.split()) for sequence in STAGES.values()),
         "wrong number of frames",
     )
+    require(
+        [r["case"] for r in rows] == [n for n, seq in STAGES.items() for _ in seq.split()],
+        "case order",
+    )
     for number, sequence in STAGES.items():
         events = [r for r in rows if r["case"] == number]
         require([r["stage"] for r in events] == sequence.split(), f"case {number} incomplete")
+        require([r["owner"] for r in events] == OWNERS[number].split(), f"case {number} ownership")
         groups[number] = events
         for index, row in enumerate(events):
             name = f"{number} / {row['stage']}"
+            require(row.get("pointerParked") is True, f"{name} pointer over wallet")
             require(
                 row["step"] == index and row["last"] == (index == len(events) - 1), f"{name} order"
             )
@@ -153,13 +174,22 @@ def verify(rows):
                 )
             if row["stage"] in QR_STAGES:
                 require(re.fullmatch("[a-f0-9]{64}", row["qrSha256"]), f"{name} missing QR hash")
+            if row["stage"] in (*QR_STAGES, "gift"):
+                require(row.get("copied") is True, f"{name} missing clipboard confirmation")
+            if row["stage"] in ("pay", "payFresh", "first", "second", "third", "gift"):
+                require(
+                    events[index - 1]["amount"] == row["amount"]
+                    and events[index - 1]["fee"] == row["fee"],
+                    f"{name} review mismatch",
+                )
             check_bundle(row, name)
 
-    def paid(outgoing, incoming):
+    def paid(outgoing, incoming, prior=0):
         require(
             outgoing["variant"] == 2
             and outgoing["txid"] == incoming["txid"]
-            and incoming["balance"] == outgoing["amount"] > 0
+            and incoming["balance"] == prior + outgoing["amount"]
+            and incoming["amount"] == outgoing["amount"] > 0
             and incoming["discoveryRequests"] >= 1,
             "unconfirmed payment",
         )
@@ -179,7 +209,8 @@ def verify(rows):
     paid(send, credit)
     fresh, _, inclusion, available, unlocked = groups[2]
     require(
-        fresh["balance"] == 0
+        fresh["balance"] == credit["balance"]
+        and fresh["registered"] == 0
         and inclusion["registryRequests"] == 0
         and inclusion["txid"] == available["txid"] == unlocked["txid"]
         and available["confirmations"] == 3
@@ -206,11 +237,13 @@ def verify(rows):
             "short receiver threshold",
         )
     for n in (3, 5):
-        qr, lookup, paid_out, paid_in = groups[n][-4:]
+        qr = groups[n][0] if n == 3 else groups[n][-4]
+        review, paid_out, paid_in = groups[n][-3:]
+        lookup = groups[n][2] if n == 3 else review
         require(
-            qr["qrSha256"] == lookup["qrSha256"]
-            and lookup["rank"] == qr["rank"]
-            and lookup["bytes"] == 79,
+            qr["qrSha256"] == review["qrSha256"]
+            and lookup["rank"] == review["rank"] == qr["rank"]
+            and lookup["bytes"] == review["bytes"] == 79,
             "short receiver transfer",
         )
         require(
@@ -218,26 +251,28 @@ def verify(rows):
             and lookup["amount"] == paid_out["amount"],
             "first-contact lookup",
         )
-        paid(paid_out, paid_in)
+        paid(paid_out, paid_in, credit["balance"] if n == 3 else 0)
     require(groups[3][0]["qrSha256"] == unlocked["qrSha256"], "different registered recipient")
-    base, *payments, synced = groups[4]
+    require(sum(s.get("registryRequests", 0) for s in groups[3]) == 1, "extra directory lookup")
+    reviews, payments, synced = groups[4][:-1:2], groups[4][1:-1:2], groups[4][-1]
     require(
-        base["txid"] == groups[3][-1]["txid"] and [p["counter"] for p in payments] == [0, 1, 2],
+        [p["counter"] for p in payments] == [0, 1, 2],
         "channel counter",
     )
     require(
         len({p["tag"] for p in payments}) == len({p["txid"] for p in payments}) == 3
-        and all(p["registryHttp"] == 0 for p in payments),
+        and all(p["registryHttp"] == 0 for p in reviews + payments),
         "tag reuse or extra registry request",
     )
     require(
         synced["discoveryRequests"] >= 3
-        and synced["balance"] == base["balance"] + sum(p["amount"] for p in payments),
+        and synced["balance"] == groups[3][-1]["balance"] + sum(p["amount"] for p in payments),
         "channel balance",
     )
-    fresh, publish, qr, _, other, _ = groups[5]
+    fresh, review, publish, qr, _, other, _ = groups[5]
     require(
         fresh["index"] == 1
+        and review["fee"] == publish["fee"]
         and publish["keys"] == publish["padding"] == 1
         and publish["txid"] == qr["txid"],
         "self registration",
@@ -249,6 +284,8 @@ def verify(rows):
     draft, gift, opened, swept, received, _, sponsored, _ = groups[6]
     require(
         draft["amount"] == gift["amount"] == opened["amount"] == swept["amount"] + swept["fee"]
+        and opened["fee"] == swept["fee"] == received["fee"]
+        and received["card"] == gift["amount"]
         and swept["change"] == opened["balance"] == 0,
         "gift accounting",
     )
@@ -260,7 +297,7 @@ def verify(rows):
         and len({gift["txid"], swept["txid"], sponsored["txid"]}) == 3,
         "gift registration isolation",
     )
-    backup, wipe, first, burst, restored, history = groups[7]
+    backup, wipe, first, burst, _, restored, history = groups[7]
     require(
         wipe["erased"]
         and backup["balance"] == 0
@@ -285,14 +322,15 @@ def verify(rows):
     original, orphan, syncing, retry = groups[8]
     require(
         syncing["registry"] == syncing["discovery"] == 503
-        and syncing["balance"] == original["balance"] == orphan["balance"]
-        and syncing["pending"] == orphan["pending"],
+        and "action" not in syncing
+        and syncing["balance"] == original["balance"] == orphan["balance"] == 0
+        and retry["pending"] == syncing["pending"] == orphan["pending"] == 180000,
         "reorg gate",
     )
     require(
         retry["parity"]
         and retry["orphan"] == orphan["txid"] != retry["txid"] == syncing["txid"]
-        and retry["balance"] != orphan["pending"]
+        and retry["balance"] == 260000
         and orphan["registration"] != syncing["registration"],
         "winning branch",
     )
@@ -301,14 +339,16 @@ def verify(rows):
         all(e["rejected"] and e["tip"] == stale["tip"] for e in groups[9])
         and wrong["registryRequests"] == 1
         and {wrong["rank"], unlocked["rank"]} == {0, 1}
-        and hint["discoveryRequests"] == 2
+        and hint["discoveryRequests"] == restored["spans"] + 1
+        and hint["overflowRequests"] == 1
         and hint["balance"] == retry["balance"]
         and hint["txid"] == retry["txid"],
         "guard checks",
     )
-    _, quote, mixed, received = groups[10]
+    quote, mixed, received = groups[10]
     require(
-        quote["fee"] == mixed["fee"] == 18000
+        quote["feeOpened"]
+        and quote["fee"] == mixed["fee"] == 18000
         and mixed["outputs"] == quote["outputs"] == 3
         and quote["pq"] == mixed["pq"]
         and quote["legacy"] == mixed["legacy"]
@@ -317,8 +357,10 @@ def verify(rows):
         "mixed fee",
     )
     require(
-        mixed["pq"] == received["balance"]
-        and 0 < mixed["legacy"] == received["legacy"]
+        mixed["pq"] == received["amount"] == received["balance"]
+        and 0 < mixed["legacy"]
+        and not {"fee", "legacy", "pq", "change", "marginal", "outputs", "logical"}
+        & received.keys()
         and mixed["amount"] == mixed["pq"] + mixed["legacy"]
         and mixed["change"] > 0
         and mixed["txid"] == received["txid"],

@@ -8,7 +8,8 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use ironwood_pki_protocol::{
     CONFIRMATION_DEPTH_BLOCKS, DISCOVERY_ACTION_BYTES, DISCOVERY_ROW_ENTRIES_COUNT_MAX,
-    DISCOVERY_SPAN_BLOCKS_MAX, DiscoveryTag, KeyDigest, ShortReceiver, channel_tag,
+    DISCOVERY_SPAN_BLOCKS_MAX, DiscoveryTag, KeyDigest, REGISTRATION_ACTION_BYTES, ShortReceiver,
+    channel_tag,
 };
 use ironwood_pki_relay::{
     GIFT_SWEEP_CONFIRMATIONS_MIN, PqPaymentRequest, SHORT_ADDRESS_CONFIRMATIONS_MIN,
@@ -36,6 +37,8 @@ pub struct Command {
     input: String,
     #[serde(default)]
     amount: u64,
+    #[serde(default, rename = "fragmentLength")]
+    fragment_length: usize,
 }
 
 struct Account {
@@ -249,9 +252,16 @@ impl Session {
         }
         let credits = self.owner.first_credits(&self.net, &mut self.chain).await?;
         let last = self.last.as_ref().context("missing receipt")?;
-        ensure!(credits.len() == 1 && credits[0].txid == last.txid && last.kem == [credits[0].kem]);
-        let credit = &credits[0];
-        let mut result = json!({"balance":balance(&credits),"history":credits,"txid":credit.txid,
+        // Bob registers the same key that received the first payment. Both
+        // direct credits remain in the wallet, but only the new one belongs
+        // on this receipt. Reconcile all older notes before adding it.
+        ensure!(credits.len() == self.owner.settled.len() + 1);
+        for (old, found) in self.owner.settled.iter().zip(&credits) {
+            ensure!(old.txid == found.txid && old.action == found.action && old.note == found.note);
+        }
+        let credit = credits.last().context("missing incoming payment")?;
+        ensure!(credit.txid == last.txid && last.kem == [credit.kem]);
+        let mut result = json!({"balance":balance(&credits),"amount":credit.value,"txid":credit.txid,
             "height":credit.height,"confirmations":self.net.node.tip().await?-credit.height+1});
         match kind {
             "receiveFull" => {
@@ -293,8 +303,8 @@ impl Session {
                 );
                 let legacy = last.legacy.context("missing confirmed legacy credit")?;
                 ensure!(last.amount == credit.value + legacy);
-                result["legacy"] = json!(legacy);
-                result["fee"] = json!(last.price.fee);
+                // A recipient learns its own credit. Keep other outputs
+                // and the fee solely in the sender's receipt.
             }
             "receiveDiversified" => {
                 ensure!(self.owner.sk.to_bytes() == self.sender.key.to_bytes());
@@ -335,7 +345,13 @@ impl Session {
             ensure!(c.txid == p.txid && c.value == p.amount && p.kem == [c.kem]);
         }
         let first = self.owner.first_credits(&self.net, &mut self.chain).await?;
-        ensure!(first.len() == 1);
+        ensure!(first.len() == self.owner.settled.len() && first.len() == 2);
+        ensure!(
+            first
+                .iter()
+                .zip(&self.owner.settled)
+                .all(|(a, b)| a.txid == b.txid && a.note == b.note)
+        );
         Ok(
             json!({"history":credits, "balance":balance(&credits)+balance(&first),"amount":balance(&credits)}),
         )
@@ -593,6 +609,12 @@ impl Session {
         match cmd.op.as_str() {
             "create" => {
                 let mut status = self.set_account(derive(&cmd.phrase)?, 0)?;
+                if cmd.fragment_length > 0 {
+                    let uri = status["uri"].as_str().context("missing request")?;
+                    let parts = crate::request_qr::encode(uri, cmd.fragment_length)?;
+                    ensure!(crate::request_qr::decode(&parts)? == uri.as_bytes());
+                    status["frames"] = json!(parts);
+                }
                 let received = self.owner.first_credits(&self.net, &mut self.chain).await?;
                 ensure!(received.is_empty());
                 status["balance"] = json!(balance(&received));
@@ -600,6 +622,15 @@ impl Session {
                 status["registered"] = json!(self.registry_size().await?);
                 Ok(status)
             }
+            "registrationOffer" => {
+                let count = self.registry_size().await?;
+                ensure!(count == 0);
+                Ok(
+                    json!({"registered":count, "digest":self.owner.digest(&self.net),
+                    "balance": balance(&self.owner.settled)}),
+                )
+            }
+            "quotePayment" => Ok(json!(Fee::quote(2, DISCOVERY_ACTION_BYTES))),
             "pasteFull" => {
                 let digest = self.owner.digest(&self.net);
                 let to = queries::full_request(&self.net.node.genesis, &cmd.input, digest)?;
@@ -650,6 +681,7 @@ impl Session {
                 ensure!(again.request()? == self.owner.wallet.request()?);
                 result["original"] = json!(original.identity.ek_digest(&self.net.node.genesis));
                 result["balance"] = json!(self.sender.value());
+                result["fee"] = json!(Fee::quote(2, REGISTRATION_ACTION_BYTES).fee);
                 Ok(result)
             }
             "registerSelf" => {

@@ -85,9 +85,64 @@ def end(process):
         raise RuntimeError("ffmpeg failed")
 
 
+def park_pointer():
+    position = subprocess.check_output(
+        ["xdotool", "mousemove", "1", "1", "getmouselocation", "--shell"], timeout=5
+    )
+    if not {b"X=1", b"Y=1"}.issubset(position.splitlines()):
+        raise RuntimeError("pointer did not leave the wallet")
+
+
+def click(point):
+    x, y = point
+    if not (0 < x < 1620 and 0 < y < 1080):
+        raise ValueError(f"control clipped at {point}")
+    # Release the pointer outside the wallet immediately after each action.
+    # Hiding the pointer in ffmpeg alone still leaves Flutter's hover state.
+    subprocess.run(
+        [
+            "xdotool",
+            "mousemove",
+            str(x),
+            str(y),
+            "mousedown",
+            "1",
+            "mouseup",
+            "1",
+            "mousemove",
+            "1",
+            "1",
+        ],
+        check=True,
+        timeout=5,
+    )
+
+
+def dwell(stage):
+    if stage == "request":
+        return 7.2  # two entire 13-part cycles plus decoder/recording margin
+    if stage in (
+        "short",
+        "unlock",
+        "history",
+        "retry",
+        "sendMixed",
+        "quote",
+        "stale",
+        "wrongKey",
+        "badHint",
+        "downgrade",
+        "newKey",
+        "claimed",
+    ):
+        return 4.3
+    return 3.3
+
+
 def drive(services, args, folder, resources):
     if not os.environ.get("XAUTHORITY", "").startswith("/tmp/xvfb-run."):
         raise RuntimeError("must run in an isolated xvfb-run session")
+    park_pointer()
     env = dict(
         os.environ, VIZOR_NU9_SOCKET=str(services.socket), TMPDIR=str(services.socket.parent)
     )
@@ -108,6 +163,10 @@ def drive(services, args, folder, resources):
         for line in app.stdout:
             if line.startswith("NU9_FRAME "):
                 events.put(json.loads(line.removeprefix("NU9_FRAME ")))
+            elif line.startswith("NU9_COPIED "):
+                events.put(line.strip())
+            elif line.startswith("NU9_FEE "):
+                events.put(json.loads(line.removeprefix("NU9_FEE ")))
             elif line.startswith("NU9_DONE"):
                 events.put(None)
             else:
@@ -131,7 +190,9 @@ def drive(services, args, folder, resources):
         if event is None:
             break
         case, index = event["case"], event["step"]
-        print("Verified", case, index, event["stage"], "tip", event["tip"], flush=True)
+        park_pointer()
+        event["pointerParked"] = True
+        print("Verified", case, index + 1, event["stage"], "tip", event["tip"], flush=True)
         if index == 0:
             time.sleep(1.05)
             if not frames:
@@ -141,33 +202,34 @@ def drive(services, args, folder, resources):
                 resources.callback(stop, video)
             start = time.monotonic()
         else:
-            time.sleep(0.85 if args.inspect else 0.55)
-        event["time"] = round(time.monotonic() - start, 3)
+            time.sleep(0.45)
+        event["time"] = round(time.monotonic() - start, 3) if index else 0
         frames.append(event)
         if args.inspect:
-            image = folder / f"{case:02d}-{index:02d}-{event['stage']}.png"
+            image = folder / f"{case:02d}-{index + 1:02d}-{event['stage']}.png"
             subprocess.run(capture() + ["-frames:v", "1", str(image)], check=True, timeout=10)
-        else:
-            time.sleep(
-                4
-                if event["stage"]
-                in (
-                    "request",
-                    "short",
-                    "unlock",
-                    "quote",
-                    "rejoin",
-                    "history",
-                    "sendMixed",
-                    "retry",
-                )
-                else 3.1
-            )
-            if event["last"]:
-                end(video)
-                video = None
+        elif "action" in event:
+            time.sleep(dwell(event["stage"]))
+        if "copy" in event:
+            click(event["copy"])
+            if events.get(timeout=10) != "NU9_COPIED " + event["stage"]:
+                raise RuntimeError("wallet did not confirm the copy")
+            event["copied"] = True
+            time.sleep(1.9 if recording else 0.25)
+        if "feeInfo" in event:
+            click(event["feeInfo"])
+            action = events.get(timeout=10)
+            if not isinstance(action, list):
+                raise RuntimeError("fee breakdown did not open")
+            event["action"] = action
+            event["feeOpened"] = True
+            time.sleep(3.2 if recording else 0.25)
+        if recording and event["last"]:
+            end(video)
+            video = None
         (folder / "evidence.json").write_text(json.dumps(frames, indent=2) + "\n")
-        subprocess.run(["xdotool", "mousemove", "1044", "993", "click", "1"], check=True)
+        if "action" in event:
+            click(event["action"])
     verify(frames)
     if video is not None:
         raise RuntimeError("incomplete run")

@@ -9,70 +9,71 @@ import subprocess
 from html import escape
 from pathlib import Path
 
-from evidence import LOGO_FILTER, QR_STAGES, check_qr, require, stem, verify
+from evidence import LOGO_FILTER, QR_STAGES, require, stem, verify
+from qr_video import verify_code
 
 HERE = Path(__file__).resolve().parent
 # Each tuple gives the heading, purpose, poster stage and ordered still labels.
 CASES = {
     1: (
-        "First payment with zero ZEC",
-        "A new wallet shares its full ML-KEM-768 public key in a req-pqek URI. The sender pastes it, checks the 32-byte KeyDigest and pays without a registry lookup. The recipient spends this note in case 05.",
+        "A first payment with zero ZEC",
+        "Bob shares an animated payment request. Vizor encodes the entire req-pqek URI as UR bytes. Alice checks its KeyDigest without a directory query. Bob spends the resulting note in case 05.",
         "request",
-        "Full-key QR|Verify request|Payment|Receipt",
+        "Animated request|Review|Sent|Received",
     ),
     2: (
-        "Sponsored registration and a 79-byte address",
-        "Two wallets solve the relay’s 20-bit proof of work. The relay pays for two 1,188-byte ZKR1 actions. The wallet checks publication at depth two and unlocks its everyday QR at ten confirmations.",
+        "A sponsored short address",
+        "Bob keeps his first payment. The relay checks a 20-bit proof of work and funds two 1,188-byte ZKR1 actions. Vizor checks the directory privately and releases Bob’s 79-byte address at ten confirmations.",
         "unlock",
-        "New wallet|Relay|Batch|P8 check|Short QR",
+        "Registration|Accepted|Sent|Directory check|Short address",
     ),
     3: (
-        "First contact through PKI PIR",
-        "The sender uses rank_index for one native P8 query and checks the key digest. A fresh throwaway ML-KEM ciphertext pads change. The recipient finds and decrypts the note through Discovery PIR.",
+        "Pay a short address",
+        "Alice uses one native P8 query at rank_index to verify Bob’s key through PKI PIR. A fresh ML-KEM ciphertext pads change. Bob finds and decrypts the incoming note through Discovery PIR.",
         "lookup",
-        "Short QR|Key lookup|Payment|Discovery",
+        "Short address|Looking up|Verified|Review|Sent|Received",
     ),
     4: (
-        "Three payments on a private channel",
-        "The sender reuses the verified key with zero registry HTTP requests. Counters 0, 1 and 2 produce distinct tags. The recipient finds the three payments and reconciles the balance.",
-        "third",
-        "Cached key|Tag 0|Tag 1|Tag 2|History",
+        "Three payments to Bob",
+        "Alice reuses the saved key. Each payment has a different bilateral discovery tag and incurs no registry traffic. Bob finds all three credits privately.",
+        "synced",
+        "Review 1|Sent 1|Review 2|Sent 2|Review 3|Sent 3|Activity",
     ),
     5: (
-        "Self-funded diversified address",
-        "The wallet derives an independent key at address index 1. Its shielded registration pays for one ZKR1 action and one non-registration pad. A second wallet pays the new address.",
+        "A separate receiving address",
+        "Alice derives a separate key and funds registration from her shielded balance. The transaction contains one ZKR1 action and one padding action. Bob pays the new address.",
         "register",
-        "New key|Registration|Short QR|Lookup|Payment|Receipt",
+        "New address|Review fee|Registered|Short address|Review payment|Sent|Received",
     ),
     6: (
-        "From a bearer gift to an independent wallet",
-        "Vizor creates and parses a gift link in memory. The claimant sweeps the full note less the fee into a new wallet. After ten confirmations the relay registers the new key in a separate transaction.",
-        "sweep",
-        "Review|Gift|Open|Sweep|Receipt|Relay|Batch|Short QR",
+        "From gift card to wallet",
+        "A new wallet redeems Alice’s gift card. The redemption moves the full value less the network fee into an independent wallet. A sponsor registers its fresh key in a separate transaction.",
+        "claimed",
+        "Create|Card ready|Review|Redeeming|Redeemed|Accepted|Sent|Short address",
     ),
     7: (
-        "Seed recovery across two discovery spans",
-        "The recipient removes its local database before two offline transactions. A ten-output burst fills a seven-entry row. Restoring the mnemonic recovers all 11 notes through two P8 queries and one overflow fetch.",
+        "Restore from a backup",
+        "Eleven payments arrive after Morgan’s local wallet is deleted. Ten collide in one discovery row. The secret passphrase restores all notes across two spans with two P8 queries and one overflow fetch.",
         "history",
-        "Backup|Remove|First span|Overflow|Restore|History",
+        "Backup|Deleted|First payment|Eleven payments|Restoring|Found|Activity",
     ),
     8: (
-        "Fork, retry and publisher convergence",
-        "The two Ziggura nodes mine competing payments. Both map endpoints return HTTP 503 during replay. The wallet keeps the unsettled credit out of the balance and then accepts only the winning payment.",
+        "A payment changes during sync",
+        "The two Ziggura nodes mine competing payments. Both map endpoints return HTTP 503 during replay. Sam’s balance excludes the pending credit. Vizor retries automatically as both publishers converge.",
         "rejoin",
-        "Initial state|Fork|HTTP 503|Parity",
+        "Balance|Pending|Catching up|Confirmed",
     ),
     9: (
-        "Reject stale maps, wrong keys and corrupt hints",
-        "Vizor checks both stale maps, a different key from a valid P8 lookup, corrupted row padding and a damaged hint MAC. Removing the required payment key stops the send before broadcast.",
-        "badHint",
-        "Stale maps|KeyDigest|Row and MAC|Downgrade",
+        "Vizor protects your payments",
+        "Vizor ignores stale maps, a different key from a valid P8 lookup, corrupted row padding and a damaged hint MAC. A request missing its required payment key stops before broadcast.",
+        "wrongKey",
+        "Old data|Different key|Damaged reply|Missing key",
     ),
     10: (
-        "Mixed outputs and ZIP 317 Rev 4 fees",
-        "A post-quantum payment, a legacy output and shielded change each carry 1,120 delivery bytes. Each costs one base action plus five delivery actions. The mined fee is 18,000 zatoshi.",
+        "Two recipients and the network fee",
+        "ZIP 317 Rev 4 charges for the Ironwood payment, older address and shielded change. Each 1,120-byte delivery adds five actions to the base action. The sender pays 0.00018 TAZ for 18 actions.",
         "quote",
-        "Recipient|Fee calculation|Three outputs|Receipt",
+        "Review|Sent|Received",
     ),
 }
 
@@ -182,12 +183,8 @@ def keyframe(video, image, event):
     require(image.stat().st_size > 8000, f"empty still {image.name}")
     if event["stage"] in QR_STAGES:
         decoded = run("zbarimg", "--set", "qrcode.binary=1", "--raw", "--nodbus", "-q", image)
-        require(
-            decoded.endswith(b"\n")
-            and hashlib.sha256(decoded[:-1]).hexdigest() == event["qrSha256"],
-            f"QR payload mismatch in {image.name}",
-        )
-        check_qr(decoded[:-1], event)
+        require(decoded.endswith(b"\n"), f"undecodable poster {image.name}")
+        return verify_code(video, event, decoded[:-1])
 
 
 def measurements(number, events):
@@ -196,7 +193,8 @@ def measurements(number, events):
     last = events[-1]
 
     def amount(value):
-        return f"{value:,} zat"
+        whole, fraction = divmod(value, 100_000_000)
+        return f"{whole:,}.{fraction:08}".rstrip("0").rstrip(".") + " TAZ"
 
     match number:
         case 1:
@@ -213,12 +211,12 @@ def measurements(number, events):
             }
         case 3:
             return {
-                "PKI queries at first contact": steps["lookup"]["registryRequests"],
+                "PKI queries at first contact": steps["verified"]["registryRequests"],
                 "Discovery queries": last["discoveryRequests"],
-                "Received": amount(last["balance"]),
+                "Received": amount(last["amount"]),
             }
         case 4:
-            payments = events[1:-1]
+            payments = events[1:-1:2]
             return {
                 "Distinct tags": len({step["tag"] for step in payments}),
                 "Registry requests": sum(step["registryHttp"] for step in payments),
@@ -233,7 +231,7 @@ def measurements(number, events):
         case 6:
             return {
                 "Gift value": amount(steps["gift"]["amount"]),
-                "Sweep fee": amount(steps["sweep"]["fee"]),
+                "Redemption fee": amount(steps["sweep"]["fee"]),
                 "Permanent wallet credit": amount(steps["claimed"]["balance"]),
             }
         case 7:
@@ -245,23 +243,27 @@ def measurements(number, events):
             }
         case 8:
             return {
-                "Last shared block": steps["separate"]["fork"],
+                "Last shared block": f"{steps['separate']['fork']:,}",
+                "Registry and discovery": f"HTTP {steps['rejoin']['registry']}",
                 "Orphaned payment": amount(steps["separate"]["pending"]),
                 "Balance during replay": amount(steps["rejoin"]["balance"]),
                 "Winning payment": amount(last["balance"]),
+                "Publisher parity": "Byte-for-byte match" if last["parity"] else "Different",
             }
         case 9:
             return {
-                "Rejected steps": sum(step["rejected"] for step in events),
+                "Checks passed": sum(step["rejected"] for step in events),
                 "Wrong-key queries": steps["wrongKey"]["registryRequests"],
                 "Unchanged balance": amount(steps["badHint"]["balance"]),
             }
         case 10:
             return {
-                "Post-quantum credit": amount(last["balance"]),
-                "Legacy credit": amount(last["legacy"]),
+                "Ironwood credit": amount(last["amount"]),
+                "Older address credit": amount(steps["sendMixed"]["legacy"]),
+                "Actions per output": steps["sendMixed"]["logical"]
+                // steps["sendMixed"]["outputs"],
                 "Logical actions": steps["sendMixed"]["logical"],
-                "Fee paid": amount(last["fee"]),
+                "Fee paid": amount(steps["sendMixed"]["fee"]),
             }
         case _:
             raise ValueError("Unknown case")
@@ -279,6 +281,22 @@ def card(case):
         f"<dt>{escape(label)}</dt><dd>{escape(str(value))}</dd>"
         for label, value in case["measurements"].items()
     )
+    codes = ""
+    for code in case["codes"]:
+        animated = code["stage"] == "request"
+        caption = "Reassembled request URI" if animated else "Short address text"
+        timing = (
+            f"{code['parts']} parts · {code['meanIntervalMs']:g} ms per part · "
+            f"{code['cyclesVerified']} verified cycles · "
+            if animated
+            else "Still · "
+        )
+        codes += (
+            f"<p>{timing}{code['framesChecked']} video frames checked<br>"
+            f"QR version {code['version']}-{code['level']} · {code['pitch']} px per module · "
+            f"{code['pattern']} px pattern · {code['quietModules']}-module quiet zone</p>"
+            f"<div>{caption} SHA-256<code>{code['sha256']}</code></div>"
+        )
     return f"""
     <article class="card" id="flow-{n:02}" aria-labelledby="heading-{n:02}">
       <div class="card-head">
@@ -297,6 +315,7 @@ def card(case):
       <details>
         <summary>Run details · block {case["height"]:,}</summary>
         <dl>{readings}</dl>
+        {codes}
         <div>Block hash from both nodes<code>{case["block"]}</code></div>
         <div>MP4 SHA-256<code>{case["sha256"]}</code></div>
       </details>
@@ -315,10 +334,13 @@ def render(source, dest):
         require(info["seconds"] > events[-1]["time"] + 2.45, f"{number} truncated end")
         shutil.copyfile(video, dest / video.name)
         stills = []
+        codes = []
         for event, label in zip(events, names.split("|"), strict=True):
             suffix = "" if event["stage"] == poster else "-" + event["stage"]
             name = f"keyframes/{stem(number)}{suffix}.webp"
-            keyframe(video, dest / name, event)
+            code = keyframe(video, dest / name, event)
+            if code:
+                codes.append(code)
             stills.append(
                 {"file": name, "label": label, "time": event["time"], "sha256": digest(dest / name)}
             )
@@ -331,6 +353,7 @@ def render(source, dest):
             title=title,
             poster=f"keyframes/{stem(number)}.webp",
             stills=stills,
+            codes=codes,
             height=events[-1]["tip"],
             block=events[-1]["tipHash"],
             measurements=measurements(number, events),
@@ -346,6 +369,7 @@ def render(source, dest):
     html = template.replace("{{cards}}", "".join(card(item) for item in cases))
     minutes, seconds = divmod(round(total), 60)
     html = html.replace("{{time}}", f"{minutes} min {seconds:02} s")
+    html = html.replace("{{count}}", str(sum(len(item["stills"]) for item in cases)))
     html = html.replace("{{tip}}", f"{max(item['height'] for item in cases):,}")
     (dest / "index.html").write_text(html)
     for name in ("gallery.css", "gallery.js"):

@@ -4,6 +4,13 @@ let links = [];
 let index = 0;
 let video;
 
+const layout = byId("layout");
+layout.hidden = false;
+layout.onclick = () => {
+  const large = byId("flows").classList.toggle("large");
+  layout.setAttribute("aria-pressed", String(large));
+};
+
 function show(i) {
   if (i < 0 || i >= links.length) return;
   index = i;
