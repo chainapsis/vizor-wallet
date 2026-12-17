@@ -99,7 +99,7 @@ use lwd::{
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
     check_broadcast_branch, fresh_payment_target, resolve_send_network,
-    resolve_send_network_with_client, PendingUpgrade, ResolvedSendNetwork,
+    resolve_send_network_with_client, BroadcastCheckError, PendingUpgrade, ResolvedSendNetwork,
 };
 pub(crate) use tip_cache::{
     get_latest_block_recorded, latest_block_for_transaction_with_client, TipRequestScope,
