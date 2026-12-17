@@ -17,6 +17,7 @@ function show(i) {
   const link = links[index];
   byId("frame-title").textContent = link.closest(".card").querySelector("h2").textContent + " · " + link.textContent;
   byId("still").src = byId("open").href = link.href;
+  byId("open").download = link.dataset.filename;
   byId("still").alt = byId("frame-title").textContent;
   byId("back").disabled = index === 0;
   byId("forward").disabled = index === links.length - 1;

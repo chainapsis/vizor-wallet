@@ -106,11 +106,12 @@ enum DemoLabel {
   older,
   feeHint,
   breakdown,
-  feeMath,
+  shieldedChange,
   details,
   tx,
   block,
   fingerprint,
+  expectedFingerprint,
   addressChecks,
   paymentChecks,
 }

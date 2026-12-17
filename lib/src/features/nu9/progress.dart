@@ -20,7 +20,7 @@ class _Progress extends StatelessWidget {
             children: [
               ReviewListRow(
                 label: l.commonTo,
-                value: truncatedLongAddress(d['recipient'] as String),
+                value: _addressPreview(d['recipient'] as String),
               ),
               if (verified)
                 const SizedBox(height: AppSpacing.md, child: _Verified())
@@ -50,8 +50,12 @@ class _Progress extends StatelessWidget {
         children: [
           const _Symbol(AppIcons.importWallet),
           _Hint(context.demo(DemoLabel.importHint)),
-          if (stage == Stage.burst)
-            _Action(screen, context.demo(DemoLabel.restoreAction)),
+          AppButton(
+            key: stage == Stage.burst ? screen.actionKey : null,
+            expand: true,
+            onPressed: stage == Stage.burst ? screen.onNext : null,
+            child: Text(context.demo(DemoLabel.restoreAction)),
+          ),
         ],
       );
     }

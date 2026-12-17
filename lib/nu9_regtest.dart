@@ -81,6 +81,8 @@ class _SessionState extends State<_Session> {
   Timer? _timer;
   GlobalKey _action = GlobalKey();
   GlobalKey _copy = GlobalKey();
+  final _share = GlobalKey();
+  final _details = GlobalKey();
   final _feeRow = GlobalKey();
   Evidence? _data;
 
@@ -166,6 +168,10 @@ class _SessionState extends State<_Session> {
         'owner': scenario.owner(stage).name,
         if (!stage.automatic) 'action': _center(_action),
         if (stage.hasCopy) 'copy': _center(_copy),
+        if (stage.isQr &&
+            (scenario == Scenario.full || scenario == Scenario.relay))
+          'share': _center(_share),
+        if (_details.currentContext != null) 'details': _center(_details),
         if (stage == Stage.quote)
           'feeInfo': _center(_feeRow, trailingIcon: true),
         'last': step == scenario.steps.length - 1,
@@ -264,6 +270,12 @@ class _SessionState extends State<_Session> {
       onRegister: () => _advance(register: true),
       actionKey: _action,
       copyKey: _copy,
+      shareKey: _share,
+      detailsKey: _details,
+      onDetailsChanged: (open) {
+        final changed = {'open': open, 'control': _center(_details)};
+        stdout.writeln('NU9_DETAILS ${jsonEncode(changed)}');
+      },
       feeKey: _feeRow,
       onFeeOpened: () {
         WidgetsBinding.instance.addPostFrameCallback((_) {

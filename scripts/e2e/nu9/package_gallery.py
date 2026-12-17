@@ -61,8 +61,7 @@ CAPTIONS = {
         "The new owner checks the gift card.",
         "Vizor redeems the gift card.",
         "The wallet receives the gift less the fee.",
-        "A sponsor accepts the new wallet’s request.",
-        "The sponsor sends a separate registration.",
+        "A sponsor sends a separate registration.",
         "The new owner gets a short address.",
     ],
     7: [

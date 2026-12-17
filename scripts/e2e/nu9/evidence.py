@@ -28,7 +28,7 @@ STAGES = {
     3: "short lookingUp verified lookup pay paidShort",
     4: "channel first secondReview second thirdReview third synced",
     5: "diversify registerReview register unlock lookup payFresh receivedFresh",
-    6: "giftDraft gift open sweep claimed sponsor batch unlock",
+    6: "giftDraft gift open sweep claimed batch unlock",
     7: "backup wipe offline burst restoring restore history",
     8: "fork separate rejoin retry",
     9: "stale wrongKey badHint downgrade",
@@ -41,8 +41,8 @@ OWNERS = {
     3: "bob alice alice alice alice bob",
     4: "alice " * 6 + "bob",
     5: "alice alice alice alice bob bob alice",
-    6: "alice alice " + "newWallet " * 6,
-    7: "morgan " * 7,
+    6: "alice alice " + "newWallet " * 5,
+    7: "morgan newWallet newWallet newWallet newWallet morgan morgan",
     8: "sam " * 4,
     9: "sam " * 4,
     10: "alice alice robin",
@@ -177,6 +177,8 @@ def verify(rows):
             if row["stage"] in QR_STAGES:
                 require(re.fullmatch("[a-f0-9]{64}", row["qrSha256"]), f"{name} missing QR hash")
                 require(row.get("clipboardVerified") is True, f"{name} unverified QR clipboard")
+                if number in (1, 2):
+                    require(row.get("shareVerified") is True, f"{name} unverified share")
             if row["stage"] in (*QR_STAGES, "gift"):
                 require(row.get("copied") is True, f"{name} missing clipboard confirmation")
             if row["stage"] in ("pay", "payFresh", "first", "second", "third", "gift"):
@@ -224,7 +226,8 @@ def verify(rows):
     )
     for n in (2, 6):
         steps = {event["stage"]: event for event in groups[n]}
-        sponsoring, batch, qr = steps["sponsor"], steps["batch"], steps["unlock"]
+        batch, qr = steps["batch"], steps["unlock"]
+        sponsoring = steps["sponsor"] if n == 2 else batch
         require(sponsoring["bits"] == 20 and sponsoring["relaySubmissions"] == 2, "relay intake")
         require(
             batch["keys"] == 2
@@ -285,7 +288,7 @@ def verify(rows):
         other["change"] + other["amount"] + other["fee"] == credit["balance"],
         "first credit not spent",
     )
-    draft, gift, opened, swept, received, _, sponsored, _ = groups[6]
+    draft, gift, opened, swept, received, sponsored, _ = groups[6]
     require(
         draft["amount"] == gift["amount"] == opened["amount"] == swept["amount"] + swept["fee"]
         and opened["fee"] == swept["fee"] == received["fee"]
@@ -343,6 +346,7 @@ def verify(rows):
     require(
         all(e["rejected"] and e["tip"] == stale["tip"] for e in groups[9])
         and wrong["registryRequests"] == 1
+        and wrong.get("detailsChecked") is True
         and {wrong["rank"], unlocked["rank"]} == {0, 1}
         and hint["discoveryRequests"] == restored["spans"] + 1
         and hint["overflowRequests"] == 1
@@ -359,6 +363,8 @@ def verify(rows):
         and quote["pq"] == mixed["pq"]
         and quote["legacy"] == mixed["legacy"]
         and quote["extra"] == 15
+        and quote["marginal"] == mixed["marginal"]
+        and quote["logical"] * quote["marginal"] == quote["fee"]
         and quote["logical"] == 18,
         "mixed fee",
     )

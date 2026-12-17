@@ -116,6 +116,13 @@ class _ReceiveState extends State<_Receive> {
               size: size,
             ),
             const SizedBox(height: AppSpacing.md),
+            Text(
+              _addressPreview(text),
+              style: AppTypography.bodyLarge.copyWith(
+                color: context.colors.text.accent,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s),
             _Hint(context.demo(DemoLabel.shortCaption)),
           ],
           SizedBox(height: request ? AppSpacing.xs : AppSpacing.md),
@@ -126,6 +133,7 @@ class _ReceiveState extends State<_Receive> {
               Expanded(
                 flex: 3,
                 child: AppButton(
+                  key: screen.shareKey,
                   expand: true,
                   variant: AppButtonVariant.secondary,
                   onPressed: () => _share(context, text),

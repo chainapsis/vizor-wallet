@@ -27,7 +27,7 @@ if [[ ! -x "$zig/tools/zig" || ! -f "$pir/crates/regtest/src/lib.rs" ]]; then
     echo "Set ZIGGURA_DIR and IRONWOOD_PIR_DIR to the two NU9 sources. See --help." >&2
     exit 1
 fi
-tools=(fvm cargo ffmpeg xvfb-run xdotool xclip dbus-run-session python3)
+tools=(fvm cargo ffmpeg xvfb-run xdotool xclip dbus-run-session python3 gio update-desktop-database)
 if [[ $# == 0 ]]; then tools+=(ffprobe zbarimg); fi
 for cmd in "${tools[@]}"; do
     command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }

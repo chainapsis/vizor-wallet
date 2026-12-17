@@ -52,6 +52,9 @@ class Nu9Screen extends StatelessWidget {
     this.copyKey,
     this.feeKey,
     this.onFeeOpened,
+    this.shareKey,
+    this.detailsKey,
+    this.onDetailsChanged,
   });
 
   final Scenario scenario;
@@ -68,6 +71,9 @@ class Nu9Screen extends StatelessWidget {
   final Key? copyKey;
   final Key? feeKey;
   final VoidCallback? onFeeOpened;
+  final Key? shareKey;
+  final Key? detailsKey;
+  final ValueChanged<bool>? onDetailsChanged;
 
   Stage get stage => scenario.steps[step];
   Account get owner => scenario.owner(stage);
@@ -357,6 +363,17 @@ class _WalletHeader extends ConsumerWidget {
 }
 
 final _ticker = ZcashNetwork.regtest.currencyTicker;
+
+// The end of a short receiver encodes a small directory position. Include
+// more of the preceding key material so two addresses are easier to compare.
+String _addressPreview(String text) {
+  if (text.length != 106) return truncatedLongAddress(text);
+  return [
+    text.substring(0, 10),
+    text.substring(text.length - 16),
+  ].join(kTruncatedAddressSeparator);
+}
+
 String _draft(int value) => '${formatZecAmount(BigInt.from(value))} $_ticker';
 
 String _amount(int value, bool hidden, {bool incoming = false}) =>

@@ -51,7 +51,7 @@ class _Review extends StatelessWidget {
                 label: l.commonTo,
                 value: stage.isRecurringReview
                     ? context.demo(DemoLabel.bob)
-                    : truncatedLongAddress(d['recipient'] as String),
+                    : _addressPreview(d['recipient'] as String),
               ),
               if (!stage.isRecurringReview) const _Verified(),
             ],
@@ -164,6 +164,7 @@ class _FeeBreakdownState extends State<_FeeBreakdown> {
   Widget build(BuildContext context) {
     final quote = widget.screen.data;
     final label = context.demo(DemoLabel.breakdown);
+    final feePerOutput = _draft(mixedFeePerOutput(quote));
     return Column(
       children: [
         ReviewListRow(
@@ -177,15 +178,28 @@ class _FeeBreakdownState extends State<_FeeBreakdown> {
             if (_open) widget.screen.onFeeOpened?.call();
           },
         ),
-        if (_open)
-          ReviewListRow(
-            label: label,
-            value: context.demo(
-              DemoLabel.feeMath,
-              quote['logical'],
-              _draft(quote['marginal'] as int),
+        if (_open) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: ReviewWrapDivider(),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              label,
+              style: AppTypography.bodyMediumStrong.copyWith(
+                color: context.colors.text.accent,
+              ),
             ),
           ),
+          const SizedBox(height: AppSpacing.xs),
+          for (final item in [
+            context.demo(DemoLabel.recipient, 1),
+            context.demo(DemoLabel.recipient, 2),
+            context.demo(DemoLabel.shieldedChange),
+          ])
+            ReviewListRow(label: item, value: feePerOutput),
+        ],
       ],
     );
   }

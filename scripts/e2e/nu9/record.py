@@ -14,6 +14,7 @@ from pathlib import Path
 
 from evidence import LOGO_FILTER, QR_STAGES, check_qr, stem, verify
 from qr_video import FPS
+from share_probe import install_share_probe
 from stack import live, stop
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -148,6 +149,50 @@ def copy_and_check(event, events):
     event["copied"] = True
 
 
+def share_and_check(event, receipt):
+    """Verify a new local Share handoff against the QR and clipboard digest."""
+    if (event["case"], event["stage"]) not in ((1, "request"), (2, "unlock")) or not event.get(
+        "clipboardVerified"
+    ):
+        raise ValueError("only a verified public request or address can be shared")
+    if receipt.exists():
+        raise RuntimeError("unexpected previous Share receipt")
+    click(event["share"])
+    deadline = time.monotonic() + 10
+    while not receipt.exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("no local Share receipt")
+        time.sleep(0.03)
+    if receipt.read_text() != event["qrSha256"]:
+        raise ValueError("Share and displayed QR differ")
+    receipt.unlink()
+    event["shareVerified"] = True
+
+
+def snapshot(path):
+    subprocess.run(capture() + ["-frames:v", "1", str(path)], check=True, timeout=10)
+
+
+def check_details(event, events, image=None):
+    """The control can move as the receipt scrolls. Use its rendered position."""
+    point = event["details"]
+    for opened in (True, False):
+        click(point)
+        change = events.get(timeout=10)
+        if not isinstance(change, dict) or change.get("open") is not opened:
+            raise RuntimeError("wrong disclosure state")
+        point = change["control"]
+        if not opened and point != event["details"]:
+            raise RuntimeError("receipt did not return to its original position")
+        if image is not None:
+            time.sleep(0.35)
+            snapshot(image.with_name(("open-" if opened else "closed-") + image.name))
+        else:
+            time.sleep(3.8 if opened else 1.0)
+    if event["stage"] == "wrongKey":
+        event["detailsChecked"] = True
+
+
 def prepare_camera(event, events):
     """Check clipboard support and warm the first animated toast before filming.
 
@@ -190,8 +235,8 @@ def drive(services, args, folder, resources):
     env = dict(
         os.environ, VIZOR_NU9_SOCKET=str(services.socket), TMPDIR=str(services.socket.parent)
     )
-    for var in ["XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"]:
-        env[var] = str(services.socket.parent / var)
+    env["XDG_CACHE_HOME"] = str(services.socket.parent / "XDG_CACHE_HOME")
+    receipt = install_share_probe(env)
     app = subprocess.Popen(
         [BUNDLE / "vizor"],
         env=env,
@@ -211,6 +256,8 @@ def drive(services, args, folder, resources):
                 events.put(line.strip())
             elif line.startswith("NU9_FEE "):
                 events.put(json.loads(line.removeprefix("NU9_FEE ")))
+            elif line.startswith("NU9_DETAILS "):
+                events.put(json.loads(line.removeprefix("NU9_DETAILS ")))
             elif line.startswith("NU9_DONE"):
                 events.put(None)
             else:
@@ -255,14 +302,23 @@ def drive(services, args, folder, resources):
             time.sleep(0.45)
         event["time"] = round(time.monotonic() - start, 3) if index else 0
         frames.append(event)
+        image = folder / f"{case:02d}-{index + 1:02d}-{event['stage']}.png"
         if args.inspect:
-            image = folder / f"{case:02d}-{index + 1:02d}-{event['stage']}.png"
-            subprocess.run(capture() + ["-frames:v", "1", str(image)], check=True, timeout=10)
+            snapshot(image)
         elif "action" in event:
             time.sleep(dwell(event["stage"]))
         if "copy" in event:
             copy_and_check(event, events)
-            time.sleep(1.9 if recording else 0.25)
+            if "share" in event:
+                time.sleep(3.2 if recording else 0.35)
+                share_and_check(event, receipt)
+                time.sleep(2.2 if recording else 0.5)
+                if args.inspect:
+                    snapshot(image.with_name("share-" + image.name))
+            else:
+                time.sleep(1.9 if recording else 0.25)
+        if "details" in event and (args.inspect or event["stage"] == "wrongKey"):
+            check_details(event, events, image if args.inspect else None)
         if "feeInfo" in event:
             click(event["feeInfo"])
             action = events.get(timeout=10)
@@ -271,6 +327,8 @@ def drive(services, args, folder, resources):
             event["action"] = action
             event["feeOpened"] = True
             time.sleep(3.2 if recording else 0.25)
+            if args.inspect:
+                snapshot(image.with_name("open-" + image.name))
         if recording and event["last"]:
             end(video)
             video = None

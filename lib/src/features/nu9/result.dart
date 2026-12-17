@@ -41,7 +41,7 @@ class _Result extends ConsumerWidget {
         children: [
           _Symbol(stage == Stage.backup ? AppIcons.lock : AppIcons.checkCircle),
           if (hint != null) _Hint(hint),
-          _TechnicalDetails(d),
+          _TechnicalDetails(screen),
           if (action != null) _Action(screen, action),
         ],
       );
@@ -55,7 +55,7 @@ class _Result extends ConsumerWidget {
           const _Symbol(AppIcons.giftCard),
           _Amount(_amount(amount, hidden)),
           _Hint(context.demo(DemoLabel.giftWarning)),
-          _TechnicalDetails(d),
+          _TechnicalDetails(screen),
           _CopyButton(screen),
         ],
       );
@@ -74,7 +74,7 @@ class _Result extends ConsumerWidget {
               _amount(d['fee'] as int, hidden),
             ),
           ),
-          _TechnicalDetails(d),
+          _TechnicalDetails(screen),
           _Action(screen, context.demo(DemoLabel.getShort)),
         ],
       );
@@ -101,7 +101,7 @@ class _Result extends ConsumerWidget {
                   label: l.commonTo,
                   value: stage.isRecurringResult
                       ? context.demo(DemoLabel.bob)
-                      : truncatedLongAddress(d['recipient'] as String),
+                      : _addressPreview(d['recipient'] as String),
                 ),
               ReviewListRow(
                 label: l.commonNetworkFee,
@@ -125,7 +125,7 @@ class _Result extends ConsumerWidget {
           ),
         if (!sent && stage != Stage.receivedMixed)
           _Hint(context.demo(DemoLabel.privateFound)),
-        if (stage != Stage.receivedMixed) _TechnicalDetails(d),
+        if (stage != Stage.receivedMixed) _TechnicalDetails(screen),
         _Action(
           screen,
           stage == Stage.first || stage == Stage.second
@@ -211,7 +211,7 @@ class _Home extends StatelessWidget {
             ),
           ),
         if (stage == Stage.history) _Hint(context.demo(DemoLabel.back)),
-        if (!pending && stage != Stage.fork) _TechnicalDetails(d),
+        if (!pending && stage != Stage.fork) _TechnicalDetails(screen),
       ],
     );
   }

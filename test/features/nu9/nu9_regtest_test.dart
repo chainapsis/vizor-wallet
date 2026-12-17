@@ -59,6 +59,7 @@ Evidence _example(Stage stage) => {
   'pending': 180000,
   'change': 43210000,
   'fee': 18000,
+  'outputs': 3,
   'card': 500000,
   'logical': 18,
   'marginal': 1000,
@@ -169,7 +170,12 @@ void main() {
     'case IDs and public QR payloads match the presentation and paste order',
     () {
       expect(Scenario.values.map((c) => c.id), List.generate(10, (i) => i + 1));
-      expect(Scenario.values.expand((c) => c.steps).length, 55);
+      expect(Scenario.values.expand((c) => c.steps).length, 54);
+      expect(Scenario.gift.steps.skipWhile((s) => s != Stage.claimed), [
+        Stage.claimed,
+        Stage.batch,
+        Stage.unlock,
+      ]);
       for (final stage in Stage.values) {
         final payload = paymentPayload(stage, _example(stage));
         switch (stage) {
@@ -321,6 +327,25 @@ void main() {
     },
   );
 
+  testWidgets('a short code and both wallets show the same address preview', (
+    tester,
+  ) async {
+    await _desktop(tester);
+    final preview =
+        '${_short.substring(0, 10)} ... '
+        '${_short.substring(_short.length - 16)}';
+    for (final stage in [
+      Stage.short,
+      Stage.lookingUp,
+      Stage.verified,
+      Stage.lookup,
+      Stage.pay,
+    ]) {
+      await tester.pumpWidget(_app(Scenario.contact, stage));
+      expect(find.text(preview), findsOneWidget);
+    }
+  });
+
   testWidgets('the address stays in place during the private lookup', (
     tester,
   ) async {
@@ -422,6 +447,45 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'the welcome view retains no deleted account or shifting action',
+    (tester) async {
+      await _desktop(tester);
+      Offset? original;
+      for (final stage in [Stage.wipe, Stage.offline, Stage.burst]) {
+        await tester.pumpWidget(_app(Scenario.restore, stage));
+        expect(find.text('Morgan'), findsNothing);
+        expect(find.text('New wallet'), findsOneWidget);
+        final restore = find.text('Restore wallet');
+        original ??= tester.getCenter(restore);
+        expect(tester.getCenter(restore), original);
+      }
+      await tester.pumpWidget(_app(Scenario.restore, Stage.restore));
+      expect(find.text('Morgan'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the key check labels the expected fingerprint and folds back', (
+    tester,
+  ) async {
+    await _desktop(tester);
+    await tester.pumpWidget(_app(Scenario.checks, Stage.wrongKey));
+    final toggle = find.text('Technical details');
+    final collapse = find.byWidgetPredicate(
+      (w) => w is AppIcon && w.name == AppIcons.collapsed,
+    );
+    expect(collapse, findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(collapse, findsOneWidget);
+    expect(find.text('Expected key fingerprint'), findsOneWidget);
+    expect(find.text('Key fingerprint'), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(collapse, findsNothing);
+    expect(find.text('Expected key fingerprint'), findsNothing);
+  });
 
   testWidgets('receipt details are opt-in and reset before another screen', (
     tester,
@@ -530,6 +594,23 @@ void main() {
     },
   );
 
+  test(
+    'an inconsistent or indivisible fee is never attributed to recipients',
+    () {
+      final quote = _example(Stage.quote);
+      expect(mixedFeePerOutput(quote), 6000);
+      for (final edit in [
+        {'fee': 17999},
+        {'outputs': 2},
+        {'marginal': 2000},
+        {'logical': 17, 'fee': 17000},
+        {'logical': 0, 'fee': 0},
+      ]) {
+        expect(() => mixedFeePerOutput({...quote, ...edit}), throwsStateError);
+      }
+    },
+  );
+
   testWidgets(
     'fee arithmetic is opt-in. The other payment and fee stay on the sender side',
     (tester) async {
@@ -549,7 +630,12 @@ void main() {
       await tester.tap(find.text('0.00018 TAZ'));
       await tester.pump();
       expect(find.text('Fee breakdown'), findsOneWidget);
-      expect(find.text('18 × 0.00001 TAZ'), findsOneWidget);
+      expect(find.text('0.00006 TAZ'), findsNWidgets(3));
+      expect(find.text('Recipient 1'), findsNWidgets(2));
+      expect(find.text('Recipient 2'), findsNWidgets(2));
+      expect(find.text('Shielded change'), findsOneWidget);
+      expect(find.text('0.00018 TAZ'), findsOneWidget);
+      expect(find.text('0.00168 TAZ'), findsOneWidget);
       await tester.pumpWidget(_app(Scenario.mixed, Stage.receivedMixed));
       expect(_visible(tester), contains('+0.001 TAZ'));
       expect(

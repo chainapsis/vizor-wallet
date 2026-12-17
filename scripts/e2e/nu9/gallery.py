@@ -49,7 +49,7 @@ CASES = {
         "From gift card to wallet",
         "A new wallet redeems Alice’s gift card. The redemption moves the full value less the network fee into an independent wallet. A sponsor registers its fresh key in a separate transaction.",
         "claimed",
-        "Create|Card ready|Review|Redeeming|Redeemed|Accepted|Sent|Short address",
+        "Create|Card ready|Review|Redeeming|Redeemed|Registration|Short address",
     ),
     7: (
         "Restore from a backup",
@@ -233,6 +233,7 @@ def measurements(number, events):
                 "Gift value": amount(steps["gift"]["amount"]),
                 "Redemption fee": amount(steps["sweep"]["fee"]),
                 "Permanent wallet credit": amount(steps["claimed"]["balance"]),
+                "Keys in sponsored batch": steps["batch"]["keys"],
             }
         case 7:
             return {
@@ -269,13 +270,22 @@ def measurements(number, events):
             raise ValueError("Unknown case")
 
 
+def download_name(number, title, step=None):
+    """Keep the original permalinks while saving with the presenter's labels."""
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    if step is None:
+        return f"{number:02}-{slug}.mp4"
+    return f"{number:02}-{step:02}-{slug}.webp"
+
+
 def card(case):
     n = case["number"]
     title, summary, _, _ = CASES[n]
     thumbs = " ".join(
         f'<a class="thumb" href="{frame["file"]}" data-time="{frame["time"]:.3f}" '
+        f'data-filename="{download_name(n, frame["label"], step)}" '
         f'target="_blank" rel="noopener">{escape(frame["label"])}</a>'
-        for frame in case["stills"]
+        for step, frame in enumerate(case["stills"], 1)
     )
     readings = "".join(
         f"<dt>{escape(label)}</dt><dd>{escape(str(value))}</dd>"
@@ -303,6 +313,7 @@ def card(case):
         <span class="badge">Pass</span>
         <span class="length">{case["seconds"]:.1f} s</span>
         <a class="direct" href="{case["file"]}" target="_blank" rel="noopener">Direct MP4 ↗</a>
+        <a class="save" href="{case["file"]}" download="{download_name(n, title)}">Save MP4</a>
       </div>
       <h2 id="heading-{n:02}"><a href="#flow-{n:02}">{n:02}. {escape(title)}</a></h2>
       <p class="desc">{escape(summary)}</p>

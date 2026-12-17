@@ -70,7 +70,8 @@ header .topline > span { color: var(--accent); font-weight: 500; }
 }
 .badge::before { content: ""; height: 6px; width: 6px; border-radius: 50%; background: currentColor; }
 .length { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.direct { font-size: 13px; color: var(--muted); margin-left: auto; }
+.direct, .save { font-size: 13px; color: var(--muted); }
+.direct { margin-left: auto; }
 .desc { font-size: 14px; margin-bottom: auto; }
 video {
   display: block;
@@ -139,6 +140,7 @@ button:disabled { opacity: .4; cursor: default; }
   body { padding: 18px 12px 38px; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .card, #verification { padding: 14px; }
+  .card-head { gap: 8px; }
   .overview { gap: 9px 14px; }
   .thumb, button, #open { padding: 7px 10px; }
 }

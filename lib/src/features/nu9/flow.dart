@@ -144,7 +144,6 @@ enum Scenario {
     Stage.open,
     Stage.sweep,
     Stage.claimed,
-    Stage.sponsor,
     Stage.batch,
     Stage.unlock,
   ]),
@@ -183,13 +182,35 @@ enum Scenario {
       stage == Stage.giftDraft || stage == Stage.gift
           ? Account.alice
           : Account.newWallet,
-    restore => Account.morgan,
+    restore => switch (stage) {
+      Stage.wipe ||
+      Stage.offline ||
+      Stage.burst ||
+      Stage.restoring => Account.newWallet,
+      _ => Account.morgan,
+    },
     reorg || checks => Account.sam,
     mixed => stage == Stage.receivedMixed ? Account.robin : Account.alice,
   };
 }
 
 typedef Evidence = Map<String, dynamic>;
+
+/// All three deliveries in this review have the same encoded length. The
+/// node charges the same number of actions for each, including change.
+int mixedFeePerOutput(Evidence quote) {
+  final outputs = quote['outputs'] as int;
+  final actions = quote['logical'] as int;
+  final rate = quote['marginal'] as int;
+  if (outputs != 3 ||
+      actions <= 0 ||
+      rate <= 0 ||
+      actions % outputs != 0 ||
+      quote['fee'] != actions * rate) {
+    throw StateError('Inconsistent fee for the two-recipient payment.');
+  }
+  return actions ~/ outputs * rate;
+}
 
 /// The 79-byte receiver has one canonical base64url spelling. Text scanners,
 /// the clipboard, and the sender all use those same UTF-8 bytes.

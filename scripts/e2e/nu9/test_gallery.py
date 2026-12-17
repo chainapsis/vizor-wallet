@@ -14,22 +14,26 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from check_public import check, fetch
 from evidence import LOGO_FILTER, NAMES, OWNERS, STAGES, check_bundle, check_qr, verify
-from gallery import CASES
+from gallery import CASES, download_name
 from package_gallery import CAPTIONS, captions, timestamp
 from qr_video import recover
 from record import (
     begin,
     check_clipboard,
+    check_details,
     click,
     copy_and_check,
     park_pointer,
     prepare_camera,
+    share_and_check,
     wait_for_assets,
 )
 from serve import Gallery, interval
+from share_probe import DESKTOP, digest_public_qr, install_share_probe
 
 
 class GalleryTests(unittest.TestCase):
@@ -118,7 +122,7 @@ class GalleryTests(unittest.TestCase):
     def test_poster_and_step_labels_match_all_scenarios(self):
         self.assertEqual(len(STAGES), len(NAMES))
         self.assertEqual(len(STAGES), 10)
-        self.assertEqual(sum(len(s.split()) for s in STAGES.values()), 55)
+        self.assertEqual(sum(len(s.split()) for s in STAGES.values()), 54)
         self.assertEqual(STAGES.keys(), CASES.keys())
         for case, stages in STAGES.items():
             _, _, poster, labels = CASES[case]
@@ -129,6 +133,85 @@ class GalleryTests(unittest.TestCase):
     def test_incomplete_run_has_no_pass_badge(self):
         with self.assertRaisesRegex(ValueError, "wrong number of frames"):
             verify([])
+
+    def test_presenter_gallery_and_downloads_use_the_same_titles(self):
+        source = Path(__file__).resolve().parents[3] / "lib/src/features/nu9/copy.json"
+        strings = json.loads(source.read_text())
+        scenarios = "full relay contact recurring diversified gift restore reorg checks mixed"
+        for case, key in enumerate(scenarios.split(), 1):
+            title, _, _, labels = CASES[case]
+            self.assertEqual(strings[key]["en"], title)
+            self.assertRegex(download_name(case, title), rf"^{case:02}-[a-z0-9-]+\.mp4$")
+            for step, label in enumerate(labels.split("|"), 1):
+                self.assertRegex(
+                    download_name(case, label, step), rf"^{case:02}-{step:02}-[a-z0-9-]+\.webp$"
+                )
+
+    def test_share_receiver_accepts_only_recipient_free_public_data(self):
+        address = "A" * 106
+        url = "mailto:?" + urlencode({"body": address})
+        self.assertEqual(digest_public_qr(url), hashlib.sha256(address.encode()).hexdigest())
+        for invalid in (
+            url.replace("mailto:", "mailto:user@example.invalid"),
+            url + "&bcc=",
+            url + "&body=" + address,
+            url.replace(address, "https://example.invalid/payment-links/open"),
+            url.replace("mailto:", "https:"),
+        ):
+            with self.assertRaises(ValueError):
+                digest_public_qr(invalid)
+
+    @patch("share_probe.subprocess.run")
+    @patch("share_probe.subprocess.check_output")
+    def test_share_probe_refuses_another_mail_client(self, handlers, update):
+        with tempfile.TemporaryDirectory() as work:
+            handlers.return_value = f"Default: {DESKTOP}\n  {DESKTOP}\n  another.desktop\n"
+            env = {"TMPDIR": work}
+            with self.assertRaisesRegex(RuntimeError, "not isolated"):
+                install_share_probe(env)
+            update.assert_called_once()
+            self.assertTrue(Path(env["XDG_DATA_HOME"]).is_relative_to(work))
+            self.assertFalse((Path(env["XDG_DATA_DIRS"]) / "applications").exists())
+
+    @patch("record.click")
+    def test_share_requires_a_fresh_matching_receipt(self, press):
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "share"
+            event = {"case": 1, "stage": "request", "share": [900, 810], "qrSha256": "b" * 64}
+            with self.assertRaises(ValueError):
+                share_and_check(event, receipt)
+            event["clipboardVerified"] = True
+            with self.assertRaises(ValueError):
+                share_and_check(dict(event, case=6, stage="gift"), receipt)
+            receipt.write_text(event["qrSha256"])
+            with self.assertRaisesRegex(RuntimeError, "previous"):
+                share_and_check(event, receipt)
+            press.assert_not_called()
+            receipt.unlink()
+            press.side_effect = lambda _: receipt.write_text("a" * 64)
+            with self.assertRaisesRegex(ValueError, "differ"):
+                share_and_check(event, receipt)
+            self.assertNotIn("shareVerified", event)
+            receipt.unlink()
+            press.side_effect = lambda _: receipt.write_text(event["qrSha256"])
+            share_and_check(event, receipt)
+            self.assertTrue(event["shareVerified"])
+            self.assertFalse(receipt.exists())
+
+    @patch("record.time.sleep")
+    @patch("record.click")
+    def test_disclosure_must_open_then_return_to_the_same_position(self, press, sleep):
+        event = {"stage": "wrongKey", "details": [810, 790]}
+        events = queue.Queue()
+        for closed in ([810, 600], event["details"]):
+            events.put({"open": True, "control": [810, 580]})
+            events.put({"open": False, "control": closed})
+        with self.assertRaisesRegex(RuntimeError, "original position"):
+            check_details(event, events)
+        self.assertNotIn("detailsChecked", event)
+        check_details(event, events)
+        self.assertTrue(event["detailsChecked"])
+        self.assertEqual(press.call_args.args[0], [810, 580])
 
     def test_caption_cues_match_the_reviewed_steps_and_reject_rushed_cuts(self):
         cases = []
@@ -144,8 +227,8 @@ class GalleryTests(unittest.TestCase):
             )
         srt, ass = captions(cases)
         self.assertEqual(timestamp(366102), "01:01:01,020")
-        self.assertEqual(srt.count(" --> "), 55)
-        self.assertEqual(ass.count("Dialogue: "), 55)
+        self.assertEqual(srt.count(" --> "), 54)
+        self.assertEqual(ass.count("Dialogue: "), 54)
         cases[1]["stills"][1]["time"] = 1
         with self.assertRaisesRegex(ValueError, "too fast"):
             captions(cases)

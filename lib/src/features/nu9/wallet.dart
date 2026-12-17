@@ -243,10 +243,37 @@ class Nu9Wallet {
 
   Future<Evidence> _mixedReview(Scenario scenario) async {
     await _create();
+    final quote = await _invoke('quoteMixed');
+    mixedFeePerOutput(quote);
     return {
-      ...await _invoke('quoteMixed'),
+      ...quote,
       'pq': _paymentAmount(scenario),
       'legacy': _paymentAmount(scenario) ~/ 2,
+    };
+  }
+
+  Future<Evidence> _queueRegistration() =>
+      _invoke('queue', phrase: wallet.generateMnemonic());
+
+  /// The gift flow shows just one progress screen before the short code.
+  /// Retain the intake proof and the traffic from both real operations.
+  Future<Evidence> _giftRegistration() async {
+    final intake = await _queueRegistration();
+    final batch = await _invoke('batch');
+    if (intake['digest'] is! String || batch['digest'] != intake['digest']) {
+      throw StateError('Registration does not match the new wallet.');
+    }
+    return {
+      ...batch,
+      'bits': intake['bits'],
+      for (final field in const [
+        'relaySubmissions',
+        'registryRequests',
+        'registryHttp',
+        'discoveryRequests',
+        'overflowRequests',
+      ])
+        field: (intake[field] as int) + (batch[field] as int),
     };
   }
 
@@ -264,10 +291,8 @@ class Nu9Wallet {
         'addressLookups': _last['registryRequests'],
       },
       Stage.incoming => await _invoke('receiveFull'),
-      Stage.sponsor => await _invoke(
-        'queue',
-        phrase: wallet.generateMnemonic(),
-      ),
+      Stage.sponsor => await _queueRegistration(),
+      Stage.batch when scenario == Scenario.gift => await _giftRegistration(),
       Stage.batch => await _invoke('batch'),
       Stage.available => await _invoke('discoverable'),
       Stage.unlock => _short = await _invoke('unlock'),
