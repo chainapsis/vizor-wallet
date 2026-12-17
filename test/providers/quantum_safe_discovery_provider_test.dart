@@ -29,6 +29,7 @@ import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_app_readiness_service.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart' show LedgerDeviceApp;
 
@@ -388,9 +389,43 @@ void main() {
     lifecycle.resume();
   });
 
-  group('Ledger discovery on desktop', () {
+  test('macOS cancelling the Ledger picker returns Receive to setup', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    c.dispose();
+    c = containerFor('test');
+    await c.read(accountProvider.future);
+    (c.read(accountProvider.notifier) as _Accounts).hardware(
+      HardwareSignerKind.ledger,
+    );
+    api.keysMissing = true;
+    final provider = bonsaiReceiveAddressProvider('a');
+    final sub = c.listen(provider, (_, _) {});
+    addTearDown(sub.close);
+    await c.read(syncProvider.future);
+    await Future<void>.delayed(Duration.zero);
+    expect(c.read(provider).error, isA<HardwareAddressPreparationRequired>());
+    expect(c.read(ledgerDeviceSelectionProvider), isNull);
+    final result = c.read(provider.notifier).retryAddress();
+    for (
+      var i = 0;
+      i < 25 && c.read(ledgerDeviceSelectionProvider) == null;
+      i++
+    ) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final pending = c.read(ledgerDeviceSelectionProvider);
+    expect(pending?.useBonsaiPicker, isTrue);
+    pending!.cancel();
+    await result;
+    expect(c.read(provider).error, isA<HardwareAddressPreparationRequired>());
+    expect(api.deviceReads, 0);
+    expect(api.refills, 0);
+  });
+
+  group('Ledger discovery on a USB-only desktop', () {
     setUp(() async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       c.dispose();
       c = containerFor('test');

@@ -176,9 +176,12 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
     rpcEndpointProvider.select((endpoint) => endpoint.networkName),
   );
   capability.requireSupported();
+  // Desktop Bonsai import still uses USB. Pairing an existing account
+  // verifies its viewing key and does not run combined account export.
   if (transport == LedgerConnectionTransport.bluetooth &&
       (!ledgerSupportsBluetooth(ref.read(ledgerTargetPlatformProvider)) ||
-          (networkName != 'main' &&
+          (newAccount &&
+              networkName != 'main' &&
               !isLedgerMobilePlatform(
                 ref.read(ledgerTargetPlatformProvider),
               )))) {

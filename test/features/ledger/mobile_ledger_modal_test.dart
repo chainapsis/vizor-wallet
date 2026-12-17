@@ -4,7 +4,7 @@ library;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 
 import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
-import 'package:zcash_wallet/src/features/ledger/widgets/mobile/mobile_ledger_bonsai_host.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_host.dart';
 
 import '../../support/test_l10n.dart';
 import 'dart:async';
@@ -145,7 +145,7 @@ void main() {
             localizationsDelegates: appLocalizationsDelegates,
             builder: (_, child) => AppTheme(
               data: AppThemeData.light,
-              child: MobileLedgerBonsaiHost(child: child!),
+              child: LedgerBonsaiHost(child: child!),
             ),
             home: const Scaffold(),
           ),

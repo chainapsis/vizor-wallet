@@ -1034,7 +1034,7 @@ pub fn ledger_mobile_bonsai_refresh(
 ) -> Result<bool, String> {
     #[cfg(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     ))]
     {
         ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
@@ -1049,7 +1049,7 @@ pub fn ledger_mobile_bonsai_refresh(
     }
     #[cfg(not(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     )))]
     {
         let _ = (
@@ -1078,7 +1078,7 @@ pub fn ledger_mobile_bonsai_execute_proposal(
 ) -> Result<(), String> {
     #[cfg(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     ))]
     {
         ledger::bonsai::with_exchange(Box::new(move |cmd| exchange(to_apdu_command(cmd))), || {
@@ -1095,7 +1095,7 @@ pub fn ledger_mobile_bonsai_execute_proposal(
     }
     #[cfg(not(all(
         feature = "bonsai-hardware",
-        any(target_os = "android", target_os = "ios")
+        any(target_os = "android", target_os = "ios", target_os = "macos")
     )))]
     {
         let _ = (

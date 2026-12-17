@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../main.dart' show log;
 import '../app_bootstrap.dart';
 import '../core/config/network_config.dart';
+import '../features/ledger/services/ledger_mobile_ble_service.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 import '../core/storage/wallet_paths.dart';
 import '../features/quantum_safe/post_quantum_native.dart' as rust_sync;
@@ -411,8 +412,15 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       if (ref.mounted &&
           generation == _generation &&
           (!state.hasValue || e is HardwareAddressSyncPending)) {
-        _retryPreparation = userInitiated;
-        state = AsyncError(e, stack);
+        if (userInitiated &&
+            e is LedgerMobileException &&
+            e.failure == LedgerMobileFailure.cancelled) {
+          _retryPreparation = false;
+          state = AsyncError(const HardwareAddressPreparationRequired(), stack);
+        } else {
+          _retryPreparation = userInitiated;
+          state = AsyncError(e, stack);
+        }
       }
     } finally {
       if (generation == _generation) {

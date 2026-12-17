@@ -10,12 +10,16 @@ ordinary Ledger Zcash app and account export.
   first receive key export](https://github.com/valargroup/app-zcash/pull/40)
   (`GET_VK` mode 2). Version alone cannot distinguish
   compatible firmware.
-- On desktop use USB. Debug builds can also use
+- On macOS, choose USB or Bluetooth for an existing account's receiving key
+  or vault payment. Pairing a new Bluetooth device can require a separate
+  viewing-key approval. Select the verified device again when prompted.
+  Importing a new Bonsai account on desktop still requires USB.
+- Windows and Linux use USB. Desktop debug builds can also use
   [Speculos](speculos.md) with a compatible **Zcash Test** build. Point both
   `VIZOR_LEDGER_SPECULOS_UFVK_API_URL` and
   `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` at the local emulator.
 - On Android and iOS use a Bluetooth-capable Ledger. Rust issues the same
-  commands over a callback scoped to one operation. The mobile transport
+  commands over a callback scoped to one operation. The Bluetooth transport
   stops on cancellation, disconnection or reconnection. Only an explicit
   user action may open the device picker.
 - For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile`.

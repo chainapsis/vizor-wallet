@@ -212,7 +212,7 @@ class LedgerCapability {
 }
 
 /// What this build lets a Ledger do on [networkName]. Mainnet only, except that
-/// a build with hardware vault signing ([bonsaiHardware]) also pairs over USB or mobile BLE
+/// a build with hardware vault signing ([bonsaiHardware]) also supports USB or Bluetooth
 /// on Regtest, and on Testnet when it serves a Bonsai Testnet
 /// ([bonsaiTestnet]), through the testnet build of the Zcash app.
 LedgerCapability ledgerStaticCapability({

@@ -313,6 +313,27 @@ void main() {
     );
   });
 
+  test(
+    'macOS verifies an existing Bonsai account over BLE without importing another key',
+    () async {
+      final c = containerFor('3.13.0', combined: true, network: 'test');
+      await expectLater(
+        c.read(ledgerBluetoothAccountConnectorProvider)(0, _device),
+        throwsUnsupportedError,
+      );
+      expect(api.planRequested.isCompleted, isFalse);
+      api.completePlan();
+      final verified = await c.read(
+        ledgerBluetoothExistingAccountConnectorProvider,
+      )(2, _device);
+      expect(verified.accountIndex, 2);
+      expect(verified.ufvk, 'ufvk');
+      expect(verified.receiveKey, isNull);
+      expect(api.combinedCalls, 0);
+      expect(api.planRequested.isCompleted, isTrue);
+    },
+  );
+
   test('confirming an existing account still accepts 3.9.3', () async {
     final container = containerFor('3.9.3');
     await expectViewingKeyRequested(

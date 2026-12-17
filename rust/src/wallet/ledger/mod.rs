@@ -370,7 +370,7 @@ pub(crate) fn build_pczt_signing_plan(
 }
 
 /// Builds the complete ordered APDU exchange for a fully signed PCZT.
-#[cfg(test)]
+#[cfg(any(test, feature = "bonsai-hardware"))]
 pub(crate) fn build_pczt_full_signing_plan(
     pczt_bytes: &[u8],
     app_support: LedgerAppSupport,

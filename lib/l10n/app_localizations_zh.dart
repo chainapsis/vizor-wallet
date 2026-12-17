@@ -8311,6 +8311,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveHardwareBluetoothBody => '打开手机和 Ledger 的蓝牙，然后解锁 Ledger。';
 
   @override
+  String get receiveHardwareConnect => '连接 Ledger';
+
+  @override
+  String get receiveHardwareConnectBody => '解锁 Ledger，连接 USB 数据线或开启蓝牙。';
+
+  @override
   String get receiveHardwareErrorTitle => '无法加载地址';
 
   @override
@@ -8327,6 +8333,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String receiveHardwarePrepareDesktop(String appName, String action) {
     return '在 Ledger 上打开“$appName”应用，然后在 Vizor 中点击“$action”。';
+  }
+
+  @override
+  String receiveHardwarePrepareMac(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用。在 Vizor 中点击“$action”，然后选择 USB 或蓝牙。';
   }
 
   @override

@@ -2,6 +2,7 @@
 //! thread (including block_in_place); no callback is shared across payments.
 use super::super::{apdu, device_account::DeviceAccountKey, lock_operation, OperationContext};
 use super::*;
+#[cfg(any(target_os = "ios", target_os = "android", test))]
 use crate::wallet::{keys, network::WalletNetwork};
 use flutter_rust_bridge::DartFnFuture;
 use std::time::Instant;
@@ -11,6 +12,13 @@ tokio::task_local! { static EXCHANGE: Exchange; }
 
 pub(crate) fn with_exchange<T>(exchange: Exchange, operation: impl FnOnce() -> T) -> T {
     EXCHANGE.sync_scope(exchange, operation)
+}
+
+/// macOS also has USB. Route by the operation's scoped callback, never by
+/// connection status: a failed BLE packet must not start a USB request.
+#[cfg(target_os = "macos")]
+pub(super) fn exchange_active() -> bool {
+    EXCHANGE.try_with(|_| ()).is_ok()
 }
 
 struct BleDevice(OperationContext);
@@ -63,6 +71,7 @@ impl BleDevice {
     }
 }
 
+#[cfg(any(target_os = "ios", target_os = "android", test))]
 pub(crate) fn export_account(
     network: WalletNetwork,
     account: u32,

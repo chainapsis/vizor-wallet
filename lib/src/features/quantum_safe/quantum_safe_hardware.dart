@@ -25,7 +25,7 @@ final bonsaiHardwareEnabledProvider = Provider<bool>(
 
 /// Whether [account] can hold Quantum-Safe funds: any software account, and
 /// when [bonsaiHardware] is on, a Keystone account or a Ledger account where
-/// it connects over USB or mobile BLE.
+/// it connects over USB or Bluetooth.
 bool quantumSafeAccountSupported(
   AccountInfo? account,
   bool bonsaiHardware, {

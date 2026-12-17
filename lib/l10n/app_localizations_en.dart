@@ -8990,6 +8990,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enable Bluetooth on your phone and Ledger, then unlock your Ledger.';
 
   @override
+  String get receiveHardwareConnect => 'Connect your Ledger';
+
+  @override
+  String get receiveHardwareConnectBody =>
+      'Unlock your Ledger and plug it in via USB or turn on Bluetooth.';
+
+  @override
   String get receiveHardwareErrorTitle => 'Couldn\'t load your address';
 
   @override
@@ -9006,6 +9013,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String receiveHardwarePrepareDesktop(String appName, String action) {
     return 'Open $appName on your Ledger, then click $action in Vizor.';
+  }
+
+  @override
+  String receiveHardwarePrepareMac(String appName, String action) {
+    return 'Open $appName on your Ledger. In Vizor, click $action and choose USB or Bluetooth.';
   }
 
   @override

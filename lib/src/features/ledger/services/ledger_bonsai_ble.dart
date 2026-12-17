@@ -93,7 +93,8 @@ class LedgerBonsaiTransport {
   }) async {
     ref.read(ledgerStaticCapabilityProvider).requireSupported();
     final check = ref.read(ledgerDeviceRequestsProvider).capture();
-    if (!isLedgerMobilePlatform(ref.read(ledgerTargetPlatformProvider))) {
+    final platform = ref.read(ledgerTargetPlatformProvider);
+    if (!ledgerSupportsBluetooth(platform)) {
       final String version;
       if (discovery) {
         final app = await rust.ledgerDeviceApp();
@@ -117,14 +118,27 @@ class LedgerBonsaiTransport {
     }
     final gate = ref.read(ledgerMobileSigningStatusGateProvider);
     final connection = ref.read(ledgerConnectionServiceProvider);
+    // The picker checks the app on the chosen connection before handing it
+    // to us. Never probe USB while the user is choosing or using Bluetooth.
+    String verifiedVersion() {
+      check();
+      checkCancelled?.call();
+      final version = ref.read(ledgerAppReadinessStateProvider).version;
+      if (version == null) throw StateError('Ledger app not verified');
+      return version;
+    }
+
     return LedgerConnectionScope(useBonsaiPicker: !inlinePicker).run(
       () => connection.run(
         accountUuid: account,
-        usb: () => throw UnsupportedError('Ledger USB unavailable on mobile'),
+        usb: () {
+          if (!ledgerSupportsUsb(platform)) {
+            throw UnsupportedError('Ledger USB unavailable on mobile');
+          }
+          return action(verifiedVersion(), null);
+        },
         bluetooth: (mobile) async {
-          check();
-          final version = ref.read(ledgerAppReadinessStateProvider).version;
-          if (version == null) throw StateError('Ledger app not verified');
+          final version = verifiedVersion();
           final ble = LedgerBonsaiBle(mobile, check);
           return gate.run(() => ble.run(() => action(version, ble)));
         },
