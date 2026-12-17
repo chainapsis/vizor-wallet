@@ -1,6 +1,45 @@
-//! Recheck mutable wallet facts before producing any software authorization.
+//! Recheck wallet inputs and change before authorizing a payment.
 use super::*;
 use std::collections::BTreeMap;
+
+/// Only the reserved internal key can identify change in a legacy deposit.
+pub(super) fn legacy_change(
+    db: &WalletDatabase,
+    request: &Request,
+    pczt: &Pczt,
+) -> Result<Option<(u32, [u8; 33])>, String> {
+    let invalid = "Unexpected transparent change in the reviewed payment";
+    let outputs = pczt.transparent().outputs();
+    let Some((index, amount)) = request.legacy_change else {
+        if !request.legacy.is_empty()
+            && request.pq_keys.is_empty()
+            && !pczt.pq_transparent().outputs().is_empty()
+            && !outputs.is_empty()
+        {
+            return Err(invalid.into());
+        }
+        return Ok(None);
+    };
+    let [output] = outputs.as_slice() else {
+        return Err(invalid.into());
+    };
+    let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
+    let key = viewing
+        .get(&request.account)
+        .and_then(|v| v.p2pkh())
+        .ok_or(invalid)?
+        .derive_address_pubkey(TransparentKeyScope::INTERNAL, index)
+        .map_err(error)?;
+    let expected = transparent::address::TransparentAddress::from_pubkey(&key);
+    if transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
+        != Some(expected)
+        || output.value().into_u64() != amount.into_u64()
+        || !output.bip32_derivation().is_empty()
+    {
+        return Err(invalid.into());
+    }
+    Ok(Some((index.index(), key.serialize())))
+}
 
 pub(super) fn inputs(path: &str, request: &Request, pczt: &Pczt) -> Result<(), String> {
     let conn = open_readonly_conn(path)?;
@@ -98,6 +137,7 @@ mod tests {
             legacy: Vec::new(),
             pq_keys: Vec::new(),
             change_index,
+            legacy_change: None,
             #[cfg(feature = "bonsai-hardware")]
             shielding: None,
             network: bonsai_network(),

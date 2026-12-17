@@ -41,6 +41,26 @@ pub(in crate::wallet::sync::bonsai) fn connect(path: &str, uuid: &str, seed: &Se
     );
 }
 
+pub(in crate::wallet::sync::bonsai) fn assert_internal_change(f: &Fixture, index: u32) {
+    with_ledger(f, |ledger| {
+        let paths: Vec<_> = ledger
+            .sent
+            .iter()
+            .filter(|(ins, data)| *ins == 0x54 && data.len() == 1 + 33 + 32 + 1 + 5 * 4)
+            .collect();
+        assert_eq!(paths.len(), 1);
+        let path = &paths[0].1[67..];
+        let expected = [
+            0x8000002c,
+            bonsai_network().coin_type() | 0x80000000,
+            0x80000000,
+            1,
+            index,
+        ];
+        assert_eq!(path, expected.map(u32::to_be_bytes).concat());
+    });
+}
+
 fn with_ledger<T>(f: &Fixture, act: impl FnOnce(&mut MockLedger) -> T) -> T {
     let key = device_account(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
     act(LEDGERS.lock().unwrap().get_mut(&key.public_key).unwrap())

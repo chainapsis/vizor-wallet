@@ -431,6 +431,7 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     let height = target(&db)?;
     let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
         .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    signing_checks::legacy_change(&db, &r, &pczt)?;
     // Reserved transparent-only proposals already have fixed inputs and outputs.
     let envelope = if pczt.has_shielded_activity() {
         pczt.finalize_io()

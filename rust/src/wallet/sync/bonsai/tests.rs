@@ -95,7 +95,10 @@ impl Fixture {
         let receivers = db.get_transparent_receivers(id, true, false).unwrap();
         let address = *receivers
             .iter()
-            .find(|(_, m)| m.scope().is_some() && m.address_index().is_some())
+            .find(|(_, m)| {
+                m.scope() == Some(TransparentKeyScope::EXTERNAL)
+                    && m.address_index().is_some_and(|i| i.index() == 0)
+            })
             .unwrap()
             .0;
         let coin = transparent::bundle::TxOut::new(
@@ -153,6 +156,11 @@ impl Fixture {
     }
 
     pub(super) fn with_coins(ledger: bool, coins: u32) -> Self {
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        Self::from_seed(ledger, coins, seed)
+    }
+
+    fn from_seed(ledger: bool, coins: u32, seed: SecretVec<u8>) -> Self {
         use crate::wallet::network::{
             configure_bonsai, configure_regtest_nu6_3_activation_height,
             configure_regtest_nu7_activation_height,
@@ -162,8 +170,6 @@ impl Fixture {
         configure_bonsai(2, 5).unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
         let path = file.path().to_str().unwrap();
-        let mnemonic = keys::generate_mnemonic();
-        let seed = keys::mnemonic_to_seed(&mnemonic).unwrap();
         let (uuid, _) = if ledger {
             let ufvk = UnifiedSpendingKey::from_seed(
                 &WalletNetwork::Regtest,
@@ -437,6 +443,43 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
         .unwrap(),
         0
     );
+}
+
+#[test]
+fn legacy_deposit_only_exposes_change_for_a_reserved_partial_payment() {
+    let f = Fixture::new();
+    f.add_legacy(500_000);
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let exposed =
+        || {
+            conn.query_row(
+        "SELECT COUNT(*) FROM addresses WHERE key_scope=1 AND exposed_at_height IS NOT NULL",
+        [], |row| row.get::<_, u32>(0)).unwrap()
+        };
+    let before = exposed();
+    let (max, _) = quote_transparent(f.path(), &f.uuid, &f.address, None).unwrap();
+    quote_transparent(f.path(), &f.uuid, &f.address, Some(100_000)).unwrap();
+    let reserve = |amount| {
+        let p = propose_transparent(f.path(), &f.uuid, &f.address, amount, "deposit").unwrap();
+        let r = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+        super::super::pczt::discard_proposal(p.proposal_id, "deposit").unwrap();
+        r
+    };
+    assert!(reserve(max).legacy_change.is_none());
+    assert_eq!(exposed(), before);
+    let first = reserve(100_000);
+    let second = reserve(100_000);
+    assert_eq!(exposed(), before + 2);
+    assert_ne!(
+        first.legacy_change.unwrap().0,
+        second.legacy_change.unwrap().0
+    );
+    let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    let pczt = Pczt::parse(&first.envelope, &bonsai_network(), 21.into()).unwrap();
+    assert!(signing_checks::legacy_change(&db, &first, &pczt)
+        .unwrap()
+        .is_some());
+    assert!(signing_checks::legacy_change(&db, &second, &pczt).is_err());
 }
 
 #[test]
@@ -1307,6 +1350,10 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             .unwrap();
         assert_eq!(r.legacy.len(), 1);
         assert_eq!(
+            r.legacy_change.is_some(),
+            legacy_only || explicit_transparent
+        );
+        assert_eq!(
             r.pq_keys.len(),
             usize::from(!legacy_only && !explicit_transparent)
         );
@@ -1378,6 +1425,52 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
                 tx.transparent_bundle().unwrap().vout[0].value().into_u64(),
                 2_000_000 - amount - p.fee_zatoshi
             );
+            // Restore just the seed and the two on-chain transactions. No local
+            // address reservation, proposal, or send receipt survives this restore.
+            let restored =
+                Fixture::from_seed(false, 1, SecretVec::new(f.seed.expose_secret().to_vec()));
+            restored.add_legacy(2_000_000);
+            let mut db = open_wallet_db_for_read(restored.path(), WalletNetwork::Regtest).unwrap();
+            zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
+                &WalletNetwork::Regtest,
+                &mut db,
+                &tx,
+                Some(20.into()),
+            )
+            .unwrap();
+            let rows = history::rows(restored.path(), &restored.uuid).unwrap();
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.tx_kind, "vault_deposit");
+            assert_eq!(row.display_amount, amount);
+            assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+            let (remaining, fee) =
+                quote_transparent(restored.path(), &restored.uuid, &restored.address, None)
+                    .unwrap();
+            assert_eq!(remaining + fee, 2_000_000 - amount - p.fee_zatoshi);
+            let next = propose_transparent(
+                restored.path(),
+                &restored.uuid,
+                &restored.address,
+                remaining,
+                "restored",
+            )
+            .unwrap();
+            let request = REQUESTS.lock().unwrap()[&next.proposal_id].clone();
+            assert_eq!(
+                request.legacy,
+                [(TransparentKeyScope::INTERNAL, r.legacy_change.unwrap().0)]
+            );
+            let server = serve_legacy_funding(&request).await;
+            let result = execute(
+                restored.path(),
+                &server.url,
+                next.proposal_id,
+                "restored",
+                SecretVec::new(restored.seed.expose_secret().to_vec()),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.status, "broadcasted", "{:?}", result.message);
         }
     }
 }
