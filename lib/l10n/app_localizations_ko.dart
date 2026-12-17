@@ -9857,6 +9857,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sendTransparentInputsRequired => '공‍개‍로 전‍환‍해 보‍내‍기';
 
   @override
+  String get sendTransparentInputsWithdraw => '출‍금 후 보‍내‍기';
+
+  @override
   String get sendUseMax => '최‍대 사‍용';
 
   @override

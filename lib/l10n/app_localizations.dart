@@ -16387,7 +16387,7 @@ abstract class AppLocalizations {
   /// **'Send {currency}'**
   String sendTitle(String currency);
 
-  /// [security] Guidance below the Unshield and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI.
+  /// [security] Guidance below the Unshield and send or Withdraw and send checkbox for a validated ordinary P2PKH recipient. Always shown unchanged, whether checked or unchecked. Tell users to enable only if their exchange's deposit instructions require funds from a transparent address. Native TEX has no new UI.
   ///
   /// In en, this message translates to:
   /// **'Sending to an exchange? Enable this if its deposit instructions require funds from a transparent address.'**
@@ -16398,6 +16398,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unshield and send'**
   String get sendTransparentInputsRequired;
+
+  /// [security] Checkbox label below a validated P2PKH recipient when sending from the post-quantum vault. Withdraw to a temporary transparent address and send from there to the recipient.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw and send'**
+  String get sendTransparentInputsWithdraw;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

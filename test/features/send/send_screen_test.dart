@@ -97,7 +97,7 @@ void main() {
 
   for (final ledger in [false, true]) {
     testWidgets(
-      'Vault Send uses PQ only, TEX included (Ledger=$ledger)',
+      'Vault Send uses PQ only for direct, opted-in and native TEX payments (Ledger=$ledger)',
       (tester) async {
         await _setDesktopViewport(tester);
         final sync = _FakeSyncNotifier(
@@ -123,21 +123,35 @@ void main() {
         await tester.pumpAndSettle();
         sync.setFunding(pq: 300000000, ironwood: 200000000);
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
-          findsNothing,
+        final option = find.byKey(
+          const ValueKey('send_transparent_inputs_checkbox'),
         );
+        expect(
+          find.text(testL10n.sendTransparentInputsWithdraw),
+          findsOneWidget,
+        );
+        expect(find.text(testL10n.sendTransparentInputsRequired), findsNothing);
         await tester.enterText(_editableIn('send_amount_field'), '1');
         await tester.pumpAndSettle();
+        expect(rustApi.lastFeePool, 'quantum_safe_only');
+        expect(rustApi.lastEstimateFeeToAddress, _transparentAddress);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(rustApi.lastEstimateFeeToAddress, _texAddress);
         expect(rustApi.lastFeePool, 'quantum_safe_only');
         await tester.tap(find.text(testL10n.sendUseMax));
         await tester.pump(const Duration(milliseconds: 500));
         await tester.pumpAndSettle();
         expect(rustApi.lastMaxPool, 'quantum_safe_only');
         expect(sync.discoveryRequests, everyElement(isTrue));
+        expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
         expect(rustApi.lastEstimateSendMaxToAddress, _transparentAddress);
+        expect(rustApi.lastMaxPool, 'quantum_safe_only');
         await tester.enterText(_editableIn('send_address_field'), _texAddress);
         await tester.pumpAndSettle();
+        expect(option, findsNothing);
         expect(rustApi.lastEstimateSendMaxToAddress, _texAddress);
         expect(rustApi.lastMaxPool, 'quantum_safe_only');
         expect(rustApi.proposeSendCalls, 0);

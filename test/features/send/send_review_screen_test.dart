@@ -3136,49 +3136,53 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Vault payment to TEX signs both transactions before entering status',
-    (tester) async {
-      final extras = <Object?>[];
-      final args = _reviewArgs(
-        addressType: 'tex',
-        address: _texAddress,
-        fundingPool: 'quantum_safe_only',
-      );
-      expect(args.vaultTex, isTrue);
-      await _setDesktopViewport(tester);
-      await tester.pumpWidget(
-        _harness(
-          args,
-          bootstrap: _bootstrap(isHardware: true),
-          statusExtras: extras,
-          vault: true,
-        ),
-      );
-      await tester.pumpAndSettle();
-      tester
-          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
-          .onConfirm!();
-      await tester.pump();
-      await _flushRealAsync(tester);
-      for (var round = 0; round < 2; round++) {
-        expect(extras, isEmpty);
-        await tester.tap(find.text('Get signature'));
+  for (final optIn in [false, true]) {
+    testWidgets(
+      'Vault payment to TEX signs both transactions before entering status (opt-in=$optIn)',
+      (tester) async {
+        final extras = <Object?>[];
+        final args = _reviewArgs(
+          addressType: optIn ? 'transparent' : 'tex',
+          address: optIn ? _transparentAddress : _texAddress,
+          requiresTransparentInputs: optIn,
+          fundingPool: 'quantum_safe_only',
+        );
+        expect(args.vaultTex, isTrue);
+        expect(args.usesTexFlow, isFalse);
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            bootstrap: _bootstrap(isHardware: true),
+            statusExtras: extras,
+            vault: true,
+          ),
+        );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('keystone-scan-route'));
-        await tester.pumpAndSettle();
+        tester
+            .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+            .onConfirm!();
+        await tester.pump();
         await _flushRealAsync(tester);
-        await tester.pumpAndSettle();
-      }
-      expect(rustApi.texRequests, [_fakeSignatureBytes]);
-      final signed = extras.last as KeystoneBroadcastArgs;
-      expect(signed.quantumSafe, isTrue);
-      expect(signed.pcztWithSignatures, [
-        _fakeSignatureBytes,
-        _fakeSignatureBytes,
-      ]);
-    },
-  );
+        for (var round = 0; round < 2; round++) {
+          expect(extras, isEmpty);
+          await tester.tap(find.text('Get signature'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('keystone-scan-route'));
+          await tester.pumpAndSettle();
+          await _flushRealAsync(tester);
+          await tester.pumpAndSettle();
+        }
+        expect(rustApi.texRequests, [_fakeSignatureBytes]);
+        final signed = extras.last as KeystoneBroadcastArgs;
+        expect(signed.quantumSafe, isTrue);
+        expect(signed.pcztWithSignatures, [
+          _fakeSignatureBytes,
+          _fakeSignatureBytes,
+        ]);
+      },
+    );
+  }
 
   testWidgets(
     'Keystone cancel then re-sign hands off the fresh proposal and fee',
@@ -3732,6 +3736,7 @@ class _RustApiFake implements RustLibApi {
 
   void reset() {
     ledgerBonsaiCoins = 0;
+    texRequests.clear();
     discardCalls.clear();
     proposedAccounts.clear();
     pcztUrls.clear();

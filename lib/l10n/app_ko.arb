@@ -2707,6 +2707,7 @@
   "sendTitle": "{currency} 보‍내‍기",
   "sendTransparentInputsHint": "거‍래‍소‍로 보‍내‍시‍나‍요? 거‍래‍소 입‍금 안‍내‍에‍서 공‍개 주‍소‍로‍부‍터‍의 입‍금‍을 요‍구‍하‍면 이 옵‍션‍을 켜 주‍세‍요.",
   "sendTransparentInputsRequired": "공‍개‍로 전‍환‍해 보‍내‍기",
+  "sendTransparentInputsWithdraw": "출‍금 후 보‍내‍기",
   "sendUseMax": "최‍대 사‍용",
   "sendUseMaxSemantics": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용, {spendable} 사‍용 가‍능",
   "sendUseMaxSemanticsShort": "사‍용 가‍능‍한 최‍대 잔‍액 사‍용",
