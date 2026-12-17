@@ -933,12 +933,13 @@ fn select_quote(
     let failed = |e: payment::PaymentError| format!("Quantum-Safe payment: {e:?}").into();
     let insufficient = || "Not enough Quantum-Safe or transparent funds".into();
     // A longer prefix never needs less room, so the first one that doesn't fit ends the
-    // search. A prefix too small to pay its own fee may still precede one that fits.
-    let signable_max = |device: Device| {
+    // search. A prefix too small to pay its own fee may still precede one that fits. Without a
+    // `device` the only limit is the transaction size the SDK accepts.
+    let signable_max = |device: Option<Device>| {
         let mut best = None;
         for end in 1..=source.selected.len() {
             match quote(&source.selected[..end], PaymentAmount::Max) {
-                Ok(q) if device.signs(&q.pczt, true) => best = Some((end, q)),
+                Ok(q) if device.is_none_or(|d| d.signs(&q.pczt, true)) => best = Some((end, q)),
                 Err(payment::PaymentError::TooLarge) if best.is_some() => break,
                 Ok(_) => break,
                 Err(payment::PaymentError::InsufficientFunds) => {}
@@ -950,7 +951,16 @@ fn select_quote(
     let Some(value) = amount else {
         let all = quote(&source.selected, PaymentAmount::Max);
         let Some(device) = device else {
-            return all.map_err(failed);
+            // A large wallet can exceed the transaction size limit with every coin selected.
+            // Max then pays the largest set of coins the SDK accepts.
+            return match all {
+                Err(payment::PaymentError::TooLarge) => {
+                    let (end, max) = signable_max(None)?;
+                    source.truncate(end);
+                    Ok(max)
+                }
+                all => all.map_err(failed),
+            };
         };
         // A large wallet can exceed the transaction size limit before we get
         // a PCZT to check against the device. Try smaller prefixes in that case.
@@ -959,7 +969,7 @@ fn select_quote(
             Ok(_) | Err(payment::PaymentError::TooLarge) => {}
             Err(e) => return Err(failed(e)),
         }
-        let (end, max) = signable_max(device)?;
+        let (end, max) = signable_max(Some(device))?;
         source.truncate(end);
         return Ok(max);
     };
@@ -967,7 +977,7 @@ fn select_quote(
         match quote(&source.selected[..end], PaymentAmount::Exact(value)) {
             Ok(q) => {
                 if let Some(device) = device.filter(|d| !d.signs(&q.pczt, false)) {
-                    let (coins, max) = signable_max(device)?;
+                    let (coins, max) = signable_max(Some(device))?;
                     return Err(signer_limit(device, coins, end, &max));
                 }
                 source.truncate(end);

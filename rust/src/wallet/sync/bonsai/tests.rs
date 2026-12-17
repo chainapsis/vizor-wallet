@@ -2049,6 +2049,46 @@ fn only_a_bonsai_hardware_build_supports_a_keystone_account() {
     );
 }
 
+/// A software account whose coins don't fit in one transaction still gets a Max quote: the
+/// largest set of coins the SDK accepts, not a `TooLarge` failure.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn software_max_spends_the_largest_set_of_coins_that_fits() {
+    let f = Fixture::new();
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    let count = 41;
+    let coins = pq_coins(count);
+    // Every coin together is more than a transaction carries.
+    assert!(matches!(
+        quote(&coins, PaymentAmount::Max),
+        Err(payment::PaymentError::TooLarge)
+    ));
+
+    let mut source = Inputs {
+        selected: coins,
+        funding: vec![],
+        legacy: vec![],
+        pq_keys: vec![],
+        locks: vec![],
+    };
+    let max = select_quote(&mut source, None, None, quote).unwrap();
+    let kept = source.selected.len();
+    assert!(
+        (1..usize::from(count)).contains(&kept),
+        "kept {kept} coins"
+    );
+    assert_eq!(
+        max.recipient_value.into_u64() + max.fee.into_u64(),
+        kept as u64 * 10_000_000
+    );
+    // One more coin would not fit.
+    let all = pq_coins(count);
+    assert!(matches!(
+        quote(&all[..=kept], PaymentAmount::Max),
+        Err(payment::PaymentError::TooLarge)
+    ));
+}
+
 /// Max and exact payments use the same device limit. The next coin triggers a coded refusal.
 #[cfg(feature = "bonsai-hardware")]
 #[test]
