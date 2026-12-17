@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
 import 'package:zcash_wallet/src/providers/wallet_balance_cache_provider.dart';
@@ -32,6 +33,122 @@ void main() {
   setUpAll(() => RustLib.initMock(api: nativeSync));
   tearDownAll(RustLib.dispose);
   setUp(() => nativeSync.running = false);
+
+  for (final known in [false, true]) {
+    testWidgets(
+      'completed sync discovers unknown PQ holdings only: known=$known',
+      (tester) async {
+        var discoveries = 0;
+        final notifier =
+            _BalanceRefreshTestSyncNotifier(
+                () async => 'wallet.db',
+                initialState: SyncState(accountUuid: _accountUuid),
+              )
+              ..balance = _availableBalance(
+                BigInt.from(75),
+                vault: known ? BigInt.from(11) : null,
+              );
+        final c = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => notifier),
+            walletBalanceCacheProvider.overrideWithValue(
+              _TestBalanceCacheStore(),
+            ),
+            bonsaiConfiguredProvider.overrideWithValue(true),
+            postQuantumScheduleProvider.overrideWithValue(0),
+            quantumSafeDiscoveryProvider.overrideWith(
+              (ref) => _Discovery(ref, () async {
+                discoveries++;
+                notifier.balance = _availableBalance(
+                  BigInt.from(75),
+                  vault: BigInt.from(11),
+                );
+              }),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        await c.read(accountProvider.future);
+        await c.read(syncProvider.future);
+        await notifier.handleSyncProgressForTesting(
+          const SyncProgressEvent(
+            scannedHeight: 100,
+            chainTipHeight: 100,
+            percentage: 1,
+            displayTargetPercentage: 1,
+            displayTargetBlocks: 0,
+            remainingScanBlocks: 0,
+            isSyncing: false,
+            isComplete: true,
+            hasNewTx: false,
+          ),
+        );
+        notifier.stopTipChecksForTesting();
+        expect(discoveries, known ? 0 : 1);
+        final state = c.read(syncProvider).requireValue;
+        expect(state.hasQuantumSafeBalanceData, isTrue);
+        expect(state.quantumSafeTotalBalance, BigInt.from(11));
+        expect(state.totalBalance, BigInt.from(75));
+      },
+    );
+  }
+
+  for (final locked in [false, true]) {
+    testWidgets(
+      'account switch discovers the selected account (locked=$locked)',
+      (tester) async {
+        var discoveries = 0;
+        final discovered = Completer<void>();
+        final notifier = _BalanceRefreshTestSyncNotifier(
+          () async => 'wallet.db',
+          initialState: SyncState(accountUuid: _accountUuid),
+        )..balance = _availableBalance(BigInt.from(75));
+        final c = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => notifier),
+            walletBalanceCacheProvider.overrideWithValue(
+              _TestBalanceCacheStore(),
+            ),
+            bonsaiConfiguredProvider.overrideWithValue(true),
+            postQuantumScheduleProvider.overrideWithValue(0),
+            quantumSafeDiscoveryProvider.overrideWith(
+              (ref) => _Discovery(ref, () async {
+                discoveries++;
+                if (locked && discoveries == 1) {
+                  throw StateError('database is locked');
+                }
+                notifier.balance = _availableBalance(
+                  BigInt.from(75),
+                  vault: BigInt.from(11),
+                );
+                discovered.complete();
+              }),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        await c.read(accountProvider.future);
+        await c.read(syncProvider.future);
+
+        await notifier.refreshAfterAccountSwitch();
+        if (locked) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await discovered.future;
+        await tester.pump();
+        notifier.stopTipChecksForTesting();
+
+        expect(discoveries, locked ? 2 : 1);
+        final state = c.read(syncProvider).requireValue;
+        expect(state.hasQuantumSafeBalanceData, isTrue);
+        expect(state.quantumSafeTotalBalance, BigInt.from(11));
+      },
+    );
+  }
 
   group('Post-quantum sync', () {
     late ProviderContainer container;
@@ -538,21 +655,27 @@ void main() {
         'progress cache write follows current completion (complete=$complete, superseded=$superseded)',
         () async {
           final cache = _TestBalanceCacheStore();
-          final notifier = _BalanceRefreshTestSyncNotifier(
-            () async => 'wallet.db',
-            initialState:
-                SyncState(
-                  accountUuid: _accountUuid,
-                  isSyncing: true,
-                  scannedHeight: 50,
-                  chainTipHeight: 100,
-                ).withCachedBalance(
-                  CachedWalletBalance(
-                    _availableBalance(BigInt.from(75)),
-                    DateTime.utc(2026),
-                  ),
-                ),
-          )..balance = _availableBalance(BigInt.zero);
+          final notifier =
+              _BalanceRefreshTestSyncNotifier(
+                  () async => 'wallet.db',
+                  initialState:
+                      SyncState(
+                        accountUuid: _accountUuid,
+                        isSyncing: true,
+                        scannedHeight: 50,
+                        chainTipHeight: 100,
+                      ).withCachedBalance(
+                        CachedWalletBalance(
+                          _availableBalance(BigInt.from(75)),
+                          DateTime.utc(2026),
+                        ),
+                      ),
+                )
+                ..balance = _availableBalance(
+                  BigInt.zero,
+                  vault: BigInt.from(11),
+                  vaultSpendable: BigInt.from(11),
+                );
           final container = ProviderContainer(
             overrides: [
               appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
@@ -598,6 +721,10 @@ void main() {
           await handling;
           final current = container.read(syncProvider).requireValue;
           expect(current.spendableBalance, BigInt.zero);
+          expect(
+            current.quantumSafeBalance,
+            superseded ? BigInt.zero : BigInt.from(11),
+          );
           if (complete && !superseded) {
             // A completed balance of zero is real and must replace the cache.
             expect(current.displaySpendableBalance, BigInt.zero);
@@ -2589,9 +2716,10 @@ rust_sync.WalletBalance _availableBalance(
   BigInt? orchardPending,
   rust_sync.VaultHomeBalance? vaultHome,
   BigInt? vault,
+  BigInt? vaultSpendable,
 }) => rust_sync.WalletBalance(
   quantumSafeTotal: vault,
-  quantumSafeSpendable: vault == null ? null : BigInt.zero,
+  quantumSafeSpendable: vaultSpendable ?? (vault == null ? null : BigInt.zero),
   vaultHome: vaultHome,
   availability: rust_sync.WalletBalanceAvailability.available,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
@@ -2610,7 +2738,7 @@ rust_sync.WalletBalance _availableBalance(
   ironwoodPending: BigInt.zero,
   changePendingConfirmation: BigInt.zero,
   pendingSpendable: const [],
-  pendingSpendableTipHeight: 0,
+  pendingSpendableTipHeight: vault == null ? 0 : 100,
   valuePendingSpendability: BigInt.zero,
   uneconomicValue: BigInt.zero,
   spendable: amount,
@@ -2768,5 +2896,20 @@ class _WritingBalanceCacheStore extends WalletBalanceCacheStore {
       started.complete();
       await release.future;
     }
+  }
+}
+
+class _Discovery extends QuantumSafeDiscovery {
+  _Discovery(super.ref, this.operation);
+  final Future<void> Function() operation;
+  @override
+  Future<void> refresh(
+    String accountUuid, {
+    HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
+  }) {
+    if (policy != HardwareKeyPolicy.storedOnly) {
+      throw StateError('Unexpected background Ledger request');
+    }
+    return operation();
   }
 }
