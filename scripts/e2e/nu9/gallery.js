@@ -15,10 +15,28 @@ function show(i) {
   if (i < 0 || i >= links.length) return;
   index = i;
   const link = links[index];
-  byId("frame-title").textContent = link.closest(".card").querySelector("h2").textContent + " · " + link.textContent;
-  byId("still").src = byId("open").href = link.href;
+  const title = link.closest(".card").querySelector("h2").textContent + " · " + link.textContent;
+  byId("frame-title").textContent = title;
+  // Changing src in place can leave the last wallet's QR under the new title.
+  // Each response updates only its own preview, even if it arrives out of order.
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  status.textContent = "Loading keyframe…";
+  const still = new Image();
+  still.id = "still";
+  still.alt = title;
+  still.hidden = true;
+  still.onload = () => {
+    status.remove();
+    still.hidden = false;
+  };
+  still.onerror = () => {
+    status.textContent = "Could not load this keyframe. Select Play from here to watch this step.";
+  };
+  byId("preview").replaceChildren(still, status);
+  still.src = link.href;
+  byId("open").href = link.href;
   byId("open").download = link.dataset.filename;
-  byId("still").alt = byId("frame-title").textContent;
   byId("back").disabled = index === 0;
   byId("forward").disabled = index === links.length - 1;
 }

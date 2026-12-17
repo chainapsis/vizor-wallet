@@ -131,7 +131,21 @@ dialog {
   border-radius: 16px;
 }
 dialog::backdrop { background: rgb(0 0 0 / 80%); }
-dialog img { display: block; width: 100%; margin: 12px 0; border-radius: 9px; }
+#preview {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  margin: 12px 0;
+  border-radius: 9px;
+  background: #101113;
+  color: var(--muted);
+  overflow: hidden;
+  font-size: 14px;
+  text-align: center;
+}
+#preview span { padding: 16px; }
+#preview img { width: 100%; }
 dialog nav { gap: 8px; }
 #jump { margin-left: auto; color: var(--text); }
 #frame-title { color: var(--text); flex: 1; }
