@@ -3042,7 +3042,7 @@ mod tests {
                 &txs,
             )
         };
-        let Ok(Some(info)) = check().await else {
+        let Ok((_, Some(info))) = check().await else {
             panic!("matching Ledger payment must retain its submission metadata");
         };
         assert_eq!(info.consensus_branch_id, "12345678");

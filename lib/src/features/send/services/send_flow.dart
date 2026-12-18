@@ -1188,6 +1188,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var queuedLedgerSend = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1377,7 +1378,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           proposalReleased = true;
           rethrow;
         }
-        if (result.status == 'pending_broadcast' ||
+        queuedLedgerSend = result.status == 'pending_broadcast';
+        if (queuedLedgerSend ||
             result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(

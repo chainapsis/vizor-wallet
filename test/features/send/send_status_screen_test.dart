@@ -1388,6 +1388,46 @@ void main() {
     expect(find.textContaining('Transaction 2 of 2'), findsNothing);
   });
 
+  for (final tex in [false, true]) {
+    testWidgets(
+      'queued signed Ledger ${tex ? "TEX" : "single"} send waits for the recipient',
+      (tester) async {
+        final args = _reviewArgs();
+        final operations = _FakeLedgerSignedOperationService()
+          ..broadcastStatus = 'pending_broadcast'
+          ..broadcastTxid = tex ? '$_txid,$_secondTxid' : _secondTxid;
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            ledger: LedgerBroadcastArgs(
+              reviewArgs: args,
+              operationId: 'send:test-account:test-send-flow',
+            ),
+            isHardware: true,
+            ledgerOperationService: operations,
+          ),
+        );
+        await tester.pump();
+        await _flushBroadcast(tester);
+        final evidence = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        ).read(pendingActivityEvidenceProvider.notifier);
+        evidence.observe(accountUuid: 'another-account', txids: [_secondTxid]);
+        evidence.observe(accountUuid: 'test-account', txids: [_txid]);
+        await tester.pump();
+        expect(_sendStatusTerminal(tester), isFalse);
+        expect(find.text('Send in progress...'), findsOneWidget);
+        evidence.observe(accountUuid: 'test-account', txids: [_secondTxid]);
+        await _flushBroadcast(tester);
+        expect(_sendStatusTerminal(tester), isTrue);
+        expect(find.text('Sent successfully'), findsOneWidget);
+        expect(operations.broadcasts, hasLength(1));
+      },
+    );
+  }
+
   for (final status in [
     'pending_broadcast',
     'broadcast_unknown',
