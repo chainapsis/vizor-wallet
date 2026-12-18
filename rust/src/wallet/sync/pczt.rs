@@ -2008,7 +2008,7 @@ async fn store_and_broadcast_pczts_inner(
                 latest_height,
                 |dispatched| async move {
                     if first_submission {
-                        ensure_pczt_submission_unexpired(
+                        let tip = ensure_pczt_submission_unexpired(
                             &transport,
                             lightwalletd_url,
                             network,
@@ -2016,6 +2016,25 @@ async fn store_and_broadcast_pczts_inner(
                             unmined,
                         )
                         .await?;
+                        // Recheck the signed shielding inputs under the dispatch
+                        // reservation against the fresh tip, even if the wallet
+                        // has not yet heard about a block mined during signing.
+                        if proposal.is_some() && total_count == 1 {
+                            if let Some(bundle) = item
+                                .extracted
+                                .tx
+                                .transparent_bundle()
+                                .filter(|b| !b.vin.is_empty() && b.vout.is_empty())
+                            {
+                                super::send::check_keystone_shielding_inputs(
+                                    db_path,
+                                    network,
+                                    tip,
+                                    bundle.vin.iter().map(|input| input.prevout()),
+                                )
+                                .map_err(PcztSubmissionError::Preflight)?;
+                            }
+                        }
                     }
                     crate::wallet::sync_engine::send_transaction_signalling(
                         transport,
@@ -2041,7 +2060,7 @@ async fn store_and_broadcast_pczts_inner(
                     PcztBroadcastAttempt::TransportUnknown(error.to_string())
                 }
                 Ok(Err(PcztSubmissionError::Expired(error))) => return refuse_expired(error),
-                Ok(Err(PcztSubmissionError::TipUnavailable(error))) => return rpc_failure(error),
+                Ok(Err(PcztSubmissionError::Preflight(error))) => return rpc_failure(error),
                 // A block landed between the wait and the reservation, or the
                 // wallet stayed too busy to reserve. Nothing was sent, and the
                 // retained batch stays retryable.
@@ -2487,8 +2506,8 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 enum PcztSubmissionError {
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
-    /// The fresh tip could not be read; nothing was sent.
-    TipUnavailable(String),
+    /// The fresh tip or input history did not permit submission.
+    Preflight(String),
     /// `SendTransaction` began, so the outcome is unknown.
     Transport(tonic::Status),
 }
@@ -2509,7 +2528,7 @@ async fn ensure_pczt_submission_unexpired(
     network: WalletNetwork,
     tip_scope: TipRequestScope,
     unmined: &[&Transaction],
-) -> Result<(), PcztSubmissionError> {
+) -> Result<u32, PcztSubmissionError> {
     let resolved = crate::wallet::sync_engine::resolve_fresh_send_network_with_client(
         &mut CompactTxStreamerClient::new(transport.clone()),
         lightwalletd_url,
@@ -2519,7 +2538,7 @@ async fn ensure_pczt_submission_unexpired(
     )
     .await
     .map_err(|error| {
-        PcztSubmissionError::TipUnavailable(format!(
+        PcztSubmissionError::Preflight(format!(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
@@ -2528,13 +2547,13 @@ async fn ensure_pczt_submission_unexpired(
         if let Some(error) =
             pczt_fresh_submission_future_branch_error(&resolved.network, tx, height)
         {
-            return Err(PcztSubmissionError::TipUnavailable(error));
+            return Err(PcztSubmissionError::Preflight(error));
         }
         if let Some(error) = pczt_broadcast_branch_and_expiry_error(&resolved.network, tx, height) {
             return Err(PcztSubmissionError::Expired(error));
         }
     }
-    Ok(())
+    Ok(resolved.tip_height)
 }
 
 /// Refuses to submit a signed transaction whose consensus branch is not yet
@@ -2717,7 +2736,7 @@ mod tests {
         .await
         .unwrap_err();
         match error {
-            PcztSubmissionError::TipUnavailable(message) => {
+            PcztSubmissionError::Preflight(message) => {
                 assert!(message.contains("tip request route changed"), "{message}");
             }
             _ => panic!("old transport must fail as a route error before submission"),
@@ -2884,7 +2903,7 @@ mod tests {
         .await
         .unwrap_err();
         match error {
-            PcztSubmissionError::TipUnavailable(message) => {
+            PcztSubmissionError::Preflight(message) => {
                 assert!(message.contains("not yet active"), "{message}");
             }
             _ => panic!("future-branch tx must be refused before broadcast"),

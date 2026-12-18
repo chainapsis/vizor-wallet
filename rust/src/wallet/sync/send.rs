@@ -1783,8 +1783,14 @@ fn create_shield_transparent_pczt_for_live_context(
         if !sync_engine::ledger_discovery::is_ready(db_path, network, account_id)? {
             return Err("Ledger transparent recovery is incomplete".into());
         }
-        let (proposal, _) =
-            build_shielding_proposal(&mut db, db_path, network, account_id, shielding_threshold)?;
+        let (proposal, _) = build_shielding_proposal_at_tip(
+            &mut db,
+            db_path,
+            network,
+            account_id,
+            shielding_threshold,
+            resolved.map(|live| live.tip_height),
+        )?;
         let fee_zatoshi = proposal_fee_zatoshi(&proposal);
         let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
 
@@ -4443,6 +4449,17 @@ fn build_shielding_proposal(
     account_id: AccountUuid,
     shielding_threshold: Zatoshis,
 ) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
+    build_shielding_proposal_at_tip(db, db_path, network, account_id, shielding_threshold, None)
+}
+
+fn build_shielding_proposal_at_tip(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    shielding_threshold: Zatoshis,
+    live_tip: Option<u32>,
+) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
     let chain_height = db
         .chain_height()
         .map_err(|e| format!("Failed to read chain height: {e}"))?
@@ -4491,7 +4508,63 @@ fn build_shielding_proposal(
     )
     .map_err(|e| format!("Shield proposal failed: {e}"))?;
 
+    if crate::wallet::keys::hardware_signer_kind(account.source())
+        == Some(crate::wallet::keys::HardwareSignerKind::Keystone)
+    {
+        check_keystone_shielding_inputs(
+            db_path,
+            network,
+            live_tip.unwrap_or_default().max(u32::from(chain_height)),
+            proposal
+                .steps()
+                .iter()
+                .flat_map(|step| step.transparent_inputs())
+                .map(|input| input.outpoint()),
+        )?;
+    }
     Ok((proposal, selected_value))
+}
+
+/// An empty public UTXO response does not remove an output. Until history
+/// catches up, even a spent output can still appear in the local selection.
+/// Require a positive UTXO observation or completed history for each input.
+pub(super) fn check_keystone_shielding_inputs<'a>(
+    db_path: &str,
+    network: WalletNetwork,
+    live_tip: u32,
+    inputs: impl Iterator<Item = &'a OutPoint>,
+) -> Result<(), String> {
+    let mut conn = open_readonly_conn(db_path)?;
+    let snapshot = conn.transaction().map_err(|e| e.to_string())?;
+    let db = crate::wallet::db::wallet_db_on(&snapshot, db_path, network);
+    // Private recovery has its own authority checks at selection and dispatch.
+    if db.transparent_ledger_mode().map_err(|e| e.to_string())?
+        == TransparentLedgerMode::PrivateRequired
+    {
+        return Ok(());
+    }
+    let wallet_tip = db
+        .chain_height()
+        .map_err(|e| e.to_string())?
+        .ok_or("Wallet must sync before shielding transparent funds")?;
+    let required = live_tip.max(u32::from(wallet_tip));
+    let mut query = snapshot
+        .prepare(
+            "SELECT o.max_observed_unspent_height
+         FROM transparent_received_outputs o
+         JOIN transactions t ON t.id_tx = o.transaction_id
+         WHERE t.txid = ?1 AND o.output_index = ?2",
+        )
+        .map_err(|e| e.to_string())?;
+    for input in inputs {
+        let observed: Option<u32> = query
+            .query_row(rusqlite::params![input.hash(), input.n()], |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        if observed.is_none_or(|height| height < required) {
+            return Err("Wallet must sync transparent spend history before shielding".into());
+        }
+    }
+    Ok(())
 }
 
 /// Shared selection policy for progress and transaction creation.
