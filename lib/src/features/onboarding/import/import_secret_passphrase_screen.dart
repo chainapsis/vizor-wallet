@@ -26,6 +26,7 @@ import '../../../rust/api/wallet.dart' as rust_wallet;
 import '../shared/bip39_passphrase_footer.dart';
 import '../shared/onboarding_flow_args.dart';
 import 'import_split_view.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 class ImportSecretPassphraseScreen extends ConsumerStatefulWidget {
   const ImportSecretPassphraseScreen({
@@ -763,21 +764,23 @@ class _ImportSecretPassphraseGrid extends StatelessWidget {
 
     final colors = context.colors;
 
-    Widget buildCell(int index) => _MnemonicWordCell(
-      index: index,
-      controller: controllers[index],
-      focusNode: focusNodes[index],
-      wordList: wordList,
-      wordSet: wordSet,
-      autocompleteEnabled: autocompleteEnabled,
-      onAutocompleteReactivationRequested: () =>
-          onAutocompleteReactivationRequested(index),
-      autofocus: index == 0,
-      onMoveNext: () => onMoveNext(index),
-      onMovePrevious: () => onMovePrevious(index),
-      onSuggestionSelected: (word) => onSuggestionSelected(index, word),
-      onChanged: (value) => onChanged(index, value),
-      onSubmitted: () => onSubmitted(index),
+    Widget buildCell(int index) => SensitiveSemantics(
+      child: _MnemonicWordCell(
+        index: index,
+        controller: controllers[index],
+        focusNode: focusNodes[index],
+        wordList: wordList,
+        wordSet: wordSet,
+        autocompleteEnabled: autocompleteEnabled,
+        onAutocompleteReactivationRequested: () =>
+            onAutocompleteReactivationRequested(index),
+        autofocus: index == 0,
+        onMoveNext: () => onMoveNext(index),
+        onMovePrevious: () => onMovePrevious(index),
+        onSuggestionSelected: (word) => onSuggestionSelected(index, word),
+        onChanged: (value) => onChanged(index, value),
+        onSubmitted: () => onSubmitted(index),
+      ),
     );
 
     return SizedBox(
@@ -941,26 +944,30 @@ class _Bip39PassphraseModal extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           KeyedSubtree(
             key: const ValueKey('bip39_passphrase_field'),
-            child: AppTextField(
-              label: context.l10n.onboardingBip39PassphraseFieldLabel,
-              showLabel: false,
-              controller: controller,
-              hintText: context.l10n.onboardingBip39PassphraseHint,
-              minLines: 6,
-              maxLines: 6,
-              autofocus: true,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              autocorrect: false,
-              enableSuggestions: false,
-              showClearButton: true,
-              clearButtonSemanticLabel:
-                  context.l10n.onboardingBip39PassphraseClear,
-              inputFormatters: [
-                LengthLimitingTextInputFormatter(kBip39PassphraseMaxCharacters),
-              ],
-              onChanged: onChanged,
-              onClear: () => onChanged(''),
+            child: SensitiveSemantics(
+              child: AppTextField(
+                label: context.l10n.onboardingBip39PassphraseFieldLabel,
+                showLabel: false,
+                controller: controller,
+                hintText: context.l10n.onboardingBip39PassphraseHint,
+                minLines: 6,
+                maxLines: 6,
+                autofocus: true,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                autocorrect: false,
+                enableSuggestions: false,
+                showClearButton: true,
+                clearButtonSemanticLabel:
+                    context.l10n.onboardingBip39PassphraseClear,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(
+                    kBip39PassphraseMaxCharacters,
+                  ),
+                ],
+                onChanged: onChanged,
+                onClear: () => onChanged(''),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
@@ -1216,11 +1223,14 @@ class _MnemonicWordCellState extends State<_MnemonicWordCell> {
     final highlightedIndex = AutocompleteHighlightedOption.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xs),
-      child: _MnemonicSuggestionPopover(
-        wordIndex: widget.index,
-        options: options.toList(growable: false),
-        highlightedIndex: highlightedIndex,
-        onSelected: onSelected,
+      // The popover lives in an overlay, outside the cell's guard.
+      child: SensitiveSemantics(
+        child: _MnemonicSuggestionPopover(
+          wordIndex: widget.index,
+          options: options.toList(growable: false),
+          highlightedIndex: highlightedIndex,
+          onSelected: onSelected,
+        ),
       ),
     );
   }

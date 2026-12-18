@@ -7,12 +7,28 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/l10n.dart';
 
-/// Whether [SensitiveSemantics] guards secrets on this platform.
-///
-/// Only Android lets other apps read the screen, through accessibility
-/// services. Elsewhere secrets keep their ordinary semantics.
-bool get _guardsSecrets =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+enum _SecretGuard {
+  /// Secrets keep their ordinary semantics.
+  none,
+
+  /// Hidden until the native side confirms only assistive tools can read the
+  /// window (Android).
+  untilProtected,
+
+  /// Always hidden: the platform cannot tell assistive tools from other apps
+  /// (macOS, where any app with the Accessibility permission can switch on
+  /// and read the app's accessibility tree).
+  always,
+}
+
+_SecretGuard get _guard {
+  if (kIsWeb) return _SecretGuard.none;
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android => _SecretGuard.untilProtected,
+    TargetPlatform.macOS => _SecretGuard.always,
+    _ => _SecretGuard.none,
+  };
+}
 
 /// Marks the app window accessibility-data-sensitive on Android while any
 /// secret is mounted.
@@ -56,7 +72,7 @@ abstract final class AccessibilityDataSensitiveBridge {
   }
 
   static void _sync() {
-    if (!_guardsSecrets) return;
+    if (_guard != _SecretGuard.untilProtected) return;
     final sensitive = _holds.isNotEmpty;
     if (!sensitive) _applied.value = false;
     if (_requested == sensitive) return;
@@ -84,14 +100,15 @@ abstract final class AccessibilityDataSensitiveBridge {
   }
 }
 
-/// Keeps a secret (seed words, a passphrase, a viewing key) away from
-/// Android accessibility services that are not assistive tools.
+/// Keeps a secret (seed words, a passphrase, a viewing key) away from apps
+/// that read the screen through accessibility APIs.
 ///
-/// While mounted it holds the window sensitive through
-/// [AccessibilityDataSensitiveBridge]. Until the OS confirms that, which
-/// never happens before Android 14, the child's semantics are replaced by a
-/// "hidden" label, so screen readers there cannot read the secret either.
-/// On other platforms the child is unchanged.
+/// On Android it holds the window sensitive through
+/// [AccessibilityDataSensitiveBridge] while mounted. Until the OS confirms
+/// that, which never happens before Android 14, the child's semantics are
+/// replaced by a "hidden" label, so screen readers there cannot read the
+/// secret either. On macOS the label always replaces them, VoiceOver
+/// included. On other platforms the child is unchanged.
 class SensitiveSemantics extends StatefulWidget {
   const SensitiveSemantics({required this.child, super.key});
 
@@ -125,17 +142,27 @@ class _SensitiveSemanticsState extends State<SensitiveSemantics> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_guardsSecrets) return widget.child;
-    return ValueListenableBuilder<bool>(
-      valueListenable: AccessibilityDataSensitiveBridge.applied,
-      child: widget.child,
-      // One widget shape for both states, so a text field inside keeps its
-      // state and focus when the confirmation arrives.
-      builder: (context, applied, child) => Semantics(
-        label: applied ? null : context.l10n.commonSensitiveContentHidden,
-        excludeSemantics: !applied,
-        child: child,
+    return switch (_guard) {
+      _SecretGuard.none => widget.child,
+      _SecretGuard.always => _hidden(context, widget.child, applied: false),
+      _SecretGuard.untilProtected => ValueListenableBuilder<bool>(
+        valueListenable: AccessibilityDataSensitiveBridge.applied,
+        child: widget.child,
+        builder: (context, applied, child) =>
+            _hidden(context, child!, applied: applied),
       ),
-    );
+    };
   }
+
+  // One widget shape for both states, so a text field inside keeps its state
+  // and focus when the confirmation arrives.
+  static Widget _hidden(
+    BuildContext context,
+    Widget child, {
+    required bool applied,
+  }) => Semantics(
+    label: applied ? null : context.l10n.commonSensitiveContentHidden,
+    excludeSemantics: !applied,
+    child: child,
+  );
 }

@@ -200,6 +200,26 @@ void main() {
     expect(tester.state(find.byType(EditableText)), same(state));
   });
 
+  testWidgets('macOS always hides the secret, VoiceOver included', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final semantics = tester.ensureSemantics();
+    final requests = _mockNative(tester, (s) => {'applied': s});
+
+    await tester.pumpWidget(
+      _scope(const SensitiveSemantics(child: Text(_secret))),
+    );
+    await tester.pump();
+
+    expect(requests, isEmpty);
+    expect(find.bySemanticsLabel(_secret), findsNothing);
+    expect(find.bySemanticsLabel(_hidden), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+    semantics.dispose();
+  });
+
   testWidgets('other platforms leave the secret readable', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

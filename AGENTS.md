@@ -594,6 +594,14 @@ fields hold it from their first frame, before anything is typed. A service
 that falsely declares itself a tool can still read on Android 14+; this is
 the accepted cost of keeping TalkBack.
 
+On macOS any app with the Accessibility permission can set
+`AXEnhancedUserInterface` on Vizor, which turns on Flutter semantics, and
+macOS cannot tell VoiceOver from other apps. There `SensitiveSemantics`
+always hides the secret, VoiceOver included. Desktop secret surfaces (the
+settings phrase and passphrase, the create grid, the import word fields,
+their suggestion popover and the BIP39 field) are wrapped the same way.
+Windows and Linux are unchanged.
+
 The mobile keep-awake lock owns system Back before payment cards and routes.
 Back may return from passcode entry to the lock status screen, but never acts
 on the covered app or interrupts authentication. Its idle deadline counts

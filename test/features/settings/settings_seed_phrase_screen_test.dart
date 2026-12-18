@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,7 @@ import 'package:zcash_wallet/src/services/incoming_uri_service.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import '../../figma_compare/figma_compare_font_loader.dart';
+import '../../support/sensitive_semantics_support.dart';
 
 const _mnemonic =
     'abandon ability able about above absent absorb abstract absurd abuse '
@@ -844,6 +846,39 @@ void main() {
     final footerDecoration = footer.decoration as BoxDecoration;
     expect(footerDecoration.color, AppThemeData.light.colors.background.ground);
     expect(footerDecoration.boxShadow, hasLength(4));
+  });
+
+  testWidgets('macOS keeps revealed words and passphrase from accessibility '
+      'apps', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final semantics = tester.ensureSemantics();
+    await tester.binding.setSurfaceSize(const Size(1512, 982));
+    addTearDown(() async {
+      await tester.binding.setSurfaceSize(null);
+    });
+    final privacyController = SensitivePrivacyOverlayController(
+      initiallySafe: true,
+    );
+    addTearDown(privacyController.dispose);
+
+    await tester.pumpWidget(
+      _harness(
+        privacyController: privacyController,
+        accountNotifier: _FakeAccountNotifier.new,
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), 'Correct123!');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Confirm password'));
+    await tester.pump();
+
+    expect(find.text('abandon'), findsOneWidget);
+    expect(semanticsExposes('abandon'), isFalse);
+    expect(semanticsExposes(_bip39Passphrase), isFalse);
+    debugDefaultTargetPlatformOverride = null;
+    semantics.dispose();
   });
 
   testWidgets('hides the BIP39 section when the account has no passphrase', (
