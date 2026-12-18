@@ -276,15 +276,65 @@ fn authorize(
     let target = match mode {
         // Private authority covers exactly the block after the wallet's tip.
         TransparentLedgerMode::PrivateRequired => tip + 1,
-        TransparentLedgerMode::Public => u32::try_from(network_tip)
-            .ok()
-            .and_then(|h| h.checked_add(1))
-            .map(BlockHeight::from_u32)
-            .ok_or_else(|| refused("Transparent broadcast target exceeds u32".into()))?,
+        TransparentLedgerMode::Public => public_target(network_tip)?,
     };
     db.check_transparent_transaction_inputs(tx, earlier, target.into())
         .map_err(|error| refusal(&error, |owner| catching_up(owner, db_path, network, mode)))?;
     Ok((db, reserved))
+}
+
+/// The block after `network_tip`, which a public policy checks inputs against.
+fn public_target(network_tip: u64) -> Result<BlockHeight, DispatchRefusal> {
+    u32::try_from(network_tip)
+        .ok()
+        .and_then(|h| h.checked_add(1))
+        .map(BlockHeight::from_u32)
+        .ok_or_else(|| DispatchRefusal::Refused("Transparent broadcast target exceeds u32".into()))
+}
+
+/// Repeats the public input check for every unmined round of `batch` (each
+/// after its predecessors) against `network_tip`, a tip read after [`dispatch`]
+/// reserved the wallet for the first round. An input spent in a block that
+/// landed since [`authorize`] checked it is then not sent, and no round goes
+/// out unless all can. It reads on its own connection: the reservation holds
+/// off every write, so it reads what was authorized. A private policy targets
+/// the wallet's own tip, which a network block does not move, so it is not
+/// checked again.
+pub(crate) fn confirm_at_network_tip(
+    db_path: &str,
+    network: WalletNetwork,
+    batch: &[&Transaction],
+    mined: &[bool],
+    network_tip: u64,
+) -> Result<(), DispatchRefusal> {
+    let has_inputs = |tx: &Transaction| tx.transparent_bundle().is_some_and(|b| !b.vin.is_empty());
+    if !batch
+        .iter()
+        .zip(mined)
+        .any(|(tx, mined)| !*mined && has_inputs(tx))
+    {
+        return Ok(());
+    }
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)
+        .map_err(DispatchRefusal::Unavailable)?;
+    let db = WalletDb::from_connection(conn, network, SystemClock, OsRng)
+        .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true);
+    let mode = db.transparent_ledger_mode().map_err(|e| {
+        DispatchRefusal::Refused(format!("Transparent broadcast authority unavailable: {e}"))
+    })?;
+    if mode != TransparentLedgerMode::Public {
+        return Ok(());
+    }
+    let target = public_target(network_tip)?;
+    for (index, tx) in batch.iter().enumerate() {
+        if mined[index] || !has_inputs(tx) {
+            continue;
+        }
+        db.check_transparent_transaction_inputs(tx, &batch[..index], target.into())
+            .map_err(|error| refusal(&error, |owner| catching_up(owner, db_path, network, mode)))?;
+    }
+    Ok(())
 }
 
 /// What a failed input check means for the broadcast: waiting while
