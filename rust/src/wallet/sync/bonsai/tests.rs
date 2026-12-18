@@ -2622,6 +2622,19 @@ pub(super) fn tex_address() -> String {
         .to_string()
 }
 
+fn signed_tex_pair(conn: &rusqlite::Connection) -> (Transaction, Transaction) {
+    let (a, b): (Vec<u8>, Vec<u8>) = conn
+        .query_row(
+            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let read =
+        |raw: &[u8]| Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    (read(&a), read(&b))
+}
+
 /// A Vault payment to TEX funds an ephemeral address (leg A) that pays the TEX
 /// (leg B). After A is accepted the ordinary wallet holds both legs and resubmits B,
 /// and Activity shows the pair as one Vault payment.
@@ -2658,16 +2671,7 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
     assert_eq!(server.count("/SendTransaction"), 2);
 
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    let (a, b): (Vec<u8>, Vec<u8>) = conn
-        .query_row(
-            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    let read =
-        |raw: &[u8]| Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).unwrap();
-    let (a, b) = (read(&a), read(&b));
+    let (a, b) = signed_tex_pair(&conn);
     assert_eq!(result.txids, format!("{},{}", a.txid(), b.txid()));
     let funding = &a.transparent_bundle().unwrap().vout;
     assert_eq!(funding.len(), 1);
@@ -2785,6 +2789,94 @@ fn cancelled_tex_review_returns_its_ephemeral_address() {
     }
 }
 
+/// A result names both signed transactions even if neither has reached the server.
+async fn queued_tex_payment(
+    server: &crate::wallet::sync_engine::test_lwd::CapturingLwd,
+    inject: &str,
+    accepted: u32,
+) -> Fixture {
+    let f = Fixture::new();
+    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch(inject).unwrap();
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "tex",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    assert_eq!(result.txids, format!("{},{}", a.txid(), b.txid()));
+    assert_eq!(
+        (result.broadcasted_count, result.total_count),
+        (accepted, 2)
+    );
+    let status = if accepted == 0 {
+        "pending_broadcast"
+    } else {
+        "partial_broadcast"
+    };
+    assert_eq!(result.status, status, "{:?}", result.message);
+    f
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_a_failed_broadcast_check() {
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    // Make the proposal expire between signing and the SDK's broadcast check.
+    queued_tex_payment(
+        &server,
+        "CREATE TRIGGER expire_signed AFTER UPDATE OF txid ON ext_vizor_bonsai_payments
+         BEGIN UPDATE pq_transparent_proposals SET expiry_height=1 WHERE id=NEW.proposal_id; END",
+        0,
+    )
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_rejection_of_either_leg() {
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    let first = CapturingLwd::start_for_bonsai_rejecting_at_tip(20, [0; 32]).await;
+    queued_tex_payment(&first, "", 0).await;
+    assert_eq!(first.count("/SendTransaction"), 1);
+
+    let second = CapturingLwd::start_for_bonsai_rejecting_payment(20).await;
+    let f = queued_tex_payment(&second, "", 1).await;
+    assert_eq!(second.count("/SendTransaction"), 2);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (_, b) = signed_tex_pair(&conn);
+    assert!(
+        crate::wallet::sync::transactions::get_resubmittable_txs(f.path(), 21)
+            .unwrap()
+            .iter()
+            .any(|t| t.txid_bytes == b.txid().as_ref())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_failed_hand_off_and_recovery() {
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let f = queued_tex_payment(
+        &server,
+        "CREATE TRIGGER reject_hand_off BEFORE INSERT ON transactions
+         BEGIN SELECT RAISE(ABORT,'injected hand-off failure'); END",
+        1,
+    )
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 2);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    conn.execute_batch("DROP TRIGGER reject_hand_off").unwrap();
+    rebroadcast_against(&f, &server.url).await;
+    for tx in [a, b] {
+        assert_eq!(leg_status(&f, tx.txid()).0, None);
+    }
+}
+
 /// When leg A's first broadcast doesn't go through, its rebroadcast also submits
 /// leg B and hands both to the ordinary wallet.
 #[tokio::test(flavor = "multi_thread")]
@@ -2815,21 +2907,16 @@ async fn unsent_tex_payment(
     crate::wallet::sync_engine::test_lwd::CapturingLwd,
     zcash_protocol::TxId,
 ) {
-    let f = Fixture::new();
-    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
-    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    // Keep the signed payment unsent, as in `awaiting_rebroadcast_tracks_an_unsent_payment`.
-    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
-    execute(
-        f.path(),
-        &server.url,
-        p.proposal_id,
-        "tex",
-        SecretVec::new(f.seed.expose_secret().to_vec()),
+    let f = queued_tex_payment(
+        &server,
+        "CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments
+         BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END",
+        0,
     )
-    .await
-    .unwrap();
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 0);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
     let raw: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {

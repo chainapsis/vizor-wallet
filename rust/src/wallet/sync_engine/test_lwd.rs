@@ -181,7 +181,7 @@ impl CapturingLwd {
             history_tx,
             tip_height,
             on_request,
-            accept_broadcast,
+            move || accept_broadcast,
             send_gate,
             served,
             tip_hash,
@@ -201,7 +201,7 @@ impl CapturingLwd {
             history_tx,
             tip_height,
             |_| {},
-            true,
+            || true,
             None,
             Served::default(),
             vec![0; 32],
@@ -216,7 +216,7 @@ impl CapturingLwd {
             Vec::new(),
             tip_height,
             |_| {},
-            true,
+            || true,
             None,
             Served::default(),
             tip_hash.to_vec(),
@@ -236,7 +236,7 @@ impl CapturingLwd {
             Vec::new(),
             tip_height,
             on_request,
-            true,
+            || true,
             None,
             Served::default(),
             vec![0; 32],
@@ -254,7 +254,7 @@ impl CapturingLwd {
             Vec::new(),
             tip_height,
             |_| {},
-            false,
+            || false,
             None,
             Served::default(),
             tip_hash.to_vec(),
@@ -278,9 +278,26 @@ impl CapturingLwd {
             vec![],
             tip_height,
             |_| {},
-            true,
+            || true,
             None,
             served,
+            vec![0; 32],
+            true,
+        )
+        .await
+    }
+
+    /// Accept the funding transaction, then refuse the dependent payment.
+    pub(crate) async fn start_for_bonsai_rejecting_payment(tip_height: u64) -> Self {
+        let first = AtomicBool::new(true);
+        Self::start_inner_config(
+            WalletNetwork::Regtest,
+            Vec::new(),
+            tip_height,
+            |_| {},
+            move || first.swap(false, Ordering::Relaxed),
+            None,
+            Served::default(),
             vec![0; 32],
             true,
         )
@@ -293,7 +310,7 @@ impl CapturingLwd {
         history_tx: Vec<u8>,
         tip_height: u64,
         on_request: impl Fn(&str) + Send + Sync + 'static,
-        accept_broadcast: bool,
+        accept_broadcast: impl Fn() -> bool + Send + Sync + 'static,
         send_gate: Option<Arc<tokio::sync::Notify>>,
         served: Served,
         tip_hash: Vec<u8>,
@@ -310,6 +327,7 @@ impl CapturingLwd {
         >::new()));
         let server_gates = response_gates.clone();
         let recorded = requests.clone();
+        let accept_broadcast = Arc::new(accept_broadcast);
         let on_request: OnRequest = Arc::new(on_request);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = listener.local_addr().unwrap();
@@ -317,6 +335,7 @@ impl CapturingLwd {
             loop {
                 let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
+                let accept_broadcast = accept_broadcast.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
                 let on_request = on_request.clone();
@@ -330,6 +349,7 @@ impl CapturingLwd {
                             let path = request.uri().path().to_owned();
                             recorded.lock().unwrap().push((path.clone(), peer));
                             on_request(&path);
+                            let accept = path.ends_with("/SendTransaction") && accept_broadcast();
                             let response_gate = response_gates
                                 .lock()
                                 .unwrap()
@@ -452,7 +472,7 @@ impl CapturingLwd {
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
-                                } else if path.ends_with("/SendTransaction") && accept_broadcast {
+                                } else if accept {
                                     grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
                                         &SendResponse {
                                             error_code: 0,
