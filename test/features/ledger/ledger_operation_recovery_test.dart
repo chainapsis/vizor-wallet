@@ -10,6 +10,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_recov
 import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_provider.dart';
 
@@ -180,6 +181,38 @@ void main() {
       isTrue,
     );
   });
+
+  for (final status in [
+    'pending_broadcast',
+    'partial_broadcast',
+    'broadcasted',
+  ]) {
+    test(
+      'queued signed Ledger recovery reports recipient evidence for $status',
+      () async {
+        final container = _container(
+          operationService: _FakeLedgerSignedOperationService([
+            _operation(
+              kind: LedgerSignedOperationKind.send,
+              txid: 'funding,recipient',
+              status: status,
+            ),
+          ]),
+          sync: _RecoverySyncNotifier(),
+        );
+        addTearDown(container.dispose);
+        await container.read(walletProvider.future);
+        await container
+            .read(ledgerOperationRecoveryCoordinatorProvider)
+            .recover();
+        final seen = container.read(pendingActivityEvidenceProvider).observedAt;
+        expect(
+          seen.containsKey(('account-1', 'recipient')),
+          status == 'broadcasted',
+        );
+      },
+    );
+  }
 
   test(
     'recovery broadcasts a pending send without device interaction',

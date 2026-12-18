@@ -914,7 +914,7 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Ledger PQ payment that sync can submit in the background.
+  /// A signed Ledger payment that can still reach the network during recovery.
   final bool pendingLedgerPayment;
   final String? txid;
   final String? statusMessage;
@@ -1095,6 +1095,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var queuedLedgerSend = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1266,7 +1267,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           proposalReleased = true;
           rethrow;
         }
-        if (result.status == 'pending_broadcast' ||
+        queuedLedgerSend = result.status == 'pending_broadcast';
+        if (queuedLedgerSend ||
             result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
@@ -1287,9 +1289,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txid;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
+        // For TEX only the last transaction pays the recipient. Observing
+        // funding alone must never complete a queued send.
         receiptTxid = broadcastExpired
             ? null
-            : broadcastComplete
+            : broadcastComplete || queuedLedgerSend
             ? _lastTxid(txids)
             : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
@@ -1665,7 +1669,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingLedgerPayment: ledgerBonsai && !broadcastComplete,
+      pendingLedgerPayment:
+          queuedLedgerSend || (ledgerBonsai && !broadcastComplete),
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired
