@@ -398,6 +398,8 @@ fn quantum_rows(
             )
             .map_err(|e| e.to_string())?;
         if enabled {
+            // Recovered payments compare and encode addresses for this network.
+            let _pq_network = crate::wallet::network::enter_pq_network(network);
             return super::super::bonsai::history::rows_on(
                 conn,
                 &account.expose_uuid().to_string(),
