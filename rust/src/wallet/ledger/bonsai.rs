@@ -360,6 +360,7 @@ pub(crate) enum Funding {
     Legacy {
         account: u32,
         keys: Vec<(u32, u32, [u8; 33])>,
+        change: Option<(u32, [u8; 33])>,
     },
     Ironwood(u32),
 }
@@ -388,12 +389,15 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
         {
             &[]
         }
-        Funding::Legacy { account, keys }
-            if !keys.is_empty()
-                && keys.len() == legacy.inputs().len()
-                && legacy.outputs().len() <= 1
-                && pq.inputs().is_empty()
-                && pczt.ironwood_bundle().map_err(debug)?.is_none() =>
+        Funding::Legacy {
+            account,
+            keys,
+            change,
+        } if !keys.is_empty()
+            && keys.len() == legacy.inputs().len()
+            && legacy.outputs().len() == usize::from(change.is_some())
+            && pq.inputs().is_empty()
+            && pczt.ironwood_bundle().map_err(debug)?.is_none() =>
         {
             super::limits::ensure_count(
                 "transparent inputs",
@@ -492,20 +496,27 @@ pub(super) fn commands(pczt: &Pczt, source: &Funding) -> Result<Vec<CommandPacke
         .map(|output| convert_transparent_output(output, global(pczt).coin_type))
         .collect::<Result<Vec<_>, _>>()?;
 
-    if let (Some(input), Some(change)) =
-        (transparent_inputs.first(), transparent_outputs.first_mut())
+    if let Funding::Legacy {
+        account,
+        change: Some((index, pubkey)),
+        ..
+    } = source
     {
-        if change.script_pubkey != input.script_pubkey {
-            return Err("Unexpected transparent change".into());
-        }
-        // Legacy funding returns the remainder to the first input. Only an
-        // internal BIP44 path is change to Ledger. An external return must be
-        // displayed for review with its actual script, never relabelled.
-        change.derivation = match input.derivation.signing_path.as_slice() {
-            [_, _, _, 0, _] => None,
-            [_, _, _, 1, _] => Some(input.derivation.clone()),
-            _ => return Err(invalid.into()),
-        };
+        // The wallet checked the reserved internal key against the reviewed
+        // script. Ledger derives it independently before hiding this output.
+        let change = &mut transparent_outputs[0];
+        change.user_address = None;
+        change.derivation = Some(super::parse::Bip32Derivation {
+            signing_path: vec![
+                0x8000002c,
+                global(pczt).coin_type | 0x80000000,
+                *account | 0x80000000,
+                1,
+                *index,
+            ],
+            pubkey: *pubkey,
+            seed_fingerprint: [0; 32],
+        });
     }
     let mut commands = vec![
         CommandPackets {

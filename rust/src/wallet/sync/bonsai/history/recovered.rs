@@ -199,11 +199,26 @@ fn legacy_payments(
             input_scripts.insert(script);
             funding = funding.and_then(|sum| sum.checked_add(value));
         }
-        // A partial deposit returns change to an input receiver. Never count
-        // an unrelated transparent payment as change or as part of the fee.
+        // Older deposits reused an input receiver. Otherwise require a known
+        // internal receiver of this account, even when the send record is gone.
         if let Some(change) = legacy.vout.first() {
             if !input_scripts.contains(&change.script_pubkey().0 .0) {
-                continue;
+                let Some(address @ transparent::address::TransparentAddress::PublicKeyHash(_)) =
+                    change.recipient_address()
+                else {
+                    continue;
+                };
+                let encoded =
+                    zcash_keys::encoding::encode_transparent_address_p(&bonsai_network(), &address);
+                let internal: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM addresses a JOIN accounts acct ON acct.id=a.account_id
+                     WHERE acct.uuid=?1 AND a.key_scope=1 AND a.transparent_child_index IS NOT NULL
+                       AND a.cached_transparent_receiver_address=?2)",
+                    params![account.expose_uuid(), encoded], |r| r.get(0),
+                ).map_err(error)?;
+                if !internal {
+                    continue;
+                }
             }
             funding = funding.and_then(|sum| sum.checked_sub(change.value().into_u64()));
         }
