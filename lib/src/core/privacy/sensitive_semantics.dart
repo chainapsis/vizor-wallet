@@ -15,9 +15,11 @@ enum _SecretGuard {
   /// window (Android).
   untilProtected,
 
-  /// Always hidden: the platform cannot tell assistive tools from other apps
-  /// (macOS, where any app with the Accessibility permission can switch on
-  /// and read the app's accessibility tree).
+  /// Always hidden: the platform cannot tell assistive tools from other apps.
+  /// On macOS any app with the Accessibility permission can switch on and
+  /// read the app's accessibility tree; on Windows any UI Automation or MSAA
+  /// query switches it on, and Linux exposes it to AT-SPI from launch, with
+  /// no permission needed on either.
   always,
 }
 
@@ -25,7 +27,9 @@ _SecretGuard get _guard {
   if (kIsWeb) return _SecretGuard.none;
   return switch (defaultTargetPlatform) {
     TargetPlatform.android => _SecretGuard.untilProtected,
-    TargetPlatform.macOS => _SecretGuard.always,
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => _SecretGuard.always,
     _ => _SecretGuard.none,
   };
 }
@@ -107,8 +111,8 @@ abstract final class AccessibilityDataSensitiveBridge {
 /// [AccessibilityDataSensitiveBridge] while mounted. Until the OS confirms
 /// that, which never happens before Android 14, the child's semantics are
 /// replaced by a "hidden" label, so screen readers there cannot read the
-/// secret either. On macOS the label always replaces them, VoiceOver
-/// included. On other platforms the child is unchanged.
+/// secret either. On macOS, Windows and Linux the label always replaces
+/// them, screen readers included. On iOS the child is unchanged.
 class SensitiveSemantics extends StatefulWidget {
   const SensitiveSemantics({required this.child, super.key});
 

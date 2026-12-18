@@ -3161,7 +3161,7 @@ abstract class AppLocalizations {
   /// **'Sending...'**
   String get commonSending;
 
-  /// Screen-reader label of the lock icon covering secret content while the app is in the background, and, on Android 13 and earlier and on macOS, of seed words, passphrases and viewing keys, which are kept from accessibility services.
+  /// Screen-reader label of the lock icon covering secret content while the app is in the background, and, on Android 13 and earlier and on desktop, of seed words, passphrases and viewing keys, which are kept from accessibility services.
   ///
   /// In en, this message translates to:
   /// **'Sensitive content hidden'**

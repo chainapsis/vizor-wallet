@@ -600,7 +600,10 @@ macOS cannot tell VoiceOver from other apps. There `SensitiveSemantics`
 always hides the secret, VoiceOver included. Desktop secret surfaces (the
 settings phrase and passphrase, the create grid, the import word fields,
 their suggestion popover and the BIP39 field) are wrapped the same way.
-Windows and Linux are unchanged.
+Windows and Linux are treated like macOS: Flutter turns on Windows semantics
+for any UI Automation or MSAA query and Linux semantics at launch, so any
+program in the user's session can read them without a permission prompt.
+Narrator, NVDA and Orca users cannot hear the secret either.
 
 The mobile keep-awake lock owns system Back before payment cards and routes.
 Back may return from passcode entry to the lock status screen, but never acts
