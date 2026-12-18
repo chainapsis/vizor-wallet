@@ -4,25 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../rust/api/ledger.dart' as rust_ledger;
 import '../../providers/account_models.dart';
-import '../../providers/pending_activity_evidence_provider.dart';
-import '../../providers/sync_provider.dart';
-
-// The signed transaction is already in local history before submission. Only
-// network observation or a mined height can turn the pending receipt into success.
-final ledgerPaymentObserved = Provider.autoDispose
-    .family<bool, (String, String)>((ref, payment) {
-      final (account, txid) = payment;
-      final evidence = ref.watch(pendingActivityEvidenceProvider);
-      if (evidence.observedAt.containsKey(payment)) return true;
-      final sync = ref.watch(syncProvider).value;
-      return sync != null &&
-          sync.accountUuid == account &&
-          sync.recentTransactions.any(
-            (tx) =>
-                tx.minedHeight > BigInt.zero &&
-                activityTxidKey(tx.txidHex) == txid,
-          );
-    });
 
 /// How long a Ledger takes to sign one Quantum-Safe coin until a payment has
 /// measured it. A Flex took 10.5 to 11.9 s a coin.

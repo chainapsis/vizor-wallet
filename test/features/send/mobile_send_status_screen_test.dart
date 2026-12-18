@@ -107,28 +107,29 @@ const _otherTxid =
     '1c826497dc926d4f6f99bf42506b6f7bda82a282a89127539d77ed6725b30e6d';
 
 /// Sync state whose history holds the queued payment at [height]; 0 is unmined.
-SyncState _syncWithPayment(BigInt height) => SyncState(
-  accountUuid: 'account-1',
-  recentTransactions: [
-    TransactionInfo(
-      txidHex: _queuedTxid,
-      minedHeight: height,
-      expiredUnmined: false,
-      accountBalanceDelta: 0,
-      fee: BigInt.zero,
-      feeState: TransactionFeeState.known,
-      blockTime: BigInt.zero,
-      isTransparent: true,
-      txKind: 'sent',
-      displayAmount: BigInt.one,
-      displayPool: 'transparent',
-      createdTime: BigInt.zero,
-      detailsComplete: true,
-      provisional: false,
-      amountIncludesFee: false,
-    ),
-  ],
-);
+SyncState _syncWithPayment(BigInt height, {String txid = _queuedTxid}) =>
+    SyncState(
+      accountUuid: 'account-1',
+      recentTransactions: [
+        TransactionInfo(
+          txidHex: txid,
+          minedHeight: height,
+          expiredUnmined: false,
+          accountBalanceDelta: 0,
+          fee: BigInt.zero,
+          feeState: TransactionFeeState.known,
+          blockTime: BigInt.zero,
+          isTransparent: true,
+          txKind: 'sent',
+          displayAmount: BigInt.one,
+          displayPool: 'transparent',
+          createdTime: BigInt.zero,
+          detailsComplete: true,
+          provisional: false,
+          amountIncludesFee: false,
+        ),
+      ],
+    );
 
 /// The "safe to leave this receipt" flag the payment-URI drain reads.
 bool _sendStatusTerminal(WidgetTester tester) {
@@ -869,7 +870,8 @@ void main() {
                   phase: SendBroadcastPhase.pendingBroadcast,
                   proposalConsumed: true,
                   txid: _queuedTxid,
-                  pendingQuantumSafePayment: true,
+                  paymentTxid: _queuedTxid,
+                  activityTxid: _queuedTxid,
                 ),
               ),
             ),
@@ -929,6 +931,100 @@ void main() {
         expect(_sendStatusTerminal(tester), isTrue);
       },
     );
+  }
+
+  for (final (vault, optIn, known, mined) in [
+    for (final optIn in [false, true]) ...[
+      (true, optIn, true, false),
+      (true, optIn, true, true),
+      (true, optIn, false, true),
+      (false, optIn, true, false),
+      (false, optIn, true, true),
+    ],
+  ]) {
+    final target = !optIn
+        ? 'TEX'
+        : vault
+        ? 'Withdraw and send'
+        : 'Unshield and send';
+    testWidgets('a queued $target payment waits for its second transaction '
+        '(vault=$vault, known=$known, mined=$mined)', (tester) async {
+      const texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
+      final args = SendReviewArgs(
+        proposalId: _args.proposalId,
+        sendFlowId: _args.sendFlowId,
+        proposalAccountUuid: _args.proposalAccountUuid,
+        address: optIn ? 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC' : texAddress,
+        addressType: optIn ? 'transparent' : 'tex',
+        requiresTransparentInputs: optIn,
+        texAddress: optIn ? texAddress : null,
+        fundingPool: vault ? 'quantum_safe_only' : 'shielded_only',
+        amountZatoshi: _args.amountZatoshi,
+        feeZatoshi: _args.feeZatoshi,
+        needsSaplingParams: false,
+      );
+      expect(args.vaultTex, vault);
+      expect(args.usesTexFlow, !vault);
+      await tester.pumpWidget(
+        _app(
+          args: args,
+          broadcastRunner: _runner(
+            Future.value(
+              SendBroadcastOutcome(
+                phase: SendBroadcastPhase.pendingBroadcast,
+                proposalConsumed: true,
+                txid: _queuedTxid,
+                paymentTxid: known ? _otherTxid : null,
+                activityTxid: vault ? _queuedTxid : _otherTxid,
+                statusMessage: 'Some transactions were broadcast.',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      );
+      final sync = container.read(syncProvider.notifier) as FakeSyncNotifier;
+      final evidence = container.read(pendingActivityEvidenceProvider.notifier);
+
+      evidence.observe(accountUuid: 'account-1', txids: [_queuedTxid]);
+      if (!vault) {
+        // Its mined first transaction pays only the wallet's own address.
+        sync.setSyncState(_syncWithPayment(BigInt.from(41)));
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('mobile_send_status_pendingBroadcast')),
+        findsOne,
+      );
+      expect(find.text('Some transactions were broadcast.'), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isFalse);
+
+      // Activity lists a Vault payment under its first transaction, with the
+      // mined height of the second.
+      if (mined) {
+        sync.setSyncState(
+          _syncWithPayment(
+            BigInt.from(42),
+            txid: vault ? _queuedTxid : _otherTxid,
+          ),
+        );
+      } else {
+        evidence.observe(accountUuid: 'account-1', txids: [_otherTxid]);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('mobile_send_status_succeeded')),
+        findsOne,
+      );
+      expect(_sendStatusTerminal(tester), isTrue);
+    });
   }
 
   testWidgets('pending broadcast falls back to the generic retry copy', (
