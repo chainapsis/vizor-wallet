@@ -1372,7 +1372,7 @@ fn plan(
             .check_dust(quote.recipient_value)
             .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?;
     }
-    let Some((flow, _)) = reserve else {
+    let Some((flow, branch)) = reserve else {
         return Ok((quote, None, pq_count));
     };
     if flow.is_empty() {
@@ -1403,7 +1403,7 @@ fn plan(
         .map_err(error)?;
     let leg = match tex {
         Some((to, fee)) => {
-            let leg = tex::reserve(&mut db, id, to, quote.recipient_value, fee)?;
+            let leg = tex::reserve(&mut db, id, to, quote.recipient_value, fee, branch)?;
             write_conn
                 .execute(
                     "UPDATE ext_vizor_bonsai_payments SET ephemeral=?2 WHERE proposal_id=?1",
@@ -1419,9 +1419,10 @@ fn plan(
                 address: leg.ephemeral,
             };
             // Funding::Pq inputs return change to a spent key, so leg A takes no caller change.
-            quote.pczt = payment::propose(
+            quote.pczt = payment::propose_on_branch(
                 &bonsai_network(),
                 height,
+                branch,
                 &source.selected,
                 &ephemeral,
                 PaymentAmount::Exact(funded),
@@ -1940,7 +1941,7 @@ impl ExecutionClaim {
             .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
             let payment = match &r.tex {
                 Some(leg) => {
-                    let funding = tex::funding(&pczt.serialize(), height)?;
+                    let funding = tex::funding(&pczt.serialize(), height, leg)?;
                     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
                     let b = tex::payment_pczt(&mut db, r.account, leg, &funding, height)?;
                     Some(tex::sign(b, &usk, leg)?)
@@ -2044,7 +2045,7 @@ pub(crate) async fn execute_ledger(
                 signing_checks::inputs(path, r, &pczt)?;
                 let payment = r.tex.as_ref().map(|leg| {
                     move |a: &Pczt| {
-                        let a = tex::funding(&a.serialize(), height)?;
+                        let a = tex::funding(&a.serialize(), height, leg)?;
                         tex::payment_bytes(path, r.account, leg, &a, height)
                     }
                 });
@@ -2186,10 +2187,12 @@ async fn execute_in_context(
                 }
                 // Store leg B before leg A counts as signed, so a signed leg A always has it.
                 if let Some(b) = &signed_payment {
-                    let txid =
-                        zcash_client_backend::data_api::read_history_transaction(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                            .map_err(error)?
-                            .txid();
+                    let txid = zcash_client_backend::data_api::read_history_transaction(
+                        b.as_slice(),
+                        zcash_protocol::consensus::BranchId::Nu8,
+                    )
+                    .map_err(error)?
+                    .txid();
                     open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
                         .execute(
                             "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",

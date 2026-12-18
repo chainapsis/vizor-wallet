@@ -284,7 +284,9 @@ fn ephemeral_signature(seed: &[u8], account: zip32::AccountId, leg: &[u8]) -> Ve
         .transparent()
         .derive_secret_key(TransparentKeyScope::EPHEMERAL, NonHardenedChildIndex::ZERO)
         .unwrap();
-    let mut signer = ::pczt::roles::signer::Signer::new(::pczt::Pczt::parse(leg).unwrap()).unwrap();
+    let mut signer =
+        ::pczt::roles::signer::Signer::new(crate::wallet::sync::parse_payment_pczt(leg).unwrap())
+            .unwrap();
     signer.sign_transparent(0, &sk).unwrap();
     let mut signature = vec![];
     ::pczt::roles::verifier::Verifier::new(signer.finish())
@@ -804,8 +806,24 @@ async fn ledger_pays_a_tex_address_in_two_reviews() {
     for version in ["test", "ble-test"] {
         let f = Fixture::ledger();
         let to = super::super::tests::tex_address();
-        let p = super::super::propose_pq(f.path(), &f.uuid, &to, 100_000, "tex").unwrap();
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let p = if version == "ble-test" {
+            *server.pq_branch.lock().unwrap() = 0x12345678;
+            tokio::task::block_in_place(|| {
+                propose_for_pool(
+                    f.path(),
+                    &f.uuid,
+                    &to,
+                    100_000,
+                    "tex",
+                    "quantum_safe_only",
+                    Some(&server.url),
+                )
+            })
+            .unwrap()
+        } else {
+            super::super::propose_pq(f.path(), &f.uuid, &to, 100_000, "tex").unwrap()
+        };
         let steps = std::sync::Arc::new(Mutex::new(vec![]));
         let seen = steps.clone();
         let result = execute_ledger(
