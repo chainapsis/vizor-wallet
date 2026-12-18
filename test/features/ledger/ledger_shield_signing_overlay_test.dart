@@ -215,7 +215,8 @@ void main() {
     await _pumpUntil(tester, () => operations.broadcasts.isNotEmpty);
     await tester.pump(const Duration(seconds: 1));
     expect(find.text(testL10n.homeShieldQueuedTitle), findsOneWidget);
-    expect(find.text(testL10n.homeShieldQueuedForRetry), findsOneWidget);
+    expect(find.text(testL10n.broadcastNoticeRetryingLocally), findsOneWidget);
+    expect(find.textContaining('Check Activity'), findsNothing);
     expect(find.text('Ledger signing failed'), findsNothing);
     expect(find.text(testL10n.commonTryAgain), findsNothing);
     await tester.tap(find.text(testL10n.commonBackToWallet));
