@@ -1967,14 +1967,14 @@ async fn store_and_broadcast_pczts_inner(
     // finish recovery even if the server never reports the old ID again.
     // Only Ledger uses the durable signed-operation path.
     let ledger = proposal.is_none();
-    // Recovery can submit these exact bytes if the original branch returns.
+    // Recovery can submit these exact bytes once the branch is confirmed.
     // Do not invite a second payment or acknowledge the signed checkpoint.
     let pending_branch = || StoreAndBroadcastPcztsResult {
         txids: txids_joined.clone(),
         status: StoreAndBroadcastPcztsResult::PENDING_BROADCAST.into(),
         broadcasted_count: mined_count,
         total_count,
-        message: Some("The signed payment is pending until its network branch returns.".into()),
+        message: Some("The signed payment is pending network branch confirmation.".into()),
         notices: Vec::new(),
     };
     if let Err(error) = check_signed_branches(resolved.payment, unmined, ledger) {
@@ -2162,10 +2162,10 @@ async fn store_and_broadcast_pczts_inner(
                     }
                     break 'broadcast partial(notice);
                 }
-                Ok(Err(PcztSubmissionError::BranchChanged)) if newly_broadcasted == 0 => {
+                Ok(Err(PcztSubmissionError::BranchUnconfirmed)) if newly_broadcasted == 0 => {
                     return Ok(pending_branch());
                 }
-                Ok(Err(PcztSubmissionError::BranchChanged)) => {
+                Ok(Err(PcztSubmissionError::BranchUnconfirmed)) => {
                     // TEX funding already left the wallet. Store that round and
                     // retain the signed pair so recovery can finish the payment.
                     break 'broadcast PcztBroadcastPlan {
@@ -2691,7 +2691,7 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 /// Why a dispatched PCZT broadcast did not return a send response.
 pub(super) enum PcztSubmissionError {
     /// The Ledger checkpoint remains eligible for recovery on its original branch.
-    BranchChanged,
+    BranchUnconfirmed,
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
     /// The fresh tip could not be read; nothing was sent.
@@ -2781,7 +2781,7 @@ pub(super) async fn ensure_pczt_submission_unexpired(
     }
     check_signed_branches(resolved.payment, unmined, ledger).map_err(|error| {
         if ledger {
-            PcztSubmissionError::BranchChanged
+            PcztSubmissionError::BranchUnconfirmed
         } else {
             PcztSubmissionError::TipUnavailable(error)
         }
@@ -2791,19 +2791,21 @@ pub(super) async fn ensure_pczt_submission_unexpired(
     }
     // The SDK storage API needs the actual server reply. Confirm it still
     // agrees with the selection (including quorum and the expiry boundary).
+    // Only Ledger reaches this point. If the read fails or a block lands
+    // between reads, keep the signed payment even after TEX funding was sent.
     let info = crate::wallet::sync_engine::get_lightd_info(&mut CompactTxStreamerClient::new(
         transport.clone(),
     ))
     .await
-    .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+    .map_err(|_| PcztSubmissionError::BranchUnconfirmed)?;
     tip_scope
         .ensure_current(|| false)
-        .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+        .map_err(|_| PcztSubmissionError::BranchUnconfirmed)?;
     let current = info
         .payment_branch(&resolved.network, resolved.tip_height.into())
-        .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+        .map_err(|_| PcztSubmissionError::BranchUnconfirmed)?;
     if current != resolved.payment {
-        return Err(PcztSubmissionError::BranchChanged);
+        return Err(PcztSubmissionError::BranchUnconfirmed);
     }
     Ok((height, Some(info)))
 }
@@ -3048,7 +3050,7 @@ mod tests {
         *server.pq_branch.lock().unwrap() = branch.raw() + 1;
         assert!(matches!(
             check().await,
-            Err(PcztSubmissionError::BranchChanged)
+            Err(PcztSubmissionError::BranchUnconfirmed)
         ));
         assert_eq!(server.count("/SendTransaction"), 0);
     }
