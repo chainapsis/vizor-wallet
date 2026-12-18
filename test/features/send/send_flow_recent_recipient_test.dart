@@ -275,7 +275,7 @@ void main() {
     );
 
     expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
-    expect(lastOutcome?.pendingQuantumSafePayment, isTrue);
+    expect(lastOutcome?.pendingHardwarePayment, isTrue);
   });
 
   for (final wallet in ['Keystone', 'software', 'Ledger']) {

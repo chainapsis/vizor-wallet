@@ -2186,7 +2186,7 @@ async fn execute_in_context(
                     proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
                 }
                 // Store leg B before leg A counts as signed, so a signed leg A always has it.
-                if let Some(b) = &signed_payment {
+                let recipient_txid = if let Some(b) = &signed_payment {
                     let txid = zcash_client_backend::data_api::read_history_transaction(
                         b.as_slice(),
                         zcash_protocol::consensus::BranchId::Nu8,
@@ -2199,7 +2199,10 @@ async fn execute_in_context(
                             params![r.durable_id, b, hex::encode(txid.as_ref())],
                         )
                         .map_err(error)?;
-                }
+                    Some(txid)
+                } else {
+                    None
+                };
                 db.store_signed_pq_transparent_payment_on_branch(
                     r.durable_id,
                     payment.branch(),
@@ -2222,17 +2225,23 @@ async fn execute_in_context(
                     zcash_protocol::consensus::BranchId::Nu8,
                 )
                 .map_err(error)?;
-                durable = Some((signed.txid().to_string(), raw.clone()));
+                // Recovery may queue funding before the recipient round is
+                // submitted. A receipt must still watch the recipient txid.
+                let txids = match recipient_txid {
+                    Some(recipient) => format!("{},{recipient}", signed.txid()),
+                    None => signed.txid().to_string(),
+                };
+                durable = Some(txids.clone());
                 conn.execute("UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",params![r.durable_id,hex::encode(signed.txid().as_ref())]).map_err(error)?;
-                Ok::<_, String>(raw)
+                Ok::<_, String>((raw, txids))
             })
         })();
         (signed, durable)
     });
-    let raw = match signed {
+    let (raw, txids) = match signed {
         Ok(raw) => raw,
         Err(e) => {
-            if let Some((txid, _)) = durable {
+            if let Some(txid) = durable {
                 return Ok(send::ExecuteProposalResult {
                     txids: txid,
                     status: "pending_broadcast".into(),
@@ -2263,13 +2272,8 @@ async fn execute_in_context(
     }
     .await;
     if let Err(e) = check {
-        let tx = zcash_client_backend::data_api::read_history_transaction(
-            raw.as_slice(),
-            zcash_protocol::consensus::BranchId::Nu8,
-        )
-        .map_err(error)?;
         return Ok(send::ExecuteProposalResult {
-            txids: tx.txid().to_string(),
+            txids,
             status: "pending_broadcast".into(),
             broadcasted_count: 0,
             total_count,
@@ -2301,12 +2305,6 @@ async fn execute_in_context(
         // A local bookkeeping failure must not turn a successful send into a retry.
         log::warn!("Quantum-Safe: failed to record submission: {e}");
     }
-    let tx = zcash_client_backend::data_api::read_history_transaction(
-        raw.as_slice(),
-        zcash_protocol::consensus::BranchId::Nu8,
-    )
-    .map_err(error)?;
-    let mut txids = tx.txid().to_string();
     let mut broadcasted_count = u32::from(message.is_none());
     if r.tex.is_some() && message.is_none() {
         // The server holds A now, so failing here would report a sent payment as failed.
@@ -2324,13 +2322,10 @@ async fn execute_in_context(
         }
         // A failure here leaves leg B to the next refresh; see `tex::hand_off_pending`.
         match tex::hand_off(path, Some(&mut client), r.durable_id).await {
-            Ok((b, refusal)) => {
-                txids = format!("{txids},{b}");
-                match refusal {
-                    None => broadcasted_count += 1,
-                    Some(refusal) => (message, failure_kind) = (Some(refusal), Some("unknown")),
-                }
-            }
+            Ok((_, refusal)) => match refusal {
+                None => broadcasted_count += 1,
+                Some(refusal) => (message, failure_kind) = (Some(refusal), Some("unknown")),
+            },
             Err(e) => (message, failure_kind) = (Some(e), Some("unknown")),
         }
     }

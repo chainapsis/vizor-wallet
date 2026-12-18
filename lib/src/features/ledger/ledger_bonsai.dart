@@ -9,7 +9,7 @@ import '../../providers/sync_provider.dart';
 
 // The signed transaction is already in local history before submission. Only
 // network observation or a mined height can turn the pending receipt into success.
-enum LedgerPaymentStatus { pending, observed, expired, fundingOnly }
+enum LedgerPaymentStatus { pending, observed, expired, fundingOnly, refused }
 
 final ledgerPaymentStatus = Provider.autoDispose
     .family<LedgerPaymentStatus, (String, String)>((ref, payment) {
@@ -29,6 +29,7 @@ final ledgerPaymentStatus = Provider.autoDispose
         return LedgerPaymentStatus.observed;
       }
       return switch (evidence.ledgerExpiries[payment]) {
+        LedgerPaymentExpiry.refused => LedgerPaymentStatus.refused,
         LedgerPaymentExpiry.expired => LedgerPaymentStatus.expired,
         LedgerPaymentExpiry.fundingOnly => LedgerPaymentStatus.fundingOnly,
         null => LedgerPaymentStatus.pending,

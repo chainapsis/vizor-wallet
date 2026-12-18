@@ -399,6 +399,22 @@ pub(crate) async fn broadcast(
                     FailureCode::RetryAfterRecovery,
                     result.message.unwrap_or_default(),
                 ))
+            } else if result.status
+                == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
+            {
+                // Keep the signed operation retryable, but record its txids
+                // so recovery can finish an open receipt on a final refusal.
+                apply_broadcast_outcome(
+                    db_path,
+                    network,
+                    operation_id,
+                    stored.kind,
+                    &result.txids,
+                    &result.status,
+                    result.message.as_deref(),
+                    &result.notices,
+                )
+                .map_err(WalletFailure::from)
             } else {
                 Ok(BroadcastResult {
                     operation_id: operation_id.to_string(),
@@ -581,6 +597,7 @@ fn apply_broadcast_outcome(
     notices: &[BroadcastNotice],
 ) -> Result<BroadcastResult, String> {
     let clean_terminal = status == "broadcasted" && !kind.requires_ack();
+    let pending = status == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST;
     let notices_json = broadcast_notice::notices_to_json(notices)?;
     let network = network_name(network);
     let now = now_ms()?;
@@ -606,7 +623,11 @@ fn apply_broadcast_outcome(
                 params![
                     network,
                     operation_id,
-                    STATE_RESULT_PENDING_ACK,
+                    if pending {
+                        STATE_SIGNED_PENDING_BROADCAST
+                    } else {
+                        STATE_RESULT_PENDING_ACK
+                    },
                     txid,
                     status,
                     message,
@@ -633,7 +654,7 @@ fn apply_broadcast_outcome(
             status: status.to_string(),
             message: message.map(str::to_string),
             notices: notices.to_vec(),
-            requires_ack: !clean_terminal,
+            requires_ack: !clean_terminal && !pending,
         })
     })
 }

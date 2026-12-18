@@ -233,7 +233,7 @@ class _MobileSendStatusScreenState
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
     final txid = outcome.txid;
-    if (outcome.pendingQuantumSafePayment &&
+    if (outcome.pendingHardwarePayment &&
         txid != null &&
         txid.isNotEmpty &&
         _phase == _MobileSendStatusPhase.pendingBroadcast) {
@@ -250,9 +250,13 @@ class _MobileSendStatusScreenState
               ? _MobileSendStatusPhase.succeeded
               : _MobileSendStatusPhase.failed;
           if (!success) {
-            _error = status == LedgerPaymentStatus.fundingOnly
-                ? context.l10n.sendBroadcastDependentIncomplete
-                : context.l10n.sendBroadcastHardwareExpired;
+            _error = switch (status) {
+              LedgerPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              LedgerPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
             _recoveryExpired = true;
           }
           _statusMessage = null;

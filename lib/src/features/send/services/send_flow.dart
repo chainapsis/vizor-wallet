@@ -908,7 +908,7 @@ class SendBroadcastOutcome {
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
-    this.pendingQuantumSafePayment = false,
+    this.pendingHardwarePayment = false,
   });
 
   final SendBroadcastPhase phase;
@@ -924,9 +924,8 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A signed hardware payment that sync can submit in
-  /// the background.
-  final bool pendingQuantumSafePayment;
+  /// A signed hardware payment that sync can submit in the background.
+  final bool pendingHardwarePayment;
   final String? txid;
   final String? statusMessage;
   final String? error;
@@ -1395,7 +1394,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = false;
-        receiptTxid = _firstTxid(txids);
+        receiptTxid = args.vaultTex ? _lastTxid(txids) : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
             : _broadcastStatusMessage(l10n, result);
@@ -1640,7 +1639,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       txids = result.txids;
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = false;
-      receiptTxid = _firstTxid(txids);
+      receiptTxid = args.vaultTex ? _lastTxid(txids) : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
           : _broadcastStatusMessage(l10n, result);
@@ -1729,8 +1728,10 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingQuantumSafePayment:
-          queuedLedgerSend || ((ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete),
+      pendingHardwarePayment:
+          queuedLedgerSend ||
+          ((ledgerBonsai || keystone?.quantumSafe == true) &&
+              !broadcastComplete),
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

@@ -22,7 +22,6 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
     show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
-import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
@@ -625,7 +624,7 @@ void main() {
                 phase: SendBroadcastPhase.pendingBroadcast,
                 proposalConsumed: true,
                 txid: 'recipient',
-                pendingLedgerPayment: true,
+                pendingHardwarePayment: true,
               ),
             ),
           ),
@@ -912,7 +911,7 @@ void main() {
                   phase: SendBroadcastPhase.pendingBroadcast,
                   proposalConsumed: true,
                   txid: _queuedTxid,
-                  pendingQuantumSafePayment: true,
+                  pendingHardwarePayment: true,
                 ),
               ),
             ),

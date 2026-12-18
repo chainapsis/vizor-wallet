@@ -13,7 +13,8 @@ import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_provider.dart';
-import 'package:zcash_wallet/src/rust/api/sync.dart' show BroadcastNotice;
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show BroadcastNotice, ApiWalletError, ApiWalletErrorCode;
 
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_ledger_funding_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
@@ -223,6 +224,39 @@ void main() {
       },
     );
   }
+
+  test('only a terminal refusal retires a queued Ledger receipt', () async {
+    final service = _FakeLedgerSignedOperationService([
+      _operation(
+        kind: LedgerSignedOperationKind.send,
+        txid: 'funding,recipient',
+      ),
+    ]);
+    final container = _container(
+      operationService: service,
+      sync: _RecoverySyncNotifier(),
+    );
+    addTearDown(container.dispose);
+    await container.read(walletProvider.future);
+    final recovery = container.read(ledgerOperationRecoveryCoordinatorProvider);
+    service.failure = const ApiWalletError(
+      code: ApiWalletErrorCode.retryAfterRecovery,
+      message: 'temporary',
+    );
+    await recovery.recover();
+    expect(
+      container.read(pendingActivityEvidenceProvider).ledgerExpiries,
+      isEmpty,
+    );
+    service.failure = const ApiWalletError(
+      code: ApiWalletErrorCode.ledgerOperationTerminal,
+      message: 'final',
+    );
+    await recovery.recover();
+    expect(container.read(pendingActivityEvidenceProvider).ledgerExpiries, {
+      ('account-1', 'recipient'): LedgerPaymentExpiry.refused,
+    });
+  });
 
   test(
     'queued signed Ledger payment expiry after funding is distinct from failure before send',
@@ -681,6 +715,7 @@ class _FakeLedgerSignedOperationService
   _FakeLedgerSignedOperationService(this.operations);
 
   final List<LedgerSignedOperationMetadata> operations;
+  Object? failure;
   final broadcasts = <String>[];
   final acknowledged = <String>[];
 
@@ -694,6 +729,7 @@ class _FakeLedgerSignedOperationService
     String? outputParamsPath,
   }) async {
     broadcasts.add(operationId);
+    if (failure case final error?) throw error;
     final operation = operations.singleWhere(
       (candidate) => candidate.operationId == operationId,
     );
