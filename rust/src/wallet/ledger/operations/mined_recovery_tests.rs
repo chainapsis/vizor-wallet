@@ -347,6 +347,7 @@ struct Lightwalletd {
     tip: u64,
     /// Tips served before [`Self::tip`], one per request.
     next_tips: Arc<Mutex<Vec<u64>>>,
+    probe_writer: Arc<Mutex<Option<String>>>,
     tip_unavailable: Arc<Mutex<bool>>,
     responses: Arc<Mutex<Vec<i32>>>,
     calls: Arc<Mutex<Vec<&'static str>>>,
@@ -378,6 +379,12 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                 || req.uri().path().ends_with("/GetLightdInfo")
             {
                 this.calls.lock().unwrap().push("tip");
+                if let Some(path) = this.probe_writer.lock().unwrap().as_ref() {
+                    let db = rusqlite::Connection::open(path).unwrap();
+                    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+                        .expect("network discovery must leave the wallet writer free");
+                }
                 if *this.tip_unavailable.lock().unwrap() {
                     return Ok(http::Response::builder()
                         .header("content-type", "application/grpc")
@@ -484,6 +491,7 @@ async fn server(
     let service = Lightwalletd {
         tip,
         next_tips: Default::default(),
+        probe_writer: Default::default(),
         tip_unavailable: Default::default(),
         responses: Arc::new(Mutex::new(vec![response])),
         calls: Default::default(),
@@ -927,10 +935,10 @@ async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
             .unwrap();
             assert_eq!(result.status, "partial_broadcast");
             assert!(result.requires_ack);
-            // The first submission reads a fresh tip before it is sent.
+            // Each submission checks its own connection after the batch preflight.
             assert_eq!(
                 *service.calls.lock().unwrap(),
-                ["tip", "tip", "send", "send"]
+                ["tip", "tip", "send", "tip", "send"]
             );
             let storage_failure = result
                 .message
@@ -1722,6 +1730,51 @@ async fn rejected_first_round_of_a_pair_still_fails() {
     assert_eq!(stored, 0);
     proposal.assert_retained(&wallet, false);
     handle.abort();
+}
+
+#[tokio::test]
+async fn tex_rechecks_the_payment_route_after_funding_is_accepted() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(215).unwrap();
+
+    // Both rounds were signed for NU6.2. The payment connection either targets
+    // the first NU6.3 block or cannot establish a valid tip.
+    for payment_tip in [214, 0] {
+        let wallet = Wallet::funded(true);
+        let proposal = SignedProposal::new(&wallet);
+        let (url, service, handle) = server(payment_tip, 0).await;
+        *service.next_tips.lock().unwrap() = vec![205, 205];
+        *service.probe_writer.lock().unwrap() = Some(wallet.path.clone());
+        let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+        assert_eq!(result.status, "partial_broadcast");
+        assert_eq!((result.broadcasted_count, result.total_count), (1, 2));
+        assert_eq!(
+            *service.calls.lock().unwrap(),
+            ["tip", "tip", "send", "tip"]
+        );
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone()]
+        );
+        let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+        for (index, signed) in wallet.signed.iter().enumerate() {
+            let stored: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1 AND raw IS NOT NULL)",
+                    [signed.tx.txid().as_ref()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                stored,
+                index == 0 || payment_tip == 0,
+                "retain the payment for sync after a transient lookup failure"
+            );
+        }
+        proposal.assert_retained(&wallet, false);
+        handle.abort();
+    }
 }
 
 /// A rejected TEX payment round can still be mined, like any rejected

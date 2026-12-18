@@ -1153,6 +1153,57 @@ void main() {
     expect(rustApi.encodeBatchCalls, 0);
   });
 
+  for (final code in [
+    ApiWalletErrorCode.retryAfterRecovery,
+    ApiWalletErrorCode.paymentExpired,
+    ApiWalletErrorCode.paymentBranchChanged,
+  ]) {
+    testWidgets('Keystone request handles $code before showing the QR', (
+      tester,
+    ) async {
+      rustApi.requestFailure = code;
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: 'unified', fundingPool: 'quantum_safe_only'),
+          bootstrap: _bootstrap(isHardware: true),
+          vault: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester
+          .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+          .onConfirm!();
+      await tester.pump();
+      await _flushRealAsync(tester);
+      expect(find.text('Get signature'), findsNothing);
+      if (code == ApiWalletErrorCode.retryAfterRecovery) {
+        expect(rustApi.discardCalls, isEmpty);
+        expect(
+          find.text('Network error. Check your connection and try again.'),
+          findsWidgets,
+        );
+        rustApi.requestFailure = null;
+        await tester.tap(find.text('Retry'));
+        await _flushRealAsync(tester);
+        expect(rustApi.pcztUrls, hasLength(2));
+        expect(rustApi.discardCalls, isEmpty);
+        expect(find.text('Get signature'), findsOneWidget);
+      } else {
+        expect(find.text('Retry'), findsNothing);
+        expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+        expect(
+          find.text(
+            code == ApiWalletErrorCode.paymentExpired
+                ? 'Transaction expired before it could be signed.'
+                : 'This transaction can no longer be signed. Create and review a new transaction.',
+          ),
+          findsWidgets,
+        );
+      }
+    });
+  }
+
   testWidgets('Keystone handoff carries proofs and signatures to status', (
     tester,
   ) async {
@@ -3101,6 +3152,7 @@ void main() {
           args,
           bootstrap: _bootstrap(isHardware: true),
           statusExtras: extras,
+          useFallback: true,
           vault: true,
         ),
       );
@@ -3110,6 +3162,7 @@ void main() {
           .onConfirm!();
       await tester.pump();
       await _flushRealAsync(tester);
+      expect(rustApi.pcztUrls, ['https://fallback.example:443']);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
       // Without a Material the text falls back to the debug underline.
@@ -3166,12 +3219,23 @@ void main() {
         await _flushRealAsync(tester);
         for (var round = 0; round < 2; round++) {
           expect(extras, isEmpty);
+          if (optIn && round == 0) {
+            rustApi.requestFailure = ApiWalletErrorCode.retryAfterRecovery;
+          }
           await tester.tap(find.text('Get signature'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('keystone-scan-route'));
           await tester.pumpAndSettle();
           await _flushRealAsync(tester);
           await tester.pumpAndSettle();
+          if (optIn && round == 0) {
+            expect(rustApi.discardCalls, isEmpty);
+            rustApi.requestFailure = null;
+            await tester.tap(find.text('Retry'));
+            await _flushRealAsync(tester);
+            await tester.pumpAndSettle();
+            expect(find.text('keystone-scan-route'), findsNothing);
+          }
         }
         expect(rustApi.texRequests, [_fakeSignatureBytes]);
         final signed = extras.last as KeystoneBroadcastArgs;
@@ -3711,6 +3775,7 @@ class _RustApiFake implements RustLibApi {
   final discardCalls = <(BigInt, String)>[];
   final proposedAccounts = <String>[];
   final pcztUrls = <String>[];
+  ApiWalletErrorCode? requestFailure;
   int createPcztCalls = 0;
   final createdProposalIds = <BigInt>[];
   int prepareBatchCalls = 0;
@@ -3740,6 +3805,7 @@ class _RustApiFake implements RustLibApi {
     discardCalls.clear();
     proposedAccounts.clear();
     pcztUrls.clear();
+    requestFailure = null;
     createPcztCalls = 0;
     createdProposalIds.clear();
     prepareBatchCalls = 0;
@@ -3924,10 +3990,15 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
     Uint8List? signedPczt,
   }) async {
+    pcztUrls.add(lightwalletdUrl);
+    if (requestFailure case final code?) {
+      throw ApiWalletError(code: code, message: 'diagnostic');
+    }
     if (signedPczt == null) return Uint8List.fromList([1, 2, 3]);
     texRequests.add(signedPczt);
     return Uint8List.fromList([4, 5, 6]);

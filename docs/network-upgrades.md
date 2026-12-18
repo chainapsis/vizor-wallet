@@ -25,7 +25,10 @@ The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
 wallet's target and the server's next block. Hardware requires a known ID.
 A reviewed Quantum-Safe request must still match the live branch and fit
-its expiry window.
+its expiry window. Vizor checks the
+selected server before showing a Keystone signing QR and checks again when
+the signed reply returns. If the branch changes while the QR is in flight,
+Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
@@ -140,7 +143,7 @@ the wallet trails the tip by a block at activation.
 Rust refuses a hardware PCZT the same way before the device is asked to sign.
 Device approval, and the authority and wallet waits before submission, can
 outlast the margin. `pczt_broadcast_expiry_error` checks again after signing
-and once more against a freshly read tip as the first request leaves. A capped expiry inside the
+and on each submission connection before sending. A capped expiry inside the
 expiring-soon window returns the refusal; from `A − 1` the transaction is
 plainly expired and the payment can be rebuilt on the new branch.
 `networkUpgradeHoldMessage` maps the refusal to one copy on the send,
@@ -159,7 +162,13 @@ from two independent reviewed operators. Pinned server policy is unchanged.
 Sends use the later of the live target and the proposal target. Shielding
 checks the wallet and live targets before probing peers, then rechecks the
 actual proposal under the wallet lock. Signed PCZTs use the actual branch and
-expiry of every unmined round, checked again as the first submission leaves.
+expiry of every unmined round. Before each submission, Vizor rechecks the
+remaining rounds on that connection. If the server accepts the TEX funding
+transaction and the next check fails in the same batch, Vizor reports partial
+success. A temporary lookup failure leaves both signed transactions in the
+wallet for sync to retry. If the payment expired or its branch permanently
+changed, only the funding transaction is stored. Discovery runs before
+the wallet reserves the SQLite writer for submission.
 
 ## Swaps and Gift Cards
 

@@ -1922,6 +1922,7 @@ async fn store_and_broadcast_pczts_inner(
     }
     let mut first_transport = Some((expiry_transport, expiry_scope));
     let mut newly_broadcasted = 0;
+    let mut deferred_payment = false;
     let broadcast_plan = 'broadcast: loop {
         for (index, item) in prepared.iter().enumerate() {
             if mined[index] {
@@ -1934,6 +1935,22 @@ async fn store_and_broadcast_pczts_inner(
                     PcztBroadcastStep::Fail(_) => unreachable!(),
                 }
             }
+            // A permanent refusal ends the batch at the accepted prefix.
+            let partial = move |notice| PcztBroadcastPlan {
+                persisted_prefix_len: index,
+                broadcasted_count: mined_count + newly_broadcasted,
+                status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
+                notice: Some(notice),
+            };
+            // Once funding has left the wallet, sync must own the signed
+            // payment too if the next route or recovery check is unavailable.
+            let mut retry_payment = |notice| {
+                deferred_payment = prepared.len() == 2;
+                PcztBroadcastPlan {
+                    persisted_prefix_len: if deferred_payment { 2 } else { index },
+                    ..partial(notice)
+                }
+            };
             let transport = if let Some(transport) = first_transport.take() {
                 Ok(transport)
             } else {
@@ -1944,29 +1961,13 @@ async fn store_and_broadcast_pczts_inner(
             };
             let (transport, tip_scope) = match transport {
                 Ok(transport) => transport,
+                Err(error) if newly_broadcasted == 0 => return rpc_failure(error.to_string()),
                 Err(error) => {
-                    match pczt_broadcast_step(
-                        index,
-                        prepared.len(),
-                        PcztBroadcastAttempt::RouteUnavailable(error.to_string().into()),
-                    ) {
-                        PcztBroadcastStep::Continue => unreachable!(),
-                        PcztBroadcastStep::Stop(mut plan) => {
-                            plan.broadcasted_count = mined_count + newly_broadcasted;
-                            break 'broadcast plan;
-                        }
-                        PcztBroadcastStep::Fail(error) if mined_count > 0 => {
-                            break 'broadcast PcztBroadcastPlan {
-                                persisted_prefix_len: index,
-                                broadcasted_count: mined_count + newly_broadcasted,
-                                status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
-                                notice: Some(BroadcastNotice::text(error.message)),
-                            };
-                        }
-                        PcztBroadcastStep::Fail(error) => {
-                            return release_signed_pczt_operation_after_failure(proposal, error);
-                        }
-                    }
+                    break 'broadcast retry_payment(BroadcastNotice::route_unavailable(
+                        index as u32 + 1,
+                        total_count,
+                        error.to_string(),
+                    ))
                 }
             };
             let earlier = prepared[..index]
@@ -1974,28 +1975,30 @@ async fn store_and_broadcast_pczts_inner(
                 .map(|p| &p.extracted.tx)
                 .collect::<Vec<_>>();
             if newly_broadcasted == 0 && mined_count == 0 {
-                // A block that lands while the device signs leaves private
-                // recovery behind the wallet's tip for a moment. Wait for it
-                // before anything is retained, and keep the signed batch for a
-                // retry if it does not catch up in time.
-                match super::hardware_authority::await_authority(
-                    db_path,
-                    network,
-                    &item.extracted.tx,
-                    &earlier,
-                    latest_height,
-                )
-                .await
-                {
-                    Ok(()) => {}
-                    Err(refusal) if refusal.is_retryable() => {
-                        return Err(retryable_refusal(refusal));
-                    }
-                    Err(refusal) => {
-                        return release_signed_pczt_operation_after_failure(
-                            proposal,
-                            final_refusal(refusal),
-                        );
+                // Recovery may inherit the entire TEX pair even if only the
+                // funding transaction leaves the wallet. Check the payment's
+                // sole input against that parent before starting either round.
+                let rounds = if prepared.len() == 2 { 2 } else { 1 };
+                for (round, tx) in unmined[..rounds].iter().enumerate() {
+                    match super::hardware_authority::await_authority(
+                        db_path,
+                        network,
+                        tx,
+                        &unmined[..round],
+                        latest_height,
+                    )
+                    .await
+                    {
+                        Ok(()) => {}
+                        Err(refusal) if refusal.is_retryable() => {
+                            return Err(retryable_refusal(refusal))
+                        }
+                        Err(refusal) => {
+                            return release_signed_pczt_operation_after_failure(
+                                proposal,
+                                final_refusal(refusal),
+                            )
+                        }
                     }
                 }
             }
@@ -2004,37 +2007,44 @@ async fn store_and_broadcast_pczts_inner(
                     super::mark_proposal_broadcast_started(proposal_id, send_flow_id)?;
                 }
             }
-            // Once a round is out, a node refusing the next one ends the batch
-            // the same way, so only the first submission is checked again.
-            let first_submission = newly_broadcasted == 0;
-            let attempt = match super::hardware_authority::dispatch(
-                db_path,
+            // Each round opens its own connection, which may see a different
+            // branch. Check all remaining rounds before sending this one.
+            let remaining = &unmined[newly_broadcasted as usize..];
+            // Do all discovery before dispatch reserves the SQLite writer.
+            let check = ensure_pczt_submission_unexpired(
+                &transport,
+                lightwalletd_url,
                 network,
-                &item.extracted.tx,
-                &earlier,
-                latest_height,
-                |dispatched| async move {
-                    if first_submission {
-                        ensure_pczt_submission_unexpired(
-                            &transport,
-                            lightwalletd_url,
-                            network,
-                            tip_scope,
-                            unmined,
-                        )
-                        .await?;
-                    }
-                    crate::wallet::sync_engine::send_transaction_signalling(
-                        transport,
-                        &item.extracted.raw_tx,
-                        dispatched,
+                tip_scope,
+                remaining,
+            )
+            .await;
+            let response = match check {
+                Err(error) => Ok(Err(error)),
+                Ok(()) => {
+                    super::hardware_authority::dispatch(
+                        db_path,
+                        network,
+                        &item.extracted.tx,
+                        &earlier,
+                        latest_height,
+                        |dispatched| async move {
+                            tip_scope
+                                .ensure_current(|| false)
+                                .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
+                            crate::wallet::sync_engine::send_transaction_signalling(
+                                transport,
+                                &item.extracted.raw_tx,
+                                dispatched,
+                            )
+                            .await
+                            .map_err(PcztSubmissionError::Transport)
+                        },
                     )
                     .await
-                    .map_err(PcztSubmissionError::Transport)
-                },
-            )
-            .await
-            {
+                }
+            };
+            let attempt = match response {
                 Ok(Ok(response)) => {
                     match super::broadcast::send_response_rejection_error(&response) {
                         Some(error) if u32::from(item.extracted.tx.expiry_height()) == 0 => {
@@ -2047,8 +2057,18 @@ async fn store_and_broadcast_pczts_inner(
                 Ok(Err(PcztSubmissionError::Transport(error))) => {
                     PcztBroadcastAttempt::TransportUnknown(error.to_string())
                 }
-                Ok(Err(PcztSubmissionError::Expired(error))) => return refuse_expired(error),
-                Ok(Err(PcztSubmissionError::TipUnavailable(error))) => return rpc_failure(error),
+                Ok(Err(PcztSubmissionError::Expired(notice))) => {
+                    if newly_broadcasted == 0 {
+                        return refuse_expired(notice);
+                    }
+                    break 'broadcast partial(notice);
+                }
+                Ok(Err(PcztSubmissionError::TipUnavailable(error))) => {
+                    if newly_broadcasted == 0 {
+                        return rpc_failure(error);
+                    }
+                    break 'broadcast retry_payment(BroadcastNotice::text(error));
+                }
                 // A block landed between the wait and the reservation, or the
                 // wallet stayed too busy to reserve. Nothing was sent, and the
                 // retained batch stays retryable.
@@ -2056,6 +2076,9 @@ async fn store_and_broadcast_pczts_inner(
                     if refusal.is_retryable() && newly_broadcasted == 0 && mined_count == 0 =>
                 {
                     return Err(retryable_refusal(refusal));
+                }
+                Err(refusal) if refusal.is_retryable() => {
+                    break 'broadcast retry_payment(BroadcastNotice::text(refusal.to_string()));
                 }
                 // Refused for good with nothing sent: the batch fails whole.
                 Err(refusal) if index == 0 && mined_count == 0 => {
@@ -2078,12 +2101,7 @@ async fn store_and_broadcast_pczts_inner(
                     break 'broadcast plan;
                 }
                 PcztBroadcastStep::Fail(error) if mined_count > 0 => {
-                    break 'broadcast PcztBroadcastPlan {
-                        persisted_prefix_len: index,
-                        broadcasted_count: mined_count + newly_broadcasted,
-                        status: StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST,
-                        notice: Some(BroadcastNotice::text(error.message)),
-                    };
+                    break 'broadcast partial(BroadcastNotice::text(error.message));
                 }
                 PcztBroadcastStep::Fail(error) => {
                     return release_signed_pczt_operation_after_failure(proposal, error);
@@ -2183,6 +2201,11 @@ async fn store_and_broadcast_pczts_inner(
     );
 
     if let Err(storage_error) = store_result {
+        // The device session or Ledger checkpoint still holds the only copy
+        // of a signed payment that has not reached the network.
+        if deferred_payment {
+            return Err(retry_after_recovery(storage_error));
+        }
         let retain_error = proposal.and_then(|(proposal_id, send_flow_id)| {
             retain_stored_proposal_lock_until_expiry(proposal_id, send_flow_id).err()
         });
@@ -2507,9 +2530,8 @@ fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool
             .all(|tx| pending.allows(tx.consensus_branch_id(), tx.expiry_height()))
 }
 
-/// Check all unmined rounds against one fresh tip as the first request leaves.
-/// The authority and wallet waits before it, and the cached tip the first
-/// check can use, let a block land after that check.
+/// Recheck the remaining rounds on the current submission connection after
+/// waiting for authority and the wallet. A block may have landed meanwhile.
 async fn ensure_pczt_submission_unexpired(
     transport: &tonic::transport::Channel,
     lightwalletd_url: &str,
