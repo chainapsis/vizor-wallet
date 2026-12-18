@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
@@ -240,6 +241,18 @@ class LedgerOperationRecoveryCoordinator {
             await operationService.acknowledge(operation.operationId);
           case LedgerSignedOperationKind.send:
           case LedgerSignedOperationKind.shield:
+            // A successful recovery is the same acceptance evidence as a
+            // foreground send. A queued or partial pair is not a receipt.
+            if (operation.kind == LedgerSignedOperationKind.send &&
+                result.status == 'broadcasted' &&
+                _ref.read(appSecurityProvider).isUnlocked) {
+              _ref
+                  .read(pendingActivityEvidenceProvider.notifier)
+                  .observe(
+                    accountUuid: operation.accountUuid,
+                    txids: result.txid.split(','),
+                  );
+            }
             if (result.requiresAck) {
               final recovered = await _ref.read(
                 ledgerStandaloneResultRecoveryProvider,

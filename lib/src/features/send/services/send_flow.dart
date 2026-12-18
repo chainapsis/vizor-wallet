@@ -924,7 +924,7 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Quantum-Safe hardware payment that sync can submit in
+  /// A signed hardware payment that sync can submit in
   /// the background.
   final bool pendingQuantumSafePayment;
   final String? txid;
@@ -1108,6 +1108,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var queuedLedgerSend = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1295,7 +1296,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           proposalReleased = true;
           rethrow;
         }
-        if (result.status == 'pending_broadcast' ||
+        queuedLedgerSend = result.status == 'pending_broadcast';
+        if (queuedLedgerSend ||
             result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
@@ -1316,9 +1318,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txid;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
+        // For TEX only the last transaction pays the recipient. Observing
+        // funding alone must never complete a queued send.
         receiptTxid = broadcastExpired
             ? null
-            : broadcastComplete
+            : broadcastComplete || queuedLedgerSend
             ? _lastTxid(txids)
             : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
@@ -1726,7 +1730,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
       pendingQuantumSafePayment:
-          (ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete,
+          queuedLedgerSend || ((ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete),
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired
