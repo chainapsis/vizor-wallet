@@ -244,14 +244,31 @@ class LedgerOperationRecoveryCoordinator {
             // A successful recovery is the same acceptance evidence as a
             // foreground send. A queued or partial pair is not a receipt.
             if (operation.kind == LedgerSignedOperationKind.send &&
-                result.status == 'broadcasted' &&
                 _ref.read(appSecurityProvider).isUnlocked) {
-              _ref
-                  .read(pendingActivityEvidenceProvider.notifier)
-                  .observe(
-                    accountUuid: operation.accountUuid,
-                    txids: result.txid.split(','),
-                  );
+              final evidence = _ref.read(
+                pendingActivityEvidenceProvider.notifier,
+              );
+              final ids = result.txid.split(',');
+              if (result.status == 'broadcasted') {
+                evidence.observe(
+                  accountUuid: operation.accountUuid,
+                  txids: ids,
+                );
+              } else if (result.status == 'expired') {
+                evidence.expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.expired,
+                );
+              } else if (result.status == 'partial_broadcast' &&
+                  ids.length == 2 &&
+                  result.notices.any((notice) => notice.kind == 'expired')) {
+                evidence.expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.fundingOnly,
+                );
+              }
             }
             if (result.requiresAck) {
               final recovered = await _ref.read(
