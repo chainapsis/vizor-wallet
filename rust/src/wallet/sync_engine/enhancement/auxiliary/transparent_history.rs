@@ -8,7 +8,7 @@ use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{
         transparent_ledger::TransparentLedgerRead, wallet::decrypt_and_store_transaction,
-        TransactionDataRequest, WalletWrite,
+        TransactionDataRequest, WalletRead, WalletWrite,
     },
     proto::service::compact_tx_streamer_client::CompactTxStreamerClient,
 };
@@ -40,7 +40,14 @@ impl HistoryPass {
         gate: &TransparentLookupGate,
         should_exit: &impl Fn() -> bool,
     ) -> Result<bool, SyncError> {
-        let mut planned = super::super::super::address_history::plan(requests, network);
+        let tip = db
+            .chain_height()
+            .map_err(|error| SyncError::db(format!("chain_height: {error}")))?;
+        let requests = tip.map_or_else(
+            || requests.to_vec(),
+            |tip| super::super::super::address_history::through_tip(requests, tip),
+        );
+        let mut planned = super::super::super::address_history::plan(&requests);
         planned.retain(|group| !self.failed_addresses.contains(&group[0].address()));
         let actionable = !planned.is_empty();
         if !actionable {
