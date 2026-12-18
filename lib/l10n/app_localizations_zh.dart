@@ -2360,8 +2360,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldStatusUncertain => '隐私转换交易的状态不确定。重试前请先查看活动记录。';
 
   @override
-  String get homeShieldWaitingForPrivateRecovery =>
-      '私密恢复正在同步最新区块。请稍后重试，Keystone 签名已保留。';
+  String get homeShieldWaitingForCatchUp =>
+      'Vizor 正在同步最新区块。请稍后重试，Keystone 签名已保留。';
 
   @override
   String get homeShieldingBalance => '正在转为隐私余额…';
@@ -2370,6 +2370,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return '公开：$balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp => 'Vizor 确认这些资金尚未被花费期间，暂时无法转为隐私余额。';
 
   @override
   String homeTransparentLastKnown(String amount) {

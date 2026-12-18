@@ -4286,11 +4286,11 @@ abstract class AppLocalizations {
   /// **'The shield transaction status is uncertain. Check activity before trying again.'**
   String get homeShieldStatusUncertain;
 
-  /// Message when a Keystone shield must wait for private recovery; the signature is kept for the retry.
+  /// Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry.
   ///
   /// In en, this message translates to:
-  /// **'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
-  String get homeShieldWaitingForPrivateRecovery;
+  /// **'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
+  String get homeShieldWaitingForCatchUp;
 
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
   ///
@@ -4303,6 +4303,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transparent: {balance}'**
   String homeTransparentBalance(String balance);
+
+  /// Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Shield is unavailable while Vizor checks that these funds are still unspent.'**
+  String get homeTransparentCatchingUp;
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///

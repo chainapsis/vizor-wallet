@@ -3269,9 +3269,9 @@
   "@homeShieldStatusUncertain": {
     "description": "Warning on the Keystone and Ledger shield dialogs when the outcome of the broadcast is unclear."
   },
-  "homeShieldWaitingForPrivateRecovery": "Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
-  "@homeShieldWaitingForPrivateRecovery": {
-    "description": "Message when a Keystone shield must wait for private recovery; the signature is kept for the retry."
+  "homeShieldWaitingForCatchUp": "Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
+  "@homeShieldWaitingForCatchUp": {
+    "description": "Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry."
   },
   "homeShieldingBalance": "Shielding your balance…",
   "@homeShieldingBalance": {
@@ -3286,6 +3286,10 @@
         "example": "0.5 ZEC"
       }
     }
+  },
+  "homeTransparentCatchingUp": "Shield is unavailable while Vizor checks that these funds are still unspent.",
+  "@homeTransparentCatchingUp": {
+    "description": "Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile."
   },
   "homeTransparentLastKnown": "{amount} (last known)",
   "@homeTransparentLastKnown": {

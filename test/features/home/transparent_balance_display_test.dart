@@ -45,6 +45,23 @@ void main() {
       expect(TransparentBalanceDisplay.of(demoted).amount, BigInt.from(11));
     });
 
+    test('says why Shield waits while coins are checked at the tip', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentBalance: BigInt.from(5),
+          shieldTransparentCatchingUp: true,
+        ),
+      );
+      expect(display.text(testL10n, _format), '5zat');
+      expect(display.hint(testL10n), testL10n.homeTransparentCatchingUp);
+      expect(
+        TransparentBalanceDisplay.of(
+          SyncState(transparentBalance: BigInt.from(5)),
+        ).hint(testL10n),
+        isNull,
+      );
+    });
+
     test('hides a current zero balance', () {
       expect(TransparentBalanceDisplay.of(SyncState()).visible, isFalse);
     });
