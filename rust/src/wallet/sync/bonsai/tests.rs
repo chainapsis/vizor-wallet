@@ -491,9 +491,9 @@ fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
     assert!(signing_checks::legacy_change(&db, &second, &pczt).is_err());
 }
 
-#[test]
 #[cfg(feature = "bonsai-hardware")]
-fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
     for keystone in [false, true] {
         let f = Fixture::ledger();
         f.add_legacy(500_000);
@@ -521,8 +521,21 @@ fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
             };
             assert_eq!(qr(), qr());
         } else {
-            let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), 21.into()).unwrap();
-            ledger::sign(f.path(), &r, &mut pczt, "test", &|_| {}).unwrap();
+            ledger::tests::refuse_review(&f);
+            let server = serve_legacy_funding(&r).await;
+            let error = execute_ledger(
+                f.path(),
+                &server.url,
+                id,
+                "deposit",
+                "test".into(),
+                Box::new(|_| {}),
+            )
+            .await
+            .err()
+            .expect("the device refused the payment");
+            assert!(error.starts_with("ledger_status_6985"), "{error}");
+            assert!(server.peers_for("/SendTransaction").is_empty());
         }
         super::super::pczt::discard_proposal(id, "deposit").unwrap();
         let (next, other) = review();

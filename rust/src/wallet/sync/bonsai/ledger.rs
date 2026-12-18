@@ -499,6 +499,9 @@ fn independent_funding(
                 keys.push((branch, index.index(), pk.serialize()));
             }
             let change = signing_checks::legacy_change(&db, r, pczt)?;
+            if change.is_some() {
+                super::expose_legacy_change(path, r.durable_id)?;
+            }
             Ok(Funding::Legacy {
                 account,
                 keys,
@@ -560,9 +563,6 @@ pub(super) fn sign(
         if !pays_change {
             return Err("Change does not belong to the signing account".into());
         }
-    }
-    if r.legacy_change.is_some() {
-        super::expose_legacy_change(path, r.durable_id)?;
     }
     sign_payment(&account, app_version, pczt, &r.funding, &source, progress)?;
     progress(PaymentProgress::Broadcasting);

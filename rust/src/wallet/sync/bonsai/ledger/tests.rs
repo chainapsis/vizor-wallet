@@ -41,6 +41,10 @@ pub(in crate::wallet::sync::bonsai) fn connect(path: &str, uuid: &str, seed: &Se
     );
 }
 
+pub(in crate::wallet::sync::bonsai) fn refuse_review(f: &Fixture) {
+    with_ledger(f, |ledger| ledger.failure = Some(Failure::Refused));
+}
+
 pub(in crate::wallet::sync::bonsai) fn assert_internal_change(f: &Fixture, index: u32) {
     with_ledger(f, |ledger| {
         let paths: Vec<_> = ledger
@@ -703,7 +707,7 @@ async fn incomplete_shielding_never_broadcasts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_review_leaves_the_payment_unsigned() {
     let f = Fixture::ledger();
-    with_ledger(&f, |ledger| ledger.failure = Some(Failure::Refused));
+    refuse_review(&f);
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "refused").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
     let error = execute_ledger(
