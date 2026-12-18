@@ -1360,6 +1360,110 @@ struct PreparedSignedPczt {
     extracted: ExtractedPcztTransaction,
 }
 
+/// When sync is ahead of the submission reply, the SDK cannot accept that
+/// reply at the wallet's newer tip. Record reviewed addresses before scanning
+/// the raw transaction: a scan fills missing addresses but cannot recover a
+/// TEX address or the other receivers in a unified address from the chain.
+fn record_reviewed_recipients<DbT>(
+    db: &mut DbT,
+    network: WalletNetwork,
+    item: &PreparedSignedPczt,
+    observed: zcash_protocol::consensus::BlockHeight,
+) -> Result<(), DbT::Error>
+where
+    DbT: zcash_client_backend::data_api::ll::LowLevelWalletWrite,
+{
+    use zcash_address::unified::Receiver;
+    use zcash_client_backend::wallet::Recipient;
+    use zcash_protocol::{value::Zatoshis, PoolType, ShieldedPool};
+
+    let tx = &item.extracted.tx;
+    let accounts = db.get_funding_accounts(tx)?;
+    if accounts.len() != 1 {
+        // Leave attribution to normal transaction recovery if ambiguous.
+        return Ok(());
+    }
+    let sender = *accounts.iter().next().expect("one funding account");
+    let mut reference = None;
+    let mut record = |index, pool, receiver, value, original: &str| {
+        let Ok(address) = ZcashAddress::try_from_encoded(original) else {
+            return Ok(());
+        };
+        if !address.matches_receiver(&receiver)
+            || zcash_keys::address::Address::decode(&network, original).is_none()
+        {
+            return Ok(());
+        }
+        let tx_ref = match reference {
+            Some(id) => id,
+            None => {
+                let id = db.put_tx_data(tx, None, None, None, observed)?;
+                reference = Some(id);
+                id
+            }
+        };
+        db.put_sent_output(
+            sender,
+            tx_ref,
+            index,
+            &Recipient::External {
+                recipient_address: address,
+                output_pool: pool,
+            },
+            value,
+            None,
+        )
+    };
+    if let Some(bundle) = tx.transparent_bundle() {
+        for (index, (output, metadata)) in bundle
+            .vout
+            .iter()
+            .zip(item.combined.transparent().outputs())
+            .enumerate()
+        {
+            let Some(original) = metadata.user_address() else {
+                continue;
+            };
+            let receiver = match output.recipient_address() {
+                Some(TransparentAddress::PublicKeyHash(hash)) => Receiver::P2pkh(hash),
+                Some(TransparentAddress::ScriptHash(hash)) => Receiver::P2sh(hash),
+                _ => continue,
+            };
+            record(
+                index,
+                PoolType::TRANSPARENT,
+                receiver,
+                output.value(),
+                original,
+            )?;
+        }
+    }
+    for (pool, bundle) in [
+        (ShieldedPool::Orchard, item.combined.orchard()),
+        (ShieldedPool::Ironwood, item.combined.ironwood()),
+    ] {
+        for (index, action) in bundle.actions().iter().enumerate() {
+            let output = action.output();
+            if let (Some(original), Some(receiver), Some(value)) =
+                (output.user_address(), output.recipient(), *output.value())
+            {
+                if let Ok(amount) = Zatoshis::from_u64(value) {
+                    if value > 0 {
+                        record(
+                            index,
+                            PoolType::Shielded(pool),
+                            Receiver::Orchard(*receiver),
+                            amount,
+                            original,
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Recognizes validated transaction effects with current mined evidence in one read snapshot.
 /// Parse the entire stored payload and match its computed transaction ID: shielded
 /// binding signatures are randomized on extraction and need not be byte-identical.
@@ -2262,6 +2366,12 @@ async fn store_and_broadcast_pczts_inner(
                 {
                     if mined[index] {
                         continue;
+                    }
+                    if let Some(info) = &observations[index] {
+                        let observed = u32::try_from(info.block_height)
+                            .map_err(|e| AtomicPcztStoreError::Store(e.to_string()))?;
+                        record_reviewed_recipients(transactional_db, network, item, observed.into())
+                            .map_err(|e| AtomicPcztStoreError::Store(format!("Record reviewed recipient: {e}")))?;
                     }
                     decrypt_and_store_transaction(
                         &resolved.network,
