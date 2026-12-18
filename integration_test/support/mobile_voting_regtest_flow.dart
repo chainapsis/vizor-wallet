@@ -22,6 +22,7 @@ import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider
 
 import 'mobile_regtest_flow.dart';
 import 'voting_discovery_regtest.dart';
+import 'voting_request_regtest.dart';
 
 const _roundId = String.fromEnvironment('ZCASH_E2E_VOTE_ROUND_ID');
 
@@ -221,11 +222,9 @@ Future<void> expectVotingNoteCachePersisted(
 
 Future<void> captureVotingRegtest(WidgetTester tester, String name) async {
   await tester.pump(const Duration(milliseconds: 300));
-  await postDriver(
-    '/screenshot',
-    {'name': name},
-    baseUrl: const String.fromEnvironment('ZCASH_E2E_VOTING_GATEWAY_URL'),
-  );
+  await postDriver('/screenshot', {
+    'name': name,
+  }, baseUrl: const String.fromEnvironment('ZCASH_E2E_VOTING_GATEWAY_URL'));
 }
 
 Future<int> participationRequestCount() async {
@@ -390,13 +389,17 @@ Future<void> completeMobileRegtestVote(WidgetTester tester) async {
   await expectVotingRecheckUsesDiskCache(container);
   await expectVotingHomeVisibleDuringResync(tester, container);
   await captureVotingRegtest(tester, 'before-vote');
-  await tapWidget(tester, const ValueKey('mobile_home_coinholder_voting'));
-  await tapAppButton(
-    tester,
-    ValueKey('voting_poll_action_$_roundId'),
-    timeout: const Duration(minutes: 2),
-  );
-
+  if (useVotingRequest) {
+    await injectVotingRequest(tester, _roundId);
+    await waitForVotingReview(tester);
+  } else {
+    await tapWidget(tester, const ValueKey('mobile_home_coinholder_voting'));
+    await tapAppButton(
+      tester,
+      ValueKey('voting_poll_action_$_roundId'),
+      timeout: const Duration(minutes: 2),
+    );
+  }
   await pumpUntil(
     tester,
     () {
@@ -439,28 +442,30 @@ Future<void> completeMobileRegtestVote(WidgetTester tester) async {
     roundId: _roundId,
     accountUuid: accountUuid!,
   );
-  for (var proposalId = 1; proposalId <= 4; proposalId++) {
-    final optionKey = ValueKey('voting_proposal_${proposalId}_option_0');
-    await _scrollUntilVisible(tester, optionKey);
-    await _tapVotingOption(
-      tester,
-      optionKey,
-      timeout: const Duration(minutes: 2),
-    );
-    await pumpUntil(
-      tester,
-      () =>
-          container.read(votingDraftProvider(draftKey)).choices[proposalId] ==
-          0,
-      description: 'mobile proposal $proposalId selection to persist',
-    );
-  }
+  if (!useVotingRequest) {
+    for (var proposalId = 1; proposalId <= 4; proposalId++) {
+      final optionKey = ValueKey('voting_proposal_${proposalId}_option_0');
+      await _scrollUntilVisible(tester, optionKey);
+      await _tapVotingOption(
+        tester,
+        optionKey,
+        timeout: const Duration(minutes: 2),
+      );
+      await pumpUntil(
+        tester,
+        () =>
+            container.read(votingDraftProvider(draftKey)).choices[proposalId] ==
+            0,
+        description: 'mobile proposal $proposalId selection to persist',
+      );
+    }
 
-  await _scrollUntilVisible(
-    tester,
-    const ValueKey('voting_review_answers_button'),
-  );
-  await tapAppButton(tester, const ValueKey('voting_review_answers_button'));
+    await _scrollUntilVisible(
+      tester,
+      const ValueKey('voting_review_answers_button'),
+    );
+    await tapAppButton(tester, const ValueKey('voting_review_answers_button'));
+  }
   await tapAppButton(tester, const ValueKey('voting_confirm_submit_button'));
 
   await pumpUntil(

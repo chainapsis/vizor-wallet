@@ -156,6 +156,18 @@ class RunnerTests: XCTestCase {
   }
 
 
+  func testVotingSchemeIsLimitedToVotingRequests() {
+    let bridge = IncomingUriChannelBridge.shared
+    XCTAssertTrue(bridge.handles(URL(string: "vizor://voting/open#v1=abc_-")!))
+    for raw in [
+      "vizor://wallet-link/v1?id=abc", "vizor://payment-links/open#v1=abc",
+      "vizor://user@voting/open#v1=abc", "vizor://voting:42/open#v1=abc",
+      "vizor://voting/open?extra=1#v1=abc", "vizor://voting/open/#v1=abc",
+    ] {
+      XCTAssertFalse(bridge.handles(URL(string: raw)!))
+    }
+  }
+
   func testIncomingDeeplinkAcceptsOnlySupportedHTTPSRoutes() {
     let bridge = IncomingUriChannelBridge.shared
     let host = IncomingUriChannelBridge.deeplinkHost
@@ -164,6 +176,13 @@ class RunnerTests: XCTestCase {
       bridge.handles(
         URL(
           string: "https://\(host)/payment-links/open#v1=test"
+        )!
+      )
+    )
+    XCTAssertTrue(
+      bridge.handles(
+        URL(
+          string: "https://\(host)/voting/open#v1=test"
         )!
       )
     )

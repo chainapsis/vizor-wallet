@@ -40,12 +40,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
   std::vector<std::string> initial_payment_uris =
-      GetZcashUriArguments(command_line_arguments);
+      GetIncomingUriArguments(command_line_arguments);
 
   SingleInstanceGuard single_instance;
   const SingleInstanceAcquireResult instance_result = single_instance.Acquire();
   if (instance_result == SingleInstanceAcquireResult::kSecondary) {
-    // A zcash: link launched this secondary process. Hand the URIs to the
+    // A payment or voting link launched this secondary process. Hand the URIs to the
     // primary window, which presents itself from its WM_COPYDATA handler; only
     // fall back to a bare activation when nothing could be delivered.
     if (ForwardPaymentUrisToRunningInstance(
@@ -66,7 +66,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       // to Vizor themselves.
       ::MessageBoxW(
           nullptr,
-          L"Vizor could not open this payment link because Vizor is already "
+          L"Vizor could not open this link because Vizor is already "
           L"running. Switch to Vizor and open the link again.",
           L"Vizor", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
     }
@@ -91,9 +91,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Initialize WinRT/COM, so that it is available for use in the library and/or
   // plugins.
   ScopedWinRT winrt;
-  // Conditional: don't steal the zcash: handler from another wallet/channel on
+  // Conditional: don't steal a URI handler from another wallet/channel on
   // every launch. Install/update hooks (RunVelopackHooks) still claim it.
-  RegisterZcashProtocolHandlerIfUnclaimed();
+  RegisterUriProtocolHandlersIfUnclaimed();
 
   flutter::DartProject project(L"data");
 

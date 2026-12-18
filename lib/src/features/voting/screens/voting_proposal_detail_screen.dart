@@ -714,7 +714,7 @@ class _ActivePollContentState extends State<VotingActivePollContent> {
     if (skippedCount > 0) {
       final continueToReview = await showDialog<bool>(
         context: context,
-        builder: (_) => _SkippedQuestionsDialog(
+        builder: (_) => VotingSkippedQuestionsDialog(
           skippedCount: skippedCount,
           totalCount: widget.proposals.length,
         ),
@@ -984,8 +984,9 @@ class _DesktopVotedPollHeader extends StatelessWidget {
   }
 }
 
-class _SkippedQuestionsDialog extends StatelessWidget {
-  const _SkippedQuestionsDialog({
+class VotingSkippedQuestionsDialog extends StatelessWidget {
+  const VotingSkippedQuestionsDialog({
+    super.key,
     required this.skippedCount,
     required this.totalCount,
   });

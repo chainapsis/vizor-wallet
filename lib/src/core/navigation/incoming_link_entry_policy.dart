@@ -1,7 +1,7 @@
 import '../l10n/l10n.dart';
 import 'app_route_predicates.dart';
 
-enum IncomingLinkKind { home, giftCard, paymentRequest }
+enum IncomingLinkKind { home, giftCard, paymentRequest, votingRequest }
 
 enum IncomingLinkEntryAction { open, wait, ignore }
 
@@ -19,6 +19,7 @@ enum IncomingLinkNotice {
   homeSetup,
   giftBusy,
   giftSetup,
+  votingBusy,
   paymentBusy;
 
   String text(AppLocalizations l10n) => switch (this) {
@@ -26,6 +27,7 @@ enum IncomingLinkNotice {
     homeSetup => l10n.incomingLinkHomeSetup,
     giftBusy => l10n.incomingLinkGiftBusy,
     giftSetup => l10n.incomingLinkGiftSetup,
+    votingBusy => l10n.votingRequestBusy,
     paymentBusy => l10n.incomingLinkPaymentBusy,
   };
 }
@@ -77,6 +79,8 @@ IncomingLinkEntryDecision decideIncomingLinkEntry({
           : IncomingLinkEntryAction.wait,
       notice: kind == IncomingLinkKind.home
           ? IncomingLinkNotice.homeSetup
+          : kind == IncomingLinkKind.votingRequest
+          ? IncomingLinkNotice.votingBusy
           : IncomingLinkNotice.giftSetup,
     );
   }
@@ -94,6 +98,7 @@ IncomingLinkEntryDecision decideIncomingLinkEntry({
           ? IncomingLinkEntryAction.ignore
           : IncomingLinkEntryAction.wait,
       notice: switch (kind) {
+        IncomingLinkKind.votingRequest => IncomingLinkNotice.votingBusy,
         IncomingLinkKind.home => IncomingLinkNotice.homeBusy,
         IncomingLinkKind.giftCard => IncomingLinkNotice.giftBusy,
         IncomingLinkKind.paymentRequest => IncomingLinkNotice.paymentBusy,

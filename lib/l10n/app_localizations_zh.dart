@@ -12267,6 +12267,60 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get votingRequestAccount => '选择账户';
+
+  @override
+  String get votingRequestBusy => '完成当前操作后即可打开投票请求。';
+
+  @override
+  String get votingRequestChanged => '投票轮次或账户已更改。请重新打开链接进行核对。';
+
+  @override
+  String get votingRequestChecking => '正在检查链接…';
+
+  @override
+  String get votingRequestConflict => '已有草稿。提交此请求将替换已有草稿。';
+
+  @override
+  String get votingRequestCurrent => '当前账户';
+
+  @override
+  String get votingRequestEligibility => '正在检查投票资格…';
+
+  @override
+  String get votingRequestFailed => '无法验证此投票请求。请重试。';
+
+  @override
+  String get votingRequestIneligible => '此账户无法参加本轮投票。';
+
+  @override
+  String get votingRequestInvalid => '投票链接无效或不受支持。';
+
+  @override
+  String get votingRequestNetwork => '此投票链接属于其他网络。';
+
+  @override
+  String get votingRequestPaste => '粘贴投票链接';
+
+  @override
+  String get votingRequestPending => '此账户有未完成的投票。请打开投票继续操作。';
+
+  @override
+  String get votingRequestSoftware => '软件钱包';
+
+  @override
+  String get votingRequestSync => '正在同步钱包…';
+
+  @override
+  String get votingRequestTimeout => '钱包仍在同步。';
+
+  @override
+  String get votingRequestTitle => '投票请求';
+
+  @override
+  String get votingRequestVoted => '此账户已在本轮投过票。';
+
+  @override
   String get votingResultsFallbackTitle => '投票结果';
 
   @override

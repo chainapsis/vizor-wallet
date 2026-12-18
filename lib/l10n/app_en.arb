@@ -17083,6 +17083,78 @@
       }
     }
   },
+  "votingRequestAccount": "Choose an account",
+  "@votingRequestAccount": {
+    "description": "Coinholder voting request account label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestBusy": "Finish your current task to open the voting request.",
+  "@votingRequestBusy": {
+    "description": "Coinholder voting request busy label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestChanged": "The voting round or account changed. Open the link again to review it.",
+  "@votingRequestChanged": {
+    "description": "Coinholder voting request changed label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestChecking": "Checking link…",
+  "@votingRequestChecking": {
+    "description": "Coinholder voting request checking label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestConflict": "You have a saved draft. Submitting this request will replace it.",
+  "@votingRequestConflict": {
+    "description": "Coinholder voting request conflict label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestCurrent": "Current",
+  "@votingRequestCurrent": {
+    "description": "Coinholder voting request current label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestEligibility": "Checking voting eligibility…",
+  "@votingRequestEligibility": {
+    "description": "Coinholder voting request eligibility label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestFailed": "Couldn’t verify this voting request. Please try again.",
+  "@votingRequestFailed": {
+    "description": "Coinholder voting request failed label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestIneligible": "This account can’t vote in this round.",
+  "@votingRequestIneligible": {
+    "description": "Coinholder voting request ineligible label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestInvalid": "This voting link is invalid or unsupported.",
+  "@votingRequestInvalid": {
+    "description": "Coinholder voting request invalid label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestNetwork": "This voting link is for a different network.",
+  "@votingRequestNetwork": {
+    "description": "Coinholder voting request network label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestPaste": "Paste voting link",
+  "@votingRequestPaste": {
+    "description": "Coinholder voting request paste label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestPending": "This account has an unfinished vote. Open the poll to resume it.",
+  "@votingRequestPending": {
+    "description": "Coinholder voting request pending label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestSoftware": "Software wallet",
+  "@votingRequestSoftware": {
+    "description": "Coinholder voting request software label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestSync": "Syncing wallet…",
+  "@votingRequestSync": {
+    "description": "Coinholder voting request sync label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestTimeout": "Your wallet is still syncing.",
+  "@votingRequestTimeout": {
+    "description": "Coinholder voting request timeout label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestTitle": "Voting request",
+  "@votingRequestTitle": {
+    "description": "Coinholder voting request title label or message on the vote list, account picker or verification modal."
+  },
+  "votingRequestVoted": "This account has already voted in this round.",
+  "@votingRequestVoted": {
+    "description": "Coinholder voting request voted label or message on the vote list, account picker or verification modal."
+  },
   "votingResultsFallbackTitle": "Voting results",
   "@votingResultsFallbackTitle": {
     "description": "Title of the voting results screen when the round has no title."

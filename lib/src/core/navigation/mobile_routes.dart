@@ -73,6 +73,7 @@ import '../../features/settings/screens/mobile/mobile_settings_screen.dart';
 import '../../features/settings/screens/mobile/mobile_viewing_key_screen.dart';
 import '../../features/swap/screens/mobile/mobile_swap_screen.dart';
 import '../../features/voting/screens/mobile/mobile_voting_screens.dart';
+import '../../features/voting/screens/voting_request_modal.dart';
 import '../config/swap_navigation_config.dart';
 import '../l10n/l10n.dart';
 import '../layout/mobile/app_mobile_shell.dart';
@@ -625,6 +626,9 @@ List<RouteBase> _walletRoutes() {
         key: state.pageKey,
         child: MobileVotingAccountGuard(
           child: MobileVotingReviewScreen(
+            request: state.extra is VerifiedVotingRequest
+                ? state.extra as VerifiedVotingRequest
+                : null,
             roundId: state.pathParameters['roundId'] ?? '',
           ),
         ),

@@ -8,10 +8,16 @@
 #include <cctype>
 #include <iostream>
 
-bool IsZcashUri(const std::string& value) {
+bool IsIncomingUri(const std::string& value) {
+  if (value.size() > kMaxZcashUriBytes) {
+    return false;
+  }
+  if (value.rfind("vizor://voting/open#", 0) == 0) {
+    return true;
+  }
   constexpr char prefix[] = "zcash:";
   constexpr size_t prefix_length = sizeof(prefix) - 1;
-  if (value.size() < prefix_length || value.size() > kMaxZcashUriBytes) {
+  if (value.size() < prefix_length) {
     return false;
   }
 
@@ -84,7 +90,7 @@ std::vector<std::string> GetCommandLineArguments() {
   return command_line_arguments;
 }
 
-std::vector<std::string> GetZcashUriArguments(
+std::vector<std::string> GetIncomingUriArguments(
     const std::vector<std::string>& arguments) {
   std::vector<std::string> uris;
   for (const auto& argument : arguments) {
@@ -92,7 +98,7 @@ std::vector<std::string> GetZcashUriArguments(
     // so the two entry points accept the same set. An argv URI reaches Dart
     // through the identical channel, and an undecodable one wedges it just as
     // thoroughly as a forwarded one would.
-    if (IsZcashUri(argument) && IsDecodablePaymentUriPayload(argument)) {
+    if (IsIncomingUri(argument) && IsDecodablePaymentUriPayload(argument)) {
       uris.push_back(argument);
     }
   }

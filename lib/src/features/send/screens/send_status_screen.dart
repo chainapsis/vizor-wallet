@@ -22,7 +22,6 @@ import '../../../core/widgets/app_copy_feedback.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../providers/account_provider.dart';
-import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/zcash_explorer_provider.dart';
@@ -32,6 +31,7 @@ import '../../keystone/widgets/keystone_transaction_progress_panel.dart';
 import '../../ledger/ledger_bonsai.dart';
 import '../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../donation/widgets/donation_views.dart';
+import '../services/send_payment_observed.dart';
 import '../services/send_flow.dart';
 import '../widgets/sapling_params_prompt.dart';
 import '../widgets/send_recipient_resolver.dart';
@@ -310,13 +310,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // A retained signed batch still owns recovery; keep incoming payment
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
-    final txid = outcome.txid;
-    if (outcome.pendingQuantumSafePayment &&
-        txid != null &&
-        txid.isNotEmpty &&
-        _phase == _SendStatusPhase.pendingBroadcast) {
-      final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
-      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
+    if (_phase == _SendStatusPhase.pendingBroadcast) {
+      final payment = (
+        account: widget.args.proposalAccountUuid,
+        paymentTxid: outcome.paymentTxid,
+        activityTxid: outcome.activityTxid,
+      );
+      ref.listenManual(sendPaymentObserved(payment), (_, observed) {
         if (!observed ||
             !mounted ||
             _phase != _SendStatusPhase.pendingBroadcast) {
@@ -324,6 +324,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         }
         setState(() {
           _phase = _SendStatusPhase.succeeded;
+          _txid = outcome.paymentTxid ?? _txid;
           _statusMessage = null;
           _completedAt = DateTime.now();
         });

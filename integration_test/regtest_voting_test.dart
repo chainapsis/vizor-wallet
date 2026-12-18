@@ -20,6 +20,8 @@ import 'package:zcash_wallet/src/providers/voting/voting_submission_job_provider
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_onboarding_flow.dart';
+import 'package:zcash_wallet/src/features/voting/screens/voting_polls_screen.dart';
+import 'support/voting_request_regtest.dart';
 import 'support/voting_discovery_regtest.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_home_entry_provider.dart';
 
@@ -43,205 +45,214 @@ void main() {
 
   setUpAll(initializeZcashWalletRuntime);
 
-  testWidgets(
-    'imports an Ironwood wallet and completes a real regtest vote',
-    (tester) async {
-      if (_roundId.length != 64) {
-        fail('ZCASH_E2E_VOTE_ROUND_ID must be a 64-character round id.');
-      }
-      addTearDown(_cleanupE2eWalletState);
-      if (!_reuseMigratedWallet || _ledger) {
-        await _cleanupE2eWalletState();
-      }
+  testWidgets('imports an Ironwood wallet and completes a real regtest vote', (
+    tester,
+  ) async {
+    if (_roundId.length != 64) {
+      fail('ZCASH_E2E_VOTE_ROUND_ID must be a 64-character round id.');
+    }
+    addTearDown(_cleanupE2eWalletState);
+    if (!_reuseMigratedWallet || _ledger) {
+      await _cleanupE2eWalletState();
+    }
 
-      var ledgerSignatures = 0;
-      await tester.pumpWidget(
-        await buildBootstrappedZcashWalletApp(
-          overrides: [
-            ...votingDiscoveryRegtestOverrides(),
-            if (_ledger)
-              ledgerVotingPcztSignerProvider.overrideWith((ref) {
-                return (accountUuid, pczt) async {
-                  final signatures = await _signRegtestPczt(pczt);
-                  ledgerSignatures += signatures.length;
-                  _log(
-                    'Ledger returned ${signatures.length} verified signatures',
-                  );
-                  return signatures;
-                };
-              }),
-          ],
-        ),
+    var ledgerSignatures = 0;
+    await tester.pumpWidget(
+      await buildBootstrappedZcashWalletApp(
+        overrides: [
+          ...votingDiscoveryRegtestOverrides(),
+          if (useVotingRequest)
+            votingLinkClipboardProvider.overrideWithValue(
+              () async => regtestVotingLink(_roundId),
+            ),
+          if (_ledger)
+            ledgerVotingPcztSignerProvider.overrideWith((ref) {
+              return (accountUuid, pczt) async {
+                final signatures = await _signRegtestPczt(pczt);
+                ledgerSignatures += signatures.length;
+                _log(
+                  'Ledger returned ${signatures.length} verified signatures',
+                );
+                return signatures;
+              };
+            }),
+        ],
+      ),
+    );
+    if (_ledger) {
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ZcashWalletApp)),
       );
-      if (_ledger) {
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(ZcashWalletApp)),
-        );
-        await container.read(accountProvider.future);
-        await container
-            .read(appSecurityProvider.notifier)
-            .preparePasswordSetup(_password);
-        final account =
-            await _ledgerRequest('/account') as Map<String, dynamic>;
-        await container
-            .read(accountProvider.notifier)
-            .importLedgerAccount(
-              name: 'Regtest Ledger',
-              ufvk: account['ufvk'] as String,
-              seedFingerprint: (account['seed_fingerprint'] as List)
-                  .cast<int>(),
-              zip32Index: account['account_index'] as int,
-              birthdayHeight: 500,
-            );
-        container.read(appSecurityProvider.notifier).commitPasswordSetup();
-        final imported = (await container.read(
-          accountProvider.future,
-        )).accounts.single;
-        expect(imported.isHardware, isTrue);
-        expect(imported.hardwareSignerKind?.name, 'ledger');
-        expect(
-          await container.read(accountProvider.notifier).getActiveMnemonic(),
-          isNull,
-        );
-      } else if (_reuseMigratedWallet) {
-        _log('opening wallet preserved by the Orchard-to-Ironwood E2E');
-        await tester.pump(const Duration(milliseconds: 500));
-        if (tester.any(find.byKey(const ValueKey('unlock_password_field')))) {
-          await _enterText(
-            tester,
-            const ValueKey('unlock_password_field'),
-            _password,
+      await container.read(accountProvider.future);
+      await container
+          .read(appSecurityProvider.notifier)
+          .preparePasswordSetup(_password);
+      final account = await _ledgerRequest('/account') as Map<String, dynamic>;
+      await container
+          .read(accountProvider.notifier)
+          .importLedgerAccount(
+            name: 'Regtest Ledger',
+            ufvk: account['ufvk'] as String,
+            seedFingerprint: (account['seed_fingerprint'] as List).cast<int>(),
+            zip32Index: account['account_index'] as int,
+            birthdayHeight: 500,
           );
-          await _tapButton(tester, const ValueKey('unlock_submit_button'));
-        }
-      } else {
-        _log('importing deterministic Ironwood-funded wallet');
-        await _tapButton(
-          tester,
-          const ValueKey('welcome_import_wallet_button'),
-        );
-        await _tap(
-          tester,
-          const ValueKey('desktop_import_secret_passphrase_card'),
-        );
+      container.read(appSecurityProvider.notifier).commitPasswordSetup();
+      final imported = (await container.read(
+        accountProvider.future,
+      )).accounts.single;
+      expect(imported.isHardware, isTrue);
+      expect(imported.hardwareSignerKind?.name, 'ledger');
+      expect(
+        await container.read(accountProvider.notifier).getActiveMnemonic(),
+        isNull,
+      );
+    } else if (_reuseMigratedWallet) {
+      _log('opening wallet preserved by the Orchard-to-Ironwood E2E');
+      await tester.pump(const Duration(milliseconds: 500));
+      if (tester.any(find.byKey(const ValueKey('unlock_password_field')))) {
         await _enterText(
           tester,
-          const ValueKey('import_mnemonic_first_word_field'),
-          _mnemonic,
-        );
-        await _tapButton(tester, const ValueKey('bip39_passphrase_action'));
-        await _enterText(
-          tester,
-          const ValueKey('bip39_passphrase_field'),
-          _bip39Passphrase,
-        );
-        await _tapButton(
-          tester,
-          const ValueKey('bip39_passphrase_save_button'),
-        );
-        await _tapButton(tester, const ValueKey('import_secret_submit_button'));
-        await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
-        await _tapButton(
-          tester,
-          const ValueKey('unknown_birthday_confirm_button'),
-        );
-        await finishDesktopAccountCustomisation(tester);
-        await _enterText(
-          tester,
-          const ValueKey('set_password_password_field'),
+          const ValueKey('unlock_password_field'),
           _password,
         );
-        await _enterText(
-          tester,
-          const ValueKey('set_password_confirm_field'),
-          _password,
-        );
-        await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
+        await _tapButton(tester, const ValueKey('unlock_submit_button'));
       }
-
-      await _pumpUntil(
+    } else {
+      _log('importing deterministic Ironwood-funded wallet');
+      await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
+      await _tap(
         tester,
-        () => tester.any(
-          find.byKey(const ValueKey('home_desktop_balance_amount_text')),
-        ),
-        description: 'Ironwood balance to sync',
-        timeout: const Duration(minutes: 5),
+        const ValueKey('desktop_import_secret_passphrase_card'),
       );
-
-      // Desktop has a permanent sidebar entry. Exercise the same discovery
-      // endpoint explicitly because it has no mobile Home refresh lifecycle.
-      final homeContainer = ProviderScope.containerOf(
-        tester.element(
-          find.byKey(const ValueKey('home_desktop_balance_amount_text')),
-        ),
+      await _enterText(
+        tester,
+        const ValueKey('import_mnemonic_first_word_field'),
+        _mnemonic,
       );
-      await homeContainer.read(votingHomeRefreshProvider).refresh();
-      await expectRegtestDiscoveryPersisted(homeContainer);
+      await _tapButton(tester, const ValueKey('bip39_passphrase_action'));
+      await _enterText(
+        tester,
+        const ValueKey('bip39_passphrase_field'),
+        _bip39Passphrase,
+      );
+      await _tapButton(tester, const ValueKey('bip39_passphrase_save_button'));
+      await _tapButton(tester, const ValueKey('import_secret_submit_button'));
+      await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
+      await _tapButton(
+        tester,
+        const ValueKey('unknown_birthday_confirm_button'),
+      );
+      await finishDesktopAccountCustomisation(tester);
+      await _enterText(
+        tester,
+        const ValueKey('set_password_password_field'),
+        _password,
+      );
+      await _enterText(
+        tester,
+        const ValueKey('set_password_confirm_field'),
+        _password,
+      );
+      await _tapButton(tester, const ValueKey('set_password_submit_button'));
+    }
 
-      _log('opening signed regtest voting round $_roundId');
-      await _tap(tester, const ValueKey('sidebar_voting_button'));
+    await _pumpUntil(
+      tester,
+      () => tester.any(
+        find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+      ),
+      description: 'Ironwood balance to sync',
+      timeout: const Duration(minutes: 5),
+    );
+
+    // Desktop has a permanent sidebar entry. Exercise the same discovery
+    // endpoint explicitly because it has no mobile Home refresh lifecycle.
+    final homeContainer = ProviderScope.containerOf(
+      tester.element(
+        find.byKey(const ValueKey('home_desktop_balance_amount_text')),
+      ),
+    );
+    await homeContainer.read(votingHomeRefreshProvider).refresh();
+    await expectRegtestDiscoveryPersisted(homeContainer);
+
+    _log('opening signed regtest voting round $_roundId');
+    await _tap(tester, const ValueKey('sidebar_voting_button'));
+    if (useVotingRequest) {
+      await _tapButton(tester, const ValueKey('voting_paste_link'));
+      await waitForVotingReview(tester);
+    } else {
       await _tapButton(
         tester,
         ValueKey('voting_poll_action_$_roundId'),
         timeout: const Duration(minutes: 2),
       );
+    }
+    final providerContainer = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('sidebar_voting_button'))),
+    );
+    await _pumpUntil(
+      tester,
+      () {
+        final session = providerContainer.read(votingSessionProvider(_roundId));
+        return session.hasError || session.value?.round != null;
+      },
+      description: 'voting session round to load',
+      timeout: const Duration(minutes: 2),
+    );
+    var session = providerContainer.read(votingSessionProvider(_roundId));
+    if (session.hasError) {
+      fail('Voting session failed to load: ${session.error}');
+    }
+    await _pumpUntil(
+      tester,
+      () {
+        session = providerContainer.read(votingSessionProvider(_roundId));
+        final value = session.value;
+        return session.hasError ||
+            value?.error != null ||
+            value?.hasConfirmedVotingEligibility == true;
+      },
+      description: 'Ironwood voting eligibility to confirm',
+      timeout: const Duration(minutes: 10),
+    );
+    if (session.hasError) {
+      fail('Voting eligibility failed: ${session.error}');
+    }
+    final eligibleSession = session.value!;
+    if (!eligibleSession.hasConfirmedVotingEligibility) {
+      fail(
+        'Voting eligibility was rejected: '
+        '${eligibleSession.error?.message ?? 'unknown error'}',
+      );
+    }
+    _log(
+      'eligibility confirmed at '
+      '${eligibleSession.eligibleWeightZatoshi} zatoshi',
+    );
 
-      final providerContainer = ProviderScope.containerOf(
-        tester.element(find.byKey(const ValueKey('sidebar_voting_button'))),
-      );
-      await _pumpUntil(
-        tester,
-        () {
-          final session = providerContainer.read(
-            votingSessionProvider(_roundId),
-          );
-          return session.hasError || session.value?.round != null;
-        },
-        description: 'voting session round to load',
-        timeout: const Duration(minutes: 2),
-      );
-      var session = providerContainer.read(votingSessionProvider(_roundId));
-      if (session.hasError) {
-        fail('Voting session failed to load: ${session.error}');
-      }
-      await _pumpUntil(
-        tester,
-        () {
-          session = providerContainer.read(votingSessionProvider(_roundId));
-          final value = session.value;
-          return session.hasError ||
-              value?.error != null ||
-              value?.hasConfirmedVotingEligibility == true;
-        },
-        description: 'Ironwood voting eligibility to confirm',
-        timeout: const Duration(minutes: 10),
-      );
-      if (session.hasError) {
-        fail('Voting eligibility failed: ${session.error}');
-      }
-      final eligibleSession = session.value!;
-      if (!eligibleSession.hasConfirmedVotingEligibility) {
-        fail(
-          'Voting eligibility was rejected: '
-          '${eligibleSession.error?.message ?? 'unknown error'}',
-        );
-      }
-      _log(
-        'eligibility confirmed at '
-        '${eligibleSession.eligibleWeightZatoshi} zatoshi',
-      );
+    if (_finalTally) {
+      expect(eligibleSession.eligibleWeightZatoshi, BigInt.from(12500000));
+    }
+    final accountUuid = eligibleSession.accountUuid;
+    expect(accountUuid, isNotNull);
+    final draftKey = VotingSessionKey(
+      roundId: _roundId,
+      accountUuid: accountUuid!,
+    );
 
-      if (_finalTally) {
-        expect(eligibleSession.eligibleWeightZatoshi, BigInt.from(12500000));
-      }
-      final accountUuid = eligibleSession.accountUuid;
-      expect(accountUuid, isNotNull);
-      final draftKey = VotingSessionKey(
-        roundId: _roundId,
-        accountUuid: accountUuid!,
+    if (useVotingRequest) {
+      expect(
+        providerContainer
+            .read(votingSubmissionJobProvider(draftKey))
+            .isInFlight,
+        isFalse,
       );
-
+      expect(
+        providerContainer.read(votingDraftProvider(draftKey)).isEmpty,
+        isTrue,
+      );
+    } else {
       for (var proposalId = 1; proposalId <= 4; proposalId++) {
         await _scrollUntilVisible(
           tester,
@@ -274,40 +285,37 @@ void main() {
         const ValueKey('voting_review_answers_button'),
       );
       await _tapButton(tester, const ValueKey('voting_review_answers_button'));
-      await _tapButton(tester, const ValueKey('voting_confirm_submit_button'));
+    }
+    await _tapButton(tester, const ValueKey('voting_confirm_submit_button'));
 
-      _log('waiting for real delegation, commitment, and share proofs');
-      await _pumpUntil(
-        tester,
-        () {
-          final job = providerContainer.read(
-            votingSubmissionJobProvider(draftKey),
-          );
-          if (job.errorMessage != null) fail('${job.errorMessage}');
-          final session = providerContainer.read(
-            votingSessionProvider(_roundId),
-          );
-          if (session.hasError) fail('Voting session failed: ${session.error}');
-          if (session.value?.error != null) {
-            fail('${session.value!.error!.message}');
-          }
-          return tester.any(
-            find.byKey(const ValueKey('voting_submission_done_button')),
-          );
-        },
-        description: 'confirmed voting receipt',
-        timeout: const Duration(minutes: 40),
-      );
-      final done = find.byKey(const ValueKey('voting_submission_done_button'));
-      final button = tester.widget<AppButton>(done);
-      expect(button.onPressed, isNotNull);
-      if (_ledger) expect(ledgerSignatures, 1);
-      _log(
-        'vote completed and confirmation receipt is actionable; ledgerSignatures=$ledgerSignatures',
-      );
-    },
-    timeout: const Timeout(Duration(minutes: 45)),
-  );
+    _log('waiting for real delegation, commitment, and share proofs');
+    await _pumpUntil(
+      tester,
+      () {
+        final job = providerContainer.read(
+          votingSubmissionJobProvider(draftKey),
+        );
+        if (job.errorMessage != null) fail('${job.errorMessage}');
+        final session = providerContainer.read(votingSessionProvider(_roundId));
+        if (session.hasError) fail('Voting session failed: ${session.error}');
+        if (session.value?.error != null) {
+          fail('${session.value!.error!.message}');
+        }
+        return tester.any(
+          find.byKey(const ValueKey('voting_submission_done_button')),
+        );
+      },
+      description: 'confirmed voting receipt',
+      timeout: const Duration(minutes: 40),
+    );
+    final done = find.byKey(const ValueKey('voting_submission_done_button'));
+    final button = tester.widget<AppButton>(done);
+    expect(button.onPressed, isNotNull);
+    if (_ledger) expect(ledgerSignatures, 1);
+    _log(
+      'vote completed and confirmation receipt is actionable; ledgerSignatures=$ledgerSignatures',
+    );
+  }, timeout: const Timeout(Duration(minutes: 45)));
 }
 
 Future<void> _scrollUntilVisible(WidgetTester tester, Key key) async {

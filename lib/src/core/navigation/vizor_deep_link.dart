@@ -1,4 +1,4 @@
-enum VizorDeepLinkRoute { home, paymentLink }
+enum VizorDeepLinkRoute { home, paymentLink, votingRequest }
 
 const kVizorDeeplinkBaseUrlEnvKey = 'VIZOR_DEEPLINK_BASE_URL';
 const kDefaultVizorDeeplinkBaseUrl = 'https://link.vizor.cash';
@@ -9,6 +9,12 @@ abstract final class VizorDeepLink {
     kVizorDeeplinkBaseUrlEnvKey,
     defaultValue: kDefaultVizorDeeplinkBaseUrl,
   );
+  static const votingRequestPath = '/voting/open';
+
+  // Only this exact custom route may enter the voting lane. Compare the raw
+  // prefix, including '#', before URI normalization can hide path aliases.
+  static const votingSchemePrefix = 'vizor://voting/open#';
+  static const votingHttpsPrefix = '$baseUrl$votingRequestPath#';
   static const paymentLinkPath = '/payment-links/open';
   static final Uri _origin = _parseOrigin(baseUrl);
 
@@ -21,6 +27,7 @@ abstract final class VizorDeepLink {
     return switch (uri.path) {
       '' ||
       '/' when !uri.hasQuery && uri.fragment.isEmpty => VizorDeepLinkRoute.home,
+      votingRequestPath => VizorDeepLinkRoute.votingRequest,
       paymentLinkPath => VizorDeepLinkRoute.paymentLink,
       _ => null,
     };

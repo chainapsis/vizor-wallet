@@ -17,6 +17,7 @@ const kMinimumVotingBundleWeightZatoshi = 12500000;
 
 /// Fixed voting copy that providers keep in state.
 enum VotingNoticeKind {
+  requestChanged,
   sessionFailed,
   statusGeneric,
   votingPowerUnavailable,
@@ -87,6 +88,7 @@ final class VotingNotice extends VotingMessage {
   @override
   String text(AppLocalizations l10n) => switch (kind) {
     VotingNoticeKind.sessionFailed => l10n.votingErrorSessionFailed,
+    VotingNoticeKind.requestChanged => l10n.votingRequestChanged,
     VotingNoticeKind.statusGeneric => l10n.votingStatusGenericError,
     VotingNoticeKind.votingPowerUnavailable =>
       l10n.votingPowerUnavailableSentence,

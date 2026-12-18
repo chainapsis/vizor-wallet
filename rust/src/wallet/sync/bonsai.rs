@@ -2070,91 +2070,83 @@ async fn execute_in_context(
     let (mut client, live) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
-    let (signed, durable) = tokio::task::block_in_place(move || {
+    let (raw, txids, receipt) = tokio::task::block_in_place(move || {
         let _network = crate::wallet::network::enter_pq_network(r.network);
         let flow = r.flow.as_str();
-        let mut durable = None;
-        let signed = (|| {
-            let db = open_wallet_db_for_read(path, bonsai_network())?;
-            let index = account(&db, r.account)?;
-            let height = target(&db)?;
-            // Besides a failed connection, only a pre-signing tip race may
-            // reuse this reviewed proposal.
-            if let Err(e) = require_live_index(path, r.account, &live) {
-                if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
-                    *on_drop = Some(RequestState::Ready);
-                }
-                return Err(e);
-            }
-            if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
+        let db = open_wallet_db_for_read(path, bonsai_network())?;
+        let index = account(&db, r.account)?;
+        let height = target(&db)?;
+        // Besides a failed connection, only a pre-signing tip race may
+        // reuse this reviewed proposal.
+        if let Err(e) = require_live_index(path, r.account, &live) {
+            if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
                 *on_drop = Some(RequestState::Ready);
-                return Err(SYNC_REQUIRED.into());
-            }
-            let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
-            with_wallet_db_write_lock("bonsai.store_signed", || {
-                proposal_locks::require_active_session()?;
-                let mut db = open_wallet_db_for_read(path, bonsai_network())?;
-                account(&db, r.account)?;
-                let lock = super::stored_proposal_lock(handle, flow)?;
-                if !lock.inputs.is_empty() {
-                    proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
-                }
-                // Store leg B before leg A counts as signed, so a signed leg A always has it.
-                if let Some(b) = &payment {
-                    let txid =
-                        Transaction::read(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                            .map_err(error)?
-                            .txid();
-                    open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
-                        .execute(
-                            "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",
-                            params![r.durable_id, b, hex::encode(txid.as_ref())],
-                        )
-                        .map_err(error)?;
-                }
-                db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
-                    .map_err(error)?;
-                // Extraction creates a binding signature. Always use the first bytes
-                // committed by the SDK, including on this initial network attempt.
-                let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
-                let raw: Vec<u8> = conn
-                    .query_row(
-                        "SELECT signed_tx FROM pq_transparent_proposals WHERE id=?1",
-                        [r.durable_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(error)?;
-                let signed =
-                    Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                        .map_err(error)?;
-                durable = Some((signed.txid().to_string(), raw.clone()));
-                conn.execute("UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",params![r.durable_id,hex::encode(signed.txid().as_ref())]).map_err(error)?;
-                Ok::<_, String>(raw)
-            })
-        })();
-        (signed, durable)
-    });
-    let raw = match signed {
-        Ok(raw) => raw,
-        Err(e) => {
-            if let Some((txid, _)) = durable {
-                return Ok(send::ExecuteProposalResult {
-                    txids: txid,
-                    status: "pending_broadcast".into(),
-                    broadcasted_count: 0,
-                    total_count,
-                    message: Some(e),
-                    notices: vec![],
-                    broadcast_failure_kind: Some("unknown".into()),
-                });
             }
             return Err(e);
         }
-    };
+        if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
+            *on_drop = Some(RequestState::Ready);
+            return Err(SYNC_REQUIRED.into());
+        }
+        let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
+        with_wallet_db_write_lock("bonsai.store_signed", || {
+            proposal_locks::require_active_session()?;
+            let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+            account(&db, r.account)?;
+            let lock = super::stored_proposal_lock(handle, flow)?;
+            if !lock.inputs.is_empty() {
+                proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
+            }
+            // Store leg B before leg A counts as signed, so a signed leg A always has it.
+            let payment_txid = if let Some(b) = &payment {
+                let txid =
+                    Transaction::read(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+                        .map_err(error)?
+                        .txid();
+                open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
+                    .execute(
+                        "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",
+                        params![r.durable_id, b, hex::encode(txid.as_ref())],
+                    )
+                    .map_err(error)?;
+                Some(txid)
+            } else {
+                None
+            };
+            db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
+                .map_err(error)?;
+            // Extraction creates a binding signature. Always use the first bytes
+            // committed by the SDK, including on this initial network attempt.
+            let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
+            let raw: Vec<u8> = conn
+                .query_row(
+                    "SELECT signed_tx FROM pq_transparent_proposals WHERE id=?1",
+                    [r.durable_id],
+                    |row| row.get(0),
+                )
+                .map_err(error)?;
+            let signed =
+                Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+                    .map_err(error)?;
+            // The IDs describe the stored signatures even when neither transaction
+            // has reached the network. Only the broadcast count tracks acceptance.
+            let txids = match payment_txid {
+                Some(b) => format!("{},{}", signed.txid(), b),
+                None => signed.txid().to_string(),
+            };
+            // Once signed, a metadata failure must leave the payment pending.
+            let receipt = conn.execute(
+                "UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",
+                params![r.durable_id, hex::encode(signed.txid().as_ref())],
+            );
+            Ok::<_, String>((raw, txids, receipt))
+        })
+    })?;
     // Ledger signing can leave the preflight connection idle for several minutes.
     // A connection failure here must leave the saved payment pending, just like a
     // failed tip check. Never ask the device to sign again to retry submission.
     let check = async {
+        receipt.map_err(error)?;
         match channel {
             BroadcastChannel::Reuse => {}
             #[cfg(feature = "bonsai-hardware")]
@@ -2168,14 +2160,12 @@ async fn execute_in_context(
     }
     .await;
     if let Err(e) = check {
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-            .map_err(error)?;
         return Ok(send::ExecuteProposalResult {
-            txids: tx.txid().to_string(),
+            txids,
             status: "pending_broadcast".into(),
             broadcasted_count: 0,
             total_count,
-            message: Some(e.to_string()),
+            message: Some(e),
             notices: vec![],
             broadcast_failure_kind: Some("unknown".into()),
         });
@@ -2203,9 +2193,6 @@ async fn execute_in_context(
         // A local bookkeeping failure must not turn a successful send into a retry.
         log::warn!("Quantum-Safe: failed to record submission: {e}");
     }
-    let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-        .map_err(error)?;
-    let mut txids = tx.txid().to_string();
     let mut broadcasted_count = u32::from(message.is_none());
     if r.tex.is_some() && message.is_none() {
         // The server holds A now, so failing here would report a sent payment as failed.
@@ -2223,14 +2210,8 @@ async fn execute_in_context(
         }
         // A failure here leaves leg B to the next refresh; see `tex::hand_off_pending`.
         match tex::hand_off(path, Some(&mut client), r.durable_id).await {
-            Ok((b, refusal)) => {
-                txids = format!("{txids},{b}");
-                match refusal {
-                    None => broadcasted_count += 1,
-                    Some(refusal) => (message, failure_kind) = (Some(refusal), Some("unknown")),
-                }
-            }
-            Err(e) => (message, failure_kind) = (Some(e), Some("unknown")),
+            Ok(None) => broadcasted_count += 1,
+            Ok(Some(e)) | Err(e) => (message, failure_kind) = (Some(e), Some("unknown")),
         }
     }
     Ok(send::ExecuteProposalResult {

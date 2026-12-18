@@ -21716,6 +21716,114 @@ abstract class AppLocalizations {
   /// **'{count} of {total} remaining bundles'**
   String votingRemainingBundles(int count, int total);
 
+  /// Coinholder voting request account label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an account'**
+  String get votingRequestAccount;
+
+  /// Coinholder voting request busy label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish your current task to open the voting request.'**
+  String get votingRequestBusy;
+
+  /// Coinholder voting request changed label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'The voting round or account changed. Open the link again to review it.'**
+  String get votingRequestChanged;
+
+  /// Coinholder voting request checking label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking link…'**
+  String get votingRequestChecking;
+
+  /// Coinholder voting request conflict label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a saved draft. Submitting this request will replace it.'**
+  String get votingRequestConflict;
+
+  /// Coinholder voting request current label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get votingRequestCurrent;
+
+  /// Coinholder voting request eligibility label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking voting eligibility…'**
+  String get votingRequestEligibility;
+
+  /// Coinholder voting request failed label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t verify this voting request. Please try again.'**
+  String get votingRequestFailed;
+
+  /// Coinholder voting request ineligible label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account can’t vote in this round.'**
+  String get votingRequestIneligible;
+
+  /// Coinholder voting request invalid label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This voting link is invalid or unsupported.'**
+  String get votingRequestInvalid;
+
+  /// Coinholder voting request network label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This voting link is for a different network.'**
+  String get votingRequestNetwork;
+
+  /// Coinholder voting request paste label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste voting link'**
+  String get votingRequestPaste;
+
+  /// Coinholder voting request pending label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has an unfinished vote. Open the poll to resume it.'**
+  String get votingRequestPending;
+
+  /// Coinholder voting request software label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Software wallet'**
+  String get votingRequestSoftware;
+
+  /// Coinholder voting request sync label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing wallet…'**
+  String get votingRequestSync;
+
+  /// Coinholder voting request timeout label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallet is still syncing.'**
+  String get votingRequestTimeout;
+
+  /// Coinholder voting request title label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting request'**
+  String get votingRequestTitle;
+
+  /// Coinholder voting request voted label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has already voted in this round.'**
+  String get votingRequestVoted;
+
   /// Title of the voting results screen when the round has no title.
   ///
   /// In en, this message translates to:
