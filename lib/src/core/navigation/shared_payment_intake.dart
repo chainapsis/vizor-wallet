@@ -134,6 +134,8 @@ SharedPaymentOutcome resolveSharedText(String text) {
       return SharedPaymentRequest(raw);
     case IncomingGiftCardLink():
       return SharedGiftCard(raw);
+    case IncomingVotingRequestLink():
+      return SharedPaymentNotice.noPayment;
     case IncomingVizorHomeLink() || IncomingLinkUnknown():
       return _addressPattern.hasMatch(raw)
           ? SharedPaymentRequest('zcash:$raw')

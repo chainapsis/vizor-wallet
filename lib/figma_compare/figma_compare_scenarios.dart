@@ -4299,6 +4299,18 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     allowPointer: true,
   ),
   FigmaCompareScenario(
+    id: 'voting-request-account',
+    description: 'Choose an account for a voting request',
+    builder: buildVotingRequestPicker,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'voting-request-progress',
+    description: 'Voting request waiting for wallet sync',
+    builder: buildVotingRequestProgress,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'desktop-voting-review',
     description: 'Desktop voting review before Keystone approval',
     builder: buildDesktopVotingReviewUseCase,

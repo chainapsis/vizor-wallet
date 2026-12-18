@@ -147,6 +147,9 @@ import 'src/features/voting/screens/voting_polls_screen.dart';
 import 'src/features/voting/screens/voting_proposal_detail_screen.dart';
 import 'src/features/voting/screens/voting_results_screen.dart';
 import 'src/features/voting/screens/voting_review_screen.dart';
+import 'src/features/voting/screens/voting_request_modal.dart';
+import 'src/features/voting/voting_request_link.dart';
+import 'src/features/voting/voting_routes.dart';
 import 'src/features/voting/screens/voting_software_account_guard.dart';
 import 'src/features/voting/screens/voting_status_screen.dart';
 import 'src/features/voting/screens/voting_submission_confirmation_screen.dart';
@@ -1841,7 +1844,12 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
   GoRoute(
     path: '/voting/poll/:roundId/review',
     builder: (_, state) => _guardVotingScreen(
-      VotingReviewScreen(roundId: state.pathParameters['roundId'] ?? ''),
+      VotingReviewScreen(
+        request: state.extra is VerifiedVotingRequest
+            ? state.extra as VerifiedVotingRequest
+            : null,
+        roundId: state.pathParameters['roundId'] ?? '',
+      ),
     ),
   ),
   GoRoute(
@@ -2228,6 +2236,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   @override
   void dispose() {
     widget.router.routerDelegate.removeListener(_handleRouteChanged);
+    _clearVote();
     unawaited(_subscription?.cancel());
     unawaited(_sharedSubscription?.cancel());
     _intakeSubscription?.close();
@@ -2241,6 +2250,15 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
       (_, _) => _openPendingPaymentLink(),
     );
     ref.listen(networkPrivacyProvider, (_, _) => _openPendingPaymentLink());
+    ref.listen(appSecurityProvider.select((s) => s.requiresUnlock), (
+      _,
+      locked,
+    ) {
+      if (!locked) _drainVote();
+    });
+    ref.listen(paymentUriPrefillProvider, (_, next) {
+      if (next == null) _drainVote();
+    });
 
     ref.listen<AsyncValue<WalletState>>(walletProvider, (_, next) {
       final wallet = next.value;
@@ -2255,9 +2273,10 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
           // ZIP-321 link quietly: draining it here would follow the wipe with
           // a "Set up or import a wallet" notice and a jump to /welcome.
           //
-          // Only the ZIP-321 park and its card. A Gift Card is a bearer claim
+          // Drop parked voting and ZIP-321 requests. A Gift Card is a bearer claim
           // on funds that do not belong to this wallet, so it survives a reset
           // by design — see `paymentLinkIntakeProvider`.
+          _clearVote();
           ref.read(paymentUriPrefillProvider.notifier).clear();
           ref.read(paymentRequestFlowProvider.notifier).clear();
           ref.read(sharedPaymentInboxProvider).supersede();
@@ -2278,6 +2297,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
       final navigationReleased =
           previous?.blocks(ExternalAction.navigation) == true &&
           !next.blocks(ExternalAction.navigation);
+      if (previous?.canProtect == false && next.canProtect) _drainVote();
       if (paymentRequestReleased || navigationReleased) {
         _schedulePendingDrain();
         _openPendingPaymentLink();
@@ -2300,7 +2320,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
     ) {
       if (next == null && previous != null) _openPendingPaymentLink();
     });
-    // No appSecurityProvider listener: the unlock screens own the post-unlock
+    // For payment requests, the unlock screens own the post-unlock
     // navigation for a parked prefill (claim + present the card). Draining
     // here on unlock too would race and clobber that navigation. The wallet
     // listener still covers the loading -> loaded transition.
@@ -2318,8 +2338,81 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   String get _currentLocation =>
       widget.router.routerDelegate.currentConfiguration.uri.path;
 
+  String? _pendingVote;
+  String? _activeVote;
+  bool _openingVote = false;
+  bool _voteScheduled = false;
+  Timer? _voteExpiry;
+
+  void _clearVote() {
+    _pendingVote = null;
+    _voteExpiry?.cancel();
+  }
+
+  void _drainVote() {
+    if (_pendingVote == null || _voteScheduled || _openingVote) return;
+    _voteScheduled = true;
+    WidgetsBinding.instance.endOfFrame.then((_) async {
+      _voteScheduled = false;
+      if (!mounted || _pendingVote == null || _openingVote) return;
+      final location = _currentLocation;
+      if (location == '/' ||
+          location == '/unlock' ||
+          _isRouteOrChild(location, '/gift') ||
+          _isRouteOrChild(location, '/payment-links') ||
+          !ref.read(externalActionGuardProvider).canProtect ||
+          _navigationScheduled ||
+          ref.read(paymentLinkIntakeProvider).pendingLink != null ||
+          ref.read(paymentUriPrefillProvider) != null ||
+          ref.read(walletProvider).value?.hasWallet != true ||
+          _incomingEntry(IncomingLinkKind.votingRequest).action !=
+              IncomingLinkEntryAction.open) {
+        return;
+      }
+      final target = widget
+          .router
+          .routerDelegate
+          .navigatorKey
+          .currentState
+          ?.overlay
+          ?.context;
+      if (target == null || !target.mounted) return;
+      final raw = _pendingVote!;
+      _clearVote();
+      _openingVote = true;
+      _activeVote = raw;
+      try {
+        await openVotingRequest(target, raw);
+      } finally {
+        _activeVote = null;
+        _openingVote = false;
+      }
+    });
+  }
+
   void _handleIncomingUri(String rawUri) {
     switch (classifyIncomingLink(rawUri)) {
+      case IncomingVotingRequestLink(:final raw):
+        final link = VotingRequestLink.parse(raw);
+        if (link == null) {
+          _showLinkToast((l) => l.votingRequestInvalid);
+          return;
+        }
+        if (_currentLocation == votingReviewRoute(link.roundId)) {
+          _showLinkToast((l) => l.votingRequestBusy);
+          return;
+        }
+        if (_openingVote || _pendingVote != null) {
+          if (_pendingVote != raw && _activeVote != raw) {
+            _showLinkToast((l) => l.votingRequestBusy);
+          }
+          return;
+        }
+        final notice = _incomingEntry(IncomingLinkKind.votingRequest).notice;
+        if (notice != null) _showIncomingLinkNotice(notice);
+        _pendingVote = raw;
+        _voteExpiry = Timer(const Duration(minutes: 5), _clearVote);
+        _drainVote();
       case IncomingPaymentRequestLink(:final raw):
         _handlePaymentRequestLink(raw, PaymentRequestSource.link);
       case IncomingGiftCardLink():
@@ -2424,6 +2517,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   }
 
   void _openPendingPaymentLink() {
+    _drainVote();
     final pendingLink = ref.read(paymentLinkIntakeProvider).pendingLink;
     if (_navigationScheduled ||
         ref.read(appSecurityProvider).requiresUnlock ||
@@ -2593,6 +2687,7 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
   }
 
   void _schedulePendingDrain() {
+    _drainVote();
     // After the next frame's post-frame callbacks, not as one of them. A busy
     // surface takes its hold from a post-frame callback registered in its own
     // initState, so a signing screen whose navigation was requested in this

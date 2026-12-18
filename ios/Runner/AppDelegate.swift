@@ -1055,7 +1055,7 @@ final class IncomingUriChannelBridge {
     let isHome = (url.path.isEmpty || url.path == "/")
       && url.query == nil
       && url.fragment == nil
-    return isHome || url.path == Self.paymentLinkPath
+    return isHome || url.path == Self.paymentLinkPath || url.path == "/voting/open"
   }
 
   @discardableResult

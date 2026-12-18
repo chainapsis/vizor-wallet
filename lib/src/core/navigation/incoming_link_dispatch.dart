@@ -1,8 +1,8 @@
 /// The single classifier for everything the native runners hand to Dart on
 /// `com.zcash.wallet/payment_uri`.
 ///
-/// Two products arrive on one pipe: ZIP-321 `zcash:` payment requests (all
-/// five platforms) and Vizor Gift Card `https://` deeplinks (Android and iOS —
+/// Three products arrive on one pipe: ZIP-321 `zcash:` payment requests (all
+/// five platforms) and Vizor voting and Gift Card `https://` deeplinks (Android and iOS —
 /// the desktop runners never register a handler for them). One classifier, one
 /// subscription, so a link can only ever be handled by one of them.
 ///
@@ -35,6 +35,12 @@ final class IncomingPaymentRequestLink extends IncomingLinkTarget {
   final String raw;
 }
 
+/// Untrusted input. Never include the fragment in diagnostics.
+final class IncomingVotingRequestLink extends IncomingLinkTarget {
+  const IncomingVotingRequestLink(this.raw);
+  final String raw;
+}
+
 /// A Vizor Gift Card link on the trusted deeplink origin.
 final class IncomingGiftCardLink extends IncomingLinkTarget {
   const IncomingGiftCardLink(this.uri);
@@ -62,11 +68,13 @@ IncomingLinkTarget classifyIncomingLink(String raw) {
   final uri = Uri.tryParse(trimmed);
 
   if (uri != null) {
-    // Host first. Anything on the Vizor deeplink origin belongs to Gift Cards
+    // Host first. Anything on the Vizor deeplink origin belongs to Vizor
     // and stops here, recognised path or not.
     switch (VizorDeepLink.routeFor(uri)) {
       case VizorDeepLinkRoute.home:
         return const IncomingVizorHomeLink();
+      case VizorDeepLinkRoute.votingRequest:
+        return IncomingVotingRequestLink(trimmed);
       case VizorDeepLinkRoute.paymentLink:
         return IncomingGiftCardLink(uri);
       case null:

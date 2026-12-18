@@ -167,6 +167,13 @@ class RunnerTests: XCTestCase {
         )!
       )
     )
+    XCTAssertTrue(
+      bridge.handles(
+        URL(
+          string: "https://\(host)/voting/open#v1=test"
+        )!
+      )
+    )
     XCTAssertFalse(
       bridge.handles(URL(string: "vizor://payment-link?p=test")!)
     )

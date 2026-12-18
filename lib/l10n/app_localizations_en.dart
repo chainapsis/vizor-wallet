@@ -13293,6 +13293,69 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get votingRequestAccount => 'Choose an account';
+
+  @override
+  String get votingRequestBusy =>
+      'Finish your current task to open the voting request.';
+
+  @override
+  String get votingRequestChanged =>
+      'The voting round or account changed. Open the link again to review it.';
+
+  @override
+  String get votingRequestChecking => 'Checking link…';
+
+  @override
+  String get votingRequestConflict =>
+      'You have a saved draft. Submitting this request will replace it.';
+
+  @override
+  String get votingRequestCurrent => 'Current';
+
+  @override
+  String get votingRequestEligibility => 'Checking voting eligibility…';
+
+  @override
+  String get votingRequestFailed =>
+      'Couldn’t verify this voting request. Please try again.';
+
+  @override
+  String get votingRequestIneligible =>
+      'This account can’t vote in this round.';
+
+  @override
+  String get votingRequestInvalid =>
+      'This voting link is invalid or unsupported.';
+
+  @override
+  String get votingRequestNetwork =>
+      'This voting link is for a different network.';
+
+  @override
+  String get votingRequestPaste => 'Paste voting link';
+
+  @override
+  String get votingRequestPending =>
+      'This account has an unfinished vote. Open the poll to resume it.';
+
+  @override
+  String get votingRequestSoftware => 'Software wallet';
+
+  @override
+  String get votingRequestSync => 'Syncing wallet…';
+
+  @override
+  String get votingRequestTimeout => 'Your wallet is still syncing.';
+
+  @override
+  String get votingRequestTitle => 'Voting request';
+
+  @override
+  String get votingRequestVoted =>
+      'This account has already voted in this round.';
+
+  @override
   String get votingResultsFallbackTitle => 'Voting results';
 
   @override

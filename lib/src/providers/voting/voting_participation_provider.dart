@@ -190,6 +190,34 @@ class VotingParticipationCoordinator {
     bool force = false,
     VotingRoundDetails? knownRound,
     bool Function()? isHomeCurrent,
+  }) => _checkRound(
+    round,
+    force: force,
+    knownRound: knownRound,
+    isHomeCurrent: isHomeCurrent,
+  );
+
+  /// Home tolerates a cached result when offline. A requested ballot must
+  /// instead receive positive evidence from its own authenticated check.
+  Future<VotingParticipationResult?> checkVotingRequest(
+    VotingRoundDetails round,
+  ) async {
+    VotingParticipationResult? verified;
+    await _checkRound(
+      round.roundId,
+      force: true,
+      knownRound: round,
+      onVerified: (result) => verified = result,
+    );
+    return verified;
+  }
+
+  Future<void> _checkRound(
+    String round, {
+    required bool force,
+    VotingRoundDetails? knownRound,
+    bool Function()? isHomeCurrent,
+    void Function(VotingParticipationResult)? onVerified,
   }) {
     final account = ref.read(accountProvider).value?.activeAccountUuid;
     final network = ref.read(rpcEndpointProvider).networkName;
@@ -206,7 +234,9 @@ class VotingParticipationCoordinator {
     final requestEpoch = _epoch;
     final key = '$network|$source|$account|$round';
     if (_pending[key] case final pending?) {
-      if (pending.current() && !(pending.homeOnly && isHomeCurrent == null)) {
+      if (onVerified == null &&
+          pending.current() &&
+          !(pending.homeOnly && isHomeCurrent == null)) {
         return pending.future;
       }
       // A detail request or new Home visit must not inherit cancelled Home work.
@@ -216,8 +246,9 @@ class VotingParticipationCoordinator {
             isHomeCurrent?.call() == false) {
           return;
         }
-        await checkRound(
+        await _checkRound(
           round,
+          onVerified: onVerified,
           force: force,
           knownRound: knownRound,
           isHomeCurrent: isHomeCurrent,
@@ -455,6 +486,10 @@ class VotingParticipationCoordinator {
             result,
           );
           if (plan != null) await cache.recordPlan(factKey, plan);
+          if (current() &&
+              identical(ref.read(votingConfigProvider).value, config)) {
+            onVerified?.call(result);
+          }
           if (!result.complete) {
             throw StateError('Some voting notes remain unverified');
           }

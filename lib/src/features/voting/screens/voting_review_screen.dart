@@ -21,6 +21,13 @@ import '../voting_flow_models.dart';
 import '../voting_message.dart';
 import '../voting_poll_ordering.dart';
 import '../voting_routes.dart';
+import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../providers/privacy_mode_provider.dart';
+import '../../../providers/voting/voting_submission_job_provider.dart';
+import '../voting_request_link.dart';
+import 'voting_proposal_detail_screen.dart';
+import 'voting_request_modal.dart';
 import '../widgets/voting_metadata_widgets.dart';
 import '../widgets/voting_pane_scroll_area.dart';
 
@@ -30,7 +37,8 @@ const _mobileReviewScrollBottomPadding =
     _mobileReviewActionExtent + AppSpacing.md;
 
 class VotingReviewScreen extends StatelessWidget {
-  const VotingReviewScreen({super.key, required this.roundId});
+  const VotingReviewScreen({super.key, required this.roundId, this.request});
+  final VerifiedVotingRequest? request;
 
   final String roundId;
 
@@ -40,7 +48,11 @@ class VotingReviewScreen extends StatelessWidget {
       sidebar: const AppMainSidebar(),
       pane: AppDesktopPane(
         padding: EdgeInsets.zero,
-        child: VotingReviewView(roundId: roundId, showDesktopToolbar: true),
+        child: VotingReviewView(
+          roundId: roundId,
+          showDesktopToolbar: true,
+          request: request,
+        ),
       ),
     );
   }
@@ -50,11 +62,13 @@ class VotingReviewView extends ConsumerStatefulWidget {
   const VotingReviewView({
     required this.roundId,
     required this.showDesktopToolbar,
+    this.request,
     super.key,
   });
 
   final String roundId;
   final bool showDesktopToolbar;
+  final VerifiedVotingRequest? request;
 
   @override
   ConsumerState<VotingReviewView> createState() => _VotingReviewViewState();
@@ -62,7 +76,98 @@ class VotingReviewView extends ConsumerStatefulWidget {
 
 class _VotingReviewViewState extends ConsumerState<VotingReviewView>
     with WidgetsBindingObserver {
+  bool _editing = false;
+  bool _checking = false;
+  VotingDraftState? _edited;
   bool _snapshotPrecomputeStarted = false;
+
+  Future<void> _approve(
+    VotingRequestBallot original,
+    VotingDraftState draft,
+  ) async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      final approved = VotingRequestBallot(
+        link: original.link,
+        key: original.key,
+        round: original.round,
+        source: original.source,
+        draft: VotingDraftState(choices: Map.unmodifiable(draft.choices)),
+      );
+      final verified = await verifyVotingRequest(
+        context,
+        original.link,
+        reviewed: approved,
+      );
+      if (!mounted ||
+          verified == null ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          ref.read(appSecurityProvider).requiresUnlock ||
+          ref.read(accountProvider).value?.activeAccountUuid !=
+              approved.key.accountUuid) {
+        return;
+      }
+      if (!ref
+          .read(votingSubmissionJobsProvider.notifier)
+          .startApproved(approved)) {
+        showAppToast(context, context.l10n.votingRequestChanged);
+        return;
+      }
+      final route = votingStatusRoute(
+        widget.roundId,
+        accountUuid: approved.key.accountUuid,
+      );
+      if (widget.showDesktopToolbar) {
+        context.go(route);
+      } else {
+        context.pushReplacement(route);
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Widget _edit(
+    VotingRequestBallot request,
+    VotingSessionState state,
+    VotingDraftState draft,
+  ) {
+    final round = request.round;
+    return VotingActivePollContent(
+      showDesktopToolbar: widget.showDesktopToolbar,
+      roundId: widget.roundId,
+      title: round.title,
+      snapshotHeight: round.snapshotHeight,
+      description: round.rawJson['description']?.toString() ?? '',
+      forumUri: votingRoundForumUriFromJson(round.rawJson),
+      endDate: round.voteEndTime,
+      votingPowerZatoshi: state.eligibleWeightZatoshi,
+      votingPowerPreparing: false,
+      privacyModeEnabled: ref.watch(privacyModeProvider),
+      votingEligibilityConfirmed: true,
+      answersEditable: true,
+      votingEligibilityMessage: null,
+      votingEligibilityErrorMessage: null,
+      onVotingEligibilityRetry: () {},
+      proposals: proposalsFromRound(round),
+      draft: draft,
+      onChoice: (id, choice) => setState(
+        () => _edited = choice == null
+            ? draft.clearChoice(id)
+            : draft.setChoice(id, choice),
+      ),
+      onReviewRequested: () => setState(() => _editing = false),
+    );
+  }
+
+  Widget _requestBack() => AppButton(
+    variant: AppButtonVariant.ghost,
+    size: AppButtonSize.small,
+    leading: const AppIcon(AppIcons.chevronBackward),
+    onPressed: _checking ? null : () => setState(() => _editing = true),
+    child: Text(context.l10n.commonBack),
+  );
   bool _votingPowerPreparationStarted = false;
   bool _votingPowerPreparationInFlight = false;
   String? _votingPowerPreparationKey;
@@ -203,7 +308,18 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(votingSessionProvider(widget.roundId));
+    final request = widget.request;
+    final owner = request == null
+        ? null
+        : ref.watch(accountProvider).value?.activeAccount;
+    if (request != null &&
+        (request.ballot.key.accountUuid != owner?.uuid ||
+            request.ballot.key.roundId != widget.roundId)) {
+      return _stateView(_Message(context.l10n.votingRequestChanged));
+    }
+    final session = request == null
+        ? ref.watch(votingSessionProvider(widget.roundId))
+        : AsyncData(request.session);
     return session.when(
       skipLoadingOnRefresh: false,
       loading: () => _stateView(const VotingPaneLoading()),
@@ -230,7 +346,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
             ? null
             : votingRoundForumUriFromJson(round.rawJson);
         final accountUuid = state.accountUuid;
-        final draft = accountUuid == null
+        final draft = request != null
+            ? (_edited ?? request.ballot.draft)
+            : accountUuid == null
             ? const VotingDraftState()
             : ref.watch(
                 votingDraftProvider(
@@ -240,6 +358,9 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
                   ),
                 ),
               );
+        if (request != null && _editing) {
+          return _edit(request.ballot, state, draft);
+        }
         final votingPowerPreparing =
             _votingPowerPreparationInFlight ||
             (state.eligibleWeightZatoshi == null &&
@@ -250,9 +371,14 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
           state,
           preparing: votingPowerPreparing,
         );
-        final onSubmit = draft.isEmpty || !state.hasConfirmedVotingEligibility
+        final onSubmit =
+            _checking || draft.isEmpty || !state.hasConfirmedVotingEligibility
             ? null
             : () {
+                if (request != null) {
+                  unawaited(_approve(request.ballot, draft));
+                  return;
+                }
                 final route = votingStatusRoute(
                   widget.roundId,
                   accountUuid: accountUuid,
@@ -276,6 +402,18 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
+            ],
+            if (owner != null && request != null) ...[
+              Text(
+                votingRequestRoundLabel(request.ballot.round),
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyLarge.copyWith(
+                  color: context.colors.text.accent,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              VotingRequestOwner(account: owner),
+              const SizedBox(height: AppSpacing.sm),
             ],
             if (state.hasConfirmedVotingEligibility)
               for (final entry in proposals.asMap().entries) ...[
@@ -311,45 +449,56 @@ class _VotingReviewViewState extends ConsumerState<VotingReviewView>
           child: Text(context.l10n.votingReviewConfirmSubmit),
         );
         if (!widget.showDesktopToolbar) {
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              VotingPaneScrollView(
-                key: const ValueKey('mobile_voting_review_scroll'),
-                maxWidth: 560,
-                padding: const EdgeInsets.fromLTRB(
-                  kMobilePageMargin,
-                  AppSpacing.s,
-                  kMobilePageMargin,
-                  0,
-                ),
-                scrollPadding: const EdgeInsets.only(
-                  bottom: _mobileReviewScrollBottomPadding,
-                ),
-                child: reviewContent,
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Padding(
-                  key: const ValueKey('mobile_voting_review_action'),
+          return PopScope(
+            canPop: request == null,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && request != null && !_checking) {
+                setState(() => _editing = true);
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                VotingPaneScrollView(
+                  key: const ValueKey('mobile_voting_review_scroll'),
+                  maxWidth: 560,
                   padding: const EdgeInsets.fromLTRB(
                     kMobilePageMargin,
-                    AppSpacing.xs,
+                    AppSpacing.s,
                     kMobilePageMargin,
-                    AppSpacing.md,
+                    0,
                   ),
-                  child: submitButton,
+                  scrollPadding: const EdgeInsets.only(
+                    bottom: _mobileReviewScrollBottomPadding,
+                  ),
+                  child: reviewContent,
                 ),
-              ),
-            ],
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Padding(
+                    key: const ValueKey('mobile_voting_review_action'),
+                    padding: const EdgeInsets.fromLTRB(
+                      kMobilePageMargin,
+                      AppSpacing.xs,
+                      kMobilePageMargin,
+                      AppSpacing.md,
+                    ),
+                    child: submitButton,
+                  ),
+                ),
+              ],
+            ),
           );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AppPaneToolbar(backLinkMinWidth: 60),
+            AppPaneToolbar(
+              backLinkMinWidth: 60,
+              leading: request == null ? null : _requestBack(),
+            ),
             Expanded(
               child: VotingPaneScrollView(
                 maxWidth: 560,
