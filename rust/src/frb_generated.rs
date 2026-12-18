@@ -1062,7 +1062,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let api_signed_pczt = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_sign_request(
                         api_db_path,
                         api_lightwalletd_url,
@@ -13576,6 +13576,8 @@ impl SseDecode for crate::api::sync::ApiWalletErrorCode {
             16 => crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge,
             17 => crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8,
             18 => crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit,
+            19 => crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged,
+            20 => crate::api::sync::ApiWalletErrorCode::PaymentExpired,
             _ => unreachable!("Invalid variant for ApiWalletErrorCode: {}", inner),
         };
     }
@@ -20058,6 +20060,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::ApiWalletErrorCode {
             Self::PaymentLinkBatchLedgerTooLarge => 16.into_dart(),
             Self::SaplingDepositAfterNu8 => 17.into_dart(),
             Self::QuantumSafeSignerLimit => 18.into_dart(),
+            Self::PaymentBranchChanged => 19.into_dart(),
+            Self::PaymentExpired => 20.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -25194,6 +25198,8 @@ impl SseEncode for crate::api::sync::ApiWalletErrorCode {
                 crate::api::sync::ApiWalletErrorCode::PaymentLinkBatchLedgerTooLarge => 16,
                 crate::api::sync::ApiWalletErrorCode::SaplingDepositAfterNu8 => 17,
                 crate::api::sync::ApiWalletErrorCode::QuantumSafeSignerLimit => 18,
+                crate::api::sync::ApiWalletErrorCode::PaymentBranchChanged => 19,
+                crate::api::sync::ApiWalletErrorCode::PaymentExpired => 20,
                 _ => {
                     unimplemented!("");
                 }

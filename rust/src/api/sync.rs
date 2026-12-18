@@ -139,6 +139,10 @@ pub enum ApiWalletErrorCode {
     /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
     /// many fit and how much the account can send now.
     QuantumSafeSignerLimit,
+    /// The reviewed payment uses a different network branch.
+    PaymentBranchChanged,
+    /// The reviewed payment is outside the relay window.
+    PaymentExpired,
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment falls
@@ -174,6 +178,8 @@ impl From<WalletFailure> for ApiWalletError {
         Self {
             code: match failure.code {
                 None => ApiWalletErrorCode::Other,
+                Some(FailureCode::PaymentBranchChanged) => ApiWalletErrorCode::PaymentBranchChanged,
+                Some(FailureCode::PaymentExpired) => ApiWalletErrorCode::PaymentExpired,
                 Some(FailureCode::RetryAfterRecovery) => ApiWalletErrorCode::RetryAfterRecovery,
                 Some(FailureCode::AuthorityRefused) => ApiWalletErrorCode::AuthorityRefused,
                 Some(FailureCode::LedgerOperationTerminal) => {
@@ -4704,7 +4710,7 @@ pub fn bonsai_keystone_sign_request(
     proposal_id: u64,
     send_flow_id: String,
     signed_pczt: Option<Vec<u8>>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, ApiWalletError> {
     catch(|| {
         #[cfg(feature = "bonsai-hardware")]
         {
@@ -4716,6 +4722,7 @@ pub fn bonsai_keystone_sign_request(
                 &send_flow_id,
                 signed_pczt.as_deref(),
             ))
+            .map_err(Into::into)
         }
         #[cfg(not(feature = "bonsai-hardware"))]
         {

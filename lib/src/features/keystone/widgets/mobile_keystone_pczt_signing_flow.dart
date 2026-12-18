@@ -22,6 +22,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/zcash/wallet_error_code.dart';
 import '../../../rust/api/keystone.dart' as rust_keystone;
+import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../services/camera_permission_settings.dart';
 import '../../../services/qr_scanner.dart';
 import '../../address_scan/widgets/mobile_address_scan_view.dart'
@@ -184,6 +185,7 @@ class _MobileKeystonePcztSigningFlowState
     with WidgetsBindingObserver {
   var _stage = _SignStage.preparing;
   String? _error;
+  bool _canRetryRequest = false;
   List<String> _urParts = const [];
   KeystoneQrSizing? _qrSizing;
   List<int>? _pcztWithProofs;
@@ -243,6 +245,9 @@ class _MobileKeystonePcztSigningFlowState
       log('${widget.logTag}._preparePczt: ERROR: $e\n$st');
       if (!mounted) return;
       setState(() {
+        _canRetryRequest =
+            walletErrorCode(e) ==
+            rust_sync.ApiWalletErrorCode.retryAfterRecovery;
         _stage = _SignStage.failed;
         _error = widget.friendlyError(e);
       });
@@ -263,6 +268,16 @@ class _MobileKeystonePcztSigningFlowState
         _error = widget.friendlyError(e);
       });
     }
+  }
+
+  void _retryRequest() {
+    if (!_canRetryRequest) return;
+    setState(() {
+      _canRetryRequest = false;
+      _stage = _SignStage.preparing;
+      _error = null;
+    });
+    unawaited(_preparePczt());
   }
 
   void _startScanning() {
@@ -678,12 +693,20 @@ class _MobileKeystonePcztSigningFlowState
                       expand: true,
                       constrainContent: widget.allowQrContentScrolling,
                       growWithContent: widget.allowQrContentScrolling,
-                      onPressed: actionEnabled ? _startScanning : null,
+                      onPressed: _canRetryRequest
+                          ? _retryRequest
+                          : actionEnabled
+                          ? _startScanning
+                          : null,
                       trailing: const AppIcon(
                         AppIcons.chevronForward,
                         size: 20,
                       ),
-                      child: Text(context.l10n.commonNextStep),
+                      child: Text(
+                        _canRetryRequest
+                            ? context.l10n.commonRetry
+                            : context.l10n.commonNextStep,
+                      ),
                     ),
                     if (widget.requestAuxiliaryActionLabel != null &&
                         widget.onRequestAuxiliaryAction != null) ...[

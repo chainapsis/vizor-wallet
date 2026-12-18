@@ -347,6 +347,7 @@ struct Lightwalletd {
     tip: u64,
     /// Tips served before [`Self::tip`], one per request.
     next_tips: Arc<Mutex<Vec<u64>>>,
+    probe_writer: Arc<Mutex<Option<String>>>,
     tip_unavailable: Arc<Mutex<bool>>,
     responses: Arc<Mutex<Vec<i32>>>,
     calls: Arc<Mutex<Vec<&'static str>>>,
@@ -378,6 +379,12 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                 || req.uri().path().ends_with("/GetLightdInfo")
             {
                 this.calls.lock().unwrap().push("tip");
+                if let Some(path) = this.probe_writer.lock().unwrap().as_ref() {
+                    let db = rusqlite::Connection::open(path).unwrap();
+                    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+                        .expect("network discovery must leave the wallet writer free");
+                }
                 if *this.tip_unavailable.lock().unwrap() {
                     return Ok(http::Response::builder()
                         .header("content-type", "application/grpc")
@@ -484,6 +491,7 @@ async fn server(
     let service = Lightwalletd {
         tip,
         next_tips: Default::default(),
+        probe_writer: Default::default(),
         tip_unavailable: Default::default(),
         responses: Arc::new(Mutex::new(vec![response])),
         calls: Default::default(),
@@ -1737,6 +1745,7 @@ async fn tex_rechecks_the_payment_route_after_funding_is_accepted() {
         let proposal = SignedProposal::new(&wallet);
         let (url, service, handle) = server(payment_tip, 0).await;
         *service.next_tips.lock().unwrap() = vec![205, 205];
+        *service.probe_writer.lock().unwrap() = Some(wallet.path.clone());
         let result = proposal.recover_batch(&wallet, &url).await.unwrap();
         assert_eq!(result.status, "partial_broadcast");
         assert_eq!((result.broadcasted_count, result.total_count), (1, 2));
@@ -1759,8 +1768,8 @@ async fn tex_rechecks_the_payment_route_after_funding_is_accepted() {
                 .unwrap();
             assert_eq!(
                 stored,
-                index == 0,
-                "only the accepted funding round is stored"
+                index == 0 || payment_tip == 0,
+                "retain the payment for sync after a transient lookup failure"
             );
         }
         proposal.assert_retained(&wallet, false);

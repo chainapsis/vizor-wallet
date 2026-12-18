@@ -2001,14 +2001,21 @@ fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), Str
 fn check_reviewed_payment(
     reviewed: &Pczt,
     payment: &zcash_client_backend::proto::PaymentTarget,
-) -> Result<(), String> {
-    if reviewed.transaction_branch() != payment.branch()
-        || payment
-            .checked_expiry(reviewed.expiry_height())
-            .map_err(error)?
-            != reviewed.expiry_height()
-    {
-        return Err("Payment branch changed. Review a new payment.".into());
+) -> Result<(), WalletFailure> {
+    if reviewed.transaction_branch() != payment.branch() {
+        return Err(WalletFailure::coded(
+            FailureCode::PaymentBranchChanged,
+            "Payment branch changed. Review a new payment.",
+        ));
+    }
+    let expiry = payment
+        .checked_expiry(reviewed.expiry_height())
+        .map_err(|e| WalletFailure::coded(FailureCode::PaymentExpired, error(e)))?;
+    if expiry != reviewed.expiry_height() {
+        return Err(WalletFailure::coded(
+            FailureCode::PaymentExpired,
+            "The payment expiry changed. Review a new payment.",
+        ));
     }
     Ok(())
 }
