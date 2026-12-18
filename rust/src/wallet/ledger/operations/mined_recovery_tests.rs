@@ -1643,12 +1643,14 @@ fn funding_spendable_at(
         },
         CoinbaseFilter, InputSource,
     };
+    // This checks the spend's hold on the input, not observation freshness.
     let db = crate::wallet::db::open_wallet_db_with_timeout(
         &wallet.path,
         WalletNetwork::Regtest,
         WALLET_DB_BUSY_TIMEOUT,
     )
-    .unwrap();
+    .unwrap()
+    .with_public_input_freshness(false);
     // The signed transaction pays the same address, so match the outpoint.
     let funding = OutPoint::new([1; 32], 0);
     db.get_spendable_transparent_outputs(
