@@ -311,19 +311,32 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
     final txid = outcome.txid;
-    if (outcome.pendingQuantumSafePayment &&
+    if (outcome.pendingHardwarePayment &&
         txid != null &&
         txid.isNotEmpty &&
         _phase == _SendStatusPhase.pendingBroadcast) {
       final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
-      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
-        if (!observed ||
+      ref.listenManual(ledgerPaymentStatus(payment), (_, status) {
+        if (status == LedgerPaymentStatus.pending ||
             !mounted ||
             _phase != _SendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          _phase = _SendStatusPhase.succeeded;
+          final success = status == LedgerPaymentStatus.observed;
+          _phase = success
+              ? _SendStatusPhase.succeeded
+              : _SendStatusPhase.failed;
+          if (!success) {
+            _error = switch (status) {
+              LedgerPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              LedgerPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
+            _txid = null;
+          }
           _statusMessage = null;
           _completedAt = DateTime.now();
         });

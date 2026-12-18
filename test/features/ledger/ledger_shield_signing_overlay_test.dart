@@ -197,6 +197,35 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('queued signed Ledger shield can close without signing again', (
+    tester,
+  ) async {
+    final operations = _FakeLedgerSignedOperationService()
+      ..broadcastStatus = 'pending_broadcast';
+    var closed = false;
+    await tester.pumpWidget(
+      _harness(
+        operationService: operations,
+        sync: _FakeSyncNotifier(),
+        ledgerSigner: (_) async => [7, 8, 9],
+        onComplete: () => fail('queued shielding is not complete'),
+        onCancel: () => closed = true,
+      ),
+    );
+    await _pumpUntil(tester, () => operations.broadcasts.isNotEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(testL10n.homeShieldQueuedTitle), findsOneWidget);
+    expect(find.text(testL10n.broadcastNoticeRetryingLocally), findsOneWidget);
+    expect(find.textContaining('Check Activity'), findsNothing);
+    expect(find.text('Ledger signing failed'), findsNothing);
+    expect(find.text(testL10n.commonTryAgain), findsNothing);
+    await tester.tap(find.text(testL10n.commonBackToWallet));
+    await _pumpUntil(tester, () => closed);
+    expect(operations.checkpoints, hasLength(1));
+    expect(operations.broadcasts, hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('checkpoints Ledger shield signatures before broadcasting', (
     tester,
   ) async {

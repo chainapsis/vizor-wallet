@@ -91,6 +91,7 @@ class _MobileSendStatusScreenState
   String? _statusMessage;
   String? _error;
   NetworkUpgradeHold? _errorHold;
+  bool _recoveryExpired = false;
 
   /// Captured in [initState] so [dispose] can release the flag without reading
   /// from `ref` after the element is gone.
@@ -232,21 +233,36 @@ class _MobileSendStatusScreenState
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
     final txid = outcome.txid;
-    if (outcome.pendingQuantumSafePayment &&
+    if (outcome.pendingHardwarePayment &&
         txid != null &&
         txid.isNotEmpty &&
         _phase == _MobileSendStatusPhase.pendingBroadcast) {
       final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
-      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
-        if (!observed ||
+      ref.listenManual(ledgerPaymentStatus(payment), (_, status) {
+        if (status == LedgerPaymentStatus.pending ||
             !mounted ||
             _phase != _MobileSendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          _phase = _MobileSendStatusPhase.succeeded;
+          final success = status == LedgerPaymentStatus.observed;
+          _phase = success
+              ? _MobileSendStatusPhase.succeeded
+              : _MobileSendStatusPhase.failed;
+          if (!success) {
+            _error = switch (status) {
+              LedgerPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              LedgerPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
+            _recoveryExpired = true;
+          }
           _statusMessage = null;
-          unawaited(AppHaptics.sendSuccess());
+          unawaited(
+            success ? AppHaptics.sendSuccess() : AppHaptics.sendFailure(),
+          );
         });
         _sendStatusTerminal.markTerminal();
       }, fireImmediately: true);
@@ -391,6 +407,7 @@ class _MobileSendStatusScreenState
         _sendAgainSubtitle ?? context.l10n.sendStatusMobileConfirmSoon,
       _MobileSendStatusPhase.failed =>
         (_canRetryBroadcast ||
+                _recoveryExpired ||
                 (widget.ledgerReview && _errorHold == null && _error != null))
             ? (_error ?? context.l10n.sendStatusRetryAfterSync)
             : _errorHold == NetworkUpgradeHold.hold

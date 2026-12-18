@@ -103,21 +103,31 @@ pub(super) fn sign_payment(
     };
     // The digests the device computes from the payment it reviews.
     let mut requests = vec![];
-    Pczt::parse(&pczt.serialize(), &WalletNetwork::Regtest, 21.into())
-        .unwrap()
-        .sign_bonsai(|r| {
-            requests.push((
-                r.public_key().to_vec(),
-                r.digest().to_vec(),
-                r.signing_context().to_vec(),
-            ));
-            Ok::<_, String>(None)
-        })
-        .unwrap();
+    Pczt::parse_on_branch(
+        &pczt.serialize(),
+        &WalletNetwork::Regtest,
+        21.into(),
+        pczt.transaction_branch(),
+    )
+    .unwrap()
+    .sign_bonsai(|r| {
+        requests.push((
+            r.public_key().to_vec(),
+            r.digest().to_vec(),
+            r.signing_context().to_vec(),
+        ));
+        Ok::<_, String>(None)
+    })
+    .unwrap();
     let mut signatures = HashMap::new();
     if !matches!(source, Funding::Pq(..)) {
-        let mut signed =
-            Pczt::parse(&pczt.serialize(), &WalletNetwork::Regtest, 21.into()).unwrap();
+        let mut signed = Pczt::parse_on_branch(
+            &pczt.serialize(),
+            &WalletNetwork::Regtest,
+            21.into(),
+            pczt.transaction_branch(),
+        )
+        .unwrap();
         let usk = UnifiedSpendingKey::from_seed(
             &WalletNetwork::Regtest,
             &seed,
@@ -274,7 +284,9 @@ fn ephemeral_signature(seed: &[u8], account: zip32::AccountId, leg: &[u8]) -> Ve
         .transparent()
         .derive_secret_key(TransparentKeyScope::EPHEMERAL, NonHardenedChildIndex::ZERO)
         .unwrap();
-    let mut signer = ::pczt::roles::signer::Signer::new(::pczt::Pczt::parse(leg).unwrap()).unwrap();
+    let mut signer =
+        ::pczt::roles::signer::Signer::new(crate::wallet::sync::parse_payment_pczt(leg).unwrap())
+            .unwrap();
     signer.sign_transparent(0, &sk).unwrap();
     let mut signature = vec![];
     ::pczt::roles::verifier::Verifier::new(signer.finish())
@@ -671,6 +683,58 @@ async fn ledger_signs_a_payment_with_pq_change() {
 async fn ledger_ble_signs_a_payment_with_pq_change() {
     check_pq_payment("ble-test").await;
 }
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_vault_preserves_the_reviewed_id_and_rejects_a_changed_branch() {
+    for change in [false, true] {
+        let f = Fixture::ledger();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let id = 0x12345678u32;
+        *server.pq_branch.lock().unwrap() = id;
+        let p = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &f.address,
+                100_000,
+                "ledger",
+                "quantum_safe_only",
+                Some(&server.url),
+            )
+        })
+        .unwrap();
+        if change {
+            *server.pq_branch.lock().unwrap() = id + 1;
+        }
+        let result = execute_ledger(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "ledger",
+            "test".into(),
+            Box::new(|_| {}),
+        )
+        .await;
+        if change {
+            assert!(result.is_err());
+            assert!(server.peers_for("/SendTransaction").is_empty());
+            with_ledger(&f, |ledger| assert!(ledger.sent.is_empty()));
+            continue;
+        }
+        result.unwrap();
+        assert_eq!(server.peers_for("/SendTransaction").len(), 1);
+        let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+        let raw: Vec<u8> = conn
+            .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(&raw[8..12], &id.to_le_bytes());
+        with_ledger(&f, |ledger| {
+            assert_eq!(&ledger.sent[0].1[16..20], &id.to_le_bytes())
+        });
+    }
+}
+
 async fn check_pq_payment(version: &str) {
     let f = Fixture::ledger();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "ledger").unwrap();
@@ -742,8 +806,24 @@ async fn ledger_pays_a_tex_address_in_two_reviews() {
     for version in ["test", "ble-test"] {
         let f = Fixture::ledger();
         let to = super::super::tests::tex_address();
-        let p = super::super::propose_pq(f.path(), &f.uuid, &to, 100_000, "tex").unwrap();
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let p = if version == "ble-test" {
+            *server.pq_branch.lock().unwrap() = 0x12345678;
+            tokio::task::block_in_place(|| {
+                propose_for_pool(
+                    f.path(),
+                    &f.uuid,
+                    &to,
+                    100_000,
+                    "tex",
+                    "quantum_safe_only",
+                    Some(&server.url),
+                )
+            })
+            .unwrap()
+        } else {
+            super::super::propose_pq(f.path(), &f.uuid, &to, 100_000, "tex").unwrap()
+        };
         let steps = std::sync::Arc::new(Mutex::new(vec![]));
         let seen = steps.clone();
         let result = execute_ledger(

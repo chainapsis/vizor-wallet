@@ -575,6 +575,7 @@ async fn incomplete_recovery_does_not_gate_shielded_funded_sends() {
         &recipient,
         10_000,
         None,
+        None,
     )
     .err()
     .expect("the wallet has no shielded funds")

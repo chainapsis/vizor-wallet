@@ -1268,7 +1268,103 @@ void main() {
     expect(find.textContaining('Transaction 2 of 2'), findsOneWidget);
   });
 
-  for (final status in ['broadcast_unknown', 'broadcasted_storage_failed']) {
+  testWidgets('queued signed Ledger receipt finishes only on its own expiry', (
+    tester,
+  ) async {
+    final args = _reviewArgs();
+    final operations = _FakeLedgerSignedOperationService()
+      ..broadcastStatus = 'pending_broadcast'
+      ..broadcastTxid = '$_txid,$_secondTxid';
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        ledger: LedgerBroadcastArgs(
+          reviewArgs: args,
+          operationId: 'send:test-account:test-send-flow',
+        ),
+        isHardware: true,
+        ledgerOperationService: operations,
+      ),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+    final evidence = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    ).read(pendingActivityEvidenceProvider.notifier);
+    evidence.expireLedgerPayment(
+      'another-account',
+      _secondTxid,
+      LedgerPaymentExpiry.expired,
+    );
+    evidence.expireLedgerPayment(
+      'test-account',
+      _txid,
+      LedgerPaymentExpiry.expired,
+    );
+    await tester.pump();
+    expect(_sendStatusTerminal(tester), isFalse);
+    evidence.expireLedgerPayment(
+      'test-account',
+      _secondTxid,
+      LedgerPaymentExpiry.fundingOnly,
+    );
+    await _flushBroadcast(tester);
+    expect(_sendStatusTerminal(tester), isTrue);
+    expect(
+      find.textContaining('dependent transaction did not complete'),
+      findsOneWidget,
+    );
+    expect(find.text('Sent successfully'), findsNothing);
+    expect(operations.broadcasts, hasLength(1));
+  });
+
+  for (final tex in [false, true]) {
+    testWidgets(
+      'queued signed Ledger ${tex ? "TEX" : "single"} send waits for the recipient',
+      (tester) async {
+        final args = _reviewArgs();
+        final operations = _FakeLedgerSignedOperationService()
+          ..broadcastStatus = 'pending_broadcast'
+          ..broadcastTxid = tex ? '$_txid,$_secondTxid' : _secondTxid;
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            ledger: LedgerBroadcastArgs(
+              reviewArgs: args,
+              operationId: 'send:test-account:test-send-flow',
+            ),
+            isHardware: true,
+            ledgerOperationService: operations,
+          ),
+        );
+        await tester.pump();
+        await _flushBroadcast(tester);
+        final evidence = ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+          listen: false,
+        ).read(pendingActivityEvidenceProvider.notifier);
+        evidence.observe(accountUuid: 'another-account', txids: [_secondTxid]);
+        evidence.observe(accountUuid: 'test-account', txids: [_txid]);
+        await tester.pump();
+        expect(_sendStatusTerminal(tester), isFalse);
+        expect(find.text('Send in progress...'), findsOneWidget);
+        evidence.observe(accountUuid: 'test-account', txids: [_secondTxid]);
+        await _flushBroadcast(tester);
+        expect(_sendStatusTerminal(tester), isTrue);
+        expect(find.text('Sent successfully'), findsOneWidget);
+        expect(operations.broadcasts, hasLength(1));
+      },
+    );
+  }
+
+  for (final status in [
+    'pending_broadcast',
+    'broadcast_unknown',
+    'broadcasted_storage_failed',
+  ]) {
     testWidgets('Ledger $status retains the input lock without re-signing', (
       tester,
     ) async {
@@ -1297,6 +1393,11 @@ void main() {
       expect(rustApi.discardCalls, isEmpty);
       expect(rustApi.retainCalls, [(BigInt.one, 'test-send-flow')]);
       expect(find.text('Confirm with Ledger'), findsNothing);
+      if (status == 'pending_broadcast') {
+        expect(find.text('Send in progress...'), findsOneWidget);
+        expect(find.textContaining('Do not send again'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isFalse);
+      }
     });
   }
 

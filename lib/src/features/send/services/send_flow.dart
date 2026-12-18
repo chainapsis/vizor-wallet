@@ -612,6 +612,7 @@ Future<SendReviewArgs> proposeSendTransferWith({
         sendFlowId: sendFlowId,
         toAddress: transactionAddress,
         fundingPool: nativeFundingPool,
+        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
         amountZatoshi: amountZatoshi,
         memo: (memo != null && memo.isNotEmpty) ? memo : null,
       );
@@ -907,7 +908,7 @@ class SendBroadcastOutcome {
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
-    this.pendingQuantumSafePayment = false,
+    this.pendingHardwarePayment = false,
   });
 
   final SendBroadcastPhase phase;
@@ -923,9 +924,8 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Quantum-Safe hardware payment that sync can submit in
-  /// the background.
-  final bool pendingQuantumSafePayment;
+  /// A signed hardware payment that sync can submit in the background.
+  final bool pendingHardwarePayment;
   final String? txid;
   final String? statusMessage;
   final String? error;
@@ -1107,6 +1107,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
   var ledgerStarted = false;
   var ledgerReviewing = false;
   var ledgerBonsai = false;
+  var queuedLedgerSend = false;
   final owner = ref.context;
   LinuxSecretOperationGuard? secretGuard;
   final syncNotifier = ref.read(syncProvider.notifier);
@@ -1294,7 +1295,9 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           proposalReleased = true;
           rethrow;
         }
-        if (result.status == 'broadcast_unknown' ||
+        queuedLedgerSend = result.status == 'pending_broadcast';
+        if (queuedLedgerSend ||
+            result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
             proposalId: args.proposalId,
@@ -1314,9 +1317,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txid;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
+        // For TEX only the last transaction pays the recipient. Observing
+        // funding alone must never complete a queued send.
         receiptTxid = broadcastExpired
             ? null
-            : broadcastComplete
+            : broadcastComplete || queuedLedgerSend
             ? _lastTxid(txids)
             : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
@@ -1389,7 +1394,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = false;
-        receiptTxid = _firstTxid(txids);
+        receiptTxid = args.vaultTex ? _lastTxid(txids) : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
             : _broadcastStatusMessage(l10n, result);
@@ -1634,7 +1639,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       txids = result.txids;
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = false;
-      receiptTxid = _firstTxid(txids);
+      receiptTxid = args.vaultTex ? _lastTxid(txids) : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
           : _broadcastStatusMessage(l10n, result);
@@ -1723,8 +1728,10 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingQuantumSafePayment:
-          (ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete,
+      pendingHardwarePayment:
+          queuedLedgerSend ||
+          ((ledgerBonsai || keystone?.quantumSafe == true) &&
+              !broadcastComplete),
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../main.dart' show log;
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
@@ -240,6 +241,41 @@ class LedgerOperationRecoveryCoordinator {
             await operationService.acknowledge(operation.operationId);
           case LedgerSignedOperationKind.send:
           case LedgerSignedOperationKind.shield:
+            // A successful recovery is the same acceptance evidence as a
+            // foreground send. A queued or partial pair is not a receipt.
+            if (operation.kind == LedgerSignedOperationKind.send &&
+                _ref.read(appSecurityProvider).isUnlocked) {
+              final evidence = _ref.read(
+                pendingActivityEvidenceProvider.notifier,
+              );
+              final ids = result.txid.split(',');
+              if (result.status == 'broadcasted') {
+                evidence.observe(
+                  accountUuid: operation.accountUuid,
+                  txids: ids,
+                );
+              } else if (result.status == 'expired') {
+                evidence.expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.expired,
+                );
+              } else if (result.status == 'partial_broadcast' &&
+                  ids.length == 2 &&
+                  result.notices.any(
+                    (notice) => const {
+                      'expired',
+                      'route_unavailable',
+                      'transaction_rejected',
+                    }.contains(notice.kind),
+                  )) {
+                evidence.expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.fundingOnly,
+                );
+              }
+            }
             if (result.requiresAck) {
               final recovered = await _ref.read(
                 ledgerStandaloneResultRecoveryProvider,
@@ -256,6 +292,23 @@ class LedgerOperationRecoveryCoordinator {
             }
         }
       } catch (error, stackTrace) {
+        // Only a final refusal retires the signed checkpoint. Neither a
+        // transient lookup error nor an unknown submission ends the receipt.
+        if (operation.kind == LedgerSignedOperationKind.send &&
+            operation.state == 'signed_pending_broadcast' &&
+            isTerminalLedgerSignedOperationError(error) &&
+            _ref.read(appSecurityProvider).isUnlocked) {
+          final ids = operation.txid?.split(',');
+          if (ids != null && ids.last.isNotEmpty) {
+            _ref
+                .read(pendingActivityEvidenceProvider.notifier)
+                .expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.refused,
+                );
+          }
+        }
         log(
           'LedgerRecovery: operation=${operation.operationId} failed: '
           '$error\n$stackTrace',

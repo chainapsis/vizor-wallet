@@ -9,19 +9,31 @@ import '../../providers/sync_provider.dart';
 
 // The signed transaction is already in local history before submission. Only
 // network observation or a mined height can turn the pending receipt into success.
-final ledgerPaymentObserved = Provider.autoDispose
-    .family<bool, (String, String)>((ref, payment) {
+enum LedgerPaymentStatus { pending, observed, expired, fundingOnly, refused }
+
+final ledgerPaymentStatus = Provider.autoDispose
+    .family<LedgerPaymentStatus, (String, String)>((ref, payment) {
       final (account, txid) = payment;
       final evidence = ref.watch(pendingActivityEvidenceProvider);
-      if (evidence.observedAt.containsKey(payment)) return true;
+      if (evidence.observedAt.containsKey(payment)) {
+        return LedgerPaymentStatus.observed;
+      }
       final sync = ref.watch(syncProvider).value;
-      return sync != null &&
+      if (sync != null &&
           sync.accountUuid == account &&
           sync.recentTransactions.any(
             (tx) =>
                 tx.minedHeight > BigInt.zero &&
                 activityTxidKey(tx.txidHex) == txid,
-          );
+          )) {
+        return LedgerPaymentStatus.observed;
+      }
+      return switch (evidence.ledgerExpiries[payment]) {
+        LedgerPaymentExpiry.refused => LedgerPaymentStatus.refused,
+        LedgerPaymentExpiry.expired => LedgerPaymentStatus.expired,
+        LedgerPaymentExpiry.fundingOnly => LedgerPaymentStatus.fundingOnly,
+        null => LedgerPaymentStatus.pending,
+      };
     });
 
 /// How long a Ledger takes to sign one Quantum-Safe coin until a payment has

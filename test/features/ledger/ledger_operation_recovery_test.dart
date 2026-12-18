@@ -10,8 +10,11 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_recov
 import 'package:zcash_wallet/src/features/ledger/services/ledger_operation_lifecycle.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/wallet_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart'
+    show BroadcastNotice, ApiWalletError, ApiWalletErrorCode;
 
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_ledger_funding_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
@@ -180,6 +183,110 @@ void main() {
       isTrue,
     );
   });
+
+  for (final status in [
+    'pending_broadcast',
+    'partial_broadcast',
+    'expired',
+    'broadcasted',
+  ]) {
+    test(
+      'queued signed Ledger recovery reports recipient evidence for $status',
+      () async {
+        final container = _container(
+          operationService: _FakeLedgerSignedOperationService([
+            _operation(
+              kind: LedgerSignedOperationKind.send,
+              txid: 'funding,recipient',
+              status: status,
+            ),
+          ]),
+          sync: _RecoverySyncNotifier(),
+        );
+        addTearDown(container.dispose);
+        await container.read(walletProvider.future);
+        await container
+            .read(ledgerOperationRecoveryCoordinatorProvider)
+            .recover();
+        final seen = container.read(pendingActivityEvidenceProvider).observedAt;
+        final expired = container
+            .read(pendingActivityEvidenceProvider)
+            .ledgerExpiries;
+        expect(
+          expired[('account-1', 'recipient')],
+          status == 'expired' ? LedgerPaymentExpiry.expired : null,
+        );
+        expect(expired.containsKey(('account-1', 'funding')), isFalse);
+        expect(
+          seen.containsKey(('account-1', 'recipient')),
+          status == 'broadcasted',
+        );
+      },
+    );
+  }
+
+  test('only a terminal refusal retires a queued Ledger receipt', () async {
+    final service = _FakeLedgerSignedOperationService([
+      _operation(
+        kind: LedgerSignedOperationKind.send,
+        txid: 'funding,recipient',
+      ),
+    ]);
+    final container = _container(
+      operationService: service,
+      sync: _RecoverySyncNotifier(),
+    );
+    addTearDown(container.dispose);
+    await container.read(walletProvider.future);
+    final recovery = container.read(ledgerOperationRecoveryCoordinatorProvider);
+    service.failure = const ApiWalletError(
+      code: ApiWalletErrorCode.retryAfterRecovery,
+      message: 'temporary',
+    );
+    await recovery.recover();
+    expect(
+      container.read(pendingActivityEvidenceProvider).ledgerExpiries,
+      isEmpty,
+    );
+    service.failure = const ApiWalletError(
+      code: ApiWalletErrorCode.ledgerOperationTerminal,
+      message: 'final',
+    );
+    await recovery.recover();
+    expect(container.read(pendingActivityEvidenceProvider).ledgerExpiries, {
+      ('account-1', 'recipient'): LedgerPaymentExpiry.refused,
+    });
+  });
+
+  test(
+    'queued signed Ledger payment expiry after funding is distinct from failure before send',
+    () async {
+      final service = _FakeLedgerSignedOperationService([
+        _operation(
+          kind: LedgerSignedOperationKind.send,
+          state: 'result_pending_ack',
+          txid: 'funding,recipient',
+          status: 'partial_broadcast',
+          notices: const [BroadcastNotice(kind: 'expired')],
+        ),
+      ]);
+      final container = _container(
+        operationService: service,
+        sync: _RecoverySyncNotifier(),
+        standaloneRecovery: ({required operation, required result}) async =>
+            true,
+      );
+      addTearDown(container.dispose);
+      await container.read(walletProvider.future);
+      await container
+          .read(ledgerOperationRecoveryCoordinatorProvider)
+          .recover();
+      expect(container.read(pendingActivityEvidenceProvider).ledgerExpiries, {
+        ('account-1', 'recipient'): LedgerPaymentExpiry.fundingOnly,
+      });
+      expect(service.acknowledged, ['operation-1']);
+    },
+  );
 
   test(
     'recovery broadcasts a pending send without device interaction',
@@ -589,8 +696,10 @@ LedgerSignedOperationMetadata _operation({
   String? externalRef,
   String? txid,
   String? status,
+  List<BroadcastNotice> notices = const [],
 }) {
   return LedgerSignedOperationMetadata(
+    notices: notices,
     operationId: 'operation-1',
     accountUuid: 'account-1',
     kind: kind,
@@ -606,6 +715,7 @@ class _FakeLedgerSignedOperationService
   _FakeLedgerSignedOperationService(this.operations);
 
   final List<LedgerSignedOperationMetadata> operations;
+  Object? failure;
   final broadcasts = <String>[];
   final acknowledged = <String>[];
 
@@ -619,6 +729,7 @@ class _FakeLedgerSignedOperationService
     String? outputParamsPath,
   }) async {
     broadcasts.add(operationId);
+    if (failure case final error?) throw error;
     final operation = operations.singleWhere(
       (candidate) => candidate.operationId == operationId,
     );

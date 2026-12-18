@@ -19,12 +19,14 @@ use zcash_note_encryption::{
     try_note_decryption, try_output_recovery_with_ovk, try_output_recovery_with_pkd_esk, Domain,
 };
 use zcash_primitives::transaction::components::orchard::bundle_version_for_branch;
-use zcash_protocol::consensus::BranchId;
+use zcash_protocol::consensus::{BranchId, NetworkType};
 use zcash_script::script::Evaluable;
 
 const V6_TX_VERSION: u32 = 6;
 
-use super::user_address::{checked_user_address, UserAddress};
+use super::user_address::{
+    checked_user_address, checked_user_address_for_network, network_for_coin_type, UserAddress,
+};
 
 #[derive(Debug, Clone)]
 pub(super) struct Bip32Derivation {
@@ -140,19 +142,19 @@ pub(super) fn parse_pczt_with_viewing_key(
     if crate::wallet::sync::is_bonsai_pczt(bytes) {
         return Err("Ledger Bonsai signing is unavailable for this wallet derivation".into());
     }
-    let pczt = Pczt::parse(bytes).map_err(|e| format!("PCZT parse failed: {e:?}"))?;
+    let pczt = crate::wallet::sync::parse_payment_pczt(bytes)?;
 
     if !pczt.sapling().spends().is_empty() || !pczt.sapling().outputs().is_empty() {
         return Err("Ledger PoC does not support Sapling spends or outputs".into());
     }
 
     let global = parse_global(&pczt)?;
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| {
-        format!(
-            "Unrecognized consensus branch id {:#010x}",
-            global.consensus_branch_id
-        )
-    })?;
+    let network = network_for_coin_type(global.coin_type)?;
+    let branch = pczt
+        .global()
+        .transaction_branch()
+        .ok_or("Missing Ledger branch rules")?
+        .rules();
     let shielded_derivation =
         fallback_shielded_derivation(&pczt, global.coin_type, global.tx_version >= V6_TX_VERSION)?;
 
@@ -187,7 +189,7 @@ pub(super) fn parse_pczt_with_viewing_key(
                 branch,
                 ValuePool::Orchard,
                 shielded_derivation.as_ref(),
-                global.coin_type,
+                network,
                 viewing_key,
             )
             .map_err(OrchardError::Custom)?;
@@ -204,7 +206,7 @@ pub(super) fn parse_pczt_with_viewing_key(
                     bundle,
                     branch,
                     shielded_derivation.as_ref(),
-                    global.coin_type,
+                    network,
                     viewing_key,
                 )
                 .map_err(OrchardError::Custom)?;
@@ -475,7 +477,7 @@ fn convert_shielded_bundle(
     branch: BranchId,
     pool: ValuePool,
     fallback_derivation: Option<&ShieldedDerivation>,
-    coin_type: u32,
+    network: NetworkType,
     viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<ShieldedBundle>, String> {
     if bundle.actions().is_empty() {
@@ -497,7 +499,12 @@ fn convert_shielded_bundle(
         .iter()
         .map(|action| -> Result<ShieldedAction, String> {
             let mut parsed = convert_shielded_action(action, fallback_derivation)?;
-            let address = checked_user_address(action.output().user_address().as_ref(), Receiver::Orchard(parsed.recipient), coin_type)?;
+            let address = match action.output().user_address() {
+                Some(original) => checked_user_address_for_network(
+                    original, Receiver::Orchard(parsed.recipient), network,
+                )?,
+                None => None,
+            };
             if parsed.value != 0 && address.is_some() {
                 if let Some((internal, ovk)) = &address_keys {
                     let ciphertext = &action.output().encrypted_note().out_ciphertext;
@@ -543,6 +550,19 @@ fn convert_shielded_bundle(
 }
 
 #[cfg(feature = "bonsai-hardware")]
+fn vault_network(coin_type: u32) -> Result<NetworkType, String> {
+    use zcash_protocol::consensus::{NetworkConstants, Parameters};
+    // Regtest and Testnet share coin type 1 but encode different addresses.
+    let network = crate::wallet::network::bonsai_network();
+    if network.coin_type() != coin_type {
+        return Err(
+            "ledger_user_address: Ledger coin type does not match the wallet network".into(),
+        );
+    }
+    Ok(network.network_type())
+}
+
+#[cfg(feature = "bonsai-hardware")]
 pub(super) fn shielding_bundle(
     bundle: &orchard::pczt::Bundle,
     global: &Global,
@@ -566,15 +586,13 @@ pub(super) fn shielding_bundle(
         ],
         seed_fingerprint: [0; 32],
     };
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
-    let mut review = convert_ironwood_bundle(bundle, branch, Some(&path), global.coin_type, None)?
+    let branch = BranchId::try_from(global.consensus_branch_id).unwrap_or(BranchId::Nu8);
+    let network = vault_network(global.coin_type)?;
+    let mut review = convert_ironwood_bundle(bundle, branch, Some(&path), network, None)?
         .ok_or("Empty Ironwood bundle")?;
-    // Regtest and Testnet share coin type 1 but encode different addresses.
-    use zcash_protocol::consensus::Parameters;
-    let network = crate::wallet::network::bonsai_network().network_type();
     for item in &mut review.actions {
         if item.action.value > 0 {
-            item.action.user_address = super::user_address::checked_user_address_for_network(
+            item.action.user_address = checked_user_address_for_network(
                 address,
                 Receiver::Orchard(item.action.recipient),
                 network,
@@ -628,16 +646,22 @@ pub(super) fn ironwood_funding(
             Ok(())
         })
         .map_err(|_| "Cannot set Ironwood signing path")?;
-    let branch = BranchId::try_from(global.consensus_branch_id).map_err(|_| "Unknown branch")?;
-    convert_ironwood_bundle(&bundle, branch, Some(&path), global.coin_type, None)?
-        .ok_or_else(|| "Empty Ironwood bundle".into())
+    let branch = BranchId::try_from(global.consensus_branch_id).unwrap_or(BranchId::Nu8);
+    convert_ironwood_bundle(
+        &bundle,
+        branch,
+        Some(&path),
+        vault_network(global.coin_type)?,
+        None,
+    )?
+    .ok_or_else(|| "Empty Ironwood bundle".into())
 }
 
 fn convert_ironwood_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
     fallback_derivation: Option<&ShieldedDerivation>,
-    coin_type: u32,
+    network: NetworkType,
     viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<IronwoodBundle>, String> {
     let Some(shared) = convert_shielded_bundle(
@@ -645,7 +669,7 @@ fn convert_ironwood_bundle(
         branch,
         ValuePool::Ironwood,
         fallback_derivation,
-        coin_type,
+        network,
         viewing_key,
     )?
     else {
@@ -857,6 +881,45 @@ fn map_orchard_error(pool: &str, error: OrchardError<String>) -> String {
 mod tests {
     use super::*;
     use crate::wallet::ledger::LedgerAppSupport;
+
+    #[cfg(feature = "bonsai-hardware")]
+    #[test]
+    fn vault_checks_the_embedded_address_on_the_wallet_network() {
+        use crate::wallet::network::{enter_pq_network, WalletNetwork};
+        use zcash_address::unified::{Address, Encoding};
+
+        let bytes = memo_pczt(BundleVersion::ironwood_v3(), b"", 90_000, true);
+        let (_, _, address) = Address::decode(&fixture_address(Scope::External)).unwrap();
+        for (wallet, expected) in [
+            (WalletNetwork::Regtest, NetworkType::Regtest),
+            (WalletNetwork::Test, NetworkType::Test),
+        ] {
+            let _scope = enter_pq_network(wallet);
+            assert!(vault_network(133).is_err());
+            for encoded_network in [NetworkType::Regtest, NetworkType::Test] {
+                let encoded = addressed_pczt(&bytes, &address.encode(&encoded_network));
+                let pczt = Pczt::parse(&encoded).unwrap();
+                let result = Verifier::new(pczt).with_ironwood::<String, _>(|bundle| {
+                    convert_ironwood_bundle(
+                        bundle,
+                        BranchId::Nu6_3,
+                        None,
+                        vault_network(1).unwrap(),
+                        None,
+                    )
+                    .map(|_| ())
+                    .map_err(OrchardError::Custom)
+                });
+                if encoded_network == expected {
+                    result.unwrap();
+                } else {
+                    assert!(
+                        matches!(result, Err(OrchardError::Custom(e)) if e.contains("wrong network"))
+                    );
+                }
+            }
+        }
+    }
 
     #[cfg(feature = "bonsai-hardware")]
     #[test]

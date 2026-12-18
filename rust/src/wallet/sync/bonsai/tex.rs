@@ -28,6 +28,8 @@ use zcash_protocol::consensus::NetworkUpgrade;
 /// The TEX half of a Vault payment.
 #[derive(Clone)]
 pub(super) struct Leg {
+    // Both signatures must commit to the same reviewed branch.
+    branch: zcash_client_backend::proto::PaymentBranch,
     /// The P2PKH address the TEX encodes.
     to: TransparentAddress,
     pub(super) ephemeral: TransparentAddress,
@@ -70,6 +72,7 @@ pub(super) fn reserve(
     to: TransparentAddress,
     value: Zatoshis,
     fee: Zatoshis,
+    branch: zcash_client_backend::proto::PaymentBranch,
 ) -> Result<Leg, String> {
     use zcash_client_backend::data_api::WalletWrite;
     let (ephemeral, metadata) = db
@@ -82,6 +85,7 @@ pub(super) fn reserve(
         .address_index()
         .ok_or("Ephemeral address index is missing")?;
     Ok(Leg {
+        branch,
         to,
         ephemeral,
         index,
@@ -162,7 +166,7 @@ pub(super) fn payment_pczt(
         network.is_nu_active(NetworkUpgrade::Nu6_3, height),
     )
     .map_err(|e| format!("TEX proposal: {e}"))?;
-    zcash_client_backend::data_api::wallet::create_pczt_from_proposal::<
+    zcash_client_backend::data_api::wallet::create_pczt_from_proposal_on_branch::<
         _,
         _,
         std::convert::Infallible,
@@ -172,6 +176,7 @@ pub(super) fn payment_pczt(
     >(
         db,
         &network,
+        leg.branch,
         id,
         OvkPolicy::Sender,
         &proposal,
@@ -183,8 +188,8 @@ pub(super) fn payment_pczt(
 
 /// Leg A as signed in `pczt`. Finalizing a copy gives its txid, which signatures
 /// don't change, before the signed PCZT is stored.
-pub(super) fn funding(pczt: &[u8], height: BlockHeight) -> Result<Transaction, String> {
-    Pczt::parse(pczt, &bonsai_network(), height)
+pub(super) fn funding(pczt: &[u8], height: BlockHeight, leg: &Leg) -> Result<Transaction, String> {
+    Pczt::parse_on_branch(pczt, &bonsai_network(), height, leg.branch.branch())
         .and_then(Pczt::finalize)
         .and_then(|p| p.extract())
         .map_err(|e| format!("Extract TEX funding: {e:?}"))
@@ -208,7 +213,7 @@ pub(super) fn payment_bytes(
 /// Leg B's bytes from the signed PCZT a Ledger returned for [`payment_bytes`].
 #[cfg(feature = "bonsai-hardware")]
 pub(super) fn signed_payment(signed: Vec<u8>) -> Result<Vec<u8>, String> {
-    let pczt = ::pczt::Pczt::parse(&signed).map_err(|e| format!("Invalid TEX payment: {e:?}"))?;
+    let pczt = super::super::pczt::parse_payment_pczt(&signed)?;
     Ok(super::super::pczt::finalize_and_extract(pczt, None)?.raw_tx)
 }
 
@@ -231,7 +236,11 @@ pub(super) fn sign(
 }
 
 fn read(raw: &[u8]) -> Result<Transaction, String> {
-    Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).map_err(error)
+    zcash_client_backend::data_api::read_history_transaction(
+        raw,
+        zcash_protocol::consensus::BranchId::Nu8,
+    )
+    .map_err(error)
 }
 
 /// Submits proposal `proposal`'s leg B through `client`, then records both legs
@@ -258,6 +267,19 @@ pub(super) async fn hand_off(
     let b = read(&b_raw)?;
     let refusal = match client {
         Some(client) => {
+            // Funding may have been accepted on an earlier connection. A new
+            // route cannot authorize a different branch for the signed payment.
+            let target = crate::wallet::sync_engine::fresh_payment_target(client, bonsai_network())
+                .await
+                .map_err(error)?;
+            if target.branch() != b.transaction_branch()
+                || target.branch() != a.transaction_branch()
+                || target.checked_expiry(b.expiry_height()).map_err(error)? != b.expiry_height()
+            {
+                return Err(
+                    "The signed TEX payment does not match the current payment window".into(),
+                );
+            }
             match crate::wallet::sync_engine::send_transaction_with_status(client, &b_raw).await {
                 Ok(response) => super::super::broadcast::send_response_rejection_error(&response),
                 Err(e) => Some(e.to_string()),

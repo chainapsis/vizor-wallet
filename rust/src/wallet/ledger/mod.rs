@@ -1126,8 +1126,7 @@ fn apply_signatures(
 
     preflight_device_signatures(pczt_bytes, shielded_signatures)?;
 
-    let pczt = pczt::Pczt::parse(pczt_bytes)
-        .map_err(|e| format!("Parse PCZT for Ledger signatures: {e:?}"))?;
+    let pczt = crate::wallet::sync::parse_payment_pczt(pczt_bytes)?;
 
     // The upstream transparent Signer locates the validating pubkey for a P2PKH
     // input through its hash160 preimage map. Ledger already required exactly one
@@ -1496,6 +1495,12 @@ mod tests {
     }
 
     fn transparent_pczt() -> (Vec<u8>, secp256k1::SecretKey, [u8; 33]) {
+        transparent_pczt_for_branch(None)
+    }
+
+    fn transparent_pczt_for_branch(
+        branch: Option<zcash_primitives::transaction::TransactionBranch>,
+    ) -> (Vec<u8>, secp256k1::SecretKey, [u8; 33]) {
         let sk = secp256k1::SecretKey::from_secret_bytes([7; 32]).unwrap();
         let pubkey = sk.public_key();
         let pubkey_bytes = pubkey.serialize();
@@ -1525,9 +1530,14 @@ mod tests {
         let PcztResult { pczt_parts, .. } = builder
             .build_for_pczt(OsRng, &zip317::FeeRule::standard())
             .unwrap();
-        let pczt = IoFinalizer::new(Creator::build_from_parts(pczt_parts).unwrap())
-            .finalize_io()
-            .unwrap();
+        let created = if let Some(branch) = branch {
+            let mut parts = pczt_parts;
+            parts.consensus_branch_id = branch.rules();
+            Creator::build_from_parts_on_branch(parts, branch).unwrap()
+        } else {
+            Creator::build_from_parts(pczt_parts).unwrap()
+        };
+        let pczt = IoFinalizer::new(created).finalize_io().unwrap();
 
         let derivation = transparent::pczt::Bip32Derivation::parse(
             [0x22; 32],
@@ -1549,9 +1559,32 @@ mod tests {
 
     #[test]
     fn applies_and_validates_transparent_signature() {
-        let (pczt_bytes, sk, pubkey) = transparent_pczt();
+        verify_signature_for_branch(None);
+    }
+
+    #[test]
+    fn ledger_signature_commits_to_the_unfamiliar_branch() {
+        use zcash_primitives::transaction::TransactionBranch;
+        let first = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+        let other = TransactionBranch::compatible_nu8(0x12345679).unwrap();
+        let digest = |branch| {
+            let (bytes, _, _) = transparent_pczt_for_branch(Some(branch));
+            let pczt = crate::wallet::sync::parse_payment_pczt(&bytes).unwrap();
+            Signer::new(pczt).unwrap().transparent_sighash(0).unwrap()
+        };
+        assert_ne!(digest(first), digest(other));
+        verify_signature_for_branch(Some(first));
+    }
+
+    fn verify_signature_for_branch(
+        branch: Option<zcash_primitives::transaction::TransactionBranch>,
+    ) {
+        let (pczt_bytes, sk, pubkey) = transparent_pczt_for_branch(branch);
         let parsed = parse_pczt(&pczt_bytes).unwrap();
-        let sighash = Signer::new(pczt::Pczt::parse(&pczt_bytes).unwrap())
+        if let Some(branch) = branch {
+            assert_eq!(parsed.global.consensus_branch_id, branch.raw());
+        }
+        let sighash = Signer::new(crate::wallet::sync::parse_payment_pczt(&pczt_bytes).unwrap())
             .unwrap()
             .transparent_sighash(0)
             .unwrap();

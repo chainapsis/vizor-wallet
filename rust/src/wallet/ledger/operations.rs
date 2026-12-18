@@ -381,6 +381,51 @@ pub(crate) async fn broadcast(
     .await;
 
     let outcome = match result {
+        // A changed branch can return. Keep the signed checkpoint retryable
+        // until submission, just as when storage could not keep both TEX rounds.
+        Ok(result)
+            if result.status
+                == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
+                || (result.total_count == 2
+                    && result.status == "broadcast_unknown"
+                    && result_reports_storage_failure(
+                        result.message.as_deref(),
+                        &result.notices,
+                    )) =>
+        {
+            if stored.kind.requires_ack() {
+                // Deposit callers need a durable result before saving metadata.
+                Err(WalletFailure::coded(
+                    FailureCode::RetryAfterRecovery,
+                    result.message.unwrap_or_default(),
+                ))
+            } else if result.status
+                == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
+            {
+                // Keep the signed operation retryable, but record its txids
+                // so recovery can finish an open receipt on a final refusal.
+                apply_broadcast_outcome(
+                    db_path,
+                    network,
+                    operation_id,
+                    stored.kind,
+                    &result.txids,
+                    &result.status,
+                    result.message.as_deref(),
+                    &result.notices,
+                )
+                .map_err(WalletFailure::from)
+            } else {
+                Ok(BroadcastResult {
+                    operation_id: operation_id.to_string(),
+                    txid: result.txids,
+                    status: result.status,
+                    message: result.message,
+                    notices: result.notices,
+                    requires_ack: false,
+                })
+            }
+        }
         Ok(result) => apply_broadcast_outcome(
             db_path,
             network,
@@ -552,6 +597,7 @@ fn apply_broadcast_outcome(
     notices: &[BroadcastNotice],
 ) -> Result<BroadcastResult, String> {
     let clean_terminal = status == "broadcasted" && !kind.requires_ack();
+    let pending = status == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST;
     let notices_json = broadcast_notice::notices_to_json(notices)?;
     let network = network_name(network);
     let now = now_ms()?;
@@ -577,7 +623,11 @@ fn apply_broadcast_outcome(
                 params![
                     network,
                     operation_id,
-                    STATE_RESULT_PENDING_ACK,
+                    if pending {
+                        STATE_SIGNED_PENDING_BROADCAST
+                    } else {
+                        STATE_RESULT_PENDING_ACK
+                    },
                     txid,
                     status,
                     message,
@@ -604,7 +654,7 @@ fn apply_broadcast_outcome(
             status: status.to_string(),
             message: message.map(str::to_string),
             notices: notices.to_vec(),
-            requires_ack: !clean_terminal,
+            requires_ack: !clean_terminal && !pending,
         })
     })
 }
@@ -1017,6 +1067,16 @@ mod tests {
         prevout: OutPoint,
         value: u64,
     ) -> (Vec<u8>, Vec<u8>, u32) {
+        signed_pczt_on_branch(target_height, sk, prevout, value, None)
+    }
+
+    pub(super) fn signed_pczt_on_branch(
+        target_height: u32,
+        sk: secp256k1::SecretKey,
+        prevout: OutPoint,
+        value: u64,
+        branch: Option<zcash_primitives::transaction::TransactionBranch>,
+    ) -> (Vec<u8>, Vec<u8>, u32) {
         let pubkey = sk.public_key();
         let pubkey_bytes = pubkey.serialize();
         let address = TransparentAddress::from_pubkey(&pubkey);
@@ -1045,9 +1105,14 @@ mod tests {
         let PcztResult { pczt_parts, .. } = builder
             .build_for_pczt(OsRng, &zip317::FeeRule::standard())
             .unwrap();
-        let proof = IoFinalizer::new(Creator::build_from_parts(pczt_parts).unwrap())
-            .finalize_io()
-            .unwrap();
+        let created = if let Some(branch) = branch {
+            let mut parts = pczt_parts;
+            parts.consensus_branch_id = branch.rules();
+            Creator::build_from_parts_on_branch(parts, branch).unwrap()
+        } else {
+            Creator::build_from_parts(pczt_parts).unwrap()
+        };
+        let proof = IoFinalizer::new(created).finalize_io().unwrap();
         let derivation = transparent::pczt::Bip32Derivation::parse(
             [0x22; 32],
             vec![0x8000_002c, 0x8000_0001, 0x8000_0000, 0, 0],
@@ -1065,7 +1130,7 @@ mod tests {
         let expiry_height = *proof.global().expiry_height();
         let proof_bytes = proof.serialize().unwrap();
         let parsed = super::super::parse_pczt(&proof_bytes).unwrap();
-        let sighash = Signer::new(pczt::Pczt::parse(&proof_bytes).unwrap())
+        let sighash = Signer::new(crate::wallet::sync::parse_payment_pczt(&proof_bytes).unwrap())
             .unwrap()
             .transparent_sighash(0)
             .unwrap();

@@ -208,7 +208,7 @@ fn send_proposal_is_expired<P: Parameters>(
 }
 
 pub(super) struct LiveSendContext {
-    payment: zcash_client_backend::proto::PaymentBranch,
+    pub(super) payment: zcash_client_backend::proto::PaymentBranch,
     pub(super) network: crate::wallet::network::RuntimeNetwork,
     pub(super) expiry_height: BlockHeight,
 }
@@ -226,11 +226,31 @@ fn send_precedes_upgrade(
     })
 }
 
+/// Only the stored Ledger account can opt into signing under NU8 rules.
+/// A missing or unrecognized account must never widen device support.
+pub(super) fn check_hardware_branch(
+    db: &WalletDatabase,
+    id: AccountUuid,
+    payment: zcash_client_backend::proto::PaymentBranch,
+) -> Result<(), String> {
+    if let Err(error) = payment.require_device_support() {
+        let account = db
+            .get_account(id)
+            .map_err(|e| e.to_string())?
+            .ok_or("Account not found")?;
+        if crate::wallet::keys::hardware_signer_kind(account.source())
+            != Some(crate::wallet::keys::HardwareSignerKind::Ledger)
+        {
+            return Err(error.to_string());
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
     proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
-    hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
@@ -238,12 +258,6 @@ pub(super) async fn live_send_context(
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
-    if hardware {
-        resolved
-            .payment
-            .require_device_support()
-            .map_err(|e| e.to_string())?;
-    }
     refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
@@ -1017,7 +1031,10 @@ pub(crate) fn propose_send(
     to_address: &str,
     amount_zatoshi: u64,
     memo_str: Option<&str>,
+    lightwalletd_url: Option<&str>,
 ) -> Result<ProposalResult, WalletFailure> {
+    #[cfg(not(feature = "bonsai-regtest"))]
+    let _ = lightwalletd_url;
     #[cfg(feature = "bonsai-regtest")]
     let _pq_network = crate::wallet::network::enter_pq_network(network);
     #[cfg(feature = "bonsai-regtest")]
@@ -1025,12 +1042,14 @@ pub(crate) fn propose_send(
         if memo_str.is_some_and(|m| !m.is_empty()) {
             return Err("Quantum-Safe recipients do not support memos".into());
         }
-        return super::bonsai::propose(
+        return super::bonsai::propose_for_pool(
             db_path,
             account_uuid,
             to_address,
             amount_zatoshi,
             send_flow_id,
+            "quantum_safe",
+            lightwalletd_url,
         );
     }
     propose_send_for_purpose(
@@ -1747,10 +1766,6 @@ pub(crate) async fn create_shield_transparent_pczt(
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
-    resolved
-        .payment
-        .require_device_support()
-        .map_err(|e| e.to_string())?;
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
@@ -1790,7 +1805,7 @@ fn create_shield_transparent_pczt_for_live_context(
     send_flow_id: &str,
     resolved: Option<sync_engine::ResolvedSendNetwork>,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
-    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
+    use zcash_client_backend::data_api::wallet::create_pczt_from_proposal_on_branch as zcb_create_pczt;
 
     let shielding_threshold = shielding_threshold()?;
     let mut reservation = None;
@@ -1800,6 +1815,9 @@ fn create_shield_transparent_pczt_for_live_context(
         let account_id = parse_account_uuid(account_uuid)?;
         if !sync_engine::ledger_discovery::is_ready(db_path, network, account_id)? {
             return Err("Ledger transparent recovery is incomplete".into());
+        }
+        if let Some(live) = resolved {
+            check_hardware_branch(&db, account_id, live.payment)?;
         }
         let (proposal, _) =
             build_shielding_proposal(&mut db, db_path, network, account_id, shielding_threshold)?;
@@ -1859,6 +1877,13 @@ fn create_shield_transparent_pczt_for_live_context(
         let pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             &mut db,
             &runtime_network,
+            resolved.map(|live| live.payment).unwrap_or_else(|| {
+                consensus::BranchId::for_height(
+                    &runtime_network,
+                    proposal.min_target_height().into(),
+                )
+                .into()
+            }),
             account_id,
             OvkPolicy::Sender,
             &proposal,
@@ -2056,21 +2081,20 @@ where
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_send =
-        match live_send_context(lightwalletd_url, network, &stored.proposal, false).await {
-            Ok(live_send) => live_send,
-            Err(error) => {
-                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                    Ok(()) => Err(error),
-                    Err(cleanup_error) => Err(WalletFailure {
-                        message: format!(
+    let live_send = match live_send_context(lightwalletd_url, network, &stored.proposal).await {
+        Ok(live_send) => live_send,
+        Err(error) => {
+            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(WalletFailure {
+                    message: format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
                     ),
-                        ..error
-                    }),
-                };
-            }
-        };
+                    ..error
+                }),
+            };
+        }
+    };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 

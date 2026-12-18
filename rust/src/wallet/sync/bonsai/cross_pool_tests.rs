@@ -306,6 +306,7 @@ fn shielded_only_max_and_proposal_use_ironwood_without_legacy() {
             100_000,
             None,
             policy(),
+            None,
         )
     };
     let first = propose().unwrap();
@@ -507,7 +508,7 @@ async fn ironwood_signing_persists_and_broadcasts_identical_bytes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_delta() {
-    for owned in [false, true] {
+    for (owned, unfamiliar) in [(false, false), (true, false), (true, true)] {
         let f = ironwood_fixture(1);
         let address = if owned {
             f.address.clone()
@@ -521,8 +522,6 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             .to_zcash_address(NetworkType::Regtest)
             .to_string()
         };
-        let p =
-            shielded::propose(f.path(), &f.uuid, &address, 300_000, "restore-ironwood").unwrap();
         let conn = open_readonly_conn(f.path()).unwrap();
         let (height, hash): (u64, [u8; 32]) = conn
             .query_row(
@@ -535,6 +534,24 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
             height, hash,
         )
         .await;
+        let payment = if unfamiliar {
+            unfamiliar_payment_branch(height.try_into().unwrap())
+        } else {
+            zcash_protocol::consensus::BranchId::Nu8.into()
+        };
+        *server.pq_branch.lock().unwrap() = payment.branch().raw();
+        let p = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &address,
+                300_000,
+                "restore-ironwood",
+                "ironwood",
+                Some(&server.url),
+            )
+        })
+        .unwrap();
         let result = execute(
             f.path(),
             &server.url,
@@ -560,8 +577,7 @@ async fn recovered_ironwood_payment_retains_public_recipient_and_exact_account_d
                 r.get(0)
             })
             .unwrap();
-        let tx =
-            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).unwrap();
         let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
         zcash_client_backend::data_api::wallet::decrypt_and_store_transaction(
             &WalletNetwork::Regtest,
@@ -849,7 +865,12 @@ async fn restored_self_shield_receipt_preserves_internal_ironwood_output() {
 async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() {
     use zcash_client_backend::wallet::WalletTransparentOutput;
     use zcash_keys::address::Address;
-    for pool in ["transparent", "ironwood"] {
+    for (pool, unfamiliar) in [
+        ("transparent", false),
+        ("ironwood", false),
+        ("transparent", true),
+        ("ironwood", true),
+    ] {
         let f = Fixture::new();
         let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
         let id = keys::parse_account_uuid(&f.uuid).unwrap();
@@ -878,8 +899,25 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
             .to_zcash_address(NetworkType::Regtest)
             .to_string()
         };
-        let proposal = propose_pq(f.path(), &f.uuid, &to, 200_000, "partial").unwrap();
+        let payment = if unfamiliar {
+            unfamiliar_payment_branch(20)
+        } else {
+            zcash_protocol::consensus::BranchId::Nu8.into()
+        };
         let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        *server.pq_branch.lock().unwrap() = payment.branch().raw();
+        let proposal = tokio::task::block_in_place(|| {
+            propose_for_pool(
+                f.path(),
+                &f.uuid,
+                &to,
+                200_000,
+                "partial",
+                "quantum_safe_only",
+                Some(&server.url),
+            )
+        })
+        .unwrap();
         execute(
             f.path(),
             &server.url,
@@ -895,8 +933,7 @@ async fn vault_withdrawals_with_change_survive_loss_of_local_payment_metadata() 
                 r.get(0)
             })
             .unwrap();
-        let tx =
-            Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
+        let tx = Transaction::read_for_branch(raw.as_slice(), payment.branch()).unwrap();
         let txid = hex::encode(tx.txid().as_ref());
         assert_eq!(tx.pq_parts().unwrap().outputs().len(), 1);
         let check = || {
@@ -1082,6 +1119,35 @@ mod keystone_payments {
             Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8).unwrap();
         assert!(tx.ironwood_bundle().is_some());
         tx
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keystone_refuses_an_unfamiliar_vault_branch_before_reserving_notes() {
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+        let f = as_keystone(ironwood_fixture(1));
+        let server = CapturingLwd::start_for_bonsai(20).await;
+        *server.pq_branch.lock().unwrap() = 0x12345678;
+        let propose = || {
+            tokio::task::block_in_place(|| {
+                propose_for_pool(
+                    f.path(),
+                    &f.uuid,
+                    &f.address,
+                    300_000,
+                    "send",
+                    "ironwood",
+                    Some(&server.url),
+                )
+            })
+        };
+        let refused = propose()
+            .err()
+            .expect("Keystone must refuse an unknown branch");
+        assert!(refused.message.contains("Hardware signing"), "{refused}");
+        assert_eq!(server.count("/SendTransaction"), 0);
+        *server.pq_branch.lock().unwrap() = zcash_protocol::consensus::BranchId::Nu8.into();
+        let reviewed = propose().unwrap();
+        discard(reviewed.proposal_id, "send").unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]

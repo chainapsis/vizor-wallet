@@ -40,6 +40,7 @@ pub(crate) struct CapturingLwd {
     pub(crate) channel: Channel,
     pub(crate) url: String,
     requests: Arc<Mutex<Vec<(String, std::net::SocketAddr)>>>,
+    pub(crate) pq_branch: Arc<Mutex<u32>>,
     utxos: Arc<Mutex<zcash_client_backend::proto::service::GetAddressUtxosReplyList>>,
     response_gates: Arc<Mutex<std::collections::HashMap<&'static str, Arc<tokio::sync::Notify>>>>,
     server: tokio::task::JoinHandle<()>,
@@ -341,6 +342,10 @@ impl CapturingLwd {
         let utxos = Arc::new(Mutex::new(
             zcash_client_backend::proto::service::GetAddressUtxosReplyList::default(),
         ));
+        let pq_branch = Arc::new(Mutex::new(u32::from(
+            zcash_protocol::consensus::BranchId::Nu8,
+        )));
+        let served_branch = pq_branch.clone();
         let served_utxos = utxos.clone();
         let response_gates = Arc::new(Mutex::new(std::collections::HashMap::<
             &'static str,
@@ -355,6 +360,7 @@ impl CapturingLwd {
             loop {
                 let (stream, peer) = listener.accept().await.unwrap();
                 let recorded = recorded.clone();
+                let pq_branch = served_branch.clone();
                 let utxos = served_utxos.clone();
                 let response_gates = server_gates.clone();
                 let on_request = on_request.clone();
@@ -375,6 +381,7 @@ impl CapturingLwd {
                                 .find(|(rpc, _)| path.ends_with(**rpc))
                                 .map(|(_, gate)| gate.clone());
                             let history_tx = history_tx.clone();
+                            let pq_branch = pq_branch.clone();
                             let utxos = utxos.clone();
                             let send_gate = send_gate.clone();
                             let served = served.clone();
@@ -451,12 +458,7 @@ impl CapturingLwd {
                                             chain_name: chain_name.to_string(),
                                             block_height: tip_height,
                                             consensus_branch_id: if pq {
-                                                format!(
-                                                    "{:08x}",
-                                                    u32::from(
-                                                        zcash_protocol::consensus::BranchId::Nu8
-                                                    )
-                                                )
+                                                format!("{:08x}", *pq_branch.lock().unwrap())
                                             } else {
                                                 consensus_branch_id
                                             },
@@ -538,6 +540,7 @@ impl CapturingLwd {
             url,
             requests,
             utxos,
+            pq_branch,
             response_gates,
             server,
         }
