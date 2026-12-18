@@ -2157,7 +2157,9 @@ pub fn estimate_vault_max(
         #[cfg(not(feature = "bonsai-regtest"))]
         {
             let _ = (account_uuid, to_address);
-            Err("This build does not include Quantum-Safe Regtest".into())
+            Err(ApiWalletError::from(
+                "This build does not include Quantum-Safe Regtest".to_owned(),
+            ))
         }
     })
 }
