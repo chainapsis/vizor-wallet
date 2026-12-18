@@ -1538,6 +1538,37 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             assert_eq!(row.tx_kind, "vault_deposit");
             assert_eq!(row.display_amount, amount);
             assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+            // Activity reads must recognize change stored as a Mainnet address.
+            let change = tx.transparent_bundle().unwrap().vout[0]
+                .recipient_address()
+                .unwrap();
+            let encode = |network: WalletNetwork| {
+                zcash_keys::encoding::encode_transparent_address_p(&network, &change)
+            };
+            let write =
+                open_wallet_raw_conn_with_timeout(restored.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+            let rename = |from: WalletNetwork, to: WalletNetwork| {
+                let changed = write
+                    .execute(
+                        "UPDATE addresses SET cached_transparent_receiver_address=?2
+                         WHERE cached_transparent_receiver_address=?1",
+                        params![encode(from), encode(to)],
+                    )
+                    .unwrap();
+                assert_eq!(changed, 1);
+            };
+            rename(WalletNetwork::Regtest, WalletNetwork::Main);
+            let rows = super::super::transactions::get_transaction_history(
+                restored.path(),
+                WalletNetwork::Main,
+                None,
+                &restored.uuid,
+            )
+            .unwrap();
+            rename(WalletNetwork::Main, WalletNetwork::Regtest);
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.tx_kind, "vault_deposit");
+            assert_eq!(row.display_amount, amount);
             let (remaining, fee) =
                 quote_transparent(restored.path(), &restored.uuid, &restored.address, None)
                     .unwrap();
