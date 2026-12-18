@@ -498,7 +498,15 @@ fn independent_funding(
                 };
                 keys.push((branch, index.index(), pk.serialize()));
             }
-            Ok(Funding::Legacy { account, keys })
+            let change = signing_checks::legacy_change(&db, r, pczt)?;
+            if change.is_some() {
+                super::expose_legacy_change(path, r.durable_id)?;
+            }
+            Ok(Funding::Legacy {
+                account,
+                keys,
+                change,
+            })
         }
         "ironwood"
             if r.legacy.is_empty() && pczt.spends_ironwood_notes().map_err(|_| invalid)? =>

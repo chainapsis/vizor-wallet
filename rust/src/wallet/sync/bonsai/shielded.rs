@@ -342,6 +342,7 @@ pub(super) fn register(
             legacy: vec![],
             pq_keys: vec![],
             change_index: None,
+            legacy_change: None,
             #[cfg(feature = "bonsai-hardware")]
             shielding: None,
             tex: None,

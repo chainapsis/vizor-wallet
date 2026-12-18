@@ -326,6 +326,7 @@ struct Request {
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
     pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
     change_index: Option<u32>,
+    legacy_change: Option<(NonHardenedChildIndex, Zatoshis)>,
     #[cfg(feature = "bonsai-hardware")]
     shielding: Option<ledger::Shielding>,
     tex: Option<tex::Leg>,
@@ -1290,8 +1291,8 @@ fn plan(
         if source.selected.is_empty() {
             return Err("Not enough Quantum-Safe or transparent funds".into());
         }
-        // PQ inputs use the SDK's spent-key change. A legacy-only selection
-        // returns its remainder to an existing transparent input receiver.
+        // For legacy deposits the input gives us the right script size for a
+        // read-only quote. Reserve the actual change address only after selection.
         let change = source.selected.iter().find_map(|coin| match coin {
             SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
                 network: bonsai_network().network_type(),
@@ -1433,9 +1434,43 @@ fn plan(
         let (_, index) = external_pq_key(&origin).ok_or("Invalid PQ transparent change origin")?;
         change_index = Some(index);
     }
-    let durable_id = db
-        .reserve_pq_transparent_payment(id, &quote.pczt)
-        .map_err(error)?;
+    let (durable_id, quote, legacy_change) = if source_pool == "transparent"
+        && matches!(recipient, Destination::PqTransparent(_))
+        && quote.change_value.is_positive()
+    {
+        use zcash_client_sqlite::error::PqTransparentWalletError;
+        let (durable, payment, index) = db
+            .reserve_legacy_change_for_review(id, |address| {
+                let invalid = || PqTransparentWalletError::InvalidSigningRequest;
+                let payment = payment::propose(
+                    &bonsai_network(),
+                    height,
+                    &source.selected,
+                    &recipient,
+                    PaymentAmount::Exact(quote.recipient_value),
+                    Some(&Change::Legacy {
+                        network: bonsai_network().network_type(),
+                        address,
+                    }),
+                    &fee_rule,
+                )
+                .map_err(|_| invalid())?;
+                if payment.recipient_value != quote.recipient_value
+                    || payment.fee != quote.fee
+                    || payment.change_value != quote.change_value
+                {
+                    return Err(invalid().into());
+                }
+                Ok(payment)
+            })
+            .map_err(error)?;
+        (durable, payment, Some((index, quote.change_value)))
+    } else {
+        let durable = db
+            .reserve_pq_transparent_payment(id, &quote.pczt)
+            .map_err(error)?;
+        (durable, quote, None)
+    };
     draft.durable = Some(durable_id);
     let (handle, _) = match super::reserve_proposal_inputs(
         &mut db,
@@ -1465,6 +1500,7 @@ fn plan(
         legacy: source.legacy,
         pq_keys: source.pq_keys,
         change_index,
+        legacy_change,
         #[cfg(feature = "bonsai-hardware")]
         shielding: match recipient {
             Destination::Ironwood { address, .. } => Some(ledger::Shielding {
@@ -1703,6 +1739,16 @@ impl Drop for ExecutionClaim {
     }
 }
 
+// A hardware signer may keep a copy even if the user later cancels. Software
+// signing stays local until the SDK commits the signed payment and change together.
+fn expose_legacy_change(path: &str, durable_id: Uuid) -> Result<(), String> {
+    with_wallet_db_write_lock("bonsai.expose_legacy_change", || {
+        proposal_locks::require_active_session()?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+        db.expose_pq_transparent_change(durable_id).map_err(error)
+    })
+}
+
 pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
     let (network, path, durable_id) = {
         let mut requests = REQUESTS.lock().map_err(error)?;
@@ -1814,6 +1860,7 @@ impl ExecutionClaim {
             pczt.verify_spent_coins(&r.funding)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
+            signing_checks::legacy_change(db, r, &pczt)?;
             let mut signer = SeedPqSigner::new(&seed, &bonsai_network(), height).map_err(error)?;
             signing_checks::change(r, &pczt, &mut signer, &seed_fingerprint, index, height)?;
             let usk = UnifiedSpendingKey::from_seed(&bonsai_network(), seed.expose_secret(), index)
