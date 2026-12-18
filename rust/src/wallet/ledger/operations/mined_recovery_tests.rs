@@ -2093,6 +2093,17 @@ async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
 #[cfg(feature = "bonsai-hardware")]
 #[tokio::test]
 async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing() {
+    check_reviewed_recipient(206).await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test]
+async fn ledger_keeps_the_reviewed_recipient_when_sync_is_ahead_of_the_submission() {
+    check_reviewed_recipient(204).await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+async fn check_reviewed_recipient(server_height: u64) {
     use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
     use zcash_address::{ToAddress, ZcashAddress};
     use zcash_client_backend::data_api::WalletRead;
@@ -2148,7 +2159,7 @@ async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing
         .serialize()
         .unwrap();
     wallet.checkpoint("changed-tip", "send");
-    let server = CapturingLwd::start_for_bonsai(206).await;
+    let server = CapturingLwd::start_for_bonsai(server_height).await;
     *server.pq_branch.lock().unwrap() = branch.raw();
     let result = broadcast(
         &wallet.path,
@@ -2169,6 +2180,16 @@ async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing
         .unwrap()
         .flatten();
     assert_eq!(saved.as_deref(), Some(recipient.as_str()));
+    let db = crate::wallet::db::open_wallet_db_with_timeout(
+        &wallet.path,
+        network,
+        WALLET_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    assert_eq!(
+        db.chain_height().unwrap().map(u32::from),
+        Some(205.max(server_height as u32))
+    );
 }
 
 #[cfg(feature = "bonsai-regtest")]
