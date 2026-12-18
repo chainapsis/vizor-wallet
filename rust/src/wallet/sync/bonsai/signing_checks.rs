@@ -2,7 +2,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-/// Only the reserved internal key can identify change in a legacy deposit.
+/// Verify legacy change and return a derivation for reserved internal change only.
 pub(super) fn legacy_change(
     db: &WalletDatabase,
     request: &Request,
@@ -10,7 +10,7 @@ pub(super) fn legacy_change(
 ) -> Result<Option<(u32, [u8; 33])>, String> {
     let invalid = "Unexpected transparent change in the reviewed payment";
     let outputs = pczt.transparent().outputs();
-    let Some((index, amount)) = request.legacy_change else {
+    let Some(change) = request.legacy_change else {
         if !request.legacy.is_empty()
             && request.pq_keys.is_empty()
             && !pczt.pq_transparent().outputs().is_empty()
@@ -23,22 +23,42 @@ pub(super) fn legacy_change(
     let [output] = outputs.as_slice() else {
         return Err(invalid.into());
     };
+    let address =
+        transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
+            .ok_or(invalid)?;
+    let (scope, index, amount) = match change {
+        LegacyChange::Internal(index, amount) => (TransparentKeyScope::INTERNAL, index, amount),
+        #[cfg(feature = "bonsai-hardware")]
+        LegacyChange::KeystoneInput(amount) => {
+            let &(scope, index) = request.legacy.first().ok_or(invalid)?;
+            let input = pczt.transparent().inputs().first().ok_or(invalid)?;
+            if !keystone::is_keystone(db, request.account)?
+                || !pczt.pq_transparent().inputs().is_empty()
+                || pczt.pq_transparent().outputs().is_empty()
+                || transparent::address::TransparentAddress::from_script_from_chain(
+                    input.script_pubkey(),
+                ) != Some(address)
+            {
+                return Err(invalid.into());
+            }
+            (scope, index, amount)
+        }
+    };
     let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
     let key = viewing
         .get(&request.account)
         .and_then(|v| v.p2pkh())
         .ok_or(invalid)?
-        .derive_address_pubkey(TransparentKeyScope::INTERNAL, index)
+        .derive_address_pubkey(scope, index)
         .map_err(error)?;
     let expected = transparent::address::TransparentAddress::from_pubkey(&key);
-    if transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
-        != Some(expected)
+    if address != expected
         || output.value().into_u64() != amount.into_u64()
         || !output.bip32_derivation().is_empty()
     {
         return Err(invalid.into());
     }
-    Ok(Some((index.index(), key.serialize())))
+    Ok(matches!(change, LegacyChange::Internal(..)).then(|| (index.index(), key.serialize())))
 }
 
 pub(super) fn inputs(path: &str, request: &Request, pczt: &Pczt) -> Result<(), String> {

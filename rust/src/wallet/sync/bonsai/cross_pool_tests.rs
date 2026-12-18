@@ -259,7 +259,7 @@ async fn check_transparent_funding(version: &str) {
     .await
     .unwrap();
     assert_eq!(result.status, "broadcasted", "{:?}", result.message);
-    ledger::tests::assert_internal_change(&f, r.legacy_change.unwrap().0.index());
+    ledger::tests::assert_internal_change(&f, internal_change_index(&r).index());
     assert_eq!(server.peers_for("/SendTransaction").len(), 1);
 }
 
