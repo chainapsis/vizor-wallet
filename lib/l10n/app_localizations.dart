@@ -3812,6 +3812,18 @@ abstract class AppLocalizations {
   /// **'Stay awake to sync?'**
   String get homeKeepAwakeTitle;
 
+  /// Home toast after the Keystone public keys have been shared and the Post-quantum receive address is available.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Post-quantum address is ready.'**
+  String get homeKeystoneAddressReady;
+
+  /// Secondary button below Receive your first ZEC on Home. Opens the Keystone public key QR exchange to set up a Post-quantum receive address.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up Post-quantum address'**
+  String get homeKeystoneAddressSetup;
+
   /// Ledger shield dialog error when the device refused a later round; earlier rounds were already broadcast.
   ///
   /// In en, this message translates to:

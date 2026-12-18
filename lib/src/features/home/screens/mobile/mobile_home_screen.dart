@@ -3,6 +3,7 @@ import '../../widgets/home_pool_action_label.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
+import '../../widgets/home_keystone_address_setup.dart';
 import '../../widgets/post_quantum_home.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -1174,7 +1175,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                           ? () => duringAppReviewBusy(ref, _openPay)
                           : null,
                     )
-                  else
+                  else ...[
                     AppButton(
                       // Same key as the funded-state Receive button — only one
                       // of the two renders at a time.
@@ -1190,6 +1191,10 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    HomeKeystoneAddressSetup(
+                      height: _mobileHomeActionButtonHeight(context),
+                    ),
+                  ],
                 ],
               ),
               balanceText: !sync.hasDisplayBalance

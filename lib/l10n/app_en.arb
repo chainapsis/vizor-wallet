@@ -2912,6 +2912,14 @@
   "@homeKeepAwakeTitle": {
     "description": "Title of the mobile Home sheet that offers to keep the screen awake while the wallet syncs."
   },
+  "homeKeystoneAddressReady": "Your Post-quantum address is ready.",
+  "@homeKeystoneAddressReady": {
+    "description": "Home toast after the Keystone public keys have been shared and the Post-quantum receive address is available."
+  },
+  "homeKeystoneAddressSetup": "Set up Post-quantum address",
+  "@homeKeystoneAddressSetup": {
+    "description": "Secondary button below Receive your first ZEC on Home. Opens the Keystone public key QR exchange to set up a Post-quantum receive address."
+  },
   "homeLedgerApprovalNotAccepted": "Your Ledger couldn’t accept this approval. Earlier approvals were already sent.",
   "@homeLedgerApprovalNotAccepted": {
     "description": "Ledger shield dialog error when the device refused a later round; earlier rounds were already broadcast."

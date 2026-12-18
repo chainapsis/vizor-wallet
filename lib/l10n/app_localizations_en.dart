@@ -2197,6 +2197,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeKeepAwakeTitle => 'Stay awake to sync?';
 
   @override
+  String get homeKeystoneAddressReady => 'Your Post-quantum address is ready.';
+
+  @override
+  String get homeKeystoneAddressSetup => 'Set up Post-quantum address';
+
+  @override
   String get homeLedgerApprovalNotAccepted =>
       'Your Ledger couldn’t accept this approval. Earlier approvals were already sent.';
 

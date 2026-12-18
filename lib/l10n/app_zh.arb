@@ -613,6 +613,8 @@
   "homeKeepAwakeLockNote": "1 分钟无操作后应用会锁定，同步仍会在锁定状态下继续。",
   "homeKeepAwakeSettingsNote": "你可以随时在设置中更改。",
   "homeKeepAwakeTitle": "同步时保持屏幕常亮？",
+  "homeKeystoneAddressReady": "Post-quantum 地址已就绪。",
+  "homeKeystoneAddressSetup": "设置 Post-quantum 地址",
   "homeLedgerApprovalNotAccepted": "你的 Ledger 无法接受此次批准。之前的批准已发送。",
   "homeLedgerBroadcastNotStored": "隐私转换交易已到达网络，但未保存在本地。在同步确认之前，请勿重试。",
   "homeLedgerBroadcastUnknown": "隐私转换交易可能已到达网络。重试前请先查看活动记录。",

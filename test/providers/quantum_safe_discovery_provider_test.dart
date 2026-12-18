@@ -664,9 +664,20 @@ void main() {
           .reportFollowupUpdated();
       await Future<void>.delayed(Duration.zero);
       expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+      final sync = c.read(syncProvider.notifier) as FakeSyncNotifier;
+      sync.emit(SyncState(accountUuid: 'a', isSyncing: true));
+      sync.emit(SyncState(accountUuid: 'a', isSyncComplete: true));
+      await Future<void>.delayed(Duration.zero);
+      sync.reportFollowupUpdated();
+      await Future<void>.delayed(Duration.zero);
+      expect(api.calls, 2, reason: 'Only sharing keys can unblock discovery');
       c.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
       await Future<void>.delayed(Duration.zero);
       expect(c.read(provider).error, isA<KeystoneBonsaiKeysNeeded>());
+      api.cachedAddress = 'ready';
+      sync.reportFollowupUpdated();
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).requireValue, 'ready');
     },
   );
 }

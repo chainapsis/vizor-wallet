@@ -4413,6 +4413,19 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-home-keystone-address-setup',
+    description: 'Empty Keystone Home awaiting Post-quantum public keys',
+    builder: buildHomeKeystoneAddressSetupUseCase,
+    platform: TargetPlatform.macOS,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-keystone-address-setup',
+    description: 'Empty Keystone Home awaiting Post-quantum public keys',
+    builder: buildHomeKeystoneAddressSetupUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-home-no-balance',
     description: 'Mobile home with no balance or activity',
     builder: buildMobileHomeNoBalanceUseCase,
