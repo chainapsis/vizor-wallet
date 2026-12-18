@@ -2255,7 +2255,7 @@ async fn refresh_utxos(
             store_then_mark_transparent_refreshes(
                 downloaded,
                 |downloaded| {
-                    store_transparent_outputs(db, downloaded)?;
+                    store_transparent_outputs(db, downloaded, tip_height)?;
                     // Outputs already received are stored, but a group answered
                     // after a transition does not advance refresh metadata, so
                     // a later pass under the new policy re-covers it.
@@ -2488,9 +2488,12 @@ fn store_then_mark_transparent_refreshes<T, E>(
     Ok(())
 }
 
+/// Stores the outputs a UTXO refresh returned, each as observed unspent
+/// through `checked_at`, the tip the refresh was asked against.
 fn store_transparent_outputs(
     db: &mut WalletDatabase,
     downloaded: &[DownloadedTransparentRefresh],
+    checked_at: BlockHeight,
 ) -> Result<(), SyncError> {
     if downloaded.iter().all(|batch| batch.outputs.is_empty()) {
         return Ok(());
@@ -2500,7 +2503,7 @@ fn store_transparent_outputs(
         db.transactionally(|tx_db| -> Result<(), SqliteClientError> {
             for batch in downloaded {
                 for output in &batch.outputs {
-                    tx_db.put_received_transparent_utxo(output)?;
+                    tx_db.put_received_transparent_utxo_checked_at(output, checked_at)?;
                     // The UTXO RPC does not provide full transaction data. Fetch it
                     // once through enhancement so the backend registers spend
                     // detection (and recognizes coinbase outputs) before we rely

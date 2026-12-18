@@ -7,7 +7,12 @@ import '../../activity/transaction_completeness.dart';
 /// as such, an explicit unavailable state, or a stopped private recovery with
 /// what the user can do about it. Unknown funds never read as 0.
 class TransparentBalanceDisplay {
-  const TransparentBalanceDisplay._(this.amount, this.authority, [this.stop]);
+  const TransparentBalanceDisplay._(
+    this.amount,
+    this.authority, [
+    this.stop,
+    this.catchingUp = false,
+  ]);
 
   factory TransparentBalanceDisplay.of(SyncState sync) {
     return switch (sync.transparentAuthority) {
@@ -16,6 +21,8 @@ class TransparentBalanceDisplay {
         TransparentBalanceDisplay._(
           sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.current,
+          null,
+          sync.shieldTransparentCatchingUp,
         ),
       rust_sync.TransparentBalanceAuthority.lastKnown =>
         TransparentBalanceDisplay._(
@@ -44,6 +51,10 @@ class TransparentBalanceDisplay {
   /// Why private recovery stopped, when [authority] is `stopped`.
   final rust_sync.TransparentStopReason? stop;
 
+  /// Whether a `current` amount waits only for Vizor to see it still unspent
+  /// at the latest block before it can be shielded.
+  final bool catchingUp;
+
   /// Whether Home shows the transparent row. An unknown balance or a stopped
   /// recovery is shown so the user sees that transparent funds are
   /// unavailable.
@@ -67,10 +78,10 @@ class TransparentBalanceDisplay {
         },
       };
 
-  /// Why recovery stopped and what the user can do about it, or null when it
-  /// has not stopped.
+  /// Why recovery stopped and what the user can do about it, why Shield is
+  /// waiting, or null when neither applies.
   String? hint(AppLocalizations l10n) => switch (stop) {
     final stop? => transparentStopHint(l10n, stop),
-    null => null,
+    null => catchingUp ? l10n.homeTransparentCatchingUp : null,
   };
 }

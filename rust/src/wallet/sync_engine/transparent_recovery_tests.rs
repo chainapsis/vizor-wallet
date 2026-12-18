@@ -69,6 +69,17 @@ pub(super) fn downloaded(
     }
 }
 
+/// Stores `batches` as a UTXO refresh asked against the wallet's own tip
+/// does. Without a tip the library records no observation at any height.
+pub(super) fn store_at_tip(db: &mut WalletDatabase, batches: &[DownloadedTransparentRefresh]) {
+    use zcash_client_backend::data_api::WalletRead;
+    let tip = db
+        .chain_height()
+        .unwrap()
+        .unwrap_or(BlockHeight::from_u32(0));
+    store_transparent_outputs(db, batches, tip).unwrap();
+}
+
 #[test]
 fn pre_sapling_external_and_internal_outputs_survive_retry_and_track_external_spends() {
     let dir = tempfile::tempdir().unwrap();
@@ -90,13 +101,13 @@ fn pre_sapling_external_and_internal_outputs_survive_retry_and_track_external_sp
         let address = TransparentAddress::decode(&network, address).unwrap();
         let tx = legacy_transaction(OutPoint::new([index as u8 + 1; 32], 0), address, 1_000_000);
         let batches = vec![downloaded(&uuid, &tx, 100)];
-        store_transparent_outputs(&mut db, &batches).unwrap();
-        store_transparent_outputs(&mut db, &batches).unwrap();
+        store_at_tip(&mut db, &batches);
+        store_at_tip(&mut db, &batches);
         assert!(has_public_payload_work(&mut db, tx.txid()));
         // The real enhancement handler feeds the full transaction here.
         decrypt_and_store_transaction(&network, &mut db, &tx, Some(BlockHeight::from_u32(100)))
             .unwrap();
-        store_transparent_outputs(&mut db, &batches).unwrap();
+        store_at_tip(&mut db, &batches);
         assert!(
             !has_public_payload_work(&mut db, tx.txid()),
             "known transaction bytes must not be fetched again"
@@ -235,7 +246,7 @@ fn internal_interval_reduces_utxo_frequency_without_suppressing_spend_history() 
         .iter()
         .map(|tx| downloaded(&uuid, tx, 100))
         .collect();
-    store_transparent_outputs(&mut db, &downloaded).unwrap();
+    store_at_tip(&mut db, &downloaded);
     for tx in &receipts {
         decrypt_and_store_transaction(&network, &mut db, tx, Some(BlockHeight::from_u32(100)))
             .unwrap();
@@ -336,7 +347,7 @@ fn address_history_real_utxo_queue_coalesces_and_advances_after_storage() {
     let mut receipts = Vec::new();
     for index in 1..=10 {
         let tx = legacy_transaction(OutPoint::new([index; 32], 0), address, 1_000_000);
-        store_transparent_outputs(&mut db, &[downloaded(&uuid, &tx, 100)]).unwrap();
+        store_at_tip(&mut db, &[downloaded(&uuid, &tx, 100)]);
         decrypt_and_store_transaction(&network, &mut db, &tx, Some(BlockHeight::from_u32(100)))
             .unwrap();
         receipts.push(tx);
@@ -398,7 +409,7 @@ async fn checkpoint_drains_parent_payload_discovered_by_address_history() {
     let address = TransparentAddress::decode(&network, &address).unwrap();
     let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
     let receipt = legacy_transaction(OutPoint::new([1; 32], 0), address, 1_000_000);
-    store_transparent_outputs(&mut db, &[downloaded(&uuid, &receipt, 100)]).unwrap();
+    store_at_tip(&mut db, &[downloaded(&uuid, &receipt, 100)]);
     decrypt_and_store_transaction(
         &network,
         &mut db,
@@ -529,7 +540,7 @@ fn public_rewind_fixture(corrupt_cache: bool) {
             downloaded(&uuid, &tx, 2_000_200)
         })
         .collect();
-    store_transparent_outputs(&mut db, &batches).unwrap();
+    store_at_tip(&mut db, &batches);
     let planned = transparent_receive_cache::plan_external_utxo_refresh(
         path, network, &uuid, &external, birthday, birthday, 20, 20,
     )
@@ -629,8 +640,8 @@ fn public_rewind_fixture(corrupt_cache: bool) {
     let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
     db.update_chain_tip(BlockHeight::from_u32(tip)).unwrap();
     // Replayed UTXO responses restore mined state without duplicate outputs.
-    store_transparent_outputs(&mut db, &batches).unwrap();
-    store_transparent_outputs(&mut db, &batches).unwrap();
+    store_at_tip(&mut db, &batches);
+    store_at_tip(&mut db, &batches);
     let counts: (i64,i64) = conn.query_row("SELECT COUNT(*), COUNT(t.mined_height) FROM transparent_received_outputs u JOIN transactions t ON t.id_tx=u.transaction_id", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(counts, (2, 2));
 }
@@ -675,7 +686,7 @@ fn scan_enhancement_restores_shared_send_after_account_reimport() {
     let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
     db.update_chain_tip(BlockHeight::from_u32(2_000_100))
         .unwrap();
-    store_transparent_outputs(&mut db, &[downloaded(&sender, &funding, 2_000_001)]).unwrap();
+    store_at_tip(&mut db, &[downloaded(&sender, &funding, 2_000_001)]);
     decrypt_and_store_transaction(&network, &mut db, &funding, Some(2_000_001u32.into())).unwrap();
     decrypt_and_store_transaction(&network, &mut db, &payment, Some(2_000_010u32.into())).unwrap();
     drop(db);
@@ -702,7 +713,7 @@ fn scan_enhancement_restores_shared_send_after_account_reimport() {
     let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
     // Rescanning first rediscovers the sender's funding input. The shared
     // payment's raw bytes survived deletion, but its sender metadata did not.
-    store_transparent_outputs(&mut db, &[downloaded(&reimported, &funding, 2_000_001)]).unwrap();
+    store_at_tip(&mut db, &[downloaded(&reimported, &funding, 2_000_001)]);
     decrypt_and_store_transaction(&network, &mut db, &funding, Some(2_000_001u32.into())).unwrap();
     assert_eq!(sent_amount(&reimported), 0);
     assert!(!has_public_payload_work(&mut db, payment.txid()));
@@ -774,7 +785,7 @@ mod private_transparent_policy {
                 *recipient,
                 1_000_000,
             );
-            store_transparent_outputs(&mut db, &[downloaded(&uuid, &receipt, 100)]).unwrap();
+            store_at_tip(&mut db, &[downloaded(&uuid, &receipt, 100)]);
             decrypt_and_store_transaction(
                 &network,
                 &mut db,

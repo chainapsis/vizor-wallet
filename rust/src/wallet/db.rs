@@ -210,10 +210,13 @@ pub(crate) fn open_wallet_db_readonly_with_timeout(
 /// unconfigured handle. A wallet that durably requires private recovery keeps
 /// it even when this build selects a weaker mode: the library resolves every
 /// read under the durable policy, including one applied after the handle
-/// opened.
+/// opened. Under a public mode, a transparent coin is an input only once it
+/// was observed unspent through the block before the target, so a coin spent
+/// elsewhere while the wallet was not looking is never offered.
 fn wallet_db(conn: rusqlite::Connection, db_path: &str, network: WalletNetwork) -> WalletDatabase {
     WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true)
         .with_enhance_pir_session(enhance_pir_session(db_path))
         .with_transparent_pir_session(transparent_pir_session(db_path))
 }
@@ -269,6 +272,7 @@ pub(crate) fn wallet_db_on<'c>(
 ) -> WalletDb<&'c rusqlite::Connection, WalletNetwork, SystemClock, OsRng> {
     WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true)
         .with_transparent_pir_session(transparent_pir_session(db_path))
 }
 
