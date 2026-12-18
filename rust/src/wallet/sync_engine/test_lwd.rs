@@ -45,6 +45,44 @@ pub(crate) struct CapturingLwd {
     server: tokio::task::JoinHandle<()>,
 }
 
+/// A complete payment encoding for route checks. The test server never verifies signatures.
+pub(crate) fn v5_payment(branch_id: u32) -> Vec<u8> {
+    use transparent::{
+        address::Script,
+        bundle::{self, OutPoint, TxIn, TxOut},
+    };
+    use zcash_primitives::transaction::{Authorized, TransactionData, TxVersion};
+    use zcash_protocol::{consensus::BranchId, value::Zatoshis};
+
+    let tx = TransactionData::<Authorized>::from_parts(
+        TxVersion::V5,
+        BranchId::Nu8,
+        0,
+        3_685_030.into(),
+        Some(bundle::Bundle {
+            vin: vec![TxIn::from_parts(
+                OutPoint::new([1; 32], 0),
+                Script::default(),
+                u32::MAX,
+            )],
+            vout: vec![TxOut::new(
+                Zatoshis::from_u64(1).unwrap(),
+                Script::default(),
+            )],
+            authorization: bundle::Authorized,
+        }),
+        None,
+        None,
+        None,
+    )
+    .freeze()
+    .unwrap();
+    let mut raw = Vec::new();
+    tx.write(&mut raw).unwrap();
+    raw[8..12].copy_from_slice(&branch_id.to_le_bytes());
+    raw
+}
+
 impl CapturingLwd {
     /// Holds each response to `rpc` asynchronously until its gate is released.
     pub(crate) fn hold_responses(&self, rpc: &'static str) -> Arc<tokio::sync::Notify> {
@@ -389,15 +427,6 @@ impl CapturingLwd {
                                     };
                                     grpc.header("grpc-status", "0")
                                         .body(Full::new(grpc_frame(&message)))
-                                } else if path.ends_with("/GetLightdInfo") && pq {
-                                    // The Bonsai fixtures speak for the Bonsai regtest chain.
-                                    grpc.header("grpc-status", "0").body(Full::new(grpc_frame(
-                                        &LightdInfo {
-                                            chain_name: "regtest".to_string(),
-                                            pq_transparent_support: true,
-                                            ..Default::default()
-                                        },
-                                    )))
                                 } else if path.ends_with("/GetLightdInfo") {
                                     let chain_name = match network {
                                         WalletNetwork::Main => "main",
@@ -421,7 +450,16 @@ impl CapturingLwd {
                                         &LightdInfo {
                                             chain_name: chain_name.to_string(),
                                             block_height: tip_height,
-                                            consensus_branch_id,
+                                            consensus_branch_id: if pq {
+                                                format!(
+                                                    "{:08x}",
+                                                    u32::from(
+                                                        zcash_protocol::consensus::BranchId::Nu8
+                                                    )
+                                                )
+                                            } else {
+                                                consensus_branch_id
+                                            },
                                             pq_transparent_support: pq,
                                             ..Default::default()
                                         },
