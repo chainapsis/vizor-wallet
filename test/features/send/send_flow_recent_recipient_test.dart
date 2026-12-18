@@ -385,7 +385,13 @@ void main() {
         _fundingTxid,
         _paymentTxid,
       ),
-      // The second transaction could not be handed off, so Rust names only one.
+      (
+        'pending_broadcast',
+        [_fundingTxid, _paymentTxid],
+        _fundingTxid,
+        _paymentTxid,
+      ),
+      // An incomplete result must never identify the funding leg as payment.
       ('partial_broadcast', [_fundingTxid], _fundingTxid, null),
       ('pending_broadcast', [_fundingTxid], _fundingTxid, null),
     ]) {

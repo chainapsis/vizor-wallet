@@ -827,9 +827,13 @@ void main() {
     }
   }
 
-  for (final optIn in [false, true]) {
+  for (final (optIn, status) in [
+    for (final optIn in [false, true])
+      for (final status in ['pending_broadcast', 'partial_broadcast'])
+        (optIn, status),
+  ]) {
     testWidgets('Keystone Vault waits for the second transaction '
-        '(${optIn ? "Withdraw and send" : "TEX"})', (tester) async {
+        '(${optIn ? "Withdraw and send" : "TEX"}, $status)', (tester) async {
       final args = _reviewArgs(
         address: optIn ? _transparentAddress : _texAddress,
         addressType: optIn ? 'transparent' : 'tex',
@@ -837,11 +841,15 @@ void main() {
         fundingPool: 'quantum_safe_only',
       );
       expect(args.vaultTex, isTrue);
-      rustApi.executeResult = const ExecuteProposalResult(
-        notices: [],
+      final partial = status == 'partial_broadcast';
+      final retry = partial
+          ? testL10n.sendBroadcastPartial
+          : testL10n.sendBroadcastLocalRetry;
+      rustApi.executeResult = ExecuteProposalResult(
+        notices: const [],
         txids: '$_txid,$_secondTxid',
-        status: 'partial_broadcast',
-        broadcastedCount: 1,
+        status: status,
+        broadcastedCount: partial ? 1 : 0,
         totalCount: 2,
       );
       await _setDesktopViewport(tester);
@@ -867,10 +875,12 @@ void main() {
         listen: false,
       ).read(pendingActivityEvidenceProvider.notifier);
 
+      expect(find.text(retry), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isFalse);
       evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
       await tester.pump();
       await tester.pump();
-      expect(find.text(testL10n.sendBroadcastPartial), findsOneWidget);
+      expect(find.text(retry), findsOneWidget);
       expect(find.text(truncatedTxid(_txid)), findsOneWidget);
       expect(find.text(truncatedTxid(_secondTxid)), findsNothing);
       expect(_sendStatusTerminal(tester), isFalse);
@@ -881,7 +891,7 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      expect(find.text(testL10n.sendBroadcastPartial), findsNothing);
+      expect(find.text(retry), findsNothing);
       expect(find.text(truncatedTxid(_secondTxid)), findsOneWidget);
       expect(find.text(truncatedTxid(_txid)), findsNothing);
       expect(find.text('Sent successfully'), findsOneWidget);
