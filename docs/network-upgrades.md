@@ -187,12 +187,13 @@ write leaves the Ledger checkpoint available for recovery. Keystone keeps
 the signed pair on the retry screen so the user can retry after sync without
 scanning the signatures again.
 
-If the server accepts the TEX funding
-transaction and the next check fails in the same batch, Vizor reports partial
-success. A temporary lookup failure leaves both signed transactions in the
-wallet for sync to retry. If the payment expired or its branch permanently
-changed, only the funding transaction is stored. Discovery runs before
-the wallet reserves the SQLite writer for submission.
+After the server accepts TEX funding, Ledger keeps both signed rounds pending
+if the branch changes or the final server reply needed for storage cannot be
+confirmed, including when a block arrives between reads. Recovery can then
+submit the original payment without another signature. Other temporary lookup failures
+leave both signed rounds available for sync to retry. An expired payment
+leaves only funding stored. Discovery runs before the wallet reserves the
+SQLite writer for submission.
 
 ## Swaps and Gift Cards
 

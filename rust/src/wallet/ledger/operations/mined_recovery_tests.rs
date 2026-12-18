@@ -360,6 +360,9 @@ impl Wallet {
 #[derive(Clone)]
 struct Lightwalletd {
     tip: u64,
+    // Override only GetLightdInfo, independently of any cached GetLatestBlock.
+    branch: Arc<Mutex<Option<u32>>>,
+    info_heights: Arc<Mutex<Vec<u64>>>,
     /// Tips served before [`Self::tip`], one per request.
     next_tips: Arc<Mutex<Vec<u64>>>,
     probe_writer: Arc<Mutex<Option<String>>>,
@@ -416,6 +419,14 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                     }
                 };
                 if req.uri().path().ends_with("/GetLightdInfo") {
+                    let height = {
+                        let mut heights = this.info_heights.lock().unwrap();
+                        if heights.is_empty() {
+                            height
+                        } else {
+                            heights.remove(0)
+                        }
+                    };
                     let consensus_branch_id = u32::try_from(height)
                         .ok()
                         .filter(|&h| h > 0)
@@ -424,7 +435,10 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                                 &WalletNetwork::Regtest,
                                 zcash_protocol::consensus::BlockHeight::from_u32(h),
                             );
-                            format!("{:08x}", u32::from(branch))
+                            format!(
+                                "{:08x}",
+                                this.branch.lock().unwrap().unwrap_or(u32::from(branch))
+                            )
                         })
                         .unwrap_or_default();
                     zcash_client_backend::proto::service::LightdInfo {
@@ -505,6 +519,8 @@ async fn server(
     let url = format!("http://{}", listener.local_addr().unwrap());
     let service = Lightwalletd {
         tip,
+        branch: Default::default(),
+        info_heights: Default::default(),
         next_tips: Default::default(),
         probe_writer: Default::default(),
         tip_unavailable: Default::default(),
@@ -2043,6 +2059,57 @@ async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing
         .unwrap()
         .flatten();
     assert_eq!(saved.as_deref(), Some(recipient.as_str()));
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn ledger_retries_the_signed_tex_payment_when_the_storage_observation_goes_stale() {
+    use crate::wallet::network;
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let network = WalletNetwork::Regtest;
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let wallet = Wallet::funded_on_branch(true, Some(branch));
+    wallet.checkpoint("tex", "send");
+    let (url, service, handle) = server(205, 0).await;
+    *service.branch.lock().unwrap() = Some(branch.raw());
+    // Initial selection, funding selection and storage, then payment selection.
+    // A new block arrives just before the payment's storage observation.
+    *service.info_heights.lock().unwrap() = vec![205, 205, 205, 205, 206];
+    let retry = || broadcast(&wallet.path, &url, network, "tex", None, None);
+    let pending = retry().await.unwrap();
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone()]
+    );
+    assert_eq!(pending.status, "pending_broadcast");
+    assert!(!pending.requires_ack);
+    assert_eq!(
+        list(&wallet.path, network, None).unwrap()[0].state,
+        STATE_SIGNED_PENDING_BROADCAST
+    );
+
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    assert_eq!(
+        conn.execute(
+            "UPDATE transactions SET mined_height=205 WHERE txid=?1 AND raw=?2",
+            rusqlite::params![wallet.signed[0].tx.txid().as_ref(), &wallet.signed[0].raw],
+        )
+        .unwrap(),
+        1
+    );
+    let result = retry().await.unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(result.txid, pending.txid);
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+    );
+    assert!(list(&wallet.path, network, None).unwrap().is_empty());
+    handle.abort();
 }
 
 #[cfg(feature = "bonsai-regtest")]
