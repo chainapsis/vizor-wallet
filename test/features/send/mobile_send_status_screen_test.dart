@@ -933,17 +933,41 @@ void main() {
     );
   }
 
-  for (final (vault, known, mined) in [
-    (true, true, false),
-    (true, true, true),
-    (true, false, true),
-    (false, true, false),
-    (false, true, true),
+  for (final (vault, optIn, known, mined) in [
+    for (final optIn in [false, true]) ...[
+      (true, optIn, true, false),
+      (true, optIn, true, true),
+      (true, optIn, false, true),
+      (false, optIn, true, false),
+      (false, optIn, true, true),
+    ],
   ]) {
-    testWidgets('a queued TEX payment waits for its second transaction '
+    final target = !optIn
+        ? 'TEX'
+        : vault
+        ? 'Withdraw and send'
+        : 'Unshield and send';
+    testWidgets('a queued $target payment waits for its second transaction '
         '(vault=$vault, known=$known, mined=$mined)', (tester) async {
+      const texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
+      final args = SendReviewArgs(
+        proposalId: _args.proposalId,
+        sendFlowId: _args.sendFlowId,
+        proposalAccountUuid: _args.proposalAccountUuid,
+        address: optIn ? 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC' : texAddress,
+        addressType: optIn ? 'transparent' : 'tex',
+        requiresTransparentInputs: optIn,
+        texAddress: optIn ? texAddress : null,
+        fundingPool: vault ? 'quantum_safe_only' : 'shielded_only',
+        amountZatoshi: _args.amountZatoshi,
+        feeZatoshi: _args.feeZatoshi,
+        needsSaplingParams: false,
+      );
+      expect(args.vaultTex, vault);
+      expect(args.usesTexFlow, !vault);
       await tester.pumpWidget(
         _app(
+          args: args,
           broadcastRunner: _runner(
             Future.value(
               SendBroadcastOutcome(

@@ -827,13 +827,22 @@ void main() {
     }
   }
 
-  testWidgets(
-    'a queued Keystone TEX payment waits for its second transaction',
-    (tester) async {
+  for (final optIn in [false, true]) {
+    testWidgets('Keystone Vault waits for the second transaction '
+        '(${optIn ? "Withdraw and send" : "TEX"})', (tester) async {
       final args = _reviewArgs(
-        address: _texAddress,
-        addressType: 'tex',
+        address: optIn ? _transparentAddress : _texAddress,
+        addressType: optIn ? 'transparent' : 'tex',
+        requiresTransparentInputs: optIn,
         fundingPool: 'quantum_safe_only',
+      );
+      expect(args.vaultTex, isTrue);
+      rustApi.executeResult = const ExecuteProposalResult(
+        notices: [],
+        txids: '$_txid,$_secondTxid',
+        status: 'partial_broadcast',
+        broadcastedCount: 1,
+        totalCount: 2,
       );
       await _setDesktopViewport(tester);
       await tester.pumpWidget(
@@ -846,25 +855,9 @@ void main() {
             pcztWithProofs: const [],
             pcztWithSignatures: const [
               [1],
+              [2],
             ],
           ),
-          broadcastRunner:
-              ({
-                required ref,
-                required l10n,
-                required args,
-                keystone,
-                ledger,
-                required confirmSaplingParamsDownload,
-                shouldAbort,
-              }) async => const SendBroadcastOutcome(
-                phase: SendBroadcastPhase.pendingBroadcast,
-                proposalConsumed: true,
-                txid: _txid,
-                paymentTxid: _secondTxid,
-                activityTxid: _txid,
-                statusMessage: 'Some transactions were broadcast.',
-              ),
         ),
       );
       await tester.pump();
@@ -877,8 +870,9 @@ void main() {
       evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
       await tester.pump();
       await tester.pump();
-      expect(find.textContaining('Some transactions were'), findsOneWidget);
+      expect(find.text(testL10n.sendBroadcastPartial), findsOneWidget);
       expect(find.text(truncatedTxid(_txid)), findsOneWidget);
+      expect(find.text(truncatedTxid(_secondTxid)), findsNothing);
       expect(_sendStatusTerminal(tester), isFalse);
 
       evidence.observe(
@@ -887,12 +881,14 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
-      expect(find.textContaining('Some transactions were'), findsNothing);
+      expect(find.text(testL10n.sendBroadcastPartial), findsNothing);
       expect(find.text(truncatedTxid(_secondTxid)), findsOneWidget);
       expect(find.text(truncatedTxid(_txid)), findsNothing);
+      expect(find.text('Sent successfully'), findsOneWidget);
+      expect(find.text(truncatedAddress(args.address)), findsOneWidget);
       expect(_sendStatusTerminal(tester), isTrue);
-    },
-  );
+    });
+  }
 
   for (final (kind, pending, done, destination) in [
     (
@@ -1797,6 +1793,7 @@ const _secondTxid =
 const _address =
     'u1tvg4akwn3gk64h6dfe0000000000000000005j3eds7qfhzek6scgcn8fh5';
 
+const _transparentAddress = 't1VmmGiyjVNeCjxDZzg7vZmd99WyzVby9yC';
 const _texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 
 Future<void> _setDesktopViewport(WidgetTester tester) async {
@@ -2017,6 +2014,7 @@ SendReviewArgs _reviewArgs({
   String? fundingPool,
   String address = _address,
   String addressType = 'unified',
+  bool requiresTransparentInputs = false,
   String? memo,
   bool needsSaplingParams = false,
   SendFlowKind flowKind = SendFlowKind.send,
@@ -2028,6 +2026,8 @@ SendReviewArgs _reviewArgs({
     proposalAccountUuid: 'test-account',
     address: address,
     addressType: addressType,
+    requiresTransparentInputs: requiresTransparentInputs,
+    texAddress: requiresTransparentInputs ? _texAddress : null,
     amountZatoshi: BigInt.from(1512000000),
     feeZatoshi: BigInt.from(12000),
     needsSaplingParams: needsSaplingParams,
