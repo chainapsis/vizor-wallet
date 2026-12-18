@@ -1264,8 +1264,23 @@ async fn keystone_shielding_while_spend_history_is_pending() {
         .unwrap();
     assert!(error.message.contains("sync"), "{error}");
 
-    // Completed history without a spend makes this same output eligible.
+    // Even completed history needs the scanned block to establish which chain we saw.
     db.notify_address_checked(request, tip).unwrap();
+    let missing = sync::create_shield_transparent_pczt(path, &lwd.url, network, &uuid, "unscanned")
+        .await
+        .err()
+        .expect("the wallet has not scanned this block yet");
+    assert!(missing.message.contains("sync"), "{missing}");
+    let record_block = |height: u32| {
+        open_wallet_raw_conn_with_timeout(path, SYNC_DB_BUSY_TIMEOUT)
+            .unwrap()
+            .execute(
+                "INSERT INTO blocks(height, hash, time, sapling_tree) VALUES (?1, zeroblob(32), 0, X'')",
+                [height],
+            )
+            .unwrap();
+    };
+    record_block(height);
     assert!(
         sync::get_shield_transparent_status(path, network, &uuid)
             .unwrap()
@@ -1278,7 +1293,23 @@ async fn keystone_shielding_while_spend_history_is_pending() {
         .unwrap();
     assert!(error.message.contains("sync"), "{error}");
 
-    for (proposal_server, caught_up) in [(&lwd, false), (&advanced, true)] {
+    let fork = CapturingLwd::start_at_tip(u64::from(height), [1; 32]).await;
+    super::record_latest_block(
+        &fork.url,
+        network,
+        zcash_client_backend::proto::service::BlockId {
+            height: u64::from(height),
+            hash: vec![0; 32],
+        },
+    );
+    let error = sync::create_shield_transparent_pczt(path, &fork.url, network, &uuid, "fork")
+        .await
+        .err()
+        .expect("a different block at the same height must stop signing");
+    assert!(error.message.contains("sync"), "{error}");
+
+    let (held, gate) = CapturingLwd::start_for_held_broadcast(u64::from(height + 1)).await;
+    for (proposal_server, submit_server) in [(&lwd, &fork), (&lwd, &advanced), (&advanced, &held)] {
         let proposal = sync::create_shield_transparent_pczt(
             path,
             &proposal_server.url,
@@ -1304,27 +1335,33 @@ async fn keystone_shielding_while_spend_history_is_pending() {
         let signatures = [signer.finish().serialize().unwrap()];
         let proofs = [sync::add_proofs_to_pczt(&proposal.pczt_bytes, None, None).unwrap()];
 
-        let result = sync::store_and_broadcast_signed_pczts_for_proposal(
-            path,
-            &advanced.url,
-            network,
-            proposal.proposal_id,
-            "shield",
-            &proofs,
-            &signatures,
-            None,
-            None,
-        )
-        .await;
-        if !caught_up {
-            let error = result
+        let submit = |url| {
+            sync::store_and_broadcast_signed_pczts_for_proposal(
+                path,
+                url,
+                network,
+                proposal.proposal_id,
+                "shield",
+                &proofs,
+                &signatures,
+                None,
+                None,
+            )
+        };
+        if submit_server.url != held.url {
+            let error = submit(&submit_server.url)
+                .await
                 .err()
-                .expect("a new block during signing needs a fresh spend check");
+                .expect("a changed tip during signing needs a fresh spend check");
             assert!(error.message.contains("sync"), "{error}");
-            assert_eq!(advanced.count("/SendTransaction"), 0);
+            assert_eq!(submit_server.count("/SendTransaction"), 0);
+            if submit_server.url == fork.url {
+                continue;
+            }
 
             // A positive refresh at the new tip enables a fresh proposal.
             db.update_chain_tip(tip + 1).unwrap();
+            record_block(height + 1);
             store_transparent_outputs(&mut db, &[downloaded(&uuid, &funding, height - 100)])
                 .unwrap();
             assert!(
@@ -1333,8 +1370,33 @@ async fn keystone_shielding_while_spend_history_is_pending() {
                     .can_shield
             );
         } else {
+            // The first RPC has left the wallet but its response is pending.
+            // A second submission against a newer tip cannot release its inputs.
+            let newer = CapturingLwd::start_for_broadcast(u64::from(height + 2)).await;
+            let duplicate = async {
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while held.count("/SendTransaction") == 0 {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("the server received the first submission");
+                let error = submit(&newer.url)
+                    .await
+                    .err()
+                    .expect("duplicate submission");
+                assert!(error.message.contains("already in progress"), "{error}");
+                assert!(newer.requests().is_empty());
+                assert!(
+                    !sync::get_shield_transparent_status(path, network, &uuid)
+                        .unwrap()
+                        .can_shield
+                );
+                gate.notify_one();
+            };
+            let (result, ()) = tokio::join!(submit(&held.url), duplicate);
             assert_eq!(result.unwrap().status, "broadcasted");
-            assert_eq!(advanced.count("/SendTransaction"), 1);
+            assert_eq!(held.count("/SendTransaction"), 1);
             assert!(
                 !sync::get_shield_transparent_status(path, network, &uuid)
                     .unwrap()

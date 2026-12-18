@@ -1723,12 +1723,8 @@ async fn store_and_broadcast_pczts_for_proposal(
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
 ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
-    let proposal_lock = match stored_proposal_lock(proposal_id, send_flow_id) {
-        Ok(lock) => lock,
-        Err(error) => {
-            return release_pczt_proposal_after_failure(proposal_id, send_flow_id, error);
-        }
-    };
+    // A duplicate does not own the inputs and must never run failure cleanup.
+    let (_claim, proposal_lock) = super::ProposalBroadcast::claim(proposal_id, send_flow_id)?;
     if proposal_lock.db_path != db_path || proposal_lock.network != network {
         return release_pczt_proposal_after_failure(
             proposal_id,
@@ -2008,32 +2004,45 @@ async fn store_and_broadcast_pczts_inner(
                 latest_height,
                 |dispatched| async move {
                     if first_submission {
+                        let shielding = item.extracted.tx.transparent_bundle().filter(|b| {
+                            proposal.is_some()
+                                && total_count == 1
+                                && !b.vin.is_empty()
+                                && b.vout.is_empty()
+                        });
+                        let require_hash = if shielding.is_some() {
+                            use zcash_client_backend::data_api::transparent_ledger::{
+                                TransparentLedgerMode, TransparentLedgerRead,
+                            };
+                            super::open_wallet_db_for_read(db_path, network)
+                                .and_then(|db| {
+                                    db.transparent_ledger_mode().map_err(|e| e.to_string())
+                                })
+                                .map_err(PcztSubmissionError::Preflight)?
+                                == TransparentLedgerMode::Public
+                        } else {
+                            false
+                        };
                         let tip = ensure_pczt_submission_unexpired(
                             &transport,
                             lightwalletd_url,
                             network,
                             tip_scope,
                             unmined,
+                            require_hash,
                         )
                         .await?;
                         // Recheck the signed shielding inputs under the dispatch
                         // reservation against the fresh tip, even if the wallet
                         // has not yet heard about a block mined during signing.
-                        if proposal.is_some() && total_count == 1 {
-                            if let Some(bundle) = item
-                                .extracted
-                                .tx
-                                .transparent_bundle()
-                                .filter(|b| !b.vin.is_empty() && b.vout.is_empty())
-                            {
-                                super::send::check_keystone_shielding_inputs(
-                                    db_path,
-                                    network,
-                                    tip,
-                                    bundle.vin.iter().map(|input| input.prevout()),
-                                )
-                                .map_err(PcztSubmissionError::Preflight)?;
-                            }
+                        if let Some(bundle) = shielding {
+                            super::send::check_keystone_shielding_inputs(
+                                db_path,
+                                network,
+                                Some(tip),
+                                bundle.vin.iter().map(|input| input.prevout()),
+                            )
+                            .map_err(PcztSubmissionError::Preflight)?;
                         }
                     }
                     crate::wallet::sync_engine::send_transaction_signalling(
@@ -2528,12 +2537,14 @@ async fn ensure_pczt_submission_unexpired(
     network: WalletNetwork,
     tip_scope: TipRequestScope,
     unmined: &[&Transaction],
-) -> Result<u32, PcztSubmissionError> {
-    let resolved = crate::wallet::sync_engine::resolve_fresh_send_network_with_client(
+    require_hash: bool,
+) -> Result<(u32, Option<zcash_primitives::block::BlockHash>), PcztSubmissionError> {
+    let (resolved, hash) = crate::wallet::sync_engine::resolve_fresh_send_network_with_client(
         &mut CompactTxStreamerClient::new(transport.clone()),
         lightwalletd_url,
         network,
         tip_scope,
+        require_hash,
         |pending| batch_precedes_upgrade(unmined, pending),
     )
     .await
@@ -2553,7 +2564,7 @@ async fn ensure_pczt_submission_unexpired(
             return Err(PcztSubmissionError::Expired(error));
         }
     }
-    Ok(resolved.tip_height)
+    Ok((resolved.tip_height, hash))
 }
 
 /// Refuses to submit a signed transaction whose consensus branch is not yet
@@ -2732,6 +2743,7 @@ mod tests {
             WalletNetwork::Main,
             scope,
             &[&tx],
+            false,
         )
         .await
         .unwrap_err();
@@ -2899,6 +2911,7 @@ mod tests {
             WalletNetwork::Main,
             scope,
             &[&first, &nu8_tx],
+            false,
         )
         .await
         .unwrap_err();

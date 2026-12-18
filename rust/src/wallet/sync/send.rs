@@ -1732,15 +1732,45 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
-    let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
+    let public_keystone = {
+        let db = open_wallet_db_for_read(db_path, network)?;
+        let account = db
+            .get_account(parse_account_uuid(account_uuid)?)
+            .map_err(|e| e.to_string())?
+            .ok_or("Account not found")?;
+        crate::wallet::keys::hardware_signer_kind(account.source())
+            == Some(crate::wallet::keys::HardwareSignerKind::Keystone)
+            && db.transparent_ledger_mode().map_err(|e| e.to_string())?
+                == TransparentLedgerMode::Public
+    };
+    let (resolved, hash) = if public_keystone {
+        // A recent cached tip can still belong to the previous fork.
+        let scope = sync_engine::TipRequestScope::capture();
+        let mut client = sync_engine::open_lwd_channel(lightwalletd_url)
+            .await
+            .map_err(|e| e.to_string())?;
+        sync_engine::resolve_fresh_send_network_with_client(
+            &mut client,
+            lightwalletd_url,
+            network,
+            scope,
+            true,
+            |pending| shielding_precedes_upgrade(db_path, network, pending),
+        )
         .await
-        .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
+    } else {
+        resolve_shielding_network(db_path, lightwalletd_url, network)
+            .await
+            .map(|resolved| (resolved, None))
+    }
+    .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
         account_uuid,
         send_flow_id,
         Some(resolved),
+        hash,
     )
 }
 
@@ -1762,6 +1792,7 @@ fn create_shield_transparent_pczt_for_live_tip(
             tip_height,
             skipped_pending: None,
         }),
+        None,
     )
 }
 
@@ -1771,6 +1802,7 @@ fn create_shield_transparent_pczt_for_live_context(
     account_uuid: &str,
     send_flow_id: &str,
     resolved: Option<sync_engine::ResolvedSendNetwork>,
+    hash: Option<BlockHash>,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
     use zcash_client_backend::data_api::wallet::create_pczt_from_proposal as zcb_create_pczt;
 
@@ -1789,7 +1821,7 @@ fn create_shield_transparent_pczt_for_live_context(
             network,
             account_id,
             shielding_threshold,
-            resolved.map(|live| live.tip_height),
+            resolved.map(|live| (live.tip_height, hash)),
         )?;
         let fee_zatoshi = proposal_fee_zatoshi(&proposal);
         let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
@@ -4458,7 +4490,7 @@ fn build_shielding_proposal_at_tip(
     network: WalletNetwork,
     account_id: AccountUuid,
     shielding_threshold: Zatoshis,
-    live_tip: Option<u32>,
+    live_tip: Option<(u32, Option<BlockHash>)>,
 ) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
     let chain_height = db
         .chain_height()
@@ -4514,7 +4546,7 @@ fn build_shielding_proposal_at_tip(
         check_keystone_shielding_inputs(
             db_path,
             network,
-            live_tip.unwrap_or_default().max(u32::from(chain_height)),
+            live_tip,
             proposal
                 .steps()
                 .iter()
@@ -4528,10 +4560,12 @@ fn build_shielding_proposal_at_tip(
 /// An empty public UTXO response does not remove an output. Until history
 /// catches up, even a spent output can still appear in the local selection.
 /// Require a positive UTXO observation or completed history for each input.
+/// Only the local status preview omits the server tip. Signing and dispatch
+/// must agree with the wallet's scanned block at that exact height.
 pub(super) fn check_keystone_shielding_inputs<'a>(
     db_path: &str,
     network: WalletNetwork,
-    live_tip: u32,
+    live_tip: Option<(u32, Option<BlockHash>)>,
     inputs: impl Iterator<Item = &'a OutPoint>,
 ) -> Result<(), String> {
     let mut conn = open_readonly_conn(db_path)?;
@@ -4547,7 +4581,15 @@ pub(super) fn check_keystone_shielding_inputs<'a>(
         .chain_height()
         .map_err(|e| e.to_string())?
         .ok_or("Wallet must sync before shielding transparent funds")?;
-    let required = live_tip.max(u32::from(wallet_tip));
+    let required = u32::from(wallet_tip);
+    if let Some((height, hash)) = live_tip {
+        if height != required
+            || hash.is_none()
+            || db.get_block_hash(wallet_tip).map_err(|e| e.to_string())? != hash
+        {
+            return Err("Wallet must sync to the current block before shielding".into());
+        }
+    }
     let mut query = snapshot
         .prepare(
             "SELECT o.max_observed_unspent_height
