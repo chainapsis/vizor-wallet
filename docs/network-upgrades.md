@@ -12,9 +12,9 @@ Common supplies the [ZIP 280](https://zips.z.cash/zip-0280) mainnet activation
 height of 3,685,000. Even when the schedule is complete, Vizor checks
 the selected server's `GetLightdInfo` against the tip before signing. A cached
 tip is only a hint. If the heights differ, the wallet reads both again on the
-same connection. lightwalletd answers `GetLatestBlock` from a block cache that
-trails its node by about two seconds after each block, so the wallet waits up
-to three seconds for the heights to agree. A conflicting network, branch or
+same connection. The lightwalletd block cache can trail its node after a
+new block. The wallet adds up to three seconds of delay between retries
+while the heights disagree. A conflicting network, branch or
 activation stops the send.
 
 After NU8, software sends and shielding can use an unfamiliar branch ID under
@@ -23,8 +23,9 @@ on that ID from two reviewed operators. Custom endpoints, testnet and regtest
 use the selected server alone. RPC metadata cannot prove rule compatibility.
 The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
-wallet's target and the server's next block. Hardware requires a known ID. A reviewed Quantum-Safe request
-must still match the live branch and fit its expiry window.
+wallet's target and the server's next block. Hardware requires a known ID.
+A reviewed Quantum-Safe request must still match the live branch and fit
+its expiry window.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
@@ -33,9 +34,11 @@ to follow a new ID.
 
 For scheduled migration parts and denomination stages, the foreground wallet
 records a broadcast attempt only after the route and branch checks succeed.
-A failed check leaves any earlier attempt intact. A scheduled part signed for
-a different branch from the server's ends its run, as a network rejection
-does: the upgrade stops the run, or the user approves a fresh schedule. Stopping migration or
+A failed check leaves any earlier attempt intact. A lagging server can still
+report the previous branch, so the wallet checks the mismatch again before
+retiring a schedule. It keeps the signed parts if the server is behind,
+the mismatch clears, or the check fails. A confirmed change stops the run
+for the upgrade or requires a fresh schedule. Stopping migration or
 resubmission during these checks prevents the next submission, including a
 retry. Once an attempt is recorded, an uncertain network response still
 requires reconciliation before its inputs can be released.

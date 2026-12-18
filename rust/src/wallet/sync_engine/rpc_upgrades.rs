@@ -1034,8 +1034,8 @@ mod tests {
         );
     }
 
-    /// Only a mismatch between the signed and the server's branch is a
-    /// branch change; it is the one failure that resending cannot fix.
+    /// Keep a mismatch distinct from invalid bytes and a wrong network.
+    /// A lagging server can report an older branch until it catches up.
     #[tokio::test]
     async fn broadcast_check_separates_branch_changes_from_other_failures() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
