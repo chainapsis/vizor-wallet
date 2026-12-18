@@ -515,7 +515,7 @@ async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
         let (id, r) = review();
         if keystone {
             let qr = || {
-                keystone::sign_request(f.path(), id, "deposit")
+                keystone::sign_request(f.path(), id, "deposit", None)
                     .unwrap()
                     .unwrap()
             };
