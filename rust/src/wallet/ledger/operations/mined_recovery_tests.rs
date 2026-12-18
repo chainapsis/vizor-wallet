@@ -1636,6 +1636,9 @@ fn funding_spendable_at(
 /// spent until the transaction expires.
 #[tokio::test]
 async fn rejection_after_full_submission_keeps_the_spend_until_expiry() {
+    use zcash_client_backend::data_api::{TransactionDataRequest, WalletRead, WalletWrite};
+    use zcash_protocol::consensus::BlockHeight;
+
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
     for kind in ["send", "swap_deposit", "pay_deposit", "shield"] {
@@ -1680,8 +1683,38 @@ async fn rejection_after_full_submission_keeps_the_spend_until_expiry() {
             .unwrap();
         assert_eq!(stored, None, "{kind}: stored as unmined");
         // The stored spend holds the input while the transaction can be
-        // mined, and gives it back after its expiry height.
+        // mined. After its expiry height the input comes back only once the
+        // resumed spend search has checked it.
         assert!(!funding_spendable_at(&wallet, &address, expiry), "{kind}");
+        assert!(
+            !funding_spendable_at(&wallet, &address, expiry + 1),
+            "{kind}: not yet checked"
+        );
+        let mut db = crate::wallet::db::open_wallet_db_with_timeout(
+            &wallet.path,
+            WalletNetwork::Regtest,
+            WALLET_DB_BUSY_TIMEOUT,
+        )
+        .unwrap();
+        db.update_chain_tip(BlockHeight::from_u32(expiry)).unwrap();
+        loop {
+            let requests: Vec<_> = db
+                .transaction_data_requests()
+                .unwrap()
+                .into_iter()
+                .filter_map(|request| {
+                    let TransactionDataRequest::TransactionsInvolvingAddress(request) = request;
+                    request.block_range_end().map(|end| (request, end))
+                })
+                .collect();
+            if requests.is_empty() {
+                break;
+            }
+            for (request, end) in requests {
+                db.notify_address_checked(request, end - 1).unwrap();
+            }
+        }
+        drop(db);
         assert!(
             funding_spendable_at(&wallet, &address, expiry + 1),
             "{kind}"

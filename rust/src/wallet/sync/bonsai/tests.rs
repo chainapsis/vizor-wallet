@@ -1533,6 +1533,14 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
                 Some(20.into()),
             )
             .unwrap();
+            // The change is known but not yet checked for spends. The sync's
+            // one search pass makes it spendable.
+            for request in db.transaction_data_requests().unwrap() {
+                let zcash_client_backend::data_api::TransactionDataRequest::TransactionsInvolvingAddress(request) = request;
+                if let Some(end) = request.block_range_end() {
+                    db.notify_address_checked(request, end - 1).unwrap();
+                }
+            }
             let rows = history::rows(restored.path(), &restored.uuid).unwrap();
             let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
             assert_eq!(row.tx_kind, "vault_deposit");
