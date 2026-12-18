@@ -836,17 +836,20 @@ mod private_transparent_policy {
         }
     }
 
-    /// A checkpoint makes one pass over status and history. The address
-    /// history it reads names a transaction and moves the address on to its
-    /// next range; that next lookup waits for the next checkpoint instead of
-    /// starting another round now, so whether more requests follow never
-    /// depends on what a reply said.
+    /// A checkpoint makes one pass over status and history, reading only the
+    /// pieces planned before it starts. Every reply here names a transaction
+    /// that adds an output at the address, yet no reply adds a read, so how
+    /// many requests follow never depends on what a reply said.
     #[tokio::test]
     async fn a_checkpoint_does_not_follow_up_on_its_own_replies() {
+        use zcash_client_backend::data_api::WalletRead;
         let mut f = fixture();
-        let address = address_history::plan(&f.db.transaction_data_requests().unwrap(), f.network)
-            [0][0]
-            .address();
+        let tip = f.db.chain_height().unwrap().unwrap();
+        let requests = f.db.transaction_data_requests().unwrap();
+        let planned = address_history::plan(
+            &address_history::extend_toward_tip(&requests, tip, f.network),
+            f.network,
+        );
         let mut lwd = CapturingLwd::start(f.history_tx.clone()).await;
         let mut session = enhancement::EnhancementSession::new(f.network, &f.path);
 
@@ -854,20 +857,46 @@ mod private_transparent_policy {
             .run_checkpoint(&mut f.db, &mut lwd.client, None, &|| false)
             .await
             .unwrap();
-        assert_eq!(lwd.count("/GetTaddressTxids"), 1);
-        let waiting = address_history::plan(&f.db.transaction_data_requests().unwrap(), f.network);
-        assert!(
-            waiting.iter().any(|group| group[0].address() == address),
-            "the address's next range waits"
+        assert_eq!(
+            lwd.count("/GetTaddressTxids"),
+            planned[0].len(),
+            "only the pieces planned before the pass"
         );
 
+        // The planned pieces ran to the tip, so the outputs the replies added
+        // are already checked and the next checkpoint at this tip reads nothing.
         session
             .run_checkpoint(&mut f.db, &mut lwd.client, None, &|| false)
             .await
             .unwrap();
+        assert_eq!(lwd.count("/GetTaddressTxids"), planned[0].len());
+    }
+
+    /// An output far behind the tip is checked up to it in one checkpoint,
+    /// so public input freshness does not wait one block per piece.
+    #[tokio::test]
+    async fn a_checkpoint_checks_a_lagging_output_up_to_the_tip() {
+        let mut f = fixture();
+        let tip = BlockHeight::from_u32(1_000);
+        f.db.update_chain_tip(tip).unwrap();
+        let mut lwd = CapturingLwd::start(Vec::new()).await;
+
+        enhancement::EnhancementSession::new(f.network, &f.path)
+            .run_checkpoint(&mut f.db, &mut lwd.client, None, &|| false)
+            .await
+            .unwrap();
+        assert!(lwd.count("/GetTaddressTxids") > 1, "read in pieces");
+        let observed: u32 = rusqlite::Connection::open(&f.path)
+            .unwrap()
+            .query_row(
+                "SELECT max_observed_unspent_height FROM transparent_received_outputs",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(observed, u32::from(tip));
         assert!(
-            lwd.count("/GetTaddressTxids") > 1,
-            "the next checkpoint asks it"
+            address_history::plan(&f.db.transaction_data_requests().unwrap(), f.network).is_empty()
         );
     }
 
