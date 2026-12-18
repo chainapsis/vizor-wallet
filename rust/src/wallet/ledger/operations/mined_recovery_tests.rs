@@ -2045,6 +2045,7 @@ async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
     }
 }
 
+#[cfg(feature = "bonsai-regtest")]
 #[tokio::test]
 async fn ledger_acknowledgement_keeps_both_tex_rounds_on_a_compatible_branch() {
     use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
