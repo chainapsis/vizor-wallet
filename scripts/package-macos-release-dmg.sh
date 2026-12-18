@@ -2,6 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/macos-dmg.sh
+source "$ROOT_DIR/scripts/macos-dmg.sh"
+
 APP_NAME="Vizor"
 VOLUME_NAME="Install Vizor Wallet"
 BACKGROUND_PATH="$ROOT_DIR/macos/Packaging/DMG/background@2x.png"
@@ -99,11 +102,11 @@ DEVICE=""
 VERIFY_DEVICE=""
 
 cleanup() {
-  if [[ -n "$VERIFY_DEVICE" ]]; then
-    hdiutil detach "$VERIFY_DEVICE" -quiet >/dev/null 2>&1 || true
-  fi
-  if [[ -n "$DEVICE" ]]; then
-    hdiutil detach "$DEVICE" -quiet >/dev/null 2>&1 || true
+  # On an early exit, never remove the work directory through a live mount.
+  local device="${VERIFY_DEVICE:-$DEVICE}"
+  if [[ -n "$device" ]] && ! hdiutil detach "$device"; then
+    echo "Could not detach $device during cleanup. Preserving $WORK_DIR." >&2
+    return
   fi
   rm -rf "$WORK_DIR"
 }
@@ -171,7 +174,7 @@ find "$MOUNT_DIR" -mindepth 1 -maxdepth 1 -name '.*' \
   -exec rm -rf {} +
 
 sync
-hdiutil detach "$DEVICE" -quiet
+detach_dmg "$DEVICE" "$MOUNT_DIR"
 DEVICE=""
 
 hdiutil convert "$RW_DMG" \
@@ -236,7 +239,7 @@ while IFS= read -r hidden_entry; do
   esac
 done < <(find "$VERIFY_MOUNT_DIR" -mindepth 1 -maxdepth 1 -name '.*' -print | sort)
 
-hdiutil detach "$VERIFY_DEVICE" -quiet
+detach_dmg "$VERIFY_DEVICE" "$verify_mount"
 VERIFY_DEVICE=""
 
 echo "Created $DMG_PATH"
