@@ -5,6 +5,7 @@
 import '../../support/test_l10n.dart';
 import 'dart:async';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_flow.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_failure_guidance.dart';
@@ -28,6 +29,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/navigation/windows_update_prompt_policy.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_pane_modal_overlay.dart';
@@ -45,6 +47,7 @@ import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operatio
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_signing_modal.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
+import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
@@ -1194,6 +1197,54 @@ void main() {
     await tester.pump();
     expect(rustApi.discardCalls, isEmpty);
   });
+
+  testWidgets(
+    'Keystone Vault payment started from Home leaves status to Home',
+    (tester) async {
+      final args = _reviewArgs(
+        addressType: 'unified',
+        fundingPool: SendFunding.vault.pool,
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          args,
+          bootstrap: _bootstrap(isHardware: true),
+          initialLocation: '/home',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final home = tester.element(find.text('home-route'));
+      final router = GoRouter.of(home);
+      // Home opening the vault Send notes where it started.
+      vaultSendPrefill(home);
+      unawaited(
+        router.push(sendReviewRouteLocation(args.sendFlowId), extra: args),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      await tester.tap(find.text('Get signature'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('keystone-scan-route'));
+      await tester.pumpAndSettle();
+      expect(find.text('status-route'), findsOneWidget);
+      // The Windows update gate reads the base route, which must be status
+      // while it broadcasts.
+      expect(
+        canShowWindowsUpdatePromptAtLocation(
+          router.routerDelegate.currentConfiguration.uri.path,
+        ),
+        isFalse,
+      );
+
+      returnToQuantumSafeStorage(tester.element(find.text('status-route')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('home-route'), findsOneWidget);
+    },
+  );
 
   testWidgets('donation Keystone scan preserves suppressed selection', (
     tester,
@@ -3061,6 +3112,18 @@ void main() {
       await _flushRealAsync(tester);
       expect(extras, isEmpty);
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      // Without a Material the text falls back to the debug underline.
+      final title = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('Confirm with Keystone'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(title.text.style?.decoration, isNot(TextDecoration.underline));
+      expect(
+        tester.getRect(find.byType(AppPaneModalOverlay)),
+        tester.getRect(find.byType(AppDesktopPane)),
+      );
       await tester.tap(find.text('Get signature'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('keystone-scan-route'));
@@ -3072,6 +3135,54 @@ void main() {
       expect(rustApi.discardCalls, isEmpty);
     },
   );
+
+  for (final optIn in [false, true]) {
+    testWidgets(
+      'Vault payment to TEX signs both transactions before entering status (opt-in=$optIn)',
+      (tester) async {
+        final extras = <Object?>[];
+        final args = _reviewArgs(
+          addressType: optIn ? 'transparent' : 'tex',
+          address: optIn ? _transparentAddress : _texAddress,
+          requiresTransparentInputs: optIn,
+          fundingPool: 'quantum_safe_only',
+        );
+        expect(args.vaultTex, isTrue);
+        expect(args.usesTexFlow, isFalse);
+        await _setDesktopViewport(tester);
+        await tester.pumpWidget(
+          _harness(
+            args,
+            bootstrap: _bootstrap(isHardware: true),
+            statusExtras: extras,
+            vault: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        tester
+            .widget<QuantumVaultReviewView>(find.byType(QuantumVaultReviewView))
+            .onConfirm!();
+        await tester.pump();
+        await _flushRealAsync(tester);
+        for (var round = 0; round < 2; round++) {
+          expect(extras, isEmpty);
+          await tester.tap(find.text('Get signature'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('keystone-scan-route'));
+          await tester.pumpAndSettle();
+          await _flushRealAsync(tester);
+          await tester.pumpAndSettle();
+        }
+        expect(rustApi.texRequests, [_fakeSignatureBytes]);
+        final signed = extras.last as KeystoneBroadcastArgs;
+        expect(signed.quantumSafe, isTrue);
+        expect(signed.pcztWithSignatures, [
+          _fakeSignatureBytes,
+          _fakeSignatureBytes,
+        ]);
+      },
+    );
+  }
 
   testWidgets(
     'Keystone cancel then re-sign hands off the fresh proposal and fee',
@@ -3485,6 +3596,7 @@ SendReviewArgs _reviewArgs({
   String? requestedBy,
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
+  String? fundingPool,
 }) {
   return SendReviewArgs(
     proposalId: BigInt.one,
@@ -3502,6 +3614,7 @@ SendReviewArgs _reviewArgs({
     requestedBy: requestedBy,
     requestedAmountZatoshi: requestedAmountZatoshi,
     flowKind: flowKind,
+    fundingPool: fundingPool,
   );
 }
 
@@ -3603,6 +3716,7 @@ class _RustApiFake implements RustLibApi {
   int prepareBatchCalls = 0;
   int encodeBatchCalls = 0;
   int encodeFullPcztCalls = 0;
+  final texRequests = <List<int>>[];
   int decodeBatchCalls = 0;
   int redactPcztCalls = 0;
   int addProofsCalls = 0;
@@ -3622,6 +3736,7 @@ class _RustApiFake implements RustLibApi {
 
   void reset() {
     ledgerBonsaiCoins = 0;
+    texRequests.clear();
     discardCalls.clear();
     proposedAccounts.clear();
     pcztUrls.clear();
@@ -3811,7 +3926,12 @@ class _RustApiFake implements RustLibApi {
     required String dbPath,
     required BigInt proposalId,
     required String sendFlowId,
-  }) async => Uint8List.fromList([1, 2, 3]);
+    Uint8List? signedPczt,
+  }) async {
+    if (signedPczt == null) return Uint8List.fromList([1, 2, 3]);
+    texRequests.add(signedPczt);
+    return Uint8List.fromList([4, 5, 6]);
+  }
 
   @override
   Future<List<String>> crateApiKeystoneEncodePcztUrParts({

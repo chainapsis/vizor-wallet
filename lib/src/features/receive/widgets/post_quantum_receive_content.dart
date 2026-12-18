@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart' show showDialog, SelectableText;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../providers/account_models.dart';
 import '../../../core/config/network_config.dart';
 import '../../../core/layout/app_form_factor.dart';
 import '../../../core/l10n/l10n.dart';
@@ -10,11 +12,12 @@ import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_context_menu.dart';
 import '../../../core/widgets/app_modal_card.dart';
+import '../../../core/widgets/app_tappable.dart';
 import '../../../core/widgets/untranslated_details.dart';
 import 'receive_address_widgets.dart';
 import 'transparent_receive_selector.dart';
 import 'receive_qr_card.dart';
-import 'ledger_receive_prompt.dart';
+import 'hardware_receive_prompt.dart';
 
 /// NU7 and NU8 share the Receive layout. Only the inner public-address choice
 /// is conditional. QR paging and the pool label-mask transition stay paired.
@@ -32,13 +35,14 @@ class PostQuantumReceiveContent extends StatelessWidget {
     this.pictureId,
     this.transparentSelector,
     this.quantumSafe = false,
-    this.scanOptimized = false,
+    this.signer,
     this.renewing = false,
     this.errorText,
     this.errorDetails,
     this.onRetry,
-    this.keyRequest,
-    this.ledgerPrompt,
+    this.hardwarePrompt,
+    this.onPrivateQueriesSettings,
+    required this.onKeyHelp,
     this.onRenew,
     this.legacyTransparentAddress,
     this.postQuantumAddress,
@@ -60,16 +64,17 @@ class PostQuantumReceiveContent extends StatelessWidget {
   final String shieldedAddress, transparentAddress, accountName;
   final String? legacyTransparentAddress, postQuantumAddress;
   final String? pictureId, errorText, errorDetails;
-  final bool loadingShielded,
-      loadingTransparent,
-      quantumSafe,
-      scanOptimized,
-      renewing;
+  final bool loadingShielded, loadingTransparent, quantumSafe, renewing;
   final TransparentReceiveSelector? transparentSelector;
   final VoidCallback? onRenew;
   final VoidCallback? onRetry;
-  final Widget? keyRequest;
-  final LedgerReceivePrompt? ledgerPrompt;
+  final HardwareSignerKind? signer;
+  final HardwareReceivePrompt? hardwarePrompt;
+
+  /// Set when Private queries keep the Post-quantum address from being
+  /// checked: the card explains it and offers the setting instead of a QR.
+  final VoidCallback? onPrivateQueriesSettings;
+  final ValueChanged<HardwareSignerKind> onKeyHelp;
   final VoidCallback onCopy, onAbout;
   final VoidCallback? onRequest;
   final ValueChanged<BuildContext>? onMobileOptions;
@@ -88,7 +93,11 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ? AppTypography.labelLarge
         : AppTypography.bodyLarge.copyWith(fontWeight: FontWeight.w600);
     final addressHeight = addressStyle.fontSize! * addressStyle.height!;
-    final prompt = pq ? ledgerPrompt : null;
+    final hardware = signer != null && transparentSelector != null;
+    final prompt = pq ? hardwarePrompt : null;
+    final gap = hardware
+        ? (mobile ? 10.0 : 8.0)
+        : (mobile ? AppSpacing.s : AppSpacing.xs);
     final identity = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -115,11 +124,19 @@ class PostQuantumReceiveContent extends StatelessWidget {
             ),
           ],
         ),
-        if (prompt == null)
-          const SizedBox(height: mobile ? AppSpacing.s : AppSpacing.xs),
-        if (prompt == null && address.isEmpty)
+        SizedBox(height: gap),
+        if (prompt != null)
+          Text(
+            prompt.title(l),
+            textAlign: TextAlign.center,
+            style: addressStyle.copyWith(
+              color: c.text.accent,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else if (address.isEmpty)
           SizedBox(height: addressHeight)
-        else if (prompt == null)
+        else
           ReceiveAddressLine(
             key: ValueKey(
               '${mobile ? 'mobile_receive_address_line_' : 'receive_address_line_'}${type.name}',
@@ -135,33 +152,38 @@ class PostQuantumReceiveContent extends StatelessWidget {
       ],
     );
     final description = Padding(
-      padding: const EdgeInsets.only(
-        top: mobile ? AppSpacing.s : AppSpacing.xs,
-      ),
+      padding: EdgeInsets.only(top: gap),
       child: SizedBox(
-        width: mobile ? 246 : 190,
-        child: Text(
-          // Keep the hyphenated term together even with larger text or a
-          // different font. Preserve the original spoken label.
-          l.receiveQuantumSafeLanding.replaceAll('-', '-\u2060'),
-          semanticsLabel: l.receiveQuantumSafeLanding,
-          textAlign: TextAlign.center,
-          style: (mobile ? AppTypography.bodyMedium : AppTypography.bodySmall)
-              .copyWith(color: c.text.secondary),
+        width: hardware ? (mobile ? 250 : 218) : (mobile ? 246 : 190),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: hardware ? (mobile ? 50 : 40) : 0,
+          ),
+          child: Consumer(
+            builder: (context, ref, _) {
+              final message =
+                  prompt?.message(l, ref) ?? l.receiveQuantumSafeLanding;
+              return Text(
+                // Keep the hyphenated term together, preserving the spoken label.
+                prompt == null ? message.replaceAll('-', '-\u2060') : message,
+                semanticsLabel: message,
+                textAlign: TextAlign.center,
+                style:
+                    (mobile
+                            ? AppTypography.bodyMedium
+                            : AppTypography.bodySmall)
+                        .copyWith(color: c.text.secondary),
+              );
+            },
+          ),
         ),
       ),
     );
-    // Hardware setup uses the same width as Copy, centered without options.
     const hardwareActionWidth = mobile ? 192.0 : 172.0;
-    final keystone = scanOptimized && transparentSelector != null;
     final split = mobile && box.maxWidth >= 560;
-    final dock =
-        (keystone || prompt != null) &&
-        !split &&
-        box.maxHeight < (mobile ? 720 : 650);
-    final setup = prompt?.action(context) ?? keyRequest;
+    final dock = hardware && !split && box.maxHeight < (mobile ? 720 : 650);
     final primary =
-        setup ??
+        prompt?.primary(context) ??
         (mobile
             ? LayoutBuilder(
                 builder: (context, constraints) => IntrinsicWidth(
@@ -169,7 +191,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     constrainContent: true,
                     growWithContent: true,
                     key: const ValueKey('mobile_receive_copy'),
-                    contentPadding: keystone || constraints.maxWidth < 180
+                    contentPadding: hardware || constraints.maxWidth < 180
                         ? const EdgeInsets.symmetric(horizontal: AppSpacing.xs)
                         : null,
                     height: 44,
@@ -203,51 +225,49 @@ class PostQuantumReceiveContent extends StatelessWidget {
                 compact: true,
                 quantumSafe: quantumSafe,
               ));
-    final actions = setup != null
-        ? Center(
-            child: SizedBox(width: hardwareActionWidth, child: primary),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: SizedBox(
-                  width: keystone ? hardwareActionWidth : null,
-                  child: primary,
-                ),
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: SizedBox(
+            width: hardware ? hardwareActionWidth : null,
+            child: primary,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        if (prompt != null)
+          prompt.secondary(context, onKeyHelp)
+        else if (mobile)
+          Builder(
+            builder: (anchor) => AppButton(
+              key: const ValueKey('receive_options'),
+              variant: AppButtonVariant.secondary,
+              height: 44,
+              minWidth: 44,
+              contentPadding: EdgeInsets.zero,
+              onPressed: address.isEmpty
+                  ? null
+                  : () => onMobileOptions!(anchor),
+              child: const RotatedBox(
+                quarterTurns: 1,
+                child: AppIcon(AppIcons.options),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              if (mobile)
-                Builder(
-                  builder: (anchor) => AppButton(
-                    key: const ValueKey('receive_options'),
-                    variant: AppButtonVariant.secondary,
-                    height: 44,
-                    minWidth: 44,
-                    contentPadding: EdgeInsets.zero,
-                    onPressed: address.isEmpty
-                        ? null
-                        : () => onMobileOptions!(anchor),
-                    child: const RotatedBox(
-                      quarterTurns: 1,
-                      child: AppIcon(AppIcons.options),
-                    ),
-                  ),
-                )
-              else
-                _ReceiveOptions(
-                  address: address,
-                  poolName: type == ReceiveAddressType.shielded
-                      ? l.poolShielded
-                      : quantumSafe
-                      ? l.poolQuantumSafe
-                      : l.poolTransparent,
-                  quantumSafe: quantumSafe,
-                  onRequest: onRequest!,
-                  onAbout: onAbout,
-                ),
-            ],
-          );
+            ),
+          )
+        else
+          _ReceiveOptions(
+            address: address,
+            poolName: type == ReceiveAddressType.shielded
+                ? l.poolShielded
+                : quantumSafe
+                ? l.poolQuantumSafe
+                : l.poolTransparent,
+            quantumSafe: quantumSafe,
+            onRequest: onRequest!,
+            onAbout: onAbout,
+          ),
+      ],
+    );
     // Reserve the same information and action slots for all three receivers.
     // A PQ explanation rearranges content inside them, not the whole page.
     final bottom = TweenAnimationBuilder<double>(
@@ -259,9 +279,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
       builder: (context, progress, _) => ConstrainedBox(
         key: const ValueKey('receive_details_slot'),
         constraints: BoxConstraints(
-          minHeight: prompt != null && mobile
-              ? 164
-              : dock
+          minHeight: dock
               ? 0
               : mobile
               ? 210
@@ -269,17 +287,19 @@ class PostQuantumReceiveContent extends StatelessWidget {
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: hardware
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
           children: [
-            if (mobile && prompt == null)
-              SizedBox(height: keystone ? 9.5 : 16 - 6.5 * progress),
+            if (mobile && !hardware) SizedBox(height: 16 - 6.5 * progress),
             ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight: prompt != null && mobile
-                    ? 88
+                // Hold the account, address/title and two lines of guidance
+                // steady across setup, retry, and the usable address.
+                minHeight: hardware
+                    ? (mobile ? 119 : 104)
                     : mobile
-                    ? keystone
-                          ? 123
-                          : 110 + 13 * progress
+                    ? 110 + 13 * progress
                     : 110,
               ),
               child: Column(
@@ -324,15 +344,9 @@ class PostQuantumReceiveContent extends StatelessWidget {
                   child: Text(l.commonRetry),
                 ),
             ],
-            SizedBox(height: prompt != null && mobile ? 14 : 24),
+            SizedBox(height: hardware ? 20 : 24),
             if (!dock) actions,
-            SizedBox(
-              height: mobile
-                  ? keystone
-                        ? 9.5
-                        : 16 - 6.5 * progress
-                  : 10,
-            ),
+            if (!hardware) SizedBox(height: mobile ? 16 - 6.5 * progress : 10),
           ],
         ),
       ),
@@ -378,13 +392,18 @@ class PostQuantumReceiveContent extends StatelessWidget {
                         ? loadingShielded
                         : loadingTransparent,
                     quantumSafe: quantumSafe,
-                    scanOptimized: scanOptimized,
+                    scanOptimized: signer == HardwareSignerKind.keystone,
                     legacyTransparentAddress: legacyTransparentAddress,
                     postQuantumAddress: postQuantumAddress,
                     selector: transparentSelector,
-                    keyRequest: keyRequest == null
-                        ? prompt
-                        : const _KeystoneAddressSetup(),
+                    placeholder: pool == ReceiveAddressType.transparent
+                        ? hardwarePrompt?.placeholder(context) ??
+                              (onPrivateQueriesSettings == null
+                                  ? null
+                                  : _PrivateQueriesPlaceholder(
+                                      onSettings: onPrivateQueriesSettings!,
+                                    ))
+                        : null,
                     renewing: renewing,
                     onRenew: onRenew,
                   ),
@@ -424,7 +443,7 @@ class PostQuantumReceiveContent extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (mobile)
-                        SizedBox(height: dock || prompt != null ? 0 : 15.5)
+                        SizedBox(height: dock ? 0 : 15.5)
                       else ...[
                         Text(
                           l.receiveTitle(kZcashDefaultCurrencyTicker),
@@ -499,39 +518,6 @@ class PostQuantumReceiveContent extends StatelessWidget {
           child: actions,
         ),
       ],
-    );
-  }
-}
-
-class _KeystoneAddressSetup extends StatelessWidget {
-  const _KeystoneAddressSetup();
-  @override
-  Widget build(BuildContext context) {
-    final text = context.colors.text;
-    return Center(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppIcon(AppIcons.keystone, size: 40, color: text.accent),
-            const SizedBox(height: 24),
-            Text(
-              context.l10n.keystoneBonsaiAddressTitle,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyLarge.copyWith(
-                color: text.accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              context.l10n.keystoneBonsaiAddressBody,
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyMedium.copyWith(color: text.secondary),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -701,4 +687,60 @@ class _ReceivePagerFade extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// In place of the Post-quantum QR while Private queries is on: what can't be
+/// done yet, and a way to the setting. It doesn't ask to turn it off.
+class _PrivateQueriesPlaceholder extends StatelessWidget {
+  const _PrivateQueriesPlaceholder({required this.onSettings});
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors, l = context.l10n;
+    // The card is a fixed square; larger text scrolls rather than clipping.
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    final body = mobile ? AppTypography.bodyMedium : AppTypography.bodySmall;
+    return Center(
+      key: const ValueKey('receive_private_queries_placeholder'),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l.receivePostQuantumPrivateQueriesTitle,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                fontWeight: FontWeight.w600,
+                color: c.text.accent,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              l.receivePostQuantumPrivateQueriesBody,
+              textAlign: TextAlign.center,
+              style: body.copyWith(color: c.text.secondary),
+            ),
+            // The vault notice's text action, with room for a 24pt target.
+            AppTappable(
+              key: const ValueKey('receive_private_queries_settings'),
+              onTap: onSettings,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Text(
+                  l.postQuantumPrivateQueriesSettings,
+                  style: AppTypography.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: c.text.accent,
+                    decoration: TextDecoration.underline,
+                    decorationColor: c.text.accent,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

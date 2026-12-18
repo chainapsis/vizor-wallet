@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
@@ -456,22 +458,23 @@ void main() {
     );
   });
 
-  for (final network in ['main', 'test', 'regtest']) {
-    testWidgets('Support Vizor is exposed only on mainnet: $network', (
+  for (final active in [false, true]) {
+    testWidgets('Post-quantum row follows NU8 activation: $active', (
       tester,
     ) async {
       await tester.pumpWidget(
         _app(
-          network: network,
           networkPrivacyState: const NetworkPrivacyState.off(),
+          extraOverrides: [postQuantumActiveProvider.overrideWithValue(active)],
         ),
       );
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -2000));
-      await tester.pumpAndSettle();
       expect(
-        find.text('Support Vizor'),
-        network == 'main' ? findsOneWidget : findsNothing,
+        find.byKey(
+          const ValueKey('mobile_settings_quantum_safe_storage_row'),
+          skipOffstage: false,
+        ),
+        active ? findsOneWidget : findsNothing,
       );
     });
   }
@@ -595,6 +598,33 @@ void main() {
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final network in ['main', 'test', 'regtest']) {
+      testWidgets(
+        'Support Vizor is only visible on Android mainnet: $platform, $network',
+        (tester) async {
+          await tester.pumpWidget(
+            _app(
+              network: network,
+              networkPrivacyState: const NetworkPrivacyState.off(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.drag(
+            find.byType(ListView).first,
+            const Offset(0, -2000),
+          );
+          await tester.pumpAndSettle();
+          final expected =
+              platform == TargetPlatform.android && network == 'main'
+              ? findsOneWidget
+              : findsNothing;
+          expect(find.text(_en.commonSupportVizor), expected);
+          expect(find.text(_en.settingsSectionMisc), expected);
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
+
     for (final isDark in [false, true]) {
       for (final compact in [false, true]) {
         testWidgets(
@@ -661,10 +691,12 @@ void main() {
               tester.getTopLeft(footer).dy -
                   tester
                       .getBottomLeft(
-                        // Mainnet's support group is the last card; its
-                        // title sits above the card, in the same section.
                         find.ancestor(
-                          of: find.text('Misc'),
+                          of: find.text(
+                            platform == TargetPlatform.iOS
+                                ? _en.settingsHideBalanceTitle
+                                : _en.settingsSectionMisc,
+                          ),
                           matching: find.byType(MobileSection),
                         ),
                       )

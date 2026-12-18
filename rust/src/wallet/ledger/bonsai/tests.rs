@@ -270,6 +270,10 @@ fn signing_reads_the_signature_until_an_empty_part() {
 #[test]
 fn ble_refill_verifies_the_wallet_before_streaming_any_key() {
     use super::super::device_account::DeviceAccountKey;
+    #[cfg(target_os = "macos")]
+    use super::set_up_keys;
+    #[cfg(not(target_os = "macos"))]
+    use mobile::set_up_keys;
     use std::sync::Mutex;
     let key = synthetic_key(7);
     let identity = secp256k1::PublicKey::from_secret_key(
@@ -294,7 +298,7 @@ fn ble_refill_verifies_the_wallet_before_streaming_any_key() {
             reply.extend([0x90, 0]);
             Box::pin(async move { reply })
         }),
-        || mobile::set_up_keys(&account, "3.13.0", &[7]),
+        || set_up_keys(&account, "3.13.0", &[7]),
     )
     .unwrap();
     assert_eq!(keys, [key]);
@@ -303,7 +307,7 @@ fn ble_refill_verifies_the_wallet_before_streaming_any_key() {
             assert_eq!(cmd.ins, 0x40);
             Box::pin(async { vec![0x90, 0] })
         }),
-        || assert!(mobile::set_up_keys(&account, "3.13.0", &[7]).is_err()),
+        || assert!(set_up_keys(&account, "3.13.0", &[7]).is_err()),
     );
 }
 
@@ -349,7 +353,11 @@ fn ble_combined_export_binds_the_viewing_key_and_first_tree_to_the_device() {
             Box::pin(async move { reply })
         }),
         || {
-            mobile::export_account(network, 0, 1, "3.13.0", || {
+            #[cfg(target_os = "macos")]
+            use super::export_account;
+            #[cfg(not(target_os = "macos"))]
+            use mobile::export_account;
+            export_account(network, 0, 1, "3.13.0", || {
                 approvals += 1;
                 Ok(())
             })
@@ -359,4 +367,20 @@ fn ble_combined_export_binds_the_viewing_key_and_first_tree_to_the_device() {
     assert_eq!(approvals, 1);
     assert_eq!(export.ufvk, vk.encode(&network).unwrap());
     assert!(matches!(export.material, keys::PreparedReceiveKey::Ledger(actual) if actual == key));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_ble_stays_scoped_across_runtime_and_blocking_signer() {
+    assert!(!mobile::exchange_active());
+    mobile::with_exchange(Box::new(|_| Box::pin(async { vec![] })), || {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            tokio::task::yield_now().await;
+            assert!(!tokio::spawn(async { mobile::exchange_active() })
+                .await
+                .unwrap());
+            tokio::task::block_in_place(|| assert!(mobile::exchange_active()));
+        });
+    });
+    assert!(!mobile::exchange_active());
 }

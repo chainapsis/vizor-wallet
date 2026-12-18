@@ -181,6 +181,7 @@ class VotingStatusView extends ConsumerStatefulWidget {
 class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
   bool _keystoneScanInFlight = false;
   bool _startScheduled = false;
+  VoidCallback? _releaseStatusView;
   int _startGeneration = 0;
   VotingSessionKey? _jobKey;
   VotingSessionKey? _confirmationNavigationScheduledFor;
@@ -212,6 +213,8 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         oldWidget.accountUuid == widget.accountUuid) {
       return;
     }
+    _releaseStatusView?.call();
+    _releaseStatusView = null;
     _startScheduled = false;
     _progressRatchet.reset();
     _heldTerminalNotice = null;
@@ -225,6 +228,12 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     _scheduleStart();
   }
 
+  @override
+  void dispose() {
+    _releaseStatusView?.call();
+    super.dispose();
+  }
+
   void _scheduleStart() {
     if (_startScheduled) return;
     _startScheduled = true;
@@ -233,20 +242,21 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
     final accountUuid = widget.accountUuid;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_isCurrentStart(generation, roundId, accountUuid)) return;
+      final jobs = ref.read(votingSubmissionJobsProvider.notifier);
       unawaited(
-        ref
-            .read(votingSubmissionJobsProvider.notifier)
-            .start(roundId, accountUuid: accountUuid)
-            .then((key) {
-              if (!_isCurrentStart(generation, roundId, accountUuid) ||
-                  key == null ||
-                  !_isCurrentRouteKey(key)) {
-                return;
-              }
-              setState(() {
-                _jobKey = key;
-              });
-            }),
+        jobs.start(roundId, accountUuid: accountUuid).then((key) {
+          if (key == null) return;
+          final release = jobs.retainStatusView(key);
+          if (!_isCurrentStart(generation, roundId, accountUuid) ||
+              !_isCurrentRouteKey(key)) {
+            release?.call();
+            return;
+          }
+          _releaseStatusView = release;
+          setState(() {
+            _jobKey = key;
+          });
+        }),
       );
     });
   }

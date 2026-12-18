@@ -25,6 +25,7 @@ import '../core/security/software_wallet_secret.dart';
 import '../core/storage/app_secure_store.dart';
 import '../core/storage/linux_keyring_coordinator.dart';
 import '../core/storage/wallet_paths.dart';
+import '../features/address_book/providers/address_book_provider.dart';
 import '../features/payment_links/providers/gift_card_tracking_lifecycle_provider.dart';
 import '../features/swap/providers/swap_activity_store.dart';
 import '../features/send/services/recent_send_recipients.dart';
@@ -1585,10 +1586,14 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     } else {
       final prev = state.value ?? const AccountState();
       state = AsyncData(
-        // Preserve main's lock guard on platforms without keyring waits.
-        ref.read(appSecurityProvider).requiresUnlock
-            ? AccountState(accounts: prev.accounts, activeAccountUuid: uuid)
-            : prev.copyWith(activeAccountUuid: uuid, activeAddress: address),
+        // copyWith would keep the previous account's address on lookup failure.
+        AccountState(
+          accounts: prev.accounts,
+          activeAccountUuid: uuid,
+          activeAddress: ref.read(appSecurityProvider).requiresUnlock
+              ? null
+              : address,
+        ),
       );
     }
 
@@ -2313,9 +2318,12 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
         }
       }
       try {
+        final preferences = ref.read(hideBalanceOnUnlockProvider.notifier);
         await ref
-            .read(hideBalanceOnUnlockProvider.notifier)
-            .clearForWalletReset(_storage.deleteAll);
+            .read(addressBookProvider.notifier)
+            .clearForWalletReset(
+              () => preferences.clearForWalletReset(_storage.deleteAll),
+            );
       } catch (e, st) {
         recordError(
           'secure storage wipe', // l10n-ignore: log label
@@ -2393,18 +2401,7 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     final prev = state.value ?? const AccountState();
     final activeAccountUuid = prev.activeAccountUuid;
     if (activeAccountUuid != null) {
-      final guardedSubmission = ref
-          .read(votingSubmissionGuardProvider.notifier)
-          .guardForAccount(activeAccountUuid);
-      if (guardedSubmission == null) {
-        // Do not delay routing to unlock while best-effort process cleanup runs.
-        unawaited(_resetVotingProcessStateForAccount(activeAccountUuid));
-      } else {
-        log(
-          'AccountNotifier: skipped voting process reset for lock while '
-          'submission is guarded for $activeAccountUuid',
-        );
-      }
+      _resetVotingStateWhenIdle(activeAccountUuid);
     }
     state = AsyncData(
       AccountState(
@@ -2415,6 +2412,37 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
     log('AccountNotifier: cleared in-memory address state for lock');
   }
 
+  ProviderSubscription<bool>? _pendingVotingReset;
+
+  void _resetVotingStateWhenIdle(String accountUuid) {
+    _pendingVotingReset?.close();
+    _pendingVotingReset = null;
+    final guarded = votingSubmissionGuardProvider.select(
+      (guards) => guards.any((guard) => guard.accountUuid == accountUuid),
+    );
+    if (!ref.read(guarded)) {
+      unawaited(_resetVotingProcessStateForAccount(accountUuid));
+      return;
+    }
+
+    // Never clear a new unlocked session's caches on a late completion.
+    _pendingVotingReset = ref.listen<bool>(guarded, (_, active) {
+      if (active) return;
+      _pendingVotingReset?.close();
+      _pendingVotingReset = null;
+      if (!ref.read(appSecurityProvider).requiresUnlock) return;
+      unawaited(
+        _resetVotingProcessStateForAccount(
+          accountUuid,
+          stillPending: () =>
+              ref.mounted &&
+              ref.read(appSecurityProvider).requiresUnlock &&
+              !ref.read(guarded),
+        ),
+      );
+    });
+  }
+
   /// Clear process-local voting caches scoped to an account.
   ///
   /// This is best-effort cleanup for lifecycle boundaries where account-scoped
@@ -2423,10 +2451,13 @@ class AccountNotifier extends AsyncNotifier<AccountState> {
   Future<void> _resetVotingProcessStateForAccount(
     String accountUuid, {
     String? dbPath,
+    bool Function()? stillPending,
   }) async {
     try {
+      final path = dbPath ?? await _getDbPath();
+      if (stillPending != null && !stillPending()) return;
       await rust_voting.resetVotingSessionState(
-        dbPath: dbPath ?? await _getDbPath(),
+        dbPath: path,
         accountUuid: accountUuid,
         roundId: null,
       );

@@ -1,3 +1,4 @@
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
 import '../../support/test_l10n.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
@@ -162,9 +163,13 @@ ProviderContainer containerFor(
   Future<LedgerDeviceAccount> Function()? export,
   LedgerRecoveryAccountKeyMatcher? keyMatcher,
   TargetPlatform platform = TargetPlatform.macOS,
+  bool bonsai = false,
 }) => ProviderContainer(
   overrides: [
-    rpcEndpointProvider.overrideWith(FakeRpc.new),
+    rpcEndpointProvider.overrideWith(
+      () => FakeRpc(bonsai ? 'regtest' : 'main'),
+    ),
+    if (bonsai) bonsaiHardwareEnabledProvider.overrideWithValue(true),
     ledgerMobileBleServiceProvider.overrideWithValue(ble),
     appSecurityProvider.overrideWith(FakeSecurity.new),
     accountProvider.overrideWith(() => accounts),
@@ -969,6 +974,9 @@ void expectPairingFailure({required bool retryable}) {
 }
 
 class FakeRpc extends RpcEndpointNotifier {
+  FakeRpc([this.network = 'main']);
+  final String network;
+
   @override
-  RpcEndpointConfig build() => defaultRpcEndpointConfig("main");
+  RpcEndpointConfig build() => defaultRpcEndpointConfig(network);
 }

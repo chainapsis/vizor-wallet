@@ -93,8 +93,9 @@ pub(super) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     source: &Funding,
+    payment: Option<&device::SecondLeg>,
     progress: &dyn Fn(PaymentProgress),
-) -> Result<(), String> {
+) -> Result<Option<Vec<u8>>, String> {
     let (seed, failure) = {
         let ledgers = LEDGERS.lock().unwrap();
         let ledger = &ledgers[&account_key.public_key];
@@ -169,10 +170,23 @@ pub(super) fn sign_payment(
             _ => unreachable!(),
         }
     }
+    let account = zip32::AccountId::try_from(account_key.account_index).unwrap();
+    // The device signs a second leg once it has seen it.
+    let leg = std::sync::Arc::new(Mutex::new(None));
+    let signs_leg = payment.map(|payment| {
+        let (leg, seed) = (leg.clone(), seed.clone());
+        move |a: &Pczt| {
+            let built = payment(a)?;
+            *leg.lock().unwrap() = Some(ephemeral_signature(&seed, account, &built));
+            Ok(built)
+        }
+    });
+    let signs_leg = signs_leg.as_ref().map(|p| p as &device::SecondLeg);
     let mut device = SeedDevice {
         signatures,
+        leg,
         seed,
-        account: zip32::AccountId::try_from(account_key.account_index).unwrap(),
+        account,
         failure,
         keys: match source {
             Funding::Pq(keys, _) => keys.clone(),
@@ -189,8 +203,20 @@ pub(super) fn sign_payment(
         let identity = secp256k1::PublicKey::from_slice(&account_key.public_key)
             .unwrap()
             .serialize_uncompressed();
+        // Like the app, refuse a new review while its signed status still shows.
+        let signed_at = Mutex::new(None::<std::time::Instant>);
         let result = device::mobile::with_exchange(
             Box::new(move |cmd| {
+                let shown = signed_at
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|t| t.elapsed().as_secs() < 3);
+                if shown && (0x52..=0x5b).contains(&cmd.ins) {
+                    return Box::pin(async { vec![0x69, 0x01] });
+                }
+                if cmd.ins == 0x5c {
+                    *signed_at.lock().unwrap() = Some(std::time::Instant::now());
+                }
                 let mut raw = if cmd.ins == 0x40 {
                     [vec![65], identity.to_vec(), vec![0; 33]].concat()
                 } else {
@@ -204,12 +230,17 @@ pub(super) fn sign_payment(
                 Box::pin(async move { raw })
             }),
             || {
-                device::mobile::sign_payment(
+                #[cfg(not(target_os = "macos"))]
+                use device::mobile::sign_payment as sign_ble;
+                #[cfg(target_os = "macos")]
+                use device::sign_payment as sign_ble;
+                sign_ble(
                     account_key,
                     app_version,
                     pczt,
                     funding,
                     source,
+                    signs_leg,
                     progress,
                 )
             },
@@ -220,7 +251,11 @@ pub(super) fn sign_payment(
             .unwrap();
         result
     } else {
-        device::sign(&mut device, pczt, funding, source, progress)
+        device::sign(&mut device, pczt, funding, source, progress).and_then(|()| {
+            signs_leg
+                .map(|p| device::sign_second_leg(&device, pczt, p, progress))
+                .transpose()
+        })
     };
     LEDGERS
         .lock()
@@ -231,6 +266,31 @@ pub(super) fn sign_payment(
     result
 }
 
+/// The DER signature and sighash type a Ledger returns for the one input of
+/// `leg`, which spends the fixture account's first ephemeral address.
+fn ephemeral_signature(seed: &[u8], account: zip32::AccountId, leg: &[u8]) -> Vec<u8> {
+    let sk = UnifiedSpendingKey::from_seed(&WalletNetwork::Regtest, seed, account)
+        .unwrap()
+        .transparent()
+        .derive_secret_key(TransparentKeyScope::EPHEMERAL, NonHardenedChildIndex::ZERO)
+        .unwrap();
+    let mut signer = ::pczt::roles::signer::Signer::new(::pczt::Pczt::parse(leg).unwrap()).unwrap();
+    signer.sign_transparent(0, &sk).unwrap();
+    let mut signature = vec![];
+    ::pczt::roles::verifier::Verifier::new(signer.finish())
+        .with_transparent::<String, _>(|bundle| {
+            signature = bundle.inputs()[0]
+                .partial_signatures()
+                .values()
+                .next()
+                .unwrap()
+                .clone();
+            Ok(())
+        })
+        .unwrap();
+    signature
+}
+
 struct SeedDevice {
     seed: Vec<u8>,
     account: zip32::AccountId,
@@ -238,6 +298,8 @@ struct SeedDevice {
     keys: Vec<LedgerBonsaiKey>,
     /// Each PQ input's public key, digest and context.
     signatures: HashMap<(u8, u8), Vec<u8>>,
+    /// The second leg's transparent signature.
+    leg: std::sync::Arc<Mutex<Option<Vec<u8>>>>,
     requests: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>,
     sent: RefCell<Vec<(u8, Vec<u8>)>>,
     parts: RefCell<VecDeque<Vec<u8>>>,
@@ -254,6 +316,7 @@ impl Device for SeedDevice {
                 .signatures
                 .get(&(ins, p2))
                 .cloned()
+                .or_else(|| self.leg.lock().unwrap().clone().filter(|_| ins == 0x55))
                 .ok_or("Unexpected signature request".into()),
             0x52..=0x5b => {
                 // The final transparent output packet may only claim BIP44
@@ -526,6 +589,25 @@ fn ledger_shielding_caps_max_and_rejects_the_33rd_coin() {
     assert!(with_ledger(&f, |ledger| ledger.sent.is_empty()));
 }
 
+/// For TEX, the signer limit offers what the TEX receives, net of leg B's fee.
+#[test]
+fn ledger_tex_limit_offers_the_tex_amount() {
+    let f = Fixture::with_coins(true, 33);
+    let to = super::super::tests::tex_address();
+    let (amount, _) = quote_pq(f.path(), &f.uuid, &to, None).unwrap();
+    let capped = quote_vault_max(f.path(), &f.uuid, &to, "quantum_safe_only").unwrap_err();
+    let Err(failure) = quote_pq(f.path(), &f.uuid, &to, Some(amount + 1)) else {
+        panic!("A 33-input payment should fail before review");
+    };
+    assert_eq!(capped.code, failure.code);
+    assert!(matches!(
+        failure.code,
+        Some(FailureCode::QuantumSafeSignerLimit(SignerLimit { sendable_zatoshi, .. }))
+            if sendable_zatoshi == amount
+    ));
+    assert!(quote_pq(f.path(), &f.uuid, &to, Some(amount)).is_ok());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ledger_shields_pq_coins() {
     for count in [1, 5, 32] {
@@ -651,6 +733,43 @@ async fn check_pq_payment(version: &str) {
     let outputs = &sent[4].1;
     assert_eq!(outputs[0], 2);
     assert_eq!(outputs.len(), 1 + 43 + 123);
+}
+
+/// A Vault payment to TEX takes two device reviews in one session: the Bonsai
+/// payment to the ephemeral address, then the ordinary transparent leg to the TEX.
+#[tokio::test(flavor = "multi_thread")]
+async fn ledger_pays_a_tex_address_in_two_reviews() {
+    for version in ["test", "ble-test"] {
+        let f = Fixture::ledger();
+        let to = super::super::tests::tex_address();
+        let p = super::super::propose_pq(f.path(), &f.uuid, &to, 100_000, "tex").unwrap();
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+        let steps = std::sync::Arc::new(Mutex::new(vec![]));
+        let seen = steps.clone();
+        let result = execute_ledger(
+            f.path(),
+            &server.url,
+            p.proposal_id,
+            "tex",
+            version.into(),
+            Box::new(move |step| seen.lock().unwrap().push(step)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+        assert_eq!((result.broadcasted_count, result.total_count), (2, 2));
+        assert_eq!(server.count("/SendTransaction"), 2);
+        assert_eq!(
+            *steps.lock().unwrap(),
+            [
+                PaymentProgress::Sending,
+                PaymentProgress::AwaitingApproval,
+                PaymentProgress::Signing { coin: 1, coins: 1 },
+                PaymentProgress::AwaitingApproval,
+                PaymentProgress::Broadcasting,
+            ]
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

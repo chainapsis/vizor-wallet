@@ -13,6 +13,13 @@ pub(crate) fn with_exchange<T>(exchange: Exchange, operation: impl FnOnce() -> T
     EXCHANGE.sync_scope(exchange, operation)
 }
 
+/// macOS also has USB. Route by the operation's scoped callback, never by
+/// connection status: a failed BLE packet must not start a USB request.
+#[cfg(target_os = "macos")]
+pub(super) fn exchange_active() -> bool {
+    EXCHANGE.try_with(|_| ()).is_ok()
+}
+
 struct BleDevice(OperationContext);
 impl Device for BleDevice {
     fn signature_received(&mut self) -> Result<(), String> {
@@ -109,13 +116,20 @@ pub(crate) fn sign_payment(
     pczt: &mut Pczt,
     funding: &[Transaction],
     source: &Funding,
+    payment: Option<&SecondLeg>,
     progress: &dyn Fn(PaymentProgress),
-) -> Result<(), String> {
+) -> Result<Option<Vec<u8>>, String> {
     commands(pczt, source)?;
     let operation = lock_operation()?;
     let mut device = BleDevice(operation.context());
     device.verify(key)?;
-    sign(&mut device, pczt, funding, source, progress)
+    sign(&mut device, pczt, funding, source, progress)?;
+    payment
+        .map(|payment| {
+            super::super::wait_for_signed_status(device.0)?;
+            sign_second_leg(&device, pczt, payment, progress)
+        })
+        .transpose()
 }
 
 #[cfg(test)]

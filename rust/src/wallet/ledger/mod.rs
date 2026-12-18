@@ -54,9 +54,7 @@ static LEDGER_SIGNING_READY_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const LEDGER_OPERATION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const APP_TRANSITION_TIMEOUT: Duration = Duration::from_secs(10);
 const APP_TRANSITION_POLL_INTERVAL: Duration = Duration::from_millis(200);
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 const SIGNING_STATUS_COOLDOWN: Duration = Duration::from_secs(4);
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 const SIGNING_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// What the connected Zcash app can sign, from its version; see
 /// `ledgerAppSupport` in `lib/src/features/ledger/ledger_capability.dart`.
@@ -372,7 +370,7 @@ pub(crate) fn build_pczt_signing_plan(
 }
 
 /// Builds the complete ordered APDU exchange for a fully signed PCZT.
-#[cfg(test)]
+#[cfg(any(test, feature = "bonsai-hardware"))]
 pub(crate) fn build_pczt_full_signing_plan(
     pczt_bytes: &[u8],
     app_support: LedgerAppSupport,
@@ -1252,6 +1250,21 @@ fn signing_status_cooldown_remaining(ready_at: Option<Instant>, now: Instant) ->
     ready_at
         .map(|ready_at| ready_at.saturating_duration_since(now))
         .unwrap_or_default()
+}
+
+/// Waits out the status screen the Zcash app shows after returning signatures,
+/// while it refuses commands, so a second review can start in the same operation.
+#[cfg(feature = "bonsai-hardware")]
+pub(super) fn wait_for_signed_status(operation: OperationContext) -> Result<(), String> {
+    let ready_at = Instant::now() + SIGNING_STATUS_COOLDOWN;
+    loop {
+        operation.check()?;
+        let remaining = ready_at.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(());
+        }
+        thread::sleep(remaining.min(SIGNING_STATUS_POLL_INTERVAL));
+    }
 }
 
 fn classify_operation_state(cancelled: bool, timed_out: bool) -> Result<(), String> {

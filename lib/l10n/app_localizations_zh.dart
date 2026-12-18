@@ -2107,6 +2107,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeKeepAwakeTitle => '同步时保持屏幕常亮？';
 
   @override
+  String get homeKeystoneAddressReady => 'Post-quantum 地址已就绪。';
+
+  @override
+  String get homeKeystoneAddressSetup => '设置 Post-quantum 地址';
+
+  @override
   String get homeLedgerApprovalNotAccepted => '你的 Ledger 无法接受此次批准。之前的批准已发送。';
 
   @override
@@ -2491,7 +2497,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneBirthdaySubtitle => '这有助于我们更快地导入你的钱包。';
 
   @override
-  String get keystoneBonsaiAddressBody => 'Vizor 需要 Keystone 的公钥才能显示你的金库地址。';
+  String get keystoneBonsaiAddressBody => '共享 Keystone 公钥即可查看金库地址。';
 
   @override
   String get keystoneBonsaiAddressTitle => '设置地址';
@@ -8041,10 +8047,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumEntireBalance => '全部余额';
 
   @override
-  String get postQuantumFeeShortfall => 'ZEC 不足以支付该金额和手续费。';
+  String get postQuantumFeeShortfall => 'ZEC 不足以支付手续费。';
 
   @override
-  String get postQuantumFeeUnavailable => '无法估算手续费。请检查网络连接并重试。';
+  String get postQuantumFeeUnavailable => '无法估算手续费。';
 
   @override
   String get postQuantumFinishingSync => '正在完成同步…';
@@ -8073,14 +8079,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumOpenShort => '打开';
 
   @override
+  String get postQuantumPrivateQueriesBody =>
+      '在此之前，开启隐私查询时无法转入或转出保险库。如需立即转移，请先在设置中暂时关闭隐私查询。';
+
+  @override
+  String get postQuantumPrivateQueriesComing => '即将推出';
+
+  @override
+  String get postQuantumPrivateQueriesSettings => '打开设置';
+
+  @override
+  String get postQuantumPrivateQueriesTitle => '保险库的隐私查询即将推出';
+
+  @override
   String get postQuantumProtected => '由 Bonsai 密钥保护';
 
   @override
   String get postQuantumProtectedTitle => '抵御量子计算机';
 
   @override
-  String postQuantumSignerLimit(String device, String amount) {
-    return '$device 无法一次签署全部金额。请先转移最多 $amount，然后另行转移剩余部分。';
+  String postQuantumSignerLimit(String amount) {
+    return '单次最多 $amount';
   }
 
   @override
@@ -8095,9 +8114,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get postQuantumUpgrade => 'Zcash Bonsai 更新';
 
   @override
-  String postQuantumUseAmount(String amount) {
-    return '使用 $amount';
-  }
+  String get postQuantumUseAmount => '使用';
 
   @override
   String get postQuantumVisible => '后量子金库中的资产并非隐私资产，在链上公开可见';
@@ -8174,7 +8191,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeBeforeUnderstand => '我了解我的资金将对所有人公开，且从后量子金库提取资产的费用更高。';
 
   @override
-  String get quantumSafeMoveInFailed => '无法准备移动。请稍后再试。';
+  String get quantumSafeMoveInFailed => '无法准备转移。';
 
   @override
   String get quantumSafeMoveInSyncing => '正在完成同步… 完成后即可移动资金。';
@@ -8296,6 +8313,97 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveGenerateNewShieldedAddress => '生成新的隐私地址';
 
   @override
+  String get receiveHardwareApprove => '在 Ledger 上批准';
+
+  @override
+  String get receiveHardwareApproveBluetooth => '如有提示，请选择你的 Ledger，然后批准共享公钥。';
+
+  @override
+  String get receiveHardwareApproveDesktop => '在 Ledger 上核对并批准共享公钥的请求。';
+
+  @override
+  String get receiveHardwareBluetooth => '打开蓝牙';
+
+  @override
+  String get receiveHardwareBluetoothBody => '打开手机和 Ledger 的蓝牙，然后解锁 Ledger。';
+
+  @override
+  String get receiveHardwareConnect => '连接 Ledger';
+
+  @override
+  String get receiveHardwareConnectBody => '解锁 Ledger，连接 USB 数据线或开启蓝牙。';
+
+  @override
+  String get receiveHardwareErrorTitle => '无法加载地址';
+
+  @override
+  String get receiveHardwareHelpDone => '知道了';
+
+  @override
+  String receiveHardwareHelpTitle(String device) {
+    return '如何共享 $device 公钥';
+  }
+
+  @override
+  String get receiveHardwarePrepare => '准备地址';
+
+  @override
+  String receiveHardwarePrepareDesktop(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用，然后在 Vizor 中点击“$action”。';
+  }
+
+  @override
+  String receiveHardwarePrepareMac(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用。在 Vizor 中点击“$action”，然后选择 USB 或蓝牙。';
+  }
+
+  @override
+  String receiveHardwarePrepareMobile(String appName, String action) {
+    return '在 Ledger 上打开“$appName”应用，然后在 Vizor 中点按“$action”。';
+  }
+
+  @override
+  String get receiveHardwareRetryHint => '请稍后重试。';
+
+  @override
+  String get receiveHardwareScanReply => '用 Vizor 扫码';
+
+  @override
+  String receiveHardwareScanReplyDesktop(String action) {
+    return '点击“$action”，然后扫描 Keystone 上的二维码。';
+  }
+
+  @override
+  String receiveHardwareScanReplyMobile(String action) {
+    return '点按“$action”，然后扫描 Keystone 上的二维码。';
+  }
+
+  @override
+  String get receiveHardwareScanRequest => '用 Keystone 扫码';
+
+  @override
+  String get receiveHardwareScanRequestBody => '用 Keystone 的摄像头扫描 Vizor 中的二维码。';
+
+  @override
+  String get receiveHardwareStart => '在 Vizor 中开始';
+
+  @override
+  String receiveHardwareStartDesktop(String action) {
+    return '在接收页面点击“$action”。';
+  }
+
+  @override
+  String receiveHardwareStartMobile(String action) {
+    return '在接收页面点按“$action”。';
+  }
+
+  @override
+  String get receiveHardwareUsb => '通过 USB 连接';
+
+  @override
+  String get receiveHardwareUsbBody => '通过 USB 将 Ledger 连接到电脑并解锁。';
+
+  @override
   String get receiveInfoShieldedDiversified =>
       '新地址都由同一密钥派生。无论使用哪个地址，资金都会进入同一个钱包。';
 
@@ -8344,11 +8452,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
+  String get receivePostQuantumPrivateQueriesBody => '在此之前，开启隐私查询时无法显示此地址。';
+
+  @override
+  String get receivePostQuantumPrivateQueriesTitle => '后量子地址的隐私查询即将推出';
+
+  @override
   String get receivePrepareAddress => '准备地址';
 
   @override
-  String get receivePrepareLedgerBody =>
-      '如有需要，请先更新 Zcash 应用，然后连接 Ledger 并批准共享公钥。';
+  String get receivePrepareLedgerBody => '共享 Ledger 公钥即可查看金库地址。';
 
   @override
   String get receiveQrSaveFailed => '无法保存二维码图片。请尝试其他文件夹，或改为复制收款链接。';
@@ -9229,6 +9342,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendTransparentInputsRequired => '转为公开余额并发送';
 
   @override
+  String get sendTransparentInputsWithdraw => '提取并发送';
+
+  @override
   String get sendUseMax => '最大';
 
   @override
@@ -9238,9 +9354,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendUseMaxSemanticsShort => '使用最大可用余额';
-
-  @override
-  String get sendVaultTexUnsupported => '请先提取到隐私余额，再向 TEX 地址转账。';
 
   @override
   String get sendVaultUnsupported => '无法从金库向此地址转账。';

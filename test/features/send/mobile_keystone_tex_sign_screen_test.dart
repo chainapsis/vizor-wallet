@@ -55,25 +55,36 @@ void main() {
     ]);
   });
 
-  test('opt-in t1 follows both TEX signing rounds', () {
-    final args = SendReviewArgs(
-      proposalId: BigInt.one,
-      sendFlowId: 'opt-in',
-      proposalAccountUuid: 'account',
-      address: 't1payee',
-      addressType: 'transparent',
-      amountZatoshi: BigInt.one,
-      feeZatoshi: BigInt.one,
-      needsSaplingParams: false,
-      requiresTransparentInputs: true,
-      texAddress: 'tex1payee',
-    );
-    final rounds = MobileKeystoneSigningRounds(args: args);
-    expect(rounds.title(testL10n), 'Confirm transaction 1 of 2');
-    expect(rounds.add([1], [2]), isFalse);
-    expect(rounds.add([3], [4]), isTrue);
-    expect(rounds.result().pcztWithProofs.length, 2);
-  });
+  for (final vault in [false, true]) {
+    test('opt-in t1 follows both TEX signing rounds (Vault=$vault)', () {
+      final args = SendReviewArgs(
+        proposalId: BigInt.one,
+        sendFlowId: 'opt-in',
+        proposalAccountUuid: 'account',
+        address: 't1payee',
+        addressType: 'transparent',
+        amountZatoshi: BigInt.one,
+        feeZatoshi: BigInt.one,
+        needsSaplingParams: false,
+        fundingPool: vault ? 'quantum_safe_only' : 'shielded_only',
+        requiresTransparentInputs: true,
+        texAddress: 'tex1payee',
+      );
+      expect(args.usesTexFlow, !vault);
+      expect(args.vaultTex, vault);
+      final rounds = MobileKeystoneSigningRounds(args: args)
+        ..quantumSafe = vault;
+      expect(rounds.title(testL10n), 'Confirm transaction 1 of 2');
+      expect(rounds.add([1], [2]), isFalse);
+      expect(rounds.add([3], [4]), isTrue);
+      final result = rounds.result();
+      expect(result.pcztWithProofs.length, vault ? 0 : 2);
+      expect(result.pcztWithSignatures, [
+        [2],
+        [4],
+      ]);
+    });
+  }
 
   test('mobile non-TEX retains the single-round signing contract', () {
     final rounds = MobileKeystoneSigningRounds(

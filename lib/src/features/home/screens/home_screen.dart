@@ -1,8 +1,11 @@
+import '../widgets/home_balance_breakdown.dart';
 import '../widgets/home_pool_action_label.dart';
 import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
+import '../widgets/home_keystone_address_setup.dart';
 import '../widgets/post_quantum_home.dart';
+import '../../quantum_safe/quantum_safe_navigation.dart';
 // ignore_for_file: unused_element, unused_field
 
 import '../../../core/l10n/l10n.dart';
@@ -530,6 +533,9 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             BigInt.zero ||
         (!widget.showsIronwoodOnlyBalance &&
             widget.sync.displayTotalBalance > BigInt.zero);
+    final hasVaultBalance =
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+    final sendFromVault = homeSendsFromVault(ref, widget.sync);
     final swapFeatureEnabled = ref.watch(swapFeatureEnabledProvider);
     final migrationInProgress =
         widget.ironwoodMigrationCta.mode == IronwoodHomeMigrationCtaMode.resume;
@@ -561,6 +567,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       isImporting: isImporting,
       importingAccountName: activeAccountName,
       hasBalance: hasBalance,
+      hasVaultBalance: hasVaultBalance,
       balanceIsAvailable: widget.sync.hasDisplayBalance,
       showsIronwoodOnlyBalance: widget.showsIronwoodOnlyBalance,
       shieldedBalanceText: widget.shieldedBalanceText,
@@ -581,7 +588,10 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       notice: notice,
       onTogglePrivacyMode: widget.onTogglePrivacyMode,
       onShieldBalancePressed: widget.onShieldBalancePressed,
-      onSend: () => context.push('/send'),
+      onSend: () => context.push(
+        '/send',
+        extra: sendFromVault ? vaultSendPrefill(context) : null,
+      ),
       onReceive: () => context.push('/receive'),
       onPay: payAvailable ? _openPay : null,
       onActivity: () => context.push('/activity'),
@@ -1101,6 +1111,7 @@ class _HomeDesktopPane extends StatelessWidget {
     required this.hasSetupReminders,
     required this.importingAccountName,
     required this.hasBalance,
+    this.hasVaultBalance = false,
     this.balanceIsAvailable = true,
     required this.showsIronwoodOnlyBalance,
     required this.shieldedBalanceText,
@@ -1134,6 +1145,10 @@ class _HomeDesktopPane extends StatelessWidget {
   final bool hasSetupReminders;
   final String? importingAccountName;
   final bool hasBalance;
+
+  /// The active account holds vault funds. The headline stays Shielded, but
+  /// such a wallet isn't empty, so it gets Send and Receive.
+  final bool hasVaultBalance;
   final bool balanceIsAvailable;
   final bool showsIronwoodOnlyBalance;
   final String shieldedBalanceText;
@@ -1199,6 +1214,7 @@ class _HomeDesktopPane extends StatelessWidget {
                     ),
                     child: _HomeDesktopBalanceCard(
                       hasBalance: hasBalance,
+                      hasVaultBalance: hasVaultBalance,
                       balanceIsAvailable: balanceIsAvailable,
                       showsIronwoodOnlyBalance: showsIronwoodOnlyBalance,
                       shieldedBalanceText: shieldedBalanceText,
@@ -1436,6 +1452,7 @@ class _HomeImportingContent extends StatelessWidget {
 class _HomeDesktopBalanceCard extends StatefulWidget {
   const _HomeDesktopBalanceCard({
     required this.hasBalance,
+    this.hasVaultBalance = false,
     this.balanceIsAvailable = true,
     required this.showsIronwoodOnlyBalance,
     required this.shieldedBalanceText,
@@ -1460,6 +1477,10 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   });
 
   final bool hasBalance;
+
+  /// The active account holds vault funds. The headline stays Shielded, but
+  /// such a wallet isn't empty, so it gets Send and Receive.
+  final bool hasVaultBalance;
   final bool balanceIsAvailable;
   final bool showsIronwoodOnlyBalance;
   final String shieldedBalanceText;
@@ -1611,7 +1632,9 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
             animateIndicator: widget.animateMigrationCta,
             onTap: widget.onIronwoodMigrationCta,
           ),
-        ] else if (widget.balanceIsAvailable && !widget.hasBalance)
+        ] else if (widget.balanceIsAvailable &&
+            !widget.hasBalance &&
+            !widget.hasVaultBalance) ...[
           _HomeDesktopActionButton(
             key: const ValueKey('home_desktop_receive_first_button'),
             icon: AppIcons.arrowDownCircle,
@@ -1619,8 +1642,9 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
             onTap: widget.onReceive,
             primary: true,
             expanded: true,
-          )
-        else
+          ),
+          const HomeKeystoneAddressSetup(height: 38),
+        ] else
           Wrap(
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xs,

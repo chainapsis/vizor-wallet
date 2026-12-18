@@ -27,11 +27,8 @@ enum SendFunding {
   }) {
     if (this == shielded) return null;
     if (!available) return PaymentRequestCheckIssue.postQuantumUnavailable;
-    if (this == vault) {
-      if (addressType == 'tex') return PaymentRequestCheckIssue.vaultTex;
-      if (vaultUnsupported || addressType == 'sapling') {
-        return PaymentRequestCheckIssue.vaultUnsupported;
-      }
+    if (this == vault && (vaultUnsupported || addressType == 'sapling')) {
+      return PaymentRequestCheckIssue.vaultUnsupported;
     }
     return null;
   }

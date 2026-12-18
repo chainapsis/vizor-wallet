@@ -16,6 +16,8 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/storage/enhance_pir_preference_store.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/linux_keyring_coordinator.dart';
+import 'package:zcash_wallet/src/features/address_book/models/address_book_contact.dart';
+import 'package:zcash_wallet/src/features/address_book/providers/address_book_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_claim_lifecycle_registry_provider.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_received_store.dart';
@@ -184,6 +186,44 @@ void main() {
       await supportDirectory.delete(recursive: true);
     });
 
+    for (final unlockFirst in [false, true]) {
+      test(
+        'lock defers voting cache reset until the last guard (unlock first: $unlockFirst)',
+        () async {
+          final guards = container.read(votingSubmissionGuardProvider.notifier);
+          final first = guards.acquire(
+            accountUuid: 'account-1',
+            roundId: 'first',
+          );
+          final second = guards.acquire(
+            accountUuid: 'account-1',
+            roundId: 'second',
+          );
+          final other = guards.acquire(
+            accountUuid: 'account-2',
+            roundId: 'third',
+          );
+          final security =
+              container.read(appSecurityProvider.notifier)
+                  as _SwitchTestSecurityNotifier;
+          security.lock();
+          accounts.clearSensitiveStateForLock();
+          expect(container.read(accountProvider).value!.activeAddress, isNull);
+          guards.release(first);
+          await pumpEventQueue();
+          expect(_rustApi.votingResets, isEmpty);
+          if (unlockFirst) security.unlockForTest();
+          guards.release(second);
+          await pumpEventQueue();
+          expect(
+            _rustApi.votingResets,
+            unlockFirst ? isEmpty : equals(['account-1']),
+          );
+          guards.release(other);
+        },
+      );
+    }
+
     test('an already locked wallet does not start an account switch', () async {
       container.read(appSecurityProvider.notifier).lock();
       await accounts.switchAccount('account-2');
@@ -208,6 +248,23 @@ void main() {
         container.read(accountProvider).value!.activeAddress,
         'u1account-2-address',
       );
+    });
+
+    test('a failed lookup never carries an address across accounts', () async {
+      await accounts.switchAccount('account-2');
+      expect(
+        container.read(accountProvider).requireValue.activeAddress,
+        'u1account-2-address',
+      );
+      _rustApi.lookupStarted = Completer<void>();
+      _rustApi.lookupGate = Completer<String>();
+      final switching = accounts.switchAccount('account-1');
+      await _rustApi.lookupStarted.future;
+      _rustApi.lookupGate!.completeError(StateError('address unavailable'));
+      await switching;
+      final selected = container.read(accountProvider).requireValue;
+      expect(selected.activeAccountUuid, 'account-1');
+      expect(selected.activeAddress, isNull);
     });
 
     for (final lookupFails in [false, true]) {
@@ -905,6 +962,53 @@ void main() {
       expect(restoreRequests, 2);
       expect(container.read(enhancePirProvider), isTrue);
       expect(_rustApi.enhancePirEnabledValues, isEmpty);
+    },
+  );
+
+  test(
+    'only full wallet reset clears shared contacts and their search query',
+    () async {
+      _mockAccountRemovalPlatform();
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrapWithAccounts()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      final accounts = container.read(accountProvider.notifier);
+      final repository = container.read(addressBookRepositoryProvider);
+      Future<AddressBookContact> add(String label) => container
+          .read(addressBookProvider.notifier)
+          .addContact(
+            label: label,
+            network: AddressBookNetwork.zcash,
+            address: 'u1$label',
+            profilePictureId: 'pfp-01',
+          );
+
+      final old = await add('Alice');
+      container.read(addressBookProvider.notifier).setQuery('Ali');
+      await accounts.switchAccount('account-2');
+      expect(
+        container.read(addressBookProvider).requireValue.contacts.single.id,
+        old.id,
+      );
+      await accounts.removeAccount('account-1');
+      expect(
+        container.read(addressBookProvider).requireValue.contacts.single.id,
+        old.id,
+      );
+      expect((await repository.loadContacts()).single.id, old.id);
+
+      await accounts.resetWallet();
+      expect(await repository.loadContacts(), isEmpty);
+      final cleared = await container.read(addressBookProvider.future);
+      expect(cleared.contacts, isEmpty);
+      expect(cleared.query, isEmpty);
+
+      final fresh = await add('Bob');
+      expect((await repository.loadContacts()).single.id, fresh.id);
     },
   );
 
@@ -1735,6 +1839,7 @@ class _AccountMutationRustApiFake implements RustLibApi {
   final evictionFilePresent = <bool>[];
   final deletedAccountUuids = <String>[];
   final requestedAccounts = <String>[];
+  final votingResets = <String>[];
   final enhancePirEnabledValues = <bool>[];
   var lookupStarted = Completer<void>();
   Completer<String>? lookupGate;
@@ -1743,6 +1848,7 @@ class _AccountMutationRustApiFake implements RustLibApi {
     evictionFilePresent.clear();
     deletedAccountUuids.clear();
     requestedAccounts.clear();
+    votingResets.clear();
     enhancePirEnabledValues.clear();
     lookupStarted = Completer<void>();
     lookupGate = null;
@@ -1793,7 +1899,9 @@ class _AccountMutationRustApiFake implements RustLibApi {
     required String dbPath,
     required String accountUuid,
     String? roundId,
-  }) async {}
+  }) async {
+    votingResets.add(accountUuid);
+  }
 
   @override
   Future<int> crateApiVotingDeleteVotingAccountState({

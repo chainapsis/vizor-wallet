@@ -32,6 +32,7 @@ import '../../support/app_test_fonts.dart';
 import '../../support/test_l10n.dart';
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
+import 'hardware_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 /// A price the test can move after the request was created.
@@ -48,6 +49,21 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerHardwareReceiveTests((tester, ledger, address) async {
+    await tester.binding.setSurfaceSize(const Size(1120, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _receiveHarness(
+        bootstrap: ledger ? _ledgerBootstrap : _hardwareBootstrap,
+        extraOverrides: [
+          postQuantumActiveProvider.overrideWithValue(true),
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          address,
+        ],
+      ),
+    );
+  });
+
   testWidgets(
     'pool mouse clicks switch addresses without leaving a focus ring',
     (tester) async {
@@ -238,6 +254,48 @@ void main() {
     },
   );
 
+  for (final (label, bootstrap) in [
+    ('software', null),
+    ('Keystone', _hardwareBootstrap),
+    ('Ledger', _ledgerBootstrap),
+  ]) {
+    testWidgets(
+      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      (tester) async {
+        await loadAppTestFonts();
+        await tester.binding.setSurfaceSize(const Size(1512, 982));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          _receiveHarness(
+            bootstrap: bootstrap,
+            extraOverrides: [
+              postQuantumActiveProvider.overrideWithValue(true),
+              quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+              bonsaiReceiveAddressProvider.overrideWith2(
+                _PrivateQueriesRefused.new,
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.text('Transparent'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          findsOneWidget,
+        );
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        expect(find.text(testL10n.commonShowDetails), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('receive_private_queries_settings')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('settings route'), findsOneWidget);
+      },
+    );
+  }
+
   for (final (platform, failure, guidance) in [
     (
       TargetPlatform.macOS,
@@ -291,29 +349,52 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       void expectPromptSurface(String message) {
+        expect(find.text(message), findsOneWidget);
         final body = tester.widget<Container>(
           find
               .ancestor(
-                of: find.text(message),
+                of: find.byKey(const ValueKey('receive_hardware_placeholder')),
                 matching: find.byType(Container),
               )
               .first,
         );
         expect(
           (body.decoration as BoxDecoration).color,
-          AppThemeData.light.colors.surface.card,
+          AppThemeData.light.colors.background.ground,
         );
       }
 
       expectPromptSurface(testL10n.receivePrepareLedgerBody);
       expect(service.requests, 0);
-      await tester.tap(
-        find.byKey(const ValueKey('receive_prepare_ledger_address')),
+      final action = find.byKey(
+        const ValueKey('receive_prepare_ledger_address'),
       );
+      await tester.tap(action);
+      await tester.pump();
+      expectPromptSurface(testL10n.receivePrepareLedgerBody);
+      final busy = tester.widget<AppButton>(action);
+      expect(busy.onPressed, isNull);
+      expect((busy.leading as AppIcon).name, AppIcons.loader);
+      service.approval.complete();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text(guidance), findsOneWidget);
       expectPromptSurface(guidance);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
+      if (failure == 'ledger_status_6985: Approval declined') {
+        await tester.tap(
+          find.byKey(const ValueKey('untranslated_details_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('0x6985'), findsOneWidget);
+        expect(find.text(failure.toString()), findsNothing);
+        Navigator.of(
+          tester.element(
+            find.byKey(const ValueKey('untranslated_details_text')),
+          ),
+        ).pop();
+        await tester.pumpAndSettle();
+      }
       expect(service.requests, 1);
       await tester.tap(
         find.byKey(const ValueKey('receive_quantum_safe_ledger_retry')),
@@ -359,7 +440,7 @@ void main() {
     expect(tester.widget<AppButton>(prepare).leading, isNull);
     expect(
       find.byWidgetPredicate(
-        (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+        (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 52,
       ),
       findsOneWidget,
     );
@@ -374,7 +455,9 @@ void main() {
     expect(copy, findsNothing);
   });
 
-  testWidgets('Keystone centers Share across address tabs', (tester) async {
+  testWidgets('Keystone aligns Share with Copy across address tabs', (
+    tester,
+  ) async {
     await loadAppTestFonts();
     await tester.binding.setSurfaceSize(const Size(1120, 760));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -391,6 +474,14 @@ void main() {
     await tester.pump();
     final copy = find.byKey(const ValueKey('receive_copy_address_button'));
     final bounds = tester.getRect(copy);
+    expect(
+      tester.getRect(
+        find
+            .descendant(of: copy, matching: find.byType(AnimatedContainer))
+            .first,
+      ),
+      bounds,
+    );
     await tester.tap(find.text('Transparent'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -399,9 +490,10 @@ void main() {
     expect(label.hitTestable(), findsOneWidget);
 
     expect(tester.getSize(button), bounds.size);
+    expect(tester.getRect(button), bounds);
     expect(
-      tester.getCenter(button).dx,
-      tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
+      find.byKey(const ValueKey('receive_key_help')).hitTestable(),
+      findsOneWidget,
     );
     expect(find.byKey(const ValueKey('receive_options')), findsNothing);
     expect(copy, findsNothing);
@@ -1794,6 +1886,10 @@ Widget _receiveHarness({
         path: '/activity',
         builder: (_, _) => const Text('activity route'),
       ),
+      GoRoute(
+        path: '/settings',
+        builder: (_, _) => const Text('settings route'),
+      ),
     ],
   );
 
@@ -1950,6 +2046,19 @@ const _freshTransparentAddress =
 const _accountOneAddress = 'u1accountone-stale';
 const _accountTwoAddress = 'u1accounttwo-current';
 
+class _PrivateQueriesRefused extends BonsaiReceiveAddressNotifier {
+  _PrivateQueriesRefused(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    StateError(
+      'message: "private retrieval is required, so PQ transparent addresses '
+      'are not sent to the index"',
+    ),
+    StackTrace.current,
+  );
+}
+
 class _MissingLedgerKey extends BonsaiReceiveAddressNotifier {
   _MissingLedgerKey(super.accountUuid);
 
@@ -2004,6 +2113,7 @@ class _FakeReceiveAddressService extends ReceiveAddressService {
 class _LedgerReceiveService extends _FakeReceiveAddressService {
   _LedgerReceiveService(super.ref, this.failure);
   final Object failure;
+  final approval = Completer<void>();
   int requests = 0;
 
   @override
@@ -2016,7 +2126,10 @@ class _LedgerReceiveService extends _FakeReceiveAddressService {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) async {
     expect(policy, HardwareKeyPolicy.userInitiated);
-    if (++requests == 1) throw failure;
+    if (++requests == 1) {
+      await approval.future;
+      throw failure;
+    }
     return _transparentAddress;
   }
 }

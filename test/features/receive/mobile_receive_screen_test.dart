@@ -36,6 +36,7 @@ import '../../support/test_l10n.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fixtures/orchard_receive_address.dart';
+import 'hardware_receive_cases.dart';
 import 'receive_qr_bitmap_cases.dart';
 
 const _shielded = 'u1tvg2412a23kshieldedaddressk64123hhq6d';
@@ -97,6 +98,13 @@ AppBootstrapState _bootstrap(AccountState accountState) => AppBootstrapState(
 );
 
 const _pq = 'turegtest1qx8f9d2k7m2pq4vz6wl0n3h5s8t2c7r9y4e6u1a3j5g7b9d2k7m2xa0';
+
+class _SwitchableAccounts extends AccountNotifier {
+  @override
+  AccountState build() => _accountState;
+
+  void select(AccountState account) => state = AsyncData(account);
+}
 
 class _BonsaiAddress extends BonsaiReceiveAddressNotifier {
   _BonsaiAddress(super.accountUuid);
@@ -215,9 +223,14 @@ Widget _app(
             builder: (_, _) => const Text('Vault help'),
           ),
           GoRoute(
+            path: '/settings',
+            builder: (_, _) => const Text('Settings screen'),
+          ),
+          GoRoute(
             path: kReceiveRequestPath,
-            builder: (_, state) =>
-                MobileReceiveRequestScreen(address: state.extra! as String),
+            builder: (_, state) => MobileReceiveRequestScreen(
+              target: state.extra! as ReceiveRequestTarget,
+            ),
           ),
         ],
       ),
@@ -239,6 +252,19 @@ final _priceProvider = NotifierProvider<_PriceNotifier, double?>(
 
 void main() {
   registerReceiveQrBitmapTests();
+  registerHardwareReceiveTests((tester, ledger, address) async {
+    await _pumpReceive(
+      tester,
+      _FakeReceiveAddressService(),
+      accountState: ledger ? _ledgerAccountState : _keystoneAccountState,
+      extraOverrides: [
+        quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+        address,
+      ],
+    );
+    tester.view.physicalSize = const Size(393, 852);
+  });
+
   for (final pool in ['shielded', 'post-quantum', 'legacy']) {
     testWidgets(
       'NU8 options share the selected $pool address and open its help',
@@ -430,7 +456,7 @@ void main() {
           expect(tester.widget<AppButton>(prepare).leading, isNull);
           expect(
             find.byWidgetPredicate(
-              (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 36,
+              (w) => w is AppIcon && w.name == AppIcons.ledger && w.size == 52,
             ),
             findsOneWidget,
           );
@@ -442,7 +468,7 @@ void main() {
           find
               .byKey(const ValueKey('receive_prepare_ledger_address'))
               .hitTestable(),
-          pending ? findsNothing : findsOneWidget,
+          findsOneWidget,
         );
         expect(find.text(testL10n.keystoneBonsaiKeysTitle), findsNothing);
         expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
@@ -454,6 +480,55 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'Keystone lookup failure offers details and retries without setup',
+    (tester) async {
+      await loadAppTestFonts();
+      var reads = 0;
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        accountState: _keystoneAccountState,
+        extraOverrides: [
+          quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+          bonsaiReceiveAddressProvider.overrideWith2(
+            (id) => _RetryAddress(
+              () => ++reads == 1
+                  ? AsyncError(StateError('lookup failed'), StackTrace.current)
+                  : const AsyncData(_pq),
+            ),
+          ),
+        ],
+      );
+      await tester.tap(find.text('Transparent'));
+      await _settle(tester);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
+      expect(find.text(testL10n.receiveHardwareRetryHint), findsOneWidget);
+      expect(find.text(testL10n.keystoneBonsaiShare), findsNothing);
+      expect(find.byKey(const ValueKey('receive_key_help')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('untranslated_details_button')),
+      );
+      await _settle(tester);
+      final details = find.byKey(const ValueKey('untranslated_details_text'));
+      expect(
+        tester.widget<SelectableText>(details).data,
+        contains('lookup failed'),
+      );
+      Navigator.of(tester.element(details)).pop();
+      await _settle(tester);
+      expect(reads, 1);
+      await tester.tap(find.text(testL10n.commonRetry));
+      await _settle(tester);
+      expect(reads, 2);
+      expect(find.byKey(const ValueKey('mobile_receive_copy')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('receive_hardware_placeholder')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('Ledger Receive offers retry after an app update', (
     tester,
   ) async {
@@ -517,7 +592,7 @@ void main() {
             .hitTestable(),
         findsOneWidget,
       );
-      expect(find.text(testL10n.receiveAddressLoadFailed), findsOneWidget);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsOneWidget);
       expect(find.text(testL10n.receivePrepareAddress), findsNothing);
       ready = true;
       await tester.tap(
@@ -525,11 +600,11 @@ void main() {
       );
       await _settle(tester);
       expect(find.byKey(const ValueKey('mobile_receive_copy')), findsOneWidget);
-      expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+      expect(find.text(testL10n.receiveHardwareErrorTitle), findsNothing);
     },
   );
   for (final size in [const Size(320, 568), const Size(393, 852)]) {
-    testWidgets('Keystone centers Share on $size', (tester) async {
+    testWidgets('Keystone aligns Share with Copy on $size', (tester) async {
       await loadAppTestFonts();
       var ready = false;
       await _pumpReceive(
@@ -563,9 +638,10 @@ void main() {
       expect(share.hitTestable(), findsOneWidget);
       final button = find.ancestor(of: share, matching: find.byType(AppButton));
       expect(tester.getSize(button), bounds.size);
+      expect(tester.getRect(button), bounds);
       expect(
-        tester.getCenter(button).dx,
-        tester.getCenter(find.byKey(const ValueKey('receive_details_slot'))).dx,
+        find.byKey(const ValueKey('receive_key_help')).hitTestable(),
+        findsOneWidget,
       );
       expect(find.byKey(const ValueKey('receive_options')), findsNothing);
       expect(copy, findsNothing);
@@ -594,6 +670,53 @@ void main() {
       expect(share, findsNothing);
       expect(tester.getRect(copy), bounds);
     });
+  }
+  for (final (label, accountState) in [
+    ('software', _accountState),
+    ('Keystone', _keystoneAccountState),
+    ('Ledger', _ledgerAccountState),
+  ]) {
+    testWidgets(
+      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      (tester) async {
+        await _pumpReceive(
+          tester,
+          _FakeReceiveAddressService(),
+          accountState: accountState,
+          extraOverrides: [
+            quantumSafeReceiveAvailableProvider.overrideWithValue(true),
+            bonsaiReceiveAddressProvider('account-1').overrideWith(
+              () => _RetryAddress(
+                () => AsyncError(
+                  StateError(
+                    'message: "private retrieval is required, so PQ transparent '
+                    'addresses are not sent to the index"',
+                  ),
+                  StackTrace.current,
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.tap(find.text('Transparent'));
+        await _settle(tester);
+        expect(
+          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          findsOneWidget,
+        );
+        expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
+        expect(find.text(testL10n.commonRetry), findsNothing);
+        expect(find.text(testL10n.commonShowDetails), findsNothing);
+        final settings = find.byKey(
+          const ValueKey('receive_private_queries_settings'),
+        );
+        await tester.ensureVisible(settings);
+        await _settle(tester);
+        await tester.tap(settings);
+        await _settle(tester);
+        expect(find.text('Settings screen'), findsOneWidget);
+      },
+    );
   }
   testWidgets('PQ errors stay on the PQ tab and retry reloads its address', (
     tester,
@@ -1168,6 +1291,71 @@ void main() {
     expect(shares.single.fileName, kRequestQrShareFileName);
     expect(shares.single.pngBytes, greaterThan(0));
   });
+
+  for (final step in ['receive', 'compose', 'memo', 'result']) {
+    testWidgets('changing accounts on $step returns to the new receive QR', (
+      tester,
+    ) async {
+      final accounts = _SwitchableAccounts();
+      await _pumpReceive(
+        tester,
+        _FakeReceiveAddressService(),
+        extraOverrides: [accountProvider.overrideWith(() => accounts)],
+      );
+      tester.view.physicalSize = const Size(1024, 900);
+      await _settle(tester);
+      if (step != 'receive') {
+        await _openRequestFromSheet(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('request_amount_input')),
+          '1',
+        );
+        await _settle(tester);
+      }
+      if (step == 'memo') {
+        await tester.tap(find.byKey(const ValueKey('request_message_row')));
+        await _settle(tester);
+      }
+      if (step == 'result') {
+        await tester.tap(find.byKey(const ValueKey('request_create_button')));
+        await _settle(tester);
+        accounts.select(_accountState.copyWith(activeAddress: 'u1renewed'));
+        await _settle(tester);
+        expect(
+          tester.widget<RequestQrSurface>(find.byType(RequestQrSurface)).data,
+          'zcash:$_shielded?amount=1',
+        );
+      }
+
+      accounts.select(
+        AccountState(
+          accounts: [
+            ..._accountState.accounts,
+            const AccountInfo(
+              uuid: 'account-2',
+              name: 'Second account',
+              order: 1,
+            ),
+          ],
+          activeAccountUuid: 'account-2',
+          activeAddress: 'u1secondaccount',
+        ),
+      );
+      await _settle(tester);
+      if (step == 'memo') {
+        expect(find.byType(MobileMemoSheet), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await _settle(tester);
+      }
+      await _settle(tester);
+      expect(find.byType(MobileReceiveRequestScreen), findsNothing);
+      expect(find.byType(RequestQrSurface), findsNothing);
+      expect(
+        tester.widget<ReceiveQrSurface>(find.byType(ReceiveQrSurface)).address,
+        'u1secondaccount',
+      );
+    });
+  }
 
   testWidgets('system Back on the request result returns to compose', (
     tester,

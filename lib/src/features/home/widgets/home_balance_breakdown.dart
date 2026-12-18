@@ -8,6 +8,7 @@ import '../../../core/formatting/zec_amount.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/sync_provider.dart';
+import '../services/transparent_balance_display.dart';
 
 /// Whether Home shows the Post-quantum row: NU8 with an active
 /// supported account.
@@ -41,6 +42,15 @@ BigInt? vaultConfirming(WidgetRef ref) =>
 /// Action availability and transfer forms use the unadjusted account read.
 BigInt? vaultAccountTotal(WidgetRef ref) =>
     _vaultAccount(ref)?.displayQuantumSafeTotalBalance;
+
+/// Whether Home's Send opens the vault's Send: the account's balance is known,
+/// nothing is Shielded or transparent, and the vault holds funds. Ordinary Send
+/// spends only Shielded, so a vault-only wallet would have nothing to send.
+bool homeSendsFromVault(WidgetRef ref, SyncState sync) =>
+    sync.hasDisplayBalance &&
+    sync.displayShieldedBalance <= BigInt.zero &&
+    (TransparentBalanceDisplay.of(sync).amount ?? BigInt.zero) <= BigInt.zero &&
+    (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
 
 /// Last confirmed available funds for presentation. A snapshot never authorizes
 /// spending; Max and proposals re-establish the live scan and PQ index.

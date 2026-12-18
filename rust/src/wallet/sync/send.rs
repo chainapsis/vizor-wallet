@@ -6875,7 +6875,22 @@ async fn broadcast_due_scheduled_migration_txs(
             cancelled = true;
             break;
         }
-        let requires_rebuild = migration_submission_requires_rebuild(&result);
+        let rebuild_tip = match &result {
+            MigrationSubmission::BranchChanged(_) => {
+                confirmed_migration_branch_change(
+                    lightwalletd_url,
+                    network,
+                    chain_tip_height,
+                    &pending.raw_tx,
+                )
+                .await
+            }
+            MigrationSubmission::Failed(e) if migration_broadcast_failure_requires_rebuild(e) => {
+                Some(live_chain_tip_height(lightwalletd_url).await?)
+            }
+            _ => None,
+        };
+        let branch_changed = matches!(result, MigrationSubmission::BranchChanged(_));
         if let MigrationSubmission::Failed(e) | MigrationSubmission::BranchChanged(e) = result {
             log::error!(
                 "migration: broadcast failed for {}: {}",
@@ -6886,15 +6901,10 @@ async fn broadcast_due_scheduled_migration_txs(
                 "Migration broadcast failed for {}. Error: {e}",
                 pending.txid_hex
             );
-            if requires_rebuild {
-                if network_upgrade_stopped_run_after_rejection(
-                    db_path,
-                    lightwalletd_url,
-                    network,
-                    run_id,
-                )
-                .await?
-                {
+            if let Some(live_tip) = rebuild_tip {
+                if super::migration::stop_run_if_network_upgrade_invalidated(
+                    db_path, network, run_id, live_tip,
+                )? {
                     let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
                     return Ok(MigrationBroadcastAdvance::without_acceptance(
                         migration_result_from_pending_totals(
@@ -6906,8 +6916,13 @@ async fn broadcast_due_scheduled_migration_txs(
                         ),
                     ));
                 }
+                let reason = if branch_changed {
+                    "was signed for a different network branch"
+                } else {
+                    "was rejected by the network"
+                };
                 let rebuild_message = format!(
-                    "Migration transaction {} was rejected by the network. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
+                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
                     pending.txid_hex
                 );
                 super::migration::retire_run_for_rebuild(
@@ -7110,17 +7125,31 @@ async fn live_chain_tip_height(lightwalletd_url: &str) -> Result<u32, String> {
     u32::try_from(tip.height).map_err(|_| "Live migration chain tip exceeds u32".to_string())
 }
 
-/// Whether a rejected part shows the upgrade ended its run, judged at the
-/// later of the wallet's and the server's tip. While neither can be read the
-/// run stays as it is, rather than failing for a rejection the upgrade caused.
-async fn network_upgrade_stopped_run_after_rejection(
-    db_path: &str,
+/// A preflight mismatch can mean the server is behind. Before retiring a
+/// signed schedule, confirm the mismatch at a tip at least as recent as the
+/// wallet's. If the server catches up or the check fails, keep the schedule.
+async fn confirmed_migration_branch_change(
     lightwalletd_url: &str,
     network: WalletNetwork,
-    run_id: &str,
-) -> Result<bool, String> {
-    let live_tip = live_chain_tip_height(lightwalletd_url).await?;
-    super::migration::stop_run_if_network_upgrade_invalidated(db_path, network, run_id, live_tip)
+    wallet_tip: u32,
+    raw: &[u8],
+) -> Option<u32> {
+    let signed =
+        zcash_client_backend::data_api::read_history_transaction(raw, consensus::BranchId::Sprout)
+            .ok()?
+            .transaction_branch();
+    let mut client = sync_engine::open_lwd_channel(lightwalletd_url).await.ok()?;
+    let target = sync_engine::fresh_payment_target(&mut client, network)
+        .await
+        .ok()?;
+    let tip = u32::try_from(target.tip().height).ok()?;
+    if tip < wallet_tip
+        || target.branch() == signed
+        || crate::wallet::network::branch_precedes(target.branch().rules(), signed.rules())
+    {
+        return None;
+    }
+    Some(tip)
 }
 
 fn decrypt_and_store_migration_tx(
@@ -7643,16 +7672,6 @@ enum MigrationSubmission {
     BranchChanged(String),
     Failed(String),
     Accepted,
-}
-
-/// Whether the network will never accept these signed bytes, so the run must
-/// stop for the upgrade or be rebuilt. Other failures retry the same bytes.
-fn migration_submission_requires_rebuild(submission: &MigrationSubmission) -> bool {
-    match submission {
-        MigrationSubmission::BranchChanged(_) => true,
-        MigrationSubmission::Failed(error) => migration_broadcast_failure_requires_rebuild(error),
-        MigrationSubmission::Cancelled | MigrationSubmission::Accepted => false,
-    }
 }
 
 /// A failed route or branch check is safe to abandon. Once the attempt is
@@ -8262,7 +8281,6 @@ mod tip_request_scope_tests {
         assert!(
             matches!(failed, MigrationSubmission::BranchChanged(ref e) if e.contains("Check branch"))
         );
-        assert!(migration_submission_requires_rebuild(&failed));
         let valid = v5_payment(consensus::BranchId::Nu8.into());
         let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
         assert_eq!(blocked.err().as_deref(), Some("cannot record attempt"));
@@ -8298,30 +8316,41 @@ mod tip_request_scope_tests {
         .await
         .unwrap();
         assert!(matches!(result, MigrationSubmission::Failed(_)));
-        assert!(!migration_submission_requires_rebuild(&result));
     }
 
-    #[test]
-    fn migration_rebuilds_only_for_bytes_the_network_refuses() {
-        let rebuild = |submission| migration_submission_requires_rebuild(&submission);
-        assert!(rebuild(MigrationSubmission::BranchChanged(
-            "Check branch before broadcast: Network upgrade changed.".into()
-        )));
-        assert!(rebuild(MigrationSubmission::Failed(
-            "Broadcast rejected: bad-txns-inputs-spent (code 18)".into()
-        )));
-        for retry in [
-            "Check branch before broadcast: Refresh wallet sync before sending",
-            "Open isolated broadcast route: connection refused",
-            "SendTransaction gRPC failed: deadline exceeded",
-        ] {
-            assert!(
-                !rebuild(MigrationSubmission::Failed(retry.into())),
-                "{retry}"
-            );
-        }
-        assert!(!rebuild(MigrationSubmission::Cancelled));
-        assert!(!rebuild(MigrationSubmission::Accepted));
+    #[tokio::test]
+    async fn migration_keeps_the_schedule_when_the_server_is_behind_or_catches_up() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let network = WalletNetwork::Main;
+        let signed = v5_payment(consensus::BranchId::Nu8.into());
+        let lagging = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_684_990).await;
+        let result = submit_migration_transaction(
+            &lagging.url,
+            network,
+            &signed,
+            MigrationBroadcastPolicy::FOREGROUND,
+            || panic!("recorded an attempt on the wrong branch"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::BranchChanged(_)));
+        assert_eq!(
+            confirmed_migration_branch_change(&lagging.url, network, 3_685_010, &signed).await,
+            None
+        );
+        assert_eq!(lagging.count("/SendTransaction"), 0);
+
+        let current = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        assert_eq!(
+            confirmed_migration_branch_change(&current.url, network, 3_685_010, &signed).await,
+            None
+        );
+        let old = v5_payment(consensus::BranchId::Nu7.into());
+        assert_eq!(
+            confirmed_migration_branch_change(&current.url, network, 3_684_990, &old).await,
+            Some(3_685_010)
+        );
+        assert_eq!(current.count("/SendTransaction"), 0);
     }
 
     #[test]

@@ -17,7 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart'
-    show quantumSafeWalletDbPathProvider;
+    show KeystoneBonsaiKeysNeeded, quantumSafeWalletDbPathProvider;
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart'
+    show KeystoneKeyRequestButton;
 import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
@@ -117,6 +119,7 @@ int _nativeBalanceReads = 0;
 
 var _ledgerPq = false;
 int _quotedCoins = 0;
+String? _quotedCoinsAddress;
 
 class _RustApiFake implements RustLibApi {
   @override
@@ -126,7 +129,10 @@ class _RustApiFake implements RustLibApi {
     required String accountUuid,
     required String toAddress,
     required BigInt amountZatoshi,
-  }) async => _quotedCoins;
+  }) async {
+    _quotedCoinsAddress = toAddress;
+    return _quotedCoins;
+  }
 
   @override
   bool crateApiSyncBonsaiHardwareEnabled() => _ledgerPq;
@@ -838,6 +844,7 @@ Widget _sendFlowRouterApp({
   bool preserveInitialMemoWhitespace = false,
   String initialLocation = '/home',
   String? initialRecipient,
+  String? initialFundingPool,
   String? initialAmount,
   MobileSendAddressValidator? validateAddress,
   bool isPaymentRequest = false,
@@ -868,6 +875,7 @@ Widget _sendFlowRouterApp({
           loadWalletDbPath: () async => '/tmp/zcash-test',
           openScanner: (_, {required String networkName}) async => null,
           initialRecipient: initialRecipient,
+          initialFundingPool: initialFundingPool,
           initialAmountStep: isPaymentRequest,
           initialAmount: initialAmount,
           initialMemo: initialMemo,
@@ -891,6 +899,7 @@ Widget _sendFlowRouterApp({
             hasRecipientRouteBelow: true,
             initialSendFlowId: args.sendFlowId,
             initialRecipient: args.recipient,
+            initialFundingPool: args.fundingPool,
             initialAddressType: args.addressType,
             initialTexAddress: args.texAddress,
             initialRequiresTransparentInputs: args.requiresTransparentInputs,
@@ -924,6 +933,7 @@ Widget _sendFlowRouterApp({
             initialAmountReady: true,
             initialSendFlowId: args.sendFlowId,
             initialRecipient: args.recipient,
+            initialFundingPool: args.fundingPool,
             initialAddressType: args.addressType,
             initialTexAddress: args.texAddress,
             initialRequiresTransparentInputs: args.requiresTransparentInputs,
@@ -981,6 +991,8 @@ Widget _sendFlowRouterApp({
   );
   return ProviderScope(
     overrides: [
+      if (initialFundingPool == 'quantum_safe_only')
+        postQuantumActiveProvider.overrideWithValue(true),
       if (accountNotifier != null)
         accountProvider.overrideWith(accountNotifier),
       appBootstrapProvider.overrideWithValue(
@@ -1091,6 +1103,7 @@ void main() {
     _nativeBalanceReads = 0;
     _proposeSendSucceeds = false;
     _ledgerPq = false;
+    _quotedCoinsAddress = null;
     _proposeSendCompleter = null;
     _proposalFeeZatoshi = BigInt.from(10000);
     _estimateSendMaxCalls = 0;
@@ -1214,9 +1227,9 @@ void main() {
     },
   );
 
-  for (final count in [0, 6]) {
+  for (final (count, optIn) in [(0, false), (6, false), (6, true)]) {
     testWidgets(
-      'Ledger Vault review estimates only selected PQ inputs ($count)',
+      'Ledger Vault review estimates only selected PQ inputs ($count, opt-in=$optIn)',
       (tester) async {
         _ledgerPq = true;
         _proposeSendSucceeds = true;
@@ -1256,6 +1269,12 @@ void main() {
           await tester.pump();
         }
 
+        if (optIn) {
+          await tester.tap(
+            find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
+          );
+          await tester.pumpAndSettle();
+        }
         await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
         await advance();
         await tester.enterText(
@@ -1276,48 +1295,71 @@ void main() {
           find.text('About 66 s'),
           count > 0 ? findsOneWidget : findsNothing,
         );
+        final target = optIn ? _texAddress : _transparentAddress;
+        expect(_quotedCoinsAddress, target);
         expect(_proposeCalls, 0);
         await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
         await tester.pumpAndSettle();
         expect(_proposeCalls, 1);
+        expect(_lastProposeToAddress, target);
         expect(submitted?.fromVault, isTrue);
+        expect(submitted?.vaultTex, optIn);
+        expect(submitted?.usesTexFlow, isFalse);
       },
     );
   }
-  testWidgets('Vault Send always quotes and proposes with PQ inputs', (
-    tester,
-  ) async {
-    _proposeSendSucceeds = true;
-    final sync = _FundingSyncNotifier();
-    SendReviewArgs? submitted;
-    await tester.pumpWidget(
-      _app(
-        initialFundingPool: 'quantum_safe_only',
-        initialRecipient: _transparentAddress,
-        postQuantumActive: true,
-        syncNotifier: () => sync,
-        onStatusRoute: (args) => submitted = args,
-      ),
-    );
-    await tester.pumpAndSettle();
-    sync.setPqBalance(BigInt.from(300000000));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('send_transparent_inputs_checkbox')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
-    await tester.pumpAndSettle();
-    await _enterAmount(tester, '1');
-    expect(_lastFeePool, 'quantum_safe_only');
-    await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
-    await tester.pumpAndSettle();
-    expect(_lastProposalPool, 'quantum_safe_only');
-    expect(sync.discoveryRequests, everyElement(isTrue));
-    expect(submitted?.fromVault, isTrue);
-  });
+  for (final optIn in [false, true]) {
+    testWidgets('Vault Send keeps PQ inputs (Withdraw and send=$optIn)', (
+      tester,
+    ) async {
+      _proposeSendSucceeds = true;
+      final sync = _FundingSyncNotifier();
+      SendReviewArgs? submitted;
+      await tester.pumpWidget(
+        _app(
+          initialFundingPool: 'quantum_safe_only',
+          initialRecipient: _transparentAddress,
+          postQuantumActive: true,
+          syncNotifier: () => sync,
+          onStatusRoute: (args) => submitted = args,
+        ),
+      );
+      await tester.pumpAndSettle();
+      sync.setPqBalance(BigInt.from(300000000));
+      await tester.pumpAndSettle();
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      expect(find.text(testL10n.sendTransparentInputsWithdraw), findsOneWidget);
+      expect(
+        tester.getSemantics(option).label,
+        testL10n.sendTransparentInputsWithdraw,
+      );
+      expect(
+        tester.getSemantics(option).flagsCollection.isChecked,
+        CheckedState.isFalse,
+      );
+      if (optIn) {
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      await _enterAmount(tester, '1');
+      expect(_lastFeePool, 'quantum_safe_only');
+      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      expect(_lastProposalPool, 'quantum_safe_only');
+      expect(sync.discoveryRequests, everyElement(isTrue));
+      expect(_lastProposeToAddress, optIn ? _texAddress : _transparentAddress);
+      expect(submitted?.address, _transparentAddress);
+      expect(submitted?.fromVault, isTrue);
+      expect(submitted?.vaultTex, optIn);
+      expect(submitted?.usesTexFlow, isFalse);
+    });
+  }
 
   testWidgets(
     'transparent input selection belongs to recipient entry and reaches proposal',
@@ -1389,6 +1431,58 @@ void main() {
       } finally {
         semantics.dispose();
       }
+    },
+  );
+
+  testWidgets(
+    'Vault opt-in survives back from review and resets for a new recipient',
+    (tester) async {
+      final sync = _FundingSyncNotifier();
+      await tester.pumpWidget(
+        _sendFlowRouterApp(
+          initialRecipient: _transparentAddress,
+          initialFundingPool: 'quantum_safe_only',
+          syncNotifier: () => sync,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_open_from_home')),
+      );
+      await tester.pumpAndSettle();
+      sync.setPqBalance(BigInt.from(600000000));
+      await tester.pumpAndSettle();
+      final option = find.byKey(
+        const ValueKey('send_transparent_inputs_checkbox'),
+      );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_continue')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_max_button')));
+      await tester.pumpAndSettle();
+      expect(_lastMaxPool, 'quantum_safe_only');
+      expect(_lastEstimateSendMaxToAddress, _texAddress);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_review_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('mobile_send_confirm')), findsOneWidget);
+      expect(_lastMaxPool, 'quantum_safe_only');
+      expect(_lastEstimateSendMaxToAddress, _texAddress);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(option).flagsCollection.isChecked,
+        CheckedState.isTrue,
+      );
+      await _enterAddress(tester, _texAddress);
+      expect(option, findsNothing);
+      await _enterAddress(tester, _transparentAddress);
+      expect(
+        tester.getSemantics(option).flagsCollection.isChecked,
+        CheckedState.isFalse,
+      );
     },
   );
 
@@ -2934,6 +3028,56 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(find.text('Confirm & Send'), findsOneWidget);
     expect(find.text('—'), findsNothing);
+  });
+
+  testWidgets('review asks for Keystone keys instead of retrying the fee', (
+    tester,
+  ) async {
+    var keysShared = false;
+    final sync = _FundingSyncNotifier();
+    await tester.pumpWidget(
+      _app(
+        initialFundingPool: 'quantum_safe_only',
+        initialRecipient: _transparentAddress,
+        initialAmount: '1',
+        initialAmountReady: true,
+        initialReview: true,
+        refreshReviewFeeOnInit: true,
+        postQuantumActive: true,
+        syncNotifier: () => sync,
+        estimateFee:
+            ({
+              required dbPath,
+              required network,
+              required accountUuid,
+              required toAddress,
+              required amountZatoshi,
+              memo,
+            }) async {
+              if (!keysShared) throw const KeystoneBonsaiKeysNeeded();
+              return BigInt.from(10000);
+            },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mobile_send_confirm')), findsNothing);
+    expect(find.text('Fee unavailable. Try again.'), findsNothing);
+
+    sync.setPqBalance(BigInt.from(300000000));
+    keysShared = true;
+    tester
+        .widget<KeystoneKeyRequestButton>(find.byType(KeystoneKeyRequestButton))
+        .onShared!();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(KeystoneKeyRequestButton), findsNothing);
+    expect(
+      tester
+          .widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')))
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('insufficient review fee estimate does not offer retry', (

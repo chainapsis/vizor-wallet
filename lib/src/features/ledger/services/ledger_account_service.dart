@@ -177,11 +177,7 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
   );
   capability.requireSupported();
   if (transport == LedgerConnectionTransport.bluetooth &&
-      (!ledgerSupportsBluetooth(ref.read(ledgerTargetPlatformProvider)) ||
-          (networkName != 'main' &&
-              !isLedgerMobilePlatform(
-                ref.read(ledgerTargetPlatformProvider),
-              )))) {
+      !ledgerSupportsBluetooth(ref.read(ledgerTargetPlatformProvider))) {
     throw UnsupportedError('Connect your Ledger over USB on this platform.');
   }
   final String appVersion;
@@ -207,7 +203,7 @@ Future<LedgerDeviceAccount> _connectLedgerAccount(
       : null;
   final combined =
       newAccount &&
-      networkName != 'main' &&
+      ledgerSupportsBonsaiNetwork(networkName) &&
       ledgerCanRequestBonsaiKey(appVersion) &&
       ref.read(bonsaiConfiguredProvider) &&
       ref.read(bonsaiHardwareEnabledProvider);

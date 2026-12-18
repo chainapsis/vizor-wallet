@@ -30,6 +30,7 @@ const _pages = [
   'receive-desktop-live-shielded',
   'desktop-home-quantum-safe',
   'pq-picker',
+  'pq-deposit-notice-blocked',
   'qv-move-out',
 ];
 
@@ -45,6 +46,7 @@ void main() {
               const {
                 'pq-deposit',
                 'pq-picker',
+                'pq-deposit-notice-blocked',
                 'pq-withdraw',
                 'pq-before-move',
                 'qv-review-shielded',
@@ -55,7 +57,10 @@ void main() {
           ? const Size(1080, 720)
           : viewport;
       runFigmaCompareCaptureTest(
-        captureRootOverlay: id == 'pq-picker',
+        captureRootOverlay: const {
+          'pq-picker',
+          'pq-deposit-notice-blocked',
+        }.contains(id),
         expectedFormFactor: AppFormFactor.desktop,
         defaultLogicalSize: viewport,
         defaultPixelRatio: 2,

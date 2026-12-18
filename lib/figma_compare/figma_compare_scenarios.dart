@@ -3703,6 +3703,30 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     allowFocus: true,
   ),
   FigmaCompareScenario(
+    id: 'pq-deposit-notice-blocked',
+    description:
+        'Post-quantum deposit amount card notice slot: Private queries',
+    builder: buildPostQuantumDepositNoticeBlockedCapture,
+    mobile: true,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pq-deposit-notice-checking',
+    description:
+        'Post-quantum deposit amount card notice slot: checking the fee',
+    builder: buildPostQuantumDepositNoticeCheckingCapture,
+    mobile: true,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pq-deposit-notice-signer',
+    description:
+        'Post-quantum deposit amount card notice slot: signer limit, the longest line',
+    builder: buildPostQuantumDepositNoticeSignerCapture,
+    mobile: true,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
     id: 'pq-picker',
     // The desktop harness has its own Navigator. An extra Scaffold masks
     // missing Material text styles in its root dialogs.
@@ -4385,6 +4409,19 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'mobile-home-importing',
     description: 'Mobile home while the initial wallet import is syncing',
     builder: buildMobileHomeImportingResponsiveUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-home-keystone-address-setup',
+    description: 'Empty Keystone Home awaiting Post-quantum public keys',
+    builder: buildHomeKeystoneAddressSetupUseCase,
+    platform: TargetPlatform.macOS,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-home-keystone-address-setup',
+    description: 'Empty Keystone Home awaiting Post-quantum public keys',
+    builder: buildHomeKeystoneAddressSetupUseCase,
     desktop: false,
     mobile: true,
   ),
@@ -5294,6 +5331,21 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
         'Live Receive after immediate Legacy selection, during details reflow',
     builder: buildReceiveDesktopSubtypeTransitionUseCase,
     allowPointer: true,
+  ),
+  FigmaCompareScenario(
+    id: 'receive-desktop-private-queries',
+    description: 'Receive Post-quantum tab refused under Private queries',
+    builder: buildReceiveDesktopPrivateQueriesUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
+    id: 'mobile-receive-private-queries',
+    description:
+        'Mobile Receive Post-quantum tab refused under Private queries',
+    builder: buildReceiveMobilePrivateQueriesUseCase,
+    desktop: false,
+    mobile: true,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-receive-quantum-safe',

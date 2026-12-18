@@ -5,11 +5,10 @@ import 'package:flutter/material.dart' show Colors, ScaffoldMessenger, SnackBar;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../keystone/widgets/keystone_bonsai_keys_dialog.dart';
-import '../../../providers/quantum_safe_discovery_provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
-import '../widgets/ledger_receive_prompt.dart';
+import '../widgets/hardware_receive_prompt.dart';
+import '../widgets/receive_key_help.dart';
 import '../widgets/post_quantum_receive_content.dart';
 import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
@@ -28,6 +27,8 @@ import '../../../providers/receive_address_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
+import '../../quantum_safe/private_retrieval.dart';
+import '../../settings/settings_focus.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
@@ -97,6 +98,9 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
   }
 
   String? _transparentLoadingAccountUuid;
+  HardwareSignerKind? _helpSigner;
+  void _closeKeyHelp() => setState(() => _helpSigner = null);
+
   ReceiveAddressType? _infoDialogType;
   bool _infoDialogQuantumSafe = false;
   ZecRequestDraft? _requestDraft;
@@ -575,6 +579,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     ref.listen(accountProvider, (previous, next) {
       final nextUuid = next.value?.activeAccountUuid;
       if (nextUuid != _activeAccountUuid) {
+        _helpSigner = null;
         _transparentKind = TransparentReceiveKind.quantumSafe;
         // The request modal covers only the trailing pane, so the sidebar's
         // account selector stays reachable behind it. A draft snapshotted
@@ -604,18 +609,18 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final quantumAddress = supportsQuantumSafe && account != null
         ? ref.watch(bonsaiReceiveAddressProvider(account))
         : const AsyncValue<String>.loading();
-    final ledgerPrompt =
-        _selectedType == ReceiveAddressType.transparent &&
-        _usesQuantumSafe &&
-        account != null &&
-        ref.watch(accountProvider).value?.activeAccount?.isLedger == true &&
-        quantumAddress.hasError;
-    final needsKeys =
-        _selectedType == ReceiveAddressType.transparent &&
-        _usesQuantumSafe &&
-        quantumAddress.error is KeystoneBonsaiKeysNeeded;
-
+    final activeAccount = ref.watch(accountProvider).value?.activeAccount;
+    final prompt = HardwareReceivePrompt.resolve(
+      ref,
+      activeAccount,
+      _usesQuantumSafe ? quantumAddress : null,
+    );
     final quantumSafe = _usesQuantumSafe;
+    // Retrying or showing the SDK text can't help: explain and offer Settings.
+    final privateQueries =
+        quantumSafe &&
+        prompt == null &&
+        isPrivateRetrievalRequired(quantumAddress.error);
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe
         ? quantumAddress.isLoading && !quantumAddress.hasValue
@@ -624,13 +629,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final selectedErrorText = isShielded
         ? _errorText
         : quantumSafe
-        ? (quantumAddress.hasError
+        ? (prompt == null && quantumAddress.hasError && !privateQueries
               ? context.l10n.receiveAddressLoadFailed
               : null)
         : _transparentErrorText;
     final infoDialogType = _infoDialogType;
-    final scanOptimizedQr =
-        ref.watch(accountProvider).value?.activeAccount?.isKeystone ?? false;
     final zecUsdUnitPrice = ref.watch(zecLiveUsdUnitPriceProvider);
     final requestDraft = _requestDraft;
     final requestView = requestDraft?.resolve(zecUsdUnitPrice: zecUsdUnitPrice);
@@ -668,17 +671,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                     loadingShielded: _isLoading,
                     loadingTransparent: transparentLoading,
                     quantumSafe: quantumSafe,
-                    scanOptimized: scanOptimizedQr,
+                    signer: activeAccount?.hardwareSignerKind,
                     renewing: _isRenewingShielded,
                     onRenew: _renewShieldedAddress,
-                    accountName:
-                        ref.watch(accountProvider).value?.activeAccount?.name ??
-                        '',
-                    pictureId: ref
-                        .watch(accountProvider)
-                        .value
-                        ?.activeAccount
-                        ?.profilePictureId,
+                    accountName: activeAccount?.name ?? '',
+                    pictureId: activeAccount?.profilePictureId,
                     transparentSelector: supportsQuantumSafe
                         ? TransparentReceiveSelector(
                             width: 232,
@@ -687,32 +684,22 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 setState(() => _transparentKind = kind),
                           )
                         : null,
-                    errorText: needsKeys || ledgerPrompt
-                        ? null
-                        : selectedErrorText,
-                    keyRequest: needsKeys && account != null
-                        ? KeystoneKeyRequestButton.receive(accountUuid: account)
-                        : null,
-                    ledgerPrompt: ledgerPrompt
-                        ? LedgerReceivePrompt(
-                            error: quantumAddress.error!,
-                            onPrepare: () => unawaited(
-                              ref
-                                  .read(
-                                    bonsaiReceiveAddressProvider(
-                                      account,
-                                    ).notifier,
-                                  )
-                                  .retryAddress(),
-                            ),
+                    hardwarePrompt: prompt,
+                    onPrivateQueriesSettings: privateQueries
+                        ? () => openSettingsAt(
+                            context,
+                            ref,
+                            SettingsFocus.privateQueries,
                           )
                         : null,
+                    onKeyHelp: (signer) => setState(() => _helpSigner = signer),
+                    errorText: selectedErrorText,
                     errorDetails: isShielded
                         ? _errorDetails
                         : quantumSafe
-                        ? needsKeys || ledgerPrompt
-                              ? null
-                              : quantumAddress.error?.toString()
+                        ? prompt == null && !privateQueries
+                              ? quantumAddress.error?.toString()
+                              : null
                         : _transparentErrorDetails,
                     onCopy: _copySelectedAddress,
                     onRequest: _openRequest,
@@ -757,6 +744,11 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                 onSaveQrImage: (png) =>
                     _saveRequestQrImage(png, shownRequest.amountZec),
                 onSaveQrImageError: _reportRequestQrSaveFailed,
+              ),
+            if (_helpSigner case final signer?)
+              AppPaneModalOverlay(
+                onDismiss: _closeKeyHelp,
+                child: ReceiveKeyGuide(signer: signer, onClose: _closeKeyHelp),
               ),
             if (infoDialogType != null)
               AppPaneModalOverlay(

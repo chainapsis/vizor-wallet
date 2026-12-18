@@ -14,11 +14,13 @@ import '../../../core/widgets/app_icon.dart';
 class TransparentInputsOption extends StatefulWidget {
   const TransparentInputsOption({
     required this.value,
+    this.fromVault = false,
     required this.onChanged,
     super.key,
   });
 
   final bool value;
+  final bool fromVault;
   final ValueChanged<bool>? onChanged;
 
   @override
@@ -54,6 +56,9 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
     final descriptionStyle = kAppFormFactor == AppFormFactor.mobile
         ? AppTypography.bodyMedium
         : AppTypography.bodySmall;
+    final label = widget.fromVault
+        ? context.l10n.sendTransparentInputsWithdraw
+        : context.l10n.sendTransparentInputsRequired;
     final description = context.l10n.sendTransparentInputsHint;
     final lineHeight =
         MediaQuery.textScalerOf(context).scale(labelStyle.fontSize!) *
@@ -69,7 +74,7 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
       enabled: enabled,
       focusable: enabled,
       focused: enabled && _focused,
-      label: context.l10n.sendTransparentInputsRequired,
+      label: label,
       hint: description,
       onTap: enabled ? _activate : null,
       child: FocusableActionDetector(
@@ -151,7 +156,7 @@ class _TransparentInputsOptionState extends State<TransparentInputsOption> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            context.l10n.sendTransparentInputsRequired,
+                            label,
                             style: labelStyle.copyWith(
                               color: colors.text.primary,
                             ),

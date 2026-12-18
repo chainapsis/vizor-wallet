@@ -344,6 +344,7 @@ pub(super) fn register(
             change_index: None,
             #[cfg(feature = "bonsai-hardware")]
             shielding: None,
+            tex: None,
         },
     );
     draft.committed = true;

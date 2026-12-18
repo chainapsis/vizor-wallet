@@ -1,6 +1,8 @@
 import '../../../providers/privacy_mode_provider.dart';
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -90,16 +92,22 @@ final ledgerSendTexPcztsCreatorProvider = Provider<LedgerSendTexPcztsCreator>(
 );
 
 class SendReviewScreen extends ConsumerStatefulWidget {
-  const SendReviewScreen({super.key, required this.args}) : vaultReview = null;
+  const SendReviewScreen({super.key, required this.args})
+    : vaultReview = null,
+      onCancelled = null;
 
   /// A Vault move already has its own review. Only present the signer over it.
   const SendReviewScreen.vaultKeystone({
     super.key,
     required this.args,
     required Widget this.vaultReview,
+    required VoidCallback this.onCancelled,
   });
 
   final Widget? vaultReview;
+
+  /// Called once a cancelled Vault signing request has released its proposal.
+  final VoidCallback? onCancelled;
 
   final SendReviewArgs args;
 
@@ -1142,10 +1150,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       return;
     }
-    if (widget.vaultReview != null) {
+    if (widget.onCancelled case final onCancelled?) {
       // A cancelled Vault move must be recreated by the Vault, never by
       // ordinary Send with a different funding selection.
-      if (ModalRoute.of(context)?.isCurrent == true) context.pop();
+      onCancelled();
       return;
     }
     setState(() {
@@ -1238,7 +1246,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       '/send/keystone/scan',
       extra: _keystoneBatchRequestsByRound[_keystoneRound] == null
           ? KeystoneSendScanArgs(
-              quantumSafeTime: _keystoneQuantumSafe
+              quantumSafeTime: _keystoneQuantumSafe && _keystoneRound == 0
                   ? _keystoneSigningTime
                   : null,
               suppressSidebarSelection:
@@ -1257,12 +1265,41 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     try {
       final batchRequest = _keystoneBatchRequestsByRound[_keystoneRound];
-      if (batchRequest == null) {
-        _keystoneSignatures.add(response);
-      } else {
-        _keystoneSignatures.addAll(await batchRequest.decodeResponse(response));
-      }
+      final signatures = batchRequest == null
+          ? [response]
+          : await batchRequest.decodeResponse(response);
+      // Leg B spends leg A's output, so its request needs the signed leg A.
+      // A scan that can't build it is dropped, so the user can scan again.
+      final payment =
+          _reviewArgs.vaultTex && _keystoneQuantumSafe && _keystoneRound == 0
+          ? await rust_sync.bonsaiKeystoneSignRequest(
+              dbPath: await getWalletDbPath(),
+              proposalId: _reviewArgs.proposalId,
+              sendFlowId: _reviewArgs.sendFlowId,
+              signedPczt: Uint8List.fromList(response),
+            )
+          : null;
+      final paymentParts = payment == null
+          ? null
+          : await rust_keystone.encodePcztUrParts(
+              pcztBytes: payment,
+              maxFragmentLen: BigInt.from(keystoneQrFragmentLength),
+            );
       if (!mounted || _proposalAbandoned || generation != _signingGeneration) {
+        return;
+      }
+      _keystoneSignatures.addAll(signatures);
+      if (paymentParts != null) {
+        setState(() {
+          _keystoneError = null;
+          _keystoneRound++;
+          _keystoneUrPartsByRound = [..._keystoneUrPartsByRound, paymentParts];
+          _keystoneBatchRequestsByRound = [
+            ..._keystoneBatchRequestsByRound,
+            null,
+          ];
+          _keystoneUrParts = paymentParts;
+        });
         return;
       }
       setState(() => _keystoneError = null);
@@ -1322,7 +1359,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
             urParts: _keystoneUrParts,
             error: _keystoneError,
             title: context.l10n.commonConfirmWithKeystone,
-            subtitle: _keystoneUrPartsByRound.length == 2
+            subtitle:
+                _keystoneUrPartsByRound.length == 2 || _reviewArgs.vaultTex
                 ? context.l10n.sendKeystoneTransactionOfTwo(_keystoneRound + 1)
                 : context.l10n.commonScanWithYourKeystone,
             instruction:
@@ -1369,7 +1407,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           fit: StackFit.expand,
           children: [
             IgnorePointer(child: review),
-            ..._keystoneOverlays(_keystonePhase),
+            // The review paints its own shell. This transparent one places
+            // the modal over that pane and gives its text a Material.
+            AppDesktopShell(
+              backgroundColor: Colors.transparent,
+              sidebar: const SizedBox.shrink(),
+              pane: Stack(
+                fit: StackFit.expand,
+                children: _keystoneOverlays(_keystonePhase),
+              ),
+            ),
           ],
         ),
       );

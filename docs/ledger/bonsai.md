@@ -10,16 +10,19 @@ ordinary Ledger Zcash app and account export.
   first receive key export](https://github.com/valargroup/app-zcash/pull/40)
   (`GET_VK` mode 2). Version alone cannot distinguish
   compatible firmware.
-- On desktop use USB. Debug builds can also use
+- On macOS, choose USB or Bluetooth to import an account, request a missing
+  receive key or sign a vault payment. When pairing a different Ledger with
+  an existing account, approve the viewing key if prompted, then select the
+  verified device again.
+- Windows and Linux use USB. Desktop debug builds can also use
   [Speculos](speculos.md) with a compatible **Zcash Test** build. Point both
   `VIZOR_LEDGER_SPECULOS_UFVK_API_URL` and
   `VIZOR_LEDGER_SPECULOS_SIGNING_API_URL` at the local emulator.
 - On Android and iOS use a Bluetooth-capable Ledger. Rust issues the same
-  commands over a callback scoped to one operation. The mobile transport
+  commands over a callback scoped to one operation. The Bluetooth transport
   stops on cancellation, disconnection or reconnection. Only an explicit
   user action may open the device picker.
-- For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile` together
-  with the [network settings](../bonsai-regtest.md).
+- For mobile builds pass `--dart-define=VIZOR_FORM_FACTOR=mobile`.
 
 ## Verification
 
@@ -81,6 +84,10 @@ on each OS with compatible firmware.
   moves PQ transparent funds to the account’s Ironwood receiver. Vizor proves
   the shielded output locally and streams the Ironwood bundle for review.
   This requires a [V7 shielded review build](https://github.com/valargroup/app-zcash/pull/37).
+- The vault pays a TEX address through two reviews in one session. The
+  first is the PQ transparent payment to one of the account's ZIP 320
+  ephemeral addresses. The second is an ordinary transparent payment from
+  that address to the TEX, signed with the Zcash app's usual full signing.
 - At most 32 Quantum-Safe inputs and 10 outputs per payment. Ordinary Send
   Max quotes a signable amount. Vault Deposit and Withdraw fill the full
   balance after fees when it fits. If the transaction would exceed the

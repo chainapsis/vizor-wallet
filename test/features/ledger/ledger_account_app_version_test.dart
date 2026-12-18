@@ -228,19 +228,26 @@ void main() {
     },
   );
 
-  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+  for (final (platform, network) in [
+    (TargetPlatform.iOS, 'regtest'),
+    (TargetPlatform.android, 'regtest'),
+    (TargetPlatform.macOS, 'regtest'),
+    (TargetPlatform.macOS, 'test'),
+  ]) {
     test(
-      'combined BLE export on $platform carries the same approved key',
+      'combined BLE export on $platform ($network) carries the same approved key',
       () async {
         final container = containerFor(
           '3.13.0',
           combined: true,
-          network: 'regtest',
+          network: network,
           platform: platform,
         );
         final result = await container.read(
           ledgerBluetoothAccountConnectorProvider,
         )(0, _device);
+        expect(api.bleNetwork, network);
+        expect(result.transport, LedgerConnectionTransport.bluetooth);
         expect(result.receiveKey, 'ble-key');
         expect(result.device, _device);
         expect(api.planRequested.isCompleted, isFalse);
@@ -252,6 +259,45 @@ void main() {
       },
     );
   }
+
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    test('Bonsai import on $platform requires USB', () async {
+      final c = containerFor(
+        '3.13.0',
+        combined: true,
+        network: 'regtest',
+        platform: platform,
+      );
+      await expectLater(
+        c.read(ledgerBluetoothAccountConnectorProvider)(0, _device),
+        throwsUnsupportedError,
+      );
+      expect(api.combinedCalls, 0);
+      expect(api.planRequested.isCompleted, isFalse);
+    });
+  }
+
+  test(
+    'macOS mainnet BLE only exports the viewing key for a custom index',
+    () async {
+      final c = containerFor(
+        '3.13.0',
+        combined: true,
+        platform: TargetPlatform.macOS,
+      );
+      api.completePlan();
+      final account = await c.read(ledgerBluetoothAccountConnectorProvider)(
+        3,
+        _device,
+      );
+      expect(account.accountIndex, 3);
+      expect(account.receiveKey, isNull);
+      expect(api.combinedCalls, 0);
+      expect(api.planRequested.isCompleted, isTrue);
+      expect(api.exportedAppVersion, isNull);
+    },
+  );
+
   test(
     'a hardware build keeps ordinary mainnet imports on the standard path',
     () async {
@@ -313,6 +359,22 @@ void main() {
     );
   });
 
+  test(
+    'macOS verifies an existing Bonsai account over BLE without importing another key',
+    () async {
+      final c = containerFor('3.13.0', combined: true, network: 'test');
+      api.completePlan();
+      final verified = await c.read(
+        ledgerBluetoothExistingAccountConnectorProvider,
+      )(2, _device);
+      expect(verified.accountIndex, 2);
+      expect(verified.ufvk, 'ufvk');
+      expect(verified.receiveKey, isNull);
+      expect(api.combinedCalls, 0);
+      expect(api.planRequested.isCompleted, isTrue);
+    },
+  );
+
   test('confirming an existing account still accepts 3.9.3', () async {
     final container = containerFor('3.9.3');
     await expectViewingKeyRequested(
@@ -343,6 +405,7 @@ class _Api extends RustLibApi {
   }
 
   int combinedCalls = 0;
+  String? bleNetwork;
   bool unsupported = false;
 
   @override
@@ -365,7 +428,7 @@ class _Api extends RustLibApi {
     required String appVersion,
   }) async* {
     combinedCalls++;
-    expect(network, 'regtest');
+    bleNetwork = network;
     final reply = await exchange(
       LedgerApduCommand(cla: 0xe0, ins: 0x50, p1: 0, p2: 2, data: Uint8List(0)),
     );
@@ -386,6 +449,7 @@ class _Api extends RustLibApi {
 
   void reset() {
     combinedCalls = 0;
+    bleNetwork = null;
     unsupported = false;
     events = StreamController<LedgerExportEvent>();
     planRequested = Completer<void>();

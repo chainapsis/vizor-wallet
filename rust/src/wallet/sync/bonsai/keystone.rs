@@ -417,8 +417,14 @@ pub(super) fn provision_stored(
 }
 
 /// Returns the request Keystone signs for a reviewed payment, or `None` when `handle` is
-/// not a Bonsai payment.
-pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option<Vec<u8>>, String> {
+/// not a Bonsai payment. With `signed`, leg A as Keystone signed it, returns instead the
+/// leg B request of a payment to a TEX address, or `None` for any other payment.
+pub(crate) fn sign_request(
+    path: &str,
+    handle: u64,
+    flow: &str,
+    signed: Option<&[u8]>,
+) -> Result<Option<Vec<u8>>, String> {
     let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
         return Ok(None);
     };
@@ -427,6 +433,15 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     }
     let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
+    if let Some(signed) = signed {
+        let Some(leg) = &r.tex else {
+            return Ok(None);
+        };
+        let height = target(&db)?;
+        let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
+        return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
+            .map(Some);
+    }
     let (seed, account) = keystone(&db, r.account)?;
     let height = target(&db)?;
     let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
@@ -492,23 +507,40 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
 
 /// Proves the Ironwood actions of the signed PCZT Keystone returned for [`sign_request`],
 /// then stores and broadcasts the payment. The SDK checks the signed payment against the
-/// reviewed one before storing it.
+/// reviewed one before storing it. A failure that leaves the proposal open is coded
+/// [`FailureCode::RetryAfterRecovery`], so the app can send the same signature again.
+/// A TEX payment also needs `payment`, leg B as Keystone signed it for [`sign_request`].
 pub(crate) async fn finish(
     path: &str,
     url: &str,
     handle: u64,
     flow: &str,
     signed: Vec<u8>,
-) -> Result<send::ExecuteProposalResult, String> {
-    claim_execution(path, handle, flow)?
-        .ok_or("Proposal not found")?
+    payment: Option<Vec<u8>>,
+) -> Result<send::ExecuteProposalResult, WalletFailure> {
+    let claim = claim_execution(path, handle, flow)?.ok_or("Proposal not found")?;
+    claim
         .authorize(url, move |path, r, db, _, height| {
             keystone(db, r.account)?;
             let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
+            let payment = match (&r.tex, &payment) {
+                (Some(leg), Some(signed_b)) => {
+                    use super::super::pczt::{
+                        combine_pczts, ensure_signed_pczt_matches_base, finalize_and_extract,
+                    };
+                    let a = tex::funding(&signed, height)?;
+                    // Rebuilt, so a signed leg B with other effects is refused.
+                    let b = tex::payment_bytes(path, r.account, leg, &a, height)?;
+                    ensure_signed_pczt_matches_base(&b, signed_b)?;
+                    Some(finalize_and_extract(combine_pczts(&b, signed_b)?, None)?.raw_tx)
+                }
+                (None, None) => None,
+                _ => return Err("Keystone reply does not match the payment".into()),
+            };
             if !pczt.has_shielded_activity() {
-                return Ok(signed);
+                return Ok((signed, payment));
             }
             // Prove after signing to keep the proof out of both QRs.
             let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
@@ -516,9 +548,16 @@ pub(crate) async fn finish(
             signed
                 .prove(super::super::pczt::ironwood_orchard_proving_key())
                 .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-            Ok(signed.serialize())
+            Ok((signed.serialize(), payment))
         })
         .await
+        .map_err(|e| {
+            if reopened(handle) {
+                WalletFailure::coded(FailureCode::RetryAfterRecovery, e)
+            } else {
+                e.into()
+            }
+        })
 }
 
 #[cfg(test)]

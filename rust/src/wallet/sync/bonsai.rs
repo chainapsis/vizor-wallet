@@ -47,6 +47,7 @@ pub(crate) mod ledger;
 mod legacy_recovery;
 pub(crate) mod shielded;
 mod signing_checks;
+mod tex;
 
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -327,6 +328,7 @@ struct Request {
     change_index: Option<u32>,
     #[cfg(feature = "bonsai-hardware")]
     shielding: Option<ledger::Shielding>,
+    tex: Option<tex::Leg>,
 }
 static PROCESS: LazyLock<String> = LazyLock::new(|| Uuid::new_v4().to_string());
 static REQUESTS: LazyLock<Mutex<HashMap<u64, Request>>> =
@@ -368,6 +370,9 @@ impl Drop for DraftReservation<'_> {
                 REQUESTS.lock().map_err(error)?.remove(&handle);
             }
             let conn = open_wallet_raw_conn_with_timeout(self.path, READ_DB_BUSY_TIMEOUT)?;
+            for id in [Some(self.stage), self.durable].into_iter().flatten() {
+                tex::release(&conn, id)?;
+            }
             conn.execute(
                 "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1 OR proposal_id=?2",
                 params![self.stage, self.durable],
@@ -393,16 +398,28 @@ fn schema(path: &str) -> Result<(), String> {
     );").map_err(error)?;
     #[cfg(feature = "bonsai-hardware")]
     keystone::create_device_keys(&conn)?;
-    let has_pool = conn
+    let columns = conn
         .prepare("PRAGMA table_info(ext_vizor_bonsai_payments)")
         .map_err(error)?
         .query_map([], |r| r.get::<_, String>(1))
         .map_err(error)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(error)?
-        .iter()
-        .any(|n| n == "recipient_pool");
-    if !has_pool {
+        .map_err(error)?;
+    // A TEX payment's ephemeral address and its signed leg B; see `tex`.
+    for (name, kind) in [
+        ("ephemeral", "TEXT"),
+        ("payment_tx", "BLOB"),
+        ("payment_txid", "TEXT"),
+    ] {
+        if !columns.iter().any(|n| n == name) {
+            conn.execute(
+                &format!("ALTER TABLE ext_vizor_bonsai_payments ADD COLUMN {name} {kind}"),
+                [],
+            )
+            .map_err(error)?;
+        }
+    }
+    if !columns.iter().any(|n| n == "recipient_pool") {
         conn.execute("ALTER TABLE ext_vizor_bonsai_payments ADD COLUMN recipient_pool TEXT NOT NULL DEFAULT 'quantum_safe'",[]).map_err(error)?;
         let rows = conn
             .prepare("SELECT proposal_id,address FROM ext_vizor_bonsai_payments")
@@ -711,6 +728,7 @@ fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Res
                 continue;
             }
             if !exists || db.cancel_pq_transparent_payment(proposal).map_err(error)? {
+                tex::release(&conn, proposal)?;
                 conn.execute(
                     "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
                     [proposal],
@@ -822,7 +840,7 @@ async fn rebroadcast_pending(
             Err(e) => log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}"),
         }
     }
-    Ok(())
+    tex::hand_off_pending(path, client, url, id, tip).await
 }
 
 fn verify_seed(
@@ -1009,12 +1027,16 @@ fn select_quote(
 /// A payment needing `needed` coins could not be quoted or signed.
 /// The suggested payment `max` uses `coins` inputs.
 fn signer_limit(device: Device, coins: usize, needed: usize, max: &QuotedPayment) -> WalletFailure {
-    let limit = SignerLimit {
+    limit_failure(SignerLimit {
         device: device.name(),
         coins: u32::try_from(coins).unwrap_or(u32::MAX),
         needed: u32::try_from(needed).unwrap_or(u32::MAX),
         sendable_zatoshi: max.recipient_value.into_u64(),
-    };
+    })
+}
+
+/// The refusal [`signer_limit`] describes, offering `limit.sendable_zatoshi`.
+fn limit_failure(limit: SignerLimit) -> WalletFailure {
     let (whole, fraction) = (
         limit.sendable_zatoshi / 100_000_000,
         limit.sendable_zatoshi % 100_000_000,
@@ -1166,13 +1188,18 @@ fn require_live_index(
         .ok_or("Invalid chain height")?;
     require_index(path, id, height.into())?;
     let conn = open_readonly_conn(path)?;
-    let hash: Vec<u8> = conn
+    // Discovery can index the live tip before the wallet scans that block.
+    let Some(hash) = conn
         .query_row(
             "SELECT hash FROM blocks WHERE height=?1",
             [live.height],
-            |r| r.get(0),
+            |r| r.get::<_, Vec<u8>>(0),
         )
-        .map_err(error)?;
+        .optional()
+        .map_err(error)?
+    else {
+        return Err(SYNC_REQUIRED.into());
+    };
     if live.hash.len() != 32 || live.hash != hash {
         return Err(TIP_MISMATCH.into());
     }
@@ -1221,8 +1248,22 @@ fn plan(
     account(&db, id)?;
     let height = target(&db)?;
     require_index(path, id, height)?;
-    let recipient = shielded::destination(&db, id, to, height)?;
+    // Leg A pays the TEX's own P2PKH address until review reserves the ephemeral
+    // address, which has the same size and so the same fee.
+    let tex = tex::recipient(to)
+        .map(|to| Ok::<_, String>((to, tex::fee(height)?)))
+        .transpose()?;
+    let recipient = match tex {
+        Some((address, _)) => Destination::Legacy {
+            network: bonsai_network().network_type(),
+            address,
+        },
+        None => shielded::destination(&db, id, to, height)?,
+    };
     let device = Device::of(&db, id)?;
+    if tex.is_some() && funding != Funding::Pq {
+        return Err("For TEX, withdraw to Shielded first.".into());
+    }
     // Ledger funding sources are selected independently.
     #[cfg(feature = "bonsai-hardware")]
     let ledger = matches!(device, Some(Device::Ledger));
@@ -1231,7 +1272,10 @@ fn plan(
     if ledger && funding == Funding::Legacy && !matches!(recipient, Destination::PqTransparent(_)) {
         return Err("Select a Quantum-Safe recipient for transparent funding".into());
     }
-    let value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
+    let mut value = amount.map(Zatoshis::from_u64).transpose().map_err(error)?;
+    if let (Some(v), Some((_, fee))) = (value, tex) {
+        value = Some((v + fee).ok_or("Amount overflow")?);
+    }
     let fee_rule = shielded::rule(height)?;
     let select = |include_coinbase: bool| -> Result<(Inputs, QuotedPayment), WalletFailure> {
         let mut source = inputs_with_source(
@@ -1274,13 +1318,23 @@ fn plan(
                     &fee_rule,
                 )
             },
-        )?;
+        )
+        .map_err(|failure| match (tex, failure.code) {
+            // The TEX receives the limit's leg A amount less leg B's fee.
+            (Some((_, fee)), Some(FailureCode::QuantumSafeSignerLimit(limit))) => {
+                limit_failure(SignerLimit {
+                    sendable_zatoshi: limit.sendable_zatoshi.saturating_sub(fee.into_u64()),
+                    ..limit
+                })
+            }
+            _ => failure,
+        })?;
         Ok((source, quote))
     };
     // A payment to an Ironwood address that leaves no change has no transparent output,
     // so it may spend coinbase coins. Any other payment, or one that needs change, uses
     // the other coins.
-    let (mut source, quote) = match select(matches!(recipient, Destination::Ironwood { .. }))? {
+    let (mut source, mut quote) = match select(matches!(recipient, Destination::Ironwood { .. }))? {
         (source, quote)
             if quote.change_value.is_positive()
                 && source.funding.iter().any(|tx| tx.is_coinbase()) =>
@@ -1297,6 +1351,15 @@ fn plan(
         return Err("Keystone requires a Quantum-Safe input to send to Ironwood".into());
     }
     let pq_count = source.pq_keys.len();
+    // The TEX receives what leg A pays the ephemeral address, less leg B's fee.
+    let funded = quote.recipient_value;
+    if let Some((_, fee)) = tex {
+        quote.recipient_value = (funded - fee).ok_or("Not enough to pay the TEX fee")?;
+        quote.fee = (quote.fee + fee).ok_or("Fee overflow")?;
+        recipient
+            .check_dust(quote.recipient_value)
+            .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?;
+    }
     let Some(flow) = reserve else {
         return Ok((quote, None, pq_count));
     };
@@ -1326,6 +1389,39 @@ fn plan(
             params![stage, shielded::pool(&recipient)],
         )
         .map_err(error)?;
+    let leg = match tex {
+        Some((to, fee)) => {
+            let leg = tex::reserve(&mut db, id, to, quote.recipient_value, fee)?;
+            write_conn
+                .execute(
+                    "UPDATE ext_vizor_bonsai_payments SET ephemeral=?2 WHERE proposal_id=?1",
+                    params![
+                        stage,
+                        zcash_keys::address::Address::Transparent(leg.ephemeral)
+                            .encode(&bonsai_network())
+                    ],
+                )
+                .map_err(error)?;
+            let ephemeral = Destination::Legacy {
+                network: bonsai_network().network_type(),
+                address: leg.ephemeral,
+            };
+            // Funding::Pq inputs return change to a spent key, so leg A takes no caller change.
+            quote.pczt = payment::propose(
+                &bonsai_network(),
+                height,
+                &source.selected,
+                &ephemeral,
+                PaymentAmount::Exact(funded),
+                None,
+                &fee_rule,
+            )
+            .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?
+            .pczt;
+            Some(leg)
+        }
+        None => None,
+    };
     let mut change_index = None;
     if quote.change_value.is_positive() && funding != Funding::Legacy && !source.pq_keys.is_empty()
     {
@@ -1380,6 +1476,7 @@ fn plan(
             }),
             _ => None,
         },
+        tex: leg,
     };
     write_conn
         .execute(
@@ -1581,6 +1678,17 @@ pub(super) fn claim_execution(
     }))
 }
 
+/// Whether a failed execution left `handle` ready for another attempt with the
+/// same reviewed proposal. `execute_in_context` decides which failures do.
+#[cfg(feature = "bonsai-hardware")]
+fn reopened(handle: u64) -> bool {
+    REQUESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&handle)
+        .is_some_and(|r| r.state == RequestState::Ready)
+}
+
 impl Drop for ExecutionClaim {
     fn drop(&mut self) {
         // A cancelled future or an error cannot reopen a signing capability.
@@ -1619,6 +1727,7 @@ pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
             .map_err(error)?;
         if cancelled {
             let conn = open_wallet_raw_conn_with_timeout(&path, READ_DB_BUSY_TIMEOUT)?;
+            tex::release(&conn, durable_id)?;
             conn.execute(
                 "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
                 [durable_id],
@@ -1738,7 +1847,16 @@ impl ExecutionClaim {
                 Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
             })
             .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
-            Ok(pczt.serialize())
+            let payment = match &r.tex {
+                Some(leg) => {
+                    let funding = tex::funding(&pczt.serialize(), height)?;
+                    let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+                    let b = tex::payment_pczt(&mut db, r.account, leg, &funding, height)?;
+                    Some(tex::sign(b, &usk, leg)?)
+                }
+                None => None,
+            };
+            Ok((pczt.serialize(), payment))
         })
         .await
     }
@@ -1752,7 +1870,7 @@ impl ExecutionClaim {
             &WalletDatabase,
             zip32::AccountId,
             BlockHeight,
-        ) -> Result<Vec<u8>, String>,
+        ) -> Result<Signed, String>,
     ) -> Result<send::ExecuteProposalResult, String> {
         self.authorize_with_channel(url, BroadcastChannel::Reuse, sign)
             .await
@@ -1768,7 +1886,7 @@ impl ExecutionClaim {
             &WalletDatabase,
             zip32::AccountId,
             BlockHeight,
-        ) -> Result<Vec<u8>, String>,
+        ) -> Result<Signed, String>,
     ) -> Result<send::ExecuteProposalResult, String> {
         let network = self.request.network;
         proposal_locks::require_active_session()?;
@@ -1833,8 +1951,20 @@ pub(crate) async fn execute_ledger(
                 let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
                     .map_err(|e| format!("Invalid proposal: {e:?}"))?;
                 signing_checks::inputs(path, r, &pczt)?;
-                ledger::sign(path, r, &mut pczt, &app_version, &progress)?;
-                Ok(pczt.serialize())
+                let payment = r.tex.as_ref().map(|leg| {
+                    move |a: &Pczt| {
+                        let a = tex::funding(&a.serialize(), height)?;
+                        tex::payment_bytes(path, r.account, leg, &a, height)
+                    }
+                });
+                let payment = payment
+                    .as_ref()
+                    .map(|p| p as &crate::wallet::ledger::bonsai::SecondLeg);
+                let signed = ledger::sign(path, r, &mut pczt, &app_version, payment, &progress)?;
+                Ok((
+                    pczt.serialize(),
+                    signed.map(tex::signed_payment).transpose()?,
+                ))
             },
         )
         .await
@@ -1848,6 +1978,9 @@ pub(crate) fn pq_coins(handle: u64, flow: &str) -> Option<usize> {
     let r = requests.get(&handle)?;
     (r.flow == flow).then_some(r.pq_keys.len())
 }
+
+/// A signed payment's leg A PCZT, and for a TEX payment its signed leg B.
+type Signed = (Vec<u8>, Option<Vec<u8>>);
 
 enum BroadcastChannel {
     Reuse,
@@ -1875,23 +2008,30 @@ async fn execute_in_context(
         &WalletDatabase,
         zip32::AccountId,
         BlockHeight,
-    ) -> Result<Vec<u8>, String>,
+    ) -> Result<Signed, String>,
     on_drop: &mut Option<RequestState>,
 ) -> Result<send::ExecuteProposalResult, String> {
     let path = r.path.as_str();
-    // Like other sends, a payment's check and broadcast use their own Tor circuit.
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+    let total_count = 1 + u32::from(r.tex.is_some());
+    let connected = async {
+        // Like other sends, a payment's check and broadcast use their own Tor circuit.
+        let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+            .await
+            .map_err(error)?;
+        zcash_client_backend::pq_transparent::history::check_index(
+            &mut client,
+            bonsai_network().network_type(),
+        )
         .await
         .map_err(error)?;
-    zcash_client_backend::pq_transparent::history::check_index(
-        &mut client,
-        bonsai_network().network_type(),
-    )
-    .await
-    .map_err(error)?;
-    let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, r.network)
-        .await
-        .map_err(error)?;
+        let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, r.network)
+            .await
+            .map_err(error)?;
+        Ok::<_, String>((client, payment))
+    }
+    .await;
+    // Nothing is stored or sent yet, so a Keystone's signature stays usable.
+    let (mut client, payment) = connected.inspect_err(|_| *on_drop = Some(RequestState::Ready))?;
     let live = payment.tip().clone();
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
@@ -1903,7 +2043,8 @@ async fn execute_in_context(
             let db = open_wallet_db_for_read(path, bonsai_network())?;
             let index = account(&db, r.account)?;
             let height = target(&db)?;
-            // Only a pre-signing tip race may reuse this reviewed proposal.
+            // Besides a failed connection, only a pre-signing tip race may
+            // reuse this reviewed proposal.
             if let Err(e) = require_live_index(path, r.account, &live) {
                 if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
                     *on_drop = Some(RequestState::Ready);
@@ -1926,7 +2067,7 @@ async fn execute_in_context(
             {
                 return Err("Payment branch changed. Review a new payment.".into());
             }
-            let signed_pczt = sign(path, r, &db, index, height)?;
+            let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
                 proposal_locks::require_active_session()?;
                 let mut db = open_wallet_db_for_read(path, bonsai_network())?;
@@ -1934,6 +2075,19 @@ async fn execute_in_context(
                 let lock = super::stored_proposal_lock(handle, flow)?;
                 if !lock.inputs.is_empty() {
                     proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
+                }
+                // Store leg B before leg A counts as signed, so a signed leg A always has it.
+                if let Some(b) = &payment {
+                    let txid =
+                        Transaction::read(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+                            .map_err(error)?
+                            .txid();
+                    open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
+                        .execute(
+                            "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",
+                            params![r.durable_id, b, hex::encode(txid.as_ref())],
+                        )
+                        .map_err(error)?;
                 }
                 db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
                     .map_err(error)?;
@@ -1965,7 +2119,7 @@ async fn execute_in_context(
                     txids: txid,
                     status: "pending_broadcast".into(),
                     broadcasted_count: 0,
-                    total_count: 1,
+                    total_count,
                     message: Some(e),
                     notices: vec![],
                     broadcast_failure_kind: Some("unknown".into()),
@@ -1997,7 +2151,7 @@ async fn execute_in_context(
             txids: tx.txid().to_string(),
             status: "pending_broadcast".into(),
             broadcasted_count: 0,
-            total_count: 1,
+            total_count,
             message: Some(e.to_string()),
             notices: vec![],
             broadcast_failure_kind: Some("unknown".into()),
@@ -2010,7 +2164,7 @@ async fn execute_in_context(
         crate::wallet::sync_engine::send_transaction_with_status(&mut client, &raw).await;
     // As for legacy sends, the kind says whether the server rejected this attempt or it failed in
     // transit. Either way the payment stays pending and is rebroadcast until it expires.
-    let (message, failure_kind) = match response {
+    let (mut message, mut failure_kind) = match response {
         Ok(resp) => match super::broadcast::send_response_rejection_error(&resp) {
             Some(rejection) => (Some(rejection), Some("rejected")),
             None => (None, None),
@@ -2028,16 +2182,46 @@ async fn execute_in_context(
     }
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;
+    let mut txids = tx.txid().to_string();
+    let mut broadcasted_count = u32::from(message.is_none());
+    if r.tex.is_some() && message.is_none() {
+        // The server holds A now, so failing here would report a sent payment as failed.
+        // Refresh hands off B once it sees A without this marker.
+        if let Err(e) =
+            open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT).and_then(|c| {
+                c.execute(
+                    "UPDATE ext_vizor_bonsai_payments SET submitted=1 WHERE proposal_id=?1",
+                    [r.durable_id],
+                )
+                .map_err(error)
+            })
+        {
+            log::warn!("Quantum-Safe: TEX payment not marked submitted: {e}");
+        }
+        // A failure here leaves leg B to the next refresh; see `tex::hand_off_pending`.
+        match tex::hand_off(path, Some(&mut client), r.durable_id).await {
+            Ok((b, refusal)) => {
+                txids = format!("{txids},{b}");
+                match refusal {
+                    None => broadcasted_count += 1,
+                    Some(refusal) => (message, failure_kind) = (Some(refusal), Some("unknown")),
+                }
+            }
+            Err(e) => (message, failure_kind) = (Some(e), Some("unknown")),
+        }
+    }
     Ok(send::ExecuteProposalResult {
-        txids: tx.txid().to_string(),
-        status: if message.is_none() {
+        txids,
+        status: if broadcasted_count == total_count {
             "broadcasted"
+        } else if broadcasted_count > 0 {
+            "partial_broadcast"
         } else {
             "pending_broadcast"
         }
         .into(),
-        broadcasted_count: u32::from(message.is_none()),
-        total_count: 1,
+        broadcasted_count,
+        total_count,
         message,
         notices: vec![],
         broadcast_failure_kind: failure_kind.map(str::to_owned),

@@ -16,6 +16,13 @@ import '../../support/widget_test_viewport.dart';
 
 Finder keyed(String value) => find.byKey(ValueKey(value));
 
+void expectNoUnderline(WidgetTester tester, String text) {
+  final rendered = tester.widget<RichText>(
+    find.descendant(of: find.text(text), matching: find.byType(RichText)),
+  );
+  expect(rendered.text.style?.decoration, isNot(TextDecoration.underline));
+}
+
 Future<void> openShareSheet(WidgetTester tester) async {
   await tester.tap(find.bySemanticsLabel('Show gift card QR code'));
   await tester.pumpAndSettle();
@@ -63,6 +70,7 @@ void main() {
         tester.getSize(keyed('payment_link_qr_fullscreen')),
         const Size(390, 844),
       );
+      expectNoUnderline(tester, 'Gift card QR code');
       expect(find.text('Share card').hitTestable(), findsNothing);
       expect(operations.sharedLinks, isEmpty);
       await tester.tap(keyed('payment_link_qr_fullscreen_close'));
@@ -164,6 +172,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('QR code could not be generated'), findsOneWidget);
+    expectNoUnderline(tester, 'QR code could not be generated');
     expect(
       find.bySemanticsLabel(RegExp('QR code could not be generated')),
       findsOneWidget,

@@ -2197,6 +2197,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeKeepAwakeTitle => 'Stay awake to sync?';
 
   @override
+  String get homeKeystoneAddressReady => 'Your Post-quantum address is ready.';
+
+  @override
+  String get homeKeystoneAddressSetup => 'Set up Post-quantum address';
+
+  @override
   String get homeLedgerApprovalNotAccepted =>
       'Your Ledger couldn’t accept this approval. Earlier approvals were already sent.';
 
@@ -2629,7 +2635,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keystoneBonsaiAddressBody =>
-      'Vizor needs a public key from your Keystone to show your vault address.';
+      'Share your Keystone public key to see your vault address.';
 
   @override
   String get keystoneBonsaiAddressTitle => 'Set up your address';
@@ -8695,12 +8701,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumEntireBalance => 'Entire balance';
 
   @override
-  String get postQuantumFeeShortfall =>
-      'Not enough ZEC to cover the amount and fee.';
+  String get postQuantumFeeShortfall => 'Not enough ZEC for the fee.';
 
   @override
-  String get postQuantumFeeUnavailable =>
-      'Couldn’t estimate the fee. Check your connection and try again.';
+  String get postQuantumFeeUnavailable => 'Couldn’t estimate the fee.';
 
   @override
   String get postQuantumFinishingSync => 'Finishing sync…';
@@ -8729,14 +8733,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postQuantumOpenShort => 'Open';
 
   @override
+  String get postQuantumPrivateQueriesBody =>
+      'Until then, you can’t move funds in or out of the vault while Private queries is on. To move now, turn off Private queries in Settings for a moment.';
+
+  @override
+  String get postQuantumPrivateQueriesComing => 'Coming soon';
+
+  @override
+  String get postQuantumPrivateQueriesSettings => 'Open settings';
+
+  @override
+  String get postQuantumPrivateQueriesTitle =>
+      'Private queries for the vault are coming';
+
+  @override
   String get postQuantumProtected => 'Protected by Bonsai keys';
 
   @override
   String get postQuantumProtectedTitle => 'Protected against quantum computers';
 
   @override
-  String postQuantumSignerLimit(String device, String amount) {
-    return '$device can’t sign the full amount at once. Move up to $amount now and the rest in a separate transaction.';
+  String postQuantumSignerLimit(String amount) {
+    return 'Up to $amount at once.';
   }
 
   @override
@@ -8746,15 +8764,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postQuantumTransactionTooLarge =>
-      'This transaction is too large. Try a smaller amount.';
+      'Too large. Try a smaller amount.';
 
   @override
   String get postQuantumUpgrade => 'Zcash Bonsai Update';
 
   @override
-  String postQuantumUseAmount(String amount) {
-    return 'Use $amount';
-  }
+  String get postQuantumUseAmount => 'Use';
 
   @override
   String get postQuantumVisible =>
@@ -8839,8 +8855,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'I understand that my funds will be visible to everyone, and that withdrawing assets from a post-quantum vault will be more costly.';
 
   @override
-  String get quantumSafeMoveInFailed =>
-      'Couldn\'t prepare the move. Try again later.';
+  String get quantumSafeMoveInFailed => 'Couldn’t prepare the move.';
 
   @override
   String get quantumSafeMoveInSyncing =>
@@ -8972,6 +8987,103 @@ class AppLocalizationsEn extends AppLocalizations {
       'Generate new shielded address';
 
   @override
+  String get receiveHardwareApprove => 'Approve on Ledger';
+
+  @override
+  String get receiveHardwareApproveBluetooth =>
+      'Select your Ledger if prompted, then approve sharing your public key.';
+
+  @override
+  String get receiveHardwareApproveDesktop =>
+      'Review and approve the public key request on your Ledger.';
+
+  @override
+  String get receiveHardwareBluetooth => 'Turn on Bluetooth';
+
+  @override
+  String get receiveHardwareBluetoothBody =>
+      'Enable Bluetooth on your phone and Ledger, then unlock your Ledger.';
+
+  @override
+  String get receiveHardwareConnect => 'Connect your Ledger';
+
+  @override
+  String get receiveHardwareConnectBody =>
+      'Unlock your Ledger and plug it in via USB or turn on Bluetooth.';
+
+  @override
+  String get receiveHardwareErrorTitle => 'Couldn\'t load your address';
+
+  @override
+  String get receiveHardwareHelpDone => 'Got it';
+
+  @override
+  String receiveHardwareHelpTitle(String device) {
+    return 'Share your $device public key';
+  }
+
+  @override
+  String get receiveHardwarePrepare => 'Prepare your address';
+
+  @override
+  String receiveHardwarePrepareDesktop(String appName, String action) {
+    return 'Open $appName on your Ledger, then click $action in Vizor.';
+  }
+
+  @override
+  String receiveHardwarePrepareMac(String appName, String action) {
+    return 'Open $appName on your Ledger. In Vizor, click $action and choose USB or Bluetooth.';
+  }
+
+  @override
+  String receiveHardwarePrepareMobile(String appName, String action) {
+    return 'Open $appName on your Ledger, then tap $action in Vizor.';
+  }
+
+  @override
+  String get receiveHardwareRetryHint => 'Try again in a moment.';
+
+  @override
+  String get receiveHardwareScanReply => 'Scan with Vizor';
+
+  @override
+  String receiveHardwareScanReplyDesktop(String action) {
+    return 'Click $action, then scan the QR code on your Keystone.';
+  }
+
+  @override
+  String receiveHardwareScanReplyMobile(String action) {
+    return 'Tap $action, then scan the QR code on your Keystone.';
+  }
+
+  @override
+  String get receiveHardwareScanRequest => 'Scan with Keystone';
+
+  @override
+  String get receiveHardwareScanRequestBody =>
+      'Use your Keystone camera to scan the QR code in Vizor.';
+
+  @override
+  String get receiveHardwareStart => 'Start in Vizor';
+
+  @override
+  String receiveHardwareStartDesktop(String action) {
+    return 'Click $action on the Receive screen.';
+  }
+
+  @override
+  String receiveHardwareStartMobile(String action) {
+    return 'Tap $action on the Receive screen.';
+  }
+
+  @override
+  String get receiveHardwareUsb => 'Connect via USB';
+
+  @override
+  String get receiveHardwareUsbBody =>
+      'Connect your Ledger to your computer via USB and unlock it.';
+
+  @override
   String get receiveInfoShieldedDiversified =>
       'Each new address is a diversified address derived from the same key. They all receive to the same wallet.';
 
@@ -9022,11 +9134,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveLegacy => 'Legacy';
 
   @override
+  String get receivePostQuantumPrivateQueriesBody =>
+      'Until then, this address can’t be shown while Private queries is on.';
+
+  @override
+  String get receivePostQuantumPrivateQueriesTitle =>
+      'Private queries for post-quantum addresses are coming';
+
+  @override
   String get receivePrepareAddress => 'Prepare address';
 
   @override
   String get receivePrepareLedgerBody =>
-      'Update the Zcash app if needed, then connect your Ledger and approve sharing your public key.';
+      'Share your Ledger public key to see your vault address.';
 
   @override
   String get receiveQrSaveFailed =>
@@ -10021,6 +10141,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendTransparentInputsRequired => 'Unshield and send';
 
   @override
+  String get sendTransparentInputsWithdraw => 'Withdraw and send';
+
+  @override
   String get sendUseMax => 'Use Max';
 
   @override
@@ -10030,9 +10153,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendUseMaxSemanticsShort => 'Use maximum spendable balance';
-
-  @override
-  String get sendVaultTexUnsupported => 'For TEX, withdraw to Shielded first.';
 
   @override
   String get sendVaultUnsupported =>

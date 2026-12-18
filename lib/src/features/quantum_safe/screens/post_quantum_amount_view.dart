@@ -33,6 +33,9 @@ const _mobile = kAppFormFactor == AppFormFactor.mobile;
 
 enum VaultNoticeKind { invalid, retry, syncing, checking, capped }
 
+/// One centred line in the amount card's notice slot: an icon, the message,
+/// and an optional action on the same line. Copy is kept to one line at the
+/// mobile width; larger text wraps and grows the slot.
 class VaultAmountNotice extends StatelessWidget {
   const VaultAmountNotice(
     this.message, {
@@ -46,42 +49,41 @@ class VaultAmountNotice extends StatelessWidget {
   final String? action;
   final VoidCallback? onAction;
 
+  static const _iconSize = _mobile ? 18.0 : 16.0;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = kind == VaultNoticeKind.invalid
         ? c.text.destructive
         : c.text.secondary;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 14, 6, 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: switch (kind) {
-              VaultNoticeKind.syncing || VaultNoticeKind.checking =>
-                AppLoadingIcon(size: 17, color: c.icon.muted),
-              _ => AppIcon(AppIcons.warningCircle, size: 17, color: color),
-            },
+    final style = AppTypography.bodyMedium.copyWith(color: color);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        switch (kind) {
+          VaultNoticeKind.syncing || VaultNoticeKind.checking => AppLoadingIcon(
+            size: _iconSize,
+            color: c.icon.muted,
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          _ => AppIcon(AppIcons.warningCircle, size: _iconSize, color: color),
+        },
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
               children: [
-                Text(
-                  message,
-                  style: AppTypography.bodyMedium.copyWith(color: color),
-                ),
-                if (action != null)
-                  AppTappable(
-                    onTap: onAction,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                TextSpan(text: message),
+                if (action != null) ...[
+                  const TextSpan(text: ' '),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: AppTappable(
+                      onTap: onAction,
                       child: Text(
                         action!,
-                        style: AppTypography.labelLarge.copyWith(
+                        style: style.copyWith(
                           fontWeight: FontWeight.w600,
                           color: c.text.accent,
                           decoration: TextDecoration.underline,
@@ -90,11 +92,33 @@ class VaultAmountNotice extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
+            textAlign: TextAlign.center,
+            style: style,
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Holds one notice line in the amount card under the unit switch, empty or
+/// not, so a notice coming and going never moves the cards below.
+class _NoticeSlot extends StatelessWidget {
+  const _NoticeSlot({required this.notice});
+  final VaultAmountNotice? notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.bodyMedium;
+    final line = MediaQuery.textScalerOf(
+      context,
+    ).scale(style.fontSize! * style.height!);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: line),
+      child: Center(child: notice ?? const SizedBox.shrink()),
     );
   }
 }
@@ -234,7 +258,10 @@ class PostQuantumAmountView extends StatelessWidget {
             header: wait?.beside(header) ?? header,
             amount: amount,
             conversion: conversion,
-            minimumHeight: 244,
+            footer: _NoticeSlot(notice: notice),
+            // Figma's card with the keyboard down; the notice slot uses the
+            // room that card adds over the 244 keyboard-up card.
+            minimumHeight: 264,
             radius: AppRadii.xLarge,
             shadows: appSurfaceShadow(c),
           )
@@ -267,13 +294,15 @@ class PostQuantumAmountView extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       conversion,
+                      // Inside the 160 above, so the card keeps its height.
+                      const SizedBox(height: AppSpacing.s),
+                      _NoticeSlot(notice: notice),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-        ?notice,
         const SizedBox(height: AppSpacing.sm),
         Container(
           decoration: BoxDecoration(

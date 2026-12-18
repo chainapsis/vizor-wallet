@@ -102,7 +102,7 @@ VIZOR_LEDGER_SPECULOS_ELF='/absolute/path/zcash-nanosplus.elf' \
   signature, proofs and broadcast are production code; a loopback lightwalletd
   stub accepts the transaction.
 - Voting builds two real SDK `PreparedDelegationBundle::keystone_request`
-  requests from synthetic eligible Ironwood notes. It verifies the zero-value
+  requests from synthetic eligible Ironwood notes. It verifies the 1-zatoshi
   foreign-hotkey output, then signs the SDK-redacted bytes through the production
   desktop/mobile signer. Ledger-only SDK compatibility enables account-OVK
   recovery and printable ASCII memos; software/Keystone retain SDK defaults.

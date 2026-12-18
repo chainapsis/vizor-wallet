@@ -53,6 +53,18 @@ Widget buildReceiveDesktopQuantumSafeUseCase(BuildContext context) =>
       type: ReceiveAddressType.transparent,
       bonsai: true,
     );
+Widget buildReceiveDesktopPrivateQueriesUseCase(BuildContext context) =>
+    const _ReceiveDesktopLiveHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      privateQueries: true,
+    );
+Widget buildReceiveMobilePrivateQueriesUseCase(BuildContext context) =>
+    const _ReceiveMobileHarness(
+      type: ReceiveAddressType.transparent,
+      bonsai: true,
+      privateQueries: true,
+    );
 Widget buildReceiveDesktopLegacyUseCase(BuildContext context) =>
     const _ReceiveDesktopLiveHarness(
       type: ReceiveAddressType.transparent,
@@ -91,11 +103,15 @@ class _ReceiveDesktopLiveHarness extends StatefulWidget {
   const _ReceiveDesktopLiveHarness({
     required this.type,
     this.bonsai = false,
+    this.privateQueries = false,
     this.kind = TransparentReceiveKind.quantumSafe,
   });
 
   final ReceiveAddressType type;
   final bool bonsai;
+
+  /// The Post-quantum address refused under Private queries.
+  final bool privateQueries;
   final TransparentReceiveKind kind;
 
   @override
@@ -131,7 +147,9 @@ class _ReceiveDesktopLiveHarnessState
       quantumSafeReceiveAvailableProvider.overrideWithValue(widget.bonsai),
       if (widget.bonsai)
         bonsaiReceiveAddressProvider.overrideWith2(
-          _WidgetbookBonsaiAddress.new,
+          widget.privateQueries
+              ? _WidgetbookPrivateQueriesBonsai.new
+              : _WidgetbookBonsaiAddress.new,
         ),
       syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
       receiveAddressServiceProvider.overrideWithValue(
@@ -254,11 +272,15 @@ class _ReceiveMobileHarness extends StatelessWidget {
   const _ReceiveMobileHarness({
     required this.type,
     this.bonsai = false,
+    this.privateQueries = false,
     this.kind = TransparentReceiveKind.quantumSafe,
   });
 
   final ReceiveAddressType type;
   final bool bonsai;
+
+  /// The Post-quantum address refused under Private queries.
+  final bool privateQueries;
   final TransparentReceiveKind kind;
 
   @override
@@ -269,7 +291,9 @@ class _ReceiveMobileHarness extends StatelessWidget {
         quantumSafeReceiveAvailableProvider.overrideWithValue(bonsai),
         if (bonsai)
           bonsaiReceiveAddressProvider.overrideWith2(
-            _WidgetbookBonsaiAddress.new,
+            privateQueries
+                ? _WidgetbookPrivateQueriesBonsai.new
+                : _WidgetbookBonsaiAddress.new,
           ),
         syncProvider.overrideWith(() => _WidgetbookSyncNotifier()),
         receiveAddressServiceProvider.overrideWithValue(
@@ -414,6 +438,19 @@ class _WidgetbookReceiveAddressService implements ReceiveAddressService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _WidgetbookPrivateQueriesBonsai extends BonsaiReceiveAddressNotifier {
+  _WidgetbookPrivateQueriesBonsai(super.accountUuid);
+  @override
+  AsyncValue<String> build() => AsyncError(
+    StateError(
+      // l10n-ignore: the wallet SDK's refusal, matched rather than shown
+      'private retrieval is required, so PQ transparent addresses are not '
+      'sent to the index',
+    ),
+    StackTrace.empty,
+  );
 }
 
 class _WidgetbookBonsaiAddress extends BonsaiReceiveAddressNotifier {

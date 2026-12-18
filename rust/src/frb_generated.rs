@@ -933,15 +933,17 @@ fn wire__crate__api__sync__bonsai_keystone_finish_impl(
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
             let api_signed_pczt = <Vec<u8>>::sse_decode(&mut deserializer);
+            let api_payment_pczt = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::sync::ApiWalletError>((move || {
                     let output_ok = crate::api::sync::bonsai_keystone_finish(
                         api_db_path,
                         api_lightwalletd_url,
                         api_proposal_id,
                         api_send_flow_id,
                         api_signed_pczt,
+                        api_payment_pczt,
                     )?;
                     Ok(output_ok)
                 })())
@@ -1056,6 +1058,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_proposal_id = <u64>::sse_decode(&mut deserializer);
             let api_send_flow_id = <String>::sse_decode(&mut deserializer);
+            let api_signed_pczt = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1063,6 +1066,7 @@ fn wire__crate__api__sync__bonsai_keystone_sign_request_impl(
                         api_db_path,
                         api_proposal_id,
                         api_send_flow_id,
+                        api_signed_pczt,
                     )?;
                     Ok(output_ok)
                 })())

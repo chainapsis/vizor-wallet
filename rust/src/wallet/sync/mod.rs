@@ -583,11 +583,11 @@ pub fn validate_address(
     match parsed.convert_if_network::<Address>(network.network_type()) {
         Ok(address) => {
             use zcash_address::ToAddress;
-            // Mirror bonsai::shielded::destination. Never reinterpret TEX as
-            // P2PKH, or fall back from a shielded receiver to a public one.
+            // Mirror bonsai::shielded::destination and bonsai::tex. Never fall back
+            // from a shielded receiver to a public one.
             let vault_unsupported = match &address {
-                Address::Transparent(_) => false,
-                Address::Tex(_) | Address::Sapling(_) => true,
+                Address::Transparent(_) | Address::Tex(_) => false,
+                Address::Sapling(_) => true,
                 Address::Unified(ua) => {
                     ua.expiry_height().is_some()
                         || ua.expiry_time().is_some()
@@ -1195,7 +1195,7 @@ mod tests {
                 validate_address(&tex, network).unwrap(),
                 AddressValidation::Valid {
                     tex_address: None,
-                    vault_unsupported: true,
+                    vault_unsupported: false,
                     ..
                 }
             ));

@@ -4,7 +4,9 @@ library;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 
 import 'package:zcash_wallet/src/features/ledger/services/ledger_bonsai_ble.dart';
-import 'package:zcash_wallet/src/features/ledger/widgets/mobile/mobile_ledger_bonsai_host.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_receive_progress.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
+import 'package:zcash_wallet/src/features/ledger/widgets/ledger_bonsai_host.dart';
 
 import '../../support/test_l10n.dart';
 import 'dart:async';
@@ -135,6 +137,7 @@ void main() {
         fixture.FakeAccounts(
           initial: fixture.account.copyWith(ledgerDeviceId: fixture.device.id),
         ),
+        bonsai: true,
         platform: TargetPlatform.iOS,
       );
       addTearDown(c.dispose);
@@ -145,24 +148,31 @@ void main() {
             localizationsDelegates: appLocalizationsDelegates,
             builder: (_, child) => AppTheme(
               data: AppThemeData.light,
-              child: MobileLedgerBonsaiHost(child: child!),
+              child: LedgerBonsaiHost(child: child!),
             ),
             home: const Scaffold(),
           ),
         ),
       );
       var calls = 0;
-      final result = c.read(ledgerBonsaiTransportProvider).run('a', (
-        version,
-        ble,
-      ) async {
-        expectSync(ble, isNotNull);
-        calls++;
-        return 'signed';
-      });
+      final approval = Completer<void>();
+      final result = c
+          .read(ledgerReceiveProgressProvider.notifier)
+          .run(
+            'a',
+            () => c.read(ledgerBonsaiTransportProvider).run('a', (
+              version,
+              ble,
+            ) async {
+              expectSync(ble, isNotNull);
+              calls++;
+              await approval.future;
+              return 'address';
+            }, discovery: true),
+          );
       final done = expectLater(
         result,
-        cancel ? throwsA(anything) : completion('signed'),
+        cancel ? throwsA(anything) : completion('address'),
       );
       await frames(tester);
       expect(find.text('Ledger Flex'), findsOneWidget);
@@ -179,7 +189,22 @@ void main() {
       await frames(tester);
       expect(c.read(ledgerDeviceSelectionProvider), isNull);
       expect(calls, cancel ? 0 : 1);
+      if (!cancel) {
+        expect(
+          find.text(testL10n.receiveHardwareApproveDesktop),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<LedgerProcedure>(find.byType(LedgerProcedure))
+              .currentStep,
+          2,
+        );
+        approval.complete();
+      }
       await done;
+      await frames(tester);
+      expect(find.byType(MobileLedgerSigningSurface), findsNothing);
     });
   }
   testWidgets(

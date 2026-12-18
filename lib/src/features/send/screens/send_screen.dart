@@ -752,7 +752,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   SendRecipientTarget get _recipientTarget => SendRecipientTarget(
     address: _addressController.text.trim(),
     addressType: _addressType,
-    texAddress: _fromVault ? null : _texAddress,
+    texAddress: _texAddress,
     requiresTransparentInputs: _requiresTransparentInputs,
   );
 
@@ -1769,6 +1769,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                                 bottom: AppSpacing.s,
                               ),
                               child: TransparentInputsOption(
+                                fromVault: _fromVault,
                                 value: _requiresTransparentInputs,
                                 onChanged: _isSending
                                     ? null

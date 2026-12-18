@@ -39,7 +39,7 @@ use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, LightdInfo,
 };
 use zcash_client_backend::proto::{BranchError, BranchFetchError, PaymentBranch};
-use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, NetworkUpgrade, Parameters};
 
 use crate::wallet::network::{
     highest_known_activation_before, RuntimeNetwork, WalletNetwork, RPC_UPGRADE_ALLOWLIST,
@@ -103,6 +103,30 @@ fn is_stale_tip(error: &BranchFetchError) -> bool {
     matches!(error, BranchFetchError::Branch(BranchError::StaleTip))
 }
 
+// Zebra reports its local Regtest chain as "test". Only retry a network-name
+// mismatch for an explicitly configured Regtest wallet. Keep its own schedule
+// (including private activations) for every branch and expiry check.
+#[derive(Clone)]
+struct ZebraRegtest<'a, P>(&'a P);
+
+impl<P: Parameters> Parameters for ZebraRegtest<'_, P> {
+    fn network_type(&self) -> NetworkType {
+        NetworkType::Test
+    }
+
+    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        self.0.activation_height(nu)
+    }
+}
+
+fn try_zebra_name<T>(network: &impl Parameters, result: &Result<T, BranchFetchError>) -> bool {
+    network.network_type() == NetworkType::Regtest
+        && matches!(
+            result,
+            Err(BranchFetchError::Branch(BranchError::WrongNetwork))
+        )
+}
+
 /// Reads the tip and payment branch, waiting while the server's two heights differ.
 async fn settled_payment_target(
     client: &mut CompactTxStreamerClient<Channel>,
@@ -110,7 +134,11 @@ async fn settled_payment_target(
 ) -> Result<zcash_client_backend::proto::PaymentTarget, BranchFetchError> {
     let mut delays = STALE_TIP_RETRY_DELAYS.iter();
     loop {
-        match client.fetch_payment_branch(network).await {
+        let mut result = client.fetch_payment_branch(network).await;
+        if try_zebra_name(network, &result) {
+            result = client.fetch_payment_branch(&ZebraRegtest(network)).await;
+        }
+        match result {
             Err(e) if is_stale_tip(&e) => match delays.next() {
                 Some(delay) => tokio::time::sleep(*delay).await,
                 None => return Err(e),
@@ -129,7 +157,13 @@ async fn settled_transaction_branch(
 ) -> Result<(), BranchFetchError> {
     let mut delays = STALE_TIP_RETRY_DELAYS.iter();
     loop {
-        match client.check_transaction_branch(network, raw).await {
+        let mut result = client.check_transaction_branch(network, raw).await;
+        if try_zebra_name(network, &result) {
+            result = client
+                .check_transaction_branch(&ZebraRegtest(network), raw)
+                .await;
+        }
+        match result {
             Err(e) if is_stale_tip(&e) => match delays.next() {
                 Some(delay) => tokio::time::sleep(*delay).await,
                 None => return Err(e),
@@ -397,10 +431,15 @@ async fn resolve_with_policy(
         .await?;
         let height =
             u32::try_from(tip.height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
-        let (tip_height, payment) = match client
+        let mut result = client
             .fetch_payment_branch_at_tip(&network, height.into())
-            .await
-        {
+            .await;
+        if try_zebra_name(&network, &result) {
+            result = client
+                .fetch_payment_branch_at_tip(&ZebraRegtest(&network), height.into())
+                .await;
+        }
+        let (tip_height, payment) = match result {
             Ok(payment) => (height, payment),
             Err(BranchFetchError::Branch(BranchError::StaleTip)) => {
                 scope.ensure_current(|| false)?;
@@ -427,9 +466,12 @@ async fn resolve_with_policy(
     } else {
         // Some private networks still need the allowlisted activation height
         // before the SDK can validate the advertised ID against their schedule.
-        let info = get_lightd_info(client).await?;
+        let mut info = get_lightd_info(client).await?;
         scope.ensure_current(|| false)?;
         let selected = parse_observation(network, eligible, &info)?;
+        if network == WalletNetwork::Regtest && info.chain_name == "test" {
+            info.chain_name = "regtest".into();
+        }
         let runtime = apply_claim(network, selected.claim)?;
         let payment = info
             .payment_branch(&runtime, selected.tip_height.into())
@@ -634,7 +676,8 @@ fn chain_name_matches(network: WalletNetwork, chain_name: &str) -> bool {
     match network {
         WalletNetwork::Main => matches!(name.as_str(), "main" | "mainnet"),
         WalletNetwork::Test => matches!(name.as_str(), "test" | "testnet"),
-        WalletNetwork::Regtest => name == "regtest",
+        // zcashd reports "regtest", but Zebra reports its regtest as "test".
+        WalletNetwork::Regtest => matches!(name.as_str(), "regtest" | "test"),
     }
 }
 
@@ -1033,8 +1076,8 @@ mod tests {
         );
     }
 
-    /// Only a mismatch between the signed and the server's branch is a
-    /// branch change; it is the one failure that resending cannot fix.
+    /// Keep a mismatch distinct from invalid bytes and a wrong network.
+    /// A lagging server can report an older branch until it catches up.
     #[tokio::test]
     async fn broadcast_check_separates_branch_changes_from_other_failures() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
@@ -1387,6 +1430,16 @@ mod tests {
     }
 
     #[test]
+    fn regtest_accepts_zcashd_and_zebra_chain_names() {
+        for name in ["regtest", "test"] {
+            assert!(chain_name_matches(WalletNetwork::Regtest, name));
+        }
+        assert!(!chain_name_matches(WalletNetwork::Regtest, "main"));
+        assert!(!chain_name_matches(WalletNetwork::Main, "regtest"));
+        assert!(!chain_name_matches(WalletNetwork::Test, "regtest"));
+    }
+
+    #[test]
     fn public_networks_use_compiled_nu8_without_rpc_agreement() {
         for (network, height) in [
             (WalletNetwork::Main, 3_685_000),
@@ -1441,6 +1494,23 @@ mod tests {
         assert_eq!(resolved.payment.branch().rules(), BranchId::Nu8);
         let raw = v5_payment(resolved.payment.branch().raw());
         check_broadcast_branch(&mut server.client, network, &raw)
+            .await
+            .unwrap();
+
+        let mut zebra = MockInfoServer::start(LightdInfo {
+            chain_name: "test".into(),
+            ..info(nu8.into(), BranchId::Nu8, "", 0)
+        })
+        .await;
+        let selected = resolve_send_network(&zebra.url, network, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(selected.payment.branch(), resolved.payment.branch());
+        let target = fresh_payment_target(&mut zebra.client, network)
+            .await
+            .unwrap();
+        assert_eq!(target.branch(), selected.payment.branch());
+        check_broadcast_branch(&mut zebra.client, network, &raw)
             .await
             .unwrap();
 

@@ -684,7 +684,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   void _keysShared() {
     if (!mounted || !_needsKeys) return;
     setState(() => _missingKeys = null);
-    unawaited(_isMaxMode ? _resolveMaxEstimate() : _validateAmount());
+    unawaited(
+      _step == _SendStep.review
+          ? _refreshReviewQuote()
+          : _isMaxMode
+          ? _resolveMaxEstimate()
+          : _validateAmount(),
+    );
   }
 
   /// The total the last validation found above the spendable balance but
@@ -810,7 +816,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   SendRecipientTarget get _recipientTarget => SendRecipientTarget(
     address: _addressController.text.trim(),
     addressType: _addressType,
-    texAddress: _fromVault ? null : _texAddress,
+    texAddress: _texAddress,
     requiresTransparentInputs: _requiresTransparentInputs,
   );
 
@@ -2140,6 +2146,18 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       )) {
         return;
       }
+      if (e is KeystoneBonsaiKeysNeeded) {
+        // Retrying cannot help until the device shares its keys.
+        setState(() {
+          _feeZatoshi = null;
+          _reviewFeeQuote = null;
+          _isRefreshingReviewFee = false;
+          _reviewFeeRetryAvailable = false;
+          _reviewFeeNotice = null;
+          _missingKeys = (accountUuid, address);
+        });
+        return;
+      }
       final lower = e.toString().toLowerCase();
       final limit = quantumSafeSignerLimit(e);
       final insufficientFunds = isSendShortfall(lower);
@@ -3128,6 +3146,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               child: MobileSurfaceCard(
                 key: const ValueKey('mobile_send_transparent_inputs_card'),
                 child: TransparentInputsOption(
+                  fromVault: _fromVault,
                   value: _requiresTransparentInputs,
                   onChanged: _isConfirmingSend
                       ? null
@@ -4126,62 +4145,68 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AppButton(
-                    key: const ValueKey('mobile_send_confirm'),
-                    expand: true,
-                    // Keeps a long status label on one line inside the page
-                    // margins, like the amount step's button.
-                    constrainContent: true,
-                    onPressed:
-                        _isConfirmingSend ||
-                            (_pendingCancellation == null &&
-                                (!_hasValidAddress ||
-                                    _isResolvingMax ||
-                                    (_isMaxMode && !_hasCurrentMaxQuote) ||
-                                    (!_hasCurrentReviewFeeQuote &&
-                                        !_reviewFeeRetryAvailable)))
-                        ? null
-                        : () => unawaited(
-                            _pendingCancellation != null
-                                ? _retryCancelledProposal()
-                                : _reviewFeeRetryAvailable
-                                ? _refreshReviewQuote()
-                                : _confirmAndSend(),
-                          ),
-                    leading: AppIcon(
-                      isKeystone
-                          ? AppIcons.qr
-                          : isLedger
-                          ? AppIcons.ledger
-                          : _isDonation
-                          ? AppIcons.donation
-                          : AppIcons.plane,
-                      size: 20,
+                  if (_needsKeys)
+                    KeystoneKeyRequestButton(
+                      accountUuid: _activeAccountUuid!,
+                      onShared: _keysShared,
+                    )
+                  else
+                    AppButton(
+                      key: const ValueKey('mobile_send_confirm'),
+                      expand: true,
+                      // Keeps a long status label on one line inside the page
+                      // margins, like the amount step's button.
+                      constrainContent: true,
+                      onPressed:
+                          _isConfirmingSend ||
+                              (_pendingCancellation == null &&
+                                  (!_hasValidAddress ||
+                                      _isResolvingMax ||
+                                      (_isMaxMode && !_hasCurrentMaxQuote) ||
+                                      (!_hasCurrentReviewFeeQuote &&
+                                          !_reviewFeeRetryAvailable)))
+                          ? null
+                          : () => unawaited(
+                              _pendingCancellation != null
+                                  ? _retryCancelledProposal()
+                                  : _reviewFeeRetryAvailable
+                                  ? _refreshReviewQuote()
+                                  : _confirmAndSend(),
+                            ),
+                      leading: AppIcon(
+                        isKeystone
+                            ? AppIcons.qr
+                            : isLedger
+                            ? AppIcons.ledger
+                            : _isDonation
+                            ? AppIcons.donation
+                            : AppIcons.plane,
+                        size: 20,
+                      ),
+                      child: Text(
+                        _isConfirmingSend
+                            ? context.l10n.commonPreparingDots
+                            : _pendingCancellation != null ||
+                                  _reviewFeeRetryAvailable
+                            ? context.l10n.commonTryAgain
+                            : _isUsingCompletedSpendableSnapshot &&
+                                  !_hasCurrentReviewFeeQuote
+                            ? context.l10n.sendReviewFinishingSyncButton
+                            : _isRefreshingReviewFee
+                            ? context.l10n.sendReviewCalculatingFee
+                            : !_hasCurrentReviewFeeQuote
+                            ? context.l10n.sendReviewFeeUnavailable
+                            : isLedger
+                            ? context.l10n.sendReviewConfirmWithLedger
+                            : isKeystone
+                            ? context.l10n.commonConfirmWithKeystone
+                            : _isDonation
+                            ? context.l10n.sendReviewConfirmDonation
+                            : context.l10n.sendReviewConfirmAndSendMobile,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    child: Text(
-                      _isConfirmingSend
-                          ? context.l10n.commonPreparingDots
-                          : _pendingCancellation != null ||
-                                _reviewFeeRetryAvailable
-                          ? context.l10n.commonTryAgain
-                          : _isUsingCompletedSpendableSnapshot &&
-                                !_hasCurrentReviewFeeQuote
-                          ? context.l10n.sendReviewFinishingSyncButton
-                          : _isRefreshingReviewFee
-                          ? context.l10n.sendReviewCalculatingFee
-                          : !_hasCurrentReviewFeeQuote
-                          ? context.l10n.sendReviewFeeUnavailable
-                          : isLedger
-                          ? context.l10n.sendReviewConfirmWithLedger
-                          : isKeystone
-                          ? context.l10n.commonConfirmWithKeystone
-                          : _isDonation
-                          ? context.l10n.sendReviewConfirmDonation
-                          : context.l10n.sendReviewConfirmAndSendMobile,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
                   if (!_isDonation) ...[
                     const SizedBox(height: AppSpacing.s),
                     AppButton(

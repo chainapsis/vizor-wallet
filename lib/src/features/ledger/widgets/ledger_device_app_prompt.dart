@@ -1,16 +1,15 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../core/config/network_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../quantum_safe/quantum_safe_hardware.dart'
     show readBonsaiHardwareEnabled;
-import '../ledger_capability.dart' show kLedgerZcashTestAppName;
+import '../ledger_capability.dart'
+    show kLedgerZcashTestAppName, ledgerSupportsBonsaiNetwork;
 
 bool ledgerUsesTestApp(String networkName) =>
-    zcashNetworkFromName(networkName) != ZcashNetwork.mainnet &&
-    readBonsaiHardwareEnabled();
+    ledgerSupportsBonsaiNetwork(networkName) && readBonsaiHardwareEnabled();
 
 /// The Zcash app a Ledger pairs with on [networkName]: the distributed app, or
 /// its testnet build in a hardware vault build for a Bonsai Testnet. Keep in

@@ -463,14 +463,15 @@ class _LedgerDesktopConnectModalState
       );
     }
     final exportStep = ref.watch(ledgerCombinedExportStepProvider);
-    final combined = exportStep == LedgerCombinedExportStep.approving;
+    final combined =
+        _phase == _Phase.reading &&
+        exportStep == LedgerCombinedExportStep.approving;
     final preparingAddress =
-        !_bluetooth &&
         _phase == _Phase.reading &&
         exportStep == LedgerCombinedExportStep.preparingAddress;
     final procedure = !failed || (_declined && !_cleanupFailed);
     final opening = readiness.phase == LedgerAppReadinessPhase.confirmOpening;
-    final current = preparingAddress
+    final current = combined || preparingAddress
         ? 2
         : _bluetooth && _phase == _Phase.connecting
         ? 0
@@ -537,21 +538,24 @@ class _LedgerDesktopConnectModalState
                     message: context.l10n.ledgerSigningKeepLedgerConnected,
                     busy: true,
                   )
+                else if (current != 2 || failed)
+                  LedgerStep(
+                    context.l10n.commonAddAccount,
+                    message: _declinedStep == 2 ? _error : null,
+                  )
                 else
                   LedgerStep(
                     combined
                         ? context.l10n.ledgerStepApproveAccountKeys
                         : context.l10n.ledgerStepApproveViewingKey,
-                    message: _declinedStep == 2
-                        ? _error
-                        : ledgerViewingKeyApprovalMessage(
-                            context.l10n,
-                            widget.accountIndex,
-                            readiness.version,
-                            combined: combined,
-                          ),
-                    busy: current == 2 && !failed,
-                    requiresDeviceAction: !failed,
+                    message: ledgerViewingKeyApprovalMessage(
+                      context.l10n,
+                      widget.accountIndex,
+                      readiness.version,
+                      combined: combined,
+                    ),
+                    busy: true,
+                    requiresDeviceAction: true,
                   ),
               ],
             )

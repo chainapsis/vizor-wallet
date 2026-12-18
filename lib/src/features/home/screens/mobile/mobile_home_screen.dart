@@ -1,8 +1,11 @@
+import '../../widgets/home_balance_breakdown.dart';
 import '../../widgets/home_pool_action_label.dart';
 import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
+import '../../widgets/home_keystone_address_setup.dart';
 import '../../widgets/post_quantum_home.dart';
+import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
 import '../../../../core/l10n/locale_typography.dart';
 import '../../providers/home_activity_state.dart';
@@ -964,7 +967,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final transparentBalance = TransparentBalanceDisplay.of(sync);
     final hasBalance =
         shieldedBalance > BigInt.zero ||
-        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero;
+        (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+    final sendFromVault = homeSendsFromVault(ref, sync);
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
       shieldedBalance,
@@ -1157,7 +1162,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                           ? null
                           : () {
                               unawaited(AppHaptics.action());
-                              _pushUsedScreen('/send');
+                              _pushUsedScreen(
+                                '/send',
+                                extra: sendFromVault
+                                    ? vaultSendPrefill(context)
+                                    : null,
+                              );
                             },
                       onReceive: () => unawaited(_openReceiveOptions()),
                       // Pay remains available when iOS hides Swap navigation.
@@ -1165,7 +1175,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                           ? () => duringAppReviewBusy(ref, _openPay)
                           : null,
                     )
-                  else
+                  else ...[
                     AppButton(
                       // Same key as the funded-state Receive button — only one
                       // of the two renders at a time.
@@ -1181,6 +1191,10 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    HomeKeystoneAddressSetup(
+                      height: _mobileHomeActionButtonHeight(context),
+                    ),
+                  ],
                 ],
               ),
               balanceText: !sync.hasDisplayBalance

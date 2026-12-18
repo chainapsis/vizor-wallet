@@ -96,6 +96,25 @@ authorize changing private work into public work:
 Only an authenticated private result that durably changes the wallet route may
 cause a later snapshot to expose the transaction as public.
 
+## Local shared payments
+
+Before taking the routing snapshot, `payload/local.rs` checks queued
+enhancements for a mined transaction with stored bytes, an Ironwood spend
+and an unlinked external receipt in a different wallet account. An existing
+payment address disqualifies the transaction. A matching queue generation
+is required for public retrieval, but local replay sends no request and
+does not change the generation.
+
+The SDK must identify one funding account and decrypt the same Ironwood
+note as both its outgoing payment and another account's incoming payment.
+Mixed pools, ambiguous payments and non-sender change are left alone.
+The SDK keeps the first address for each output, so replay stores the
+outgoing view first and retains the incoming view for account attribution.
+This recovers the shielded receiver without guessing the original address
+string. Each replay commits through the SDK in its own wallet transaction.
+Successful storage retires the enhancement request and preserves status
+work. A failed replay leaves the usual routing and retry rules in effect.
+
 ## Sync checkpoint flow
 
 After compact-block scanning, work runs in this order:
@@ -108,6 +127,9 @@ queue stored payloads before scan
     |
     v
 scan_cached_blocks
+    |
+    v
+recover shared payments from local bytes
     |
     v
 +--------------- enhancement checkpoint ---------+

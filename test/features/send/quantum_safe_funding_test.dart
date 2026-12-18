@@ -31,7 +31,7 @@ void main() {
       vaultUnsupported: unsupported,
       available: available,
     );
-    expect(issue('tex', unsupported: true), PaymentRequestCheckIssue.vaultTex);
+    expect(issue('tex'), isNull);
     expect(issue('sapling'), PaymentRequestCheckIssue.vaultUnsupported);
     expect(
       issue('unified', unsupported: true),

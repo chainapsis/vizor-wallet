@@ -29,7 +29,9 @@ import 'package:zcash_wallet/src/features/address_book/models/address_book_conta
 import 'package:zcash_wallet/src/features/donation/widgets/donation_views.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
+import 'package:zcash_wallet/src/features/ledger/services/ledger_mobile_ble_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
@@ -37,7 +39,11 @@ import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.da
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
-    show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep, LedgerDeviceApp;
+    show
+        LedgerApduCommand,
+        LedgerBonsaiPaymentEvent,
+        LedgerBonsaiPaymentStep,
+        LedgerDeviceApp;
 import 'package:zcash_wallet/src/rust/api/sync.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
@@ -45,6 +51,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import '../../../tool/l10n/korean_arb.dart' show wordJoiner;
 import '../../fakes/fake_zec_market_data_cache.dart';
 import '../../support/test_l10n.dart';
+import '../ledger/ledger_pairing_recovery_test.dart' as fixture;
 
 void main() {
   final rustApi = _RustApiFake();
@@ -101,6 +108,26 @@ void main() {
     expect(_sendStatusTerminal(tester), isTrue);
   });
 
+  Future<void> chooseLedger(
+    WidgetTester tester, {
+    bool bluetooth = false,
+  }) async {
+    await _flushBroadcast(tester);
+    expect(rustApi.ledgerExecutions, 0);
+    await tester.tap(
+      find.byKey(
+        ValueKey(bluetooth ? 'ledger_choose_bluetooth' : 'ledger_choose_usb'),
+      ),
+    );
+    await _flushBroadcast(tester);
+    if (bluetooth) {
+      await tester.tap(find.text(fixture.device.name));
+      await _flushBroadcast(tester);
+    }
+    expect(rustApi.ledgerExecutions, 1);
+    expect(rustApi.usedBluetooth, bluetooth);
+  }
+
   testWidgets('a Ledger Bonsai payment shows each step of the Ledger', (
     tester,
   ) async {
@@ -112,7 +139,7 @@ void main() {
       _harness(_reviewArgs(), isHardware: true, isLedger: true),
     );
     await tester.pump();
-    await _flushBroadcast(tester);
+    await chooseLedger(tester, bluetooth: true);
 
     payment.add(
       const LedgerBonsaiPaymentEvent(
@@ -176,7 +203,7 @@ void main() {
       _harness(_reviewArgs(), isHardware: true, isLedger: true),
     );
     await tester.pump();
-    await _flushBroadcast(tester);
+    await chooseLedger(tester);
     payment.add(
       const LedgerBonsaiPaymentEvent(
         step: LedgerBonsaiPaymentStep.signing,
@@ -269,7 +296,7 @@ void main() {
           .element(find.text('send-route'))
           .push<LedgerReviewReturn>('/send/status');
       await tester.pump();
-      await _flushBroadcast(tester);
+      await chooseLedger(tester, bluetooth: true);
       payment.add(
         const LedgerBonsaiPaymentEvent(
           step: LedgerBonsaiPaymentStep.awaitingApproval,
@@ -301,7 +328,7 @@ void main() {
       _harness(_reviewArgs(), isHardware: true, isLedger: true),
     );
     await tester.pump();
-    await _flushBroadcast(tester);
+    await chooseLedger(tester);
 
     payment.addError(AnyhowException('The Ledger refused the payment'));
     unawaited(payment.close());
@@ -418,28 +445,53 @@ void main() {
     expect(find.text('Shielded'), findsNothing);
   });
 
-  for (final mined in [false, true]) {
+  for (final (signer, mined) in [
+    for (final signer in ['Ledger', 'Keystone'])
+      for (final mined in [false, true]) (signer, mined),
+  ]) {
     testWidgets(
-      'a queued Ledger payment recovers on ${mined ? "mining" : "mempool observation"}',
+      'a queued $signer payment recovers on ${mined ? "mining" : "mempool observation"}',
       (tester) async {
-        final payment = StreamController<LedgerBonsaiPaymentEvent>();
-        rustApi.ledgerBonsaiPayment = payment;
         await _setDesktopViewport(tester);
-        await tester.pumpWidget(
-          _harness(_reviewArgs(), isHardware: true, isLedger: true),
-        );
-        await tester.pump();
-        await _flushBroadcast(tester);
-        payment.add(
-          LedgerBonsaiPaymentEvent(
-            step: LedgerBonsaiPaymentStep.done,
-            coin: 0,
-            coins: 0,
-            result: _executeResult(status: 'pending_broadcast'),
-          ),
-        );
-        unawaited(payment.close());
-        await _flushBroadcast(tester);
+        if (signer == 'Keystone') {
+          rustApi.executeResult = _executeResult(status: 'pending_broadcast');
+          await tester.pumpWidget(
+            _harness(
+              _reviewArgs(),
+              keystone: KeystoneBroadcastArgs(
+                reviewArgs: _reviewArgs(),
+                pcztWithProofs: const [
+                  [3, 3, 3],
+                ],
+                pcztWithSignatures: const [
+                  [9, 9],
+                ],
+                quantumSafe: true,
+              ),
+              isHardware: true,
+            ),
+          );
+          await tester.pump();
+          await _flushBroadcast(tester);
+        } else {
+          final payment = StreamController<LedgerBonsaiPaymentEvent>();
+          rustApi.ledgerBonsaiPayment = payment;
+          await tester.pumpWidget(
+            _harness(_reviewArgs(), isHardware: true, isLedger: true),
+          );
+          await tester.pump();
+          await chooseLedger(tester);
+          payment.add(
+            LedgerBonsaiPaymentEvent(
+              step: LedgerBonsaiPaymentStep.done,
+              coin: 0,
+              coins: 0,
+              result: _executeResult(status: 'pending_broadcast'),
+            ),
+          );
+          unawaited(payment.close());
+          await _flushBroadcast(tester);
+        }
         final container = ProviderScope.containerOf(
           tester.element(find.byType(MaterialApp)),
           listen: false,
@@ -1784,6 +1836,10 @@ Widget _harness(
       appSecurityProvider.overrideWith(_FakeAppSecurityNotifier.new),
       syncProvider.overrideWith(_FakeSyncNotifier.new),
       ledgerTargetPlatformProvider.overrideWithValue(TargetPlatform.macOS),
+      if (isLedger) ...[
+        bonsaiHardwareEnabledProvider.overrideWithValue(true),
+        ledgerMobileBleServiceProvider.overrideWithValue(fixture.FakeBle()),
+      ],
       ledgerSignedOperationServiceProvider.overrideWithValue(
         ledgerOperationService ?? _FakeLedgerSignedOperationService(),
       ),
@@ -1839,6 +1895,10 @@ class _FakeLedgerSignedOperationService
 }
 
 AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
+  // These Ledger scenarios sign Bonsai payments, which mainnet disallows.
+  final network = isLedger
+      ? ZcashNetwork.regtest.name
+      : kZcashDefaultNetworkName;
   return AppBootstrapState(
     initialLocation: '/send/status',
     initialAccountState: AccountState(
@@ -1849,14 +1909,16 @@ AppBootstrapState _bootstrap(bool isHardware, {bool isLedger = false}) {
           order: 0,
           isHardware: isHardware,
           hardwareSignerKind: isLedger ? HardwareSignerKind.ledger : null,
+          zip32AccountIndex: isLedger ? 3 : null,
+          ledgerDeviceId: isLedger ? fixture.device.id : null,
         ),
       ],
       activeAccountUuid: 'test-account',
       activeAddress: 'u1activeaddress',
     ),
     initialSyncSnapshot: AppSyncSnapshot.empty,
-    network: kZcashDefaultNetworkName,
-    rpcEndpointConfig: _fixedRpcEndpoint(kZcashDefaultNetworkName),
+    network: network,
+    rpcEndpointConfig: _fixedRpcEndpoint(network),
     themeMode: ThemeMode.system,
     privacyModeEnabled: false,
     isPasswordConfigured: true,
@@ -2009,6 +2071,7 @@ class _RustApiFake implements RustLibApi {
   int mnemonicExecuteCalls = 0;
 
   /// The steps of a Ledger Bonsai payment, which makes the proposal one.
+  bool usedBluetooth = false;
   int ledgerExecutions = 0;
   StreamController<LedgerBonsaiPaymentEvent>? ledgerBonsaiPayment;
   String unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
@@ -2027,6 +2090,7 @@ class _RustApiFake implements RustLibApi {
     discardGate = null;
     macosExecuteCalls = 0;
     mnemonicExecuteCalls = 0;
+    usedBluetooth = false;
     ledgerExecutions = 0;
     ledgerBonsaiPayment = null;
     unifiedAddress = 'u1ownaccountaddressnotmatchingrecipient';
@@ -2040,6 +2104,16 @@ class _RustApiFake implements RustLibApi {
   }
 
   @override
+  Future<ExecuteProposalResult> crateApiSyncBonsaiKeystoneFinish({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required List<int> signedPczt,
+    Uint8List? paymentPczt,
+  }) => _execute();
+
+  @override
   bool crateApiSyncBonsaiHardwareEnabled() => ledgerBonsaiPayment != null;
 
   @override
@@ -2051,6 +2125,22 @@ class _RustApiFake implements RustLibApi {
   @override
   Future<LedgerDeviceApp> crateApiLedgerLedgerDeviceApp() async =>
       const LedgerDeviceApp(appName: 'Zcash', appVersion: '3.12.0');
+
+  @override
+  Stream<LedgerBonsaiPaymentEvent>
+  crateApiLedgerLedgerMobileBonsaiExecuteProposal({
+    required FutureOr<Uint8List> Function(LedgerApduCommand) exchange,
+    required String dbPath,
+    required String network,
+    required String lightwalletdUrl,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required String appVersion,
+  }) {
+    usedBluetooth = true;
+    ledgerExecutions++;
+    return ledgerBonsaiPayment!.stream;
+  }
 
   @override
   Stream<LedgerBonsaiPaymentEvent> crateApiLedgerLedgerBonsaiExecuteProposal({

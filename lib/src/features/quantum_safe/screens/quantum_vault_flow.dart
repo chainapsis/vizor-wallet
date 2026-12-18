@@ -3,7 +3,6 @@ import '../../receive/screens/mobile/mobile_receive_screen.dart';
 import '../../../core/widgets/app_icon.dart';
 import 'post_quantum_amount_view.dart';
 import '../../../providers/post_quantum_intro_provider.dart';
-import '../../send/models/send_prefill_args.dart';
 
 /// Shared Post-quantum vault routes for desktop and mobile.
 /// Source choices stay exclusive through native funding selection.
@@ -36,6 +35,8 @@ import '../../ledger/ledger_bonsai.dart';
 import '../../send/screens/send_review_screen.dart';
 import '../quantum_safe_hardware.dart';
 import '../../send/widgets/spendable_wait_breakdown.dart';
+import 'vault_private_queries_notice.dart';
+import '../private_retrieval.dart';
 import '../../send/models/send_funding.dart';
 import '../quantum_safe_move_in.dart';
 import '../quantum_vault_proposal_cleanup.dart';
@@ -255,6 +256,24 @@ final vaultFeeProvider = FutureProvider.autoDispose
       );
     }, retry: (_, _) => null);
 
+/// A refusal under Private queries is explained once in a dialog or sheet,
+/// not in the amount card: retrying can't help, only the setting can.
+void _explainPrivateQueries(
+  State<StatefulWidget> state,
+  WidgetRef ref,
+  Object? Function() error,
+  VoidCallback clear,
+) {
+  final refused = error();
+  if (!isPrivateRetrievalRequired(refused)) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Once per refusal, however often the page rebuilt before this frame.
+    if (!state.mounted || !identical(error(), refused)) return;
+    clear();
+    unawaited(showVaultPrivateQueriesNotice(state.context, ref));
+  });
+}
+
 VaultAmountNotice? _amountNotice(
   BuildContext context,
   WidgetRef ref, {
@@ -320,12 +339,14 @@ VaultAmountNotice? _amountNotice(
       (amount == null || limit.sendableZatoshi < amount)) {
     final suggested = _balance(limit.sendableZatoshi, hidden);
     return VaultAmountNotice(
-      l.postQuantumSignerLimit(limit.device, suggested),
-      action: l.postQuantumUseAmount(suggested),
+      l.postQuantumSignerLimit(suggested),
+      action: l.postQuantumUseAmount,
       onAction: () => applySuggestion(limit.sendableZatoshi),
     );
   }
   final message = error.toString().toLowerCase();
+  // Explained in a dialog instead (_explainPrivateQueries).
+  if (isPrivateRetrievalRequired(error)) return null;
   // A cached receiver can precede the PQ index. Continue runs the
   // authoritative discovery needed to bring it up to date.
   if (retry != null &&
@@ -387,7 +408,6 @@ class _VaultAmountController extends TextEditingController {
     if (device == null) return null;
     return VaultAmountNotice(
       context.l10n.postQuantumSignerLimit(
-        device,
         _balance(parseZecAmount(text), hidden),
       ),
       kind: VaultNoticeKind.capped,
@@ -443,11 +463,7 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
           : () => unawaited(
               context.push(
                 '/send',
-                extra: SendPrefillArgs(
-                  id: newSendFlowId(),
-                  source: 'post-quantum-vault',
-                  address: '',
-                ),
+                extra: vaultSendPrefill(context),
               ),
             ),
       onMoveIn: moveIn,
@@ -734,6 +750,12 @@ class _QuantumVaultMoveInRouteState
         (account == null
             ? null
             : ref.watch(vaultCachedReceiverProvider(account)).value);
+    _explainPrivateQueries(
+      this,
+      ref,
+      () => _error,
+      () => setState(() => _error = null),
+    );
     final notice = _amountNotice(
       context,
       ref,
@@ -963,6 +985,12 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       unawaited(_openStatus(args));
       return;
     }
+    await _signOnKeystone(args);
+  }
+
+  /// Shows [args] to the Keystone, then hands the signed payment to the
+  /// status screen. A cancelled request keeps Review open for a new proposal.
+  Future<void> _signOnKeystone(SendReviewArgs args) async {
     // The signer owns cleanup while its QR is live. Only a signed result
     // can transfer that responsibility to the status screen.
     setState(() {
@@ -982,11 +1010,21 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       await _cleanup.release(args, _syncNotifier);
       return;
     }
-    if (signed == null ||
-        ref.read(accountProvider).value?.activeAccountUuid !=
-            args.proposalAccountUuid) {
+    if (ref.read(accountProvider).value?.activeAccountUuid !=
+        args.proposalAccountUuid) {
       setState(() => _handedOff = false);
       await cancel();
+      return;
+    }
+    if (signed == null) {
+      // Like a cancelled Ledger request, the next Confirm prepares a new
+      // proposal. A failed release leaves through Cancel, which retries it.
+      if (await _cleanup.release(args, _syncNotifier)) {
+        if (mounted && identical(proposal, args)) _signingCancelled();
+      } else if (mounted) {
+        setState(() => _handedOff = false);
+        await cancel();
+      }
       return;
     }
 
@@ -997,6 +1035,22 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         extra: signed,
       ),
     );
+  }
+
+  /// Returns to Review after the old proposal was released. A signature
+  /// that came back after an account switch closes Review instead.
+  void _signingCancelled() {
+    setState(() {
+      _handedOff = false;
+      _desktopSigning = false;
+      _needsProposal = true;
+    });
+    final args = proposal;
+    if (args != null &&
+        ref.read(accountProvider).value?.activeAccountUuid !=
+            args.proposalAccountUuid) {
+      unawaited(cancel());
+    }
   }
 
   Future<void> _openStatus(SendReviewArgs args) async {
@@ -1071,7 +1125,11 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           showAppToast(context, context.l10n.sendFeeUpdatedAfterSync);
           return;
         }
-        unawaited(_openStatus(next));
+        unawaited(
+          ref.read(accountProvider).value?.activeAccount?.isKeystone == true
+              ? _signOnKeystone(next)
+              : _openStatus(next),
+        );
       });
     } catch (error) {
       if (mounted && current()) {
@@ -1136,6 +1194,7 @@ mixin _ProposalReview<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       return SendReviewScreen.vaultKeystone(
         args: proposal!,
         vaultReview: child,
+        onCancelled: _signingCancelled,
       );
     }
     return PopScope<Object?>(
@@ -1453,6 +1512,12 @@ class _QuantumVaultMoveOutRouteState
       final waitLabel = short && _error == null && !_busy
           ? wait?.label(context, value)
           : null;
+      _explainPrivateQueries(
+        this,
+        ref,
+        () => _error,
+        () => setState(() => _error = null),
+      );
       final notice = _amountNotice(
         context,
         ref,
