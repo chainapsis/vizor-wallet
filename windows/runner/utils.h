@@ -32,13 +32,13 @@ std::wstring Utf16FromUtf8(const std::string& utf8_string);
 // encoded in UTF-8. Returns an empty std::vector<std::string> on failure.
 std::vector<std::string> GetCommandLineArguments();
 
-// Extracts zcash: payment URIs from command-line arguments.
-std::vector<std::string> GetZcashUriArguments(
+// Extracts payment and voting URIs from command-line arguments.
+std::vector<std::string> GetIncomingUriArguments(
     const std::vector<std::string>& arguments);
 
-// Returns whether |value| is a zcash: URI small enough to forward through the
+// Returns whether |value| is a payment or voting URI small enough to forward through the
 // native launch-URI bridge.
-bool IsZcashUri(const std::string& value);
+bool IsIncomingUri(const std::string& value);
 
 // Returns whether |value| is a payment-URI payload the Dart side can actually
 // decode. Both entry points -- a cold-start argv URI and one forwarded from a

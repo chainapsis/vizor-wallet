@@ -1146,7 +1146,7 @@ final class PaymentUriChannel {
 
   static func handle(urls: [URL]) {
     let urlStrings = urls.compactMap { url -> String? in
-      guard url.scheme?.lowercased() == "zcash" else {
+      guard url.scheme?.lowercased() == "zcash" || url.absoluteString.hasPrefix("vizor://voting/open#") else {
         return nil
       }
       return url.absoluteString
