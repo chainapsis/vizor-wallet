@@ -2074,6 +2074,87 @@ async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
     }
 }
 
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test]
+async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing() {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+    use zcash_address::{ToAddress, ZcashAddress};
+    use zcash_client_backend::data_api::WalletRead;
+    use zcash_protocol::consensus::Parameters;
+
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let network = WalletNetwork::Regtest;
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let mut wallet = Wallet::funded_on_branch(false, Some(branch));
+    let db = crate::wallet::db::open_wallet_db_with_timeout(
+        &wallet.path,
+        network,
+        WALLET_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    let account = db.get_account_ids().unwrap()[0];
+    assert_eq!(db.chain_height().unwrap(), Some(205.into()));
+    drop(db);
+
+    // The SDK records the original TEX address only from the wallet's PCZT.
+    // Scanning the raw transaction can recover just its ordinary P2PKH script.
+    let signed = &mut wallet.signed[0];
+    let address = signed.tx.transparent_bundle().unwrap().vout[0]
+        .recipient_address()
+        .unwrap();
+    let transparent::address::TransparentAddress::PublicKeyHash(hash) = address else {
+        panic!("expected a P2PKH recipient");
+    };
+    let recipient = ZcashAddress::from_tex(network.network_type(), hash).encode();
+    let pczt = crate::wallet::sync::parse_payment_pczt(&signed.proof).unwrap();
+    signed.proof = pczt::roles::updater::Updater::new(pczt)
+        .update_global_with(|mut global| {
+            // SDK ProposalInfo encodes the sending account and original target.
+            global.set_proprietary(
+                "zcash_client_backend:proposal_info".into(),
+                postcard::to_allocvec(&(account, 200u32)).unwrap(),
+            );
+        })
+        .update_transparent_with(|mut bundle| {
+            bundle.update_output_with(0, |mut output| {
+                output.set_user_address(recipient.clone());
+                // The SDK encodes the external recipient variant as zero.
+                output.set_proprietary("zcash_client_backend:output_info".into(), vec![0]);
+                Ok(())
+            })
+        })
+        .unwrap()
+        .finish()
+        .serialize()
+        .unwrap();
+    wallet.checkpoint("changed-tip", "send");
+    let server = CapturingLwd::start_for_bonsai(206).await;
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let result = broadcast(
+        &wallet.path,
+        &server.url,
+        network,
+        "changed-tip",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(server.count("/SendTransaction"), 1);
+    let conn = open_wallet_raw_conn_with_timeout(&wallet.path, WALLET_DB_BUSY_TIMEOUT).unwrap();
+    let saved: Option<String> = conn
+        .query_row("SELECT to_address FROM sent_notes", [], |row| row.get(0))
+        .optional()
+        .unwrap()
+        .flatten();
+    assert_eq!(saved.as_deref(), Some(recipient.as_str()));
+}
+
 #[cfg(feature = "bonsai-regtest")]
 #[tokio::test]
 async fn ledger_acknowledgement_keeps_both_tex_rounds_on_a_compatible_branch() {
