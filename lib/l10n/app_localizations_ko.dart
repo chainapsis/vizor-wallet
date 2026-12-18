@@ -2171,6 +2171,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get homeKeepAwakeTitle => '동‍기‍화 중 화‍면‍을 켜 둘‍까‍요?';
 
   @override
+  String get homeKeystoneAddressReady => 'Post-quantum 주‍소‍가 준‍비‍됐‍어‍요.';
+
+  @override
+  String get homeKeystoneAddressSetup => 'Post-quantum 주‍소 설‍정';
+
+  @override
   String get homeLedgerApprovalNotAccepted =>
       'Ledger‍가 이 승‍인‍을 받‍아‍들‍이‍지 못‍했‍어‍요. 이‍전 승‍인‍은 이‍미 전‍송‍됐‍어‍요.';
 

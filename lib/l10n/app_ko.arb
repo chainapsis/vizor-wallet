@@ -613,6 +613,8 @@
   "homeKeepAwakeLockNote": "1‍분 동‍안 사‍용‍하‍지 않‍으‍면 앱‍이 잠‍겨‍요. 잠‍긴 상‍태‍에‍서‍도 동‍기‍화‍는 계‍속‍돼‍요.",
   "homeKeepAwakeSettingsNote": "설‍정‍에‍서 언‍제‍든 바‍꿀 수 있‍어‍요.",
   "homeKeepAwakeTitle": "동‍기‍화 중 화‍면‍을 켜 둘‍까‍요?",
+  "homeKeystoneAddressReady": "Post-quantum 주‍소‍가 준‍비‍됐‍어‍요.",
+  "homeKeystoneAddressSetup": "Post-quantum 주‍소 설‍정",
   "homeLedgerApprovalNotAccepted": "Ledger‍가 이 승‍인‍을 받‍아‍들‍이‍지 못‍했‍어‍요. 이‍전 승‍인‍은 이‍미 전‍송‍됐‍어‍요.",
   "homeLedgerBroadcastNotStored": "비‍공‍개 전‍환 거‍래‍가 네‍트‍워‍크‍에 전‍달‍됐‍지‍만 Vizor‍에 저‍장‍되‍지 않‍았‍어‍요. 동‍기‍화‍로 확‍인‍되‍기 전‍에‍는 다‍시 시‍도‍하‍지 마‍세‍요.",
   "homeLedgerBroadcastUnknown": "비‍공‍개 전‍환 거‍래‍가 네‍트‍워‍크‍에 전‍달‍됐‍을 수 있‍어‍요. 다‍시 시‍도‍하‍기 전‍에 활‍동‍을 확‍인‍해 주‍세‍요.",

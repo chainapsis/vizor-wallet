@@ -132,8 +132,9 @@ import '../src/providers/biometric_unlock_provider.dart';
 import '../src/providers/network_privacy_provider.dart';
 import '../src/providers/privacy_mode_provider.dart';
 import '../src/providers/receive_address_provider.dart';
+import '../src/features/quantum_safe/quantum_safe_hardware.dart';
 import '../src/providers/quantum_safe_discovery_provider.dart'
-    show HardwareKeyPolicy;
+    show HardwareKeyPolicy, KeystoneBonsaiKeysNeeded;
 import '../src/providers/sync_failure.dart';
 import '../src/providers/spendable_wait_provider.dart';
 import '../src/providers/sync_provider.dart';
@@ -2917,6 +2918,31 @@ Widget buildMobileHomeNoBalanceUseCase(BuildContext context) {
   );
 }
 
+class _HomeMissingKeystoneKeys extends BonsaiReceiveAddressNotifier {
+  _HomeMissingKeystoneKeys(super.accountUuid);
+
+  @override
+  AsyncValue<String> build() =>
+      const AsyncError(KeystoneBonsaiKeysNeeded(), StackTrace.empty);
+}
+
+Widget buildHomeKeystoneAddressSetupUseCase(BuildContext context) {
+  final sync = _homeSyncedState(accountUuid: _homeKeystoneAccountUuid);
+  return kAppFormFactor == AppFormFactor.mobile
+      ? _buildMobileHomeUseCase(
+          accountState: _homeKeystoneState,
+          syncState: sync,
+          quantumSafe: true,
+        )
+      : _buildDesktopHomeUseCase(
+          accountState: _homeKeystoneState,
+          syncState: sync,
+          migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+          quantumSafe: true,
+          swapEnabled: true,
+        );
+}
+
 Widget buildMobileHomeNoBalanceKeystoneUseCase(BuildContext context) {
   return _buildMobileHomeUseCase(
     accountState: _homeKeystoneState,
@@ -4084,6 +4110,12 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
+      if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
+        bonsaiHardwareEnabledProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          _HomeMissingKeystoneKeys.new,
+        ),
+      ],
       postQuantumActiveProvider.overrideWithValue(quantumSafe),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
@@ -4237,9 +4269,16 @@ Widget _buildDesktopHomeUseCase({
   Widget? sendScreen,
   bool quantumSafe = false,
   bool vaultNotice = false,
+  bool? swapEnabled,
 }) {
   return ProviderScope(
     overrides: [
+      if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
+        bonsaiHardwareEnabledProvider.overrideWithValue(true),
+        bonsaiReceiveAddressProvider.overrideWith2(
+          _HomeMissingKeystoneKeys.new,
+        ),
+      ],
       postQuantumActiveProvider.overrideWithValue(quantumSafe),
       if (vaultNotice) quantumVaultNoticeProvider.overrideWithValue(true),
       if (receivedSpendableWaits != null)
@@ -4291,7 +4330,9 @@ Widget _buildDesktopHomeUseCase({
       ),
       zecHomeUsdUnitPriceProvider.overrideWithValue(zecUsdPrice),
       zecPriceChange24hPctProvider.overrideWithValue(13.12),
-      swapFeatureEnabledProvider.overrideWithValue(swapRows.isNotEmpty),
+      swapFeatureEnabledProvider.overrideWithValue(
+        swapEnabled ?? swapRows.isNotEmpty,
+      ),
       swapActivityRowItemsProvider.overrideWith((ref, accountUuid) async {
         return swapRows;
       }),

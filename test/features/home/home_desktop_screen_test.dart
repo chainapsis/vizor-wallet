@@ -1,5 +1,7 @@
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import '../../support/home_initialization_checks.dart';
+import '../../support/home_keystone_address_checks.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:async';
@@ -60,6 +62,15 @@ import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.da
 import '../../support/test_l10n.dart';
 
 void main() {
+  registerHomeKeystoneAddressChecks(
+    (signer, active, funded, overrides) => _appHarness(
+      '/home',
+      syncState: funded ? _vaultOnlySyncState : _syncedSyncState,
+      hardwareSignerKind: signer,
+      quantumSafe: active,
+      overrides: overrides,
+    ),
+  );
   registerHomeInitializationChecks(
     mobile: false,
     app: (state, notifier, cards) => _appHarness(
@@ -2263,6 +2274,7 @@ rust_sync.MigrationStatus _migrationStatus(
 Widget _appHarness(
   String initialLocation, {
   bool quantumSafe = false,
+  List<Override> overrides = const [],
   Map<String, ActivityEta>? etaLabels,
   GoRouter? router,
   bool? swapEnabled,
@@ -2289,6 +2301,7 @@ Widget _appHarness(
 }) {
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (quantumSafe) postQuantumActiveProvider.overrideWithValue(true),
       if (etaLabels != null)
         activityEtaLabelsProvider.overrideWithValue(etaLabels),

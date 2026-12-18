@@ -293,8 +293,8 @@ class ReceiveAddressService {
 
 /// Address display is independent of the spendable-balance state. The native
 /// slot is reconciled by PQ discovery; these notifications only read that slot.
-/// After a failure, sync notifications retry preparation instead, because sync
-/// never fills a Keystone account's slot before the device shares its keys.
+/// Retry transient preparation failures on sync. Once a Keystone needs keys,
+/// only an explicit key exchange can unblock it and will invalidate this lookup.
 final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
     .family<BonsaiReceiveAddressNotifier, AsyncValue<String>, String>(
       BonsaiReceiveAddressNotifier.new,
@@ -340,21 +340,21 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     } catch (error, stack) {
       return AsyncError(error, stack);
     }
+    void onSync() {
+      final prepare =
+          state.hasError &&
+          state.error is! KeystoneBonsaiKeysNeeded &&
+          account.$2 != true;
+      unawaited(_reload(generation, prepare: prepare));
+    }
+
     ref.listen(syncProvider.select((s) => s.value?.isSyncComplete), (
       _,
       complete,
     ) {
-      if (complete == true) {
-        unawaited(
-          _reload(generation, prepare: state.hasError && account.$2 != true),
-        );
-      }
+      if (complete == true) onSync();
     });
-    ref.listen(syncFollowupProvider, (_, _) {
-      unawaited(
-        _reload(generation, prepare: state.hasError && account.$2 != true),
-      );
-    });
+    ref.listen(syncFollowupProvider, (_, _) => onSync());
     ref.listen(quantumSafeDiscoveryRevisionProvider, (_, _) {
       unawaited(_reload(generation, prepare: false));
     });

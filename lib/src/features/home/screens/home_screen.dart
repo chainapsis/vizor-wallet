@@ -3,6 +3,7 @@ import '../widgets/home_pool_action_label.dart';
 import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
+import '../widgets/home_keystone_address_setup.dart';
 import '../widgets/post_quantum_home.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 // ignore_for_file: unused_element, unused_field
@@ -1633,7 +1634,7 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
           ),
         ] else if (widget.balanceIsAvailable &&
             !widget.hasBalance &&
-            !widget.hasVaultBalance)
+            !widget.hasVaultBalance) ...[
           _HomeDesktopActionButton(
             key: const ValueKey('home_desktop_receive_first_button'),
             icon: AppIcons.arrowDownCircle,
@@ -1641,8 +1642,9 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
             onTap: widget.onReceive,
             primary: true,
             expanded: true,
-          )
-        else
+          ),
+          const HomeKeystoneAddressSetup(height: 38),
+        ] else
           Wrap(
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xs,

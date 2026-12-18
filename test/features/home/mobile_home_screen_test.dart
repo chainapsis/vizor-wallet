@@ -3,6 +3,9 @@ library;
 
 import 'dart:async';
 import '../../support/home_initialization_checks.dart';
+import '../../support/home_keystone_address_checks.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:zcash_wallet/src/features/home/widgets/home_activity_skeleton.dart';
 import 'package:zcash_wallet/src/features/activity/swap_activity_row_items_provider.dart';
 import 'dart:convert';
@@ -260,6 +263,7 @@ Widget _app(
   Widget Function(GoRouterState)? receiptBuilder,
   bool privateQueriesEnabled = false,
   bool quantumSafe = false,
+  List<Override> overrides = const [],
 }) {
   final effectiveSyncNotifier = syncNotifier ?? FakeSyncNotifier(syncState);
   final popupObserver = MobileSidebarRouteObserver();
@@ -304,6 +308,16 @@ Widget _app(
           SendPrefillArgs(fromVault: true) => 'vault send route',
           _ => 'send route',
         }),
+      ),
+      GoRoute(
+        path: '/keystone/share-keys',
+        builder: (_, state) {
+          final args = state.extra! as KeystoneKeyRequestArgs;
+          return KeystoneBonsaiKeysDialog(
+            accountUuid: args.accountUuid,
+            first: args.first,
+          );
+        },
       ),
       GoRoute(path: '/receive', builder: (_, _) => const Text('receive route')),
       GoRoute(
@@ -363,6 +377,7 @@ Widget _app(
 
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (etaLabels != null)
         activityEtaLabelsProvider.overrideWithValue(etaLabels),
       if (participationGuards != null)
@@ -724,6 +739,26 @@ class _DeferredVotingStore implements VotingHomeCacheStore {
 }
 
 void main() {
+  registerHomeKeystoneAddressChecks(
+    (signer, active, funded, overrides) => _app(
+      _syncedState(orchardBalance: funded ? BigInt.one : BigInt.zero),
+      quantumSafe: active,
+      accountState: signer == null
+          ? _accountState
+          : _accountState.copyWith(
+              accounts: [
+                AccountInfo(
+                  uuid: 'account-1',
+                  name: 'Device',
+                  order: 0,
+                  isHardware: true,
+                  hardwareSignerKind: signer,
+                ),
+              ],
+            ),
+      overrides: overrides,
+    ),
+  );
   registerHomeInitializationChecks(
     mobile: true,
     app: (state, notifier, cards) => _app(

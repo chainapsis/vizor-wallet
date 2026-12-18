@@ -24,6 +24,8 @@ import '../services/keystone_qr_config.dart';
 import 'keystone_public_key_request.dart';
 import 'mobile_keystone_pczt_signing_flow.dart';
 
+final keystoneBonsaiKeyRequestProvider = Provider((_) => _keyRequest);
+
 /// Gets the Quantum-Safe receiver keys a Keystone account needs from the
 /// device. Each round shows a key request QR, scans the device's reply and
 /// stores its keys, until discovery and the next receive address have every
@@ -33,9 +35,20 @@ Future<bool> shareKeystoneBonsaiKeys(
   String accountUuid,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
-  final first = await _keyRequest(container, accountUuid);
+  final route = ModalRoute.of(context);
+  final router = GoRouter.maybeOf(context);
+  final location = router?.state.uri;
+  final first = await container.read(keystoneBonsaiKeyRequestProvider)(
+    container,
+    accountUuid,
+  );
   if (!context.mounted || !_active(container, accountUuid)) return false;
   if (first != null) {
+    // Discovery can outlive the page that requested it. Home in particular
+    // stays mounted behind pushed routes and in inactive navigation tabs.
+    if (route?.isCurrent == false || router?.state.uri != location) {
+      return false;
+    }
     final shared = kAppFormFactor == AppFormFactor.mobile
         ? await context.push<bool>(
             '/keystone/share-keys',
@@ -165,7 +178,10 @@ class _KeystoneBonsaiKeysDialogState
             ),
           );
       if (!mounted) return;
-      final next = await _keyRequest(container, widget.accountUuid);
+      final next = await container.read(keystoneBonsaiKeyRequestProvider)(
+        container,
+        widget.accountUuid,
+      );
       if (!mounted) return;
       if (next == null) {
         Navigator.of(context).pop(true);

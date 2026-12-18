@@ -2107,6 +2107,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeKeepAwakeTitle => '同步时保持屏幕常亮？';
 
   @override
+  String get homeKeystoneAddressReady => 'Post-quantum 地址已就绪。';
+
+  @override
+  String get homeKeystoneAddressSetup => '设置 Post-quantum 地址';
+
+  @override
   String get homeLedgerApprovalNotAccepted => '你的 Ledger 无法接受此次批准。之前的批准已发送。';
 
   @override
