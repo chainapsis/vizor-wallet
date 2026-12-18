@@ -733,8 +733,10 @@ async fn changed_branch_does_not_keep_expired_ledger_payments_pending() {
                 None,
             )
         };
-        let mismatch = recover(&pending.url).await.unwrap_err();
-        assert!(mismatch.message.contains("Payment branch changed"));
+        let mismatch = recover(&pending.url).await.unwrap();
+        assert_eq!(mismatch.status, "pending_broadcast");
+        assert!(!mismatch.requires_ack);
+        assert_eq!(mismatch.txid.split(',').count(), wallet.signed.len());
         assert_eq!(pending.count("/SendTransaction"), 0);
         let operations = || list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
         assert_eq!(operations()[0].state, STATE_SIGNED_PENDING_BROADCAST);
@@ -756,6 +758,33 @@ async fn changed_branch_does_not_keep_expired_ledger_payments_pending() {
         acknowledge(&wallet.path, WalletNetwork::Regtest, "changed").unwrap();
         assert!(operations().is_empty());
     }
+
+    // A temporary mismatch must not consume the signature or require a new review.
+    let wallet = Wallet::funded_on_branch(false, Some(branch));
+    wallet.checkpoint("resume", "send");
+    let server = CapturingLwd::start_for_bonsai(205).await;
+    let retry = || {
+        broadcast(
+            &wallet.path,
+            &server.url,
+            WalletNetwork::Regtest,
+            "resume",
+            None,
+            None,
+        )
+    };
+    *server.pq_branch.lock().unwrap() = branch.raw() + 1;
+    let pending = retry().await.unwrap();
+    assert_eq!(pending.status, "pending_broadcast");
+    assert_eq!(server.count("/SendTransaction"), 0);
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let sent = retry().await.unwrap();
+    assert_eq!(sent.status, "broadcasted");
+    assert_eq!(sent.txid, pending.txid);
+    assert_eq!(server.count("/SendTransaction"), 1);
+    assert!(list(&wallet.path, WalletNetwork::Regtest, None)
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

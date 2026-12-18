@@ -1268,7 +1268,11 @@ void main() {
     expect(find.textContaining('Transaction 2 of 2'), findsOneWidget);
   });
 
-  for (final status in ['broadcast_unknown', 'broadcasted_storage_failed']) {
+  for (final status in [
+    'pending_broadcast',
+    'broadcast_unknown',
+    'broadcasted_storage_failed',
+  ]) {
     testWidgets('Ledger $status retains the input lock without re-signing', (
       tester,
     ) async {
@@ -1297,6 +1301,11 @@ void main() {
       expect(rustApi.discardCalls, isEmpty);
       expect(rustApi.retainCalls, [(BigInt.one, 'test-send-flow')]);
       expect(find.text('Confirm with Ledger'), findsNothing);
+      if (status == 'pending_broadcast') {
+        expect(find.text('Send in progress...'), findsOneWidget);
+        expect(find.textContaining('Do not send again'), findsOneWidget);
+        expect(_sendStatusTerminal(tester), isFalse);
+      }
     });
   }
 
