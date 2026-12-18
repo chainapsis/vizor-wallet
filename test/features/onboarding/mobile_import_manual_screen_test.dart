@@ -24,6 +24,8 @@ import 'package:zcash_wallet/src/features/settings/screens/mobile/mobile_seed_ph
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/sensitive_semantics_support.dart';
+
 const _wordList = ['abandon', 'ability', 'able', 'about', 'zebra'];
 const _wordCountSubtitle = 'Accept 12, 15, 18, 21 or 24 words';
 const _validMnemonic =
@@ -587,6 +589,30 @@ void main() {
       expect(find.byKey(SensitivePrivacyOverlay.shieldKey), findsNothing);
     },
   );
+
+  testWidgets('typed words stay away from accessibility services until the '
+      'window is protected', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final protection = Completer<Object?>();
+    mockAccessibilityDataSensitive(tester, () => protection.future);
+
+    await tester.pumpWidget(_app());
+    await tester.enterText(
+      find.byKey(const ValueKey('mobile_import_manual_field')),
+      'aban',
+    );
+    await tester.pump();
+
+    expect(semanticsExposes('aban'), isFalse);
+
+    protection.complete({'applied': true});
+    // One pump delivers the reply, the next rebuilds with it.
+    await tester.pump();
+    await tester.pump();
+
+    expect(semanticsExposes('aban'), isTrue);
+    semantics.dispose();
+  });
 }
 
 class _RustApiFake implements RustLibApi {

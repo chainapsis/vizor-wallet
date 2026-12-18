@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 /// Dark numbered mnemonic card — Figma `Seed Card` (instance
 /// 4575:108110): 3-column word grid with two-digit gray indices, used
@@ -35,7 +36,9 @@ class SeedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final grid = _WordGrid(words: words, rowGap: rowGap);
+    final grid = SensitiveSemantics(
+      child: _WordGrid(words: words, rowGap: rowGap),
+    );
 
     return Container(
       width: double.infinity,

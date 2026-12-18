@@ -2433,7 +2433,7 @@
   },
   "commonSensitiveContentHidden": "Sensitive content hidden",
   "@commonSensitiveContentHidden": {
-    "description": "Screen-reader label of the lock icon covering secret content while the app is in the background."
+    "description": "Screen-reader label of the lock icon covering secret content while the app is in the background, and on Android 13 and earlier, of seed words, passphrases and viewing keys, which are kept from accessibility services."
   },
   "commonSentSuccessfully": "Sent successfully",
   "@commonSentSuccessfully": {

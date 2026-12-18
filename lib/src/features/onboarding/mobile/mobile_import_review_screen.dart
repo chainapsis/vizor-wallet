@@ -21,6 +21,7 @@ import 'mobile_bip39_passphrase_sheet.dart';
 import 'mobile_onboarding_progress.dart';
 import 'mobile_onboarding_progress_scope.dart';
 import 'mobile_onboarding_scaffold.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 const _kImportReviewSeedColumns = 3;
 const _kImportReviewSeedChipHeight = 24.0;
@@ -294,18 +295,20 @@ class MobileImportReviewSeedCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.s),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final chipWidth = _chipWidthFor(constraints.maxWidth);
-              return Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xxs,
-                children: [
-                  for (var index = 0; index < words.length; index++)
-                    _wordChip(context, index, chipWidth),
-                ],
-              );
-            },
+          SensitiveSemantics(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final chipWidth = _chipWidthFor(constraints.maxWidth);
+                return Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  children: [
+                    for (var index = 0; index < words.length; index++)
+                      _wordChip(context, index, chipWidth),
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),

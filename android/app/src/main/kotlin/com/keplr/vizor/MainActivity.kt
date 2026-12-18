@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -230,6 +231,16 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
                 }
+                "setAccessibilityDataSensitive" -> {
+                    val sensitive = (call.arguments as? Map<*, *>)?.get("sensitive") as? Boolean
+                    if (sensitive == null) {
+                        result.error("bad_args", "Expected sensitive argument.", null)
+                    } else {
+                        result.success(
+                            mapOf("applied" to setAccessibilityDataSensitive(sensitive))
+                        )
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -395,6 +406,25 @@ class MainActivity : FlutterFragmentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    /**
+     * Limits the window's accessibility content and events to services that
+     * declare isAccessibilityTool (TalkBack and other assistive tools) while
+     * a secret is on screen. Returns whether the window is now protected;
+     * Android 13 and earlier have no such flag, so Dart hides the secret's
+     * semantics there instead.
+     */
+    private fun setAccessibilityDataSensitive(sensitive: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        window.decorView.setAccessibilityDataSensitive(
+            if (sensitive) {
+                View.ACCESSIBILITY_DATA_SENSITIVE_YES
+            } else {
+                View.ACCESSIBILITY_DATA_SENSITIVE_AUTO
+            }
+        )
+        return sensitive
     }
 
     private fun setScreenAwakeEnabled(enabled: Boolean) {

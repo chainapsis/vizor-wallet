@@ -16,6 +16,7 @@ import '../../../core/widgets/app_segmented_control.dart';
 import '../../../providers/account_models.dart';
 import '../../../rust/api/wallet.dart' show AccountViewingKeys;
 import '../../receive/widgets/request/request_qr_surface.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 enum ViewingKeyType {
   full,
@@ -208,112 +209,116 @@ class _ViewingKeyContentState extends State<ViewingKeyContent> {
           const SizedBox(height: mobile ? AppSpacing.base : AppSpacing.sm),
           KeyedSubtree(
             key: widget.keyValueKey,
-            child: ViewingKeyTransition(
-              value: _format,
-              duration: const Duration(milliseconds: 120),
-              animateSize: true,
-              child: showQr
-                  ? Semantics(
-                      container: true,
-                      label: incoming
-                          ? context.l10n.settingsViewingKeyQrIncoming
-                          : context.l10n.settingsViewingKeyQrFull,
-                      image: true,
-                      child: ExcludeSemantics(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) => Center(
-                            child: RequestQrSurface(
-                              data: value,
-                              size:
-                                  (constraints.maxWidth -
-                                          _qrPadding(mobile) * 2)
-                                      .clamp(0.0, mobile ? 260.0 : 200.0)
-                                      .toDouble(),
-                              padding: _qrPadding(mobile),
+            child: SensitiveSemantics(
+              child: ViewingKeyTransition(
+                value: _format,
+                duration: const Duration(milliseconds: 120),
+                animateSize: true,
+                child: showQr
+                    ? Semantics(
+                        container: true,
+                        label: incoming
+                            ? context.l10n.settingsViewingKeyQrIncoming
+                            : context.l10n.settingsViewingKeyQrFull,
+                        image: true,
+                        child: ExcludeSemantics(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) => Center(
+                              child: RequestQrSurface(
+                                data: value,
+                                size:
+                                    (constraints.maxWidth -
+                                            _qrPadding(mobile) * 2)
+                                        .clamp(0.0, mobile ? 260.0 : 200.0)
+                                        .toDouble(),
+                                padding: _qrPadding(mobile),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    )
-                  : Container(
-                      // A viewing key is longer than the QR surface is tall.
-                      // Let all lines determine the height instead of adding
-                      // a second scroll area inside the page. On mobile it
-                      // shares the QR card's column and height, so switching
-                      // tabs keeps the page in place.
-                      constraints: BoxConstraints(
-                        minHeight: mobile
-                            ? 260 + AppSpacing.sm * 2
-                            : 200 + AppSpacing.xs * 2,
-                        maxWidth: mobile
-                            ? 260 + AppSpacing.sm * 2
-                            : double.infinity,
-                      ),
-                      alignment: mobile ? Alignment.topCenter : null,
-                      padding: const EdgeInsets.all(AppSpacing.sm),
-                      decoration: BoxDecoration(
-                        color: colors.background.ground,
-                        borderRadius: BorderRadius.circular(
-                          mobile ? AppRadii.large : AppRadii.medium,
+                      )
+                    : Container(
+                        // A viewing key is longer than the QR surface is tall.
+                        // Let all lines determine the height instead of adding
+                        // a second scroll area inside the page. On mobile it
+                        // shares the QR card's column and height, so switching
+                        // tabs keeps the page in place.
+                        constraints: BoxConstraints(
+                          minHeight: mobile
+                              ? 260 + AppSpacing.sm * 2
+                              : 200 + AppSpacing.xs * 2,
+                          maxWidth: mobile
+                              ? 260 + AppSpacing.sm * 2
+                              : double.infinity,
                         ),
-                        border: Border.all(color: colors.border.subtle),
-                      ),
-                      child: Actions(
-                        actions: {
-                          CopySelectionTextIntent:
-                              CallbackAction<CopySelectionTextIntent>(
-                                onInvoke: (_) {
-                                  if (_selection.isValid &&
-                                      !_selection.isCollapsed &&
-                                      _selection.end <= value.length) {
-                                    unawaited(
-                                      SensitiveClipboard.copyText(
-                                        _selection.textInside(value),
-                                      ),
-                                    );
-                                  }
-                                  return null;
-                                },
-                              ),
-                        },
-                        child: SelectableText(
-                          value,
-                          key: const ValueKey('viewing_key_raw_text'),
-                          onSelectionChanged: (selection, cause) =>
-                              _selection = selection,
-                          textDirection: TextDirection.ltr,
-                          style: AppTypography.codeSmall.copyWith(
-                            color: colors.text.accent,
+                        alignment: mobile ? Alignment.topCenter : null,
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: colors.background.ground,
+                          borderRadius: BorderRadius.circular(
+                            mobile ? AppRadii.large : AppRadii.medium,
                           ),
-                          contextMenuBuilder: (context, state) =>
-                              AdaptiveTextSelectionToolbar.buttonItems(
-                                anchors: state.contextMenuAnchors,
-                                buttonItems: [
-                                  ContextMenuButtonItem(
-                                    type: ContextMenuButtonType.copy,
-                                    onPressed: () {
-                                      final editing = state.textEditingValue;
-                                      final selected = editing.selection
-                                          .textInside(editing.text);
-                                      state.hideToolbar();
-                                      if (selected.isNotEmpty) {
-                                        unawaited(
-                                          SensitiveClipboard.copyText(selected),
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  ContextMenuButtonItem(
-                                    type: ContextMenuButtonType.selectAll,
-                                    onPressed: () => state.selectAll(
-                                      SelectionChangedCause.toolbar,
+                          border: Border.all(color: colors.border.subtle),
+                        ),
+                        child: Actions(
+                          actions: {
+                            CopySelectionTextIntent:
+                                CallbackAction<CopySelectionTextIntent>(
+                                  onInvoke: (_) {
+                                    if (_selection.isValid &&
+                                        !_selection.isCollapsed &&
+                                        _selection.end <= value.length) {
+                                      unawaited(
+                                        SensitiveClipboard.copyText(
+                                          _selection.textInside(value),
+                                        ),
+                                      );
+                                    }
+                                    return null;
+                                  },
+                                ),
+                          },
+                          child: SelectableText(
+                            value,
+                            key: const ValueKey('viewing_key_raw_text'),
+                            onSelectionChanged: (selection, cause) =>
+                                _selection = selection,
+                            textDirection: TextDirection.ltr,
+                            style: AppTypography.codeSmall.copyWith(
+                              color: colors.text.accent,
+                            ),
+                            contextMenuBuilder: (context, state) =>
+                                AdaptiveTextSelectionToolbar.buttonItems(
+                                  anchors: state.contextMenuAnchors,
+                                  buttonItems: [
+                                    ContextMenuButtonItem(
+                                      type: ContextMenuButtonType.copy,
+                                      onPressed: () {
+                                        final editing = state.textEditingValue;
+                                        final selected = editing.selection
+                                            .textInside(editing.text);
+                                        state.hideToolbar();
+                                        if (selected.isNotEmpty) {
+                                          unawaited(
+                                            SensitiveClipboard.copyText(
+                                              selected,
+                                            ),
+                                          );
+                                        }
+                                      },
                                     ),
-                                  ),
-                                ],
-                              ),
+                                    ContextMenuButtonItem(
+                                      type: ContextMenuButtonType.selectAll,
+                                      onPressed: () => state.selectAll(
+                                        SelectionChangedCause.toolbar,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                          ),
                         ),
                       ),
-                    ),
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
