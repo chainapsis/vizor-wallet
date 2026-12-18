@@ -2309,6 +2309,12 @@ enum ApiWalletErrorCode {
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
   /// many fit and how much the account can send now.
   quantumSafeSignerLimit,
+
+  /// The reviewed payment uses a different network branch.
+  paymentBranchChanged,
+
+  /// The reviewed payment is outside the relay window.
+  paymentExpired,
 }
 
 class BlockMetaInfo {

@@ -425,7 +425,7 @@ pub(crate) async fn sign_request(
     handle: u64,
     flow: &str,
     signed: Option<&[u8]>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<Vec<u8>>, WalletFailure> {
     let ready = |r: &Request| -> Result<(), String> {
         if r.path != path || r.flow != flow {
             return Err("Proposal owner mismatch".into());
@@ -446,11 +446,13 @@ pub(crate) async fn sign_request(
     // The QR leaves the wallet before finish can check the signed reply.
     let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
         .await
-        .map_err(error)?;
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
     let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, wallet_network)
         .await
-        .map_err(error)?;
-    payment.require_device_support().map_err(error)?;
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
+    payment
+        .require_device_support()
+        .map_err(|e| WalletFailure::coded(FailureCode::PaymentBranchChanged, error(e)))?;
     // Cancellation or another signing session may have consumed the proposal during RPC.
     let r = REQUESTS
         .lock()
@@ -474,7 +476,8 @@ pub(crate) async fn sign_request(
         };
         let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
         return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
-            .map(Some);
+            .map(Some)
+            .map_err(Into::into);
     }
     let (seed, account) = keystone(&db, r.account)?;
     let internal_change = signing_checks::legacy_change(&db, &r, &pczt)?;

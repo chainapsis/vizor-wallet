@@ -165,8 +165,10 @@ actual proposal under the wallet lock. Signed PCZTs use the actual branch and
 expiry of every unmined round. Before each submission, Vizor rechecks the
 remaining rounds on that connection. If the server accepts the TEX funding
 transaction and the next check fails in the same batch, Vizor reports partial
-success. It stores only the funding transaction, so sync cannot resubmit the
-unsent payment.
+success. A temporary lookup failure leaves both signed transactions in the
+wallet for sync to retry. If the payment expired or its branch permanently
+changed, only the funding transaction is stored. Discovery runs before
+the wallet reserves the SQLite writer for submission.
 
 ## Swaps and Gift Cards
 

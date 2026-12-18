@@ -1090,13 +1090,17 @@ mod keystone_payments {
         let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let f = as_keystone(ironwood_fixture(1));
         let p = shielded::propose(f.path(), &f.uuid, &f.address, 300_000, "send").unwrap();
+        let offline =
+            keystone::sign_request(f.path(), "http://127.0.0.1:0", p.proposal_id, "send", None)
+                .await;
+        assert_eq!(
+            offline.unwrap_err().code,
+            Some(FailureCode::RetryAfterRecovery)
+        );
         let server = CapturingLwd::start_for_bonsai(10_000).await;
         let result =
             keystone::sign_request(f.path(), &server.url, p.proposal_id, "send", None).await;
-        assert_eq!(
-            result.unwrap_err(),
-            "The payment would expire too soon for relay"
-        );
+        assert_eq!(result.unwrap_err().code, Some(FailureCode::PaymentExpired));
         assert!(server.count("/GetLightdInfo") > 0);
         assert_eq!(server.count("/SendTransaction"), 0);
         assert!(REQUESTS.lock().unwrap()[&p.proposal_id].state == RequestState::Ready);

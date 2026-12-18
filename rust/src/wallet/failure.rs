@@ -69,6 +69,10 @@ pub enum FailureCode {
     /// A Quantum-Safe payment that spends more coins than the account's
     /// hardware wallet signs in one payment.
     QuantumSafeSignerLimit(SignerLimit),
+    /// The reviewed payment uses a different network branch.
+    PaymentBranchChanged,
+    /// The reviewed payment is outside the relay window.
+    PaymentExpired,
 }
 
 /// How far a hardware wallet's limit on coins per Quantum-Safe payment
