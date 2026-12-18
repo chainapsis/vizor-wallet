@@ -561,6 +561,9 @@ pub(super) fn sign(
             return Err("Change does not belong to the signing account".into());
         }
     }
+    if r.legacy_change.is_some() {
+        super::expose_legacy_change(path, r.durable_id)?;
+    }
     sign_payment(&account, app_version, pczt, &r.funding, &source, progress)?;
     progress(PaymentProgress::Broadcasting);
     Ok(())

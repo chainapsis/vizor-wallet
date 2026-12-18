@@ -18,7 +18,7 @@ use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSignRequest, PqSigner, SeedPqSig
 use zcash_client_backend::{
     data_api::{
         wallet::input_selection::{LockFilter, LockedInputPolicy},
-        Account, CoinbaseFilter, InputSource, WalletRead, WalletWrite,
+        Account, CoinbaseFilter, InputSource, WalletRead,
     },
     pq_transparent::{
         payment::{self, Change, Destination, PaymentAmount, QuotedPayment, SelectedCoin},
@@ -1341,42 +1341,33 @@ fn plan(
         && matches!(recipient, Destination::PqTransparent(_))
         && quote.change_value.is_positive()
     {
-        use zcash_client_sqlite::error::{PqTransparentWalletError, SqliteClientError};
-        // Commit the address and the exact payment that spends these inputs together.
-        // Once a signing request can escape, cancellation must never recycle its address.
-        db.transactionally(|tx| -> Result<_, SqliteClientError> {
-            let invalid = || PqTransparentWalletError::InvalidSigningRequest;
-            let (address, metadata) = tx
-                .reserve_next_n_internal_addresses(id, 1)?
-                .pop()
-                .ok_or_else(invalid)?;
-            let index = metadata.address_index().ok_or_else(invalid)?;
-            if metadata.scope() != Some(TransparentKeyScope::INTERNAL) {
-                return Err(invalid().into());
-            }
-            let payment = payment::propose(
-                &bonsai_network(),
-                height,
-                &source.selected,
-                &recipient,
-                PaymentAmount::Exact(quote.recipient_value),
-                Some(&Change::Legacy {
-                    network: bonsai_network().network_type(),
-                    address,
-                }),
-                &fee_rule,
-            )
-            .map_err(|_| invalid())?;
-            if payment.recipient_value != quote.recipient_value
-                || payment.fee != quote.fee
-                || payment.change_value != quote.change_value
-            {
-                return Err(invalid().into());
-            }
-            let durable = tx.reserve_pq_transparent_payment_in_transaction(id, &payment.pczt)?;
-            Ok((durable, payment, Some((index, quote.change_value))))
-        })
-        .map_err(error)?
+        use zcash_client_sqlite::error::PqTransparentWalletError;
+        let (durable, payment, index) = db
+            .reserve_legacy_change_for_review(id, |address| {
+                let invalid = || PqTransparentWalletError::InvalidSigningRequest;
+                let payment = payment::propose(
+                    &bonsai_network(),
+                    height,
+                    &source.selected,
+                    &recipient,
+                    PaymentAmount::Exact(quote.recipient_value),
+                    Some(&Change::Legacy {
+                        network: bonsai_network().network_type(),
+                        address,
+                    }),
+                    &fee_rule,
+                )
+                .map_err(|_| invalid())?;
+                if payment.recipient_value != quote.recipient_value
+                    || payment.fee != quote.fee
+                    || payment.change_value != quote.change_value
+                {
+                    return Err(invalid().into());
+                }
+                Ok(payment)
+            })
+            .map_err(error)?;
+        (durable, payment, Some((index, quote.change_value)))
     } else {
         let durable = db
             .reserve_pq_transparent_payment(id, &quote.pczt)
@@ -1648,6 +1639,16 @@ impl Drop for ExecutionClaim {
             requests.remove(&self.handle);
         }
     }
+}
+
+// A hardware signer may keep a copy even if the user later cancels. Software
+// signing stays local until the SDK commits the signed payment and change together.
+fn expose_legacy_change(path: &str, durable_id: Uuid) -> Result<(), String> {
+    with_wallet_db_write_lock("bonsai.expose_legacy_change", || {
+        proposal_locks::require_active_session()?;
+        let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+        db.expose_pq_transparent_change(durable_id).map_err(error)
+    })
 }
 
 pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {

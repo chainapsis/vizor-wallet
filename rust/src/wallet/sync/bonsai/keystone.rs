@@ -488,6 +488,9 @@ pub(crate) fn sign_request(path: &str, handle: u64, flow: &str) -> Result<Option
     if request.len() > REQUEST_CAPACITY {
         return Err("This payment is too large for one Keystone request".into());
     }
+    if r.legacy_change.is_some() {
+        super::expose_legacy_change(path, r.durable_id)?;
+    }
     Ok(Some(request))
 }
 
