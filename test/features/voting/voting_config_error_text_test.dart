@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/features/voting/widgets/voting_config_error_text.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_config_source_provider.dart';
-import 'package:zcash_wallet/src/rust/third_party/zcash_voting/wire.dart';
+import 'package:zcash_wallet/src/rust/api/voting.dart';
 import 'package:zcash_wallet/src/services/voting/voting_config_loader.dart';
 
 import '../../support/test_l10n.dart';
@@ -11,12 +11,11 @@ void main() {
       votingConfigSourceErrorText(testL10n, error, fallback: 'fallback');
 
   test('an SDK refusal names the source failure without its English', () {
-    const view = VotingErrorView(
-      kind: VotingErrorKindView.invalidInput,
-      retryable: false,
+    const refusal = ApiVotingConfigError(
+      code: ApiVotingConfigErrorCode.other,
       message: 'static config hash does not match the pin',
     );
-    expect(text(view), testL10n.votingConfigLoadFailed);
+    expect(text(refusal), testL10n.votingConfigLoadFailed);
   });
 
   test('a refused URL shows the copy for its problem', () {

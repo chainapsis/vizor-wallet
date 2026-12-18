@@ -22,6 +22,7 @@ import '../../../providers/voting/voting_poll_eligibility_provider.dart';
 import '../../../providers/voting/voting_rounds_provider.dart';
 import '../../../providers/voting/voting_state.dart';
 import '../../../providers/voting/voting_tree_sync_provider.dart';
+import '../../../services/voting/voting_config_loader.dart';
 import '../voting_error_messages.dart';
 import '../voting_poll_ordering.dart';
 import '../voting_flow_models.dart';
@@ -118,16 +119,23 @@ class _VotingPollsViewState extends ConsumerState<VotingPollsView> {
                       skipLoadingOnRefresh: false,
                       skipLoadingOnReload: false,
                       loading: () => const VotingPaneLoading(),
-                      error: (error, _) => _VotingMessage(
-                        title: context.l10n.votingPollsLoadFailedTitle,
-                        message: friendlyVotingLoadErrorMessage(
-                          context.l10n,
-                          error,
-                        ),
-                        details: friendlyVotingErrorDetails(error),
-                        actionLabel: context.l10n.commonTryAgain,
-                        onAction: () => _reloadRoundsWithFreshConfig(),
-                      ),
+                      error: (error, _) {
+                        final needsUpdate = votingConfigNeedsAppUpdate(error);
+                        return _VotingMessage(
+                          title: needsUpdate
+                              ? context.l10n.votingUpdateRequiredTitle
+                              : context.l10n.votingPollsLoadFailedTitle,
+                          message: friendlyVotingLoadErrorMessage(
+                            context.l10n,
+                            error,
+                          ),
+                          details: friendlyVotingErrorDetails(error),
+                          actionLabel: needsUpdate
+                              ? null
+                              : context.l10n.commonTryAgain,
+                          onAction: () => _reloadRoundsWithFreshConfig(),
+                        );
+                      },
                       data: _buildRoundList,
                     ),
             ),

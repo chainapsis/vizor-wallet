@@ -1,7 +1,7 @@
 import '../../../core/l10n/l10n.dart';
 import '../../../core/l10n/untranslated_text_log.dart';
 import '../../../providers/voting/voting_config_source_provider.dart';
-import '../../../rust/third_party/zcash_voting/wire.dart' as rust_wire;
+import '../../../rust/api/voting.dart' show ApiVotingConfigError;
 import '../../../services/voting/voting_config_loader.dart';
 import '../../../services/voting/voting_models.dart';
 import '../../../services/voting/voting_rust_exception.dart';
@@ -28,7 +28,7 @@ String staticVotingConfigSourceProblemText(
 
 /// Whether the SDK refused what the source served, rather than the URL.
 bool votingConfigErrorIsSdkRefusal(Object error) =>
-    error is rust_wire.VotingErrorView || error is VotingRustException;
+    error is ApiVotingConfigError || error is VotingRustException;
 
 /// The SDK's untranslated reason behind [votingConfigSourceErrorText], for a
 /// "Show details" button.

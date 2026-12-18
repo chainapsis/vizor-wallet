@@ -15,8 +15,12 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_rounds_provider.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_service_providers.dart';
 import 'package:zcash_wallet/src/providers/voting/voting_state.dart';
+import 'package:zcash_wallet/src/rust/api/voting.dart'
+    show ApiVotingConfigError, ApiVotingConfigErrorCode;
 import 'package:zcash_wallet/src/rust/third_party/zcash_voting/config.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+
+import '../../support/test_l10n.dart';
 
 void main() {
   setUp(resetVotingPollListRecentRefreshForTests);
@@ -456,6 +460,64 @@ void main() {
       expect(find.text('View results'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'a config that needs a newer app asks for an update, not a retry',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() async {
+        await tester.binding.setSurfaceSize(null);
+      });
+
+      final router = GoRouter(
+        initialLocation: '/voting',
+        routes: [
+          GoRoute(
+            path: '/voting',
+            builder: (_, _) => const VotingPollsScreen(),
+          ),
+          GoRoute(path: '/accounts', builder: (_, _) => const Text('accounts')),
+          GoRoute(path: '/home', builder: (_, _) => const Text('home')),
+          GoRoute(
+            path: '/address-book',
+            builder: (_, _) => const Text('address book'),
+          ),
+          GoRoute(path: '/activity', builder: (_, _) => const Text('activity')),
+          GoRoute(path: '/settings', builder: (_, _) => const Text('settings')),
+          GoRoute(path: '/about', builder: (_, _) => const Text('about')),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(_bootstrap),
+            accountProvider.overrideWith(_SoftwareAccountNotifier.new),
+            syncProvider.overrideWith(_NoopSyncNotifier.new),
+            swapFeatureEnabledProvider.overrideWithValue(false),
+            votingConfigProvider.overrideWith(
+              _TrackingVotingConfigNotifier.new,
+            ),
+            votingRoundsProvider.overrideWith(
+              _UpdateRequiredVotingRoundsNotifier.new,
+            ),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+            builder: (_, child) =>
+                AppTheme(data: AppThemeData.light, child: child!),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(testL10n.votingUpdateRequiredTitle), findsOneWidget);
+      expect(find.text(testL10n.votingUpdateRequiredBody), findsOneWidget);
+      expect(find.text(testL10n.votingPollsLoadFailedTitle), findsNothing);
+      expect(find.text(testL10n.commonTryAgain), findsNothing);
+    },
+  );
 }
 
 final _bootstrap = AppBootstrapState(
@@ -609,6 +671,22 @@ class _InitiallyFailingVotingRoundsNotifier extends VotingRoundsNotifier {
         rawJson: {'description': 'Closed poll description'},
       ),
     ]);
+  }
+}
+
+/// Fails every load the way a config that requires a newer app does.
+class _UpdateRequiredVotingRoundsNotifier extends VotingRoundsNotifier {
+  static const _error = ApiVotingConfigError(
+    code: ApiVotingConfigErrorCode.unsupportedVersion,
+    message: 'unsupported version for tally: v1',
+  );
+
+  @override
+  Future<List<VotingRoundView>> build() async => throw _error;
+
+  @override
+  Future<void> reload() async {
+    state = AsyncError(_error, StackTrace.current);
   }
 }
 
