@@ -13,6 +13,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_modal_shape.dart';
 import '../../../core/widgets/app_profile_picture.dart';
 import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/voting/voting_state.dart';
@@ -259,7 +260,9 @@ class VotingRequestPanel extends StatelessWidget {
         if (choosing)
           for (final account in accounts.accounts)
             Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              padding: const EdgeInsets.only(
+                bottom: _mobile ? AppSpacing.s : AppSpacing.xs,
+              ),
               child: _account(context, account),
             )
         else if (selected != null) ...[
@@ -381,6 +384,40 @@ class VotingRequestPanel extends StatelessWidget {
     final active = account.uuid == accounts.activeAccountUuid;
     final chosen = account.uuid == selected?.uuid;
     final type = account.hardwareSignerKind;
+    final signer = type == null
+        ? context.l10n.votingRequestSoftware
+        : votingHardwareSignerName(type);
+    final avatar = AppProfilePicture(
+      profilePictureId: account.profilePictureId,
+      size: AppProfilePictureSize.navLarge,
+    );
+    final current = active ? context.l10n.votingRequestCurrent : null;
+    final badge = current == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+            decoration: BoxDecoration(
+              color: colors.state.hover,
+              borderRadius: BorderRadius.circular(AppRadii.small),
+            ),
+            child: Text(
+              current,
+              style: AppTypography.bodySmall.copyWith(
+                color: colors.text.primary,
+              ),
+            ),
+          );
+    if (_mobile) {
+      return MobileRadioCard(
+        title: account.name,
+        leading: avatar,
+        titleTrailing: badge,
+        details: [signer],
+        semanticsLabel: [account.name, ?current, signer].join(', '),
+        selected: chosen,
+        onTap: () => onSelect(account),
+      );
+    }
     final radius = BorderRadius.circular(AppRadii.medium);
     return Semantics(
       selected: chosen,
@@ -402,10 +439,7 @@ class VotingRequestPanel extends StatelessWidget {
             ),
             child: Row(
               children: [
-                AppProfilePicture(
-                  profilePictureId: account.profilePictureId,
-                  size: AppProfilePictureSize.navLarge,
-                ),
+                avatar,
                 const SizedBox(width: AppSpacing.s),
                 Expanded(
                   child: Column(
@@ -421,30 +455,11 @@ class VotingRequestPanel extends StatelessWidget {
                               color: colors.text.accent,
                             ),
                           ),
-                          if (active)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xxs,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.state.hover,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadii.small,
-                                ),
-                              ),
-                              child: Text(
-                                context.l10n.votingRequestCurrent,
-                                style: AppTypography.bodySmall.copyWith(
-                                  color: colors.text.primary,
-                                ),
-                              ),
-                            ),
+                          ?badge,
                         ],
                       ),
                       Text(
-                        type == null
-                            ? context.l10n.votingRequestSoftware
-                            : votingHardwareSignerName(type),
+                        signer,
                         style: AppTypography.bodySmall.copyWith(
                           color: colors.text.secondary,
                         ),
