@@ -3,13 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/sync_provider.dart';
 
+enum LedgerPaymentStatus { pending, observed, expired, fundingOnly }
+
 /// Whether the network has a queued payment, so its receipt can turn into
 /// success. A signed transaction is in local history before it is submitted, so
 /// only a mempool observation of [paymentTxid] or a mined height counts.
 /// [activityTxid] names the Activity row with the payment's mined height.
-final sendPaymentObserved = Provider.autoDispose
+final sendPaymentStatus = Provider.autoDispose
     .family<
-      bool,
+      LedgerPaymentStatus,
       ({String account, String? paymentTxid, String? activityTxid})
     >((ref, payment) {
       final (:account, :paymentTxid, :activityTxid) = payment;
@@ -19,9 +21,17 @@ final sendPaymentObserved = Provider.autoDispose
             account,
             activityTxidKey(paymentTxid),
           ))) {
-        return true;
+        return LedgerPaymentStatus.observed;
       }
-      if (activityTxid == null) return false;
+      if (paymentTxid != null) {
+        final key = (account, activityTxidKey(paymentTxid));
+        switch (evidence.ledgerExpiries[key]) {
+          case LedgerPaymentExpiry.expired: return LedgerPaymentStatus.expired;
+          case LedgerPaymentExpiry.fundingOnly: return LedgerPaymentStatus.fundingOnly;
+          case null: break;
+        }
+      }
+      if (activityTxid == null) return LedgerPaymentStatus.pending;
       final row = activityTxidKey(activityTxid);
       final sync = ref.watch(syncProvider).value;
       return sync != null &&
@@ -30,5 +40,5 @@ final sendPaymentObserved = Provider.autoDispose
             (tx) =>
                 tx.minedHeight > BigInt.zero &&
                 activityTxidKey(tx.txidHex) == row,
-          );
+          ) ? LedgerPaymentStatus.observed : LedgerPaymentStatus.pending;
     });

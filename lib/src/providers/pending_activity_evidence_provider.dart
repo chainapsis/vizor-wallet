@@ -8,6 +8,8 @@ const kActivityEtaFreshness = Duration(seconds: 30);
 const kActivityLongWait = Duration(minutes: 5);
 const kActivityFundingLongWait = Duration(minutes: 8);
 
+enum LedgerPaymentExpiry { expired, fundingOnly }
+
 /// An estimate a pending row shows beside its clock icon.
 enum ActivityEta {
   standard,
@@ -52,6 +54,7 @@ class PendingActivityEvidence {
     this.foreground = true,
     this.connectionFailed = false,
     this.observedAt = const {},
+    this.ledgerExpiries = const {},
     this.unavailableHistoryAccounts = const {},
   });
 
@@ -61,6 +64,7 @@ class PendingActivityEvidence {
   final bool foreground;
   final bool connectionFailed;
   final Map<(String, String), DateTime> observedAt;
+  final Map<(String, String), LedgerPaymentExpiry> ledgerExpiries;
   final Set<String> unavailableHistoryAccounts;
 
   ActivityEta? etaFor(
@@ -131,6 +135,35 @@ class PendingActivityEvidenceController
     };
   }
 
+  /// Capture a terminal recovery result before the signed operation is removed.
+  /// A TEX funding transaction can still be in history after its payment expires.
+  void expireLedgerPayment(
+    String accountUuid,
+    String txid,
+    LedgerPaymentExpiry expiry,
+  ) {
+    final key = (accountUuid, activityTxidKey(txid));
+    if (accountUuid.isEmpty ||
+        key.$2.isEmpty ||
+        state.ledgerExpiries[key] == expiry) {
+      return;
+    }
+    final expiries = {...state.ledgerExpiries, key: expiry};
+    while (expiries.length > 512) {
+      expiries.remove(expiries.keys.first);
+    }
+    state = PendingActivityEvidence(
+      now: _clock(),
+      observedAt: state.observedAt,
+      ledgerExpiries: Map.unmodifiable(expiries),
+      unavailableHistoryAccounts: state.unavailableHistoryAccounts,
+      networkCheckedAt: state.networkCheckedAt,
+      checkedTip: state.checkedTip,
+      foreground: state.foreground,
+      connectionFailed: state.connectionFailed,
+    );
+  }
+
   void observe({required String accountUuid, required Iterable<String> txids}) {
     final now = _clock();
     final observations = {...state.observedAt};
@@ -148,6 +181,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: now,
       observedAt: Map.unmodifiable(observations),
+      ledgerExpiries: state.ledgerExpiries,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       networkCheckedAt: state.networkCheckedAt,
       checkedTip: state.checkedTip,
@@ -163,6 +197,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: now,
       observedAt: state.observedAt,
+      ledgerExpiries: state.ledgerExpiries,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       networkCheckedAt: now,
       checkedTip: tip,
@@ -174,6 +209,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      ledgerExpiries: state.ledgerExpiries,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       foreground: state.foreground,
       connectionFailed: connectionFailed,
@@ -184,6 +220,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      ledgerExpiries: state.ledgerExpiries,
       unavailableHistoryAccounts: state.unavailableHistoryAccounts,
       foreground: foreground,
       networkCheckedAt: state.networkCheckedAt,
@@ -199,6 +236,7 @@ class PendingActivityEvidenceController
     state = PendingActivityEvidence(
       now: _clock(),
       observedAt: state.observedAt,
+      ledgerExpiries: state.ledgerExpiries,
       unavailableHistoryAccounts: Set.unmodifiable(unavailable),
       networkCheckedAt: state.networkCheckedAt,
       checkedTip: state.checkedTip,
@@ -226,6 +264,7 @@ class PendingActivityEvidenceController
       state = PendingActivityEvidence(
         now: _clock(),
         observedAt: state.observedAt,
+        ledgerExpiries: state.ledgerExpiries,
         unavailableHistoryAccounts: state.unavailableHistoryAccounts,
         networkCheckedAt: state.networkCheckedAt,
         checkedTip: state.checkedTip,

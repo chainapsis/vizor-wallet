@@ -335,15 +335,25 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         paymentTxid: outcome.paymentTxid,
         activityTxid: outcome.activityTxid,
       );
-      ref.listenManual(sendPaymentObserved(payment), (_, observed) {
-        if (!observed ||
+      ref.listenManual(sendPaymentStatus(payment), (_, status) {
+        if (status == LedgerPaymentStatus.pending ||
             !mounted ||
             _phase != _SendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          _phase = _SendStatusPhase.succeeded;
-          _txid = outcome.paymentTxid ?? _txid;
+          final success = status == LedgerPaymentStatus.observed;
+          _phase = success
+              ? _SendStatusPhase.succeeded
+              : _SendStatusPhase.failed;
+          if (success) {
+            _txid = outcome.paymentTxid ?? _txid;
+          } else {
+            _error = status == LedgerPaymentStatus.fundingOnly
+                ? context.l10n.sendBroadcastDependentIncomplete
+                : context.l10n.sendBroadcastHardwareExpired;
+            _txid = null;
+          }
           _statusMessage = null;
           _completedAt = DateTime.now();
         });
