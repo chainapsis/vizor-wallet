@@ -1266,7 +1266,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           proposalReleased = true;
           rethrow;
         }
-        if (result.status == 'broadcast_unknown' ||
+        if (result.status == 'pending_broadcast' ||
+            result.status == 'broadcast_unknown' ||
             result.status == 'broadcasted_storage_failed') {
           await retainSendProposalLockUntilExpiry(
             proposalId: args.proposalId,

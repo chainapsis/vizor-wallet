@@ -136,6 +136,7 @@ pub struct StoreAndBroadcastPcztsResult {
 }
 
 impl StoreAndBroadcastPcztsResult {
+    pub(crate) const PENDING_BROADCAST: &'static str = "pending_broadcast";
     const BROADCASTED: &'static str = "broadcasted";
     const BROADCAST_UNKNOWN: &'static str = "broadcast_unknown";
     const PARTIAL_BROADCAST: &'static str = "partial_broadcast";
@@ -1946,7 +1947,20 @@ async fn store_and_broadcast_pczts_inner(
     // finish recovery even if the server never reports the old ID again.
     // Only Ledger uses the durable signed-operation path.
     let ledger = proposal.is_none();
+    // Recovery can submit these exact bytes if the original branch returns.
+    // Do not invite a second payment or acknowledge the signed checkpoint.
+    let pending_branch = || StoreAndBroadcastPcztsResult {
+        txids: txids_joined.clone(),
+        status: StoreAndBroadcastPcztsResult::PENDING_BROADCAST.into(),
+        broadcasted_count: mined_count,
+        total_count,
+        message: Some("The signed payment is pending until its network branch returns.".into()),
+        notices: Vec::new(),
+    };
     if let Err(error) = check_signed_branches(resolved.payment, unmined, ledger) {
+        if ledger {
+            return Ok(pending_branch());
+        }
         return rpc_failure(error);
     }
     let mut first_transport = Some((expiry_transport, expiry_scope));
@@ -2089,6 +2103,19 @@ async fn store_and_broadcast_pczts_inner(
                         return refuse_expired(notice);
                     }
                     break 'broadcast partial(notice);
+                }
+                Ok(Err(PcztSubmissionError::BranchChanged)) if newly_broadcasted == 0 => {
+                    return Ok(pending_branch());
+                }
+                Ok(Err(PcztSubmissionError::BranchChanged)) => {
+                    // TEX funding already left the wallet. Store that round and
+                    // retain the signed pair so recovery can finish the payment.
+                    break 'broadcast PcztBroadcastPlan {
+                        status: StoreAndBroadcastPcztsResult::PENDING_BROADCAST,
+                        notice: None,
+                        persisted_prefix_len: index,
+                        broadcasted_count: mined_count + newly_broadcasted,
+                    };
                 }
                 Ok(Err(PcztSubmissionError::TipUnavailable(error))) => {
                     if newly_broadcasted == 0 {
@@ -2569,6 +2596,8 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 
 /// Why a dispatched PCZT broadcast did not return a send response.
 enum PcztSubmissionError {
+    /// The Ledger checkpoint remains eligible for recovery on its original branch.
+    BranchChanged,
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
     /// The fresh tip could not be read; nothing was sent.
@@ -2653,8 +2682,13 @@ async fn ensure_pczt_submission_unexpired(
             return Err(PcztSubmissionError::Expired(error));
         }
     }
-    check_signed_branches(resolved.payment, unmined, ledger)
-        .map_err(PcztSubmissionError::TipUnavailable)?;
+    check_signed_branches(resolved.payment, unmined, ledger).map_err(|error| {
+        if ledger {
+            PcztSubmissionError::BranchChanged
+        } else {
+            PcztSubmissionError::TipUnavailable(error)
+        }
+    })?;
     if resolved.payment.require_device_support().is_ok() {
         return Ok(None);
     }
@@ -2672,9 +2706,7 @@ async fn ensure_pczt_submission_unexpired(
         .payment_branch(&resolved.network, resolved.tip_height.into())
         .map_err(|e| PcztSubmissionError::TipUnavailable(e.to_string()))?;
     if current != resolved.payment {
-        return Err(PcztSubmissionError::TipUnavailable(
-            "Payment branch or expiry changed. Review a new payment.".into(),
-        ));
+        return Err(PcztSubmissionError::BranchChanged);
     }
     Ok(Some(info))
 }
@@ -2919,7 +2951,7 @@ mod tests {
         *server.pq_branch.lock().unwrap() = branch.raw() + 1;
         assert!(matches!(
             check().await,
-            Err(PcztSubmissionError::TipUnavailable(_))
+            Err(PcztSubmissionError::BranchChanged)
         ));
         assert_eq!(server.count("/SendTransaction"), 0);
     }

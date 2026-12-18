@@ -381,12 +381,17 @@ pub(crate) async fn broadcast(
     .await;
 
     let outcome = match result {
-        // Until wallet storage owns both TEX rounds, keep the signed checkpoint
-        // retryable. Acknowledgement could discard the only copy of the payment.
+        // A changed branch can return. Keep the signed checkpoint retryable
+        // until submission, just as when storage could not keep both TEX rounds.
         Ok(result)
-            if result.total_count == 2
-                && result.status == "broadcast_unknown"
-                && result_reports_storage_failure(result.message.as_deref(), &result.notices) =>
+            if result.status
+                == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
+                || (result.total_count == 2
+                    && result.status == "broadcast_unknown"
+                    && result_reports_storage_failure(
+                        result.message.as_deref(),
+                        &result.notices,
+                    )) =>
         {
             if stored.kind.requires_ack() {
                 // Deposit callers need a durable result before saving metadata.
