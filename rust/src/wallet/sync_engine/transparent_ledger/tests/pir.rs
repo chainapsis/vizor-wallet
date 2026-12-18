@@ -133,15 +133,21 @@ fn reply(status: u16, body: Vec<u8>) -> http::Response<Full<Bytes>> {
         .unwrap()
 }
 
+fn history_init(map: &[u8]) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "schema": SCHEMA,
+        "geometries": [],
+        "map_sha256": hex::encode(Sha256::digest(map)),
+    }))
+    .unwrap()
+}
+
 /// A service that publishes `map` and the adapter's schema, and answers every
 /// other request with a bare 503: a failure, not a capacity refusal.
 pub(super) fn service(map: Arc<Mutex<Vec<u8>>>) -> RequestObserver {
     RequestObserver::answering(move |request| match request.path.as_str() {
         MAP => reply(200, map.lock().unwrap().clone()),
-        INIT => reply(
-            200,
-            serde_json::to_vec(&serde_json::json!({"schema": SCHEMA, "geometries": []})).unwrap(),
-        ),
+        INIT => reply(200, history_init(&map.lock().unwrap())),
         _ => reply(503, vec![]),
     })
 }
@@ -1017,10 +1023,7 @@ fn empty_filter_map(start: u32, revision: u32) -> Vec<u8> {
 fn empty_filter_service(map: Arc<Mutex<Vec<u8>>>) -> RequestObserver {
     RequestObserver::answering(move |request| match request.path.as_str() {
         MAP => reply(200, map.lock().unwrap().clone()),
-        INIT => reply(
-            200,
-            serde_json::to_vec(&serde_json::json!({"schema": SCHEMA, "geometries": []})).unwrap(),
-        ),
+        INIT => reply(200, history_init(&map.lock().unwrap())),
         FILTER => reply(200, EMPTY_FILTER.to_vec()),
         _ => reply(503, vec![]),
     })
