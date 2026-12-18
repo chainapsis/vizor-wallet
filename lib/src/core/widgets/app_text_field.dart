@@ -69,6 +69,7 @@ class AppTextField extends StatefulWidget {
     this.obscureText = false,
     this.enableSuggestions = true,
     this.autocorrect = true,
+    this.enableIMEPersonalizedLearning = true,
   }) : assert(
          controller == null || initialValue == null,
          'Provide either controller or initialValue, not both.',
@@ -141,6 +142,9 @@ class AppTextField extends StatefulWidget {
   final bool obscureText;
   final bool enableSuggestions;
   final bool autocorrect;
+
+  /// Off for secrets, so the keyboard does not learn what is typed.
+  final bool enableIMEPersonalizedLearning;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -481,6 +485,7 @@ class _AppTextFieldState extends State<AppTextField> {
       obscureText: widget.obscureText,
       enableSuggestions: widget.enableSuggestions,
       autocorrect: widget.autocorrect,
+      enableIMEPersonalizedLearning: widget.enableIMEPersonalizedLearning,
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
       inputFormatters: widget.inputFormatters,

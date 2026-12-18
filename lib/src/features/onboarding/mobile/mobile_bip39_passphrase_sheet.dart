@@ -132,6 +132,7 @@ class _MobileBip39PassphraseSheetState
                   textInputAction: TextInputAction.newline,
                   autocorrect: false,
                   enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
                   showClearButton: true,
                   clearButtonSemanticLabel:
                       context.l10n.onboardingBip39PassphraseClear,

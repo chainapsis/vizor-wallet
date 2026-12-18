@@ -82,6 +82,25 @@ void main() {
     );
   });
 
+  testWidgets('BIP39 passphrase entry keeps the keyboard from learning it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: appLocalizationsDelegates,
+        builder: (_, child) =>
+            AppTheme(data: AppThemeData.light, child: child!),
+        home: const Scaffold(
+          body: MobileBip39PassphraseSheet(initial: _passphrase),
+        ),
+      ),
+    );
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+    expect(field.enableSuggestions, isFalse);
+  });
+
   testWidgets('viewing key text', (tester) async {
     await _expectGuarded(
       tester,
