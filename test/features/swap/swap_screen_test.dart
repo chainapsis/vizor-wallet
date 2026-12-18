@@ -3558,6 +3558,81 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 3));
   });
 
+  group('chain-prefixed recipient', () {
+    final tronUsdt = SwapAsset.live(
+      assetId: 'nep141:tron-usdt.example',
+      symbol: 'USDT',
+      blockchain: 'tron',
+      decimals: 6,
+    );
+    const tronAddress = 'TXYZabc123def456ghi789jkl012mno345';
+
+    Future<ProviderContainer> pumpSwap(
+      WidgetTester tester, {
+      bool settle = true,
+    }) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _routerHarness(
+          GoRouter(
+            initialLocation: '/swap',
+            routes: [_swapRoute(), _swapActivityRoute()],
+          ),
+          swapProvider: _FakeSwapProvider(
+            supportedAssets: [SwapAsset.usdc, tronUsdt],
+          ),
+          seedSwapActivityFixtures: false,
+        ),
+      );
+      if (settle) await tester.pumpAndSettle();
+      return ProviderScope.containerOf(
+        tester.element(find.byType(SwapScreen)),
+        listen: false,
+      );
+    }
+
+    testWidgets('switches the asset and strips the prefix', (tester) async {
+      final container = await pumpSwap(tester);
+      container
+          .read(swapStateProvider.notifier)
+          .updateDestination('usdttron:$tronAddress');
+      await tester.pumpAndSettle();
+
+      final state = container.read(swapStateProvider);
+      expect(state.externalAsset, tronUsdt);
+      expect(state.destinationText, tronAddress);
+    });
+
+    testWidgets('keeps the Pay asset selection in sync', (tester) async {
+      final container = await pumpSwap(tester);
+      final notifier = container.read(swapStateProvider.notifier);
+      notifier.preparePayFromShieldedZec();
+      notifier.updateDestination('usdttron:$tronAddress');
+      await tester.pumpAndSettle();
+
+      expect(container.read(swapStateProvider).payMode, isTrue);
+      expect(container.read(paySelectedAssetProvider), tronUsdt);
+      // The price-refresh path reads this provider, so it must not hold the
+      // previous Pay asset.
+      expect(container.read(swapStateProvider).externalAsset, tronUsdt);
+      expect(container.read(swapStateProvider).destinationText, tronAddress);
+    });
+
+    testWidgets('resolves a prefix entered before the asset list loads', (
+      tester,
+    ) async {
+      final container = await pumpSwap(tester, settle: false);
+      container
+          .read(swapStateProvider.notifier)
+          .updateDestination('usdttron:$tronAddress');
+      await tester.pumpAndSettle();
+
+      final state = container.read(swapStateProvider);
+      expect(state.externalAsset, tronUsdt);
+      expect(state.destinationText, tronAddress);
+    });
+  });
+
   testWidgets('swap clears the destination only when the chain changes', (
     tester,
   ) async {
