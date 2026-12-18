@@ -5,7 +5,6 @@ import '../../../ledger/ledger_bonsai.dart';
 import '../../../ledger/services/ledger_device_selection.dart';
 import '../../../ledger/widgets/ledger_bonsai_progress_panel.dart';
 import '../../../ledger/widgets/mobile_ledger_signing_surface.dart';
-import '../../../../providers/pending_activity_evidence_provider.dart';
 import '../../../../rust/api/ledger.dart' show LedgerBonsaiPaymentStep;
 
 import 'package:flutter/widgets.dart';
@@ -22,6 +21,7 @@ import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../../core/zcash/network_upgrade_hold.dart';
 import '../../../../core/widgets/mobile/mobile_transaction_progress_screen.dart';
+import '../../services/send_payment_observed.dart';
 import '../../services/send_flow.dart';
 import '../../../donation/widgets/donation_views.dart';
 import 'mobile_send_screen.dart' show MobileSaplingParamsSheet;
@@ -231,13 +231,13 @@ class _MobileSendStatusScreenState
     // A retained signed batch still owns recovery; keep incoming payment
     // links parked until it completes or the user explicitly leaves.
     if (_canRetryBroadcast) return;
-    final txid = outcome.txid;
-    if (outcome.pendingQuantumSafePayment &&
-        txid != null &&
-        txid.isNotEmpty &&
-        _phase == _MobileSendStatusPhase.pendingBroadcast) {
-      final payment = (widget.args.proposalAccountUuid, activityTxidKey(txid));
-      ref.listenManual(ledgerPaymentObserved(payment), (_, observed) {
+    if (_phase == _MobileSendStatusPhase.pendingBroadcast) {
+      final payment = (
+        account: widget.args.proposalAccountUuid,
+        paymentTxid: outcome.paymentTxid,
+        activityTxid: outcome.activityTxid,
+      );
+      ref.listenManual(sendPaymentObserved(payment), (_, observed) {
         if (!observed ||
             !mounted ||
             _phase != _MobileSendStatusPhase.pendingBroadcast) {

@@ -34,6 +34,8 @@ import '../../support/test_l10n.dart';
 
 const _account = 'test-account';
 const _recipient = 'u1recipient000000000000000000000000000000';
+final _fundingTxid = 'aa' * 32;
+final _paymentTxid = 'bb' * 32;
 
 void main() {
   final rustApi = _ProposalRustApi();
@@ -50,6 +52,8 @@ void main() {
     rustApi.pqHistoryBehind = false;
     rustApi.finishFailure = null;
     rustApi.discards = 0;
+    rustApi.txids = 'aa' * 32;
+    rustApi.totalCount = 1;
     _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
@@ -64,6 +68,7 @@ void main() {
     bool quantumSafe = false,
     bool recoveryRetry = false,
     bool software = false,
+    bool fromVault = false,
     SendFlowKind flowKind = SendFlowKind.send,
     bool isPaymentRequest = false,
     Future<void> Function(Ref)? onCatchUp,
@@ -121,7 +126,11 @@ void main() {
       proposalAccountUuid: _account,
       address: _recipient,
       addressType: isDeposit ? 'quantum_safe' : 'unified',
-      fundingPool: isDeposit ? 'ironwood' : null,
+      fundingPool: isDeposit
+          ? 'ironwood'
+          : fromVault
+          ? 'quantum_safe_only'
+          : null,
       amountZatoshi: BigInt.from(100000),
       feeZatoshi: BigInt.from(10000),
       needsSaplingParams: false,
@@ -275,7 +284,8 @@ void main() {
     );
 
     expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
-    expect(lastOutcome?.pendingQuantumSafePayment, isTrue);
+    expect(lastOutcome?.paymentTxid, _fundingTxid);
+    expect(lastOutcome?.activityTxid, _fundingTxid);
   });
 
   for (final wallet in ['Keystone', 'software', 'Ledger']) {
@@ -360,6 +370,54 @@ void main() {
       expect(rustApi.attemptUrls, [endpoint.initial.normalizedLightwalletdUrl]);
     },
   );
+
+  for (final (wallet, vault) in [
+    ('software', true),
+    ('software', false),
+    ('Keystone', true),
+    ('Ledger', true),
+  ]) {
+    for (final (status, txids, receipt, payment) in [
+      ('broadcasted', [_fundingTxid, _paymentTxid], _paymentTxid, _paymentTxid),
+      (
+        'partial_broadcast',
+        [_fundingTxid, _paymentTxid],
+        _fundingTxid,
+        _paymentTxid,
+      ),
+      // The second transaction could not be handed off, so Rust names only one.
+      ('partial_broadcast', [_fundingTxid], _fundingTxid, null),
+      ('pending_broadcast', [_fundingTxid], _fundingTxid, null),
+    ]) {
+      testWidgets(
+        'a $wallet TEX payment (vault=$vault) follows the transaction that pays the '
+        'recipient ($status, ${txids.length} reported)',
+        (tester) async {
+          rustApi.txids = txids.join(',');
+          rustApi.totalCount = 2;
+          await broadcast(
+            tester,
+            keystone: wallet == 'Keystone',
+            software: wallet == 'software',
+            quantumSafe: true,
+            fromVault: vault,
+            status: status,
+          );
+
+          expect(
+            lastOutcome?.phase,
+            status == 'broadcasted'
+                ? SendBroadcastPhase.succeeded
+                : SendBroadcastPhase.pendingBroadcast,
+          );
+          expect(lastOutcome?.txid, receipt);
+          expect(lastOutcome?.paymentTxid, payment);
+          // Only Vault payments are listed under their first transaction.
+          expect(lastOutcome?.activityTxid, vault ? _fundingTxid : payment);
+        },
+      );
+    }
+  }
 
   testWidgets('a completed software send records its recipient', (
     tester,
@@ -556,12 +614,19 @@ class _FakeLedgerTransport extends Fake implements LedgerBonsaiTransport {
 class _ProposalRustApi extends Fake implements RustLibApi {
   String status = 'broadcasted';
 
+  String txids = 'aa' * 32;
+  int totalCount = 1;
+
   ExecuteProposalResult get _executed => ExecuteProposalResult(
     notices: const [],
-    txids: 'aa' * 32,
+    txids: txids,
     status: status,
-    broadcastedCount: status == 'broadcasted' ? 1 : 0,
-    totalCount: 1,
+    broadcastedCount: switch (status) {
+      'broadcasted' => totalCount,
+      'partial_broadcast' => 1,
+      _ => 0,
+    },
+    totalCount: totalCount,
   );
 
   @override

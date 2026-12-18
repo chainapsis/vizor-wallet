@@ -903,11 +903,12 @@ class SendBroadcastOutcome {
     required this.phase,
     required this.proposalConsumed,
     this.txid,
+    this.paymentTxid,
     this.statusMessage,
     this.error,
     this.errorHold,
     this.canRetryBroadcast = false,
-    this.pendingQuantumSafePayment = false,
+    this.activityTxid,
   });
 
   final SendBroadcastPhase phase;
@@ -923,10 +924,18 @@ class SendBroadcastOutcome {
   /// releases it, which Rust ignores once a submission has started.
   final bool canRetryBroadcast;
 
-  /// A single signed Quantum-Safe hardware payment that sync can submit in
-  /// the background.
-  final bool pendingQuantumSafePayment;
+  /// The transaction shown on the receipt: the first one of a queued TEX
+  /// payment, otherwise [paymentTxid].
   final String? txid;
+
+  /// The transaction that pays the recipient: the second one of a TEX payment.
+  /// Null while that one is unknown.
+  final String? paymentTxid;
+
+  /// The Activity row with the mined height of [paymentTxid]. A Vault payment
+  /// to a TEX is listed under its first transaction, any other under the one
+  /// that pays the recipient.
+  final String? activityTxid;
   final String? statusMessage;
   final String? error;
 
@@ -948,6 +957,16 @@ String? _lastTxid(String txids) {
     if (trimmed.isNotEmpty) return trimmed;
   }
   return null;
+}
+
+/// The one of [txids] that pays the recipient, or null when a payment of
+/// [totalCount] transactions has not reported its last one yet.
+String? _paymentTxid(String txids, int totalCount) {
+  final reported = txids
+      .split(',')
+      .where((part) => part.trim().isNotEmpty)
+      .length;
+  return reported < totalCount ? null : _lastTxid(txids);
 }
 
 String _broadcastStatusMessage(
@@ -1246,6 +1265,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final bool broadcastComplete;
     late final bool broadcastExpired;
     late final String? receiptTxid;
+    String? paymentTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
     // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
@@ -1314,10 +1334,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txid;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
+        paymentTxid = _paymentTxid(txids, args.usesTexFlow ? 2 : 1);
         receiptTxid = broadcastExpired
             ? null
             : broadcastComplete
-            ? _lastTxid(txids)
+            ? paymentTxid
             : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
@@ -1389,7 +1410,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = false;
-        receiptTxid = _firstTxid(txids);
+        paymentTxid = _paymentTxid(txids, result.totalCount);
+        receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
             : _broadcastStatusMessage(l10n, result);
@@ -1452,10 +1474,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
         broadcastExpired = result.status == 'expired';
+        paymentTxid = _paymentTxid(txids, result.totalCount);
         receiptTxid = broadcastExpired
             ? null
             : broadcastComplete
-            ? _lastTxid(txids)
+            ? paymentTxid
             : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete || broadcastExpired
             ? null
@@ -1634,7 +1657,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       txids = result.txids;
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = false;
-      receiptTxid = _firstTxid(txids);
+      paymentTxid = _paymentTxid(txids, result.totalCount);
+      receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
           : _broadcastStatusMessage(l10n, result);
@@ -1723,8 +1747,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           : SendBroadcastPhase.pendingBroadcast,
       proposalConsumed: proposalConsumed,
       txid: receiptTxid,
-      pendingQuantumSafePayment:
-          (ledgerBonsai || keystone?.quantumSafe == true) && !broadcastComplete,
+      paymentTxid: paymentTxid,
+      activityTxid:
+          args.fromVault || ledgerBonsai || keystone?.quantumSafe == true
+          ? _firstTxid(txids)
+          : paymentTxid,
       statusMessage: pendingStatusMessage,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired

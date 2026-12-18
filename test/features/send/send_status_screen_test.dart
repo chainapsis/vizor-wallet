@@ -827,6 +827,73 @@ void main() {
     }
   }
 
+  testWidgets(
+    'a queued Keystone TEX payment waits for its second transaction',
+    (tester) async {
+      final args = _reviewArgs(
+        address: _texAddress,
+        addressType: 'tex',
+        fundingPool: 'quantum_safe_only',
+      );
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          args,
+          isHardware: true,
+          keystone: KeystoneBroadcastArgs(
+            reviewArgs: args,
+            quantumSafe: true,
+            pcztWithProofs: const [],
+            pcztWithSignatures: const [
+              [1],
+            ],
+          ),
+          broadcastRunner:
+              ({
+                required ref,
+                required l10n,
+                required args,
+                keystone,
+                ledger,
+                required confirmSaplingParamsDownload,
+                shouldAbort,
+              }) async => const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.pendingBroadcast,
+                proposalConsumed: true,
+                txid: _txid,
+                paymentTxid: _secondTxid,
+                activityTxid: _txid,
+                statusMessage: 'Some transactions were broadcast.',
+              ),
+        ),
+      );
+      await tester.pump();
+      await _flushBroadcast(tester);
+      final evidence = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ).read(pendingActivityEvidenceProvider.notifier);
+
+      evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Some transactions were'), findsOneWidget);
+      expect(find.text(truncatedTxid(_txid)), findsOneWidget);
+      expect(_sendStatusTerminal(tester), isFalse);
+
+      evidence.observe(
+        accountUuid: args.proposalAccountUuid,
+        txids: [_secondTxid],
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Some transactions were'), findsNothing);
+      expect(find.text(truncatedTxid(_secondTxid)), findsOneWidget);
+      expect(find.text(truncatedTxid(_txid)), findsNothing);
+      expect(_sendStatusTerminal(tester), isTrue);
+    },
+  );
+
   for (final (kind, pending, done, destination) in [
     (
       SendFlowKind.quantumSafeMoveIn,
@@ -1266,6 +1333,25 @@ void main() {
     expect(find.text(truncatedTxid(_txid)), findsOneWidget);
     expect(find.text(truncatedTxid(_secondTxid)), findsNothing);
     expect(find.textContaining('Transaction 2 of 2'), findsOneWidget);
+
+    final evidence = ProviderScope.containerOf(
+      tester.element(find.byType(MaterialApp)),
+      listen: false,
+    ).read(pendingActivityEvidenceProvider.notifier);
+    evidence.observe(accountUuid: args.proposalAccountUuid, txids: [_txid]);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Transaction 2 of 2'), findsOneWidget);
+
+    evidence.observe(
+      accountUuid: args.proposalAccountUuid,
+      txids: [_secondTxid],
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Sent successfully'), findsOneWidget);
+    expect(find.text(truncatedTxid(_secondTxid)), findsOneWidget);
+    expect(find.textContaining('Transaction 2 of 2'), findsNothing);
   });
 
   for (final status in ['broadcast_unknown', 'broadcasted_storage_failed']) {
