@@ -2201,6 +2201,22 @@ async fn store_and_broadcast_pczts_inner(
                         orchard_verifying_key_for_consensus_branch(consensus_branch_id);
                     let keys = sapling_vks.as_ref().map(|(spend, output)| (spend, output));
                     if let Some(info) = &observations[index] {
+                        use zcash_client_backend::data_api::WalletWrite;
+
+                        // The SDK checks this submission route's validated height
+                        // against the wallet tip. Advance the scan queue in the
+                        // same transaction as the payment. Never rewind newer sync
+                        // progress or rewrite the server's observation.
+                        let observed = u32::try_from(info.block_height)
+                            .map_err(|e| AtomicPcztStoreError::Store(e.to_string()))?;
+                        let tip = transactional_db
+                            .chain_height()
+                            .map_err(|e| AtomicPcztStoreError::Store(e.to_string()))?;
+                        if tip.is_some_and(|height| u32::from(height) < observed) {
+                            transactional_db
+                                .update_chain_tip(observed.into())
+                                .map_err(|e| AtomicPcztStoreError::Store(e.to_string()))?;
+                        }
                         extract_and_store_transaction_from_pczt_on_branch::<
                             _,
                             zcash_client_sqlite::ReceivedNoteId,
