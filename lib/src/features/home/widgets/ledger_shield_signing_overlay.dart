@@ -853,7 +853,9 @@ class _LedgerShieldSigningOverlayState
                     : broadcasting
                     ? context.l10n.homeShieldingBalance
                     : context.l10n.homeLedgerShieldTitle,
-                body: _queued ? context.l10n.homeShieldQueuedForRetry : null,
+                body: _queued
+                    ? context.l10n.broadcastNoticeRetryingLocally
+                    : null,
                 footer: backToWallet,
                 focusChild:
                     _momentStarted &&
@@ -919,7 +921,7 @@ class _LedgerShieldSigningOverlayState
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        context.l10n.homeShieldQueuedForRetry,
+                        context.l10n.broadcastNoticeRetryingLocally,
                         textAlign: TextAlign.center,
                         style: AppTypography.bodyMedium.copyWith(
                           color: context.colors.text.secondary,

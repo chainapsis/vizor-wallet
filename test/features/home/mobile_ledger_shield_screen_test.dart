@@ -59,9 +59,10 @@ void main() {
     );
     expect(find.text('Shielding queued'), findsOneWidget);
     expect(
-      find.text('Shielding queued for retry. Check Activity.'),
+      find.textContaining('will retry automatically during sync'),
       findsOneWidget,
     );
+    expect(find.textContaining('Check Activity'), findsNothing);
     expect(find.text('Try again'), findsNothing);
     await tester.tap(find.text('Back to wallet'));
     await _until(tester, () => closed);
