@@ -326,6 +326,7 @@ if [[ "$VIZOR_FORM_FACTOR" == "mobile" ]]; then
   flutter_test_command+=(--dart-define=VIZOR_FORM_FACTOR=mobile)
 fi
 voting_defines=( \
+  --dart-define=VIZOR_E2E_VOTING_REQUEST="${E2E_VOTING_REQUEST:-false}" \
   --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
   --dart-define=ZCASH_E2E_LEDGER_VOTING="${E2E_LEDGER_VOTING:-false}" \
   --dart-define=VIZOR_LEDGER_REGTEST_SIGNER_URL="${VIZOR_LEDGER_REGTEST_SIGNER_URL:-}" \

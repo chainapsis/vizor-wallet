@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +30,8 @@ void main() {
       await tester.binding.setSurfaceSize(null);
     });
 
+    var clipboardReads = 0;
+    final read = Completer<String>();
     final router = GoRouter(
       initialLocation: '/voting',
       routes: [
@@ -48,6 +51,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          votingLinkClipboardProvider.overrideWithValue(() {
+            clipboardReads++;
+            return read.future;
+          }),
           appBootstrapProvider.overrideWithValue(_bootstrap),
           accountProvider.overrideWith(_SoftwareAccountNotifier.new),
           syncProvider.overrideWith(_NoopSyncNotifier.new),
@@ -92,6 +99,26 @@ void main() {
       (betaImage.image as AssetImage).assetName,
       'assets/illustrations/desktop/voting_beta_label.webp',
     );
+    final paste = find.byKey(const ValueKey('voting_paste_link'));
+    expect(paste, findsOneWidget);
+    expect(
+      tester.getCenter(paste).dy,
+      greaterThan(tester.getBottomLeft(rowFinder).dy),
+    );
+    expect(clipboardReads, 0);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(clipboardReads, 1);
+    await tester.tap(paste);
+    expect(
+      clipboardReads,
+      1,
+      reason: 'Only one clipboard request can be pending.',
+    );
+    await tester.pumpWidget(const SizedBox());
+    read.complete('');
+    await tester.pump();
   });
 
   testWidgets('poll list reloads when screen opens and route returns', (

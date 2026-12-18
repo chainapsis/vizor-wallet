@@ -10,6 +10,7 @@ import '../../core/storage/linux_secret_operation_guard.dart';
 import '../account_provider.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
 import '../../features/voting/voting_message.dart';
+import '../../features/voting/voting_request_link.dart';
 import '../../services/voting/voting_rust_exception.dart';
 import '../../services/voting/voting_retry.dart';
 import '../../features/voting/voting_flow_models.dart';
@@ -364,10 +365,10 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
     });
   }
 
-  Future<void> ensureWalletReadyForVoting() {
+  Future<void> ensureWalletReadyForVoting({bool Function()? cancelled}) {
     return _enqueue(() async {
       final context = await _loadContext(_roundId);
-      await _waitUntilWalletReadyForVoting(context);
+      await _waitUntilWalletReadyForVoting(context, cancelled: cancelled);
     });
   }
 
@@ -1293,9 +1294,20 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   Future<void> recordBallotIntents({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
+    VotingRequestBallot? approved,
   }) {
     return _enqueue(() async {
       final context = await _loadContext(_roundId);
+      if (approved != null &&
+          (context.accountUuid != approved.key.accountUuid ||
+              context.network != approved.link.network ||
+              !approved.accepts(
+                context.round,
+                context.config.sourceFingerprint,
+              ) ||
+              !approved.planOpen(context.roundPlan))) {
+        throw StateError('Voting request changed since review.');
+      }
       // An empty ballot records nothing. `_ballotIntentsFor` marks every listed
       // proposal without a draft vote as skipped, so recording here with no
       // draft would overwrite stored choices rather than leave them alone.
@@ -1334,10 +1346,20 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   Future<void> castVotes({
     required List<VotingDraftVote> draftVotes,
     List<int>? allProposalIds,
+    VotingRequestBallot? approved,
   }) {
     final operation = _enqueue(() async {
       final current = await future;
       final context = await _loadContext(_roundId);
+      if (approved != null &&
+          (context.accountUuid != approved.key.accountUuid ||
+              context.network != approved.link.network ||
+              !approved.accepts(
+                context.round,
+                context.config.sourceFingerprint,
+              ))) {
+        throw StateError('Voting request changed since review.');
+      }
       await _waitUntilWalletReadyForVoting(context);
 
       final progress = Map<VotingVoteKey, VotingSessionProgress>.from(
@@ -3916,6 +3938,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   Future<void> _waitUntilWalletReadyForVoting(
     _VotingSessionContext context, {
     bool stopIfVotingBackgroundWorkQuiesced = false,
+    bool Function()? cancelled,
   }) async {
     VotingWalletSyncReadiness? lastReadiness;
     void throwIfBackgroundWorkQuiesced() {
@@ -3927,11 +3950,27 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       }
     }
 
+    bool stopWaiting() {
+      if (cancelled?.call() != true) return false;
+      if (lastReadiness case final readiness?) {
+        if (_isCurrentContext(context) &&
+            state.value?.phase == VotingSessionPhase.waitingForWalletSync) {
+          _setWalletSyncReadinessState(
+            context: context,
+            readiness: readiness,
+            waiting: false,
+          );
+        }
+      }
+      return true;
+    }
+
     var loggedWait = false;
     final maxWait = ref.read(votingWalletSyncMaxWaitProvider);
     final waitTimer = Stopwatch()..start();
     final sessionInvalidated = _sessionInvalidated.future;
     while (true) {
+      if (stopWaiting()) return;
       throwIfBackgroundWorkQuiesced();
       _throwIfContextStale(context, 'wallet-sync-wait');
       final readiness = await ref
@@ -3942,6 +3981,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             snapshotHeight: context.round.snapshotHeight,
           );
       lastReadiness = readiness;
+      if (stopWaiting()) return;
       throwIfBackgroundWorkQuiesced();
       _throwIfContextStale(context, 'wallet-sync-readiness');
       if (readiness.isReady) {

@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/navigation/vizor_deep_link.dart';
+import 'package:zcash_wallet/src/features/voting/screens/voting_request_modal.dart';
+import 'package:zcash_wallet/src/features/voting/voting_request_flow.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +50,77 @@ void main() {
     accounts: [account],
     activeAccountUuid: 'account-1',
     activeAddress: 'u1active',
+  );
+
+  testWidgets(
+    'voting request survives unlock and accepted navigation exactly once',
+    (tester) async {
+      final router = GoRouter(
+        initialLocation: '/unlock',
+        routes: [
+          for (final path in ['/unlock', '/home'])
+            GoRoute(path: path, builder: (_, _) => const Scaffold()),
+        ],
+      );
+      addTearDown(router.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(
+            _unlockedBootstrapWithWallet(walletState),
+          ),
+          accountProvider.overrideWith(
+            () => _ControllableAccountNotifier(walletState),
+          ),
+          syncProvider.overrideWith(FakeSyncNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+            builder: (_, child) => AppTheme(
+              data: AppThemeData.dark,
+              child: buildIncomingLinkHostForTest(
+                router: router,
+                child: child!,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final data = base64Url
+          .encode(
+            utf8.encode(
+              '{"network":"regtest","roundId":"${'a' * 64}","choices":[[1,0]]}',
+            ),
+          )
+          .replaceAll('=', '');
+      final link = '${VizorDeepLink.baseUrl}/voting/open#v1=$data';
+      await _pushNativeUris(tester, [link, link]);
+      await tester.pumpAndSettle();
+      final panel = find.byType(VotingRequestPanel);
+      expect(panel, findsNothing);
+      final lease = container
+          .read(externalActionGuardProvider.notifier)
+          .tryBeginNavigation()!;
+      router.go('/home');
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      lease.release();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<VotingRequestPanel>(panel).step,
+        RequestStep.network,
+      );
+      Navigator.of(tester.element(panel)).pop();
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(container.read(paymentUriPrefillProvider), isNull);
+    },
   );
 
   testWidgets(

@@ -14,8 +14,8 @@ final incomingUriServiceProvider = Provider<IncomingUriService>((ref) {
 
 /// The one native-to-Dart intake for every link this app is opened by.
 ///
-/// Two products share the pipe: ZIP-321 `zcash:` payment requests, which every
-/// runner delivers, and Vizor Gift Card `https://` deeplinks, which only the
+/// Three products share the pipe: ZIP-321 `zcash:` payment requests, which every
+/// runner delivers, and Vizor voting and Gift Card `https://` deeplinks, which only the
 /// Android and iOS runners deliver (desktop users open a Gift Card from the
 /// in-app Payment Links screen). Dart therefore gates on the five platforms
 /// that install the channel at all and lets `classifyIncomingLink` decide

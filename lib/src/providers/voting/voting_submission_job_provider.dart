@@ -13,6 +13,7 @@ import '../../features/voting/voting_message.dart';
 import '../../features/ledger/services/ledger_failure_guidance.dart';
 import '../../features/ledger/services/ledger_signing_service.dart';
 import '../../features/voting/voting_flow_models.dart';
+import '../../features/voting/voting_request_link.dart';
 import '../../features/voting/voting_resume_plan.dart';
 import '../../rust/api/keystone.dart' as rust_keystone;
 import '../../rust/third_party/zcash_voting/delegate.dart' as rust_delegate;
@@ -234,6 +235,22 @@ class VotingSubmissionJobsNotifier extends Notifier<VotingSubmissionJobsState> {
   @override
   VotingSubmissionJobsState build() => const VotingSubmissionJobsState();
 
+  /// Called only from the explicit Review action after revalidation.
+  /// Status attaches to this already-started job and cannot start it twice.
+  bool startApproved(VotingRequestBallot ballot) {
+    final key = ballot.key;
+    if (ballot.draft.isEmpty ||
+        ref.read(votingSubmissionJobProvider(key)).hasVisibleJob ||
+        ref.read(accountProvider).value?.activeAccountUuid != key.accountUuid) {
+      return false;
+    }
+    state = state.addJobKey(key);
+    ref
+        .read(votingSubmissionJobProvider(key).notifier)
+        ._startJob(key, approved: ballot);
+    return true;
+  }
+
   Future<VotingSessionKey?> start(String roundId, {String? accountUuid}) async {
     final String? resolvedAccountUuid;
     try {
@@ -452,7 +469,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     _releaseGuard();
     _keystoneSigningRound = null;
     state = VotingSubmissionJobState(key: _key);
-    _startJob(_key);
+    _startJob(_key, approved: _approved, recorded: _recorded);
   }
 
   Future<void> cancelLedgerSigning() async {
@@ -490,7 +507,16 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     state = VotingSubmissionJobState(key: _key, generation: ++_nextGeneration);
   }
 
-  void _startJob(VotingSessionKey key) {
+  VotingRequestBallot? _approved;
+  bool _recorded = false;
+
+  void _startJob(
+    VotingSessionKey key, {
+    VotingRequestBallot? approved,
+    bool recorded = false,
+  }) {
+    _approved = approved;
+    _recorded = recorded;
     _cancelCompletionPoll();
     _replaceGuard(accountUuid: key.accountUuid, roundId: key.roundId);
     _retainSession(key);
@@ -638,12 +664,24 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         return;
       }
 
+      final approved = _approved;
+      if (approved != null &&
+          (!approved.accepts(round, loadedSession.config!.sourceFingerprint) ||
+              (!_recorded && !approved.allOpen(loadedSession)))) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: const VotingNotice(VotingNoticeKind.requestChanged),
+          retryable: false,
+        );
+        return;
+      }
       final proposals = proposalsFromRound(round);
       final VotingDraftState draft;
       try {
-        draft = await ref
-            .read(votingDraftProvider(key).notifier)
-            .ensureLoaded();
+        draft =
+            approved?.draft ??
+            await ref.read(votingDraftProvider(key).notifier).ensureLoaded();
       } catch (_) {
         if (!_isCurrentJob(key: key, generation: generation)) return;
         final activeSession = await _ensureEligibilityForCompletedSession(
@@ -716,6 +754,20 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
         _completeJob(key: key, generation: generation);
         return;
       }
+      if (approved != null &&
+          (!approved.accepts(
+                activeSession.round!,
+                activeSession.config!.sourceFingerprint,
+              ) ||
+              (!_recorded && !approved.allOpen(activeSession)))) {
+        _failJob(
+          key: key,
+          generation: generation,
+          message: const VotingNotice(VotingNoticeKind.requestChanged),
+          retryable: false,
+        );
+        return;
+      }
       final userDraftVotes = _draftForSession(
         draft,
         activeSession,
@@ -779,8 +831,11 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
       // first, so this is also what gives a fresh round the rows the
       // delegation flags are computed from.
       if (draftVotes.isNotEmpty &&
-          (needsDelegation || needsDelegationSigning)) {
+          (approved == null
+              ? (needsDelegation || needsDelegationSigning)
+              : !_recorded)) {
         await sessionNotifier.recordBallotIntents(
+          approved: approved,
           draftVotes: draftVotes,
           allProposalIds: intentProposalIds,
         );
@@ -794,6 +849,8 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
           );
           return;
         }
+        // Once durable, retries resume the SDK ballot (including partial signatures).
+        if (approved != null) _recorded = true;
         activeSession = afterIntents ?? activeSession;
         // Widened, never narrowed: recording the ballot can only add work — a
         // bundle with a vote to cast now owes the delegation that carries it —
@@ -1228,6 +1285,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     }
     if (draftVotes.isNotEmpty || _sessionNeedsVotePolling(votePollingSession)) {
       await sessionNotifier.castVotes(
+        approved: _approved,
         draftVotes: draftVotes,
         allProposalIds: intentProposalIds,
       );
@@ -1331,6 +1389,7 @@ class VotingSubmissionJobNotifier extends Notifier<VotingSubmissionJobState> {
     // Register live helper-share tracking before releasing the submission
     // guard. Account delete/reset drain through the registry; they must not
     // observe an unguarded in-flight pass.
+    _approved = null;
     _pinLiveShareTracking(key);
     _releaseGuard();
     _releaseSessionSubscription();
