@@ -262,7 +262,13 @@ class LedgerOperationRecoveryCoordinator {
                 );
               } else if (result.status == 'partial_broadcast' &&
                   ids.length == 2 &&
-                  result.notices.any((notice) => notice.kind == 'expired')) {
+                  result.notices.any(
+                    (notice) => const {
+                      'expired',
+                      'route_unavailable',
+                      'transaction_rejected',
+                    }.contains(notice.kind),
+                  )) {
                 evidence.expireLedgerPayment(
                   operation.accountUuid,
                   ids.last,
@@ -286,6 +292,23 @@ class LedgerOperationRecoveryCoordinator {
             }
         }
       } catch (error, stackTrace) {
+        // Only a final refusal retires the signed checkpoint. Neither a
+        // transient lookup error nor an unknown submission ends the receipt.
+        if (operation.kind == LedgerSignedOperationKind.send &&
+            operation.state == 'signed_pending_broadcast' &&
+            isTerminalLedgerSignedOperationError(error) &&
+            _ref.read(appSecurityProvider).isUnlocked) {
+          final ids = operation.txid?.split(',');
+          if (ids != null && ids.last.isNotEmpty) {
+            _ref
+                .read(pendingActivityEvidenceProvider.notifier)
+                .expireLedgerPayment(
+                  operation.accountUuid,
+                  ids.last,
+                  LedgerPaymentExpiry.refused,
+                );
+          }
+        }
         log(
           'LedgerRecovery: operation=${operation.operationId} failed: '
           '$error\n$stackTrace',

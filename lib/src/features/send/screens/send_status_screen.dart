@@ -349,9 +349,13 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
           if (success) {
             _txid = outcome.paymentTxid ?? _txid;
           } else {
-            _error = status == LedgerPaymentStatus.fundingOnly
-                ? context.l10n.sendBroadcastDependentIncomplete
-                : context.l10n.sendBroadcastHardwareExpired;
+            _error = switch (status) {
+              LedgerPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              LedgerPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
             _txid = null;
           }
           _statusMessage = null;

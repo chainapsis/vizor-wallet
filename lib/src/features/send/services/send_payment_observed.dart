@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/sync_provider.dart';
 
-enum LedgerPaymentStatus { pending, observed, expired, fundingOnly }
+enum LedgerPaymentStatus { pending, observed, expired, fundingOnly, refused }
 
 /// Whether the network has a queued payment, so its receipt can turn into
 /// success. A signed transaction is in local history before it is submitted, so
@@ -28,6 +28,7 @@ final sendPaymentStatus = Provider.autoDispose
         switch (evidence.ledgerExpiries[key]) {
           case LedgerPaymentExpiry.expired: return LedgerPaymentStatus.expired;
           case LedgerPaymentExpiry.fundingOnly: return LedgerPaymentStatus.fundingOnly;
+          case LedgerPaymentExpiry.refused: return LedgerPaymentStatus.refused;
           case null: break;
         }
       }

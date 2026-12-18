@@ -250,9 +250,13 @@ class _MobileSendStatusScreenState
               ? _MobileSendStatusPhase.succeeded
               : _MobileSendStatusPhase.failed;
           if (!success) {
-            _error = status == LedgerPaymentStatus.fundingOnly
-                ? context.l10n.sendBroadcastDependentIncomplete
-                : context.l10n.sendBroadcastHardwareExpired;
+            _error = switch (status) {
+              LedgerPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              LedgerPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
             _recoveryExpired = true;
           }
           _statusMessage = null;

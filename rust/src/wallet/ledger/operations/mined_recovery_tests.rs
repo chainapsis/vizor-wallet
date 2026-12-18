@@ -766,6 +766,10 @@ async fn changed_branch_does_not_keep_expired_ledger_payments_pending() {
         assert_eq!(pending.count("/SendTransaction"), 0);
         let operations = || list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
         assert_eq!(operations()[0].state, STATE_SIGNED_PENDING_BROADCAST);
+        assert_eq!(
+            operations()[0].txid.as_deref(),
+            Some(mismatch.txid.as_str())
+        );
 
         let expiry = u32::from(wallet.signed[0].tx.expiry_height());
         let expired = CapturingLwd::start_for_bonsai(expiry.into()).await;
@@ -2180,6 +2184,33 @@ async fn check_reviewed_recipient(server_height: u64) {
         .unwrap()
         .flatten();
     assert_eq!(saved.as_deref(), Some(recipient.as_str()));
+    // Replay after sync recorded only the ordinary receiver, both before
+    // and after a block confirmed the transaction.
+    let scanned = ZcashAddress::from_transparent_p2pkh(network.network_type(), hash).encode();
+    for (operation, mined) in [("already-seen", false), ("already-mined", true)] {
+        conn.execute("UPDATE sent_notes SET to_address=?1", [&scanned])
+            .unwrap();
+        if mined {
+            conn.execute(
+                "UPDATE transactions SET mined_height=201 WHERE txid=?1",
+                [wallet.signed[0].tx.txid().as_ref()],
+            )
+            .unwrap();
+        }
+        wallet.checkpoint(operation, "send");
+        let before = server.count("/SendTransaction");
+        broadcast(&wallet.path, &server.url, network, operation, None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            server.count("/SendTransaction"),
+            before + usize::from(!mined)
+        );
+        let restored: String = conn
+            .query_row("SELECT to_address FROM sent_notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(restored, recipient);
+    }
     let db = crate::wallet::db::open_wallet_db_with_timeout(
         &wallet.path,
         network,

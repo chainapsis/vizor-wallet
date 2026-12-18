@@ -1398,10 +1398,7 @@ fn record_reviewed_recipients<DbT>(
 where
     DbT: zcash_client_backend::data_api::ll::LowLevelWalletWrite,
 {
-    use zcash_address::unified::Receiver;
     use zcash_client_backend::wallet::Recipient;
-    use zcash_protocol::{value::Zatoshis, PoolType, ShieldedPool};
-
     let tx = &item.extracted.tx;
     let accounts = db.get_funding_accounts(tx)?;
     if accounts.len() != 1 {
@@ -1410,15 +1407,7 @@ where
     }
     let sender = *accounts.iter().next().expect("one funding account");
     let mut reference = None;
-    let mut record = |index, pool, receiver, value, original: &str| {
-        let Ok(address) = ZcashAddress::try_from_encoded(original) else {
-            return Ok(());
-        };
-        if !address.matches_receiver(&receiver)
-            || zcash_keys::address::Address::decode(&network, original).is_none()
-        {
-            return Ok(());
-        }
+    for_each_reviewed_recipient(network, item, |index, pool, _, value, address| {
         let tx_ref = match reference {
             Some(id) => id,
             None => {
@@ -1438,6 +1427,34 @@ where
             value,
             None,
         )
+    })
+}
+
+fn for_each_reviewed_recipient<E>(
+    network: WalletNetwork,
+    item: &PreparedSignedPczt,
+    mut visit: impl FnMut(
+        usize,
+        zcash_protocol::PoolType,
+        zcash_address::unified::Receiver,
+        zcash_protocol::value::Zatoshis,
+        ZcashAddress,
+    ) -> Result<(), E>,
+) -> Result<(), E> {
+    use zcash_address::unified::Receiver;
+    use zcash_protocol::{value::Zatoshis, PoolType, ShieldedPool};
+
+    let tx = &item.extracted.tx;
+    let mut record = |index, pool, receiver, value, original: &str| {
+        let Ok(address) = ZcashAddress::try_from_encoded(original) else {
+            return Ok(());
+        };
+        if !address.matches_receiver(&receiver)
+            || zcash_keys::address::Address::decode(&network, original).is_none()
+        {
+            return Ok(());
+        }
+        visit(index, pool, receiver, value, address)
     };
     if let Some(bundle) = tx.transparent_bundle() {
         for (index, (output, metadata)) in bundle
@@ -1487,6 +1504,71 @@ where
         }
     }
     Ok(())
+}
+
+// The SDK keeps an existing non-null sent address on conflict. If sync
+// already saved a single receiver, restore the address the user reviewed.
+// Match the exact output and its chain-derived address. A payment may be
+// to this wallet, so preserve the destination account independently.
+fn restore_scanned_recipients(
+    path: &str,
+    network: WalletNetwork,
+    items: &[PreparedSignedPczt],
+) -> Result<(), String> {
+    use crate::wallet::db::{open_wallet_raw_conn_with_timeout, WALLET_DB_BUSY_TIMEOUT};
+    use zcash_address::{
+        unified::{self, Encoding, Receiver},
+        ToAddress,
+    };
+    use zcash_protocol::{PoolType, ShieldedPool};
+
+    let mut conn = open_wallet_raw_conn_with_timeout(path, WALLET_DB_BUSY_TIMEOUT)?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let net = network.network_type();
+    for item in items {
+        for_each_reviewed_recipient(network, item, |index, pool, receiver, value, address| {
+            let scanned = match receiver {
+                Receiver::P2pkh(hash) => ZcashAddress::from_transparent_p2pkh(net, hash),
+                Receiver::P2sh(hash) => ZcashAddress::from_transparent_p2sh(net, hash),
+                Receiver::Orchard(_) => {
+                    let Ok(ua) = unified::Address::try_from_items(
+                        unified::Revision::R0,
+                        vec![unified::Uitem::Data(receiver)],
+                    ) else {
+                        return Ok(());
+                    };
+                    ZcashAddress::from_unified(net, ua)
+                }
+                _ => return Ok(()),
+            };
+            if address == scanned {
+                return Ok(());
+            }
+            let code = match pool {
+                PoolType::Transparent => 0,
+                PoolType::Shielded(ShieldedPool::Orchard) => 3,
+                PoolType::Shielded(ShieldedPool::Ironwood) => 4,
+                _ => return Ok(()),
+            };
+            tx.execute(
+                "UPDATE sent_notes SET to_address = ?1
+                 WHERE transaction_id = (SELECT id_tx FROM transactions WHERE txid = ?2)
+                   AND output_pool = ?3 AND output_index = ?4 AND value = ?5
+                   AND to_address = ?6",
+                rusqlite::params![
+                    address.encode(),
+                    item.extracted.txid.as_ref(),
+                    code,
+                    index,
+                    value.into_u64(),
+                    scanned.encode()
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(())
+        })?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 /// Recognizes validated transaction effects with current mined evidence in one read snapshot.
@@ -1958,6 +2040,12 @@ async fn store_and_broadcast_pczts_inner(
     let mined =
         stored_mined_transactions(db_path, network, &prepared).map_err(retry_after_recovery)?;
     if mined.iter().all(|mined| *mined) {
+        if proposal.is_none() {
+            with_wallet_db_write_lock("pczt.restore_mined_recipients", || {
+                restore_scanned_recipients(db_path, network, &prepared)
+            })
+            .map_err(retry_after_recovery)?;
+        }
         if let Some((proposal_id, send_flow_id)) = proposal {
             if let Err(error) = finish_stored_proposal(proposal_id, send_flow_id, false) {
                 log::warn!("keystone: mined transactions reconciled but proposal lock bookkeeping failed: {error}");
@@ -2119,9 +2207,19 @@ async fn store_and_broadcast_pczts_inner(
             };
             // Once funding has left the wallet, sync must own the signed
             // payment too if the next route or recovery check is unavailable.
-            let retry_payment = |notice| PcztBroadcastPlan {
-                persisted_prefix_len: if prepared.len() == 2 { 2 } else { index },
-                ..partial(notice)
+            let retry_payment = |notice| {
+                if ledger && prepared.len() == 2 {
+                    // The durable checkpoint owns both signatures until the
+                    // recipient round can be checked on a working route.
+                    return PcztBroadcastPlan {
+                        status: StoreAndBroadcastPcztsResult::PENDING_BROADCAST,
+                        ..partial(notice)
+                    };
+                }
+                PcztBroadcastPlan {
+                    persisted_prefix_len: if prepared.len() == 2 { 2 } else { index },
+                    ..partial(notice)
+                }
             };
             let transport = if let Some(transport) = first_transport.take() {
                 Ok(transport)
@@ -2466,28 +2564,28 @@ async fn store_and_broadcast_pczts_inner(
                 )
             })?;
             }
+            if ledger {
+                restore_scanned_recipients(
+                    db_path,
+                    network,
+                    &prepared[..broadcast_plan.persisted_prefix_len],
+                )?;
+            }
             Ok(())
         },
     );
 
     if let Err(storage_error) = store_result {
-        // When either submission is uncertain, the signed pair is the only
-        // way to recover the payment if both storage paths failed. Do not
-        // acknowledge the checkpoint or release the proposal in that case.
+        // An uncertain recipient submission must not be acknowledged until
+        // both rounds are saved. Keystone also needs the caller to keep the
+        // pair on uncertain funding. Ledger records that outcome and the IDs
+        // in its still-retryable checkpoint instead.
         if total_count == 2
             && broadcast_plan.persisted_prefix_len == 2
-            && broadcast_plan.status != StoreAndBroadcastPcztsResult::BROADCASTED
+            && (broadcast_plan.status == StoreAndBroadcastPcztsResult::PARTIAL_BROADCAST
+                || (proposal.is_some()
+                    && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN))
         {
-            return Err(retry_after_recovery(
-                BroadcastNotice::storage_failed(storage_error).sentence(),
-            ));
-        }
-        if proposal.is_some()
-            && total_count == 2
-            && broadcast_plan.status == StoreAndBroadcastPcztsResult::BROADCAST_UNKNOWN
-        {
-            // Keystone holds the signed pair in the caller. Keep its retry
-            // capability and the reservation promoted before submission.
             return Err(retry_after_recovery(
                 BroadcastNotice::storage_failed(storage_error).sentence(),
             ));
@@ -2903,7 +3001,7 @@ pub(super) async fn ensure_pczt_submission_unexpired(
     // agrees with the selection (including quorum and the expiry boundary).
     // Only Ledger reaches this point. If the read fails or a block lands
     // between reads, keep the signed payment even after TEX funding was sent.
-    let info = crate::wallet::sync_engine::get_lightd_info(&mut CompactTxStreamerClient::new(
+    let mut info = crate::wallet::sync_engine::get_lightd_info(&mut CompactTxStreamerClient::new(
         transport.clone(),
     ))
     .await
@@ -2911,6 +3009,9 @@ pub(super) async fn ensure_pczt_submission_unexpired(
     tip_scope
         .ensure_current(|| false)
         .map_err(|_| PcztSubmissionError::BranchUnconfirmed)?;
+    if network == WalletNetwork::Regtest && info.chain_name == "test" {
+        info.chain_name = "regtest".into();
+    }
     let current = info
         .payment_branch(&resolved.network, resolved.tip_height.into())
         .map_err(|_| PcztSubmissionError::BranchUnconfirmed)?;

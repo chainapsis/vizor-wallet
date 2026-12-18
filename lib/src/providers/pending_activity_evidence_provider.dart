@@ -8,7 +8,7 @@ const kActivityEtaFreshness = Duration(seconds: 30);
 const kActivityLongWait = Duration(minutes: 5);
 const kActivityFundingLongWait = Duration(minutes: 8);
 
-enum LedgerPaymentExpiry { expired, fundingOnly }
+enum LedgerPaymentExpiry { expired, fundingOnly, refused }
 
 /// An estimate a pending row shows beside its clock icon.
 enum ActivityEta {
