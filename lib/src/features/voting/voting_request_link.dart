@@ -20,8 +20,9 @@ final class VotingRequestLink {
   static VotingRequestLink? parse(String input) {
     if (input.length > maxLength) return null;
     final raw = input.trim();
-    final prefix =
-        '${VizorDeepLink.baseUrl}${VizorDeepLink.votingRequestPath}#';
+    final prefix = raw.startsWith(VizorDeepLink.votingSchemePrefix)
+        ? VizorDeepLink.votingSchemePrefix
+        : VizorDeepLink.votingHttpsPrefix;
     if (!raw.startsWith(prefix)) return null;
     final encoded = _fragment
         .firstMatch(raw.substring(prefix.length))
@@ -86,7 +87,7 @@ final class VotingRequestLink {
         for (final e in choices.entries) [e.key, e.value],
       ],
     });
-    return '${VizorDeepLink.baseUrl}${VizorDeepLink.votingRequestPath}#v1=${base64Url.encode(utf8.encode(data)).replaceAll('=', '')}';
+    return '${VizorDeepLink.votingHttpsPrefix}v1=${base64Url.encode(utf8.encode(data)).replaceAll('=', '')}';
   }
 
   bool matches(VotingRoundDetails round) {

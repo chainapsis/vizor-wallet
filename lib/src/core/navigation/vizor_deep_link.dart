@@ -10,6 +10,11 @@ abstract final class VizorDeepLink {
     defaultValue: kDefaultVizorDeeplinkBaseUrl,
   );
   static const votingRequestPath = '/voting/open';
+
+  // Only this exact custom route may enter the voting lane. Compare the raw
+  // prefix, including '#', before URI normalization can hide path aliases.
+  static const votingSchemePrefix = 'vizor://voting/open#';
+  static const votingHttpsPrefix = '$baseUrl$votingRequestPath#';
   static const paymentLinkPath = '/payment-links/open';
   static final Uri _origin = _parseOrigin(baseUrl);
 

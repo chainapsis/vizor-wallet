@@ -11,11 +11,20 @@
 
 namespace {
 
-constexpr wchar_t kProtocolKeyPath[] = L"Software\\Classes\\zcash";
-constexpr wchar_t kProtocolCommandKeyPath[] =
-    L"Software\\Classes\\zcash\\shell\\open\\command";
-constexpr wchar_t kEffectiveProtocolCommandKeyPath[] =
-    L"zcash\\shell\\open\\command";
+struct UriProtocol {
+  const wchar_t* scheme;
+  const wchar_t* description;
+
+  std::wstring user_key() const {
+    return std::wstring(L"Software\\Classes\\") + scheme;
+  }
+};
+
+constexpr UriProtocol kProtocols[] = {
+    {L"zcash", L"URL:Zcash Payment URI"},
+    {L"vizor", L"URL:Vizor Voting URI"},
+};
+constexpr wchar_t kOpenCommand[] = L"\\shell\\open\\command";
 
 struct RegistryKey {
   HKEY value = nullptr;
@@ -62,7 +71,7 @@ void SetStringValue(HKEY key, const wchar_t* name, const std::wstring& value) {
       static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
 }
 
-// Whether the effective zcash: shell open command could be read, and if so
+// Whether the effective shell open command could be read, and if so
 // whether one exists at all. Any failure we cannot attribute to "there is no
 // registration" is kUnreadable: a REG_EXPAND_SZ whose expansion needs a
 // second pass, a value of an unexpected type, a key an ACL keeps us out of.
@@ -74,15 +83,16 @@ enum class DefaultCommandState {
   kUnreadable,
 };
 
-// Reads the effective zcash: shell open command into |command|, which is left
+// Reads the specified shell open command into |command|, which is left
 // empty unless kPresent is returned. Only ERROR_FILE_NOT_FOUND -- no key, or
 // no default value under it -- counts as kAbsent.
-DefaultCommandState ReadDefaultCommand(std::wstring* command) {
+DefaultCommandState ReadDefaultCommand(HKEY root, const std::wstring& key,
+                                       std::wstring* command) {
   command->clear();
 
   DWORD size = 0;
   LSTATUS status =
-      ::RegGetValueW(HKEY_CLASSES_ROOT, kEffectiveProtocolCommandKeyPath,
+      ::RegGetValueW(root, key.c_str(),
                      nullptr, RRF_RT_REG_SZ, nullptr, nullptr, &size);
   if (status == ERROR_FILE_NOT_FOUND) {
     return DefaultCommandState::kAbsent;
@@ -104,7 +114,7 @@ DefaultCommandState ReadDefaultCommand(std::wstring* command) {
         static_cast<DWORD>(value.size() * sizeof(wchar_t));
     DWORD read_bytes = capacity_bytes;
     status =
-        ::RegGetValueW(HKEY_CLASSES_ROOT, kEffectiveProtocolCommandKeyPath,
+        ::RegGetValueW(root, key.c_str(),
                        nullptr, RRF_RT_REG_SZ, nullptr, value.data(),
                        &read_bytes);
     if (status == ERROR_SUCCESS) {
@@ -177,7 +187,7 @@ bool IsAbsoluteWindowsPath(const std::wstring& value) {
 // (ERROR_NOT_READY), an ACL-restricted directory (ERROR_ACCESS_DENIED) and an
 // unreachable UNC share (ERROR_BAD_NETPATH) all leave a handler that is merely
 // unreachable right now, which is still the user's chosen handler; stealing the
-// zcash: scheme from it is not something the user can undo by plugging the
+// scheme from it is not something the user can undo by plugging the
 // drive back in.
 bool PathExistsOrIsUnreachable(const std::wstring& path) {
   if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -287,29 +297,28 @@ void NotifyAssociationChanged() {
   ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-}  // namespace
-
-void RegisterZcashProtocolHandler() {
+void RegisterProtocol(const UriProtocol& protocol) {
   const std::wstring module_path = ModuleFileName();
   if (module_path.empty()) {
     return;
   }
 
   RegistryKey protocol_key;
-  if (!CreateCurrentUserKey(kProtocolKeyPath, &protocol_key)) {
+  if (!CreateCurrentUserKey(protocol.user_key().c_str(), &protocol_key)) {
     return;
   }
-  SetStringValue(protocol_key.value, nullptr, L"URL:Zcash Payment URI");
+  SetStringValue(protocol_key.value, nullptr, protocol.description);
   SetStringValue(protocol_key.value, L"URL Protocol", L"");
 
   RegistryKey icon_key;
-  if (CreateCurrentUserKey(L"Software\\Classes\\zcash\\DefaultIcon",
+  if (CreateCurrentUserKey((protocol.user_key() + L"\\DefaultIcon").c_str(),
                            &icon_key)) {
     SetStringValue(icon_key.value, nullptr, L"\"" + module_path + L"\",0");
   }
 
   RegistryKey command_key;
-  if (!CreateCurrentUserKey(kProtocolCommandKeyPath, &command_key)) {
+  if (!CreateCurrentUserKey((protocol.user_key() + kOpenCommand).c_str(),
+                            &command_key)) {
     return;
   }
   SetStringValue(command_key.value, nullptr,
@@ -317,7 +326,7 @@ void RegisterZcashProtocolHandler() {
   NotifyAssociationChanged();
 }
 
-void UnregisterZcashProtocolHandler() {
+void UnregisterProtocol(const UriProtocol& protocol) {
   const std::wstring module_path = ToLower(ModuleFileName());
   if (module_path.empty()) {
     return;
@@ -327,30 +336,39 @@ void UnregisterZcashProtocolHandler() {
   // and neither is a command that merely contains our path, so leave both
   // alone rather than tearing down a handler that may belong to someone else.
   std::wstring command;
-  if (ReadDefaultCommand(&command) != DefaultCommandState::kPresent) {
+  if (ReadDefaultCommand(HKEY_CURRENT_USER, protocol.user_key() + kOpenCommand,
+                         &command) != DefaultCommandState::kPresent) {
     return;
   }
   if (!CommandLaunchesModule(command, module_path)) {
     return;
   }
 
-  ::RegDeleteTreeW(HKEY_CURRENT_USER, kProtocolKeyPath);
+  ::RegDeleteTreeW(HKEY_CURRENT_USER, protocol.user_key().c_str());
   NotifyAssociationChanged();
 }
 
-void RegisterZcashProtocolHandlerIfUnclaimed() {
+void RegisterProtocolIfUnclaimed(const UriProtocol& protocol) {
   const std::wstring module_path = ToLower(ModuleFileName());
   if (module_path.empty()) {
     return;
   }
   // Only claim the scheme at startup when nobody holds it, or when the handler
   // that holds it points at an executable that no longer exists. Registering on
-  // every launch unconditionally would silently steal the zcash: handler back
+  // every launch unconditionally would silently steal a URI handler back
   // from another wallet (or another Vizor channel) the user selected. Install
   // and update hooks still register unconditionally -- that is the intended
   // moment to claim the handler.
   std::wstring command;
-  const DefaultCommandState state = ReadDefaultCommand(&command);
+  // Check the key we would write first, then any machine-wide handler
+  // visible through the merged classes view.
+  auto state = ReadDefaultCommand(
+      HKEY_CURRENT_USER, protocol.user_key() + kOpenCommand, &command);
+  if (state == DefaultCommandState::kAbsent) {
+    state = ReadDefaultCommand(HKEY_CLASSES_ROOT,
+                               std::wstring(protocol.scheme) + kOpenCommand,
+                               &command);
+  }
   // A read we could not complete says nothing about who owns the scheme, so
   // assume it is owned and write nothing. Treating a permissions error or an
   // ERROR_MORE_DATA expansion as "unclaimed" is what would let a plain launch
@@ -373,5 +391,25 @@ void RegisterZcashProtocolHandlerIfUnclaimed() {
       return;
     }
   }
-  RegisterZcashProtocolHandler();
+  RegisterProtocol(protocol);
+}
+
+}  // namespace
+
+void RegisterUriProtocolHandlers() {
+  for (const auto& protocol : kProtocols) {
+    RegisterProtocol(protocol);
+  }
+}
+
+void RegisterUriProtocolHandlersIfUnclaimed() {
+  for (const auto& protocol : kProtocols) {
+    RegisterProtocolIfUnclaimed(protocol);
+  }
+}
+
+void UnregisterUriProtocolHandlers() {
+  for (const auto& protocol : kProtocols) {
+    UnregisterProtocol(protocol);
+  }
 }

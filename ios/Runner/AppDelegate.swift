@@ -1038,10 +1038,8 @@ final class IncomingUriChannelBridge {
   }
 
   func handles(_ url: URL) -> Bool {
-    // A ZIP-321 payment link is an opaque `zcash:` URL: no host to check, and
-    // the Dart side owns its parsing. Everything else must be one of the
-    // verified HTTPS routes on the deeplink host.
-    if url.scheme?.lowercased() == "zcash" {
+    // The custom scheme is for voting only. Dart validates the fragment.
+    if url.scheme?.lowercased() == "zcash" || url.absoluteString.hasPrefix("vizor://voting/open#") {
       return true
     }
     guard

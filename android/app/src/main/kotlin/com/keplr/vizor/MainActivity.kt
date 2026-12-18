@@ -406,21 +406,6 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
-     * Whether [data] is a link this app takes in: a ZIP-321 `zcash:` payment
-     * link, or a verified HTTPS link on the deeplink host with no userinfo and
-     * no explicit port. One predicate for both kinds, so the two intent-filters
-     * in the manifest and this capture never disagree about what is accepted.
-     */
-    private fun acceptsIncomingUri(data: Uri): Boolean {
-        val scheme = data.scheme ?: return false
-        if ("zcash".equals(scheme, ignoreCase = true)) return true
-        return "https".equals(scheme, ignoreCase = true) &&
-            DEEPLINK_HOST.equals(data.host, ignoreCase = true) &&
-            data.userInfo == null &&
-            data.port == -1
-    }
-
-    /**
      * What an intent brings in, parsed once: a link this app takes, or a
      * share. [key] is the one string the replay guard digests.
      */
@@ -564,7 +549,18 @@ class MainActivity : FlutterFragmentActivity() {
         private const val SCREEN_AWAKE_CHANNEL = "com.zcash.wallet/screen_awake"
         private const val SCREEN_FACING_CHANNEL = "com.zcash.wallet/screen_facing"
         private const val INCOMING_URI_CHANNEL = "com.zcash.wallet/payment_uri"
-        private val DEEPLINK_HOST = BuildConfig.VIZOR_DEEPLINK_HOST
+        // Explicit intents bypass the manifest. Keep the custom scheme scoped
+        // to the exact voting route and leave fragment validation to Dart.
+        internal fun acceptsIncomingUri(data: Uri): Boolean {
+            val scheme = data.scheme ?: return false
+            if ("zcash".equals(scheme, ignoreCase = true)) return true
+            if (scheme == "vizor") return data.toString().startsWith("vizor://voting/open#")
+            return "https".equals(scheme, ignoreCase = true) &&
+                BuildConfig.VIZOR_DEEPLINK_HOST.equals(data.host, ignoreCase = true) &&
+                data.userInfo == null &&
+                data.port == -1
+        }
+
         /**
          * Sanity ceiling, set far above every link this app actually accepts.
          *

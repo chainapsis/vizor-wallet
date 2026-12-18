@@ -129,7 +129,8 @@ class Runner:
 
 
 def runner_tests():
-    primary = Runner('primary', args=('zcash:test-fixture', 'argument with spaces'),
+    cold_vote = 'vizor://voting/open#v1=cold_-'
+    primary = Runner('primary', args=('zcash:test-fixture', 'argument with spaces', cold_vote),
                      extra={'VIZOR_TEST_FRAME_DELAY_MS': '1800'})
     wait_for(lambda: events('plugins', primary.process.pid), 'plugin registration')
     secondary = Runner('during-startup', args=('zcash:queued-fixture',))
@@ -139,7 +140,7 @@ def runner_tests():
     assert primary.state()['visible'] is False
     primary.ready()
     assert events('engine', primary.process.pid)[0][2:] == [
-        'zcash:test-fixture', 'argument with spaces']
+        'zcash:test-fixture', 'argument with spaces', cold_vote]
     passed('startup reactivation creates one engine and waits for first frame')
     passed('cold-start Dart arguments remain intact')
 
@@ -147,17 +148,21 @@ def runner_tests():
     wait_for(lambda: events('payment-ready', primary.process.pid),
              'Dart payment URI readiness')
     assert [row[2] for row in events('payment-uri', primary.process.pid)] == [
-        'zcash:test-fixture', 'zcash:queued-fixture']
+        'zcash:test-fixture', cold_vote, 'zcash:queued-fixture']
     passed('cold and forwarded links survive the wait for Dart readiness')
 
-    secondary = Runner('warm-payment-link', args=('zcash:warm-fixture',))
+    warm_vote = 'vizor://voting/open#v1=warm_-'
+    secondary = Runner('warm-payment-link', args=('vizor://wallet-link/v1?id=ignored',
+                                                  'vizor://voting/open?a=1#v1=ignored',
+                                                  warm_vote, 'zcash:warm-fixture'))
     secondary.wait()
     wait_for(lambda: any(row[2] == 'zcash:warm-fixture'
                          for row in events('payment-uri', primary.process.pid)),
              'warm link forwarding')
     assert len(events('engine')) == 1
-    assert len(events('payment-uri', primary.process.pid)) == 3
-    passed('warm payment link reaches the primary without another engine')
+    assert [row[2] for row in events('payment-uri', primary.process.pid)] == [
+        'zcash:test-fixture', cold_vote, 'zcash:queued-fixture', warm_vote, 'zcash:warm-fixture']
+    passed('warm payment and voting links reach the primary without another engine')
 
     # A different executable path models another extracted AppImage directory.
     shutil.copy2(OUTPUT / 'runner', OUTPUT / 'runner-copy')

@@ -26,6 +26,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 import 'fakes/fake_sync_notifier.dart';
+import 'support/test_l10n.dart';
 
 // `decidePaymentUriDrain` answers `wait` for a link that arrives while the
 // app is on `/unlock`, whether or not the wallet is already unlocked, because
@@ -52,76 +53,85 @@ void main() {
     activeAddress: 'u1active',
   );
 
-  testWidgets(
-    'voting request survives unlock and accepted navigation exactly once',
-    (tester) async {
-      final router = GoRouter(
-        initialLocation: '/unlock',
-        routes: [
-          for (final path in ['/unlock', '/home'])
-            GoRoute(path: path, builder: (_, _) => const Scaffold()),
-        ],
-      );
-      addTearDown(router.dispose);
-      final container = ProviderContainer(
-        overrides: [
-          appBootstrapProvider.overrideWithValue(
-            _unlockedBootstrapWithWallet(walletState),
-          ),
-          accountProvider.overrideWith(
-            () => _ControllableAccountNotifier(walletState),
-          ),
-          syncProvider.overrideWith(FakeSyncNotifier.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            localizationsDelegates: appLocalizationsDelegates,
-            routerConfig: router,
-            builder: (_, child) => AppTheme(
-              data: AppThemeData.dark,
-              child: buildIncomingLinkHostForTest(
-                router: router,
-                child: child!,
+  for (final customFirst in [true, false]) {
+    testWidgets(
+      'voting request survives unlock once (${customFirst ? "vizor" : "https"} first)',
+      (tester) async {
+        final router = GoRouter(
+          initialLocation: '/unlock',
+          routes: [
+            for (final path in ['/unlock', '/home'])
+              GoRoute(path: path, builder: (_, _) => const Scaffold()),
+          ],
+        );
+        addTearDown(router.dispose);
+        final container = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(
+              _unlockedBootstrapWithWallet(walletState),
+            ),
+            accountProvider.overrideWith(
+              () => _ControllableAccountNotifier(walletState),
+            ),
+            syncProvider.overrideWith(FakeSyncNotifier.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              localizationsDelegates: appLocalizationsDelegates,
+              routerConfig: router,
+              builder: (_, child) => AppTheme(
+                data: AppThemeData.dark,
+                child: buildIncomingLinkHostForTest(
+                  router: router,
+                  child: child!,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final data = base64Url
-          .encode(
-            utf8.encode(
-              '{"network":"regtest","roundId":"${'a' * 64}","choices":[[1,0]]}',
-            ),
-          )
-          .replaceAll('=', '');
-      final link = '${VizorDeepLink.baseUrl}/voting/open#v1=$data';
-      await _pushNativeUris(tester, [link, link]);
-      await tester.pumpAndSettle();
-      final panel = find.byType(VotingRequestPanel);
-      expect(panel, findsNothing);
-      final lease = container
-          .read(externalActionGuardProvider.notifier)
-          .tryBeginNavigation()!;
-      router.go('/home');
-      await tester.pumpAndSettle();
-      expect(panel, findsNothing);
-      lease.release();
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<VotingRequestPanel>(panel).step,
-        RequestStep.network,
-      );
-      Navigator.of(tester.element(panel)).pop();
-      await tester.pumpAndSettle();
-      expect(panel, findsNothing);
-      expect(container.read(paymentUriPrefillProvider), isNull);
-    },
-  );
+        );
+        await tester.pumpAndSettle();
+        final data = base64Url
+            .encode(
+              utf8.encode(
+                '{"network":"regtest","roundId":"${'a' * 64}","choices":[[1,0]]}',
+              ),
+            )
+            .replaceAll('=', '');
+        final link = '${VizorDeepLink.baseUrl}/voting/open#v1=$data';
+        final custom = 'vizor://voting/open#v1=$data';
+        final first = customFirst ? custom : link;
+        await _pushNativeUris(tester, [first, first]);
+        await tester.pumpAndSettle();
+        final panel = find.byType(VotingRequestPanel);
+        expect(panel, findsNothing);
+        final lease = container
+            .read(externalActionGuardProvider.notifier)
+            .tryBeginNavigation()!;
+        router.go('/home');
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        lease.release();
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<VotingRequestPanel>(panel).step,
+          RequestStep.network,
+        );
+        // Only retry via the other scheme once delivery of the first is proven.
+        await _pushNativeUris(tester, [customFirst ? link : custom]);
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.votingRequestBusy), findsNothing);
+        expect(panel, findsOneWidget);
+        Navigator.of(tester.element(panel)).pop();
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(container.read(paymentUriPrefillProvider), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'a link parked on /unlock is delivered by the claim, not by leaving the '

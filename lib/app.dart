@@ -2130,7 +2130,7 @@ Widget buildIncomingLinkHostForTest({
 
 /// The single subscriber to the native incoming-link stream.
 ///
-/// Both products that arrive on `com.zcash.wallet/payment_uri` are dispatched
+/// All links that arrive on `com.zcash.wallet/payment_uri` are dispatched
 /// from here, because there is only one method-call handler to go around and
 /// because two independent listeners would each hand every link to their own
 /// parser — which is how a Gift Card link's mnemonic-bearing fragment ends up
@@ -2140,6 +2140,8 @@ Widget buildIncomingLinkHostForTest({
 /// * **payment request** (`zcash:`) — parks in `paymentUriPrefillProvider` and
 ///   drains through `decidePaymentUriDrain` into a card over the current
 ///   screen. Route-agnostic: it never navigates on delivery.
+/// * **voting request** — both URL forms share one pending request, then
+///   the wallet verifies the round and asks for approval.
 /// * **gift card** (`https://` on the Vizor origin) — queues in
 ///   `paymentLinkIntakeProvider` and navigates to `/payment-links`.
 /// * **vizor home** — brings an idle, unlocked wallet to `/home`. An active
@@ -2402,15 +2404,17 @@ class _IncomingLinkHostState extends ConsumerState<_IncomingLinkHost> {
           _showLinkToast((l) => l.votingRequestBusy);
           return;
         }
+        // A browser retry may deliver the same ballot under the other scheme.
+        final canonical = link.encode();
         if (_openingVote || _pendingVote != null) {
-          if (_pendingVote != raw && _activeVote != raw) {
+          if (_pendingVote != canonical && _activeVote != canonical) {
             _showLinkToast((l) => l.votingRequestBusy);
           }
           return;
         }
         final notice = _incomingEntry(IncomingLinkKind.votingRequest).notice;
         if (notice != null) _showIncomingLinkNotice(notice);
-        _pendingVote = raw;
+        _pendingVote = canonical;
         _voteExpiry = Timer(const Duration(minutes: 5), _clearVote);
         _drainVote();
       case IncomingPaymentRequestLink(:final raw):

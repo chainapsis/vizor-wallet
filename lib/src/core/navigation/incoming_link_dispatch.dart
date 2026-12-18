@@ -1,19 +1,10 @@
 /// The single classifier for everything the native runners hand to Dart on
 /// `com.zcash.wallet/payment_uri`.
 ///
-/// Three products arrive on one pipe: ZIP-321 `zcash:` payment requests (all
-/// five platforms) and Vizor voting and Gift Card `https://` deeplinks (Android and iOS —
-/// the desktop runners never register a handler for them). One classifier, one
-/// subscription, so a link can only ever be handled by one of them.
-///
-/// **The host check runs before the scheme check, and that order is load
-/// bearing.** A Gift Card link's fragment carries a 24-word mnemonic. Sending
-/// it to `Zip321PaymentRequest.parse` would put fragments of that link into a
-/// user-visible rejection message and into `log()`; testing the host first
-/// means an `https://` link on the Vizor origin can never reach either. An
-/// unrecognised path on that host classifies as [IncomingLinkUnknown], not as
-/// a payment request.
-///
+/// All runners deliver ZIP-321 payments and the voting-only Vizor scheme.
+/// iOS and Android also deliver verified HTTPS links. A Gift Card fragment
+/// can carry a mnemonic, so no unknown Vizor route may reach the payment
+/// parser or its diagnostics.
 /// [IncomingLinkUnknown] is silent by contract: the native side only forwards
 /// links it already matched, so anything that lands here is a shape we do not
 /// serve, and there is no user to apologise to.
@@ -62,14 +53,17 @@ const _zcashScheme = 'zcash';
 
 /// Classifies [raw] into exactly one product's intake path.
 ///
-/// See the library doc for why the host test comes first.
+/// Match the custom voting route before URI parsing can normalize its path.
+/// Keep all links on the Vizor HTTPS origin out of the payment parser.
 IncomingLinkTarget classifyIncomingLink(String raw) {
   final trimmed = raw.trim();
+  if (trimmed.startsWith(VizorDeepLink.votingSchemePrefix)) {
+    return IncomingVotingRequestLink(trimmed);
+  }
   final uri = Uri.tryParse(trimmed);
 
   if (uri != null) {
-    // Host first. Anything on the Vizor deeplink origin belongs to Vizor
-    // and stops here, recognised path or not.
+    // Unknown routes on the Vizor origin stop here too.
     switch (VizorDeepLink.routeFor(uri)) {
       case VizorDeepLinkRoute.home:
         return const IncomingVizorHomeLink();

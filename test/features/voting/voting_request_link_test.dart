@@ -64,6 +64,59 @@ void main() {
       );
     },
   );
+  String custom(String https) =>
+      https.replaceFirst(prefix, 'vizor://voting/open#v1=');
+
+  test('the custom scheme uses the same ballot and always shares HTTPS', () {
+    final raw = custom(valid);
+    final target = classifyIncomingLink(raw) as IncomingVotingRequestLink;
+    expect(target.raw, raw);
+    final parsed = VotingRequestLink.parse(target.raw)!;
+    expect(parsed.network, request.network);
+    expect(parsed.roundId, id);
+    expect(parsed.choices, request.choices);
+    expect(parsed.matches(round()), isTrue);
+    expect(parsed.encode(), valid);
+  });
+
+  test('the custom scheme only accepts the exact voting route', () {
+    for (final route in [
+      'vizor://wallet-link/v1',
+      'vizor://payment-links/open',
+      'vizor://voting.example/open',
+      'vizor://user@voting/open',
+      'vizor://voting:42/open',
+      'vizor://voting/open/',
+      'vizor://voting/other/../open',
+      'vizor://voting/%6fpen',
+      'vizor://voting/open?account=1',
+      'vizor:///voting/open',
+      'vizor://voting',
+    ]) {
+      final raw = custom(valid).replaceFirst('vizor://voting/open', route);
+      expect(
+        classifyIncomingLink(raw),
+        isA<IncomingLinkUnknown>(),
+        reason: route,
+      );
+      expect(VotingRequestLink.parse(raw), isNull, reason: route);
+    }
+  });
+
+  test('voting scheme cannot bypass version, size or payload checks', () {
+    for (final raw in [
+      custom(valid).replaceFirst('v1=', 'v2='),
+      '${custom(valid)}=',
+      '${custom(valid)}#extra',
+      'vizor://voting/open#v1=',
+      'vizor://voting/open#v1=${'x' * 2048}',
+      custom(link('[[1,0]]', extra: ',"account":"alice"')),
+      custom(link('[[1,0],[1,1]]')),
+    ]) {
+      expect(classifyIncomingLink(raw), isA<IncomingVotingRequestLink>());
+      expect(VotingRequestLink.parse(raw), isNull);
+    }
+  });
   test(
     'rejects untrusted origins, query parameters, malformed and oversized fragments',
     () {
