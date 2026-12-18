@@ -357,6 +357,7 @@ pub(super) fn register(
             account: id,
             flow: flow.into(),
             durable_id: durable,
+            branch: q.pczt.transaction_branch(),
             envelope: q.pczt.serialize(),
             funding: vec![],
             legacy: vec![],

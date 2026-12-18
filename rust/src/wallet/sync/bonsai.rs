@@ -30,7 +30,7 @@ use zcash_client_sqlite::wallet::pq_transparent::{
     IssuedReceiver, PqTransparentSync as BonsaiSync,
 };
 use zcash_keys::keys::UnifiedSpendingKey;
-use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction};
+use zcash_primitives::transaction::{fees::zip317::FeeRule, Transaction, TransactionBranch};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkConstants, Parameters},
     value::Zatoshis,
@@ -323,6 +323,8 @@ struct Request {
     account: AccountUuid,
     flow: String,
     durable_id: Uuid,
+    // The branch selected when the wallet built the reviewed payment.
+    branch: TransactionBranch,
     envelope: Vec<u8>,
     funding: Vec<Transaction>,
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
@@ -1376,6 +1378,7 @@ fn plan(
         account: id,
         flow: flow.into(),
         durable_id,
+        branch: quote.pczt.transaction_branch(),
         envelope: quote.pczt.serialize(),
         funding: std::mem::take(&mut source.funding),
         legacy: source.legacy,
@@ -1503,7 +1506,7 @@ pub(crate) fn propose_for_pool(
     pool: &str,
     url: Option<&str>,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    let payment = payment_branch(path, uuid, url)?;
+    let payment = payment_branch(url)?;
     if pool == "ironwood" {
         return shielded::propose_on_branch(path, uuid, to, amount, flow, payment);
     }
@@ -1515,11 +1518,7 @@ pub(crate) fn propose_for_pool(
     propose_with_source(path, uuid, to, amount, flow, funding, payment)
 }
 
-fn payment_branch(
-    path: &str,
-    uuid: &str,
-    url: Option<&str>,
-) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
+fn payment_branch(url: Option<&str>) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
     let Some(url) = url else {
         return Ok(zcash_protocol::consensus::BranchId::Nu8.into());
     };
@@ -1532,15 +1531,6 @@ fn payment_branch(
             |_| false,
         ))
         .map_err(error)?;
-    #[cfg(feature = "bonsai-hardware")]
-    if keystone::is_keystone(
-        &open_wallet_db_for_read(path, network)?,
-        keys::parse_account_uuid(uuid)?,
-    )? {
-        live.payment.require_device_support().map_err(error)?;
-    }
-    #[cfg(not(feature = "bonsai-hardware"))]
-    let _ = (path, uuid);
     Ok(live.payment)
 }
 
@@ -1955,20 +1945,29 @@ fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), Str
     Ok(())
 }
 
-// A reviewed envelope cannot be rewritten if the live branch or expiry window changed.
-fn check_reviewed_payment(
-    reviewed: &Pczt,
-    payment: &zcash_client_backend::proto::PaymentTarget,
-) -> Result<(), String> {
-    if reviewed.transaction_branch() != payment.branch()
-        || payment
-            .checked_expiry(reviewed.expiry_height())
-            .map_err(error)?
-            != reviewed.expiry_height()
-    {
-        return Err("Payment branch changed. Review a new payment.".into());
+impl Request {
+    fn reviewed_payment(&self, height: BlockHeight) -> Result<Pczt, String> {
+        Pczt::parse_on_branch(&self.envelope, &self.network, height, self.branch)
+            .map_err(|_| "Invalid reviewed payment".into())
     }
-    Ok(())
+
+    // A new branch or shorter expiry requires a new review. Never rewrite signing bytes.
+    fn checked_payment(
+        &self,
+        height: BlockHeight,
+        payment: &zcash_client_backend::proto::PaymentTarget,
+    ) -> Result<Pczt, String> {
+        let reviewed = self.reviewed_payment(height)?;
+        if self.branch != payment.branch()
+            || payment
+                .checked_expiry(reviewed.expiry_height())
+                .map_err(error)?
+                != reviewed.expiry_height()
+        {
+            return Err("Payment branch changed. Review a new payment.".into());
+        }
+        Ok(reviewed)
+    }
 }
 
 async fn execute_in_context(
@@ -2022,11 +2021,7 @@ async fn execute_in_context(
                 *on_drop = Some(RequestState::Ready);
                 return Err(SYNC_REQUIRED.into());
             }
-            // The durable request was already reviewed. A new ID or a shorter
-            // expiry needs a new quote, never a rewrite of its signing bytes.
-            let reviewed = Pczt::parse_on_branch(&r.envelope, &r.network, height, payment.branch())
-                .map_err(|_| "Invalid reviewed payment")?;
-            check_reviewed_payment(&reviewed, &payment)?;
+            let reviewed = r.checked_payment(height, &payment)?;
             let signed_pczt = sign(path, r, &db, index, height, reviewed)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
                 proposal_locks::require_active_session()?;
@@ -2038,7 +2033,7 @@ async fn execute_in_context(
                 }
                 db.store_signed_pq_transparent_payment_on_branch(
                     r.durable_id,
-                    payment.branch(),
+                    r.branch,
                     &signed_pczt,
                     &r.funding,
                 )

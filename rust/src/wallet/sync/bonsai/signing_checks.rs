@@ -93,6 +93,7 @@ mod tests {
             account: AccountUuid::from_uuid(Uuid::nil()),
             flow: "test-flow".into(),
             durable_id: Uuid::nil(),
+            branch: zcash_protocol::consensus::BranchId::Nu8.into(),
             envelope: Vec::new(),
             funding: Vec::new(),
             legacy: Vec::new(),
