@@ -3219,12 +3219,23 @@ void main() {
         await _flushRealAsync(tester);
         for (var round = 0; round < 2; round++) {
           expect(extras, isEmpty);
+          if (optIn && round == 0) {
+            rustApi.requestFailure = ApiWalletErrorCode.retryAfterRecovery;
+          }
           await tester.tap(find.text('Get signature'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('keystone-scan-route'));
           await tester.pumpAndSettle();
           await _flushRealAsync(tester);
           await tester.pumpAndSettle();
+          if (optIn && round == 0) {
+            expect(rustApi.discardCalls, isEmpty);
+            rustApi.requestFailure = null;
+            await tester.tap(find.text('Retry'));
+            await _flushRealAsync(tester);
+            await tester.pumpAndSettle();
+            expect(find.text('keystone-scan-route'), findsNothing);
+          }
         }
         expect(rustApi.texRequests, [_fakeSignatureBytes]);
         final signed = extras.last as KeystoneBroadcastArgs;
