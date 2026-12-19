@@ -279,6 +279,11 @@ String shieldPcztBroadcastStatusMessage(
     message: result.message,
   );
   if (result.status == 'broadcast_unknown') {
+    // A timeout and a rejection can both leave a saved transaction pending.
+    // Keep storage and recovery failures visible if persistence failed.
+    if (result.notices.any((notice) => notice.kind == 'stored_locally')) {
+      return l10n.homeShieldStatusUncertain;
+    }
     return detail ?? l10n.homeShieldBroadcastUnknown;
   }
   if (result.status == 'broadcasted_storage_failed') {

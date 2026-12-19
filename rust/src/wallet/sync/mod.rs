@@ -734,6 +734,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
         Mutex::new(ProposalStore {
             proposals: HashMap::new(),
             locks: HashMap::new(),
+            broadcasting: Default::default(),
             next_id: 1,
         })
     });
@@ -741,7 +742,42 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
     pub locks: HashMap<u64, StoredProposalLock>,
+    broadcasting: std::collections::HashSet<u64>,
     pub next_id: u64,
+}
+
+/// Only one completion may submit or clean up a proposal at a time. The
+/// wallet's writer reservation ends at transport handoff, but this claim
+/// spans the response and storage too. No mutex is held across an await.
+struct ProposalBroadcast(u64);
+
+impl ProposalBroadcast {
+    fn claim(id: u64, flow: &str) -> Result<(Self, StoredProposalLock), String> {
+        proposal_locks::require_active_session()?;
+        let mut store = PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock error: {e}"))?;
+        let lock = store
+            .locks
+            .get(&id)
+            .ok_or("Proposal input lock not found")?;
+        if lock.send_flow_id != flow {
+            return Err("Send flow mismatch".into());
+        }
+        let lock = lock.clone();
+        if !store.broadcasting.insert(id) {
+            return Err("Proposal broadcast already in progress".into());
+        }
+        Ok((Self(id), lock))
+    }
+}
+
+impl Drop for ProposalBroadcast {
+    fn drop(&mut self) {
+        if let Ok(mut store) = PROPOSAL_STORE.lock() {
+            store.broadcasting.remove(&self.0);
+        }
+    }
 }
 
 pub(super) fn consume_stored_proposal(

@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/home/services/transparent_shielding_service.dart';
+
 import '../../support/test_l10n.dart';
+
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 void main() {
@@ -40,6 +42,28 @@ void main() {
       expect(message, contains('Check Activity'));
     });
   });
+
+  test(
+    'an uncertain Keystone shield still reports a local storage failure',
+    () {
+      expect(
+        shieldPcztBroadcastStatusMessage(
+          testL10n,
+          const rust_sync.ExtractAndBroadcastPcztResult(
+            txid: 'txid',
+            status: 'broadcast_unknown',
+            notices: [
+              rust_sync.BroadcastNotice(
+                kind: 'storage_failed',
+                detail: 'disk full',
+              ),
+            ],
+          ),
+        ),
+        testL10n.broadcastNoticeStorageFailed('disk full'),
+      );
+    },
+  );
 
   test('a Keystone shield the upgrade expired shows the hold copy', () {
     expect(

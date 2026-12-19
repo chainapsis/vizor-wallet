@@ -40,6 +40,7 @@ use tonic::transport::Channel;
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, LightdInfo,
 };
+use zcash_primitives::block::BlockHash;
 use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
 
 use crate::wallet::network::{
@@ -219,29 +220,49 @@ pub(crate) async fn resolve_send_network_with_client(
     .await
 }
 
+/// Resolve without the transaction tip cache. Public shielding also requires
+/// the block identity at the resolved height, even on servers that omit it.
 pub(crate) async fn resolve_fresh_send_network_with_client(
     client: &mut CompactTxStreamerClient<Channel>,
     lightwalletd_url: &str,
     network: WalletNetwork,
     scope: TipRequestScope,
+    require_hash: bool,
     before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
-) -> Result<ResolvedSendNetwork, SyncError> {
+) -> Result<(ResolvedSendNetwork, Option<BlockHash>), SyncError> {
     let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
-    if eligible.is_empty() {
+    let (resolved, hash) = if eligible.is_empty() {
         let tip =
             get_latest_block_recorded(client, lightwalletd_url, network, scope, || false).await?;
-        return base_resolved(network, tip.height);
-    }
-    resolve_with_policy(
-        client,
-        lightwalletd_url,
-        network,
-        scope,
-        &eligible,
-        before_upgrade,
-        None,
-    )
-    .await
+        (base_resolved(network, tip.height)?, tip.hash)
+    } else {
+        // GetLightdInfo supplies a height but no block hash.
+        let resolved = resolve_with_policy(
+            client,
+            lightwalletd_url,
+            network,
+            scope,
+            &eligible,
+            before_upgrade,
+            None,
+        )
+        .await?;
+        (resolved, Vec::new())
+    };
+    let hash = if !require_hash {
+        None
+    } else if hash.is_empty() {
+        scope.ensure_current(|| false)?;
+        let hash = super::get_compact_block_hash(client, resolved.tip_height.into()).await?;
+        scope.ensure_current(|| false)?;
+        Some(hash)
+    } else {
+        Some(
+            BlockHash::try_from_slice(&hash)
+                .ok_or_else(|| SyncError::net("Malformed chain tip hash"))?,
+        )
+    };
+    Ok((resolved, hash))
 }
 
 async fn resolve_with_policy(

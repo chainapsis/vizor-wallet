@@ -1160,3 +1160,248 @@ mod private_transparent_policy {
             .is_err());
     }
 }
+
+/// Reproduce the interval between updating the public chain tip and learning
+/// a competing spend from address history. Only the loopback server sees a send.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keystone_shielding_while_spend_history_is_pending() {
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    use ::transparent::keys::NonHardenedChildIndex;
+    use pczt::roles::signer::Signer;
+    use secrecy::ExposeSecret;
+    use zcash_client_sqlite::wallet::commitment_tree::Error;
+    use zcash_keys::keys::UnifiedSpendingKey;
+    use zip32::fingerprint::SeedFingerprint;
+
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let network = WalletNetwork::Main;
+    let height = 3_688_496u32;
+    let tip = BlockHeight::from_u32(height);
+    let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+    let usk = UnifiedSpendingKey::from_seed(&network, seed.expose_secret(), zip32::AccountId::ZERO)
+        .unwrap();
+    let key = usk
+        .transparent()
+        .derive_external_secret_key(NonHardenedChildIndex::ZERO)
+        .unwrap();
+    let address = TransparentAddress::from_pubkey(&key.public_key());
+    let funding = legacy_transaction(OutPoint::new([1; 32], 0), address, 1_000_000);
+    let outpoint = OutPoint::new(*funding.txid().as_ref(), 0);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    let _public = enhancement::test_mode::set(
+        path,
+        zcash_client_backend::data_api::transparent_ledger::TransparentLedgerMode::Public,
+    );
+    let (uuid, _) = keys::import_hardware_account(
+        path,
+        network,
+        "Keystone",
+        &usk.to_unified_full_viewing_key().encode(&network).unwrap(),
+        &SeedFingerprint::from_seed(seed.expose_secret())
+            .unwrap()
+            .to_bytes(),
+        0,
+        Some(u64::from(height - 200)),
+        keys::HardwareSignerKind::Keystone,
+    )
+    .unwrap();
+    let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
+    db.update_chain_tip(tip - 1).unwrap();
+    db.with_sapling_tree_mut::<_, _, ShardTreeError<Error>>(|tree| tree.checkpoint(tip - 1))
+        .unwrap();
+    db.with_orchard_tree_mut::<_, _, ShardTreeError<Error>>(|tree| tree.checkpoint(tip - 1))
+        .unwrap();
+    db.with_ironwood_tree_mut::<_, _, ShardTreeError<Error>>(|tree| tree.checkpoint(tip - 1))
+        .unwrap();
+    store_transparent_outputs(&mut db, &[downloaded(&uuid, &funding, height - 100)]).unwrap();
+    decrypt_and_store_transaction(&network, &mut db, &funding, Some(tip - 100)).unwrap();
+
+    // The UTXO stream is empty. The wallet can't yet distinguish an
+    // omitted output from one spent elsewhere in the new block.
+    db.update_chain_tip(tip).unwrap();
+    let mut lwd = CapturingLwd::start_for_broadcast(u64::from(height)).await;
+    let mut received = false;
+    refresh_utxos(
+        &mut lwd.client,
+        &mut WalletDbReader::new(path),
+        &mut db,
+        network,
+        enhancement::EnhancementPolicy::for_preference(network, false),
+        tip,
+        TransparentAccountSelection::All,
+        None,
+        &mut received,
+        None,
+        &|| false,
+    )
+    .await
+    .unwrap();
+    assert!(!received);
+    assert!(lwd.count("/GetAddressUtxosStream") > 0);
+    let request = db
+        .transaction_data_requests()
+        .unwrap()
+        .into_iter()
+        .find_map(|request| match request {
+            TransactionDataRequest::TransactionsInvolvingAddress(r)
+                if r.address() == address && r.block_range_start() == tip =>
+            {
+                Some(r)
+            }
+            _ => None,
+        })
+        .expect("the selected output still needs a spend check");
+    let status = sync::get_shield_transparent_status(path, network, &uuid).unwrap();
+    assert!(!status.can_shield);
+    assert!(status.reason.contains("sync"), "{}", status.reason);
+    let error = sync::create_shield_transparent_pczt(path, &lwd.url, network, &uuid, "pending")
+        .await
+        .err()
+        .unwrap();
+    assert!(error.message.contains("sync"), "{error}");
+
+    // Even completed history needs the scanned block to establish which chain we saw.
+    db.notify_address_checked(request, tip).unwrap();
+    let missing = sync::create_shield_transparent_pczt(path, &lwd.url, network, &uuid, "unscanned")
+        .await
+        .err()
+        .expect("the wallet has not scanned this block yet");
+    assert!(missing.message.contains("sync"), "{missing}");
+    let record_block = |height: u32| {
+        open_wallet_raw_conn_with_timeout(path, SYNC_DB_BUSY_TIMEOUT)
+            .unwrap()
+            .execute(
+                "INSERT INTO blocks(height, hash, time, sapling_tree) VALUES (?1, zeroblob(32), 0, X'')",
+                [height],
+            )
+            .unwrap();
+    };
+    record_block(height);
+    assert!(
+        sync::get_shield_transparent_status(path, network, &uuid)
+            .unwrap()
+            .can_shield
+    );
+    let advanced = CapturingLwd::start_for_broadcast(u64::from(height + 1)).await;
+    let error = sync::create_shield_transparent_pczt(path, &advanced.url, network, &uuid, "behind")
+        .await
+        .err()
+        .unwrap();
+    assert!(error.message.contains("sync"), "{error}");
+
+    let fork = CapturingLwd::start_at_tip(u64::from(height), [1; 32]).await;
+    super::record_latest_block(
+        &fork.url,
+        network,
+        zcash_client_backend::proto::service::BlockId {
+            height: u64::from(height),
+            hash: vec![0; 32],
+        },
+    );
+    let error = sync::create_shield_transparent_pczt(path, &fork.url, network, &uuid, "fork")
+        .await
+        .err()
+        .expect("a different block at the same height must stop signing");
+    assert!(error.message.contains("sync"), "{error}");
+
+    let (held, gate) = CapturingLwd::start_for_held_broadcast(u64::from(height + 1)).await;
+    for (proposal_server, submit_server) in [(&lwd, &fork), (&lwd, &advanced), (&advanced, &held)] {
+        let proposal = sync::create_shield_transparent_pczt(
+            path,
+            &proposal_server.url,
+            network,
+            &uuid,
+            "shield",
+        )
+        .await
+        .unwrap();
+        let pczt = pczt::Pczt::parse(&proposal.pczt_bytes).unwrap();
+        assert_eq!(pczt.transparent().inputs().len(), 1);
+        assert_eq!(
+            *pczt.transparent().inputs()[0].prevout_txid(),
+            *outpoint.hash()
+        );
+        assert_eq!(
+            *pczt.transparent().inputs()[0].prevout_index(),
+            outpoint.n()
+        );
+        let redacted = sync::redact_pczt_for_signer(&proposal.pczt_bytes).unwrap();
+        let mut signer = Signer::new(pczt::Pczt::parse(&redacted).unwrap()).unwrap();
+        signer.sign_transparent(0, &key).unwrap();
+        let signatures = [signer.finish().serialize().unwrap()];
+        let proofs = [sync::add_proofs_to_pczt(&proposal.pczt_bytes, None, None).unwrap()];
+
+        let submit = |url| {
+            sync::store_and_broadcast_signed_pczts_for_proposal(
+                path,
+                url,
+                network,
+                proposal.proposal_id,
+                "shield",
+                &proofs,
+                &signatures,
+                None,
+                None,
+            )
+        };
+        if submit_server.url != held.url {
+            let error = submit(&submit_server.url)
+                .await
+                .err()
+                .expect("a changed tip during signing needs a fresh spend check");
+            assert!(error.message.contains("sync"), "{error}");
+            assert_eq!(submit_server.count("/SendTransaction"), 0);
+            if submit_server.url == fork.url {
+                continue;
+            }
+
+            // A positive refresh at the new tip enables a fresh proposal.
+            db.update_chain_tip(tip + 1).unwrap();
+            record_block(height + 1);
+            store_transparent_outputs(&mut db, &[downloaded(&uuid, &funding, height - 100)])
+                .unwrap();
+            assert!(
+                sync::get_shield_transparent_status(path, network, &uuid)
+                    .unwrap()
+                    .can_shield
+            );
+        } else {
+            // The first RPC has left the wallet but its response is pending.
+            // A second submission against a newer tip cannot release its inputs.
+            let newer = CapturingLwd::start_for_broadcast(u64::from(height + 2)).await;
+            let duplicate = async {
+                tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while held.count("/SendTransaction") == 0 {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("the server received the first submission");
+                let error = submit(&newer.url)
+                    .await
+                    .err()
+                    .expect("duplicate submission");
+                assert!(error.message.contains("already in progress"), "{error}");
+                assert!(newer.requests().is_empty());
+                assert!(
+                    !sync::get_shield_transparent_status(path, network, &uuid)
+                        .unwrap()
+                        .can_shield
+                );
+                gate.notify_one();
+            };
+            let (result, ()) = tokio::join!(submit(&held.url), duplicate);
+            assert_eq!(result.unwrap().status, "broadcasted");
+            assert_eq!(held.count("/SendTransaction"), 1);
+            assert!(
+                !sync::get_shield_transparent_status(path, network, &uuid)
+                    .unwrap()
+                    .can_shield
+            );
+        }
+    }
+}
