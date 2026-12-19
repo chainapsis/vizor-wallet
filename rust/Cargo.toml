@@ -305,17 +305,17 @@ bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 
 # Use one wallet-libraries revision across the wallet, voting and PIR dependencies.
 [patch.crates-io]
-zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
-zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "10209b53c1d8d87cc185f1a1d988c92edf4b4506" }

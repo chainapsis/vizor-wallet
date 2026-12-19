@@ -296,6 +296,10 @@ class SyncState {
   /// confirmations, by transaction, as of the same balance read.
   final PendingSpendable pendingSpendable;
   final bool canShieldTransparentBalance;
+
+  /// Shield is unavailable only until the wallet sees its transparent coins
+  /// still unspent at the latest block.
+  final bool shieldTransparentCatchingUp;
   final BigInt shieldTransparentFee;
   final BigInt shieldTransparentAmount;
 
@@ -515,6 +519,7 @@ class SyncState {
     rust_sync.WalletBalance? balance,
     List<rust_sync.TransactionInfo>? fetchedRecentTransactions,
     bool? canShieldTransparentBalance,
+    bool? shieldTransparentCatchingUp,
     BigInt? shieldTransparentFee,
     BigInt? shieldTransparentAmount,
     required bool syncComplete,
@@ -585,6 +590,9 @@ class SyncState {
       canShieldTransparentBalance: hasAuthoritativeBalance
           ? canShieldTransparentBalance ?? this.canShieldTransparentBalance
           : this.canShieldTransparentBalance,
+      shieldTransparentCatchingUp: hasAuthoritativeBalance
+          ? shieldTransparentCatchingUp ?? this.shieldTransparentCatchingUp
+          : this.shieldTransparentCatchingUp,
       shieldTransparentFee: hasAuthoritativeBalance
           ? shieldTransparentFee ?? this.shieldTransparentFee
           : this.shieldTransparentFee,
@@ -668,6 +676,7 @@ class SyncState {
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
     this.canShieldTransparentBalance = false,
+    this.shieldTransparentCatchingUp = false,
     BigInt? shieldTransparentFee,
     BigInt? shieldTransparentAmount,
     BigInt? spendableBalance,
@@ -796,6 +805,7 @@ class SyncState {
     BigInt? ironwoodPendingBalance,
     PendingSpendable? pendingSpendable,
     bool? canShieldTransparentBalance,
+    bool? shieldTransparentCatchingUp,
     BigInt? shieldTransparentFee,
     BigInt? shieldTransparentAmount,
     BigInt? spendableBalance,
@@ -894,6 +904,8 @@ class SyncState {
       pendingSpendable: pendingSpendable ?? this.pendingSpendable,
       canShieldTransparentBalance:
           canShieldTransparentBalance ?? this.canShieldTransparentBalance,
+      shieldTransparentCatchingUp:
+          shieldTransparentCatchingUp ?? this.shieldTransparentCatchingUp,
       shieldTransparentFee: shieldTransparentFee ?? this.shieldTransparentFee,
       shieldTransparentAmount:
           shieldTransparentAmount ?? this.shieldTransparentAmount,
@@ -985,6 +997,7 @@ class SyncState {
       transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
       transparentLastKnownBalance: homeBalances.transparent,
       canShieldTransparentBalance: false,
+      shieldTransparentCatchingUp: false,
       totalBalance: total,
       displayTotalBalance: total,
     );
@@ -2654,6 +2667,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         pendingSpendable: scopedPrev?.pendingSpendable,
         canShieldTransparentBalance:
             carried?.canShieldTransparentBalance ?? false,
+        shieldTransparentCatchingUp:
+            carried?.shieldTransparentCatchingUp ?? false,
         shieldTransparentFee: scopedPrev?.shieldTransparentFee,
         shieldTransparentAmount: scopedPrev?.shieldTransparentAmount,
         spendableBalance: scopedPrev?.spendableBalance,
@@ -3094,6 +3109,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         pendingSpendable: scopedPrev?.pendingSpendable,
         canShieldTransparentBalance:
             scopedPrev?.canShieldTransparentBalance ?? false,
+        shieldTransparentCatchingUp:
+            scopedPrev?.shieldTransparentCatchingUp ?? false,
         shieldTransparentFee: scopedPrev?.shieldTransparentFee,
         shieldTransparentAmount: scopedPrev?.shieldTransparentAmount,
         spendableBalance: scopedPrev?.spendableBalance,
@@ -3238,6 +3255,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         pendingSpendable: scopedPrev?.pendingSpendable,
         canShieldTransparentBalance:
             scopedPrev?.canShieldTransparentBalance ?? false,
+        shieldTransparentCatchingUp:
+            scopedPrev?.shieldTransparentCatchingUp ?? false,
         shieldTransparentFee: scopedPrev?.shieldTransparentFee,
         shieldTransparentAmount: scopedPrev?.shieldTransparentAmount,
         spendableBalance: scopedPrev?.spendableBalance,
@@ -4256,6 +4275,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     BigInt? spendable;
     BigInt? total;
     bool? canShieldTransparentBalance;
+    bool? shieldTransparentCatchingUp;
     BigInt? shieldTransparentFee;
     BigInt? shieldTransparentAmount;
     rust_sync.WalletBalance? fetchedBalance;
@@ -4361,6 +4381,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       );
       if (shieldStatus != null) {
         canShieldTransparentBalance = shieldStatus.canShield;
+        shieldTransparentCatchingUp = shieldStatus.catchingUp;
         shieldTransparentFee = shieldStatus.fee;
         shieldTransparentAmount = shieldStatus.amount;
       }
@@ -4403,6 +4424,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         balance: useFetchedBalance ? fetchedBalance : null,
         recentTransactions: useFetchedRecentTxs ? recentTxs : null,
         canShieldTransparentBalance: canShieldTransparentBalance,
+        shieldTransparentCatchingUp: shieldTransparentCatchingUp,
         shieldTransparentFee: shieldTransparentFee,
         shieldTransparentAmount: shieldTransparentAmount,
       );
@@ -4621,6 +4643,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                   carriedPrev?.canShieldTransparentBalance ??
                   false
             : carriedPrev?.canShieldTransparentBalance ?? false,
+        shieldTransparentCatchingUp: useFetchedBalance
+            ? shieldTransparentCatchingUp ??
+                  carriedPrev?.shieldTransparentCatchingUp ??
+                  false
+            : carriedPrev?.shieldTransparentCatchingUp ?? false,
         shieldTransparentFee: useFetchedBalance
             ? shieldTransparentFee ?? carriedPrev?.shieldTransparentFee
             : carriedPrev?.shieldTransparentFee,
@@ -4718,6 +4745,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     rust_sync.WalletBalance? balance,
     List<rust_sync.TransactionInfo>? recentTransactions,
     bool? canShieldTransparentBalance,
+    bool? shieldTransparentCatchingUp,
     BigInt? shieldTransparentFee,
     BigInt? shieldTransparentAmount,
   }) {
@@ -4741,6 +4769,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         balance: balance,
         fetchedRecentTransactions: recentTransactions,
         canShieldTransparentBalance: canShieldTransparentBalance,
+        shieldTransparentCatchingUp: shieldTransparentCatchingUp,
         shieldTransparentFee: shieldTransparentFee,
         shieldTransparentAmount: shieldTransparentAmount,
         syncComplete: syncComplete,
@@ -5446,6 +5475,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final next = current.withFetchedAccountData(
       balance: balance,
       canShieldTransparentBalance: balance == null ? null : false,
+      shieldTransparentCatchingUp: balance == null ? null : false,
       shieldTransparentFee: balance == null ? null : BigInt.zero,
       shieldTransparentAmount: balance == null ? null : BigInt.zero,
       syncComplete: syncComplete,
@@ -5599,6 +5629,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     state = AsyncData(
       current.copyWith(
         canShieldTransparentBalance: status.canShield,
+        shieldTransparentCatchingUp: status.catchingUp,
         shieldTransparentFee: status.fee,
         shieldTransparentAmount: status.amount,
       ),
@@ -5671,7 +5702,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     );
   }
 
-  Future<({bool canShield, BigInt fee, BigInt amount})?>
+  Future<({bool canShield, bool catchingUp, BigInt fee, BigInt amount})?>
   _getShieldTransparentStatus({
     required String dbPath,
     required String network,
@@ -5679,7 +5710,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required BigInt transparentBalance,
   }) async {
     if (transparentBalance <= BigInt.zero) {
-      return (canShield: false, fee: BigInt.zero, amount: BigInt.zero);
+      return (
+        canShield: false,
+        catchingUp: false,
+        fee: BigInt.zero,
+        amount: BigInt.zero,
+      );
     }
 
     try {
@@ -5690,6 +5726,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       );
       return (
         canShield: status.canShield,
+        catchingUp: status.catchingUp,
         fee: status.feeZatoshi,
         amount: status.shieldedZatoshi,
       );

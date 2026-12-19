@@ -1569,6 +1569,13 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
             assert_eq!(row.tx_kind, "vault_deposit");
             assert_eq!(row.display_amount, amount);
+            // A sync's spend search would see the restored change unspent through the tip.
+            write
+                .execute(
+                    "UPDATE transparent_received_outputs SET max_observed_unspent_height = 20",
+                    [],
+                )
+                .unwrap();
             let (remaining, fee) =
                 quote_transparent(restored.path(), &restored.uuid, &restored.address, None)
                     .unwrap();

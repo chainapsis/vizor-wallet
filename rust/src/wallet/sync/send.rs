@@ -696,6 +696,9 @@ pub(crate) struct ShieldTransparentStatus {
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub reason: String,
+    /// Shielding fails only because the coins have not yet been observed
+    /// unspent through the wallet's latest block. A later sync restores it.
+    pub catching_up: bool,
 }
 
 pub(crate) struct ShieldTransparentPcztResult {
@@ -1588,6 +1591,7 @@ pub(crate) fn get_shield_transparent_status(
             fee_zatoshi: 0,
             shielded_zatoshi: 0,
             reason: "Ledger transparent recovery is incomplete".into(),
+            catching_up: false,
         });
     }
 
@@ -1597,13 +1601,31 @@ pub(crate) fn get_shield_transparent_status(
             fee_zatoshi: proposal_fee_zatoshi(&proposal),
             shielded_zatoshi: proposal_shielded_zatoshi(&proposal),
             reason: String::new(),
+            catching_up: false,
         }),
-        Err(reason) => Ok(ShieldTransparentStatus {
-            can_shield: false,
-            fee_zatoshi: 0,
-            shielded_zatoshi: 0,
-            reason: reason.message,
-        }),
+        Err(reason) => {
+            // Only a public handle reads freshness, so this read-only rebuild
+            // succeeds only when stale coins are all that blocked shielding.
+            let public = sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
+                == TransparentLedgerMode::Public;
+            db.set_public_input_freshness(false);
+            let catching_up = public
+                && build_shielding_proposal(
+                    &mut db,
+                    db_path,
+                    network,
+                    account_id,
+                    shielding_threshold,
+                )
+                .is_ok();
+            Ok(ShieldTransparentStatus {
+                can_shield: false,
+                fee_zatoshi: 0,
+                shielded_zatoshi: 0,
+                reason: reason.message,
+                catching_up,
+            })
+        }
     }
 }
 
