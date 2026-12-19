@@ -81,7 +81,10 @@ the existing address-based spend detection and does not change server RPCs.
 
 Enhancement coalesces identical, overlapping, and adjacent bounded history
 requests for the same address when their filters and scheduling constraints
-match. The merged range is split at the backend's existing expiry-window bound.
+match. The backend asks for one expiry window per coin and pass; `through_tip`
+extends each bounded search to the wallet's tip, so a wallet that was offline
+catches up in one pass. A public transparent coin cannot be spent before then.
+Ranges over 100,000 blocks are split.
 Unbounded requests retain their existing skipped behavior. Distinct addresses
 have up to four streams in flight; each address advances in height order only
 after its current stream has ended and all transactions and completion have been

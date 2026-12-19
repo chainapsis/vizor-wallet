@@ -1753,6 +1753,9 @@ pub struct ShieldTransparentStatus {
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub reason: String,
+    /// Shielding waits only for the wallet to observe its transparent coins
+    /// unspent through the latest block; a later sync restores it.
+    pub catching_up: bool,
 }
 
 pub struct ShieldTransparentPcztResult {
@@ -3395,6 +3398,7 @@ pub fn get_shield_transparent_status(
             fee_zatoshi: r.fee_zatoshi,
             shielded_zatoshi: r.shielded_zatoshi,
             reason: r.reason,
+            catching_up: r.catching_up,
         })
     })
 }

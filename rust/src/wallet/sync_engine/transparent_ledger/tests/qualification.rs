@@ -32,7 +32,9 @@ use crate::wallet::sync::{get_shield_transparent_status, get_transaction_history
 use crate::wallet::sync::{TransactionFeeState, TransparentStopReason};
 use crate::wallet::sync_engine::enhancement::EnhancementSession;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
-use crate::wallet::sync_engine::transparent_recovery_tests::{downloaded, legacy_transaction};
+use crate::wallet::sync_engine::transparent_recovery_tests::{
+    downloaded, legacy_transaction, store_at_tip,
+};
 use crate::wallet::sync_engine::{
     ephemeral_checks, ledger_discovery, refresh_utxos, store_transparent_outputs,
     transparent_followup, TransparentAccountSelection, WalletDbReader,
@@ -98,7 +100,7 @@ fn store_publicly(
     tx: &Transaction,
     height: u32,
 ) {
-    store_transparent_outputs(db, &[downloaded(uuid, tx, height)]).unwrap();
+    store_at_tip(db, &[downloaded(uuid, tx, height)]);
     store_payload(db, network, tx, height);
 }
 
@@ -1342,4 +1344,32 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         !std::path::Path::new(&path).exists(),
         "no wallet was created"
     );
+}
+
+/// Under public authority a coin is shielded only once it was seen unspent
+/// through the latest block. A block that lands first leaves Shield waiting,
+/// and saying so, until a refresh at the new tip sees the coin again.
+#[test]
+fn public_shielding_waits_until_the_coin_is_seen_at_the_latest_block() {
+    let (mut wallet, tx) = legacy_wallet();
+    checkpoint_trees(&mut wallet, TIP);
+    assert!(can_shield(&wallet).0);
+
+    scan(&wallet.path, wallet.birthday, TIP + 1, TIP + 1, 0);
+    checkpoint_trees(&mut wallet, TIP + 1);
+    let status = get_shield_transparent_status(&wallet.path, NETWORK, &wallet.uuid).unwrap();
+    assert!(
+        !status.can_shield && status.catching_up,
+        "{}",
+        status.reason
+    );
+
+    store_transparent_outputs(
+        &mut wallet.db,
+        &[downloaded(&wallet.uuid, &tx, LEGACY_HEIGHT)],
+        BlockHeight::from_u32(TIP + 1),
+    )
+    .unwrap();
+    let (can_shield, reason) = can_shield(&wallet);
+    assert!(can_shield, "{reason}");
 }

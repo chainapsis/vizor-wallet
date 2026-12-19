@@ -347,7 +347,7 @@ needs a dedicated design; there is no automatic public fallback.
 TransactionsInvolvingAddress
            |
            v
-plan and coalesce bounded ranges
+extend to the tip, coalesce, split long ranges
            |
            v
 GetTaddressTxids stream
@@ -361,6 +361,10 @@ stream reaches EOF
            v
 notify_address_checked(end - 1)
 ```
+
+The backend asks for one expiry window per coin and pass. `through_tip` extends
+each bounded search to the wallet's tip, so one pass catches up after any time
+offline; ranges over 100,000 blocks are split and acknowledged one at a time.
 
 A range is acknowledged only after every streamed transaction has been stored
 and the stream has completed. Decode, storage, transport, or completion-write
