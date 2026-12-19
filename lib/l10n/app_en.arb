@@ -3269,8 +3269,8 @@
   "@homeShieldStatusUncertain": {
     "description": "Warning on the Keystone and Ledger shield dialogs when the outcome of the broadcast is unclear."
   },
-  "homeShieldWaitingForCatchUp": "Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
-  "@homeShieldWaitingForCatchUp": {
+  "homeShieldWaitingForPrivateRecovery": "Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
+  "@homeShieldWaitingForPrivateRecovery": {
     "description": "Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry."
   },
   "homeShieldingBalance": "Shielding your balance…",

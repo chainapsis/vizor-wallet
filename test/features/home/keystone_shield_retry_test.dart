@@ -85,7 +85,7 @@ void main() {
 
     expect(api.broadcasts, [_signature]);
     expect(
-      find.text(testL10n.homeShieldWaitingForCatchUp),
+      find.text(testL10n.homeShieldWaitingForPrivateRecovery),
       findsOneWidget,
     );
     final retry = find.text('Try again');
@@ -134,7 +134,7 @@ void main() {
     expect(api.broadcasts, [_signature]);
     expect(find.text('Try again'), findsNothing);
     expect(
-      find.text(testL10n.homeShieldWaitingForCatchUp),
+      find.text(testL10n.homeShieldWaitingForPrivateRecovery),
       findsNothing,
     );
     expect(find.text('Back to Wallet'), findsOneWidget);

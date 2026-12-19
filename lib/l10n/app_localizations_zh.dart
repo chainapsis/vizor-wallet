@@ -2360,7 +2360,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeShieldStatusUncertain => '隐私转换交易的状态不确定。重试前请先查看活动记录。';
 
   @override
-  String get homeShieldWaitingForCatchUp =>
+  String get homeShieldWaitingForPrivateRecovery =>
       'Vizor 正在同步最新区块。请稍后重试，Keystone 签名已保留。';
 
   @override

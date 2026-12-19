@@ -2478,7 +2478,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The shield transaction status is uncertain. Check activity before trying again.';
 
   @override
-  String get homeShieldWaitingForCatchUp =>
+  String get homeShieldWaitingForPrivateRecovery =>
       'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
 
   @override

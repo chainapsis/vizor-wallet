@@ -211,8 +211,7 @@ pub(crate) fn open_wallet_db_readonly_with_timeout(
 /// it even when this build selects a weaker mode: the library resolves every
 /// read under the durable policy, including one applied after the handle
 /// opened. Under a public mode, a transparent coin is an input only once it
-/// was observed unspent through the block before the target, so a coin spent
-/// elsewhere while the wallet was not looking is never offered.
+/// was observed unspent through the block before the target.
 fn wallet_db(conn: rusqlite::Connection, db_path: &str, network: WalletNetwork) -> WalletDatabase {
     WalletDb::from_connection(conn, network, SystemClock, OsRng)
         .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))

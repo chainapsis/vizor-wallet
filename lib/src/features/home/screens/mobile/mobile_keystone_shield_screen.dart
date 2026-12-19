@@ -469,7 +469,7 @@ class _MobileKeystoneShieldScreenState
       if (isHardwareBroadcastRetryable(e)) {
         setState(() {
           _stage = _ShieldSignStage.failed;
-          _error = context.l10n.homeShieldWaitingForCatchUp;
+          _error = context.l10n.homeShieldWaitingForPrivateRecovery;
           _retrySignatures = signatures;
         });
         return;

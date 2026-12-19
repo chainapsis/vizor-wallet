@@ -4290,7 +4290,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
-  String get homeShieldWaitingForCatchUp;
+  String get homeShieldWaitingForPrivateRecovery;
 
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
   ///

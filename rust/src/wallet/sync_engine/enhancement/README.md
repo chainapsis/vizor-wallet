@@ -366,10 +366,8 @@ A range is acknowledged only after every streamed transaction has been stored
 and the stream has completed. Decode, storage, transport, or completion-write
 failure leaves the range retryable.
 
-librustzcash asks one piece (the expiry delta plus one) per output per pass.
-A range that stops short of the tip is extended toward it by up to 32 pieces
-(about a day of blocks), read in order, so outputs last checked days ago
-catch up in a few checkpoints rather than one piece per block.
+A range that stops short of the tip is extended toward it first
+(`address_history::extend_toward_tip`).
 
 Fee enrichment is best effort after transaction ingestion. Only wallet-funded transactions are selected. Transparent input values come
 from wallet outputs or locally stored parent transactions; missing values leave

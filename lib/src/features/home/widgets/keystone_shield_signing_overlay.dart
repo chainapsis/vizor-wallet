@@ -308,7 +308,7 @@ class _KeystoneShieldSigningOverlayState
       if (isHardwareBroadcastRetryable(e)) {
         setState(() {
           _phase = _KeystoneShieldPhase.failed;
-          _error = context.l10n.homeShieldWaitingForCatchUp;
+          _error = context.l10n.homeShieldWaitingForPrivateRecovery;
           _retrySignatures = signatures;
         });
         return;

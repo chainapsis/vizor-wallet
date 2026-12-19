@@ -1968,10 +1968,7 @@ async fn store_and_broadcast_pczts_inner(
                     }
                 }
             };
-            let earlier = prepared[..index]
-                .iter()
-                .map(|p| &p.extracted.tx)
-                .collect::<Vec<_>>();
+            let earlier = &batch[..index];
             if newly_broadcasted == 0 && mined_count == 0 {
                 // A block that lands while the device signs leaves private
                 // recovery behind the wallet's tip for a moment. Wait for it
@@ -1981,7 +1978,7 @@ async fn store_and_broadcast_pczts_inner(
                     db_path,
                     network,
                     &item.extracted.tx,
-                    &earlier,
+                    earlier,
                     latest_height,
                 )
                 .await
@@ -2010,7 +2007,7 @@ async fn store_and_broadcast_pczts_inner(
                 db_path,
                 network,
                 &item.extracted.tx,
-                &earlier,
+                earlier,
                 latest_height,
                 |dispatched| async move {
                     if first_submission {

@@ -1141,13 +1141,11 @@ up to 30 s (`CATCH_UP_WAIT`) for it, and a busy wallet DB is waited out the
 same way. If it still cannot dispatch, the refusal is retryable and the caller
 keeps the signed transaction rather than releasing it. Under a public policy
 every wallet handle admits a transparent coin only once it was observed unspent
-through the block before the target (`with_public_input_freshness`). The target
-follows the tip of the wallet's last sync, so hardware broadcasts check again at
-the network tip. A software shield does not, and a coin spent in a block the
-wallet has not synced yet still reaches the node, which rejects it. A block that
-lands while the device signs gives the same `CatchingUp` wait until the spend
-search sees the inputs at it, and Home's transparent row says why Shield is
-missing meanwhile. Under Private queries,
+through the block before the target (`with_public_input_freshness`). Hardware
+broadcasts check again at the network tip, with the same `CatchingUp` wait. A
+software shield targets the tip of the wallet's last sync, so a coin spent in a
+block the wallet has not synced still reaches the node, which rejects it. Under
+Private queries,
 Ledger accounts recover privately from their stored birthday like other
 accounts (`docs/ledger/transparent-recovery.md`). A birthday later than the
 account's first activity can omit earlier transparent history; existing public

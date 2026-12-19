@@ -49,7 +49,10 @@ use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::BlockHeight;
 
 use crate::wallet::{
-    db::{open_wallet_raw_conn_with_timeout, WaitingWriter, READ_DB_BUSY_TIMEOUT},
+    db::{
+        open_wallet_db_for_read_with_timeout, open_wallet_raw_conn_with_timeout, WaitingWriter,
+        READ_DB_BUSY_TIMEOUT,
+    },
     network::WalletNetwork,
     sync_engine::{
         enhancement::{private_queries_active, transparent_ledger_mode_for},
@@ -315,11 +318,8 @@ pub(crate) fn confirm_at_network_tip(
     {
         return Ok(());
     }
-    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)
+    let db = open_wallet_db_for_read_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)
         .map_err(DispatchRefusal::Unavailable)?;
-    let db = WalletDb::from_connection(conn, network, SystemClock, OsRng)
-        .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
-        .with_public_input_freshness(true);
     let mode = db.transparent_ledger_mode().map_err(|e| {
         DispatchRefusal::Refused(format!("Transparent broadcast authority unavailable: {e}"))
     })?;
