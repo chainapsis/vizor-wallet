@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 /// The longest optional BIP39 passphrase the import flows accept.
 const kBip39PassphraseMaxCharacters = 100;
@@ -117,13 +118,15 @@ class _SavedBip39PassphraseFooter extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        context.l10n.bip39PassphraseValue(passphrase),
-                        key: const ValueKey('bip39_passphrase_preview'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: colors.text.accent,
+                      child: SensitiveSemantics(
+                        child: Text(
+                          context.l10n.bip39PassphraseValue(passphrase),
+                          key: const ValueKey('bip39_passphrase_preview'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.labelLarge.copyWith(
+                            color: colors.text.accent,
+                          ),
                         ),
                       ),
                     ),

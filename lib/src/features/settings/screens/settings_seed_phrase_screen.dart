@@ -32,6 +32,7 @@ import '../widgets/confirm_access_card.dart';
 import '../../onboarding/mobile/mobile_secret_passphrase_screen.dart'
     show SecretPassphraseRevealWarningCard;
 import '../widgets/settings_pane_backdrop.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 class SettingsSeedPhraseScreen extends ConsumerStatefulWidget {
   const SettingsSeedPhraseScreen({
@@ -973,7 +974,9 @@ class _SeedWordsCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.s),
-          _SeedWordTable(words: words, textColor: cardTextColor),
+          SensitiveSemantics(
+            child: _SeedWordTable(words: words, textColor: cardTextColor),
+          ),
         ],
       ),
     );
@@ -1145,13 +1148,15 @@ class _Bip39PassphraseFooter extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                context.l10n.bip39PassphraseValue(passphrase),
-                key: const ValueKey('settings_bip39_passphrase_value'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.labelLarge.copyWith(
-                  color: colors.text.accent,
+              child: SensitiveSemantics(
+                child: Text(
+                  context.l10n.bip39PassphraseValue(passphrase),
+                  key: const ValueKey('settings_bip39_passphrase_value'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.labelLarge.copyWith(
+                    color: colors.text.accent,
+                  ),
                 ),
               ),
             ),
