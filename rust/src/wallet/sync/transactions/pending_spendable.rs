@@ -17,6 +17,28 @@ use zip32::Scope;
 
 use super::{PendingSpendable, WalletBalance};
 
+/// Subquery yielding the maximum mined height of any PQ transparent coin belonging
+/// to `a.id` spent by `t.txid`, or `NULL` if none were spent.
+///
+/// The explicit `pqr.spent_by IS NOT NULL` matches the partial index
+/// `idx_pq_transparent_receipts_spender`, and `+pqr.account_id` disqualifies
+/// `idx_pq_transparent_receipts_account_key` so SQLite probes by spender txid.
+const PQ_SHIELDING_INPUT_MAX_HEIGHT_SQL: &str = "(SELECT MAX(pt.mined_height)
+     FROM pq_transparent_receipts pqr
+     INNER JOIN pq_transparent_transactions pt ON pt.txid = pqr.txid
+     WHERE pqr.spent_by IS NOT NULL
+       AND pqr.spent_by = t.txid
+       AND +pqr.account_id = a.id)";
+
+/// Predicate matching any PQ transparent coin belonging to `a.id` spent by `t.txid`,
+/// probing `idx_pq_transparent_receipts_spender` directly.
+const PQ_SHIELDING_INPUT_EXISTS_SQL: &str = "EXISTS(
+     SELECT 1
+     FROM pq_transparent_receipts pqr
+     WHERE pqr.spent_by IS NOT NULL
+       AND pqr.spent_by = t.txid
+       AND +pqr.account_id = a.id)";
+
 /// One of `account`'s unspent notes in a pool's `{pool}_received_notes` table
 /// that can still be short of confirmations at `target`: the first one
 /// after note `:after`, so each call resumes where the last one stopped.
@@ -34,8 +56,17 @@ fn waiting_note_sql(pool: &str) -> String {
                 rn.is_change,
                 t.mined_height,
                 IFNULL(t.trust_status, 0),
-                MAX(tt.mined_height),
-                MIN(IFNULL(tt.trust_status, 0))
+                NULLIF(
+                    MAX(
+                        IFNULL(MAX(tt.mined_height), -1),
+                        IFNULL({PQ_SHIELDING_INPUT_MAX_HEIGHT_SQL}, -1)
+                    ),
+                    -1
+                ),
+                CASE
+                    WHEN {PQ_SHIELDING_INPUT_EXISTS_SQL} THEN 0
+                    ELSE MIN(IFNULL(tt.trust_status, 0))
+                END
          FROM {pool}_received_notes rn
          JOIN accounts a ON a.id = rn.account_id
          JOIN transactions t ON t.id_tx = rn.transaction_id
@@ -387,6 +418,117 @@ mod tests {
     #[test]
     fn internal_funds_that_are_not_change_wait_as_long() {
         follows_the_summary(AddressType::Internal, false, 2);
+    }
+
+    #[test]
+    fn pq_shielding_output_waits_for_its_inputs_untrusted_confirmations() {
+        let mut st = wallet();
+        let fvk = OrchardPoolTester::test_account_fvk(&st);
+        let (h_shield, _, _) =
+            st.generate_next_block(&IronwoodFvk(fvk.clone()), AddressType::Internal, zat(VALUE));
+        st.scan_cached_blocks(h_shield, 1);
+
+        let conn = st.wallet().conn();
+        let account = st.test_account().unwrap().id();
+        let account_id: i64 = conn
+            .query_row(
+                "SELECT id FROM accounts WHERE uuid = ?1",
+                [account.expose_uuid()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let shielding_txid: Vec<u8> = conn
+            .query_row("SELECT txid FROM transactions LIMIT 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let h_pq = u32::from(h_shield) - 1;
+        let funding_txid = [0x55u8; 32];
+        conn.execute(
+            "INSERT INTO pq_transparent_accounts
+                (account_id, network, scheme, profile, derivation_version)
+             VALUES (?1, 0, 1, 0, 1)",
+            [account_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_keys
+                (account_id, scope, key_index, public_key, commitment, issued, settled)
+             VALUES (?1, 0, 0, ?2, ?3, 1, 1)",
+            rusqlite::params![account_id, &[1u8; 40][..], &[2u8; 32][..]],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_transactions (txid, mined_height, raw)
+             VALUES (?1, ?2, X'')",
+            rusqlite::params![&funding_txid[..], h_pq],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pq_transparent_receipts
+                (txid, output_index, account_id, scope, key_index, value_zat, spent_by)
+             VALUES (?1, 0, ?2, 0, 0, ?3, ?4)",
+            rusqlite::params![&funding_txid[..], account_id, VALUE, &shielding_txid[..]],
+        )
+        .unwrap();
+
+        // Untrusted depth is 6 blocks from h_pq = h_shield - 1, so at h_shield
+        // (1 confirmation of the shielding tx, 2 of the PQ coin) 4 blocks remain.
+        let mut expected = 4;
+        let mut confirmations = 1;
+        loop {
+            let (entries, spendable, pending) = snapshot(&mut st);
+            let total: u64 = entries.iter().map(|entry| entry.value).sum();
+            assert_eq!(
+                total, pending,
+                "entries explain all pending value at {confirmations} confirmations"
+            );
+            if expected == 0 {
+                assert!(entries.is_empty(), "nothing waits once spendable");
+                assert_eq!(spendable, VALUE, "spendable when the count runs out");
+                break;
+            }
+            assert_eq!(spendable, 0, "not spendable while an entry waits");
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].value, VALUE);
+            assert_eq!(entries[0].blocks_until_spendable, expected);
+            assert_eq!(entries[0].confirmations, confirmations);
+            mine_empty(&mut st);
+            expected -= 1;
+            confirmations += 1;
+        }
+    }
+
+    #[test]
+    fn waiting_note_sql_uses_pq_spender_index() {
+        let st = wallet();
+        let account = st.test_account().unwrap().id();
+        let sql = format!("EXPLAIN QUERY PLAN {}", waiting_note_sql("ironwood"));
+        let mut stmt = st.wallet().conn().prepare(&sql).unwrap();
+        let plan: Vec<String> = stmt
+            .query_map(
+                rusqlite::named_params! {
+                    ":account": account.expose_uuid(),
+                    ":uneconomic": u64::from(zip317::MARGINAL_FEE),
+                    ":floor": 0u32,
+                    ":target": 100u32,
+                    ":unmined_grace": UNMINED_GRACE_BLOCKS,
+                    ":after": 0i64,
+                },
+                |row| row.get::<_, String>(3),
+            )
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let plan_text = plan.join("\n");
+        assert!(
+            plan_text.contains("idx_pq_transparent_receipts_spender"),
+            "expected spender partial index in query plan:\n{plan_text}"
+        );
+        assert!(
+            !plan_text.contains("idx_pq_transparent_receipts_account_key"),
+            "must not scan account_key index per note:\n{plan_text}"
+        );
     }
 
     /// A wallet holding one receipt of `VALUE` at its first confirmation.
