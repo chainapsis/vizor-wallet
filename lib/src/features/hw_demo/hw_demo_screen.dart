@@ -311,6 +311,9 @@ class _PhonePanel extends StatelessWidget {
     final switched = wallet['switched'] == true;
     final late = wallet['has_late_note'] == true;
     final lateSpent = wallet['late_note_spent'] == true;
+    final paidBob = (snapshot['chain']['blocks'] as List).any(
+      (block) => block['label'] == 'Payment 1',
+    );
     final run = onAction;
     final steps = [
       (
@@ -327,7 +330,7 @@ class _PhonePanel extends StatelessWidget {
         'pay_bob_3',
         'Phone is building the payment',
         switched,
-        switched && (wallet['notes'] as List).length > 2,
+        paidBob,
       ),
       (
         'Alice sends 2 ZEC to the pre-switch address',
