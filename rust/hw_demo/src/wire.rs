@@ -1,0 +1,338 @@
+//! The QR payloads between the phone and a hardware wallet: the exact bytes a
+//! Keystone would scan and show. The phone reaches a device only through
+//! [`HardwareSigner`], so a Keystone simulator or a ForgeBox can replace the
+//! virtual one without wallet changes.
+
+use orchard::{
+    note::{RandomSeed, Rho},
+    value::NoteValue,
+    Address, Note, NoteVersion,
+};
+
+/// Every payload starts with these bytes and a version.
+const MAGIC: &[u8; 4] = b"HWKS";
+const VERSION: u8 = 1;
+
+const EXPORT_REQUEST: u8 = 1;
+const EXPORT_RESPONSE: u8 = 2;
+const KEY_SWITCH_REQUEST: u8 = 3;
+const KEY_SWITCH_RESPONSE: u8 = 4;
+const PAYMENT_REQUEST: u8 = 5;
+const PAYMENT_RESPONSE: u8 = 6;
+const REJECTED: u8 = 7;
+
+/// A hardware wallet, reached only through QR payloads.
+pub trait HardwareSigner {
+    /// Shows the device a request. The device reviews it on its own screen.
+    fn send(&mut self, request: Vec<u8>) -> Result<(), String>;
+    /// The device's response once its user has decided, or `None` while it waits.
+    fn receive(&mut self) -> Option<Vec<u8>>;
+}
+
+/// A JoinSplit for the device to review: full input notes, so it can recompute
+/// their nullifiers, and each output's recipient, value and `rseed`. Output `i`
+/// takes the nullifier of input `i` as its `rho`.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    /// The tree root the inputs are under.
+    pub anchor: [u8; 32],
+    /// The notes it spends.
+    pub inputs: [Note; 2],
+    /// The notes it makes, before their `rho` is set.
+    pub outputs: [(Address, u64, [u8; 32]); 2],
+}
+
+/// What the phone asks the device.
+#[derive(Clone, Debug)]
+pub enum Request {
+    /// Share the viewing key, the trapdoor `r` and the Bonsai public key.
+    Export,
+    /// Authorize the key switch transaction that registers `commitment`.
+    KeySwitch {
+        /// The key commitment C the transaction registers.
+        commitment: [u8; 64],
+        /// Its JoinSplits.
+        joinsplits: Vec<Draft>,
+    },
+    /// Sign a payment.
+    Payment {
+        /// Its JoinSplits.
+        joinsplits: Vec<Draft>,
+    },
+}
+
+/// What the device answers.
+#[derive(Clone, Debug)]
+pub enum Response {
+    /// The keys the phone needs.
+    Export {
+        /// The full viewing key `ak || nk || rivk_ext`.
+        fvk: [u8; 96],
+        /// The key commitment trapdoor `r`.
+        trapdoor: [u8; 32],
+        /// The Bonsai public key.
+        public_key: Vec<u8>,
+    },
+    /// The key switch authorization proof.
+    KeySwitch {
+        /// The proof bytes.
+        auth_proof: Vec<u8>,
+    },
+    /// The Bonsai public key and its signature over SigHash.
+    Payment {
+        /// The Bonsai public key.
+        public_key: Vec<u8>,
+        /// The signature.
+        signature: Vec<u8>,
+    },
+    /// The user rejected the request on the device.
+    Rejected,
+}
+
+impl Request {
+    /// The payload bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = header();
+        match self {
+            Request::Export => out.push(EXPORT_REQUEST),
+            Request::KeySwitch {
+                commitment,
+                joinsplits,
+            } => {
+                out.push(KEY_SWITCH_REQUEST);
+                out.extend_from_slice(commitment);
+                put_drafts(&mut out, joinsplits);
+            }
+            Request::Payment { joinsplits } => {
+                out.push(PAYMENT_REQUEST);
+                put_drafts(&mut out, joinsplits);
+            }
+        }
+        out
+    }
+
+    /// Parses a payload, rejecting anything malformed or with trailing bytes.
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        let mut reader = Reader::new(bytes)?;
+        let request = match reader.byte()? {
+            EXPORT_REQUEST => Request::Export,
+            KEY_SWITCH_REQUEST => Request::KeySwitch {
+                commitment: reader.array()?,
+                joinsplits: reader.drafts()?,
+            },
+            PAYMENT_REQUEST => Request::Payment {
+                joinsplits: reader.drafts()?,
+            },
+            tag => return Err(format!("unknown request type {tag}")),
+        };
+        reader.finish()?;
+        Ok(request)
+    }
+}
+
+impl Response {
+    /// The payload bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = header();
+        match self {
+            Response::Export {
+                fvk,
+                trapdoor,
+                public_key,
+            } => {
+                out.push(EXPORT_RESPONSE);
+                out.extend_from_slice(fvk);
+                out.extend_from_slice(trapdoor);
+                put_bytes(&mut out, public_key);
+            }
+            Response::KeySwitch { auth_proof } => {
+                out.push(KEY_SWITCH_RESPONSE);
+                put_bytes(&mut out, auth_proof);
+            }
+            Response::Payment {
+                public_key,
+                signature,
+            } => {
+                out.push(PAYMENT_RESPONSE);
+                put_bytes(&mut out, public_key);
+                put_bytes(&mut out, signature);
+            }
+            Response::Rejected => out.push(REJECTED),
+        }
+        out
+    }
+
+    /// Parses a payload, rejecting anything malformed or with trailing bytes.
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        let mut reader = Reader::new(bytes)?;
+        let response = match reader.byte()? {
+            EXPORT_RESPONSE => Response::Export {
+                fvk: reader.array()?,
+                trapdoor: reader.array()?,
+                public_key: reader.bytes()?,
+            },
+            KEY_SWITCH_RESPONSE => Response::KeySwitch {
+                auth_proof: reader.bytes()?,
+            },
+            PAYMENT_RESPONSE => Response::Payment {
+                public_key: reader.bytes()?,
+                signature: reader.bytes()?,
+            },
+            REJECTED => Response::Rejected,
+            tag => return Err(format!("unknown response type {tag}")),
+        };
+        reader.finish()?;
+        Ok(response)
+    }
+}
+
+/// A note as 115 bytes: raw address, value, `rho` and `rseed`. Every demo note is
+/// an Ironwood (V3) note.
+pub fn note_bytes(note: &Note) -> Vec<u8> {
+    let mut out = note.recipient().to_raw_address_bytes().to_vec();
+    out.extend_from_slice(&note.value().inner().to_le_bytes());
+    out.extend_from_slice(&note.rho().to_bytes());
+    out.extend_from_slice(note.rseed().as_bytes());
+    out
+}
+
+/// Parses [`note_bytes`].
+pub fn note_from_bytes(bytes: &[u8]) -> Result<Note, String> {
+    let mut reader = Reader { bytes, at: 0 };
+    let note = reader.note()?;
+    reader.finish()?;
+    Ok(note)
+}
+
+/// The magic bytes and version.
+fn header() -> Vec<u8> {
+    let mut out = MAGIC.to_vec();
+    out.push(VERSION);
+    out
+}
+
+/// Writes a length-prefixed byte string.
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+/// Writes a count and each draft.
+fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
+    out.push(drafts.len() as u8);
+    for draft in drafts {
+        out.extend_from_slice(&draft.anchor);
+        for note in &draft.inputs {
+            out.extend_from_slice(&note_bytes(note));
+        }
+        for (address, value, rseed) in &draft.outputs {
+            out.extend_from_slice(&address.to_raw_address_bytes());
+            out.extend_from_slice(&value.to_le_bytes());
+            out.extend_from_slice(rseed);
+        }
+    }
+}
+
+/// Reads a payload front to back.
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    /// Starts after a valid header.
+    fn new(bytes: &'a [u8]) -> Result<Self, String> {
+        let mut reader = Self { bytes, at: 0 };
+        if reader.take(MAGIC.len())? != MAGIC || reader.byte()? != VERSION {
+            return Err("not a version 1 key switch demo payload".into());
+        }
+        Ok(reader)
+    }
+
+    /// The next `n` bytes.
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let end = self
+            .at
+            .checked_add(n)
+            .filter(|end| *end <= self.bytes.len());
+        let end = end.ok_or("payload is truncated")?;
+        let slice = &self.bytes[self.at..end];
+        self.at = end;
+        Ok(slice)
+    }
+
+    /// The next byte.
+    fn byte(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+
+    /// The next `N` bytes.
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+        Ok(self.take(N)?.try_into().expect("took N bytes"))
+    }
+
+    /// The next length-prefixed byte string.
+    fn bytes(&mut self) -> Result<Vec<u8>, String> {
+        let len = u32::from_le_bytes(self.array()?) as usize;
+        Ok(self.take(len)?.to_vec())
+    }
+
+    /// The next address.
+    fn address(&mut self) -> Result<Address, String> {
+        Option::from(Address::from_raw_address_bytes(&self.array()?))
+            .ok_or_else(|| "invalid address".to_string())
+    }
+
+    /// The next full note.
+    fn note(&mut self) -> Result<Note, String> {
+        let address = self.address()?;
+        let value = NoteValue::from_raw(u64::from_le_bytes(self.array()?));
+        let rho = Option::<Rho>::from(Rho::from_bytes(&self.array()?)).ok_or("invalid rho")?;
+        let rseed = Option::<RandomSeed>::from(RandomSeed::from_bytes(self.array()?, &rho))
+            .ok_or("invalid rseed")?;
+        Option::from(Note::from_parts(
+            address,
+            value,
+            rho,
+            rseed,
+            NoteVersion::V3,
+        ))
+        .ok_or_else(|| "invalid note".to_string())
+    }
+
+    /// The next count and drafts.
+    fn drafts(&mut self) -> Result<Vec<Draft>, String> {
+        let count = self.byte()?;
+        if count == 0 {
+            return Err("a transaction needs a JoinSplit".into());
+        }
+        (0..count)
+            .map(|_| {
+                let anchor = self.array()?;
+                let inputs = [self.note()?, self.note()?];
+                let mut output = || -> Result<_, String> {
+                    Ok((
+                        self.address()?,
+                        u64::from_le_bytes(self.array()?),
+                        self.array()?,
+                    ))
+                };
+                let outputs = [output()?, output()?];
+                Ok(Draft {
+                    anchor,
+                    inputs,
+                    outputs,
+                })
+            })
+            .collect()
+    }
+
+    /// Fails on trailing bytes.
+    fn finish(self) -> Result<(), String> {
+        if self.at == self.bytes.len() {
+            Ok(())
+        } else {
+            Err("payload has trailing bytes".into())
+        }
+    }
+}

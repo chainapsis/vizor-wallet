@@ -148,9 +148,24 @@ class RustBuilder {
     return releaseOverride;
   }
 
+  /// Extra Cargo features from `VIZOR_RUST_FEATURES`, such as `hw-demo` for the
+  /// hardware wallet demo build. Shipped builds leave it unset.
+  List<String> get _featureArgs {
+    final features = Platform.environment['VIZOR_RUST_FEATURES'];
+    if (features == null || features.isEmpty) {
+      return const [];
+    }
+    if (!RegExp(r'^[a-z0-9-]+(,[a-z0-9-]+)*$').hasMatch(features)) {
+      throw StateError(
+        'VIZOR_RUST_FEATURES must be a comma-separated list of feature names.',
+      );
+    }
+    return ['--features', features];
+  }
+
   /// Returns the path of directory containing build artifacts.
   Future<String> build() async {
-    final extraArgs = _buildOptions?.flags ?? [];
+    final extraArgs = [...?_buildOptions?.flags, ..._featureArgs];
     final manifestPath = path.join(environment.manifestDir, 'Cargo.toml');
     runCommand(
       'rustup',

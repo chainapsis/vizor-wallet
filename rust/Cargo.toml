@@ -6,7 +6,13 @@ edition = "2021"
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+# The demo crate shares this manifest's [patch.crates-io] pins and lockfile.
+[workspace]
+members = ["hw_demo"]
+exclude = ["examples"]
+
 [dependencies]
+hw_demo = { path = "hw_demo", optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
@@ -300,11 +306,16 @@ opt-level = 3
 
 [features]
 default = ["bonsai-hardware"]
+# The hardware-wallet key switch demo (rust/hw_demo). Off in every shipped build.
+hw-demo = ["dep:hw_demo"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 
 # Use one wallet-libraries revision across the wallet, voting and PIR dependencies.
 [patch.crates-io]
+# Hardware-wallet key switch demo: the valargroup/orchard branch with the
+# demo circuits. It pins Halo 2 (Hinoki) itself; see rust/hw_demo/README.md.
+orchard = { git = "https://github.com/valargroup/orchard.git", rev = "194f8cbe170fbb33aeead20f7228174b38cb5b39" }
 zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
 zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
 zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }

@@ -1,0 +1,141 @@
+//! The whole demo, headless: setup, key switch, a payment, Alice's late note, a
+//! payment that spends it, a rejection on the device, a restart, and every negative
+//! case.
+
+use std::{fs, time::Instant};
+
+use hw_demo::Demo;
+use serde_json::Value;
+
+/// Runs `action` and returns the log entries it added.
+fn run(demo: &mut Demo, action: &str) -> Vec<Value> {
+    let before = demo.snapshot()["log"].as_array().unwrap().len();
+    let start = Instant::now();
+    demo.run(action);
+    let log = demo.snapshot()["log"].as_array().unwrap().clone();
+    let added = log[before..].to_vec();
+    for entry in &added {
+        eprintln!(
+            "[{action} {:>6} ms] {} / {}: {} ({})",
+            start.elapsed().as_millis(),
+            entry["step"].as_str().unwrap(),
+            entry["actor"].as_str().unwrap(),
+            entry["text"].as_str().unwrap(),
+            entry["outcome"].as_str().unwrap(),
+        );
+        for fact in entry["facts"].as_array().unwrap() {
+            eprintln!(
+                "      {}: {}",
+                fact[0].as_str().unwrap(),
+                fact[1].as_str().unwrap()
+            );
+        }
+    }
+    added
+}
+
+/// Starts `action`, confirms on the Keystone and lets the phone finish.
+fn confirmed(demo: &mut Demo, action: &str) -> Vec<Value> {
+    let mut log = run(demo, action);
+    assert_eq!(
+        demo.snapshot()["awaiting"],
+        "device",
+        "{action} waits on the device"
+    );
+    assert!(demo.snapshot()["keystone"]["review"]["error"].is_null());
+    log.extend(run(demo, "device_confirm"));
+    log.extend(run(demo, "phone_continue"));
+    assert!(demo.snapshot()["awaiting"].is_null());
+    log
+}
+
+/// The outcomes of `log`'s entries from `actor`.
+fn outcomes<'a>(log: &'a [Value], actor: &str) -> Vec<&'a str> {
+    log.iter()
+        .filter(|entry| entry["actor"] == actor)
+        .map(|entry| entry["outcome"].as_str().unwrap())
+        .collect()
+}
+
+/// Asserts that a negative case changed nothing and ended in `expected`
+/// refusals by the prover and rejections by the node.
+fn stopped(demo: &Demo, log: &[Value], refused: usize, rejected: usize) {
+    assert!(
+        outcomes(log, "Phone")
+            .iter()
+            .all(|outcome| *outcome != "error"),
+        "{log:#?}"
+    );
+    assert!(
+        !outcomes(log, "Node").contains(&"ok"),
+        "the node accepted an attack: {log:#?}"
+    );
+    let count = |outcome| {
+        log.iter()
+            .filter(|entry| entry["outcome"] == outcome)
+            .count()
+    };
+    assert_eq!(count("refused"), refused, "{log:#?}");
+    assert_eq!(count("rejected"), rejected, "{log:#?}");
+    assert_eq!(demo.snapshot()["wallet"]["balance"], "4.9997 ZEC");
+}
+
+#[test]
+fn key_switch_payments_late_note_and_attacks() {
+    let dir = std::env::temp_dir().join(format!("hw-demo-test-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let mut demo = Demo::open(Some(&dir)).unwrap();
+    let wallet = |demo: &Demo| demo.snapshot()["wallet"].clone();
+    assert_eq!(wallet(&demo)["balance"], "10.00 ZEC");
+
+    let log = confirmed(&mut demo, "key_switch");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(wallet(&demo)["switched"], true);
+    assert_eq!(wallet(&demo)["balance"], "9.9999 ZEC");
+
+    let log = confirmed(&mut demo, "pay_bob_3");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(wallet(&demo)["balance"], "6.9998 ZEC");
+
+    run(&mut demo, "alice_late_note");
+    assert_eq!(wallet(&demo)["has_late_note"], true);
+    assert_eq!(wallet(&demo)["balance"], "8.9998 ZEC");
+
+    let log = confirmed(&mut demo, "pay_bob_4");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(
+        wallet(&demo)["late_note_spent"],
+        true,
+        "no second key switch"
+    );
+    assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
+
+    // A rejection on the device sends nothing.
+    run(&mut demo, "pay_bob_3");
+    run(&mut demo, "device_reject");
+    let log = run(&mut demo, "phone_continue");
+    assert_eq!(outcomes(&log, "Phone"), ["refused"]);
+    assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
+
+    // The state survives a restart.
+    let height = demo.snapshot()["chain"]["height"].clone();
+    drop(demo);
+    let mut demo = Demo::open(Some(&dir)).unwrap();
+    assert_eq!(demo.snapshot()["chain"]["height"], height);
+    assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
+
+    let log = run(&mut demo, "negative:1");
+    stopped(&demo, &log, 1, 1);
+    let log = run(&mut demo, "negative:2");
+    stopped(&demo, &log, 1, 0);
+    let log = run(&mut demo, "negative:3");
+    stopped(&demo, &log, 0, 2);
+    let log = run(&mut demo, "negative:4");
+    stopped(&demo, &log, 1, 0);
+    let log = confirmed(&mut demo, "negative:5");
+    stopped(&demo, &log, 1, 1);
+    let log = confirmed(&mut demo, "negative:6");
+    stopped(&demo, &log, 1, 0);
+
+    fs::remove_dir_all(&dir).unwrap();
+}

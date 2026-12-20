@@ -1,0 +1,79 @@
+# Hardware wallet key switch demo
+
+A clickable, end-to-end run of the hardware wallet key switch: a one-time key switch transaction, payments signed by one Bonsai signature on the device, a note that arrives after the switch at a pre-switch address, and six attacks that must fail. The proofs, verifiers and Bonsai signatures are real. The chain, SigHash, note delivery and the device are labeled stand-ins.
+
+This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo feature is off by default, and the app opens it only through its own entry point, `lib/hw_demo_main.dart`.
+
+## Run it
+
+```bash
+scripts/hw-demo/run-macos.sh
+```
+
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state.json` and survives restarts. Start over (top right) deletes it.
+
+The first open compiles the three circuits, which takes a few seconds. Then:
+
+1. **Key switch.** The phone builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the phone makes the validity proof, and the node verifies both and appends `H_reg(C)`.
+2. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The phone proves the payment, and the block shows nothing about the signature on chain.
+3. **Alice sends 2 ZEC** to the address the wallet gave out before the switch.
+4. **Pay Bob 4 ZEC.** It spends Alice's late note with no second key switch.
+5. **Negative cases.** Each button runs one attack. The step log shows the prover refusing or the node rejecting, with the failed check.
+
+Reject on the Keystone cancels a request. The phone then sends nothing.
+
+## Test
+
+```bash
+cd rust && cargo test -p hw_demo --test flow -- --nocapture
+```
+
+One test drives the same actions as the UI: setup, the key switch, both payments, the late note, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. It takes about a minute on an M-series Mac.
+
+## What's real
+
+| Part | | What runs |
+| --- | --- | --- |
+| Key switch authorization ZKP | Real | `KeySwitchAuthKey` from valargroup/orchard PR 26 at its pinned digest, on the Mac rather than Keystone hardware |
+| Key switch validity ZKP | Real | `ValidityKey`: the Recovery JoinSplit with the viewing key in place of `sk`, opening the public `C` |
+| Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)` membership, all in circuit |
+| Hinoki prover and verifier | Real | zcash/halo2 at the revision orchard pins |
+| Bonsai signature | Real | zpq-blake2-160 0.4.0. W375 isn't pushed, so this profile stands in for it |
+| Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
+| Contexts and domains | Stand-in | The `H_reg` BLAKE3 context, circuit transcript domains and seed personalizations are placeholders |
+| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the tree, nullifiers and anchors, and runs the real verifiers |
+| SigHash | Stand-in | BLAKE2b over the demo transaction encoding (`src/tx.rs`), not ZIP 244. The device computes it itself |
+| Note delivery | Stand-in | Output notes reach wallets as plaintext, not in-band encryption |
+| Hardware wallet | Stand-in | `VirtualKeystone` (`src/device.rs`) behind the `HardwareSigner` seam |
+| Alice's late note | Stand-in | Minted by the demo chain |
+
+The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
+
+## Layout
+
+- `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions, so a Keystone simulator or a ForgeBox can replace `VirtualKeystone` without wallet-side changes.
+- `src/device.rs`: the virtual Keystone. It derives `sk`, the Bonsai key and `r` from its seed, recomputes the SigHash and the outputs it shows, and signs only what it showed.
+- `src/phone.rs`: the wallet side. It builds JoinSplits, asks the device, and proves.
+- `src/chain.rs`: the demo node.
+- `src/negative.rs`: the six attacks.
+- `src/lib.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
+- `rust/src/api/hw_demo.rs`: two bridge functions, `hw_demo_open` and `hw_demo_run`.
+- `lib/src/features/hw_demo/`: the screen.
+
+## Bump a piece
+
+All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
+
+- **Orchard circuits.** Push the change to a branch on valargroup/orchard, then set the `orchard` rev in `[patch.crates-io]` and run `cargo update -p orchard` in `rust/`. If the orchard version changes, update the `=` requirement in `hw_demo/Cargo.toml` too.
+- **Hinoki (halo2).** Orchard pins halo2 by git URL and rev, so the simplest bump is in orchard's own `Cargo.toml`, followed by an orchard rev bump here. To try a fork without touching orchard, such as the valargroup/halo2 low-memory prover, patch the git source from Vizor. Cargo can't patch a git source to another rev of the same URL, so point it at the fork:
+
+  ```toml
+  [patch."https://github.com/zcash/halo2.git"]
+  halo2_proofs = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
+  halo2_gadgets = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
+  halo2_poseidon = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
+  ```
+
+- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and bump the signer crate in `hw_demo/Cargo.toml` (`zpq-blake2-160` today) to the one that matches. If the new signer has another API, `src/device.rs` is the only caller.
+
+The circuit digests change with any circuit edit. Orchard's own tests pin the authorization key digest. The validity and payment keys are compiled at startup.

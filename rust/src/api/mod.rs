@@ -16,6 +16,7 @@ mod voting_helpers;
 pub use crate::api::voting as voting_config;
 
 pub mod gift_card_tracking;
+pub mod hw_demo;
 
 /// Format caught panic payloads once across the generic API guards.
 #[cold]

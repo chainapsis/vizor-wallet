@@ -5,6 +5,7 @@
 
 import 'api/balance_cache.dart';
 import 'api/gift_card_tracking.dart';
+import 'api/hw_demo.dart';
 import 'api/keystone.dart';
 import 'api/ledger.dart';
 import 'api/network_privacy.dart';
