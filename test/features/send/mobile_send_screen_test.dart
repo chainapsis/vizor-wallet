@@ -39,6 +39,8 @@ import 'package:zcash_wallet/src/features/address_scan/widgets/mobile_address_sc
     show MobileScanOutcome;
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/donation/donation_config.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_navigation.dart';
+import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_scan_screen.dart';
@@ -1121,6 +1123,37 @@ void main() {
       ..physicalSize = const Size(520, 1100)
       ..devicePixelRatio = 1.0;
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('backing out of a vault Send forgets where it started', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _sendFlowRouterApp(initialFundingPool: SendFunding.vault.pool),
+      );
+      await tester.pumpAndSettle();
+      final home = tester.element(
+        find.byKey(const ValueKey('mobile_send_open_from_home')),
+      );
+      final container = ProviderScope.containerOf(home);
+      vaultSendPrefill(home);
+      expect(container.read(vaultFlowOriginProvider), '/home');
+      await tester.tap(
+        find.byKey(const ValueKey('mobile_send_open_from_home')),
+      );
+      await tester.pumpAndSettle();
+
+      if (platform == TargetPlatform.iOS) {
+        await tester.dragFrom(const Offset(5, 300), const Offset(700, 0));
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MobileSendScreen), findsNothing);
+      expect(container.read(vaultFlowOriginProvider), isNull);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 
   testWidgets('Ordinary Send never offers public inputs', (tester) async {
     final sync = _FundingSyncNotifier();
