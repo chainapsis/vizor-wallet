@@ -11,7 +11,7 @@ use orchard::{
 
 /// Every payload starts with these bytes and a version.
 const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -49,6 +49,8 @@ pub enum Request {
     Export,
     /// Authorize the key switch transaction that registers `commitment`.
     KeySwitch {
+        /// The last height the transaction may be mined at.
+        expiry_height: u32,
         /// The key commitment C the transaction registers.
         commitment: [u8; 64],
         /// Its JoinSplits.
@@ -56,6 +58,8 @@ pub enum Request {
     },
     /// Sign a payment.
     Payment {
+        /// The last height the transaction may be mined at.
+        expiry_height: u32,
         /// Its JoinSplits.
         joinsplits: Vec<Draft>,
     },
@@ -96,15 +100,21 @@ impl Request {
         match self {
             Request::Export => out.push(EXPORT_REQUEST),
             Request::KeySwitch {
+                expiry_height,
                 commitment,
                 joinsplits,
             } => {
                 out.push(KEY_SWITCH_REQUEST);
+                out.extend_from_slice(&expiry_height.to_le_bytes());
                 out.extend_from_slice(commitment);
                 put_drafts(&mut out, joinsplits);
             }
-            Request::Payment { joinsplits } => {
+            Request::Payment {
+                expiry_height,
+                joinsplits,
+            } => {
                 out.push(PAYMENT_REQUEST);
+                out.extend_from_slice(&expiry_height.to_le_bytes());
                 put_drafts(&mut out, joinsplits);
             }
         }
@@ -117,10 +127,12 @@ impl Request {
         let request = match reader.byte()? {
             EXPORT_REQUEST => Request::Export,
             KEY_SWITCH_REQUEST => Request::KeySwitch {
+                expiry_height: u32::from_le_bytes(reader.array()?),
                 commitment: reader.array()?,
                 joinsplits: reader.drafts()?,
             },
             PAYMENT_REQUEST => Request::Payment {
+                expiry_height: u32::from_le_bytes(reader.array()?),
                 joinsplits: reader.drafts()?,
             },
             tag => return Err(format!("unknown request type {tag}")),
@@ -244,7 +256,7 @@ impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Result<Self, String> {
         let mut reader = Self { bytes, at: 0 };
         if reader.take(MAGIC.len())? != MAGIC || reader.byte()? != VERSION {
-            return Err("not a version 1 key switch demo payload".into());
+            return Err(format!("not a version {VERSION} key switch demo payload"));
         }
         Ok(reader)
     }

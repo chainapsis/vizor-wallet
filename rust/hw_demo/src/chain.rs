@@ -1,24 +1,21 @@
 //! The demo chain: an in-process node that holds the tree of note and
-//! registration leaves, the nullifier set and every anchor, and accepts a
-//! transaction only when the real verifiers accept its proofs.
+//! registration leaves, the nullifier set, every anchor and every encrypted output,
+//! and accepts a transaction only when the real verifiers accept its proofs.
 
 use std::{collections::BTreeSet, time::Instant};
 
 use orchard::{
     circuit::{
-        hardware_wallet::{
-            note_leaf, note_leaf_of_bytes, registration_leaf, HardwareTree, TreePath,
-        },
+        hardware_wallet::{note_leaf_of_bytes, registration_leaf, HardwareTree, TreePath},
         KeyCommitment, KeySwitchAuthProof,
     },
-    note::ExtractedNoteCommitment,
     Note,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    tx::{hex_bytes, Kind, Transaction, H32},
-    wire, Circuits,
+    tx::{Kind, Output, Transaction, H32},
+    Circuits,
 };
 
 /// What a leaf of the tree is.
@@ -54,14 +51,18 @@ pub struct Block {
     pub positions: Vec<u32>,
 }
 
-/// A note handed to whoever it's for, standing in for in-band note encryption.
+/// An output as wallets scan it, as a compact block would carry it: its leaf's
+/// position, the `rho` its note takes and its ciphertext.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Delivery {
-    /// The note's tree position.
+pub struct ChainOutput {
+    /// The leaf's tree position.
     pub position: u32,
-    /// The note, as [`wire::note_bytes`].
-    #[serde(with = "hex_bytes")]
-    pub note: Vec<u8>,
+    /// The block that added it.
+    pub height: u32,
+    /// The note's `rho`: for a JoinSplit output, the nullifier in its slot.
+    pub rho: H32,
+    /// The encrypted note.
+    pub output: Output,
 }
 
 /// One check the node ran.
@@ -108,8 +109,8 @@ pub struct Chain {
     pub registered: BTreeSet<String>,
     /// The blocks.
     pub blocks: Vec<Block>,
-    /// Notes delivered to wallets.
-    pub deliveries: Vec<Delivery>,
+    /// Every output, in tree order.
+    pub outputs: Vec<ChainOutput>,
 }
 
 impl Chain {
@@ -133,34 +134,24 @@ impl Chain {
         self.tree().path(position)
     }
 
-    /// Mints `notes` in one block and delivers them.
+    /// Mints `notes` in one block, as encrypted outputs.
     pub fn mint(&mut self, label: &str, notes: &[Note]) -> Vec<u32> {
-        let height = self.height();
         let positions = notes
             .iter()
-            .map(|note| {
-                let position = self.append(note_leaf(note), LeafKind::Note, height);
-                self.deliveries.push(Delivery {
-                    position,
-                    note: wire::note_bytes(note),
-                });
-                position
-            })
+            .map(|note| self.add_output(H32(note.rho().to_bytes()), Output::encrypt(note)))
             .collect::<Vec<_>>();
         self.close_block(label, None, positions.clone());
         positions
     }
 
-    /// Verifies `tx` and, if every check passes, adds it in a new block and delivers
-    /// `outputs`, which must be its output notes in order.
+    /// Verifies `tx` and, if every check passes, adds it in a new block.
     pub fn submit(
         &mut self,
         label: &str,
         tx: Transaction,
-        outputs: &[Note],
         circuits: &Circuits,
     ) -> Result<Receipt, Rejection> {
-        let checks = self.verify(&tx, outputs, circuits);
+        let checks = self.verify(&tx, circuits);
         if let Some(failed) = checks.iter().find(|check| !check.ok) {
             return Err(Rejection {
                 reason: failed.name.clone(),
@@ -169,24 +160,11 @@ impl Chain {
         }
         let height = self.height();
         let mut positions = Vec::new();
-        for (joinsplit, notes) in tx.joinsplits.iter().zip(outputs.chunks(2)) {
-            for ((nullifier, commitment), note) in joinsplit
-                .body
-                .nullifiers
-                .iter()
-                .zip(&joinsplit.body.commitments)
-                .zip(notes)
-            {
+        for joinsplit in &tx.joinsplits {
+            for (nullifier, output) in joinsplit.nullifiers.iter().zip(&joinsplit.outputs) {
                 self.nullifiers.insert(*nullifier);
                 // An output's rho is the nullifier of the input in its slot.
-                let mut leaf = [0; 64];
-                leaf[..32].copy_from_slice(&commitment.0);
-                leaf[32..].copy_from_slice(&nullifier.0);
-                let position = self.append(note_leaf_of_bytes(&leaf), LeafKind::Note, height);
-                self.deliveries.push(Delivery {
-                    position,
-                    note: wire::note_bytes(note),
-                });
+                let position = self.add_output(*nullifier, output.clone());
                 positions.push((position, LeafKind::Note));
             }
         }
@@ -209,7 +187,7 @@ impl Chain {
     }
 
     /// Runs every consensus check on `tx`, in order.
-    fn verify(&self, tx: &Transaction, outputs: &[Note], circuits: &Circuits) -> Vec<Check> {
+    fn verify(&self, tx: &Transaction, circuits: &Circuits) -> Vec<Check> {
         let mut checks = Vec::new();
         let mut check = |name: String, run: &mut dyn FnMut() -> bool| {
             let start = Instant::now();
@@ -221,51 +199,45 @@ impl Chain {
             });
         };
         let sighash = tx.sighash();
+        let height = self.height();
         check("has a JoinSplit".into(), &mut || !tx.joinsplits.is_empty());
-        check("fee is not negative".into(), &mut || tx.fee() >= 0);
-        check("output notes delivered".into(), &mut || {
-            outputs.len() == 2 * tx.joinsplits.len()
-                && tx
-                    .joinsplits
-                    .iter()
-                    .flat_map(|joinsplit| &joinsplit.body.commitments)
-                    .zip(outputs)
-                    .all(|(commitment, note)| {
-                        ExtractedNoteCommitment::from(note.commitment()).to_bytes() == commitment.0
-                    })
+        check("has one proof per JoinSplit".into(), &mut || {
+            tx.proofs.len() == tx.joinsplits.len()
         });
+        check("not expired".into(), &mut || {
+            tx.expiry_height == 0 || height <= tx.expiry_height
+        });
+        check("value pool deltas sum to zero".into(), &mut || {
+            tx.balances()
+        });
+        check("anchor is a past root".into(), &mut || {
+            self.anchors.contains(&tx.anchor)
+        });
+        let statement = match &tx.kind {
+            Kind::Software => "spending-key",
+            Kind::KeySwitch { .. } => "validity",
+            Kind::Payment => "payment",
+        };
         let mut seen = BTreeSet::new();
-        for (i, joinsplit) in tx.joinsplits.iter().enumerate() {
-            let body = &joinsplit.body;
-            check(format!("JoinSplit {i}: anchor is a past root"), &mut || {
-                self.anchors.contains(&body.anchor)
-            });
+        for (i, (public, proof)) in tx.publics().iter().zip(&tx.proofs).enumerate() {
             check(format!("JoinSplit {i}: nullifiers are new"), &mut || {
-                body.nullifiers.iter().all(|nullifier| {
-                    !self.nullifiers.contains(nullifier) && seen.insert(*nullifier)
+                public.nullifiers.iter().all(|nullifier| {
+                    !self.nullifiers.contains(&H32(*nullifier)) && seen.insert(*nullifier)
                 })
             });
-            let public = body.public();
-            match &tx.kind {
-                Kind::KeySwitch { commitment, .. } => {
-                    let commitment = KeyCommitment::from_bytes(*commitment);
-                    check(
-                        format!("JoinSplit {i}: validity proof verifies"),
-                        &mut || {
-                            circuits.validity.verify(
-                                &public,
-                                &commitment,
-                                &sighash,
-                                &joinsplit.proof,
-                            )
-                        },
-                    );
-                }
-                Kind::Payment => check(
-                    format!("JoinSplit {i}: payment proof verifies"),
-                    &mut || circuits.payment.verify(&public, &sighash, &joinsplit.proof),
-                ),
-            }
+            check(
+                format!("JoinSplit {i}: {statement} proof verifies"),
+                &mut || match &tx.kind {
+                    Kind::Software => circuits.software.verify(public, &sighash, proof),
+                    Kind::KeySwitch { commitment, .. } => circuits.validity.verify(
+                        public,
+                        &KeyCommitment::from_bytes(*commitment),
+                        &sighash,
+                        proof,
+                    ),
+                    Kind::Payment => circuits.payment.verify(public, &sighash, proof),
+                },
+            );
         }
         if let Kind::KeySwitch {
             commitment,
@@ -284,6 +256,23 @@ impl Chain {
             });
         }
         checks
+    }
+
+    /// Appends the note leaf of `output`, whose note takes `rho`, and records the
+    /// output for wallets to scan. Returns its position.
+    fn add_output(&mut self, rho: H32, output: Output) -> u32 {
+        let height = self.height();
+        let mut leaf = [0; 64];
+        leaf[..32].copy_from_slice(&output.cmx.0);
+        leaf[32..].copy_from_slice(&rho.0);
+        let position = self.append(note_leaf_of_bytes(&leaf), LeafKind::Note, height);
+        self.outputs.push(ChainOutput {
+            position,
+            height,
+            rho,
+            output,
+        });
+        position
     }
 
     /// Appends a leaf and returns its position.

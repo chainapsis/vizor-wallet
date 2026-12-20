@@ -11,7 +11,6 @@ use orchard::{
     },
     keys::{FullViewingKey, SpendingKey},
     note::ExtractedNoteCommitment,
-    Note,
 };
 use zpq_blake2_160::{KeyMode, SigningKey};
 
@@ -21,7 +20,7 @@ use crate::{
     device::VirtualKeystone,
     fact, mallory, millis, new_note, pair,
     phone::{self, Phone, Prepared, Proven},
-    tx::{short, JoinSplit, Kind, Transaction},
+    tx::{short, Kind},
     wire::{Request, Response},
     Carol, Demo,
 };
@@ -129,7 +128,6 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
         "no valid Bonsai signature over SigHash",
         start,
         result,
-        &prepared.outputs(),
     );
 
     demo.note(
@@ -139,18 +137,9 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
         "info",
         Vec::new(),
     );
-    let tx = Transaction {
-        kind: Kind::Payment,
-        joinsplits: prepared
-            .bodies
-            .iter()
-            .map(|body| JoinSplit {
-                body: body.clone(),
-                proof: Vec::new(),
-            })
-            .collect(),
-    };
-    let _ = demo.submit(step, tx, &prepared.outputs());
+    let mut tx = prepared.tx.clone();
+    tx.proofs = vec![Vec::new(); tx.joinsplits.len()];
+    let _ = demo.submit(step, tx);
     Ok(())
 }
 
@@ -195,7 +184,6 @@ fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
         "C' from k' has no registration leaf",
         start,
         result,
-        &prepared.outputs(),
     );
     Ok(())
 }
@@ -209,7 +197,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
     keys.public_key = fake.public_key().to_vec();
     keys.trapdoor = phone::random();
     let prepared = attacker.key_switch(&demo.chain)?;
-    let commitment = prepared.commitment.ok_or("not a key switch")?;
+    let commitment = *prepared.tx.kind.commitment().ok_or("not a key switch")?;
     demo.note(
         step,
         "Attacker",
@@ -221,7 +209,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
         ],
     );
     let proven = attacker.prove_key_switch(&prepared, Vec::new(), demo.circuits)?;
-    demo.log_proven(step, "validity", &proven);
+    demo.log_proven(step, "Attacker", "validity", &proven);
 
     demo.note(
         step,
@@ -230,7 +218,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
         "info",
         Vec::new(),
     );
-    let _ = demo.submit(step, proven.tx.clone(), &prepared.outputs());
+    let _ = demo.submit(step, proven.tx.clone());
 
     let other = SpendingKey::from_zip32_seed(&phone::random(), COIN_TYPE, zip32::AccountId::ZERO)
         .map_err(|error| format!("ZIP 32: {error:?}"))?;
@@ -267,7 +255,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
         commitment,
         auth_proof: auth_proof.as_bytes().to_vec(),
     };
-    let _ = demo.submit(step, tx, &prepared.outputs());
+    let _ = demo.submit(step, tx);
     Ok(())
 }
 
@@ -297,7 +285,6 @@ fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
         "this wallet's keys with Carol's k don't open Carol's C",
         start,
         result,
-        &prepared.outputs(),
     );
     Ok(())
 }
@@ -323,12 +310,7 @@ fn carol(demo: &mut Demo, step: &str) -> Result<Carol, String> {
     let proven = phone.prove_key_switch(&prepared, auth_proof, demo.circuits)?;
     let receipt = demo
         .chain
-        .submit(
-            "Carol's key switch",
-            proven.tx,
-            &prepared.outputs(),
-            demo.circuits,
-        )
+        .submit("Carol's key switch", proven.tx, demo.circuits)
         .map_err(|rejection| format!("Carol's key switch: {}", rejection.reason))?;
     phone.registration = receipt
         .positions
@@ -368,7 +350,7 @@ fn tampered(
         &authorization,
         prepared.registration.clone(),
     )?;
-    demo.log_proven(step, "payment", &proven);
+    demo.log_proven(step, "Attacker", "payment", &proven);
     let amount = prepared.witnesses[0].output_notes()[0].value().inner();
     let changed =
         demo.phone
@@ -384,8 +366,8 @@ fn tampered(
         ],
     );
     let mut tx = proven.tx;
-    tx.joinsplits[0].body = changed.bodies[0].clone();
-    let _ = demo.submit(step, tx, &changed.outputs());
+    tx.joinsplits = changed.tx.joinsplits.clone();
+    let _ = demo.submit(step, tx);
 
     demo.note(
         step,
@@ -402,7 +384,6 @@ fn tampered(
         "the signature is over the old SigHash",
         start,
         result,
-        &changed.outputs(),
     );
     Ok(())
 }
@@ -458,7 +439,6 @@ fn note_leaf(
         "the leaf at that position isn't H_reg(C)",
         start,
         result,
-        &prepared.outputs(),
     );
     Ok(())
 }
@@ -471,24 +451,12 @@ fn prove(
     path: Option<orchard::circuit::hardware_wallet::TreePath>,
 ) -> Result<Proven, String> {
     let path = path.ok_or("no registration path")?;
-    demo.phone.prove_payment(
-        prepared,
-        authorization,
-        &path,
-        &prepared.sighash,
-        demo.circuits,
-    )
+    demo.phone
+        .prove_payment(prepared, authorization, &path, demo.circuits)
 }
 
 /// Logs a prover refusal, or submits the proof if one was made.
-fn attempt(
-    demo: &mut Demo,
-    step: &str,
-    why: &str,
-    start: Instant,
-    result: Result<Proven, String>,
-    outputs: &[Note],
-) {
+fn attempt(demo: &mut Demo, step: &str, why: &str, start: Instant, result: Result<Proven, String>) {
     match result {
         Err(error) => demo.note(
             step,
@@ -501,8 +469,8 @@ fn attempt(
             ],
         ),
         Ok(proven) => {
-            demo.log_proven(step, "payment", &proven);
-            let _ = demo.submit(step, proven.tx, outputs);
+            demo.log_proven(step, "Phone", "payment", &proven);
+            let _ = demo.submit(step, proven.tx);
         }
     }
 }

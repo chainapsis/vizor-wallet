@@ -11,6 +11,7 @@ description = "Demo of the hardware-wallet key switch: a virtual Keystone, a pho
 orchard = { version = "=0.17.0-pre.0", default-features = false, features = ["circuit", "multicore", "std", "recovery-circuit"] }
 zpq-blake2-160 = "=0.4.0"
 blake2b_simd = "1"
+zcash_note_encryption = "0.5"
 getrandom = "0.2"
 zip32 = "0.3"
 hex = { version = "0.4", features = ["serde"] }

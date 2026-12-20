@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use orchard::{
     circuit::{
-        hardware_wallet::{JoinSplitWitness, PaymentAuthorization, TreePath},
+        hardware_wallet::{DeviceSecrets, JoinSplitWitness, PaymentAuthorization, TreePath},
         KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
     },
     keys::{FullViewingKey, SpendingKey},
@@ -15,11 +15,8 @@ use serde::Serialize;
 use zpq_blake2_160::{KeyMode, SigningKey};
 
 use crate::{
-    config::{
-        BONSAI_PROFILE, BONSAI_PUBLIC_SEED_PERSONAL, BONSAI_SECRET_PERSONAL, COIN_TYPE,
-        TRAPDOOR_PERSONAL,
-    },
-    tx::{self, short, Body},
+    config::{BONSAI_PROFILE, COIN_TYPE},
+    tx::{short, JoinSplit, Kind, Transaction, H32},
     wire::{Draft, HardwareSigner, Request, Response},
     zec, Circuits,
 };
@@ -88,23 +85,23 @@ pub struct VirtualKeystone {
 }
 
 impl VirtualKeystone {
-    /// Derives every key from `seed`: the ZIP 32 spending key, and under their own
-    /// demo personalizations the Bonsai key and the trapdoor `r`.
+    /// Derives every key from `seed`: the ZIP 32 spending key, and from that the
+    /// Bonsai key and the trapdoor `r` ([`DeviceSecrets`]).
     pub fn from_seed(name: &str, seed: &[u8; 32]) -> Result<Self, String> {
         let sk = SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
             .map_err(|error| format!("ZIP 32: {error:?}"))?;
         let fvk = FullViewingKey::from(&sk);
-        let mut secret = derive::<40>(BONSAI_SECRET_PERSONAL, seed);
+        let mut secrets = DeviceSecrets::derive(&sk);
         let bonsai = SigningKey::from_seed(
             KeyMode::Regular,
-            &mut secret,
-            derive::<20>(BONSAI_PUBLIC_SEED_PERSONAL, seed),
+            &mut secrets.bonsai_secret,
+            secrets.bonsai_public_seed,
         );
         let public_key = bonsai.public_key().to_vec();
         Ok(Self {
             name: name.into(),
             extra: BONSAI_PROFILE.key_digest(&public_key),
-            trapdoor: KeyCommitmentTrapdoor::from_bytes(derive::<32>(TRAPDOOR_PERSONAL, seed)),
+            trapdoor: secrets.trapdoor,
             sk,
             fvk,
             bonsai,
@@ -206,7 +203,8 @@ impl VirtualKeystone {
     }
 
     /// Checks `request` and builds its review screen. The device trusts nothing the
-    /// phone computed: it recomputes nullifiers, commitments, the fee, C and SigHash.
+    /// phone computed: it recomputes nullifiers, commitments, ciphertexts, the fee,
+    /// C and SigHash.
     fn check(&self, request: &[u8]) -> Result<(Task, String, Vec<Row>), String> {
         let row = |label: &str, value: String| Row {
             label: label.into(),
@@ -224,6 +222,7 @@ impl VirtualKeystone {
                 ],
             )),
             Request::KeySwitch {
+                expiry_height,
                 commitment,
                 joinsplits,
             } => {
@@ -231,8 +230,11 @@ impl VirtualKeystone {
                 if commitment != own {
                     return Err("C doesn't open to this device's keys and Bonsai key".into());
                 }
-                let (bodies, mut rows) = self.joinsplits(&joinsplits)?;
-                let sighash = tx::sighash(Some(&commitment), bodies.iter());
+                let kind = Kind::KeySwitch {
+                    commitment,
+                    auth_proof: Vec::new(),
+                };
+                let (sighash, mut rows) = self.transaction(expiry_height, kind, &joinsplits)?;
                 rows.insert(
                     0,
                     row(
@@ -241,17 +243,18 @@ impl VirtualKeystone {
                     ),
                 );
                 rows.insert(1, row("Bonsai key k", short(&self.extra.to_bytes())));
-                rows.push(row("SigHash", short(&sighash)));
                 Ok((
                     Task::KeySwitch { sighash },
                     "Switch to this device's key".into(),
                     rows,
                 ))
             }
-            Request::Payment { joinsplits } => {
-                let (bodies, mut rows) = self.joinsplits(&joinsplits)?;
-                let sighash = tx::sighash(None, bodies.iter());
-                rows.push(row("SigHash", short(&sighash)));
+            Request::Payment {
+                expiry_height,
+                joinsplits,
+            } => {
+                let (sighash, rows) =
+                    self.transaction(expiry_height, Kind::Payment, &joinsplits)?;
                 Ok((
                     Task::Payment { sighash },
                     "Confirm transaction".into(),
@@ -261,19 +264,28 @@ impl VirtualKeystone {
         }
     }
 
-    /// Recomputes each JoinSplit's public inputs from its notes, and lists what
-    /// leaves the wallet, the change and the fee.
-    fn joinsplits(&self, drafts: &[Draft]) -> Result<(Vec<Body>, Vec<Row>), String> {
-        let mut bodies = Vec::new();
+    /// Rebuilds the transaction's effects from the full notes, and lists what leaves
+    /// the wallet, the change, the fee, the expiry and the SigHash it signs.
+    fn transaction(
+        &self,
+        expiry_height: u32,
+        kind: Kind,
+        drafts: &[Draft],
+    ) -> Result<([u8; 32], Vec<Row>), String> {
+        let anchor = drafts.first().ok_or("no JoinSplit")?.anchor;
+        let mut joinsplits = Vec::new();
         let mut rows = Vec::new();
         for draft in drafts {
+            if draft.anchor != anchor {
+                return Err("the JoinSplits have different anchors".into());
+            }
             let witness = JoinSplitWitness::new(
                 self.fvk.clone(),
                 draft.anchor,
                 draft.inputs.map(|note| (note, TreePath::dummy())),
                 draft.outputs,
             )?;
-            bodies.push(Body::from(&witness.public()?));
+            joinsplits.push(JoinSplit::new(&witness.public()?, &witness.output_notes()));
             for note in witness.output_notes() {
                 let value = note.value().inner();
                 if value == 0 {
@@ -289,12 +301,29 @@ impl VirtualKeystone {
                 });
             }
         }
-        let fee: i64 = bodies.iter().map(|body| body.value_balance).sum();
-        rows.push(Row {
-            label: "Fee".into(),
-            value: zec(i128::from(fee)),
-        });
-        Ok((bodies, rows))
+        let fee: i64 = joinsplits
+            .iter()
+            .map(|joinsplit| joinsplit.value_balance)
+            .sum();
+        let fee = u64::try_from(fee).map_err(|_| "the JoinSplits add value to the pool")?;
+        let tx = Transaction {
+            expiry_height,
+            fee,
+            kind,
+            joinsplits,
+            anchor: H32(anchor),
+            proofs: Vec::new(),
+        };
+        let sighash = tx.sighash();
+        let row = |label: &str, value: String| Row {
+            label: label.into(),
+            value,
+        };
+        rows.push(row("Fee", zec(i128::from(fee))));
+        rows.push(row("Expires after height", expiry_height.to_string()));
+        rows.push(row("Transaction id", short(&tx.txid())));
+        rows.push(row("SigHash", short(&sighash)));
+        Ok((sighash, rows))
     }
 }
 
@@ -328,16 +357,4 @@ impl HardwareSigner for VirtualKeystone {
     fn receive(&mut self) -> Option<Vec<u8>> {
         self.outbox.take()
     }
-}
-
-/// `N` bytes of BLAKE2b under `personal` over the seed and account 0.
-fn derive<const N: usize>(personal: &[u8; 16], seed: &[u8; 32]) -> [u8; N] {
-    let hash = blake2b_simd::Params::new()
-        .hash_length(N)
-        .personal(personal)
-        .to_state()
-        .update(seed)
-        .update(&0u32.to_le_bytes())
-        .finalize();
-    hash.as_bytes().try_into().expect("N-byte hash")
 }

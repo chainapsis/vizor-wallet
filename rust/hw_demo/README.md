@@ -1,6 +1,6 @@
 # Hardware wallet key switch demo
 
-A clickable, end-to-end run of the hardware wallet key switch: a one-time key switch transaction, payments signed by one Bonsai signature on the device, a note that arrives after the switch at a pre-switch address, and six attacks that must fail. The proofs, verifiers and Bonsai signatures are real. The chain, SigHash, note delivery and the device are labeled stand-ins.
+A clickable, end-to-end run of the hardware wallet key switch: a one-time key switch transaction, payments signed by one Bonsai signature on the device, a note that arrives after the switch at a pre-switch address, and six attacks that must fail. The proofs, verifiers, Bonsai signatures, transaction format, SigHash and note encryption are real, with working values where no spec exists yet. The chain and the device are labeled stand-ins.
 
 This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo feature is off by default, and the app opens it only through its own entry point, `lib/hw_demo_main.dart`.
 
@@ -10,13 +10,13 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v2.json` and survives restarts. Start over (top right) deletes it.
 
-The first open compiles the three circuits, which takes a few seconds. Then:
+The first open compiles the four circuits, which takes a few seconds. Then:
 
 1. **Key switch.** The phone builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the phone makes the validity proof, and the node verifies both and appends `H_reg(C)`.
 2. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The phone proves the payment, and the block shows nothing about the signature on chain.
-3. **Alice sends 2 ZEC** to the address the wallet gave out before the switch.
+3. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet with her own spending-key proof, and the phone finds the note by trial decryption.
 4. **Pay Bob 4 ZEC.** It spends Alice's late note with no second key switch.
 5. **Negative cases.** Each button runs one attack. The step log shows the prover refusing or the node rejecting, with the failed check.
 
@@ -40,20 +40,22 @@ One test drives the same actions as the UI: setup, the key switch, both payments
 | Hinoki prover and verifier | Real | zcash/halo2 at the revision orchard pins |
 | Bonsai signature | Real | zpq-blake2-160 0.4.0. W375 isn't pushed, so this profile stands in for it |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
-| Contexts and domains | Stand-in | The `H_reg` BLAKE3 context, circuit transcript domains and seed personalizations are placeholders |
-| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the tree, nullifiers and anchors, and runs the real verifiers |
-| SigHash | Stand-in | BLAKE2b over the demo transaction encoding (`src/tx.rs`), not ZIP 244. The device computes it itself |
-| Note delivery | Stand-in | Output notes reach wallets as plaintext, not in-band encryption |
+| Contexts and domains | Real, working values | The `H_reg` context, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
+| Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
+| Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
+| Alice's late note | Real | A software wallet's spending-key JoinSplit (`SoftwareKey` in orchard), verified by the node |
+| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the tree, nullifiers, anchors and outputs, and runs the real verifiers |
 | Hardware wallet | Stand-in | `VirtualKeystone` (`src/device.rs`) behind the `HardwareSigner` seam |
-| Alice's late note | Stand-in | Minted by the demo chain |
+| Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |
 
 The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
 
 ## Layout
 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions, so a Keystone simulator or a ForgeBox can replace `VirtualKeystone` without wallet-side changes.
-- `src/device.rs`: the virtual Keystone. It derives `sk`, the Bonsai key and `r` from its seed, recomputes the SigHash and the outputs it shows, and signs only what it showed.
-- `src/phone.rs`: the wallet side. It builds JoinSplits, asks the device, and proves.
+- `src/device.rs`: the virtual Keystone. It derives `sk` from its seed and the Bonsai key and `r` from `sk`, rebuilds the transaction, its ciphertexts and SigHash from the full notes, and signs only what it showed.
+- `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
+- `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
 - `src/chain.rs`: the demo node.
 - `src/negative.rs`: the six attacks.
 - `src/lib.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.

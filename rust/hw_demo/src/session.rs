@@ -30,7 +30,7 @@ pub fn run(action: &str) -> Result<String, String> {
     let mut session = SESSION.lock().map_err(|_| "demo lock poisoned")?;
     let (demo, dir) = session.as_mut().ok_or("open the demo first")?;
     if action == "reset" {
-        let _ = fs::remove_file(dir.join("hw-demo-state.json"));
+        let _ = fs::remove_file(dir.join(crate::STATE_FILE));
         *demo = Demo::open(Some(dir))?;
     } else {
         demo.run(action);

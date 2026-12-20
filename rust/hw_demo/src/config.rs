@@ -1,5 +1,6 @@
-//! The values a bump touches, in one place: the Bonsai profile, the demo
-//! personalizations and fee, and which parts of the demo are real or stand-ins.
+//! The values a bump touches, in one place: the Bonsai profile, the transaction
+//! format's working values and fee, and which parts of the demo are real or
+//! stand-ins.
 
 use orchard::circuit::hardware_wallet::{BonsaiProfile, ZPQ_BLAKE2_160_V0_4_0};
 use serde::Serialize;
@@ -10,19 +11,22 @@ pub const BONSAI_PROFILE: BonsaiProfile = ZPQ_BLAKE2_160_V0_4_0;
 
 /// ZIP 32 coin type of the demo keys (testnet).
 pub const COIN_TYPE: u32 = 1;
-/// The fee every demo transaction pays, in zatoshis.
+/// The fee every demo transaction pays, in zatoshis: ZIP 317's minimum of two
+/// logical actions, counting a JoinSplit as two.
 pub const FEE: u64 = 10_000;
+/// How many blocks a transaction stays valid for (ZIP 203's default).
+pub const EXPIRY_DELTA: u32 = 40;
 /// Zatoshis per ZEC.
 pub const ZATOSHIS: u64 = 100_000_000;
 
-/// Derives the 40-byte Bonsai secret from the seed. Demo value.
-pub const BONSAI_SECRET_PERSONAL: &[u8; 16] = b"ZcashBonsaiSeed_";
-/// Derives the 20-byte Bonsai public seed from the seed. Demo value.
-pub const BONSAI_PUBLIC_SEED_PERSONAL: &[u8; 16] = b"ZcashBonsaiPkSd_";
-/// Derives the key commitment trapdoor `r` from the seed. Demo value.
-pub const TRAPDOOR_PERSONAL: &[u8; 16] = b"ZcashKeySwitch_r";
-/// Personalizes the demo SigHash.
-pub const SIGHASH_PERSONAL: &[u8; 16] = b"HwDemoTxSigHash1";
+/// The consensus branch id the demo chain runs. Provisional: no network upgrade
+/// carries the JoinSplit yet, so none has a branch id for it.
+pub const CONSENSUS_BRANCH_ID: u32 = 0x4a53_0001;
+/// The JoinSplit bundle's v7 type and variant. Provisional: an Ironwood (type 4)
+/// variant after the opaque payload draft's variant 2.
+pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 3);
+/// ZIP 248's fee bundle.
+pub const FEE_BUNDLE: (u64, u64) = (5, 0);
 
 /// One part of the demo, and whether it is the real thing.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -69,8 +73,23 @@ pub const PARTS: &[Part] = &[
     },
     Part {
         name: "Contexts and domains",
-        real: false,
-        detail: "The H_reg BLAKE3 context, the circuit transcript domains and the seed personalizations are demo placeholders, not assigned values.",
+        real: true,
+        detail: "Working values for the H_reg context, the transcript domains and the PRF^expand bytes that derive the Bonsai key and r from sk, named like the recovery tree's. A ZIP will fix them once the flow works end to end.",
+    },
+    Part {
+        name: "Transaction format and SigHash",
+        real: true,
+        detail: "v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, their txid and the variant 0 SigHash, which the device computes itself. No spec defines the JoinSplit bundle yet: its type and variant (4, 3), its encoding and digests, the flags byte and the branch id are working values in config.rs.",
+    },
+    Part {
+        name: "Note encryption",
+        real: true,
+        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. Not yet: outCiphertext (sender recovery is undefined under Hinoki), memos (all empty) and ML-KEM payloads.",
+    },
+    Part {
+        name: "Alice's late note",
+        real: true,
+        detail: "Alice is a software wallet. She pays the pre-switch address with the spending-key JoinSplit, the pinned Recovery key, and the node verifies it.",
     },
     Part {
         name: "Node",
@@ -78,23 +97,13 @@ pub const PARTS: &[Part] = &[
         detail: "An in-process demo chain stands in for a full node. It keeps the tree, nullifiers and anchors and runs the real verifiers.",
     },
     Part {
-        name: "SigHash",
-        real: false,
-        detail: "BLAKE2b over the demo transaction encoding, standing in for a ZIP 244 digest. The device computes it itself.",
-    },
-    Part {
-        name: "Note delivery",
-        real: false,
-        detail: "Output notes reach wallets as plaintext from the demo chain, standing in for in-band note encryption. They aren't shown as chain data.",
-    },
-    Part {
         name: "Hardware wallet",
         real: false,
         detail: "A virtual Keystone behind the HardwareSigner seam. Requests and responses are the exact QR payload bytes, passed in process.",
     },
     Part {
-        name: "Alice's late note",
+        name: "Starting funds",
         real: false,
-        detail: "The demo chain mints it to the pre-switch address, standing in for Alice's own shielded payment.",
+        detail: "The demo chain mints each wallet's first note, as an encrypted output, standing in for funds from earlier transactions.",
     },
 ];

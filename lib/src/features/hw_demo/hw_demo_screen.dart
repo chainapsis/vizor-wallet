@@ -261,7 +261,7 @@ class _Header extends StatelessWidget {
                 Text(
                   error ??
                       busy?.let((label) => '$label…') ??
-                      'Real circuits and verifiers. The chain, SigHash, note delivery and the device are labeled stand-ins.',
+                      'Real circuits, verifiers, transaction format and note encryption. The chain and the device are labeled stand-ins.',
                   style: AppTypography.bodySmall.copyWith(
                     color: error != null
                         ? colors.text.destructive
@@ -331,7 +331,7 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Alice sends 2 ZEC to the pre-switch address',
-        'A note sent after the switch to an address from before it.',
+        'Her software wallet proves its own spend. The note arrives encrypted to an address from before the switch.',
         'alice_late_note',
         'Alice is paying',
         switched && !late,
@@ -366,6 +366,7 @@ class _PhonePanel extends StatelessWidget {
             'H_reg(C) position',
             switched ? '${wallet['registration']}' : 'not registered',
           ),
+          _Fact("Alice's balance", wallet['alice_balance'] as String? ?? '-'),
           const SizedBox(height: AppSpacing.sm),
           _Title('Flow'),
           for (final (i, step) in steps.indexed)

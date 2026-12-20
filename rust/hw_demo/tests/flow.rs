@@ -1,6 +1,6 @@
-//! The whole demo, headless: setup, key switch, a payment, Alice's late note, a
-//! payment that spends it, a rejection on the device, a restart, and every negative
-//! case.
+//! The whole demo, headless: setup, key switch, a payment, Alice's late note from
+//! her software wallet, a payment that spends it, a rejection on the device, a
+//! restart, and every negative case.
 
 use std::{fs, time::Instant};
 
@@ -99,9 +99,14 @@ fn key_switch_payments_late_note_and_attacks() {
     // Change from after the switch isn't a late note.
     assert_eq!(wallet(&demo)["has_late_note"], false);
 
-    run(&mut demo, "alice_late_note");
+    // Alice pays with her own spending-key proof, and the wallet finds the note by
+    // trial decryption.
+    assert_eq!(wallet(&demo)["alice_balance"], "5.00 ZEC");
+    let log = run(&mut demo, "alice_late_note");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
     assert_eq!(wallet(&demo)["has_late_note"], true);
     assert_eq!(wallet(&demo)["balance"], "8.9998 ZEC");
+    assert_eq!(wallet(&demo)["alice_balance"], "2.9999 ZEC");
 
     let log = confirmed(&mut demo, "pay_bob_4");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
