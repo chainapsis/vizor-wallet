@@ -17,8 +17,9 @@ if [ "$free_gib" -lt 30 ]; then
 fi
 
 # Points the generated Xcode settings at the demo entry point. A later plain
-# `fvm flutter build macos` points them back at lib/main.dart.
-fvm flutter build macos --debug --config-only -t lib/hw_demo_main.dart
+# `fvm flutter build macos` points them back at lib/main.dart. Arguments, such
+# as --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=<dir>, go to this step.
+fvm flutter build macos --debug --config-only -t lib/hw_demo_main.dart "$@"
 
 # Cargokit reads VIZOR_RUST_FEATURES (rust_builder/cargokit/build_tool).
 VIZOR_RUST_FEATURES=hw-demo xcodebuild \

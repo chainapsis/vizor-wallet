@@ -99,7 +99,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hardware wallet",
         real: false,
-        detail: "A virtual Keystone behind the HardwareSigner seam. Requests and responses are the exact QR payload bytes, passed in process.",
+        detail: "A virtual Keystone by default. \"Use a real Keystone\" sends the same bytes over animated QR in zcash-pczt URs to the valargroup/keystone3-firmware demo app, which runs on the simulator. A ForgeBox can't prove the key switch until the low-memory prover is ported.",
     },
     Part {
         name: "Starting funds",
