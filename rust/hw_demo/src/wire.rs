@@ -9,8 +9,9 @@ use orchard::{
     Address, Note, NoteVersion,
 };
 
-/// Every payload starts with these bytes and a version.
-const MAGIC: &[u8; 4] = b"HWKS";
+/// Every payload starts with these bytes and a version. A Keystone routes the
+/// demo's requests by them.
+pub const MAGIC: &[u8; 4] = b"HWKS";
 const VERSION: u8 = 2;
 
 const EXPORT_REQUEST: u8 = 1;

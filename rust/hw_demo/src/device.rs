@@ -5,7 +5,7 @@
 //! [`Device`] behind [`HardwareSigner`]; the Keystone firmware app links the same
 //! two types.
 
-use std::time::Instant;
+use std::{sync::OnceLock, time::Instant};
 
 use orchard::{
     circuit::{
@@ -84,6 +84,15 @@ pub struct Answer {
     pub response: Vec<u8>,
     /// The size of the proof or signature in it.
     pub artifact_bytes: usize,
+}
+
+/// The authorization statement, compiled on first use. A Keystone compiles only
+/// this one: the demo's other statements belong to the phone and the node.
+pub fn auth_key() -> Result<&'static KeySwitchAuthKey, String> {
+    static KEY: OnceLock<Result<KeySwitchAuthKey, String>> = OnceLock::new();
+    KEY.get_or_init(KeySwitchAuthKey::new)
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// What the device shares with its phone at pairing: its viewing key, `r` and its
