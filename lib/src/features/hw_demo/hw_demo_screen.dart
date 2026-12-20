@@ -1,8 +1,10 @@
 // l10n-ignore-file: developer-only demo screen, never shipped.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/formatting/sync_status_label.dart' show withTabularFigures;
@@ -12,6 +14,9 @@ import '../../core/theme/app_theme_host.dart';
 import '../../core/theme/legacy_material_theme.dart';
 import '../../core/widgets/app_button.dart';
 import '../../rust/api/hw_demo.dart';
+import '../../services/qr_scanner.dart';
+import '../keystone/widgets/keystone_pczt_qr_stage.dart';
+import '../keystone/widgets/keystone_signing_qr.dart';
 
 /// The demo app: one screen, Vizor's theme, no wallet state of its own.
 class HwDemoApp extends StatelessWidget {
@@ -44,14 +49,88 @@ class HwDemoScreen extends StatefulWidget {
 }
 
 class _HwDemoScreenState extends State<HwDemoScreen> {
+  /// A folder that stands in for the camera, for runs against the Keystone
+  /// simulator: the request's frames go to `vizor_out.txt`, and the frames the
+  /// simulator shows are read from `sim_out.txt`.
+  static const _bridgeDir = String.fromEnvironment('VIZOR_E2E_QR_BRIDGE_DIR');
+
   Map<String, dynamic>? _snapshot;
   String? _busy = 'Compiling the circuits';
   String? _error;
+  Timer? _bridge;
+  String? _bridgeRequest;
+  DateTime _bridgeShownAt = DateTime.now();
+  String? _bridgeReply;
 
   @override
   void initState() {
     super.initState();
     _open();
+    if (_bridgeDir.isNotEmpty) {
+      _bridge = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _pollBridge(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _bridge?.cancel();
+    super.dispose();
+  }
+
+  /// Writes a new request's frames to the bridge, and passes on a reply the
+  /// simulator showed after it.
+  Future<void> _pollBridge() async {
+    final keystone = _snapshot?['keystone'] as Map<String, dynamic>?;
+    final frames = (keystone?['frames'] as List?)?.join('\n') ?? '';
+    if (_busy != null || frames.isEmpty) return;
+    if (frames != _bridgeRequest) {
+      await File('$_bridgeDir/vizor_out.txt').writeAsString('$frames\n');
+      _bridgeRequest = frames;
+      _bridgeShownAt = DateTime.now();
+      return;
+    }
+    final reply = File('$_bridgeDir/sim_out.txt');
+    if (!reply.existsSync() ||
+        !reply.lastModifiedSync().isAfter(_bridgeShownAt)) {
+      return;
+    }
+    final text = await reply.readAsString();
+    if (text.trim().isEmpty || text == _bridgeReply) return;
+    _bridgeReply = text;
+    await _run('qr:$text', 'Reading the Keystone reply');
+  }
+
+  /// Opens the camera to scan the Keystone's reply, until the phone has all of it.
+  Future<void> _scanReply() async {
+    final seen = <String>{};
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => Dialog(
+        child: SizedBox.square(
+          dimension: 480,
+          child: MobileScanner(
+            controller: MobileScannerController(
+              formats: QrScanner.formats,
+              detectionSpeed: QrScanner.detectionSpeed,
+            ),
+            onDetect: (capture) async {
+              for (final barcode in capture.barcodes) {
+                final frame = barcode.rawValue;
+                if (frame == null || !seen.add(frame)) continue;
+                if (_snapshot?['awaiting'] != 'device') break;
+                await _run('qr:$frame', 'Reading the Keystone reply');
+              }
+              if (_snapshot?['awaiting'] != 'device' && dialog.mounted) {
+                Navigator.of(dialog).pop();
+              }
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   /// Opens the demo in the app's support folder.
@@ -106,6 +185,7 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     final colors = context.colors;
     final snapshot = _snapshot;
     final idle = _busy == null && snapshot?['awaiting'] == null;
+    final qr = snapshot?['keystone']?['kind'] == 'qr';
     return Scaffold(
       backgroundColor: colors.background.window,
       body: Column(
@@ -115,7 +195,13 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
             busy: _busy,
             error: _error,
             onParts: snapshot == null ? null : () => _showParts(snapshot),
-            onReset: idle ? () => _run('reset', 'Starting over') : null,
+            qr: qr,
+            onReset: idle
+                ? () => _run(qr ? 'reset:qr' : 'reset', 'Starting over')
+                : null,
+            onSwitch: _busy == null
+                ? () => _run(qr ? 'reset' : 'reset:qr', 'Starting over')
+                : null,
           ),
           Expanded(
             child: snapshot == null
@@ -140,12 +226,26 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
                         const SizedBox(width: AppSpacing.s),
                         SizedBox(
                           width: 340,
-                          child: _KeystonePanel(
-                            keystone:
-                                snapshot['keystone'] as Map<String, dynamic>,
-                            onConfirm: _busy == null ? _confirm : null,
-                            onReject: _busy == null ? _reject : null,
-                          ),
+                          child: qr
+                              ? _QrKeystonePanel(
+                                  keystone:
+                                      snapshot['keystone']
+                                          as Map<String, dynamic>,
+                                  onScan: _busy == null ? _scanReply : null,
+                                  onCancel: _busy == null
+                                      ? () => _run(
+                                          'phone_cancel',
+                                          'Cancelling the request',
+                                        )
+                                      : null,
+                                )
+                              : _KeystonePanel(
+                                  keystone:
+                                      snapshot['keystone']
+                                          as Map<String, dynamic>,
+                                  onConfirm: _busy == null ? _confirm : null,
+                                  onReject: _busy == null ? _reject : null,
+                                ),
                         ),
                         const SizedBox(width: AppSpacing.s),
                         Expanded(
@@ -225,14 +325,18 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.busy,
     required this.error,
+    required this.qr,
     required this.onParts,
     required this.onReset,
+    required this.onSwitch,
   });
 
   final String? busy;
   final String? error;
+  final bool qr;
   final VoidCallback? onParts;
   final VoidCallback? onReset;
+  final VoidCallback? onSwitch;
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +365,7 @@ class _Header extends StatelessWidget {
                 Text(
                   error ??
                       busy?.let((label) => '$label…') ??
-                      'Real circuits, verifiers, transaction format and note encryption. The chain and the device are labeled stand-ins.',
+                      'Real circuits, verifiers, transaction format and note encryption. The chain is a stand-in, and the Keystone is ${qr ? 'a real one over QR' : 'virtual'}.',
                   style: AppTypography.bodySmall.copyWith(
                     color: error != null
                         ? colors.text.destructive
@@ -287,6 +391,15 @@ class _Header extends StatelessWidget {
           ),
           const SizedBox(width: AppSpacing.xs),
           AppButton(
+            onPressed: onSwitch,
+            variant: AppButtonVariant.secondary,
+            size: AppButtonSize.small,
+            child: Text(
+              qr ? 'Use the virtual Keystone' : 'Use a real Keystone',
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          AppButton(
             onPressed: onReset,
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.small,
@@ -308,6 +421,7 @@ class _PhonePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final wallet = snapshot['wallet'] as Map<String, dynamic>;
+    final paired = wallet['paired'] == true;
     final switched = wallet['switched'] == true;
     final late = wallet['has_late_note'] == true;
     final lateSpent = wallet['late_note_spent'] == true;
@@ -317,11 +431,19 @@ class _PhonePanel extends StatelessWidget {
     final run = onAction;
     final steps = [
       (
+        'Pair the Keystone',
+        'The device shares its viewing key, r and Bonsai public key. Never sk.',
+        'pair',
+        'Showing the pairing request',
+        !paired,
+        paired,
+      ),
+      (
         'Key switch',
         'Device proves it holds sk. Phone proves the JoinSplit opens C. Node adds H_reg(C).',
         'key_switch',
         'Phone is building the key switch',
-        !switched,
+        paired && !switched,
         switched,
       ),
       (
@@ -666,6 +788,95 @@ class _KeystonePanel extends StatelessWidget {
                   onPressed: review == null || error != null ? null : onConfirm,
                   size: AppButtonSize.medium,
                   child: const Text('Confirm'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A real Keystone or its simulator: the request's frames to scan with it, and
+/// the camera for its reply.
+class _QrKeystonePanel extends StatelessWidget {
+  const _QrKeystonePanel({
+    required this.keystone,
+    required this.onScan,
+    required this.onCancel,
+  });
+
+  final Map<String, dynamic> keystone;
+  final VoidCallback? onScan;
+  final VoidCallback? onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final frames = (keystone['frames'] as List).cast<String>();
+    final waiting = frames.isNotEmpty;
+    return _Panel(
+      title: 'Keystone',
+      subtitle: 'Real device or simulator, over QR. Holds the seed.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: waiting
+                ? Column(
+                    children: [
+                      Flexible(
+                        child: KeystoneSigningQr(
+                          phase: KeystonePcztQrStagePhase.ready,
+                          urParts: frames,
+                          error: null,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Scan this with the Keystone and confirm there, then scan its reply. ${frames.length} frames.',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodySmall.copyWith(
+                          color: colors.text.secondary,
+                        ),
+                      ),
+                      Text(
+                        'Reply scanned: ${keystone['progress']}%',
+                        style: withTabularFigures(
+                          AppTypography.bodySmall,
+                        ).copyWith(color: colors.text.secondary),
+                      ),
+                    ],
+                  )
+                : Center(
+                    child: Text(
+                      'Waiting for a request.',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: colors.text.secondary,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          _Fact('Bonsai key k', keystone['k'] as String? ?? '-'),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  onPressed: waiting ? onCancel : null,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.medium,
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: AppButton(
+                  onPressed: waiting ? onScan : null,
+                  size: AppButtonSize.medium,
+                  child: const Text('Scan reply'),
                 ),
               ),
             ],

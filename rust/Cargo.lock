@@ -1735,6 +1735,8 @@ dependencies = [
  "orchard",
  "serde",
  "serde_json",
+ "ur",
+ "ur-registry",
  "zcash_note_encryption",
  "zip32 0.3.0",
  "zpq-blake2-160",

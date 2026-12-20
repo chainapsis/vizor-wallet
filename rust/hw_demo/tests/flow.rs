@@ -4,8 +4,9 @@
 
 use std::{fs, time::Instant};
 
-use hw_demo::Demo;
+use hw_demo::{device::VirtualKeystone, wire::HardwareSigner, Demo, Signer};
 use serde_json::Value;
+use ur_registry::{traits::RegistryItem, zcash::zcash_pczt::ZcashPczt};
 
 /// Runs `action` and returns the log entries it added.
 fn run(demo: &mut Demo, action: &str) -> Vec<Value> {
@@ -84,7 +85,7 @@ fn stopped(demo: &Demo, log: &[Value], refused: usize, rejected: usize) {
 fn key_switch_payments_late_note_and_attacks() {
     let dir = std::env::temp_dir().join(format!("hw-demo-test-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let mut demo = Demo::open(Some(&dir)).unwrap();
+    let mut demo = Demo::open(Some(&dir), Signer::Virtual).unwrap();
     let wallet = |demo: &Demo| demo.snapshot()["wallet"].clone();
     assert_eq!(wallet(&demo)["balance"], "10.00 ZEC");
 
@@ -127,7 +128,7 @@ fn key_switch_payments_late_note_and_attacks() {
     // The state survives a restart.
     let height = demo.snapshot()["chain"]["height"].clone();
     drop(demo);
-    let mut demo = Demo::open(Some(&dir)).unwrap();
+    let mut demo = Demo::open(Some(&dir), Signer::Virtual).unwrap();
     assert_eq!(demo.snapshot()["chain"]["height"], height);
     assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
 
@@ -145,4 +146,57 @@ fn key_switch_payments_late_note_and_attacks() {
     stopped(&demo, &log, 1, 0);
 
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The frames a Keystone shows for `reply`: a `zcash-pczt` UR, like its Bonsai
+/// replies.
+fn frames(reply: Vec<u8>) -> String {
+    let cbor: Vec<u8> = ZcashPczt::new(reply).try_into().unwrap();
+    let mut encoder =
+        ur::Encoder::new(&cbor, 200, ZcashPczt::get_registry_type().get_type()).unwrap();
+    let frames: Vec<String> = (0..encoder.fragment_count())
+        .map(|_| encoder.next_part().unwrap())
+        .collect();
+    frames.join("\n")
+}
+
+/// The request the phone's frames carry.
+fn request(frames: &Value) -> Vec<u8> {
+    let mut decoder = ur::Decoder::default();
+    for frame in frames.as_array().unwrap() {
+        decoder
+            .receive(&frame.as_str().unwrap().to_lowercase())
+            .unwrap();
+    }
+    ZcashPczt::try_from(decoder.message().unwrap().unwrap())
+        .unwrap()
+        .get_data()
+}
+
+/// Pairing and a key switch over QR frames, with a virtual Keystone scanning the
+/// phone's frames and showing its own.
+#[test]
+fn qr_keystone() {
+    let circuits = hw_demo::circuits().unwrap();
+    let mut keystone = VirtualKeystone::from_seed("Keystone", &[7; 64]).unwrap();
+    let mut demo = Demo::open(None, Signer::Qr).unwrap();
+    for action in ["pairing", "key_switch"] {
+        if action != "pairing" {
+            run(&mut demo, action);
+        }
+        assert_eq!(demo.snapshot()["awaiting"], "device", "{action}");
+        keystone
+            .send(request(&demo.snapshot()["keystone"]["frames"]))
+            .unwrap();
+        keystone.confirm(circuits).unwrap();
+        let log = run(
+            &mut demo,
+            &format!("qr:{}", frames(keystone.receive().unwrap())),
+        );
+        assert!(!outcomes(&log, "Phone").contains(&"error"), "{action}");
+        assert!(demo.snapshot()["awaiting"].is_null(), "{action}");
+    }
+    let wallet = &demo.snapshot()["wallet"];
+    assert_eq!(wallet["k"], demo.snapshot()["keystone"]["k"]);
+    assert_eq!(wallet["switched"], true);
 }

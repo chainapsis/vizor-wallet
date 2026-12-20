@@ -1,13 +1,16 @@
-//! The virtual Keystone: a hardware wallet that holds the seed, derives the spending
-//! key, the Bonsai key and `r` from it, checks every request itself and shows a
-//! review screen before it answers.
+//! The hardware wallet: what it derives from its seed, checks and answers.
+//! [`Profile`] is what the device shares with its phone at pairing, and is enough to
+//! check a request and build its review, so a Keystone keeps it from unlock and
+//! takes the seed only to answer, as [`Device`]. The virtual Keystone wraps a
+//! [`Device`] behind [`HardwareSigner`]; the Keystone firmware app links the same
+//! two types.
 
 use std::time::Instant;
 
 use orchard::{
     circuit::{
         hardware_wallet::{DeviceSecrets, JoinSplitWitness, PaymentAuthorization, TreePath},
-        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
+        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, KeySwitchAuthKey,
     },
     keys::{FullViewingKey, SpendingKey},
 };
@@ -30,7 +33,7 @@ pub struct Row {
     pub value: String,
 }
 
-/// What the device shows before its user confirms.
+/// What the virtual Keystone shows before its user confirms.
 #[derive(Clone, Debug, Serialize)]
 pub struct Review {
     /// The screen title.
@@ -64,56 +67,62 @@ enum Task {
     Payment { sighash: [u8; 32] },
 }
 
-/// A request waiting on the user.
-#[derive(Clone, Debug)]
-struct Inbox {
-    task: Option<Task>,
-    review: Review,
+/// A request the device checked, with its review screen.
+pub struct Checked {
+    task: Task,
+    /// The screen title.
+    pub title: String,
+    /// The lines to check.
+    pub rows: Vec<Row>,
 }
 
-/// A hardware wallet behind [`HardwareSigner`].
-pub struct VirtualKeystone {
-    name: String,
-    sk: SpendingKey,
+/// What answering a request made.
+pub struct Answer {
+    /// What the device made.
+    pub made: &'static str,
+    /// The response payload.
+    pub response: Vec<u8>,
+    /// The size of the proof or signature in it.
+    pub artifact_bytes: usize,
+}
+
+/// What the device shares with its phone at pairing: its viewing key, `r` and its
+/// Bonsai public key.
+#[derive(Clone)]
+pub struct Profile {
     fvk: FullViewingKey,
-    bonsai: SigningKey,
+    trapdoor: KeyCommitmentTrapdoor,
     public_key: Vec<u8>,
     extra: KeyCommitmentExtra,
-    trapdoor: KeyCommitmentTrapdoor,
-    inbox: Option<Inbox>,
-    outbox: Option<Vec<u8>>,
 }
 
-impl VirtualKeystone {
-    /// Derives every key from `seed`: the ZIP 32 spending key, and from that the
-    /// Bonsai key and the trapdoor `r` ([`DeviceSecrets`]).
-    pub fn from_seed(name: &str, seed: &[u8; 32]) -> Result<Self, String> {
-        let sk = SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
-            .map_err(|error| format!("ZIP 32: {error:?}"))?;
-        let fvk = FullViewingKey::from(&sk);
-        let mut secrets = DeviceSecrets::derive(&sk);
-        let bonsai = SigningKey::from_seed(
-            KeyMode::Regular,
-            &mut secrets.bonsai_secret,
-            secrets.bonsai_public_seed,
-        );
-        let public_key = bonsai.public_key().to_vec();
-        Ok(Self {
-            name: name.into(),
-            extra: BONSAI_PROFILE.key_digest(&public_key),
-            trapdoor: secrets.trapdoor,
-            sk,
+impl Profile {
+    /// Reads the profile from its pairing response, the form a Keystone keeps it in.
+    pub fn decode(bytes: &[u8]) -> Result<Self, String> {
+        let Response::Export {
             fvk,
-            bonsai,
+            trapdoor,
             public_key,
-            inbox: None,
-            outbox: None,
+        } = Response::decode(bytes)?
+        else {
+            return Err("not a pairing response".into());
+        };
+        Ok(Self {
+            fvk: FullViewingKey::from_bytes(&fvk).ok_or("invalid viewing key")?,
+            trapdoor: KeyCommitmentTrapdoor::from_bytes(trapdoor),
+            extra: BONSAI_PROFILE.key_digest(&public_key),
+            public_key,
         })
     }
 
-    /// The device's name.
-    pub fn name(&self) -> &str {
-        &self.name
+    /// The pairing response that carries this profile.
+    pub fn encode(&self) -> Vec<u8> {
+        Response::Export {
+            fvk: self.fvk.to_bytes(),
+            trapdoor: self.trapdoor.to_bytes(),
+            public_key: self.public_key.clone(),
+        }
+        .encode()
     }
 
     /// The digest `k` of the device's Bonsai public key.
@@ -121,99 +130,23 @@ impl VirtualKeystone {
         self.extra.to_bytes()
     }
 
-    /// The review screen of the request waiting on the user, if any.
-    pub fn review(&self) -> Option<&Review> {
-        self.inbox.as_ref().map(|inbox| &inbox.review)
-    }
-
-    /// The user confirms: the device makes what the request asked for and queues its
-    /// response.
-    pub fn confirm(&mut self, circuits: &Circuits) -> Result<Confirmed, String> {
-        let inbox = self.inbox.take().ok_or("nothing to confirm")?;
-        let task = inbox.task.ok_or("the device refused this request")?;
-        let start = Instant::now();
-        let (made, response, artifact_bytes) = match task {
-            Task::Export => (
-                "viewing key, r and Bonsai public key",
-                Response::Export {
-                    fvk: self.fvk.to_bytes(),
-                    trapdoor: self.trapdoor.to_bytes(),
-                    public_key: self.public_key.clone(),
-                },
-                96 + 32 + self.public_key.len(),
-            ),
-            Task::KeySwitch { sighash } => {
-                let proof = circuits
-                    .auth
-                    .prove(&self.sk, &self.extra, &self.trapdoor, &sighash)?;
-                let auth_proof = proof.as_bytes().to_vec();
-                let len = auth_proof.len();
-                (
-                    "key switch authorization proof",
-                    Response::KeySwitch { auth_proof },
-                    len,
-                )
-            }
-            Task::Payment { sighash } => {
-                let signature = self
-                    .bonsai
-                    .sign(&sighash, BONSAI_PROFILE.context)
-                    .map_err(|error| format!("Bonsai signing: {error:?}"))?
-                    .to_vec();
-                let len = signature.len();
-                (
-                    "Bonsai signature over SigHash",
-                    Response::Payment {
-                        public_key: self.public_key.clone(),
-                        signature,
-                    },
-                    len,
-                )
-            }
-        };
-        let millis = start.elapsed().as_millis() as u64;
-        let response = response.encode();
-        let response_bytes = response.len();
-        self.outbox = Some(response);
-        Ok(Confirmed {
-            made,
-            millis,
-            response_bytes,
-            artifact_bytes,
-        })
-    }
-
-    /// Signs `sighash` with no review, as whoever owns the device could. Only the
-    /// attack that borrows another wallet's registration uses this.
-    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<PaymentAuthorization, String> {
-        Ok(PaymentAuthorization {
-            public_key: self.public_key.clone(),
-            signature: self
-                .bonsai
-                .sign(sighash, BONSAI_PROFILE.context)
-                .map_err(|error| format!("Bonsai signing: {error:?}"))?
-                .to_vec(),
-        })
-    }
-
-    /// The user rejects the request.
-    pub fn reject(&mut self) {
-        self.inbox = None;
-        self.outbox = Some(Response::Rejected.encode());
-    }
-
     /// Checks `request` and builds its review screen. The device trusts nothing the
     /// phone computed: it recomputes nullifiers, commitments, ciphertexts, the fee,
     /// C and SigHash.
-    fn check(&self, request: &[u8]) -> Result<(Task, String, Vec<Row>), String> {
+    pub fn check(&self, request: &[u8]) -> Result<Checked, String> {
         let row = |label: &str, value: String| Row {
             label: label.into(),
             value,
         };
+        let checked = |task, title: &str, rows| Checked {
+            task,
+            title: title.into(),
+            rows,
+        };
         match Request::decode(request)? {
-            Request::Export => Ok((
+            Request::Export => Ok(checked(
                 Task::Export,
-                "Share keys with this phone".into(),
+                "Share keys with this phone",
                 vec![
                     row("Viewing key", "ak, nk and rivk_ext".into()),
                     row("Trapdoor r", "derived from the seed".into()),
@@ -243,9 +176,9 @@ impl VirtualKeystone {
                     ),
                 );
                 rows.insert(1, row("Bonsai key k", short(&self.extra.to_bytes())));
-                Ok((
+                Ok(checked(
                     Task::KeySwitch { sighash },
-                    "Switch to this device's key".into(),
+                    "Switch to this device's key",
                     rows,
                 ))
             }
@@ -255,9 +188,9 @@ impl VirtualKeystone {
             } => {
                 let (sighash, rows) =
                     self.transaction(expiry_height, Kind::Payment, &joinsplits)?;
-                Ok((
+                Ok(checked(
                     Task::Payment { sighash },
-                    "Confirm transaction".into(),
+                    "Confirm transaction",
                     rows,
                 ))
             }
@@ -327,30 +260,198 @@ impl VirtualKeystone {
     }
 }
 
+/// The device holding its seed: its [`Profile`] and the keys that answer.
+pub struct Device {
+    profile: Profile,
+    sk: SpendingKey,
+    bonsai: SigningKey,
+}
+
+impl Device {
+    /// Derives every key from `seed`, a ZIP 32 seed of 32 to 252 bytes: the spending
+    /// key of account 0, and from it the Bonsai key and `r` ([`DeviceSecrets`]).
+    pub fn from_seed(seed: &[u8]) -> Result<Self, String> {
+        let sk = SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
+            .map_err(|error| format!("ZIP 32: {error:?}"))?;
+        let mut secrets = DeviceSecrets::derive(&sk);
+        let bonsai = SigningKey::from_seed(
+            KeyMode::Regular,
+            &mut secrets.bonsai_secret,
+            secrets.bonsai_public_seed,
+        );
+        let public_key = bonsai.public_key().to_vec();
+        Ok(Self {
+            profile: Profile {
+                fvk: FullViewingKey::from(&sk),
+                trapdoor: secrets.trapdoor,
+                extra: BONSAI_PROFILE.key_digest(&public_key),
+                public_key,
+            },
+            sk,
+            bonsai,
+        })
+    }
+
+    /// What the device shares at pairing.
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    /// Checks `request` again and answers it: the profile for pairing, the
+    /// authorization proof under `auth` for a key switch, or a Bonsai signature for a
+    /// payment.
+    pub fn answer(&self, request: &[u8], auth: &KeySwitchAuthKey) -> Result<Answer, String> {
+        let profile = &self.profile;
+        let (made, response, artifact_bytes) = match profile.check(request)?.task {
+            Task::Export => {
+                let len = 96 + 32 + profile.public_key.len();
+                (
+                    "viewing key, r and Bonsai public key",
+                    profile.encode(),
+                    len,
+                )
+            }
+            Task::KeySwitch { sighash } => {
+                let proof = auth.prove(&self.sk, &profile.extra, &profile.trapdoor, &sighash)?;
+                let auth_proof = proof.as_bytes().to_vec();
+                let len = auth_proof.len();
+                (
+                    "key switch authorization proof",
+                    Response::KeySwitch { auth_proof }.encode(),
+                    len,
+                )
+            }
+            Task::Payment { sighash } => {
+                let PaymentAuthorization {
+                    public_key,
+                    signature,
+                } = self.sign_unreviewed(&sighash)?;
+                let len = signature.len();
+                (
+                    "Bonsai signature over SigHash",
+                    Response::Payment {
+                        public_key,
+                        signature,
+                    }
+                    .encode(),
+                    len,
+                )
+            }
+        };
+        Ok(Answer {
+            made,
+            response,
+            artifact_bytes,
+        })
+    }
+
+    /// Signs `sighash` with no review, as whoever owns the device could. Only
+    /// [`Device::answer`] and the attack that borrows another wallet's registration
+    /// use this.
+    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<PaymentAuthorization, String> {
+        Ok(PaymentAuthorization {
+            public_key: self.profile.public_key.clone(),
+            signature: self
+                .bonsai
+                .sign(sighash, BONSAI_PROFILE.context)
+                .map_err(|error| format!("Bonsai signing: {error:?}"))?
+                .to_vec(),
+        })
+    }
+}
+
+/// A request waiting on the user.
+struct Inbox {
+    request: Vec<u8>,
+    review: Review,
+}
+
+/// A [`Device`] behind [`HardwareSigner`], whose user confirms or rejects in the
+/// demo's UI.
+pub struct VirtualKeystone {
+    name: String,
+    device: Device,
+    inbox: Option<Inbox>,
+    outbox: Option<Vec<u8>>,
+}
+
+impl VirtualKeystone {
+    /// A virtual Keystone holding `seed`; see [`Device::from_seed`].
+    pub fn from_seed(name: &str, seed: &[u8]) -> Result<Self, String> {
+        Ok(Self {
+            name: name.into(),
+            device: Device::from_seed(seed)?,
+            inbox: None,
+            outbox: None,
+        })
+    }
+
+    /// The device's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The digest `k` of the device's Bonsai public key.
+    pub fn key_digest(&self) -> [u8; 32] {
+        self.device.profile.key_digest()
+    }
+
+    /// The review screen of the request waiting on the user, if any.
+    pub fn review(&self) -> Option<&Review> {
+        self.inbox.as_ref().map(|inbox| &inbox.review)
+    }
+
+    /// The user confirms: the device makes what the request asked for and queues its
+    /// response.
+    pub fn confirm(&mut self, circuits: &Circuits) -> Result<Confirmed, String> {
+        let inbox = self.inbox.take().ok_or("nothing to confirm")?;
+        if inbox.review.error.is_some() {
+            return Err("the device refused this request".into());
+        }
+        let start = Instant::now();
+        let answer = self.device.answer(&inbox.request, &circuits.auth)?;
+        let millis = start.elapsed().as_millis() as u64;
+        let response_bytes = answer.response.len();
+        self.outbox = Some(answer.response);
+        Ok(Confirmed {
+            made: answer.made,
+            millis,
+            response_bytes,
+            artifact_bytes: answer.artifact_bytes,
+        })
+    }
+
+    /// Signs `sighash` with no review; see [`Device::sign_unreviewed`].
+    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<PaymentAuthorization, String> {
+        self.device.sign_unreviewed(sighash)
+    }
+
+    /// The user rejects the request.
+    pub fn reject(&mut self) {
+        self.inbox = None;
+        self.outbox = Some(Response::Rejected.encode());
+    }
+}
+
 impl HardwareSigner for VirtualKeystone {
     fn send(&mut self, request: Vec<u8>) -> Result<(), String> {
         let request_bytes = request.len();
+        let review = match self.device.profile.check(&request) {
+            Ok(checked) => Review {
+                title: checked.title,
+                rows: checked.rows,
+                request_bytes,
+                error: None,
+            },
+            Err(error) => Review {
+                title: "Request refused".into(),
+                rows: Vec::new(),
+                request_bytes,
+                error: Some(error),
+            },
+        };
         self.outbox = None;
-        self.inbox = Some(match self.check(&request) {
-            Ok((task, title, rows)) => Inbox {
-                task: Some(task),
-                review: Review {
-                    title,
-                    rows,
-                    request_bytes,
-                    error: None,
-                },
-            },
-            Err(error) => Inbox {
-                task: None,
-                review: Review {
-                    title: "Request refused".into(),
-                    rows: Vec::new(),
-                    request_bytes,
-                    error: Some(error),
-                },
-            },
-        });
+        self.inbox = Some(Inbox { request, review });
         Ok(())
     }
 

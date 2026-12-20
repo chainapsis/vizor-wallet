@@ -8,6 +8,7 @@ pub mod config;
 pub mod device;
 mod negative;
 pub mod phone;
+pub mod qr;
 pub mod session;
 pub mod tx;
 pub mod wire;
@@ -34,6 +35,7 @@ use chain::{Chain, LeafKind, Receipt, Rejection};
 use config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, ZATOSHIS};
 use device::VirtualKeystone;
 use phone::{Notes, Phone, Prepared, Proven};
+use qr::QrKeystone;
 use tx::{hex_bytes, short, Kind, Transaction};
 use wire::{HardwareSigner, Response};
 
@@ -116,6 +118,8 @@ pub struct LogEntry {
 
 /// What the demo is waiting for.
 enum Flow {
+    /// The device's keys, to pair with it.
+    Pair,
     /// The device's authorization proof for a key switch.
     KeySwitch(Prepared),
     /// The device's signature for a payment, honest or one an attack then misuses.
@@ -127,7 +131,32 @@ enum Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v2.json";
+pub const STATE_FILE: &str = "hw-demo-state-v3.json";
+
+/// Which hardware wallet a new demo pairs with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Signer {
+    /// A [`VirtualKeystone`] in this process, confirmed in the demo's UI.
+    Virtual,
+    /// A real Keystone or the Keystone simulator, over QR codes.
+    Qr,
+}
+
+/// The hardware wallet the phone talks to.
+enum Keystone {
+    Virtual(Box<VirtualKeystone>),
+    Qr(QrKeystone),
+}
+
+impl Keystone {
+    /// The seam both kinds of device sit behind.
+    fn signer(&mut self) -> &mut dyn HardwareSigner {
+        match self {
+            Self::Virtual(device) => device.as_mut(),
+            Self::Qr(device) => device,
+        }
+    }
+}
 
 /// The state that persists across restarts.
 #[derive(Serialize, Deserialize)]
@@ -137,6 +166,8 @@ struct Saved {
     /// Alice's notes. Her spending key is fixed, see [`alice`].
     alice: Notes,
     /// The virtual device's seed. A real device keeps it in its secure element.
+    signer: Signer,
+    /// The virtual Keystone's seed. A real Keystone keeps its own.
     #[serde(with = "hex_bytes")]
     device_seed: [u8; 32],
     /// Carol, a second hardware wallet the registration attack borrows.
@@ -158,8 +189,9 @@ pub struct Demo {
     chain: Chain,
     phone: Phone,
     alice: Notes,
+    signer: Signer,
     device_seed: [u8; 32],
-    device: VirtualKeystone,
+    device: Keystone,
     carol: Option<Carol>,
     log: Vec<LogEntry>,
     flow: Option<Flow>,
@@ -174,9 +206,9 @@ const ALICE_STARTING_NOTE: u64 = 5 * ZATOSHIS;
 pub const LATE_NOTE: u64 = 2 * ZATOSHIS;
 
 impl Demo {
-    /// Opens the demo saved in `dir`, or starts a new one there. `None` keeps it in
-    /// memory.
-    pub fn open(dir: Option<&Path>) -> Result<Self, String> {
+    /// Opens the demo saved in `dir`, or starts a new one there that pairs with
+    /// `signer`. `None` keeps it in memory.
+    pub fn open(dir: Option<&Path>, signer: Signer) -> Result<Self, String> {
         let circuits = circuits()?;
         let path = dir.map(|dir| dir.join(STATE_FILE));
         let saved = match &path {
@@ -186,29 +218,37 @@ impl Demo {
             }
             _ => None,
         };
-        let fresh = saved.is_none();
         let saved = saved.unwrap_or_else(|| Saved {
             chain: Chain::default(),
             phone: Phone::default(),
             alice: Notes::default(),
+            signer,
             device_seed: phone::random(),
             carol: None,
             log: Vec::new(),
         });
         let mut demo = Self {
-            device: VirtualKeystone::from_seed("Keystone", &saved.device_seed)?,
+            device: match saved.signer {
+                Signer::Virtual => Keystone::Virtual(Box::new(VirtualKeystone::from_seed(
+                    "Keystone",
+                    &saved.device_seed,
+                )?)),
+                Signer::Qr => Keystone::Qr(QrKeystone::default()),
+            },
             path,
             chain: saved.chain,
             phone: saved.phone,
             alice: saved.alice,
+            signer: saved.signer,
             device_seed: saved.device_seed,
             carol: saved.carol,
             log: saved.log,
             flow: None,
             circuits,
         };
-        if fresh {
-            demo.setup()?;
+        // A restart drops a pairing that was waiting on a real Keystone.
+        if demo.phone.keys.is_none() {
+            demo.begin_pairing()?;
         }
         Ok(demo)
     }
@@ -234,8 +274,9 @@ impl Demo {
         if self.flow.is_some()
             && !matches!(
                 action,
-                "device_confirm" | "device_reject" | "phone_continue"
+                "device_confirm" | "device_reject" | "phone_continue" | "phone_cancel"
             )
+            && !action.starts_with("qr:")
         {
             return Err("finish the request on the Keystone first".into());
         }
@@ -246,10 +287,14 @@ impl Demo {
                 self.begin_payment("Payment 2 (spends the late note)", 4 * ZATOSHIS, None)
             }
             "alice_late_note" => self.alice_sends(),
+            "pair" if self.phone.keys.is_none() => self.begin_pairing(),
             "device_confirm" => self.device_confirm(),
             "device_reject" => {
                 let step = self.flow_step().ok_or("nothing waiting on the Keystone")?;
-                self.device.reject();
+                let Keystone::Virtual(device) = &mut self.device else {
+                    return Err("reject on the Keystone itself".into());
+                };
+                device.reject();
                 self.note(
                     &step,
                     "Keystone",
@@ -260,21 +305,77 @@ impl Demo {
                 Ok(())
             }
             "phone_continue" => self.phone_continue(),
-            other => match other.strip_prefix("negative:").map(str::parse::<u8>) {
-                Some(Ok(id)) => negative::run(self, id),
-                _ => Err(format!("unknown action {other}")),
-            },
+            "phone_cancel" => {
+                let step = self.flow_step().ok_or("nothing waiting on the Keystone")?;
+                self.flow = None;
+                if let Keystone::Virtual(device) = &mut self.device {
+                    device.reject();
+                }
+                self.device.signer().receive();
+                self.note(
+                    &step,
+                    "Phone",
+                    "Cancelled the request",
+                    "refused",
+                    Vec::new(),
+                );
+                Ok(())
+            }
+            other => {
+                if let Some(frames) = other.strip_prefix("qr:") {
+                    return self.scan(frames);
+                }
+                match other.strip_prefix("negative:").map(str::parse::<u8>) {
+                    Some(Ok(id)) => negative::run(self, id),
+                    _ => Err(format!("unknown action {other}")),
+                }
+            }
         }
     }
 
-    /// Pairs the device and mints the starting notes: the hardware wallet's to its
-    /// pre-switch address, and Alice's.
-    fn setup(&mut self) -> Result<(), String> {
+    /// Shows the device the pairing request. A virtual Keystone answers it at once.
+    fn begin_pairing(&mut self) -> Result<(), String> {
         let request = wire::Request::Export.encode();
-        let request_bytes = request.len();
-        let response = pair(&mut self.device, self.circuits, request)?;
+        match &mut self.device {
+            Keystone::Virtual(device) => {
+                let response = pair(device, self.circuits, request)?;
+                self.paired(&response)
+            }
+            Keystone::Qr(device) => {
+                device.send(request)?;
+                self.note(
+                    "Setup",
+                    "Phone",
+                    "Showed the Keystone the pairing request",
+                    "info",
+                    Vec::new(),
+                );
+                self.flow = Some(Flow::Pair);
+                Ok(())
+            }
+        }
+    }
+
+    /// Takes frames of the Keystone's reply, one per line, and finishes the flow
+    /// once the reply is whole.
+    fn scan(&mut self, frames: &str) -> Result<(), String> {
+        let Keystone::Qr(device) = &mut self.device else {
+            return Err("the virtual Keystone answers in the app".into());
+        };
+        for frame in frames.lines().filter(|frame| !frame.is_empty()) {
+            if device.scan(frame)? == 100 {
+                return self.phone_continue();
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores the device's keys from its pairing `response` and mints the starting
+    /// notes: the hardware wallet's to its pre-switch address, and Alice's.
+    fn paired(&mut self, response: &[u8]) -> Result<(), String> {
+        let request_bytes = wire::Request::Export.encode().len();
         let response_bytes = response.len();
-        self.phone.accept_export(&response)?;
+        self.phone.accept_export(response)?;
         let notes = [
             new_note(self.phone.old_address()?, STARTING_NOTE)?,
             new_note(
@@ -285,7 +386,7 @@ impl Demo {
         let positions = self.chain.mint("Starting notes", &notes);
         self.phone.scan(&self.chain);
         self.alice.scan(&alice_fvk(), &self.chain);
-        let k = self.device.key_digest();
+        let k = self.phone.extra()?.to_bytes();
         self.note(
             "Setup",
             "Phone",
@@ -329,7 +430,7 @@ impl Demo {
             fact("SigHash", short(&prepared.sighash)),
             fact("Request", format!("{} B", request.len())),
         ];
-        self.device.send(request)?;
+        self.device.signer().send(request)?;
         self.note(
             "Key switch",
             "Phone",
@@ -360,7 +461,7 @@ impl Demo {
             fact("SigHash", short(&prepared.sighash)),
             fact("Request", format!("{} B", request.len())),
         ];
-        self.device.send(request)?;
+        self.device.signer().send(request)?;
         self.note(
             step,
             "Phone",
@@ -379,6 +480,7 @@ impl Demo {
     /// The step of the flow waiting on the device or phone.
     fn flow_step(&self) -> Option<String> {
         match &self.flow {
+            Some(Flow::Pair) => Some("Setup".into()),
             Some(Flow::KeySwitch(_)) => Some("Key switch".into()),
             Some(Flow::Payment { step, .. }) => Some(step.clone()),
             None => None,
@@ -388,7 +490,10 @@ impl Demo {
     /// The user confirms on the device.
     fn device_confirm(&mut self) -> Result<(), String> {
         let step = self.flow_step().ok_or("nothing waiting on the Keystone")?;
-        let confirmed = self.device.confirm(self.circuits)?;
+        let Keystone::Virtual(device) = &mut self.device else {
+            return Err("confirm on the Keystone itself".into());
+        };
+        let confirmed = device.confirm(self.circuits)?;
         self.note(
             &step,
             "Keystone",
@@ -405,14 +510,16 @@ impl Demo {
 
     /// The phone scans the device's response and finishes the flow.
     fn phone_continue(&mut self) -> Result<(), String> {
-        let flow = self.flow.take().ok_or("nothing waiting on the phone")?;
-        let response = self
+        let bytes = self
             .device
+            .signer()
             .receive()
             .ok_or("the Keystone hasn't answered")?;
-        let response = Response::decode(&response)?;
+        let flow = self.flow.take().ok_or("nothing waiting on the phone")?;
+        let response = Response::decode(&bytes)?;
         if matches!(response, Response::Rejected) {
             let step = match &flow {
+                Flow::Pair => "Setup",
                 Flow::KeySwitch(_) => "Key switch",
                 Flow::Payment { step, .. } => step,
             };
@@ -426,6 +533,7 @@ impl Demo {
             return Ok(());
         }
         match flow {
+            Flow::Pair => self.paired(&bytes),
             Flow::KeySwitch(prepared) => {
                 let Response::KeySwitch { auth_proof } = response else {
                     return Err("unexpected response".into());
@@ -609,6 +717,7 @@ impl Demo {
             chain: self.chain.clone(),
             phone: self.phone.clone(),
             alice: self.alice.clone(),
+            signer: self.signer,
             device_seed: self.device_seed,
             carol: self.carol.clone(),
             log: self.log.clone(),
@@ -700,15 +809,25 @@ impl Demo {
                 "alice_balance": zec(self.alice.balance().into()),
                 "bob": short(&bob().to_raw_address_bytes()),
             },
-            "keystone": {
-                "name": self.device.name(),
-                "k": short(&self.device.key_digest()),
-                "review": self.device.review(),
+            "keystone": match &self.device {
+                Keystone::Virtual(device) => json!({
+                    "kind": "virtual",
+                    "name": device.name(),
+                    "k": short(&device.key_digest()),
+                    "review": device.review(),
+                }),
+                Keystone::Qr(device) => json!({
+                    "kind": "qr",
+                    "name": "Keystone",
+                    "k": self.phone.extra().ok().map(|extra| short(&extra.to_bytes())),
+                    "frames": device.parts(),
+                    "progress": device.progress(),
+                }),
             },
-            "awaiting": match &self.flow {
-                None => Value::Null,
-                Some(_) if self.device.review().is_some() => json!("device"),
-                Some(_) => json!("phone"),
+            "awaiting": match (&self.flow, &self.device) {
+                (None, _) => Value::Null,
+                (Some(_), Keystone::Virtual(device)) if device.review().is_none() => json!("phone"),
+                (Some(_), _) => json!("device"),
             },
             "chain": {
                 "height": self.chain.height(),
