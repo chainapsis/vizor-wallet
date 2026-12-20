@@ -96,6 +96,8 @@ fn key_switch_payments_late_note_and_attacks() {
     let log = confirmed(&mut demo, "pay_bob_3");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
     assert_eq!(wallet(&demo)["balance"], "6.9998 ZEC");
+    // Change from after the switch isn't a late note.
+    assert_eq!(wallet(&demo)["has_late_note"], false);
 
     run(&mut demo, "alice_late_note");
     assert_eq!(wallet(&demo)["has_late_note"], true);

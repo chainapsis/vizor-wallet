@@ -936,7 +936,7 @@ class _Fact extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 150,
+            width: 200,
             child: Text(
               label,
               style: AppTypography.bodyExtraSmall.copyWith(
@@ -944,6 +944,7 @@ class _Fact extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: AppSpacing.s),
           Expanded(
             child: SelectableText(
               value,

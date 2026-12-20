@@ -572,6 +572,14 @@ impl Demo {
     pub fn snapshot(&self) -> Value {
         let fvk = self.phone.fvk().ok();
         let old = self.phone.old_address().ok();
+        // A late note reached the pre-switch address after the switch, like Alice's.
+        let late = |owned: &phone::OwnedNote| {
+            Some(owned.note().recipient()) == old
+                && self
+                    .phone
+                    .switch_height
+                    .is_some_and(|switch| owned.height > switch)
+        };
         let notes: Vec<Value> = self
             .phone
             .notes
@@ -593,7 +601,7 @@ impl Demo {
                     "value": zec(note.value().inner().into()),
                     "address": address,
                     "spent": owned.spent,
-                    "late": self.phone.switch_height.is_some_and(|switch| owned.height > switch),
+                    "late": late(owned),
                 })
             })
             .collect();
@@ -637,8 +645,8 @@ impl Demo {
                 "k": self.phone.extra().ok().map(|extra| short(&extra.to_bytes())),
                 "c": self.phone.commitment().ok().map(|commitment| short(&commitment.to_bytes())),
                 "notes": notes,
-                "has_late_note": self.phone.notes.iter().any(|owned| self.phone.switch_height.is_some_and(|switch| owned.height > switch)),
-                "late_note_spent": self.phone.notes.iter().any(|owned| owned.spent && self.phone.switch_height.is_some_and(|switch| owned.height > switch)),
+                "has_late_note": self.phone.notes.iter().any(late),
+                "late_note_spent": self.phone.notes.iter().any(|owned| owned.spent && late(owned)),
                 "bob": short(&bob().to_raw_address_bytes()),
             },
             "keystone": {
