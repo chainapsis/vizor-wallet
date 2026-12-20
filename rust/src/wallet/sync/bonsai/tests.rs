@@ -2589,13 +2589,6 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
                 sendable_zatoshi: max.recipient_value.into_u64(),
             }))
         );
-        assert!(
-            select_quote(&mut oversized, None, None, MaxScope::Vault, quote)
-                .err()
-                .unwrap()
-                .code
-                .is_none()
-        );
 
         // The network can quote the full payment, but the device cannot sign it.
         let mut preview = source();
@@ -2633,6 +2626,42 @@ fn hardware_max_requotes_one_large_and_fifty_small_outputs() {
         )
         .unwrap();
         assert_eq!(max.fee, exact.fee);
+    }
+}
+
+/// A software account whose coins don't fit in one transaction still gets a Max quote:
+/// ordinary Max and Vault Max both offer a payment over the coins that fit.
+#[cfg(feature = "bonsai-hardware")]
+#[test]
+fn software_max_spends_the_coins_that_fit_in_one_transaction() {
+    let f = Fixture::new();
+    let quote = |coins: &[SelectedCoin], amount| quote_coins(&f, coins, amount);
+    let count = 41;
+    assert!(matches!(
+        quote(&pq_coins(count), PaymentAmount::Max),
+        Err(payment::PaymentError::TooLarge)
+    ));
+
+    for scope in [MaxScope::Signable, MaxScope::Vault] {
+        let mut source = Inputs {
+            selected: pq_coins(count),
+            funding: vec![],
+            legacy: vec![],
+            pq_keys: vec![],
+            locks: vec![],
+        };
+        let max = select_quote(&mut source, None, None, scope, quote).unwrap();
+        let kept = source.selected.len();
+        assert!((1..usize::from(count)).contains(&kept), "kept {kept} coins");
+        assert_eq!(
+            max.recipient_value.into_u64() + max.fee.into_u64(),
+            kept as u64 * 10_000_000
+        );
+        // One more coin would not fit.
+        assert!(matches!(
+            quote(&pq_coins(count)[..=kept], PaymentAmount::Max),
+            Err(payment::PaymentError::TooLarge)
+        ));
     }
 }
 

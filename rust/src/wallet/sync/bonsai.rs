@@ -944,6 +944,8 @@ impl Device {
 ///
 /// Vault Max previews the full balance when it fits both the device and relay limits. Otherwise
 /// it offers the highest net amount the device can sign, preferring fewer inputs on ties.
+/// Without a device, a balance too large for one transaction gets the same choices among
+/// the payments that fit.
 /// When a `device` signs, ordinary Max spends the longest prefix whose payment the device signs
 /// with room for change, so every smaller amount it covers fits too, and an amount that
 /// needs more coins is refused with [`FailureCode::QuantumSafeSignerLimit`].
@@ -958,11 +960,12 @@ fn select_quote(
     let insufficient = || "Not enough Quantum-Safe or transparent funds".into();
     // A longer prefix never needs less room, so the first one that doesn't fit ends the
     // search. A prefix too small to pay its own fee may still precede one that fits.
-    let signable_max = |device: Device| {
+    // Without a `device`, the only limit is what one transaction carries.
+    let signable_max = |device: Option<Device>| {
         let mut best: Option<(usize, QuotedPayment)> = None;
         for end in 1..=source.selected.len() {
             match quote(&source.selected[..end], PaymentAmount::Max) {
-                Ok(q) if device.signs(&q.pczt, true) => {
+                Ok(q) if device.is_none_or(|d| d.signs(&q.pczt, true)) => {
                     // An extra input can cost more than it adds. The first prefix
                     // reaching the best net amount also quotes it exactly without
                     // change. Keep ordinary Send's longest-prefix selection.
@@ -985,7 +988,14 @@ fn select_quote(
     let Some(value) = amount else {
         let all = quote(&source.selected, PaymentAmount::Max);
         let Some(device) = device else {
-            return all.map_err(failed);
+            return match all {
+                Err(payment::PaymentError::TooLarge) => {
+                    let (end, max) = signable_max(None)?;
+                    source.truncate(end);
+                    Ok(max)
+                }
+                all => all.map_err(failed),
+            };
         };
         // A large wallet can exceed the transaction size limit before we get
         // a PCZT to check against the device. Try smaller prefixes in that case.
@@ -994,7 +1004,7 @@ fn select_quote(
             Ok(_) | Err(payment::PaymentError::TooLarge) => {}
             Err(e) => return Err(failed(e)),
         }
-        let (end, max) = signable_max(device)?;
+        let (end, max) = signable_max(Some(device))?;
         if max_scope == MaxScope::Vault {
             // Include the device name so Vault can explain the cap before review.
             return Err(signer_limit(device, end, source.selected.len(), &max));
@@ -1006,7 +1016,7 @@ fn select_quote(
         match quote(&source.selected[..end], PaymentAmount::Exact(value)) {
             Ok(q) => {
                 if let Some(device) = device.filter(|d| !d.signs(&q.pczt, false)) {
-                    let (coins, max) = signable_max(device)?;
+                    let (coins, max) = signable_max(Some(device))?;
                     return Err(signer_limit(device, coins, end, &max));
                 }
                 source.truncate(end);
