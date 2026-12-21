@@ -9,8 +9,8 @@ use serde::Serialize;
 /// checks.
 pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
-/// ZIP 32 coin type of the demo keys (testnet).
-pub const COIN_TYPE: u32 = 1;
+/// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
+pub const COIN_TYPE: u32 = 133;
 /// The fee every demo transaction pays, in zatoshis: ZIP 317's minimum of two
 /// logical actions, counting a JoinSplit as two.
 pub const FEE: u64 = 10_000;
@@ -114,7 +114,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Request format",
         real: false,
-        detail: "Requests use the demo's own encoding (HWKS) inside a zcash-pczt UR. For each JoinSplit it carries the anchor, the full input notes and each output's address, value and rseed, and the device builds the transaction from them. No PCZT format covers a JoinSplit bundle yet, so the real request's layout isn't decided.",
+        detail: "A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and rseed, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided.",
     },
     Part {
         name: "Starting funds",

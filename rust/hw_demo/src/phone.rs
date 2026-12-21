@@ -172,7 +172,6 @@ impl Prepared {
             .witnesses
             .iter()
             .map(|witness| Draft {
-                anchor: self.tx.anchor.0,
                 inputs: witness.input_notes(),
                 outputs: witness.output_notes().map(|note| {
                     (
@@ -183,15 +182,14 @@ impl Prepared {
                 }),
             })
             .collect();
-        let expiry_height = self.tx.expiry_height;
-        match self.tx.kind.commitment() {
-            Some(commitment) => Request::KeySwitch {
-                expiry_height,
-                commitment: *commitment,
+        let transaction = self.tx.encode();
+        match self.tx.kind {
+            Kind::KeySwitch { .. } => Request::KeySwitch {
+                transaction,
                 joinsplits,
             },
-            None => Request::Payment {
-                expiry_height,
+            _ => Request::Payment {
+                transaction,
                 joinsplits,
             },
         }

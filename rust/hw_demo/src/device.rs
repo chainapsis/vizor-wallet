@@ -18,8 +18,8 @@ use std::{sync::OnceLock, time::Instant};
 use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
-        DeviceSecrets, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, PaymentAuthorization, TreePath,
+        DeviceSecrets, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
+        PaymentAuthorization, TreePath,
     },
     keys::{FullViewingKey, SpendingKey},
 };
@@ -28,7 +28,7 @@ use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{short, zec, JoinSplit, Kind, Transaction, H32},
+    tx::{short, zec, JoinSplit, Kind, Transaction},
     wire::{Draft, Request, Response},
 };
 #[cfg(feature = "std")]
@@ -75,12 +75,8 @@ pub struct Confirmed {
 #[derive(Clone, Debug)]
 enum Task {
     Export,
-    KeySwitch {
-        sighash: [u8; 32],
-    },
-    Payment {
-        sighash: [u8; 32],
-    },
+    KeySwitch { sighash: [u8; 32] },
+    Payment { sighash: [u8; 32] },
 }
 
 /// A request the device checked, with its review screen.
@@ -211,41 +207,39 @@ impl Profile {
                 ],
             )),
             Request::KeySwitch {
-                expiry_height,
-                commitment,
+                transaction,
                 joinsplits,
             } => {
+                let (tx, mut rows) = self.transaction(&transaction, &joinsplits)?;
                 let own = KeyCommitment::derive(&self.fvk, &self.extra, &self.trapdoor).to_bytes();
-                if commitment != own {
+                if tx.kind.commitment() != Some(&own) {
                     return Err("C doesn't open to this device's keys and Bonsai key".into());
                 }
-                let kind = Kind::KeySwitch {
-                    commitment,
-                    auth_proof: Vec::new(),
-                };
-                let (sighash, mut rows) = self.transaction(expiry_height, kind, &joinsplits)?;
                 rows.insert(
                     0,
-                    row(
-                        "Registers",
-                        format!("key commitment C {}", short(&commitment)),
-                    ),
+                    row("Registers", format!("key commitment C {}", short(&own))),
                 );
                 rows.insert(1, row("Bonsai key k", short(&self.extra.to_bytes())));
                 Ok(checked(
-                    Task::KeySwitch { sighash },
+                    Task::KeySwitch {
+                        sighash: tx.sighash(),
+                    },
                     "Switch to this device's key",
                     rows,
                 ))
             }
             Request::Payment {
-                expiry_height,
+                transaction,
                 joinsplits,
             } => {
-                let (sighash, rows) =
-                    self.transaction(expiry_height, Kind::Payment, &joinsplits)?;
+                let (tx, rows) = self.transaction(&transaction, &joinsplits)?;
+                if !matches!(tx.kind, Kind::Payment) {
+                    return Err("a payment can't register a key commitment".into());
+                }
                 Ok(checked(
-                    Task::Payment { sighash },
+                    Task::Payment {
+                        sighash: tx.sighash(),
+                    },
                     "Confirm transaction",
                     rows,
                 ))
@@ -253,28 +247,38 @@ impl Profile {
         }
     }
 
-    /// Rebuilds the transaction's effects from the full notes, and lists what leaves
-    /// the wallet, the change, the fee, the expiry and the SigHash it signs.
+    /// Parses the unsigned transaction and rebuilds each JoinSplit from its full
+    /// notes, refusing one that differs, a note spent twice and a fee the JoinSplits
+    /// don't release. Lists what leaves the wallet, the change, the fee, the expiry
+    /// and the SigHash it signs.
     fn transaction(
         &self,
-        expiry_height: u32,
-        kind: Kind,
+        bytes: &[u8],
         drafts: &[Draft],
-    ) -> Result<([u8; 32], Vec<Row>), String> {
-        let anchor = drafts.first().ok_or("no JoinSplit")?.anchor;
-        let mut joinsplits = Vec::new();
+    ) -> Result<(Transaction, Vec<Row>), String> {
+        let tx = Transaction::decode_unsigned(bytes)?;
+        if drafts.len() != tx.joinsplits.len() {
+            return Err("the notes are not for the transaction's JoinSplits".into());
+        }
+        let mut nullifiers = Vec::new();
         let mut rows = Vec::new();
-        for draft in drafts {
-            if draft.anchor != anchor {
-                return Err("the JoinSplits have different anchors".into());
-            }
+        for (joinsplit, draft) in tx.joinsplits.iter().zip(drafts) {
             let witness = JoinSplitWitness::new(
                 self.fvk.clone(),
-                draft.anchor,
+                tx.anchor.0,
                 draft.inputs.map(|note| (note, TreePath::dummy())),
                 draft.outputs,
             )?;
-            joinsplits.push(JoinSplit::new(&witness.public()?, &witness.output_notes()));
+            let public = witness.public()?;
+            if JoinSplit::new(&public, &witness.output_notes()) != *joinsplit {
+                return Err("a JoinSplit isn't the one its notes make".into());
+            }
+            for nullifier in public.nullifiers {
+                if nullifiers.contains(&nullifier) {
+                    return Err("the transaction spends a note twice".into());
+                }
+                nullifiers.push(nullifier);
+            }
             for note in witness.output_notes() {
                 let value = note.value().inner();
                 if value == 0 {
@@ -290,29 +294,18 @@ impl Profile {
                 });
             }
         }
-        let fee: i64 = joinsplits
-            .iter()
-            .map(|joinsplit| joinsplit.value_balance)
-            .sum();
-        let fee = u64::try_from(fee).map_err(|_| "the JoinSplits add value to the pool")?;
-        let tx = Transaction {
-            expiry_height,
-            fee,
-            kind,
-            joinsplits,
-            anchor: H32(anchor),
-            proofs: Vec::new(),
-        };
-        let sighash = tx.sighash();
+        if !tx.balances() {
+            return Err("the fee isn't what the JoinSplits release".into());
+        }
         let row = |label: &str, value: String| Row {
             label: label.into(),
             value,
         };
-        rows.push(row("Fee", zec(i128::from(fee))));
-        rows.push(row("Expires after height", expiry_height.to_string()));
+        rows.push(row("Fee", zec(i128::from(tx.fee))));
+        rows.push(row("Expires after height", tx.expiry_height.to_string()));
         rows.push(row("Transaction id", short(&tx.txid())));
-        rows.push(row("SigHash", short(&sighash)));
-        Ok((sighash, rows))
+        rows.push(row("SigHash", short(&tx.sighash())));
+        Ok((tx, rows))
     }
 }
 

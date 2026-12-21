@@ -1,7 +1,9 @@
 //! The QR payloads between the phone and a hardware wallet: the exact bytes a
 //! Keystone would scan and show. The phone reaches a device only through
 //! [`HardwareSigner`], so a Keystone simulator or a ForgeBox can replace the
-//! virtual one without wallet changes.
+//! virtual one without wallet changes. No PCZT format covers a JoinSplit bundle
+//! yet, so a request carries the unsigned v7 transaction and, for each JoinSplit,
+//! the full notes the device checks it against.
 
 use alloc::{
     format,
@@ -36,13 +38,11 @@ pub trait HardwareSigner {
     fn receive(&mut self) -> Option<Vec<u8>>;
 }
 
-/// A JoinSplit for the device to review: full input notes, so it can recompute
-/// their nullifiers, and each output's recipient, value and `rseed`. Output `i`
-/// takes the nullifier of input `i` as its `rho`.
+/// A JoinSplit's notes for the device to check it against: full input notes, so it
+/// can recompute their nullifiers, and each output's recipient, value and `rseed`.
+/// Output `i` takes the nullifier of input `i` as its `rho`.
 #[derive(Clone, Debug)]
 pub struct Draft {
-    /// The tree root the inputs are under.
-    pub anchor: [u8; 32],
     /// The notes it spends.
     pub inputs: [Note; 2],
     /// The notes it makes, before their `rho` is set.
@@ -54,20 +54,18 @@ pub struct Draft {
 pub enum Request {
     /// Share the viewing key, the trapdoor `r` and the Bonsai public key.
     Export,
-    /// Authorize the key switch transaction that registers `commitment`.
+    /// Authorize a key switch.
     KeySwitch {
-        /// The last height the transaction may be mined at.
-        expiry_height: u32,
-        /// The key commitment C the transaction registers.
-        commitment: [u8; 64],
-        /// Its JoinSplits.
+        /// Its v7 encoding before its proofs are in.
+        transaction: Vec<u8>,
+        /// Each JoinSplit's notes, in the transaction's order.
         joinsplits: Vec<Draft>,
     },
     /// Sign a payment.
     Payment {
-        /// The last height the transaction may be mined at.
-        expiry_height: u32,
-        /// Its JoinSplits.
+        /// Its v7 encoding before its proofs are in.
+        transaction: Vec<u8>,
+        /// Each JoinSplit's notes, in the transaction's order.
         joinsplits: Vec<Draft>,
     },
 }
@@ -96,7 +94,8 @@ pub enum Response {
         /// The signature.
         signature: Vec<u8>,
     },
-    /// The user rejected the request on the device.
+    /// The user rejected the request on the virtual device. A real one shows no
+    /// reply instead.
     Rejected,
 }
 
@@ -107,21 +106,19 @@ impl Request {
         match self {
             Request::Export => out.push(EXPORT_REQUEST),
             Request::KeySwitch {
-                expiry_height,
-                commitment,
+                transaction,
                 joinsplits,
             } => {
                 out.push(KEY_SWITCH_REQUEST);
-                out.extend_from_slice(&expiry_height.to_le_bytes());
-                out.extend_from_slice(commitment);
+                put_bytes(&mut out, transaction);
                 put_drafts(&mut out, joinsplits);
             }
             Request::Payment {
-                expiry_height,
+                transaction,
                 joinsplits,
             } => {
                 out.push(PAYMENT_REQUEST);
-                out.extend_from_slice(&expiry_height.to_le_bytes());
+                put_bytes(&mut out, transaction);
                 put_drafts(&mut out, joinsplits);
             }
         }
@@ -134,12 +131,11 @@ impl Request {
         let request = match reader.byte()? {
             EXPORT_REQUEST => Request::Export,
             KEY_SWITCH_REQUEST => Request::KeySwitch {
-                expiry_height: u32::from_le_bytes(reader.array()?),
-                commitment: reader.array()?,
+                transaction: reader.bytes()?,
                 joinsplits: reader.drafts()?,
             },
             PAYMENT_REQUEST => Request::Payment {
-                expiry_height: u32::from_le_bytes(reader.array()?),
+                transaction: reader.bytes()?,
                 joinsplits: reader.drafts()?,
             },
             tag => return Err(format!("unknown request type {tag}")),
@@ -240,7 +236,6 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
     out.push(drafts.len() as u8);
     for draft in drafts {
-        out.extend_from_slice(&draft.anchor);
         for note in &draft.inputs {
             out.extend_from_slice(&note_bytes(note));
         }
@@ -252,16 +247,21 @@ fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
     }
 }
 
-/// Reads a payload front to back.
-struct Reader<'a> {
+/// Reads a payload or a transaction front to back.
+pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
+    /// Starts at the first of `bytes`.
+    pub(crate) fn over(bytes: &'a [u8]) -> Self {
+        Self { bytes, at: 0 }
+    }
+
     /// Starts after a valid header.
     fn new(bytes: &'a [u8]) -> Result<Self, String> {
-        let mut reader = Self { bytes, at: 0 };
+        let mut reader = Self::over(bytes);
         if reader.take(MAGIC.len())? != MAGIC || reader.byte()? != VERSION {
             return Err(format!("not a version {VERSION} key switch demo payload"));
         }
@@ -269,7 +269,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The next `n` bytes.
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self
             .at
             .checked_add(n)
@@ -281,13 +281,32 @@ impl<'a> Reader<'a> {
     }
 
     /// The next byte.
-    fn byte(&mut self) -> Result<u8, String> {
+    pub(crate) fn byte(&mut self) -> Result<u8, String> {
         Ok(self.take(1)?[0])
     }
 
     /// The next `N` bytes.
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
+    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], String> {
         Ok(self.take(N)?.try_into().expect("took N bytes"))
+    }
+
+    /// The next compactSize. [`Transaction::decode_unsigned`] refuses a longer form
+    /// than its value needs when it re-encodes.
+    ///
+    /// [`Transaction::decode_unsigned`]: crate::tx::Transaction::decode_unsigned
+    pub(crate) fn compact_size(&mut self) -> Result<u64, String> {
+        Ok(match self.byte()? {
+            0xfd => u16::from_le_bytes(self.array()?).into(),
+            0xfe => u32::from_le_bytes(self.array()?).into(),
+            0xff => u64::from_le_bytes(self.array()?),
+            n => n.into(),
+        })
+    }
+
+    /// The next byte string with a compactSize length.
+    pub(crate) fn compact_bytes(&mut self) -> Result<&'a [u8], String> {
+        let len = self.compact_size()?;
+        self.take(usize::try_from(len).map_err(|_| "a field is too long")?)
     }
 
     /// The next length-prefixed byte string.
@@ -327,7 +346,6 @@ impl<'a> Reader<'a> {
         }
         (0..count)
             .map(|_| {
-                let anchor = self.array()?;
                 let inputs = [self.note()?, self.note()?];
                 let mut output = || -> Result<_, String> {
                     Ok((
@@ -337,17 +355,13 @@ impl<'a> Reader<'a> {
                     ))
                 };
                 let outputs = [output()?, output()?];
-                Ok(Draft {
-                    anchor,
-                    inputs,
-                    outputs,
-                })
+                Ok(Draft { inputs, outputs })
             })
             .collect()
     }
 
     /// Fails on trailing bytes.
-    fn finish(self) -> Result<(), String> {
+    pub(crate) fn finish(self) -> Result<(), String> {
         if self.at == self.bytes.len() {
             Ok(())
         } else {

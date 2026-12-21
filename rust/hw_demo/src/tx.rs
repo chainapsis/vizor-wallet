@@ -20,7 +20,10 @@ use zcash_note_encryption::{
     note_bytes::NoteBytesData, try_note_decryption, Domain, EphemeralKeyBytes, ShieldedOutput,
 };
 
-use crate::config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, ZATOSHIS};
+use crate::{
+    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, ZATOSHIS},
+    wire::Reader,
+};
 
 /// 32 bytes, written as hex.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -348,6 +351,79 @@ impl Transaction {
             out.extend(data);
         }
         out
+    }
+
+    /// Parses an unsigned transaction, as a hardware wallet takes it: no JoinSplit
+    /// proofs and, for a key switch, an empty authorization proof. Refuses any bytes
+    /// [`Transaction::encode`] wouldn't write for what it parsed.
+    pub fn decode_unsigned(bytes: &[u8]) -> Result<Self, String> {
+        let mut reader = Reader::over(bytes);
+        // The header, version group and branch, which the re-encoding checks.
+        reader.take(12)?;
+        let expiry_height = u32::from_le_bytes(reader.array()?);
+        let mut fee = 0;
+        for _ in 0..reader.compact_size()? {
+            let bundle = (reader.compact_size()?, reader.compact_size()?);
+            let value = i64::from_le_bytes(reader.array()?);
+            if bundle == FEE_BUNDLE {
+                fee = value
+                    .checked_neg()
+                    .and_then(|fee| u64::try_from(fee).ok())
+                    .ok_or("the fee is negative")?;
+            }
+        }
+        let mut bundle = || -> Result<_, String> {
+            // A count of one, the bundle's type and variant, then its data.
+            reader.compact_size()?;
+            reader.compact_size()?;
+            reader.compact_size()?;
+            Ok(Reader::over(reader.compact_bytes()?))
+        };
+        let (mut effecting, mut authorizing) = (bundle()?, bundle()?);
+        reader.finish()?;
+
+        let output = |reader: &mut Reader| -> Result<_, String> {
+            Ok(Output {
+                cmx: H32(reader.array()?),
+                epk: H32(reader.array()?),
+                enc: reader.take(580)?.to_vec(),
+            })
+        };
+        let mut joinsplits = Vec::new();
+        for _ in 0..effecting.compact_size()? {
+            joinsplits.push(JoinSplit {
+                nullifiers: [H32(effecting.array()?), H32(effecting.array()?)],
+                value_balance: i64::from_le_bytes(effecting.array()?),
+                outputs: [output(&mut effecting)?, output(&mut effecting)?],
+            });
+        }
+        let kind = match effecting.byte()? {
+            1 => Kind::Payment,
+            3 => Kind::KeySwitch {
+                commitment: effecting.array()?,
+                auth_proof: Vec::new(),
+            },
+            _ => return Err("not a hardware wallet bundle".into()),
+        };
+        effecting.finish()?;
+        let anchor = H32(authorizing.array()?);
+        if matches!(kind, Kind::KeySwitch { .. }) && !authorizing.compact_bytes()?.is_empty() {
+            return Err("the key switch already carries an authorization proof".into());
+        }
+        authorizing.finish()?;
+
+        let tx = Self {
+            expiry_height,
+            fee,
+            kind,
+            joinsplits,
+            anchor,
+            proofs: Vec::new(),
+        };
+        if tx.encode() != bytes {
+            return Err("the transaction isn't in its canonical encoding".into());
+        }
+        Ok(tx)
     }
 
     /// The nonzero value pool deltas, in bundle type order.

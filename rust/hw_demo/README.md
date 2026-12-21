@@ -87,7 +87,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set, the anchors and the outputs, and runs the real verifiers |
 | Prover key on the SD card | Stand-in | The ForgeBox reads the authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key |
 | Bonsai key on the device | Stand-in | The ForgeBox derives the whole W375 key from its seed at unlock (about 6 s), keeps only the public profile, and derives the key again for every payment. A shipping device builds it once at setup, keeps the public key, `k` and the public top-tree hashes in flash under a MAC keyed from the seed, and derives only the part of the tree each signature needs. The demo's device code keeps no stored state, so it has nowhere to keep that record |
-| Request format | Stand-in | The demo's own encoding (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. For each JoinSplit it carries the anchor, the full input notes and each output's address, value and `rseed`, and the device builds the transaction from them. No PCZT format covers a JoinSplit bundle yet, so the real request's layout isn't decided |
+| Request format | Stand-in | A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and `rseed`, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided |
 | Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |
 
 The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
@@ -95,7 +95,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 ## Layout
 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
-- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it rebuilds the transaction, its ciphertexts and SigHash from the full notes. `Device` derives `sk` from the seed and the Bonsai key and `r` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow, and the firmware app links the same two types.
+- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. `Device` derives `sk` from the seed and the Bonsai key and `r` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow, and the firmware app links the same two types.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
