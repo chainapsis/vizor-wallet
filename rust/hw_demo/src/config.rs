@@ -99,7 +99,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Node",
         real: false,
-        detail: "An in-process demo chain stands in for a full node. It keeps the tree, nullifiers and anchors and runs the real verifiers.",
+        detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set and the anchors, and runs the real verifiers.",
     },
     Part {
         name: "Hardware wallet (default)",
