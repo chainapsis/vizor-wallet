@@ -3042,15 +3042,6 @@
   "@homePayInUsdc": {
     "description": "Screen-reader and tooltip label of the icon-only Pay button on desktop Home."
   },
-  "homeQuantumSafeAvailable": "Available: {amount}",
-  "@homeQuantumSafeAvailable": {
-    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.",
-    "placeholders": {
-      "amount": {
-        "type": "String"
-      }
-    }
-  },
   "homeReceive": "Receive",
   "@homeReceive": {
     "description": "Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title."
@@ -11324,6 +11315,18 @@
   "quantumSafeStorageUnavailable": "The post-quantum vault isn't available for this account.",
   "@quantumSafeStorageUnavailable": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support."
+  },
+  "quantumVaultBalanceTooltip": "Available: {available} · Confirming: {confirming}",
+  "@quantumVaultBalanceTooltip": {
+    "description": "Balance tooltip in the post-quantum vault while a deposit is confirming. Both amounts include the currency unit. Hidden in privacy mode.",
+    "placeholders": {
+      "available": {
+        "type": "String"
+      },
+      "confirming": {
+        "type": "String"
+      }
+    }
   },
   "quantumVaultBeforeWalletsBody": "Some wallets and exchanges may not support post-quantum addresses.",
   "@quantumVaultBeforeWalletsBody": {

@@ -2193,11 +2193,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homePayInUsdc => '使用 USDC 支付';
 
   @override
-  String homeQuantumSafeAvailable(String amount) {
-    return '可用：$amount';
-  }
-
-  @override
   String get homeReceive => '接收';
 
   @override
@@ -8213,6 +8208,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get quantumSafeStorageUnavailable => '此账户无法使用后量子金库。';
+
+  @override
+  String quantumVaultBalanceTooltip(String available, String confirming) {
+    return '可用：$available · 确认中：$confirming';
+  }
 
   @override
   String get quantumVaultBeforeWalletsBody => '部分钱包和交易所可能不支持后量子地址。';

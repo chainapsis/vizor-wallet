@@ -2294,11 +2294,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homePayInUsdc => 'Pay in USDC';
 
   @override
-  String homeQuantumSafeAvailable(String amount) {
-    return 'Available: $amount';
-  }
-
-  @override
   String get homeReceive => 'Receive';
 
   @override
@@ -8879,6 +8874,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get quantumSafeStorageUnavailable =>
       'The post-quantum vault isn\'t available for this account.';
+
+  @override
+  String quantumVaultBalanceTooltip(String available, String confirming) {
+    return 'Available: $available · Confirming: $confirming';
+  }
 
   @override
   String get quantumVaultBeforeWalletsBody =>
