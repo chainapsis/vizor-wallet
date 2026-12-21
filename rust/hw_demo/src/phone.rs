@@ -9,6 +9,7 @@ use orchard::{
         hardware_wallet::{JoinSplitWitness, PaymentAuthorization, TreePath},
         KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
     },
+    hardware_wallet::JOINSPLIT_SIZES,
     keys::{FullViewingKey, Scope},
     Address, Note,
 };
@@ -99,12 +100,12 @@ impl Notes {
         total(&self.unspent().cloned().collect::<Vec<_>>())
     }
 
-    /// Up to two unspent notes, newest first, worth at least `target`.
-    pub fn select(&self, target: u64) -> Result<Vec<OwnedNote>, String> {
+    /// Up to `most` unspent notes, newest first, worth at least `target`.
+    pub fn select(&self, target: u64, most: usize) -> Result<Vec<OwnedNote>, String> {
         let mut unspent: Vec<_> = self.unspent().cloned().collect();
         unspent.sort_by_key(|owned| std::cmp::Reverse(owned.position));
         let mut picked = Vec::new();
-        for owned in unspent.into_iter().take(2) {
+        for owned in unspent.into_iter().take(most) {
             if total(&picked) >= target {
                 break;
             }
@@ -112,11 +113,25 @@ impl Notes {
         }
         if total(&picked) < target {
             return Err(format!(
-                "two notes can't cover {}: one JoinSplit spends at most two",
+                "{most} notes can't cover {}: one JoinSplit spends at most {most}",
                 crate::zec(i128::from(target))
             ));
         }
         Ok(picked)
+    }
+
+    /// The `count` smallest unspent notes, which a JoinSplit size test spends.
+    pub fn smallest(&self, count: usize) -> Result<Vec<OwnedNote>, String> {
+        let mut unspent: Vec<_> = self.unspent().cloned().collect();
+        if unspent.len() < count {
+            return Err(format!(
+                "the wallet has {} unspent notes, not {count}",
+                unspent.len()
+            ));
+        }
+        unspent.sort_by_key(|owned| (owned.note().value().inner(), owned.position));
+        unspent.truncate(count);
+        Ok(unspent)
     }
 }
 
@@ -173,13 +188,17 @@ impl Prepared {
             .iter()
             .map(|witness| Draft {
                 inputs: witness.input_notes(),
-                outputs: witness.output_notes().map(|note| {
-                    (
-                        note.recipient(),
-                        note.value().inner(),
-                        *note.rseed().as_bytes(),
-                    )
-                }),
+                outputs: witness
+                    .output_notes()
+                    .iter()
+                    .map(|note| {
+                        (
+                            note.recipient(),
+                            note.value().inner(),
+                            *note.rseed().as_bytes(),
+                        )
+                    })
+                    .collect(),
             })
             .collect();
         let transaction = self.tx.encode();
@@ -281,6 +300,12 @@ impl Phone {
         Ok(self.fvk()?.address_at(0u32, Scope::External))
     }
 
+    /// The wallet's receive address at diversifier index 1. Alice's notes for the
+    /// JoinSplit size tests go there, apart from the pre-switch address.
+    pub fn second_address(&self) -> Result<Address, String> {
+        Ok(self.fvk()?.address_at(1u32, Scope::External))
+    }
+
     /// Stores the keys from an export response.
     pub fn accept_export(&mut self, response: &[u8]) -> Result<(), String> {
         match Response::decode(response)? {
@@ -318,14 +343,9 @@ impl Phone {
             return Err("this wallet already switched".into());
         }
         let fvk = self.fvk()?;
-        let inputs = self.notes.select(FEE)?;
+        let inputs = self.notes.select(FEE, LARGEST)?;
         let change = fvk.address_at(0u32, Scope::Internal);
-        let witness = build(
-            &fvk,
-            chain,
-            &inputs,
-            [(change, total(&inputs) - FEE), (change, 0)],
-        )?;
+        let witness = build(&fvk, chain, &inputs, &[(change, total(&inputs) - FEE)])?;
         let kind = Kind::KeySwitch {
             commitment: self.commitment()?.to_bytes(),
             auth_proof: Vec::new(),
@@ -340,11 +360,12 @@ impl Phone {
         recipient: Address,
         amount: u64,
     ) -> Result<Prepared, String> {
-        let inputs = self.notes.select(amount + FEE)?;
+        let inputs = self.notes.select(amount + FEE, LARGEST)?;
         self.payment_from(chain, inputs, recipient, amount)
     }
 
-    /// Builds a payment of `amount` to `recipient` that spends `inputs`.
+    /// Builds a payment of `amount` to `recipient` that spends `inputs`, with change
+    /// if any is left.
     pub fn payment_from(
         &self,
         chain: &Chain,
@@ -355,12 +376,14 @@ impl Phone {
         let position = self.registration.ok_or("switch keys before paying")?;
         let fvk = self.fvk()?;
         let change = fvk.address_at(0u32, Scope::Internal);
-        let witness = build(
-            &fvk,
-            chain,
-            &inputs,
-            [(recipient, amount), (change, total(&inputs) - amount - FEE)],
-        )?;
+        let rest = total(&inputs)
+            .checked_sub(amount + FEE)
+            .ok_or("the notes don't cover the payment and its fee")?;
+        let mut outputs = vec![(recipient, amount)];
+        if rest > 0 {
+            outputs.push((change, rest));
+        }
+        let witness = build(&fvk, chain, &inputs, &outputs)?;
         let registration = chain.path(position).ok_or("no registration leaf")?;
         Prepared::new(
             chain,
@@ -382,7 +405,7 @@ impl Phone {
         let (trapdoor, extra) = (self.trapdoor()?, self.extra()?);
         prepared.prove(Some(auth_proof), |witness| {
             circuits
-                .validity
+                .validity(witness.notes())?
                 .prove(witness, &trapdoor, &extra, &prepared.sighash)
         })
     }
@@ -398,7 +421,7 @@ impl Phone {
     ) -> Result<Proven, String> {
         let trapdoor = self.trapdoor()?;
         prepared.prove(None, |witness| {
-            circuits.payment.prove(
+            circuits.payment(witness.notes())?.prove(
                 witness,
                 &trapdoor,
                 registration,
@@ -414,26 +437,37 @@ pub fn total(notes: &[OwnedNote]) -> u64 {
     notes.iter().map(|owned| owned.note().value().inner()).sum()
 }
 
-/// A JoinSplit witness spending `inputs`, padded with a zero-value input, into
-/// `outputs`, at the current anchor.
+/// The largest JoinSplit, which bounds how many notes one payment spends.
+pub const LARGEST: usize = JOINSPLIT_SIZES[JOINSPLIT_SIZES.len() - 1];
+
+/// A witness for the smallest JoinSplit that holds `inputs` and `outputs`, at the
+/// current anchor. Zero-value inputs and zero-value outputs to the first output's
+/// address fill the unused slots.
 pub fn build(
     fvk: &FullViewingKey,
     chain: &Chain,
     inputs: &[OwnedNote],
-    outputs: [(Address, u64); 2],
+    outputs: &[(Address, u64)],
 ) -> Result<JoinSplitWitness, String> {
+    let notes = inputs.len().max(outputs.len());
+    let size = JOINSPLIT_SIZES
+        .into_iter()
+        .find(|&size| size >= notes)
+        .ok_or_else(|| format!("no JoinSplit holds {notes} notes"))?;
     let mut spent = Vec::new();
     for owned in inputs {
         let path = chain.path(owned.position).ok_or("note not in the tree")?;
         spent.push((owned.note(), path));
     }
-    while spent.len() < 2 {
+    while spent.len() < size {
         let dummy = (0..8)
             .find_map(|_| JoinSplitWitness::dummy_input(fvk, random(), random()))
             .ok_or("no dummy note")?;
         spent.push(dummy);
     }
-    let spent: [(Note, TreePath); 2] = spent.try_into().map_err(|_| "more than two inputs")?;
+    let mut made = outputs.to_vec();
+    let filler = made.first().ok_or("a JoinSplit needs an output")?.0;
+    made.resize(size, (filler, 0));
     // Some rseeds give no note for a rho, so retry with fresh ones.
     let mut last = String::new();
     for _ in 0..8 {
@@ -441,7 +475,9 @@ pub fn build(
             fvk.clone(),
             chain.root(),
             spent.clone(),
-            outputs.map(|(address, value)| (address, value, random())),
+            made.iter()
+                .map(|&(address, value)| (address, value, random()))
+                .collect(),
         ) {
             Ok(witness) => return Ok(witness),
             Err(error) => last = error,

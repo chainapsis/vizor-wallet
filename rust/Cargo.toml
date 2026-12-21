@@ -316,7 +316,7 @@ bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 # Hardware-wallet key switch demo: the valargroup/orchard branch with the
 # demo circuits, on the Hinoki low-memory prover's Halo 2 that a Keystone proves
 # with; see rust/hw_demo/README.md.
-orchard = { git = "https://github.com/valargroup/orchard.git", rev = "b70cd4f7b51d3cfe3d397d413c4044f54426e805" }
+orchard = { git = "https://github.com/valargroup/orchard.git", rev = "e8762bc39229d26866978b937c2a02a95ad4bde1" }
 # Its Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch, at the
 # same rev that orchard patches for its tests.
 zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }

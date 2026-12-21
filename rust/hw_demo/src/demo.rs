@@ -13,6 +13,7 @@ use orchard::{
         hardware_wallet::{PaymentAuthorization, PaymentKey, SoftwareKey, ValidityKey},
         KeySwitchAuthKey,
     },
+    hardware_wallet::JOINSPLIT_SIZES,
     keys::{FullViewingKey, Scope, SpendingKey},
     Address, Note, NoteVersion,
 };
@@ -29,7 +30,7 @@ use crate::{
     device::VirtualKeystone,
     phone::{self, Notes, Phone, Prepared, Proven},
     qr::QrKeystone,
-    tx::{hex_bytes, short, zec, Kind, Transaction},
+    tx::{hex_bytes, short, zec, JoinSplit, Kind, Transaction, H32},
     wire::{self, HardwareSigner, Response},
 };
 
@@ -43,42 +44,128 @@ pub const WALLET: &str = if cfg!(any(target_os = "ios", target_os = "android")) 
 
 /// The compiled statements, shared by the device, the wallets and the node.
 pub struct Circuits {
-    /// The phone's key switch validity statement.
-    pub validity: ValidityKey,
-    /// The phone's payment statement.
-    pub payment: PaymentKey,
+    /// The phone's key switch validity statement, by JoinSplit size.
+    validity: Sizes<ValidityKey>,
+    /// The phone's payment statement, by JoinSplit size.
+    payment: Sizes<PaymentKey>,
     /// The device's key switch authorization statement.
     pub auth: KeySwitchAuthKey,
-    /// A software wallet's spending-key statement.
-    pub software: SoftwareKey,
-    /// How long each took to compile, in the order above.
-    pub compile_millis: [u64; 4],
+    /// How long the authorization statement took to compile.
+    auth_millis: u64,
+    /// A software wallet's spending-key statement, by JoinSplit size.
+    software: Sizes<SoftwareKey>,
 }
 
 impl Circuits {
-    /// Compiles every statement.
+    /// Compiles the key switch authorization statement. The JoinSplit statements
+    /// compile the first time a JoinSplit of their size needs them.
     pub fn compile() -> Result<Self, String> {
-        let mut millis = Vec::new();
-        let mut timed = |start: Instant| millis.push(start.elapsed().as_millis() as u64);
-        let start = Instant::now();
-        let validity = ValidityKey::new()?;
-        timed(start);
-        let start = Instant::now();
-        let payment = PaymentKey::new(BONSAI_PROFILE)?;
-        timed(start);
         let start = Instant::now();
         let auth = KeySwitchAuthKey::new()?;
-        timed(start);
-        let start = Instant::now();
-        let software = SoftwareKey::new()?;
-        timed(start);
         Ok(Self {
-            validity,
-            payment,
+            validity: Sizes::new(ValidityKey::new),
+            payment: Sizes::new(|size| PaymentKey::new(BONSAI_PROFILE, size)),
             auth,
-            software,
-            compile_millis: millis.try_into().expect("four statements"),
+            auth_millis: start.elapsed().as_millis() as u64,
+            software: Sizes::new(SoftwareKey::new),
         })
+    }
+
+    /// The validity statement for JoinSplits of `size` notes.
+    pub fn validity(&self, size: usize) -> Result<&ValidityKey, String> {
+        self.validity.get(size)
+    }
+
+    /// The payment statement for JoinSplits of `size` notes.
+    pub fn payment(&self, size: usize) -> Result<&PaymentKey, String> {
+        self.payment.get(size)
+    }
+
+    /// The spending-key statement for JoinSplits of `size` notes.
+    pub fn software(&self, size: usize) -> Result<&SoftwareKey, String> {
+        self.software.get(size)
+    }
+
+    /// Each compiled statement for the circuits panel: its name, key digest and
+    /// compile time.
+    fn list(&self) -> Vec<Value> {
+        let wallet = WALLET.to_lowercase();
+        let mut list = Vec::new();
+        let mut add = |name: String, digest: String, millis: u64| {
+            list.push(json!({"name": name, "digest": digest, "compile_ms": millis}));
+        };
+        for (size, key, millis) in self.validity.compiled() {
+            add(
+                format!("Validity {size}x{size} ({wallet})"),
+                short(&key.key_digest()),
+                millis,
+            );
+        }
+        for (size, key, millis) in self.payment.compiled() {
+            add(
+                format!("Payment {size}x{size} ({wallet})"),
+                short(&key.key_digest()),
+                millis,
+            );
+        }
+        add(
+            "Key switch authorization (device)".into(),
+            "pinned digest checked".into(),
+            self.auth_millis,
+        );
+        for (size, key, millis) in self.software.compiled() {
+            add(
+                format!("Spending-key JoinSplit {size}x{size} (Alice)"),
+                short(&key.key_digest()),
+                millis,
+            );
+        }
+        list
+    }
+}
+
+/// One statement at each JoinSplit size, compiled on first use.
+struct Sizes<K> {
+    /// Compiles the statement for a size.
+    compile: fn(usize) -> Result<K, String>,
+    /// The key and its compile time, or the error, by position in `JOINSPLIT_SIZES`.
+    keys: [OnceLock<Result<(K, u64), String>>; JOINSPLIT_SIZES.len()],
+}
+
+impl<K> Sizes<K> {
+    /// No size compiled yet.
+    fn new(compile: fn(usize) -> Result<K, String>) -> Self {
+        Self {
+            compile,
+            keys: std::array::from_fn(|_| OnceLock::new()),
+        }
+    }
+
+    /// The statement for `size`, compiling it on first use.
+    fn get(&self, size: usize) -> Result<&K, String> {
+        let index = JOINSPLIT_SIZES
+            .iter()
+            .position(|&known| known == size)
+            .ok_or_else(|| format!("no JoinSplit takes {size} notes"))?;
+        self.keys[index]
+            .get_or_init(|| {
+                let start = Instant::now();
+                (self.compile)(size).map(|key| (key, start.elapsed().as_millis() as u64))
+            })
+            .as_ref()
+            .map(|(key, _)| key)
+            .map_err(Clone::clone)
+    }
+
+    /// Each size compiled so far, with its key and compile time.
+    fn compiled(&self) -> impl Iterator<Item = (usize, &K, u64)> {
+        JOINSPLIT_SIZES
+            .iter()
+            .zip(&self.keys)
+            .filter_map(|(&size, key)| match key.get() {
+                Some(Ok((key, millis))) => Some((size, key, *millis)),
+                _ => None,
+            })
     }
 }
 
@@ -195,6 +282,8 @@ const STARTING_NOTE: u64 = 10 * ZATOSHIS;
 const ALICE_STARTING_NOTE: u64 = 5 * ZATOSHIS;
 /// What Alice sends to the pre-switch address.
 pub const LATE_NOTE: u64 = 2 * ZATOSHIS;
+/// The value of each note Alice sends for a JoinSplit size test.
+const SMALL_NOTE: u64 = ZATOSHIS;
 
 impl Demo {
     /// Opens the demo saved in `dir`, or starts a new one there that pairs with
@@ -278,6 +367,19 @@ impl Demo {
                 self.begin_payment("Payment 2 (spends the late note)", 4 * ZATOSHIS, None)
             }
             "alice_late_note" => self.alice_sends(),
+            other if other.starts_with("small_notes:") || other.starts_with("pay_small:") => {
+                let (action, size) = other.split_once(':').expect("checked prefix");
+                let size = size
+                    .parse()
+                    .ok()
+                    .filter(|size| JOINSPLIT_SIZES.contains(size))
+                    .ok_or_else(|| format!("no JoinSplit takes {size} notes"))?;
+                if action == "small_notes" {
+                    self.alice_sends_small_notes(size)
+                } else {
+                    self.begin_payment_from_small_notes(size)
+                }
+            }
             "pair" if self.phone.keys.is_none() => self.begin_pairing(),
             "device_confirm" => self.device_confirm(),
             "device_reject" => {
@@ -441,13 +543,39 @@ impl Demo {
         attack: Option<negative::Attack>,
     ) -> Result<(), String> {
         let prepared = self.phone.payment(&self.chain, bob(), amount)?;
+        self.show_payment(step, amount, prepared, attack)
+    }
+
+    /// Builds a payment to Bob that spends the `size` smallest notes, all they hold
+    /// but the fee, in one JoinSplit of that size, and sends it to the device.
+    fn begin_payment_from_small_notes(&mut self, size: usize) -> Result<(), String> {
+        let inputs = self.phone.notes.smallest(size)?;
+        let amount = phone::total(&inputs)
+            .checked_sub(FEE)
+            .ok_or("the notes don't cover the fee")?;
+        let prepared = self
+            .phone
+            .payment_from(&self.chain, inputs, bob(), amount)?;
+        self.show_payment(&format!("{size}x{size} payment"), amount, prepared, None)
+    }
+
+    /// Sends a built payment of `amount` to Bob to the device.
+    fn show_payment(
+        &mut self,
+        step: &str,
+        amount: u64,
+        prepared: Prepared,
+        attack: Option<negative::Attack>,
+    ) -> Result<(), String> {
         let request = prepared.request();
+        let size = prepared.witnesses[0].notes();
         let facts = vec![
             fact(
                 "To",
                 format!("Bob {}", short(&bob().to_raw_address_bytes())),
             ),
             fact("Amount", zec(amount.into())),
+            fact("JoinSplit", format!("{size}x{size}")),
             fact("Spends", positions(&prepared)),
             fact("SigHash", short(&prepared.sighash)),
             fact("Request", format!("{} B", request.len())),
@@ -590,13 +718,13 @@ impl Demo {
         let address = self.phone.old_address()?;
         let (sk, fvk) = (alice(), alice_fvk());
         self.alice.scan(&fvk, &self.chain);
-        let inputs = self.alice.select(LATE_NOTE + FEE)?;
+        let inputs = self.alice.select(LATE_NOTE + FEE, phone::LARGEST)?;
         let change = phone::total(&inputs) - LATE_NOTE - FEE;
         let witness = phone::build(
             &fvk,
             &self.chain,
             &inputs,
-            [
+            &[
                 (address, LATE_NOTE),
                 (fvk.address_at(0u32, Scope::Internal), change),
             ],
@@ -615,10 +743,72 @@ impl Demo {
         );
         let circuits = self.circuits;
         let proven = prepared.prove(None, |witness| {
-            circuits.software.prove(&sk, witness, &prepared.sighash)
+            circuits
+                .software(witness.notes())?
+                .prove(&sk, witness, &prepared.sighash)
         })?;
         self.log_proven(STEP, "Alice", "spending-key", &proven);
         self.submit(STEP, proven.tx)
+            .map_err(|rejection| rejection.reason)?;
+        self.alice.scan(&fvk, &self.chain);
+        Ok(())
+    }
+
+    /// Alice sends the wallet `size` notes of [`SMALL_NOTE`] in one spending-key
+    /// JoinSplit of that size, from a note the demo chain gives her for it.
+    fn alice_sends_small_notes(&mut self, size: usize) -> Result<(), String> {
+        let step = format!("{size}x{size} notes from Alice");
+        let address = self.phone.second_address()?;
+        let (sk, fvk) = (alice(), alice_fvk());
+        let funding = SMALL_NOTE * size as u64 + FEE;
+        let position = self.chain.mint(
+            "Alice's funding",
+            &[new_note(fvk.address_at(0u32, Scope::External), funding)?],
+        )[0];
+        self.alice.scan(&fvk, &self.chain);
+        let input = self
+            .alice
+            .unspent()
+            .find(|owned| owned.position == position)
+            .cloned()
+            .ok_or("Alice can't find her funding note")?;
+        let witness = phone::build(
+            &fvk,
+            &self.chain,
+            std::slice::from_ref(&input),
+            &vec![(address, SMALL_NOTE); size],
+        )?;
+        let prepared = Prepared::new(
+            &self.chain,
+            vec![witness],
+            vec![input],
+            Kind::Software,
+            None,
+        )?;
+        self.note(
+            &step,
+            "Alice",
+            &format!(
+                "Built a payment of {size} × {} to the wallet's second address, from {} the demo chain gave her",
+                zec(SMALL_NOTE.into()),
+                zec(funding.into())
+            ),
+            "info",
+            vec![
+                fact("To", short(&address.to_raw_address_bytes())),
+                fact("JoinSplit", format!("{size}x{size}")),
+                fact("Spends", positions(&prepared)),
+                fact("SigHash", short(&prepared.sighash)),
+            ],
+        );
+        let circuits = self.circuits;
+        let proven = prepared.prove(None, |witness| {
+            circuits
+                .software(witness.notes())?
+                .prove(&sk, witness, &prepared.sighash)
+        })?;
+        self.log_proven(&step, "Alice", "spending-key", &proven);
+        self.submit(&step, proven.tx)
             .map_err(|rejection| rejection.reason)?;
         self.alice.scan(&fvk, &self.chain);
         Ok(())
@@ -666,10 +856,22 @@ impl Demo {
     /// Logs the proofs that `actor` made.
     fn log_proven(&mut self, step: &str, actor: &str, statement: &str, proven: &Proven) {
         let mut facts = Vec::new();
-        for (i, (proof, millis)) in proven.tx.proofs.iter().zip(&proven.millis).enumerate() {
+        let sizes = proven.tx.joinsplits.iter().map(JoinSplit::size);
+        for (i, ((proof, millis), size)) in proven
+            .tx
+            .proofs
+            .iter()
+            .zip(&proven.millis)
+            .zip(sizes)
+            .enumerate()
+        {
             facts.push(fact(
                 &format!("JoinSplit {i}"),
-                format!("{} B in {}", proof.len(), self::millis(*millis)),
+                format!(
+                    "{size}x{size}: {} B in {}",
+                    proof.len(),
+                    self::millis(*millis)
+                ),
             ));
         }
         self.note(
@@ -721,6 +923,7 @@ impl Demo {
     pub fn snapshot(&self) -> Value {
         let fvk = self.phone.fvk().ok();
         let old = self.phone.old_address().ok();
+        let second = self.phone.second_address().ok();
         // A late note reached the pre-switch address after the switch, like Alice's.
         let late = |owned: &phone::OwnedNote| {
             Some(owned.note().recipient()) == old
@@ -738,6 +941,7 @@ impl Demo {
                 let note = owned.note();
                 let address = match (&fvk, Some(note.recipient()) == old) {
                     (_, true) => "pre-switch address",
+                    _ if Some(note.recipient()) == second => "second address",
                     (Some(fvk), false)
                         if fvk.scope_for_address(&note.recipient()) == Some(Scope::Internal) =>
                     {
@@ -799,6 +1003,8 @@ impl Demo {
                 "has_late_note": self.phone.notes.found.iter().any(late),
                 "late_note_spent": self.phone.notes.found.iter().any(|owned| owned.spent && late(owned)),
                 "alice_balance": zec(self.alice.balance().into()),
+                "unspent_notes": self.phone.notes.unspent().count(),
+                "sizes": JOINSPLIT_SIZES,
                 "bob": short(&bob().to_raw_address_bytes()),
             },
             "keystone": match &self.device {
@@ -828,12 +1034,7 @@ impl Demo {
                 "leaves": leaves,
                 "blocks": blocks,
             },
-            "circuits": [
-                {"name": format!("Validity ({})", WALLET.to_lowercase()), "digest": short(&circuits.validity.key_digest()), "compile_ms": circuits.compile_millis[0]},
-                {"name": format!("Payment ({})", WALLET.to_lowercase()), "digest": short(&circuits.payment.key_digest()), "compile_ms": circuits.compile_millis[1]},
-                {"name": "Key switch authorization (device)", "digest": "pinned digest checked", "compile_ms": circuits.compile_millis[2]},
-                {"name": "Spending-key JoinSplit (Alice)", "digest": short(&circuits.software.key_digest()), "compile_ms": circuits.compile_millis[3]},
-            ],
+            "circuits": circuits.list(),
             "profile": {
                 "name": BONSAI_PROFILE.name,
                 "public_key_bytes": BONSAI_PROFILE.public_key_bytes,
@@ -985,15 +1186,15 @@ fn on_chain(tx: &Transaction) -> Vec<(String, String)> {
         Kind::Software => {}
     }
     for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
+        let size = joinsplit.size();
+        let shorts = |items: Vec<String>| items.join(" ");
         facts.push(fact(
             &format!("On chain: JoinSplit {i}"),
             format!(
-                "nullifiers {} {}, outputs {} {} with 2 × {} B ciphertexts, balance {}, proof {} B",
-                joinsplit.nullifiers[0].short(),
-                joinsplit.nullifiers[1].short(),
-                joinsplit.outputs[0].cmx.short(),
-                joinsplit.outputs[1].cmx.short(),
-                joinsplit.outputs[0].enc.len(),
+                "{size}x{size}: nullifiers {}, outputs {} with {size} × {} B ciphertexts, balance {}, proof {} B",
+                shorts(joinsplit.nullifiers.iter().map(H32::short).collect()),
+                shorts(joinsplit.outputs.iter().map(|output| output.cmx.short()).collect()),
+                joinsplit.outputs.first().map_or(0, |output| output.enc.len()),
                 zec(joinsplit.value_balance.into()),
                 proof.len()
             ),

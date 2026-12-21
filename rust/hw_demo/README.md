@@ -12,7 +12,7 @@ scripts/hw-demo/run-macos.sh
 
 The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v4.json` and survives restarts. Start over (top right) deletes it.
 
-The first open compiles the four circuits, which takes a few seconds. Then:
+The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
 2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and appends the key switch leaf, `H_reg(C)`.
@@ -23,6 +23,19 @@ The first open compiles the four circuits, which takes a few seconds. Then:
 
 Reject on the Keystone cancels a request. The wallet then sends nothing.
 
+## JoinSplit sizes
+
+A JoinSplit spends N notes and makes N, at 1x1, 2x2 or 5x5. The wallet uses the smallest one that holds its notes, padding with zero-value notes. So the key switch, which spends one note and keeps the change, is 1x1, and a payment with change is 2x2.
+
+The JoinSplit sizes section runs each size once the wallet has paired:
+
+- **Alice sends N notes of 1 ZEC.** The demo chain gives her N ZEC plus the fee, and she pays it to the wallet's second receive address as N notes in one NxN spending-key JoinSplit. They stay apart from the late note at the pre-switch address, and the one key switch covers every address of the wallet's viewing key.
+- **Pay Bob from N notes.** After the key switch, the wallet spends its N smallest notes in one NxN payment JoinSplit, all they hold but the fee, with one Bonsai signature from the device.
+
+The step log shows each proof's size, bytes and time, and the block shows the same on chain. The What's real dialog lists each compiled statement with its compile time.
+
+Every transaction pays the same fee whatever its size, because how ZIP 317 counts a JoinSplit's actions isn't decided.
+
 ## Real Keystone
 
 "Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `r` and the Bonsai public key from the pairing reply.
@@ -32,6 +45,8 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 ```bash
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
+
+The firmware still parses the request format from before JoinSplit sizes (`HWKS` version 3, with no size before each JoinSplit), so it refuses this build's requests until its `zcash_hw_key` crate takes the size.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -72,7 +87,7 @@ Before both, a demo firmware read the key from the SD card instead: loading took
 cd rust && cargo test -p hw_demo --test flow -- --nocapture
 ```
 
-One test drives the same actions as the UI: pairing, the key switch, both payments, the late note, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs and switches through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
+One test drives the same actions as the UI: pairing, the key switch, both payments, the late note, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs and switches through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
 
 ## What's real
 

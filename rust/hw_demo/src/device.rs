@@ -266,8 +266,12 @@ impl Profile {
             let witness = JoinSplitWitness::new(
                 self.fvk.clone(),
                 tx.anchor.0,
-                draft.inputs.map(|note| (note, TreePath::dummy())),
-                draft.outputs,
+                draft
+                    .inputs
+                    .iter()
+                    .map(|note| (*note, TreePath::dummy()))
+                    .collect(),
+                draft.outputs.clone(),
             )?;
             let public = witness.public()?;
             if JoinSplit::new(&public, &witness.output_notes()) != *joinsplit {

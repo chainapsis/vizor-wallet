@@ -7,7 +7,7 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
 use orchard::{
-    hardware_wallet::JoinSplitPublic,
+    hardware_wallet::{JoinSplitPublic, JOINSPLIT_SIZES},
     keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Rho},
     note_encryption::{
@@ -171,24 +171,25 @@ impl ShieldedOutput<IronwoodDomain> for Ciphertext {
     }
 }
 
-/// One JoinSplit's effects: what it spends and what it makes.
+/// One JoinSplit's effects: what it spends and what it makes. It has as many
+/// outputs as inputs, a size in [`JOINSPLIT_SIZES`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinSplit {
     /// The nullifier of each input. Output `i` takes nullifier `i` as its `rho`.
-    pub nullifiers: [H32; 2],
+    pub nullifiers: Vec<H32>,
     /// Inputs minus outputs, in zatoshis.
     pub value_balance: i64,
-    /// Its two outputs.
-    pub outputs: [Output; 2],
+    /// Its outputs, one per input.
+    pub outputs: Vec<Output>,
 }
 
 impl JoinSplit {
     /// The effects of a JoinSplit with these public inputs that makes `notes`.
-    pub fn new(public: &JoinSplitPublic, notes: &[Note; 2]) -> Self {
+    pub fn new(public: &JoinSplitPublic, notes: &[Note]) -> Self {
         Self {
-            nullifiers: public.nullifiers.map(H32),
+            nullifiers: public.nullifiers.iter().copied().map(H32).collect(),
             value_balance: public.value_balance,
-            outputs: notes.each_ref().map(Output::encrypt),
+            outputs: notes.iter().map(Output::encrypt).collect(),
         }
     }
 
@@ -196,10 +197,19 @@ impl JoinSplit {
     pub fn public(&self, anchor: &H32) -> JoinSplitPublic {
         JoinSplitPublic {
             anchor: anchor.0,
-            nullifiers: self.nullifiers.map(|nullifier| nullifier.0),
-            commitments: self.outputs.each_ref().map(|output| output.cmx.0),
+            nullifiers: self
+                .nullifiers
+                .iter()
+                .map(|nullifier| nullifier.0)
+                .collect(),
+            commitments: self.outputs.iter().map(|output| output.cmx.0).collect(),
             value_balance: self.value_balance,
         }
+    }
+
+    /// How many notes it spends, which is also how many it makes.
+    pub fn size(&self) -> usize {
+        self.nullifiers.len()
     }
 }
 
@@ -391,10 +401,21 @@ impl Transaction {
         };
         let mut joinsplits = Vec::new();
         for _ in 0..effecting.compact_size()? {
+            let size = effecting.compact_size()?;
+            if !JOINSPLIT_SIZES.iter().any(|&known| known as u64 == size) {
+                return Err(format!("no JoinSplit takes {size} notes"));
+            }
+            let nullifiers = (0..size)
+                .map(|_| effecting.array().map(H32))
+                .collect::<Result<_, _>>()?;
+            let value_balance = i64::from_le_bytes(effecting.array()?);
+            let outputs = (0..size)
+                .map(|_| output(&mut effecting))
+                .collect::<Result<_, _>>()?;
             joinsplits.push(JoinSplit {
-                nullifiers: [H32(effecting.array()?), H32(effecting.array()?)],
-                value_balance: i64::from_le_bytes(effecting.array()?),
-                outputs: [output(&mut effecting)?, output(&mut effecting)?],
+                nullifiers,
+                value_balance,
+                outputs,
             });
         }
         let kind = match effecting.byte()? {
@@ -442,10 +463,12 @@ impl Transaction {
         .collect()
     }
 
-    /// The bundle's effecting data: the JoinSplits, the flags and C.
+    /// The bundle's effecting data: the JoinSplits, each led by its size, the flags
+    /// and C.
     fn effecting_data(&self) -> Vec<u8> {
         let mut out = compact_size(self.joinsplits.len() as u64);
         for joinsplit in &self.joinsplits {
+            out.extend(compact_size(joinsplit.size() as u64));
             for nullifier in &joinsplit.nullifiers {
                 out.extend(nullifier.0);
             }
@@ -486,6 +509,7 @@ impl Transaction {
             for nullifier in &joinsplit.nullifiers {
                 compact.extend(nullifier.0);
             }
+            rest.extend(compact_size(joinsplit.size() as u64));
             rest.extend(joinsplit.value_balance.to_le_bytes());
             for output in &joinsplit.outputs {
                 compact.extend(output.cmx.0);

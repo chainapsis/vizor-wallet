@@ -12,7 +12,8 @@ pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;
 /// The fee every demo transaction pays, in zatoshis: ZIP 317's minimum of two
-/// logical actions, counting a JoinSplit as two.
+/// logical actions, whatever its JoinSplit size. How ZIP 317 counts a JoinSplit's
+/// actions isn't decided.
 pub const FEE: u64 = 10_000;
 /// How many blocks a transaction stays valid for (ZIP 203's default).
 pub const EXPIRY_DELTA: u32 = 40;
@@ -109,6 +110,6 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Starting funds",
         real: false,
-        detail: "The demo chain mints each wallet's first note, as an encrypted output, standing in for funds from earlier transactions.",
+        detail: "The demo chain mints each wallet's first note, and Alice's funds for each JoinSplit size test, as encrypted outputs, standing in for funds from earlier transactions.",
     },
 ];

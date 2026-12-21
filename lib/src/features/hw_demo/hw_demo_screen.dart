@@ -512,14 +512,52 @@ class _PhonePanel extends StatelessWidget {
                   : null,
             ),
           const SizedBox(height: AppSpacing.sm),
+          _Title('JoinSplit sizes'),
+          for (final size in (wallet['sizes'] as List).cast<int>()) ...[
+            _ActionRow(
+              title: size == 1
+                  ? 'Alice sends 1 note of 1 ZEC'
+                  : 'Alice sends $size notes of 1 ZEC',
+              detail:
+                  'One ${size}x$size spending-key JoinSplit to the wallet\'s second address. The demo chain gives her the ZEC first.',
+              label: 'Run',
+              onPressed: paired && run != null
+                  ? () => run(
+                      'small_notes:$size',
+                      'Alice is paying. The ${size}x$size circuit compiles on first use',
+                    )
+                  : null,
+            ),
+            _ActionRow(
+              title: size == 1
+                  ? 'Pay Bob from 1 note'
+                  : 'Pay Bob from $size notes',
+              detail:
+                  'One ${size}x$size payment JoinSplit spends the wallet\'s $size smallest, all but the fee. One Bonsai signature from the device.',
+              label: 'Run',
+              onPressed:
+                  switched &&
+                      (wallet['unspent_notes'] as int) >= size &&
+                      run != null
+                  ? () => run(
+                      'pay_small:$size',
+                      '$walletName is building the payment. The ${size}x$size circuit compiles on first use',
+                    )
+                  : null,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
           _Title('Notes'),
           for (final note in (wallet['notes'] as List).reversed)
             _NoteRow(note: note as Map<String, dynamic>),
           const SizedBox(height: AppSpacing.sm),
           _Title('Negative cases'),
           for (final case_ in snapshot['negatives'] as List)
-            _NegativeRow(
-              negative: case_ as Map<String, dynamic>,
+            _ActionRow(
+              title: '${case_['id']}. ${case_['title']}',
+              detail: case_['detail'] as String,
+              label: 'Try',
+              secondary: true,
               onPressed: case_['available'] == true && run != null
                   ? () => run(
                       'negative:${case_['id']}',
@@ -636,11 +674,21 @@ class _NoteRow extends StatelessWidget {
   }
 }
 
-class _NegativeRow extends StatelessWidget {
-  const _NegativeRow({required this.negative, required this.onPressed});
+/// A titled action that can run any number of times, with its button.
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.title,
+    required this.detail,
+    required this.label,
+    required this.onPressed,
+    this.secondary = false,
+  });
 
-  final Map<String, dynamic> negative;
+  final String title;
+  final String detail;
+  final String label;
   final VoidCallback? onPressed;
+  final bool secondary;
 
   @override
   Widget build(BuildContext context) {
@@ -654,13 +702,13 @@ class _NegativeRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${negative['id']}. ${negative['title']}',
+                  title,
                   style: AppTypography.labelLarge.copyWith(
                     color: colors.text.primary,
                   ),
                 ),
                 Text(
-                  negative['detail'] as String,
+                  detail,
                   style: AppTypography.bodyExtraSmall.copyWith(
                     color: colors.text.secondary,
                   ),
@@ -671,9 +719,11 @@ class _NegativeRow extends StatelessWidget {
           const SizedBox(width: AppSpacing.xs),
           AppButton(
             onPressed: onPressed,
-            variant: AppButtonVariant.secondary,
+            variant: secondary
+                ? AppButtonVariant.secondary
+                : AppButtonVariant.primary,
             size: AppButtonSize.small,
-            child: const Text('Try'),
+            child: Text(label),
           ),
         ],
       ),

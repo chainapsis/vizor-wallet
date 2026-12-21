@@ -12,6 +12,7 @@ use alloc::{
 };
 
 use orchard::{
+    hardware_wallet::JOINSPLIT_SIZES,
     note::{RandomSeed, Rho},
     value::NoteValue,
     Address, Note, NoteVersion,
@@ -20,7 +21,7 @@ use orchard::{
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -40,13 +41,14 @@ pub trait HardwareSigner {
 
 /// A JoinSplit's notes for the device to check it against: full input notes, so it
 /// can recompute their nullifiers, and each output's recipient, value and `rseed`.
-/// Output `i` takes the nullifier of input `i` as its `rho`.
+/// Output `i` takes the nullifier of input `i` as its `rho`, so there are as many
+/// outputs as inputs.
 #[derive(Clone, Debug)]
 pub struct Draft {
     /// The notes it spends.
-    pub inputs: [Note; 2],
+    pub inputs: Vec<Note>,
     /// The notes it makes, before their `rho` is set.
-    pub outputs: [(Address, u64, [u8; 32]); 2],
+    pub outputs: Vec<(Address, u64, [u8; 32])>,
 }
 
 /// What the phone asks the device.
@@ -236,6 +238,7 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
     out.push(drafts.len() as u8);
     for draft in drafts {
+        out.push(draft.inputs.len() as u8);
         for note in &draft.inputs {
             out.extend_from_slice(&note_bytes(note));
         }
@@ -346,15 +349,20 @@ impl<'a> Reader<'a> {
         }
         (0..count)
             .map(|_| {
-                let inputs = [self.note()?, self.note()?];
-                let mut output = || -> Result<_, String> {
-                    Ok((
-                        self.address()?,
-                        u64::from_le_bytes(self.array()?),
-                        self.array()?,
-                    ))
-                };
-                let outputs = [output()?, output()?];
+                let size = usize::from(self.byte()?);
+                if !JOINSPLIT_SIZES.contains(&size) {
+                    return Err(format!("no JoinSplit takes {size} notes"));
+                }
+                let inputs = (0..size).map(|_| self.note()).collect::<Result<_, _>>()?;
+                let outputs = (0..size)
+                    .map(|_| {
+                        Ok((
+                            self.address()?,
+                            u64::from_le_bytes(self.array()?),
+                            self.array()?,
+                        ))
+                    })
+                    .collect::<Result<_, String>>()?;
                 Ok(Draft { inputs, outputs })
             })
             .collect()

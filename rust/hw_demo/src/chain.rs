@@ -227,15 +227,26 @@ impl Chain {
             });
             check(
                 format!("JoinSplit {i}: {statement} proof verifies"),
-                &mut || match &tx.kind {
-                    Kind::Software => circuits.software.verify(public, &sighash, proof),
-                    Kind::KeySwitch { commitment, .. } => circuits.validity.verify(
-                        public,
-                        &KeyCommitment::from_bytes(*commitment),
-                        &sighash,
-                        proof,
-                    ),
-                    Kind::Payment => circuits.payment.verify(public, &sighash, proof),
+                &mut || {
+                    let size = public.nullifiers.len();
+                    match &tx.kind {
+                        Kind::Software => circuits
+                            .software(size)
+                            .is_ok_and(|key| key.verify(public, &sighash, proof)),
+                        Kind::KeySwitch { commitment, .. } => {
+                            circuits.validity(size).is_ok_and(|key| {
+                                key.verify(
+                                    public,
+                                    &KeyCommitment::from_bytes(*commitment),
+                                    &sighash,
+                                    proof,
+                                )
+                            })
+                        }
+                        Kind::Payment => circuits
+                            .payment(size)
+                            .is_ok_and(|key| key.verify(public, &sighash, proof)),
+                    }
                 },
             );
         }

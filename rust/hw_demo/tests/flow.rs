@@ -1,6 +1,7 @@
 //! The whole demo, headless: setup, key switch, a payment, Alice's late note from
-//! her software wallet, a payment that spends it, a rejection on the device, a
-//! restart, and every negative case.
+//! her software wallet, a payment that spends it, a 5x5 round, a rejection on the
+//! device, a restart, and every negative case. The key switch is 1x1 and the other
+//! payments 2x2.
 
 use std::{fs, time::Instant};
 
@@ -117,6 +118,17 @@ fn key_switch_payments_late_note_and_attacks() {
         "no second key switch"
     );
     assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
+
+    // Alice sends five 1 ZEC notes in one 5x5 JoinSplit, and one 5x5 payment
+    // spends them all.
+    let log = run(&mut demo, "small_notes:5");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(wallet(&demo)["balance"], "9.9997 ZEC");
+    assert_eq!(wallet(&demo)["unspent_notes"], 6);
+    let log = confirmed(&mut demo, "pay_small:5");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
+    assert_eq!(wallet(&demo)["unspent_notes"], 1);
 
     // A rejection on the device sends nothing.
     run(&mut demo, "pay_bob_3");
