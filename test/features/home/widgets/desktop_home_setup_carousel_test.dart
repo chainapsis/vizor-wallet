@@ -10,6 +10,8 @@ import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../../support/test_l10n.dart';
+
 const _pending = AccountInfo(
   uuid: 'a',
   name: 'First',
@@ -114,7 +116,9 @@ void main() {
         final carousel = tester.widget<AppCarousel>(find.byType(AppCarousel));
         expect(carousel.items, hasLength(sample.count));
         expect(
-          carousel.items.any((item) => item.message.startsWith('Back up')),
+          carousel.items.any(
+            (item) => item.title == testL10n.homeSetupBackupTitle,
+          ),
           sample.backup,
         );
       }

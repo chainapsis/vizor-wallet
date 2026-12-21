@@ -18,6 +18,27 @@ use crate::wallet::db::{
 
 use super::super::super::{SyncError, WalletDatabase};
 
+// Wallet input values are nonnegative, so a positive total_spent requires just
+// one positive input. Probe each pool by spending transaction ID to avoid
+// building v_transactions for the whole history at every sync checkpoint.
+const HAS_WALLET_SPEND: &str = "EXISTS (
+    SELECT 1 FROM sapling_received_note_spends s
+    JOIN sapling_received_notes n ON n.id = s.sapling_received_note_id
+    WHERE s.transaction_id = t.id_tx AND n.value > 0
+    UNION ALL
+    SELECT 1 FROM orchard_received_note_spends s
+    JOIN orchard_received_notes n ON n.id = s.orchard_received_note_id
+    WHERE s.transaction_id = t.id_tx AND n.value > 0
+    UNION ALL
+    SELECT 1 FROM ironwood_received_note_spends s
+    JOIN ironwood_received_notes n ON n.id = s.ironwood_received_note_id
+    WHERE s.transaction_id = t.id_tx AND n.value > 0
+    UNION ALL
+    SELECT 1 FROM transparent_received_output_spends s
+    JOIN transparent_received_outputs o ON o.id = s.transparent_received_output_id
+    WHERE s.transaction_id = t.id_tx AND o.value_zat > 0
+)";
+
 /// Backfills fees for stored transactions whose status requests are dormant
 /// while their mined heights are known.
 pub(in crate::wallet::sync_engine::enhancement) async fn backfill_stored_fees(
@@ -56,19 +77,14 @@ pub(in crate::wallet::sync_engine::enhancement) fn stored_transaction_ids_missin
         .map_err(|e| SyncError::db(format!("configure fee scan busy timeout: {e}")))?;
 
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT t.txid
              FROM transactions t
              WHERE t.raw IS NOT NULL
              AND t.fee IS NULL
              AND (t.tx_index IS NULL OR t.tx_index != 0)
-             AND EXISTS (
-                 SELECT 1
-                 FROM v_transactions vt
-                 WHERE vt.txid = t.txid
-                 AND vt.total_spent > 0
-             )",
-        )
+             AND {HAS_WALLET_SPEND}"
+        ))
         .map_err(|e| SyncError::db(format!("prepare missing fee scan: {e}")))?;
     let rows = stmt
         .query_map([], |row| row.get(0).map(TxId::from_bytes))
@@ -101,24 +117,17 @@ pub(in crate::wallet::sync_engine::enhancement) fn should_fill_missing_fee(
 
     // Only transactions the wallet funded show a fee. A received transaction's
     // fee needs its sender's parent transactions, which the wallet does not hold.
-    let fillable_rows: i64 = conn
-        .query_row(
-            "SELECT COUNT(*)
-             FROM transactions t
-             WHERE t.txid = ?1
-             AND t.fee IS NULL
-             AND EXISTS (
-                 SELECT 1
-                 FROM v_transactions vt
-                 WHERE vt.txid = t.txid
-                 AND vt.total_spent > 0
-             )",
-            rusqlite::params![tx.txid().as_ref()],
-            |row| row.get(0),
-        )
-        .map_err(|e| SyncError::db(format!("query missing fee: {e}")))?;
-
-    Ok(fillable_rows > 0)
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS (
+                 SELECT 1 FROM transactions t
+                 WHERE t.txid = ?1 AND t.fee IS NULL AND {HAS_WALLET_SPEND}
+             )"
+        ),
+        rusqlite::params![tx.txid().as_ref()],
+        |row| row.get(0),
+    )
+    .map_err(|e| SyncError::db(format!("query missing fee: {e}")))
 }
 
 pub(in crate::wallet::sync_engine::enhancement) fn is_null_outpoint(outpoint: &OutPoint) -> bool {

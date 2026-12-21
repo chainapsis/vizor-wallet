@@ -146,9 +146,9 @@ pub(crate) fn balance_with_pending(
     if require_index(path, id, height).is_err() {
         return Ok(None);
     }
-    let PqTransparentBalanceStatus::Complete(confirmed) = db
-        .pq_transparent_balance(id, crate::wallet::confirmations_policy())
-        .map_err(error)?
+    let policy = crate::wallet::confirmations_policy();
+    let PqTransparentBalanceStatus::Complete(confirmed) =
+        db.pq_transparent_balance(id, policy).map_err(error)?
     else {
         return Ok(None);
     };
@@ -161,10 +161,21 @@ pub(crate) fn balance_with_pending(
     // missing hint invalidate an otherwise usable balance.
     let expected = confirmed.value_pending_spendability.into_u64();
     if expected > 0 && confirmed.tip.height == u64::from(pending.tip_height) {
-        if let Ok(entries) =
-            waiting_receipts(path, id, pending.tip_height, &confirmed.tip.hash, expected)
-        {
-            pending.entries.extend(entries);
+        if let Ok(exposure) = db.pending_untrusted_exposure(
+            id,
+            zcash_client_backend::data_api::wallet::TargetHeight::from(height),
+            policy,
+        ) {
+            if let Ok(entries) = waiting_receipts(
+                path,
+                id,
+                pending.tip_height,
+                &confirmed.tip.hash,
+                expected,
+                &exposure,
+            ) {
+                pending.entries.extend(entries);
+            }
         }
     }
     Ok(Some((
@@ -182,8 +193,10 @@ fn waiting_receipts(
     tip: u32,
     hash: &[u8],
     expected: u64,
+    exposure: &zcash_client_backend::data_api::wallet::PendingUntrustedExposure,
 ) -> Result<Vec<transactions::PendingSpendable>, String> {
-    let depth = u32::from(crate::wallet::confirmations_policy().untrusted());
+    let policy = crate::wallet::confirmations_policy();
+    let max_depth = u32::from(policy.untrusted());
     let conn = open_readonly_conn(path)?;
     let mut stmt = conn
         .prepare(
@@ -204,7 +217,7 @@ fn waiting_receipts(
     let mut rows = stmt
         .query(params![
             account.expose_uuid(),
-            (i64::from(tip) + 2) - i64::from(depth),
+            (i64::from(tip) + 2) - i64::from(max_depth),
             tip,
             hash
         ])
@@ -219,8 +232,21 @@ fn waiting_receipts(
         if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
             return Ok(Vec::new());
         }
-        let confirmations = tip - row.get::<_, u32>(1).map_err(error)? + 1;
+        let mined_height: u32 = row.get(1).map_err(error)?;
+        let confirmations = tip - mined_height + 1;
         let value = row.get(3).map_err(error)?;
+        let output_value = Zatoshis::from_u64(value)
+            .unwrap_or(Zatoshis::const_from_u64(zcash_protocol::value::MAX_MONEY));
+        let blocks_until_spendable = transactions::projected_confirmation_wait(
+            tip.saturating_add(1),
+            Some(BlockHeight::from_u32(mined_height)),
+            exposure,
+            output_value,
+            |amount| u32::from(policy.untrusted_for_value(amount)).saturating_sub(confirmations),
+        );
+        if blocks_until_spendable == 0 {
+            continue;
+        }
         total = total.checked_add(value).ok_or("PQ receipt overflow")?;
         entries.push(transactions::PendingSpendable {
             pool: "quantum_safe",
@@ -228,7 +254,7 @@ fn waiting_receipts(
             value,
             is_change: row.get(4).map_err(error)?,
             confirmations,
-            blocks_until_spendable: depth - confirmations,
+            blocks_until_spendable,
         });
     }
     Ok(if total == expected {
@@ -313,6 +339,13 @@ enum RequestState {
     DiscardOnly,
 }
 
+#[derive(Clone, Copy)]
+enum LegacyChange {
+    Internal(NonHardenedChildIndex, Zatoshis),
+    #[cfg(feature = "bonsai-hardware")]
+    KeystoneInput(Zatoshis),
+}
+
 #[derive(Clone)]
 struct Request {
     state: RequestState,
@@ -326,7 +359,7 @@ struct Request {
     legacy: Vec<(TransparentKeyScope, NonHardenedChildIndex)>,
     pq_keys: Vec<zakura_pq_keys::PqPublicKeyRecord>,
     change_index: Option<u32>,
-    legacy_change: Option<(NonHardenedChildIndex, Zatoshis)>,
+    legacy_change: Option<LegacyChange>,
     #[cfg(feature = "bonsai-hardware")]
     shielding: Option<ledger::Shielding>,
     tex: Option<tex::Leg>,
@@ -1285,8 +1318,8 @@ fn plan(
         if source.selected.is_empty() {
             return Err("Not enough Quantum-Safe or transparent funds".into());
         }
-        // For legacy deposits the input gives us the right script size for a
-        // read-only quote. Reserve the actual change address only after selection.
+        // Quote with the first legacy input address. Software and Ledger replace
+        // it with a reserved internal address after input selection.
         let change = source.selected.iter().find_map(|coin| match coin {
             SelectedCoin::Legacy { public_key, .. } => Some(Change::Legacy {
                 network: bonsai_network().network_type(),
@@ -1428,10 +1461,19 @@ fn plan(
         let (_, index) = external_pq_key(&origin).ok_or("Invalid PQ transparent change origin")?;
         change_index = Some(index);
     }
-    let (durable_id, quote, legacy_change) = if source_pool == "transparent"
+    let legacy_deposit = source_pool == "transparent"
         && matches!(recipient, Destination::PqTransparent(_))
-        && quote.change_value.is_positive()
-    {
+        && quote.change_value.is_positive();
+    // Keystone shows a fresh address as another payee. Keep the quoted input
+    // address until a firmware update can verify and label internal change.
+    let input_change = match device {
+        #[cfg(feature = "bonsai-hardware")]
+        Some(Device::Keystone) if legacy_deposit => {
+            Some(LegacyChange::KeystoneInput(quote.change_value))
+        }
+        _ => None,
+    };
+    let (durable_id, quote, legacy_change) = if legacy_deposit && input_change.is_none() {
         use zcash_client_sqlite::error::PqTransparentWalletError;
         let (durable, payment, index) = db
             .reserve_legacy_change_for_review(id, |address| {
@@ -1458,12 +1500,16 @@ fn plan(
                 Ok(payment)
             })
             .map_err(error)?;
-        (durable, payment, Some((index, quote.change_value)))
+        (
+            durable,
+            payment,
+            Some(LegacyChange::Internal(index, quote.change_value)),
+        )
     } else {
         let durable = db
             .reserve_pq_transparent_payment(id, &quote.pczt)
             .map_err(error)?;
-        (durable, quote, None)
+        (durable, quote, input_change)
     };
     draft.durable = Some(durable_id);
     let (handle, _) = match super::reserve_proposal_inputs(

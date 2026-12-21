@@ -34,12 +34,6 @@ import '../widgets/voting_metadata_widgets.dart';
 import '../widgets/voting_pane_scroll_area.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 
-const _votingBetaLabelAsset =
-    'assets/illustrations/desktop/voting_beta_label.webp';
-const _votingBetaLabelWidth = 42.0;
-const _votingBetaLabelHeight = 24.0;
-const _votingBetaLabelCenterDx = 34.0;
-const _votingBetaLabelTopOffset = -10.0;
 const _votingHeaderTitleHeight = 33.0;
 
 final votingLinkClipboardProvider = Provider<Future<String> Function()>(
@@ -381,26 +375,16 @@ class _VotingHeader extends StatelessWidget {
               SizedBox(
                 key: const ValueKey('voting_header_title_row'),
                 height: _votingHeaderTitleHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
+                child: Align(
                   alignment: Alignment.topCenter,
-                  children: [
-                    Text(
-                      context.l10n.navVote,
-                      key: const ValueKey('voting_header_title'),
-                      style: AppTypography.headlineLarge.copyWith(
-                        color: context.colors.text.accent,
-                      ),
-                      textAlign: TextAlign.center,
+                  child: Text(
+                    context.l10n.navVote,
+                    key: const ValueKey('voting_header_title'),
+                    style: AppTypography.headlineLarge.copyWith(
+                      color: context.colors.text.accent,
                     ),
-                    Positioned(
-                      top: _votingBetaLabelTopOffset,
-                      child: Transform.translate(
-                        offset: const Offset(_votingBetaLabelCenterDx, 0),
-                        child: const _VotingBetaLabel(),
-                      ),
-                    ),
-                  ],
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -440,24 +424,6 @@ class _VotingHeader extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _VotingBetaLabel extends StatelessWidget {
-  const _VotingBetaLabel();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      key: const ValueKey('voting_header_beta_label'),
-      width: _votingBetaLabelWidth,
-      height: _votingBetaLabelHeight,
-      child: Image(
-        image: AssetImage(_votingBetaLabelAsset),
-        fit: BoxFit.contain,
-        semanticLabel: context.l10n.votingBetaSemantics,
       ),
     );
   }

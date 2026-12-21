@@ -2412,7 +2412,7 @@ void main() {
     expect(rustApi.proposeSendCalls, 0);
   });
 
-  testWidgets('explains the external receive confirmation policy', (
+  testWidgets('explains confirmation counts for change and received funds', (
     tester,
   ) async {
     await _setDesktopViewport(tester);
@@ -2420,21 +2420,33 @@ void main() {
     await tester.pumpWidget(_sendHarness());
     await tester.pumpAndSettle();
 
-    final tooltip = tester.widget<Tooltip>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Tooltip &&
-            widget.richMessage?.toPlainText().contains(
-                  'Your spendable balance may be lower',
-                ) ==
-                true,
+    final tooltip = _spendableTooltipText(tester);
+    expect(
+      tooltip,
+      contains('Change from your own payments requires 2 confirmations'),
+    );
+    expect(tooltip, contains('Received funds require 2–6 confirmations'));
+  });
+
+  testWidgets('Vault Send includes change in the amount-based policy', (
+    tester,
+  ) async {
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _sendHarness(
+        postQuantumActive: true,
+        prefill: const SendPrefillArgs(
+          id: 'vault-tooltip',
+          source: 'post-quantum-vault',
+          address: _shieldedAddress,
+        ),
       ),
     );
+    await tester.pumpAndSettle();
 
-    expect(
-      tooltip.richMessage?.toPlainText(),
-      contains('6 for funds received from others'),
-    );
+    final tooltip = _spendableTooltipText(tester);
+    expect(tooltip, contains('Post-quantum funds require 2–6 confirmations'));
+    expect(tooltip, contains('This includes change from your own payments'));
   });
 
   // The desktop mirror of mobile_send_screen_test's request-framing group.

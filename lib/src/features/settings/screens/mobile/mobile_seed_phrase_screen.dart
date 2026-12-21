@@ -834,26 +834,51 @@ class _MobileSeedPhraseScreenState
             MobileSurfaceCard(
               cornerRadius: AppRadii.xLarge,
               padding: EdgeInsets.zero,
-              child: Stack(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(
                       AppSpacing.sm,
-                      AppSpacing.base,
+                      AppSpacing.s,
+                      AppSpacing.s,
+                      0,
+                    ),
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: AppSpacing.base - AppSpacing.s,
+                          ),
+                          child: Text(
+                            context.l10n.secretPassphraseTitle,
+                            style: AppTypography.bodyMediumStrong.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: colors.text.accent,
+                            ),
+                          ),
+                        ),
+                        _CopyChip(
+                          key: const ValueKey('mobile_seed_copy'),
+                          label: context.l10n.commonCopy,
+                          onTap: _copyMnemonic,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.sm,
+                      AppSpacing.md,
                       AppSpacing.sm,
                       AppSpacing.base,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          context.l10n.secretPassphraseTitle,
-                          style: AppTypography.bodyMediumStrong.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: colors.text.accent,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
                         _LightWordGrid(words: words),
                         if (_bip39Passphrase case final passphrase?) ...[
                           const SizedBox(height: AppSpacing.sm),
@@ -865,15 +890,6 @@ class _MobileSeedPhraseScreenState
                           ),
                         ],
                       ],
-                    ),
-                  ),
-                  Positioned(
-                    top: AppSpacing.s,
-                    right: AppSpacing.s,
-                    child: _CopyChip(
-                      key: const ValueKey('mobile_seed_copy'),
-                      label: context.l10n.commonCopy,
-                      onTap: _copyMnemonic,
                     ),
                   ),
                 ],
@@ -1056,8 +1072,8 @@ class _CopyChip extends StatelessWidget {
   }
 }
 
-/// Fixed 3-column numbered word grid on the light surface card (unlike the
-/// onboarding SeedCard's dark treatment).
+/// Keep the original cells when every numbered word fits. Otherwise use
+/// equal-width columns sized for the widest entry at the user's text scale.
 class _LightWordGrid extends StatelessWidget {
   const _LightWordGrid({required this.words});
 
@@ -1065,38 +1081,87 @@ class _LightWordGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const cellWidth = 90.0;
+    const cellHeight = 32.0;
+    const gap = AppSpacing.xxs;
     final colors = context.colors;
-    return Wrap(
-      spacing: AppSpacing.xxs,
-      runSpacing: AppSpacing.xxs,
-      children: [
-        for (var i = 0; i < words.length; i++)
-          SizedBox(
-            width: 90,
-            height: 32,
-            child: Row(
-              children: [
-                Text(
-                  (i + 1).toString().padLeft(2, '0'),
-                  style: AppTypography.codeSmall.copyWith(
-                    color: colors.text.muted,
-                  ),
+    final numberStyle = AppTypography.codeSmall.copyWith(
+      color: colors.text.muted,
+    );
+    final wordStyle = AppTypography.labelMedium.copyWith(
+      fontWeight: FontWeight.w500,
+      color: colors.text.accent,
+    );
+    String number(int index) => (index + 1).toString().padLeft(2, '0');
+
+    final defaults = DefaultTextStyle.of(context).style;
+    final bold = MediaQuery.boldTextOf(context);
+    TextStyle resolved(TextStyle style) {
+      final merged = withLocaleFontFallback(context, defaults.merge(style));
+      return bold ? merged.copyWith(fontWeight: FontWeight.bold) : merged;
+    }
+
+    final indexMetrics = resolved(numberStyle);
+    final wordMetrics = resolved(wordStyle);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.localeOf(context),
+    );
+    Size measure(String text, TextStyle style) {
+      painter.text = TextSpan(text: text, style: style);
+      painter.layout();
+      return painter.size;
+    }
+
+    var widest = 0.0;
+    var tallest = 0.0;
+    for (var i = 0; i < words.length; i++) {
+      final index = measure(number(i), indexMetrics);
+      final word = measure(words[i], wordMetrics);
+      widest = math.max(widest, index.width + word.width);
+      tallest = math.max(tallest, math.max(index.height, word.height));
+    }
+    painter.dispose();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth;
+        final fits =
+            widest + gap <= cellWidth &&
+            tallest <= cellHeight &&
+            available >= cellWidth;
+        final numberGap = fits ? gap : AppSpacing.xs;
+        final columns = ((available + gap) / (widest.ceil() + numberGap + gap))
+            .floor()
+            .clamp(1, 3);
+        final width = fits
+            ? cellWidth
+            : (available - (columns - 1) * gap) / columns;
+        final minHeight = fits
+            ? cellHeight
+            : math.max(cellHeight, tallest + AppSpacing.xs);
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < words.length; i++)
+              Container(
+                width: width,
+                constraints: BoxConstraints(minHeight: minHeight),
+                alignment: AlignmentDirectional.centerStart,
+                child: Wrap(
+                  spacing: numberGap,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(number(i), style: numberStyle),
+                    Text(words[i], style: wordStyle),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.xxs),
-                Expanded(
-                  child: Text(
-                    words[i],
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.labelMedium.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: colors.text.accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -1113,20 +1178,17 @@ class _MobileBip39PassphraseRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final label = Text(
       context.l10n.bip39PassphraseTitle,
       style: AppTypography.labelLarge.copyWith(color: colors.text.accent),
     );
     final valueAndCopy = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
+        Flexible(
           child: Text(
             passphrase,
             key: const ValueKey('mobile_bip39_passphrase_value'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
             style: AppTypography.labelLarge.copyWith(color: colors.text.accent),
           ),
         ),
@@ -1152,23 +1214,12 @@ class _MobileBip39PassphraseRow extends StatelessWidget {
         ),
       ],
     );
-    if (largeText) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          label,
-          const SizedBox(height: AppSpacing.xxs),
-          valueAndCopy,
-        ],
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        label,
-        const SizedBox(width: AppSpacing.s),
-        Expanded(child: valueAndCopy),
-      ],
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.s,
+      runSpacing: AppSpacing.xxs,
+      children: [label, valueAndCopy],
     );
   }
 }

@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/features/settings/screens/mobile/mobile_change_
 import 'package:zcash_wallet/src/features/settings/screens/mobile/mobile_settings_screen.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 class _FakeSecurityNotifier extends AppSecurityNotifier {
@@ -70,10 +71,12 @@ void main() {
       ],
     );
 
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appBootstrapProvider.overrideWithValue(_bootstrap()),
+          postQuantumActiveProvider.overrideWithValue(false),
           appSecurityProvider.overrideWith(_FakeSecurityNotifier.new),
         ],
         child: MaterialApp.router(
