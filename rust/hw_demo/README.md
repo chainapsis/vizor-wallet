@@ -55,7 +55,7 @@ On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and th
 | Key switch proof, from the card to the proof | 114 s: 2.6 s loading the key, 6.9 s witness synthesis, 104 s proving |
 | Key switch, from scanning the request to showing the reply | 2 min 7 s |
 | Scanning the key switch reply, the 60 KB proof | 2 min 44 s with an iPhone camera |
-| Signing a payment | 9.4 s |
+| Signing a payment | 9.4 s, about 6 s of it rebuilding the W375 key from the seed (estimated from the unlock time), since unlock keeps only the public profile |
 
 During the proof the PSRAM heap peaked at 6.4 MB in use, 0.6 MB of it before the proof started. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 41 KB of its PSRAM stack. A payment's reply, one Bonsai signature and its public key, takes 70 to 85 QR frames. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
