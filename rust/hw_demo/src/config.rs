@@ -112,6 +112,16 @@ pub const PARTS: &[Part] = &[
         detail: "The ForgeBox reads the key switch authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key itself.",
     },
     Part {
+        name: "Bonsai key on the device",
+        real: false,
+        detail: "The ForgeBox derives the whole W375 key from its seed at unlock, about 6 s, keeps only the public profile, and derives the key again for every payment. A shipping device builds it once at setup, keeps the public key, k and the public top-tree hashes in flash under a MAC keyed from the seed, and derives only the part of the tree each signature needs. The demo's device code keeps no stored state, so it has nowhere to keep that record.",
+    },
+    Part {
+        name: "Request format",
+        real: false,
+        detail: "Requests use the demo's own encoding (HWKS) inside a zcash-pczt UR. For each JoinSplit it carries the anchor, the full input notes and each output's address, value and rseed, and the device builds the transaction from them. No PCZT format covers a JoinSplit bundle yet, so the real request's layout isn't decided.",
+    },
+    Part {
         name: "ForgeBox firmware build",
         real: false,
         detail: "A debug cypherpunk build signed with a ForgeBox developer key. A production build would replace the ForgeBox's own bootloader. The prover's halo2 and orchard code is copied into the firmware by a script (tools/port.py), since neither builds without std.",
@@ -119,7 +129,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Phone and camera link",
         real: false,
-        detail: "The phone is this macOS app. The ForgeBox scans its request QR from the screen. On a Mac with no camera, another Mac's camera reads the device's reply QR and a script copies the frames into the app's debug-only bridge folder (VIZOR_E2E_QR_BRIDGE_DIR).",
+        detail: "The phone is this macOS app. The ForgeBox scans its request QR from the screen. On a Mac with no camera, another camera, such as an iPhone on another Mac, reads the device's reply QR and a script copies the frames into the app's debug-only bridge folder (VIZOR_E2E_QR_BRIDGE_DIR).",
     },
     Part {
         name: "Starting funds",
