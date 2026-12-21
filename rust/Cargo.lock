@@ -4806,9 +4806,9 @@ checksum = "2b842aa7c0887ea2c662dd1124916cacc80592cc4d9888dabe081a8b922f8a67"
 
 [[package]]
 name = "zakura-client-backend"
-version = "0.2.0-rc.12"
+version = "0.2.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33210cb03be1ffb7704f67df5c2ec77fec3c732e94a5337fcae6f7361d54a4d2"
+checksum = "14df911c848be054e4605d3b2daf810aaf5b569cfc3993e849df251216b69947"
 dependencies = [
  "assert_matches",
  "async-trait",
@@ -4872,9 +4872,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-client-sqlite"
-version = "0.2.0-rc.12"
+version = "0.2.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09a4dcb3237b14800fbffbb84b0e7de5ec812a6631ad93b7adc7f2c825b68c88"
+checksum = "467536bc8b307c0121f0a22bb1aaa21a33756ac740031e29411bf280a9795eb1"
 dependencies = [
  "bip32",
  "bitflags",
@@ -5167,9 +5167,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-pir-client"
-version = "0.2.0-rc.12"
+version = "0.2.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b767fd89910d015458b4dfc21eac415905734ac82bb0ca7dca08d926723c96a9"
+checksum = "f71487ac1c26959cb3b7a4186585ac39a1bc33d3ee205e1c59d32331dcddedf4"
 dependencies = [
  "base64",
  "futures-util",
@@ -6389,9 +6389,9 @@ dependencies = [
 
 [[package]]
 name = "zakura-wallet-lib"
-version = "0.2.0-rc.12"
+version = "0.2.0-rc.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a67b685c648848164c7d665e52329c1ec7561e170ce6e8567afbfe2fa664cbe"
+checksum = "4bf4e140c6736735be700987fc87aac3882c064e536c4eaa6277c747eca551df"
 dependencies = [
  "zakura-address",
  "zakura-bellman",
@@ -6482,9 +6482,9 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-version = "5.5.2-rc.5"
+version = "5.5.2-rc.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d621d5c2bcdeaf057bba13e359ec43f94628c314c1fac4fecf569d35724a167e"
+checksum = "803f3d4f03765fdecfaf7c7242bda6aed42209786ff45c827d520cb266750429"
 dependencies = [
  "anyhow",
  "base64",
