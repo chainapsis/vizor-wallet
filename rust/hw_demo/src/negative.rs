@@ -12,7 +12,7 @@ use orchard::{
     keys::{FullViewingKey, SpendingKey},
     note::ExtractedNoteCommitment,
 };
-use zpq_blake2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use crate::{
     chain::LeafKind,
@@ -478,12 +478,12 @@ fn attempt(demo: &mut Demo, step: &str, why: &str, start: Instant, result: Resul
 /// A Bonsai key from the phone's own randomness, not the device's seed.
 fn phone_made_signer() -> SigningKey {
     let (a, b) = (phone::random(), phone::random());
-    let mut secret = [0; 40];
+    let mut secret = [0; 36];
     secret[..32].copy_from_slice(&a);
-    secret[32..].copy_from_slice(&b[..8]);
+    secret[32..].copy_from_slice(&b[..4]);
     SigningKey::from_seed(
         KeyMode::Regular,
         &mut secret,
-        b[8..28].try_into().expect("20 bytes"),
+        b[4..22].try_into().expect("18 bytes"),
     )
 }

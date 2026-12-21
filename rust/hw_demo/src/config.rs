@@ -2,12 +2,12 @@
 //! format's working values and fee, and which parts of the demo are real or
 //! stand-ins.
 
-use orchard::circuit::hardware_wallet::{BonsaiProfile, ZPQ_BLAKE2_160_V0_4_0};
+use orchard::circuit::hardware_wallet::{BonsaiProfile, BONSAI_V2};
 use serde::Serialize;
 
 /// The Bonsai signature format the device signs with and the payment circuit
-/// checks. W375 isn't pushed yet, so this is the newest published profile.
-pub const BONSAI_PROFILE: BonsaiProfile = ZPQ_BLAKE2_160_V0_4_0;
+/// checks.
+pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
 /// ZIP 32 coin type of the demo keys (testnet).
 pub const COIN_TYPE: u32 = 1;
@@ -64,7 +64,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Bonsai signature",
         real: true,
-        detail: "zpq-blake2-160 0.4.0 signing and verification. Stand-in profile: W375 isn't pushed, so BONSAI_PROFILE names this one.",
+        detail: "The v2 profile of zpq-blake2-160 (W375), regular signing mode, from the unreleased valargroup/bonsai branch that adds it.",
     },
     Part {
         name: "Notes, nullifiers and keys",

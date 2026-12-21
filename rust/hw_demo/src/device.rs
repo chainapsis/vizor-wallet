@@ -15,7 +15,7 @@ use orchard::{
     keys::{FullViewingKey, SpendingKey},
 };
 use serde::Serialize;
-use zpq_blake2_160::{KeyMode, SigningKey};
+use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
