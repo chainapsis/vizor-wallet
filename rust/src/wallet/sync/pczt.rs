@@ -1274,8 +1274,6 @@ pub(super) fn finalize_and_extract(
     let finalized_pczt = SpendFinalizer::new(combined)
         .finalize_spends()
         .map_err(|e| format!("Finalize transparent spends in PCZT: {e:?}"))?;
-    let estimated_tx_bytes =
-        super::tx_limits::estimate_pczt_tx_size_bytes_upper_bound(&finalized_pczt)?;
 
     let consensus_branch_id = *finalized_pczt.global().consensus_branch_id();
     // A single branch-keyed verifying key covers every Orchard-shaped bundle:
@@ -1291,15 +1289,29 @@ pub(super) fn finalize_and_extract(
     let tx = extractor
         .extract()
         .map_err(|e| format!("Extract TX from PCZT: {e:?}"))?;
+    zcash_client_backend::data_api::wallet::validate_extracted_transaction_limits(
+        &tx,
+        &zcash_client_backend::proposal::TxLimits::desktop(),
+    )
+    .map_err(|e| match e {
+        zcash_client_backend::proposal::ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        } => super::tx_limits::format_tx_limit_exceeded_error(
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+            false,
+        ),
+        other => format!("Validate extracted transaction limits: {other:?}"),
+    })?;
     let txid = tx.txid();
     let mut raw_tx = Vec::new();
     tx.write(&mut raw_tx)
         .map_err(|e| format!("Serialize TX: {e}"))?;
-    super::tx_limits::validate_serialized_tx_bytes(
-        raw_tx.len(),
-        Some(estimated_tx_bytes),
-        super::tx_limits::TX_SIZE_BYTES_MAX,
-    )?;
 
     Ok(ExtractedPcztTransaction { txid, raw_tx, tx })
 }

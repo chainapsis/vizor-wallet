@@ -52,16 +52,16 @@ use shardtree::{
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
 use zcash_client_backend::data_api::wallet::input_selection::{
-    GreedyInputSelector, InputSelector, InputSelectorError, LockFilter, LockedInputPolicy,
-    NoteSelection, ShieldingSelector, SpendPolicy,
+    ConsolidationOptions, GreedyInputSelector, InputSelector, InputSelectorError, LockFilter,
+    LockedInputPolicy, NoteSelection, ShieldingSelector, SpendPolicy,
 };
 use zcash_client_backend::{
     data_api::{
         error::Error as WalletError,
         transparent_ledger::{TransparentAuthority, TransparentLedgerMode, TransparentLedgerRead},
         wallet::{
-            self, create_proposed_transactions, propose_send_max_transfer, propose_shielding,
-            ConfirmationsPolicy, TargetHeight,
+            self, create_proposed_transactions, propose_send_max_transfer_with_limits,
+            propose_shielding_with_limits, ConfirmationsPolicy, TargetHeight,
         },
         Account as _, AccountMeta, Balance, CoinbaseFilter, ConsolidationNotes, InputSource,
         MaxSpendMode, NoteFilter, NoteRetention, OutputLockStore, ReceivedNotes, TargetValue,
@@ -1361,7 +1361,9 @@ impl SendRequest<'_> {
     fn spend_policy(self, orchard_reserved_for_migration: bool) -> SpendPolicy {
         match self {
             Self::SwapFunding { .. } => SpendPolicy::shielded_pools(vec![ShieldedPool::Ironwood])
-                .with_note_selection(NoteSelection::PreferConsolidation),
+                .with_note_selection(NoteSelection::ProactiveConsolidation(
+                    ConsolidationOptions::proactive_default(),
+                )),
             Self::Single { .. } | Self::PaymentLinkBatch(_) => {
                 ordinary_send_spend_policy(orchard_reserved_for_migration)
             }
@@ -1954,8 +1956,9 @@ where
                 shielding_threshold,
             )?;
             let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
-            let step_byte_estimates =
+            let _step_byte_estimates =
                 super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
+            let proposal = proposal.with_tx_limits(Some(limits.backend));
             let fee_zatoshi = proposal_fee_zatoshi(&proposal);
             let shielded_zatoshi = proposal_shielded_zatoshi(&proposal);
 
@@ -1986,13 +1989,6 @@ where
                 Some(expiry_height),
             )
             .map_err(|e| format!("Create shielding TX failed: {e}"))?;
-            let txids_vec: Vec<TxId> = txids.iter().copied().collect();
-            verify_created_transactions_size_bytes(
-                &db,
-                &txids_vec,
-                &step_byte_estimates,
-                limits.tx_size_bytes_max,
-            )?;
 
             Ok::<_, String>((txids, fee_zatoshi, shielded_zatoshi))
         },
@@ -2188,8 +2184,9 @@ where
                 .clone()
                 .with_proposed_version(stored.proposed_tx_version);
             let limits = super::tx_limits::tx_limits_for_account(&db, account_id)?;
-            let step_byte_estimates =
+            let _step_byte_estimates =
                 super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
+            let proposal = proposal.with_tx_limits(Some(limits.backend));
 
             let txids = match (spend_params_path, output_params_path) {
                 (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
@@ -2223,13 +2220,6 @@ where
                     .map_err(|e| format!("Create TX failed: {e}"))?
                 }
             };
-            let txids_vec: Vec<TxId> = txids.iter().copied().collect();
-            verify_created_transactions_size_bytes(
-                &db,
-                &txids_vec,
-                &step_byte_estimates,
-                limits.tx_size_bytes_max,
-            )?;
             // USK and derived spending keys dropped here, before broadcast.
             Ok::<_, String>(txids)
         });
@@ -4533,12 +4523,13 @@ fn build_shielding_proposal(
         )?);
     }
 
+    let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let (change_strategy, input_selector) = zip317_helper::<WalletDatabase>(
         ConservativeZip317FeeRule::for_target(&network, chain_height + 1),
         None,
         false,
     );
-    let proposal = propose_shielding::<_, _, _, _, Infallible>(
+    let proposal = propose_shielding_with_limits::<_, _, _, _, Infallible>(
         db,
         &network,
         &input_selector,
@@ -4549,8 +4540,23 @@ fn build_shielding_proposal(
         ConfirmationsPolicy::MIN,
         CoinbaseFilter::AllTransparentOutputs,
         None,
+        Some(limits.backend),
     )
-    .map_err(|e| format!("Shield proposal failed: {e}"))?;
+    .map_err(|e| match e {
+        WalletError::Proposal(ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        }) => super::tx_limits::format_tx_limit_exceeded_error(
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+            false,
+        ),
+        other => format!("Shield proposal failed: {other}"),
+    })?;
 
     Ok((proposal, selected_value))
 }
@@ -4932,7 +4938,9 @@ pub(super) fn ordinary_send_spend_pools(
 
 fn ordinary_send_spend_policy(orchard_reserved_for_migration: bool) -> SpendPolicy {
     SpendPolicy::shielded_pools(ordinary_send_spend_pools(orchard_reserved_for_migration))
-        .with_note_selection(NoteSelection::PreferConsolidation)
+        .with_note_selection(NoteSelection::ProactiveConsolidation(
+            ConsolidationOptions::proactive_default(),
+        ))
 }
 
 pub(super) fn proposal_input_refs(
@@ -5336,20 +5344,56 @@ fn build_send_max_proposal(
         );
     }
 
-    propose_send_max_transfer::<_, _, _, Infallible>(
+    let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
+    match propose_send_max_transfer_with_limits::<_, _, _, Infallible>(
         db,
         &network,
         account_id,
         spend_pools,
         &fee_rule,
-        to,
-        memo_bytes,
+        to.clone(),
+        memo_bytes.clone(),
         MaxSpendMode::MaxSpendable,
         confirmations_policy,
         &LockedInputPolicy::Exclude,
         None,
-    )
-    .map_err(|e| format!("Propose max failed: {e}"))
+        Some(limits.backend),
+    ) {
+        Ok(proposal) => Ok(proposal),
+        Err(WalletError::Proposal(ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        })) => {
+            // Re-run unconstrained only to inspect the oversized proposal and
+            // compute the exact `consolidatable` flag for Dart's UX.
+            if let Ok(unconstrained) = propose_send_max_transfer_with_limits::<_, _, _, Infallible>(
+                db,
+                &network,
+                account_id,
+                spend_pools,
+                &fee_rule,
+                to,
+                memo_bytes,
+                MaxSpendMode::MaxSpendable,
+                confirmations_policy,
+                &LockedInputPolicy::Exclude,
+                None,
+                None,
+            ) {
+                super::tx_limits::validate_proposal_limits(&unconstrained, network, limits)?;
+            }
+            Err(super::tx_limits::format_tx_limit_exceeded_error(
+                actions_required,
+                actions_max,
+                bytes_estimated,
+                bytes_max,
+                false,
+            ))
+        }
+        Err(e) => Err(format!("Propose max failed: {e}")),
+    }
 }
 
 /// Pass-1 "ceiling" tx version for the wallet's current target height (see
@@ -7486,41 +7530,6 @@ impl CreatedBroadcastResult {
     }
 }
 
-/// Verifies the serialized byte length of transactions returned by
-/// `create_proposed_transactions` against both the paired pre-prove upper-bound
-/// estimate and `tx_size_bytes_max`.
-///
-/// Note on pinned `rc5`: `create_proposed_transactions` writes created
-/// transactions to SQLite internally before returning their `TxId`s. Because of
-/// that upstream boundary, pre-prove [`super::tx_limits::validate_proposal_limits`]
-/// plus universal pre-broadcast refusal (including [`broadcast_raw_transaction`],
-/// [`broadcast_raw_transaction_isolated`], and [`resubmit_pending_transactions`])
-/// act as the `rc5` boundary guards. True pre-SQLite atomic rejection activates
-/// once the `wallet-libraries` Slice 2 crate bump is adopted.
-pub(super) fn verify_created_transactions_size_bytes(
-    db: &WalletDatabase,
-    txids: &[TxId],
-    step_byte_estimates: &[u32],
-    tx_size_bytes_max: u32,
-) -> Result<(), String> {
-    for (index, txid) in txids.iter().enumerate() {
-        let tx = db
-            .get_transaction(*txid)
-            .map_err(|e| format!("Read created transaction {txid} for size verification: {e}"))?
-            .ok_or_else(|| format!("Created transaction {txid} missing from wallet DB"))?;
-        let mut raw_tx = Vec::new();
-        tx.write(&mut raw_tx)
-            .map_err(|e| format!("Serialize created transaction {txid} for size check: {e}"))?;
-        let estimated = step_byte_estimates.get(index).copied();
-        super::tx_limits::validate_serialized_tx_bytes(
-            raw_tx.len(),
-            estimated,
-            tx_size_bytes_max,
-        )?;
-    }
-    Ok(())
-}
-
 pub(super) async fn broadcast_created_transactions(
     db_path: &str,
     lightwalletd_url: &str,
@@ -7649,7 +7658,6 @@ pub(super) async fn broadcast_created_transactions(
 fn validate_raw_tx_bytes_for_broadcast(raw_tx: &[u8]) -> Result<(), String> {
     super::tx_limits::validate_serialized_tx_bytes(
         raw_tx.len(),
-        None,
         super::tx_limits::TX_SIZE_BYTES_MAX,
     )
     .map_err(|size_error| format!("Broadcast rejected: {size_error}"))

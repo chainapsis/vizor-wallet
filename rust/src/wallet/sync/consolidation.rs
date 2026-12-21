@@ -53,7 +53,7 @@ use super::{
         broadcast_created_transactions, lock_and_store_proposal, ordinary_send_spend_pools,
         proposal_has_orchard_payment, proposal_selected_orchard_note_versions,
         proposed_tx_version_for_send, send_expiry_height_for_live_tip,
-        should_downgrade_send_to_legacy_v5, verify_created_transactions_size_bytes,
+        should_downgrade_send_to_legacy_v5,
         ConservativeZip317FeeRule, NoOpOutputProver, NoOpSpendProver, ReservedInputSource,
         RetainAllNotes, WalletFeeRule,
     },
@@ -1146,7 +1146,8 @@ fn create_and_store_consolidation_tx(
         let proposal = built
             .proposal
             .clone()
-            .with_proposed_version(built.proposed_tx_version);
+            .with_proposed_version(built.proposed_tx_version)
+            .with_tx_limits(Some(limits.backend));
         // Reject stale wallet tips using the exact same live-tip expiry guard
         // as `send.rs`, preventing construction against an obsolete branch.
         let expiry_height = send_expiry_height_for_live_tip(
@@ -1173,12 +1174,6 @@ fn create_and_store_consolidation_tx(
         .map_err(|e| format!("Create consolidation TX failed: {e}"))?;
 
         let txids_vec: Vec<TxId> = txids.iter().copied().collect();
-        verify_created_transactions_size_bytes(
-            &db,
-            &txids_vec,
-            &built.step_byte_estimates,
-            limits.tx_size_bytes_max,
-        )?;
         assert_eq!(txids_vec.len(), 1);
         Ok((txids_vec[0], built))
     })

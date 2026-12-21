@@ -1,14 +1,15 @@
 //! Explicit transaction action and byte limits with paired pre/post validation.
 //!
-//! Control plane: [`validate_proposal_limits`] rejects oversized proposals
-//! before input locking, Halo 2 proving, or SQLite storage.
-//! Data plane: [`validate_serialized_tx_bytes`] verifies the exact serialized
-//! transaction bytes before broadcast or PCZT persistence.
+//! Generic action counting, serialized-byte upper-bound estimation, core
+//! proposal limits, and pre-broadcast/pre-store extracted transaction
+//! validation are delegated to `zcash_client_backend` (`wallet-libraries`).
+//! This module layers Vizor-specific Ledger per-pool caps, Keystone firmware
+//! 3.1.4+ `zcash-sign-batch` budgets, consolidatability checks, and the
+//! `TX_LIMIT_EXCEEDED:` wire error format parsed by Dart.
 
-use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{Account as _, WalletRead},
-    proposal::{Proposal, Step},
+    proposal::{Proposal, ProposalError, Step, TxLimits as BackendTxLimits},
 };
 use zcash_client_sqlite::AccountUuid;
 use zcash_primitives::transaction::{
@@ -33,16 +34,16 @@ use super::WalletDatabase;
 
 /// Hard upper bound on serialized transaction size (bytes), safely below the
 /// legacy 250 KB mempool ceiling.
-pub const TX_SIZE_BYTES_MAX: u32 = 240_000;
+pub const TX_SIZE_BYTES_MAX: u32 = BackendTxLimits::DEFAULT_TX_SIZE_BYTES_MAX;
 
 /// Legacy Zcash mempool transaction size ceiling (bytes).
 pub const MEMPOOL_TX_BYTES_LIMIT_LEGACY: u32 = 250_000;
 
 /// Maximum total shielded actions per transaction on mobile software wallets.
-pub const TX_ACTIONS_COUNT_MAX_MOBILE: u32 = 32;
+pub const TX_ACTIONS_COUNT_MAX_MOBILE: u32 = BackendTxLimits::MOBILE_TOTAL_SHIELDED_ACTIONS_MAX;
 
 /// Maximum total shielded actions per transaction on desktop software wallets.
-pub const TX_ACTIONS_COUNT_MAX_DESKTOP: u32 = 64;
+pub const TX_ACTIONS_COUNT_MAX_DESKTOP: u32 = BackendTxLimits::DESKTOP_TOTAL_SHIELDED_ACTIONS_MAX;
 
 /// Maximum shielded actions per transaction (and per pool) on Ledger devices.
 pub const TX_ACTIONS_COUNT_MAX_LEDGER: u32 = 32;
@@ -67,21 +68,16 @@ pub const CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3: u32 = 15;
 /// Deterministic error prefix parsed by Dart when a transaction exceeds limits.
 pub const TX_LIMIT_EXCEEDED_PREFIX: &str = "TX_LIMIT_EXCEEDED:";
 
-const TX_HEADER_FRAMING_BYTES_UPPER: u32 = 256;
-const TRANSPARENT_P2PKH_INPUT_BYTES_UPPER: u32 = 150;
-// 36 (outpoint) + 3 (CompactSize) + 1_650 (MAX_STANDARD_SCRIPTSIG_SIZE) + 4 (sequence) = 1_693;
-// rounded up to 1_700 B to match wallet-libraries.
-const TRANSPARENT_UNKNOWN_INPUT_BYTES_UPPER: u32 = 1_700;
-const TRANSPARENT_OUTPUT_BYTES_UPPER: u32 = 48;
-const SAPLING_BUNDLE_FRAMING_BYTES_UPPER: u32 = 128;
-const SAPLING_SPEND_BYTES_UPPER: u32 = 384;
-const SAPLING_OUTPUT_BYTES_UPPER: u32 = 948;
-const ORCHARD_BUNDLE_FRAMING_BYTES_UPPER: u32 = 128;
+// Orchard-family wire constants matching `zcash_client_backend::proposal::limits`,
+// used only to compute the byte delta saved when `step_is_consolidatable`
+// reduces Orchard/Ironwood inputs down to one note per pool.
+const ORCHARD_BUNDLE_OVERHEAD_BYTES_UPPER: u32 = 160;
 const ORCHARD_ACTION_BYTES_UPPER: u32 = 884;
+const V7_ACTION_SIGHASH_BYTES_UPPER: u32 = 2;
 
-// Conservative Keystone `zcash-sign-batch` compact CBOR & resolved byte bounds
-// verified against real V5 (`pczt::v1::Pczt`) and V6 (`redact_pczt_for_batch_signer`)
-// PCZTs in `consolidation::tests::measure_keystone_v5_and_v6_batch_pczt_sizes`:
+// Conservative Keystone firmware 3.1.4+ `zcash-sign-batch` compact CBOR &
+// resolved byte bounds verified against real V5 (`pczt::v1::Pczt`) and V6
+// (`redact_pczt_for_batch_signer`) PCZTs:
 // - V5 Orchard action: ~1,241 B/action (uncompacted PCZT v1)
 // - V6 Orchard action: ~1,081 B/action (V3 spend actions keep 580 B ciphertext)
 // - V6 Ironwood action: ~500 B/action (compacted PCZT v2)
@@ -118,11 +114,6 @@ const _: () = {
     assert!(TX_ACTIONS_COUNT_MAX_DESKTOP <= ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3 >= 2);
     assert!(CONSOLIDATION_BATCH_INPUTS_MAX_ORCHARD_V3 + 1 == CONSOLIDATION_BATCH_INPUTS_MAX_SHARED);
-    let desktop_max_orchard_bytes = TX_HEADER_FRAMING_BYTES_UPPER
-        + ORCHARD_BUNDLE_FRAMING_BYTES_UPPER
-        + orchard::Proof::expected_proof_size(TX_ACTIONS_COUNT_MAX_DESKTOP as usize) as u32
-        + TX_ACTIONS_COUNT_MAX_DESKTOP * ORCHARD_ACTION_BYTES_UPPER;
-    assert!(desktop_max_orchard_bytes <= TX_SIZE_BYTES_MAX);
 
     let keystone_v5_max_cbor = KEYSTONE_BATCH_CBOR_FRAMING_BYTES_UPPER
         + TX_ACTIONS_COUNT_MAX_KEYSTONE_V5 * KEYSTONE_V5_ORCHARD_ACTION_CBOR_BYTES_UPPER
@@ -142,8 +133,9 @@ const _: () = {
 /// Active per-transaction limits for a platform and signer combination.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TxLimits {
-    pub tx_size_bytes_max: u32,
-    pub tx_actions_count_max: u32,
+    /// Upstream `zcash_client_backend` limits attached to proposals and
+    /// enforced before SQLite writes inside `create_proposed_transactions`.
+    pub backend: BackendTxLimits,
     pub per_pool_actions_count_max: Option<u32>,
     pub hardware_signer: Option<HardwareSignerKind>,
     pub keystone_v5_actions_count_max: Option<u32>,
@@ -157,15 +149,14 @@ impl TxLimits {
         is_mobile: bool,
         hardware_signer: Option<HardwareSignerKind>,
     ) -> Self {
-        let platform_actions_max = if is_mobile {
-            TX_ACTIONS_COUNT_MAX_MOBILE
+        let backend = if is_mobile {
+            BackendTxLimits::mobile()
         } else {
-            TX_ACTIONS_COUNT_MAX_DESKTOP
+            BackendTxLimits::desktop()
         };
         match hardware_signer {
             Some(HardwareSignerKind::Ledger) => Self {
-                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
-                tx_actions_count_max: TX_ACTIONS_COUNT_MAX_LEDGER,
+                backend: BackendTxLimits::new(TX_SIZE_BYTES_MAX, TX_ACTIONS_COUNT_MAX_LEDGER),
                 per_pool_actions_count_max: Some(TX_ACTIONS_COUNT_MAX_LEDGER),
                 hardware_signer,
                 keystone_v5_actions_count_max: None,
@@ -174,8 +165,7 @@ impl TxLimits {
                 keystone_signatures_max: None,
             },
             Some(HardwareSignerKind::Keystone) => Self {
-                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
-                tx_actions_count_max: platform_actions_max,
+                backend,
                 per_pool_actions_count_max: None,
                 hardware_signer,
                 keystone_v5_actions_count_max: Some(TX_ACTIONS_COUNT_MAX_KEYSTONE_V5),
@@ -188,8 +178,7 @@ impl TxLimits {
                 keystone_signatures_max: Some(ZCASH_SIGN_BATCH_MAX_SIGNATURES as u32),
             },
             None => Self {
-                tx_size_bytes_max: TX_SIZE_BYTES_MAX,
-                tx_actions_count_max: platform_actions_max,
+                backend,
                 per_pool_actions_count_max: None,
                 hardware_signer: None,
                 keystone_v5_actions_count_max: None,
@@ -205,12 +194,20 @@ impl TxLimits {
         Self::for_platform(is_mobile, hardware_signer)
     }
 
+    pub const fn tx_size_bytes_max(self) -> u32 {
+        self.backend.tx_size_bytes_max()
+    }
+
+    pub const fn tx_actions_count_max(self) -> u32 {
+        self.backend.total_shielded_actions_count_max()
+    }
+
     pub const fn is_keystone(self) -> bool {
         matches!(self.hardware_signer, Some(HardwareSignerKind::Keystone))
     }
 
     pub const fn effective_actions_count_max(self, is_legacy_v5: bool) -> u32 {
-        let mut max_actions = self.tx_actions_count_max;
+        let mut max_actions = self.backend.total_shielded_actions_count_max();
         if is_legacy_v5 {
             if let Some(v5_max) = self.keystone_v5_actions_count_max {
                 if v5_max < max_actions {
@@ -270,6 +267,25 @@ impl TxLimitExceeded {
             self.bytes_max,
         )
     }
+}
+
+/// Formats an upstream [`ProposalError::TxLimitExceeded`] into Vizor's
+/// `TX_LIMIT_EXCEEDED:` wire error string for Dart.
+pub(crate) fn format_tx_limit_exceeded_error(
+    actions_required: u32,
+    actions_max: u32,
+    bytes_estimated: u32,
+    bytes_max: u32,
+    consolidatable: bool,
+) -> String {
+    TxLimitExceeded {
+        actions_required,
+        actions_max,
+        bytes_estimated,
+        bytes_max,
+        consolidatable,
+    }
+    .to_error_string()
 }
 
 /// Resolves the active [`TxLimits`] for `account_id` on the current platform.
@@ -338,7 +354,8 @@ pub(crate) fn proposal_uses_legacy_v5<FeeRuleT, NoteRef>(
     has_v2_orchard && !has_v3_or_ironwood && !has_orchard_payment
 }
 
-/// Validates every step of `proposal` against `limits` and returns the
+/// Validates every step of `proposal` against upstream `limits.backend` plus
+/// Vizor's Ledger per-pool and Keystone firmware 3.1.4+ budgets, returning the
 /// per-step upper-bound serialized byte estimates.
 pub(crate) fn validate_proposal_limits<FeeRuleT, NoteRef>(
     proposal: &Proposal<FeeRuleT, NoteRef>,
@@ -350,14 +367,21 @@ pub(crate) fn validate_proposal_limits<FeeRuleT, NoteRef>(
     let mut step_byte_estimates = Vec::with_capacity(proposal.steps().len());
 
     for step in proposal.steps() {
+        let backend_result =
+            step.validate_tx_limits(&network, target_height.into(), &limits.backend);
         let metrics = estimate_step_limit_metrics(step, network, target_height)?;
         let keystone_budget = limits
             .is_keystone()
             .then(|| estimate_keystone_step_budget(step, metrics, is_legacy_v5))
             .transpose()?;
-        if !step_fits_within_limits(metrics, keystone_budget, limits, is_legacy_v5) {
+        let backend_ok = match backend_result {
+            Ok(()) => true,
+            Err(ProposalError::TxLimitExceeded { .. }) => false,
+            Err(err) => return Err(format!("Validate transaction limits: {err:?}")),
+        };
+        if !backend_ok || !step_fits_within_limits(metrics, keystone_budget, limits, is_legacy_v5) {
             let consolidatable =
-                step_is_consolidatable(step, network, target_height, limits, is_legacy_v5)?;
+                step_is_consolidatable(step, metrics, network, target_height, limits, is_legacy_v5)?;
             let exceeded = build_tx_limit_exceeded(
                 step,
                 metrics,
@@ -375,22 +399,13 @@ pub(crate) fn validate_proposal_limits<FeeRuleT, NoteRef>(
     Ok(step_byte_estimates)
 }
 
-/// Paired data-plane check run on serialized transaction bytes before broadcast
-/// or PCZT storage.
+/// Hard raw-byte ceiling check run before network broadcast, where only raw
+/// serialized transaction bytes are available.
 pub(crate) fn validate_serialized_tx_bytes(
     raw_tx_len: usize,
-    estimated_bytes: Option<u32>,
     tx_size_bytes_max: u32,
 ) -> Result<(), String> {
     assert!(tx_size_bytes_max <= TX_SIZE_BYTES_MAX);
-    if let Some(estimated) = estimated_bytes {
-        if raw_tx_len > estimated as usize {
-            return Err(format!(
-                "TX_SIZE_ESTIMATE_EXCEEDED:actual_bytes={raw_tx_len}:estimated_bytes={estimated} \
-                 Serialized transaction ({raw_tx_len} bytes) exceeded the upper-bound estimate ({estimated} bytes)."
-            ));
-        }
-    }
     if raw_tx_len > tx_size_bytes_max as usize {
         let raw_tx_bytes = u32::try_from(raw_tx_len).unwrap_or(u32::MAX);
         let exceeded = TxLimitExceeded {
@@ -405,73 +420,32 @@ pub(crate) fn validate_serialized_tx_bytes(
     Ok(())
 }
 
-/// Computes the deterministic serialized-transaction byte upper bound directly
-/// from an IO-finalized PCZT so [`validate_serialized_tx_bytes`] can verify
-/// the paired pre/post estimate invariant during PCZT extraction.
-pub(crate) fn estimate_pczt_tx_size_bytes_upper_bound(pczt: &pczt::Pczt) -> Result<u32, String> {
-    let mut transparent_bytes = 0u32;
-    for input in pczt.transparent().inputs() {
-        let is_p2pkh = zcash_script::script::PubKey::parse(&zcash_script::script::Code(
-            input.script_pubkey().clone(),
-        ))
-        .ok()
-        .and_then(|script| TransparentAddress::from_script_pubkey(&script))
-        .is_some_and(|addr| matches!(addr, TransparentAddress::PublicKeyHash(_)));
-        let input_bytes = if is_p2pkh {
-            TRANSPARENT_P2PKH_INPUT_BYTES_UPPER
-        } else {
-            TRANSPARENT_UNKNOWN_INPUT_BYTES_UPPER
-        };
-        transparent_bytes = transparent_bytes
-            .checked_add(input_bytes)
-            .ok_or("PCZT transparent input byte estimate overflow")?;
-    }
-    let transparent_outputs = to_u32(
-        pczt.transparent().outputs().len(),
-        "PCZT transparent output count",
-    )?;
-    let transparent_outputs_bytes = transparent_outputs
-        .checked_mul(TRANSPARENT_OUTPUT_BYTES_UPPER)
-        .ok_or("PCZT transparent output byte estimate overflow")?;
-    transparent_bytes = transparent_bytes
-        .checked_add(transparent_outputs_bytes)
-        .ok_or("PCZT transparent byte estimate overflow")?;
-
-    let sapling_spends = to_u32(pczt.sapling().spends().len(), "PCZT Sapling spend count")?;
-    let sapling_outputs = to_u32(pczt.sapling().outputs().len(), "PCZT Sapling output count")?;
-    let orchard_actions = to_u32(pczt.orchard().actions().len(), "PCZT Orchard action count")?;
-    let ironwood_actions = to_u32(
-        pczt.ironwood().actions().len(),
-        "PCZT Ironwood action count",
-    )?;
-
-    estimate_tx_size_bytes_upper_bound(
-        transparent_bytes,
-        sapling_spends,
-        sapling_outputs,
-        orchard_actions,
-        ironwood_actions,
-    )
-}
-
-/// Computes deterministic action counts and byte upper bound for one step.
+/// Computes deterministic action counts and byte upper bound for one step,
+/// delegating total actions and byte estimation to `zcash_client_backend`.
 pub(crate) fn estimate_step_limit_metrics<NoteRef>(
     step: &Step<NoteRef>,
     network: WalletNetwork,
     target_height: BlockHeight,
 ) -> Result<StepLimitMetrics, String> {
+    let total_shielded_actions_count = step
+        .total_shielded_actions(&network, target_height.into())
+        .map_err(|e| format!("Calculate total shielded actions: {e:?}"))?;
+    let estimated_tx_bytes = step
+        .estimate_tx_size_bytes_upper_bound(&network, target_height.into())
+        .map_err(|e| format!("Estimate transaction size: {e:?}"))?;
+
     let branch_id = BranchId::for_height(&network, target_height);
     let orchard_version = bundle_version_for_branch(branch_id, orchard::ValuePool::Orchard)
         .unwrap_or_else(orchard::bundle::BundleVersion::orchard_v2);
     let ironwood_version = bundle_version_for_branch(branch_id, orchard::ValuePool::Ironwood)
         .unwrap_or_else(orchard::bundle::BundleVersion::ironwood_v3);
 
-    let orchard_actions = to_u32(
+    let orchard_actions_count = to_u32(
         step.orchard_action_count(BundlePadding::DEFAULT, orchard_version)
             .map_err(|e| format!("Calculate Orchard action count: {e}"))?,
         "Orchard action count",
     )?;
-    let ironwood_actions = to_u32(
+    let ironwood_actions_count = to_u32(
         step.ironwood_action_count(step.ironwood_bundle_padding(), ironwood_version)
             .map_err(|e| format!("Calculate Ironwood action count: {e}"))?,
         "Ironwood action count",
@@ -481,128 +455,19 @@ pub(crate) fn estimate_step_limit_metrics<NoteRef>(
         .output_count_in_pool(PoolType::SAPLING)
         .checked_add(step.change_count_in_pool(PoolType::SAPLING))
         .ok_or("Sapling output count overflow")?;
-    let sapling_spends = to_u32(
+    let sapling_spends_count = to_u32(
         sapling_crypto::builder::BundleType::DEFAULT
             .num_spends(sapling_raw_spends)
             .map_err(|e| format!("Calculate Sapling spend count: {e}"))?,
         "Sapling spend count",
     )?;
-    let sapling_outputs = to_u32(
+    let sapling_outputs_count = to_u32(
         sapling_crypto::builder::BundleType::DEFAULT
             .num_outputs(sapling_raw_spends, sapling_raw_outputs)
             .map_err(|e| format!("Calculate Sapling output count: {e}"))?,
         "Sapling output count",
     )?;
 
-    let transparent_bytes = estimate_step_transparent_bytes(step)?;
-    build_step_metrics(
-        orchard_actions,
-        ironwood_actions,
-        sapling_spends,
-        sapling_outputs,
-        transparent_bytes,
-    )
-}
-
-/// Deterministic upper bound on serialized transaction size (bytes) from bundle
-/// counts and transparent byte contribution.
-pub(crate) fn estimate_tx_size_bytes_upper_bound(
-    transparent_bytes: u32,
-    sapling_spends: u32,
-    sapling_outputs: u32,
-    orchard_actions: u32,
-    ironwood_actions: u32,
-) -> Result<u32, String> {
-    let mut bytes = TX_HEADER_FRAMING_BYTES_UPPER
-        .checked_add(transparent_bytes)
-        .ok_or("Transaction byte estimate overflow (transparent)")?;
-
-    if sapling_spends > 0 || sapling_outputs > 0 {
-        let spends_bytes = sapling_spends
-            .checked_mul(SAPLING_SPEND_BYTES_UPPER)
-            .ok_or("Transaction byte estimate overflow (Sapling spends)")?;
-        let outputs_bytes = sapling_outputs
-            .checked_mul(SAPLING_OUTPUT_BYTES_UPPER)
-            .ok_or("Transaction byte estimate overflow (Sapling outputs)")?;
-        bytes = bytes
-            .checked_add(SAPLING_BUNDLE_FRAMING_BYTES_UPPER)
-            .and_then(|v| v.checked_add(spends_bytes))
-            .and_then(|v| v.checked_add(outputs_bytes))
-            .ok_or("Transaction byte estimate overflow (Sapling bundle)")?;
-    }
-
-    bytes = add_orchard_family_bundle_bytes(bytes, orchard_actions)?;
-    add_orchard_family_bundle_bytes(bytes, ironwood_actions)
-}
-
-fn add_orchard_family_bundle_bytes(base_bytes: u32, actions: u32) -> Result<u32, String> {
-    if actions == 0 {
-        return Ok(base_bytes);
-    }
-    let proof_bytes = to_u32(
-        orchard::Proof::expected_proof_size(actions as usize),
-        "Orchard proof byte size",
-    )?;
-    let actions_bytes = actions
-        .checked_mul(ORCHARD_ACTION_BYTES_UPPER)
-        .ok_or("Transaction byte estimate overflow (Orchard actions)")?;
-    base_bytes
-        .checked_add(ORCHARD_BUNDLE_FRAMING_BYTES_UPPER)
-        .and_then(|v| v.checked_add(proof_bytes))
-        .and_then(|v| v.checked_add(actions_bytes))
-        .ok_or_else(|| "Transaction byte estimate overflow (Orchard bundle)".to_string())
-}
-
-fn estimate_step_transparent_bytes<NoteRef>(step: &Step<NoteRef>) -> Result<u32, String> {
-    let mut bytes = 0u32;
-    for utxo in step.transparent_inputs() {
-        let input_bytes = match utxo.txout().recipient_address() {
-            Some(TransparentAddress::PublicKeyHash(_)) => TRANSPARENT_P2PKH_INPUT_BYTES_UPPER,
-            _ => TRANSPARENT_UNKNOWN_INPUT_BYTES_UPPER,
-        };
-        bytes = bytes
-            .checked_add(input_bytes)
-            .ok_or("Transparent input byte estimate overflow")?;
-    }
-    let prior_inputs_count = to_u32(step.prior_step_inputs().len(), "Prior-step input count")?;
-    let prior_inputs_bytes = prior_inputs_count
-        .checked_mul(TRANSPARENT_P2PKH_INPUT_BYTES_UPPER)
-        .ok_or("Prior-step input byte estimate overflow")?;
-    bytes = bytes
-        .checked_add(prior_inputs_bytes)
-        .ok_or("Transparent input byte estimate overflow")?;
-
-    let transparent_outputs = step
-        .output_count_in_pool(PoolType::TRANSPARENT)
-        .checked_add(step.change_count_in_pool(PoolType::TRANSPARENT))
-        .ok_or("Transparent output count overflow")?;
-    let outputs_bytes = to_u32(transparent_outputs, "Transparent output count")?
-        .checked_mul(TRANSPARENT_OUTPUT_BYTES_UPPER)
-        .ok_or("Transparent output byte estimate overflow")?;
-    bytes
-        .checked_add(outputs_bytes)
-        .ok_or_else(|| "Transparent byte estimate overflow".to_string())
-}
-
-fn build_step_metrics(
-    orchard_actions_count: u32,
-    ironwood_actions_count: u32,
-    sapling_spends_count: u32,
-    sapling_outputs_count: u32,
-    transparent_bytes: u32,
-) -> Result<StepLimitMetrics, String> {
-    let total_shielded_actions_count = orchard_actions_count
-        .checked_add(ironwood_actions_count)
-        .and_then(|v| v.checked_add(sapling_spends_count))
-        .and_then(|v| v.checked_add(sapling_outputs_count))
-        .ok_or("Total shielded action count overflow")?;
-    let estimated_tx_bytes = estimate_tx_size_bytes_upper_bound(
-        transparent_bytes,
-        sapling_spends_count,
-        sapling_outputs_count,
-        orchard_actions_count,
-        ironwood_actions_count,
-    )?;
     Ok(StepLimitMetrics {
         orchard_actions_count,
         ironwood_actions_count,
@@ -611,6 +476,23 @@ fn build_step_metrics(
         total_shielded_actions_count,
         estimated_tx_bytes,
     })
+}
+
+fn orchard_family_bundle_bytes(actions: u32, per_action_bytes: u32) -> Result<u32, String> {
+    if actions == 0 {
+        return Ok(0);
+    }
+    let proof_bytes = to_u32(
+        orchard::Proof::expected_proof_size(actions as usize),
+        "Orchard proof byte size",
+    )?;
+    let actions_bytes = actions
+        .checked_mul(per_action_bytes)
+        .ok_or("Transaction byte estimate overflow (Orchard actions)")?;
+    ORCHARD_BUNDLE_OVERHEAD_BYTES_UPPER
+        .checked_add(proof_bytes)
+        .and_then(|v| v.checked_add(actions_bytes))
+        .ok_or_else(|| "Transaction byte estimate overflow (Orchard bundle)".to_string())
 }
 
 fn estimate_keystone_step_budget<NoteRef>(
@@ -756,7 +638,7 @@ fn step_fits_within_limits(
     if metrics.total_shielded_actions_count > effective_actions_max {
         return false;
     }
-    if metrics.estimated_tx_bytes > limits.tx_size_bytes_max {
+    if metrics.estimated_tx_bytes > limits.tx_size_bytes_max() {
         return false;
     }
     if let Some(per_pool_max) = limits.per_pool_actions_count_max {
@@ -800,7 +682,7 @@ fn build_tx_limit_exceeded<NoteRef>(
 ) -> TxLimitExceeded {
     let mut actions_max = limits.effective_actions_count_max(is_legacy_v5);
     let mut bytes_estimated = metrics.estimated_tx_bytes;
-    let mut bytes_max = limits.tx_size_bytes_max;
+    let mut bytes_max = limits.tx_size_bytes_max();
 
     if let Some(budget) = keystone_budget {
         if let Some(cbor_max) = limits.keystone_compact_cbor_bytes_max {
@@ -856,6 +738,7 @@ fn build_tx_limit_exceeded<NoteRef>(
 /// note per pool would bring this step within `limits`.
 fn step_is_consolidatable<NoteRef>(
     step: &Step<NoteRef>,
+    metrics: StepLimitMetrics,
     network: WalletNetwork,
     target_height: BlockHeight,
     limits: TxLimits,
@@ -901,32 +784,31 @@ fn step_is_consolidatable<NoteRef>(
         "Reduced Ironwood action count",
     )?;
 
-    let sapling_raw_spends = step.input_count_in_pool(PoolType::SAPLING);
-    let sapling_raw_outputs = step
-        .output_count_in_pool(PoolType::SAPLING)
-        .checked_add(step.change_count_in_pool(PoolType::SAPLING))
-        .ok_or("Sapling output count overflow")?;
-    let sapling_spends = to_u32(
-        sapling_crypto::builder::BundleType::DEFAULT
-            .num_spends(sapling_raw_spends)
-            .map_err(|e| format!("Calculate Sapling spend count: {e}"))?,
-        "Sapling spend count",
-    )?;
-    let sapling_outputs = to_u32(
-        sapling_crypto::builder::BundleType::DEFAULT
-            .num_outputs(sapling_raw_spends, sapling_raw_outputs)
-            .map_err(|e| format!("Calculate Sapling output count: {e}"))?,
-        "Sapling output count",
-    )?;
-
-    let transparent_bytes = estimate_step_transparent_bytes(step)?;
-    let reduced_metrics = build_step_metrics(
-        reduced_orchard_actions,
-        reduced_ironwood_actions,
-        sapling_spends,
-        sapling_outputs,
-        transparent_bytes,
-    )?;
+    let per_action_bytes = if network.is_nu_active(NetworkUpgrade::Nu8, target_height) {
+        ORCHARD_ACTION_BYTES_UPPER + V7_ACTION_SIGHASH_BYTES_UPPER
+    } else {
+        ORCHARD_ACTION_BYTES_UPPER
+    };
+    let orchard_savings = orchard_family_bundle_bytes(metrics.orchard_actions_count, per_action_bytes)?
+        .saturating_sub(orchard_family_bundle_bytes(reduced_orchard_actions, per_action_bytes)?);
+    let ironwood_savings = orchard_family_bundle_bytes(metrics.ironwood_actions_count, per_action_bytes)?
+        .saturating_sub(orchard_family_bundle_bytes(reduced_ironwood_actions, per_action_bytes)?);
+    let reduced_total_actions = reduced_orchard_actions
+        .checked_add(reduced_ironwood_actions)
+        .and_then(|v| v.checked_add(metrics.sapling_spends_count))
+        .and_then(|v| v.checked_add(metrics.sapling_outputs_count))
+        .ok_or("Reduced total shielded action count overflow")?;
+    let reduced_metrics = StepLimitMetrics {
+        orchard_actions_count: reduced_orchard_actions,
+        ironwood_actions_count: reduced_ironwood_actions,
+        sapling_spends_count: metrics.sapling_spends_count,
+        sapling_outputs_count: metrics.sapling_outputs_count,
+        total_shielded_actions_count: reduced_total_actions,
+        estimated_tx_bytes: metrics
+            .estimated_tx_bytes
+            .saturating_sub(orchard_savings)
+            .saturating_sub(ironwood_savings),
+    };
     let reduced_keystone_budget = limits
         .is_keystone()
         .then(|| estimate_keystone_step_budget(step, reduced_metrics, is_legacy_v5))
@@ -1054,12 +936,12 @@ mod tests {
         let keystone_desktop = TxLimits::for_platform(false, Some(HardwareSignerKind::Keystone));
         assert_eq!(
             (
-                mobile.tx_actions_count_max,
-                desktop.tx_actions_count_max,
-                ledger.tx_actions_count_max,
+                mobile.tx_actions_count_max(),
+                desktop.tx_actions_count_max(),
+                ledger.tx_actions_count_max(),
                 ledger.per_pool_actions_count_max,
-                keystone_mobile.tx_actions_count_max,
-                keystone_desktop.tx_actions_count_max,
+                keystone_mobile.tx_actions_count_max(),
+                keystone_desktop.tx_actions_count_max(),
                 keystone_desktop.keystone_v5_actions_count_max,
                 keystone_desktop.keystone_compact_cbor_bytes_max,
                 keystone_desktop.keystone_resolved_bytes_max,
@@ -1152,17 +1034,15 @@ mod tests {
     }
 
     #[test]
-    fn serialized_tx_byte_check_enforces_max_and_estimate_upper_bound() {
-        assert!(validate_serialized_tx_bytes(TX_SIZE_BYTES_MAX as usize, None, TX_SIZE_BYTES_MAX).is_ok());
-        assert!(validate_serialized_tx_bytes(1_000, Some(1_000), TX_SIZE_BYTES_MAX).is_ok());
-        assert!(validate_serialized_tx_bytes(TX_SIZE_BYTES_MAX as usize + 1, None, TX_SIZE_BYTES_MAX)
-            .unwrap_err().starts_with("TX_LIMIT_EXCEEDED:"));
-        assert!(validate_serialized_tx_bytes(1_001, Some(1_000), TX_SIZE_BYTES_MAX)
-            .unwrap_err().starts_with("TX_SIZE_ESTIMATE_EXCEEDED:"));
+    fn serialized_tx_byte_check_enforces_max_ceiling() {
+        assert!(validate_serialized_tx_bytes(TX_SIZE_BYTES_MAX as usize, TX_SIZE_BYTES_MAX).is_ok());
+        assert!(validate_serialized_tx_bytes(TX_SIZE_BYTES_MAX as usize + 1, TX_SIZE_BYTES_MAX)
+            .unwrap_err()
+            .starts_with("TX_LIMIT_EXCEEDED:"));
     }
 
     #[test]
-    fn real_orchard_bundles_fit_within_byte_upper_bound() {
+    fn real_orchard_bundles_pass_extracted_transaction_limits() {
         use orchard::builder::Builder as OrchardBuilder;
         use zcash_primitives::transaction::builder::cached_orchard_proving_key;
         use zcash_protocol::memo::MemoBytes;
@@ -1185,12 +1065,13 @@ mod tests {
             let tx = zcash_primitives::transaction::TransactionData::from_parts_v6(
                 BranchId::Nu6_3, 0, BlockHeight::from_u32(160), None, None, None, Some(auth),
             ).freeze().unwrap();
-            let mut raw_tx = Vec::new();
-            tx.write(&mut raw_tx).unwrap();
 
-            let estimated = estimate_tx_size_bytes_upper_bound(0, 0, 0, 0, actions_count).unwrap();
-            assert!(raw_tx.len() <= estimated as usize);
-            assert!(validate_serialized_tx_bytes(raw_tx.len(), Some(estimated), TX_SIZE_BYTES_MAX).is_ok());
+            let raw_len = zcash_client_backend::data_api::wallet::validate_extracted_transaction_limits(
+                &tx,
+                &BackendTxLimits::desktop(),
+            )
+            .unwrap();
+            assert!(validate_serialized_tx_bytes(raw_len as usize, TX_SIZE_BYTES_MAX).is_ok());
         }
     }
 }
