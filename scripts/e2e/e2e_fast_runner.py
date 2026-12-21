@@ -1,0 +1,708 @@
+#!/usr/bin/env python3
+"""Dual-backend (Zakura + Zebra) Flutter macOS E2E runner with prebuilt binary reuse.
+
+Design:
+  - Fixed E2E entrypoint: `integration_test/regtest_suite_runner_test.dart`
+  - Fixed per-lane loopback proxies (`LaneProxy`) forwarding to dynamic Docker
+    Compose lightwalletd & RPC ports, plus a local `/config` server passing
+    per-run scenario & consensus activation heights (Zakura NU6.3=2, Zebra NU6.3=500).
+  - Builds `Vizor.app` ONCE via `fvm flutter build macos --debug --no-pub`, then
+    executes N (scenario, backend) runs via `fvm flutter drive --no-pub
+    --use-application-binary=build/macos/Build/Products/Debug/Vizor.app`.
+  - Preserves `--mode=legacy` (`fvm flutter test`) for apples-to-apples profiling.
+  - Excludes preset/fallback endpoint scenarios from the pooled proxy path.
+"""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+import uuid
+
+from e2e_lane_proxy import LanePorts, LaneProxy
+from regtest_chain import BACKENDS, ROOT, chain, fund_payments
+
+SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
+PREBUILT_APP = ROOT / "build/macos/Build/Products/Debug/Vizor.app"
+BUILD_STAMP_PATH = ROOT / "build/macos/.e2e_prebuilt_stamp.json"
+FLAVOR_OVERRIDES_PATH = ROOT / "macos/Runner/Configs/FlavorOverrides.xcconfig"
+
+
+@dataclass(frozen=True)
+class ScenarioSpec:
+    name: str
+    legacy_test_file: str
+    payments: tuple[tuple[str, int], ...]
+    success_markers: tuple[str, ...]
+    birthday_height: int = 2
+    uses_proxy: bool = True
+
+
+SCENARIOS: dict[str, ScenarioSpec] = {
+    "flutter.macos.multi-account-send": ScenarioSpec(
+        name="flutter.macos.multi-account-send",
+        legacy_test_file="integration_test/regtest_multi_account_send_test.dart",
+        payments=(
+            (
+                "uregtest1nu0qx0nca0ncpshm5x47ldc90835m2fy3gjuh3empp5js9qanzjwxppsw7x07a2ec3z52ute7d7f0z68ez90"
+                "qlagx5ankjm4eyd6l90p",
+                125_000_000,
+            ),
+            ("tmL2r9VUGJgdCmUig5XRf8ADwGDyq1twkpq", 75_000_000),
+        ),
+        success_markers=("first account sent activity matched", "All tests passed"),
+        birthday_height=2,
+    ),
+    "flutter.macos.import-sync": ScenarioSpec(
+        name="flutter.macos.import-sync",
+        legacy_test_file="integration_test/regtest_import_sync_test.dart",
+        payments=(
+            (
+                "uregtest1ykjd398elks624qyz0d0vffn6vpqkl6atp2wsr9795eql4kw47hwlffxyyfakv0l2twj635fpmxmeu3tzyrfhf5s9eg9ea8gsa0srdfwjudp3fs0qaaqxvkxr364a8vjy3y9vglm7lf8rs0vsev9p5mzky52rq4wkr5lhc842vuf5lhn",
+                125_000_000,
+            ),
+            ("tmPTcChwqcza88W1mydzwkZ25C9qQm3ugiM", 75_000_000),
+        ),
+        success_markers=("transparent balance matched", "All tests passed"),
+        birthday_height=2,
+    ),
+}
+
+DISALLOWED_PROXY_PATTERNS = ("preset", "fallback")
+
+
+def validate_proxy_eligibility(scenario_name: str) -> None:
+    lowered = scenario_name.lower()
+    for token in DISALLOWED_PROXY_PATTERNS:
+        if token in lowered:
+            raise ValueError(
+                f"Scenario '{scenario_name}' exercises {token} endpoint behavior "
+                "and must not run through the pooled loopback proxy."
+            )
+
+
+def _quiet_prefix(quiet: bool) -> list[str]:
+    return ["nice", "-n", "10"] if quiet else []
+
+
+def _base_env(quiet: bool) -> dict[str, str]:
+    env = os.environ.copy()
+    if quiet:
+        env.setdefault("CARGO_BUILD_JOBS", "2")
+    return env
+
+
+def read_sccache_stats() -> dict[str, int]:
+    try:
+        output = subprocess.check_output(
+            ["sccache", "--show-stats"], text=True, stderr=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    stats: dict[str, int] = {}
+    for key, label in (
+        ("requests", "Compile requests"),
+        ("executed", "Compile requests executed"),
+        ("hits", "Cache hits"),
+        ("misses", "Cache misses"),
+    ):
+        match = re.search(rf"^{re.escape(label)}\s+(\d+)\s*$", output, re.MULTILINE)
+        if match:
+            stats[key] = int(match.group(1))
+    return stats
+
+
+def diff_sccache_stats(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+    if not before or not after:
+        return {}
+    return {k: after.get(k, 0) - before.get(k, 0) for k in ("requests", "executed", "hits", "misses")}
+
+
+def sync_flavor_override(
+    path: Path,
+    bundle_id: str,
+) -> tuple[bool, str | None]:
+    """Idempotently write FlavorOverrides.xcconfig only when content differs.
+
+    Returns (existed_before, previous_content). Avoiding unnecessary rewrites
+    prevents Xcode Info.plist/codesign invalidation across consecutive runs.
+    """
+    desired = f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id}\n"
+    if path.exists():
+        previous = path.read_text()
+        if previous == desired:
+            return True, previous
+        path.write_text(desired)
+        return True, previous
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(desired)
+    return False, None
+
+
+@contextmanager
+def flavor_override_guard(
+    path: Path,
+    bundle_id: str,
+    *,
+    keep_override: bool = False,
+):
+    existed_before, previous = sync_flavor_override(path, bundle_id)
+    try:
+        yield
+    finally:
+        if not keep_override:
+            if existed_before:
+                if previous is not None and (not path.exists() or path.read_text() != previous):
+                    path.write_text(previous)
+            elif path.exists():
+                path.unlink()
+
+
+def compute_source_fingerprint(root: Path) -> str:
+    """Fast fingerprint of HEAD + dirty/untracked tracked-tree state (~20ms).
+
+    Ensures prebuilt app reuse never silently runs a stale binary after a
+    Dart/Rust/macOS edit, while allowing 0s build skip when the tree is unchanged.
+    """
+    h = hashlib.sha256()
+    try:
+        head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        status = subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain=v1",
+                "-uall",
+                "--",
+                "lib",
+                "integration_test",
+                "rust/src",
+                "rust/Cargo.toml",
+                "rust/Cargo.lock",
+                "macos",
+                "pubspec.lock",
+            ],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return f"no-git-{time.time_ns()}"
+
+    h.update(head.encode("utf-8"))
+    h.update(b"\0")
+    for line in sorted(status.splitlines()):
+        # Ignore FlavorOverrides.xcconfig itself; bundle_id is already in build_key.
+        rel = line[3:].strip()
+        if rel == "macos/Runner/Configs/FlavorOverrides.xcconfig":
+            continue
+        h.update(line.encode("utf-8"))
+        h.update(b"\0")
+        file_path = root / rel
+        if file_path.is_file():
+            st = file_path.stat()
+            h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
+            h.update(b"\0")
+    return h.hexdigest()
+
+
+def compute_build_key(
+    *,
+    target: str,
+    bundle_id: str,
+    defines: list[str],
+    source_fingerprint: str = "",
+) -> str:
+    payload = json.dumps(
+        {
+            "target": target,
+            "bundle_id": bundle_id,
+            "defines": sorted(defines),
+            "source_fingerprint": source_fingerprint,
+        },
+        sort_keys=True,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def should_skip_prebuilt_build(
+    *,
+    app_path: Path,
+    stamp_path: Path,
+    build_key: str,
+    force_build: bool,
+    skip_build: bool,
+) -> bool:
+    if force_build:
+        return False
+    if not app_path.exists():
+        if skip_build:
+            raise FileNotFoundError(f"--skip-build set, but {app_path} does not exist")
+        return False
+    if skip_build:
+        return True
+    if not stamp_path.exists():
+        return False
+    try:
+        stamp = json.loads(stamp_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    return stamp.get("build_key") == build_key
+
+
+def write_build_stamp(stamp_path: Path, build_key: str, *, target: str, bundle_id: str) -> None:
+    stamp_path.parent.mkdir(parents=True, exist_ok=True)
+    stamp_path.write_text(
+        json.dumps(
+            {
+                "build_key": build_key,
+                "target": target,
+                "bundle_id": bundle_id,
+                "built_at": time.time(),
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+
+
+def build_funder(*, quiet: bool) -> tuple[str, float]:
+    t0 = time.monotonic()
+    cmd = [
+        *_quiet_prefix(quiet),
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--message-format=json-render-diagnostics",
+        "--example",
+        "regtest_ironwood_funder",
+    ]
+    output = subprocess.check_output(cmd, cwd=ROOT, env=_base_env(quiet), text=True)
+    elapsed = round(time.monotonic() - t0, 3)
+    for line in output.splitlines():
+        item = json.loads(line)
+        if item.get("executable") and item["target"]["name"] == "regtest_ironwood_funder":
+            return item["executable"], elapsed
+    raise RuntimeError("Cargo did not produce regtest_ironwood_funder")
+
+
+def run_logged_command(
+    command: list[str],
+    log_path: Path,
+    *,
+    env: dict[str, str],
+    timeout: int = 1200,
+    success_markers: tuple[str, ...] = (),
+) -> tuple[float, str]:
+    t0 = time.monotonic()
+    with log_path.open("w") as log:
+        process = subprocess.Popen(
+            command,
+            env=env,
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            status = process.wait(timeout=timeout)
+        except BaseException:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+            raise
+    elapsed = round(time.monotonic() - t0, 3)
+    output = log_path.read_text()
+    if status != 0 or not all(marker in output for marker in success_markers):
+        tail = "\n".join(output.splitlines()[-40:])
+        raise SystemExit(
+            f"command failed (exit={status}), see {log_path}\n--- log tail ---\n{tail}"
+        )
+    return elapsed, output
+
+
+def detect_rust_relink(build_output: str) -> bool:
+    return bool(
+        re.search(
+            r"Ld\s+.*Vizor\.app/Contents/MacOS/Vizor|Running\s+lipo|Creating\s+universal\s+binary",
+            build_output,
+        )
+    )
+
+
+def ensure_pub_ready(*, quiet: bool) -> float:
+    pkg_cfg = ROOT / ".dart_tool/package_config.json"
+    if pkg_cfg.exists():
+        return 0.0
+    t0 = time.monotonic()
+    subprocess.run(
+        [*_quiet_prefix(quiet), "fvm", "flutter", "pub", "get"],
+        cwd=ROOT,
+        env=_base_env(quiet),
+        check=True,
+    )
+    return round(time.monotonic() - t0, 3)
+
+
+def build_prebuilt_app(
+    *,
+    ports: LanePorts,
+    bundle_id: str,
+    quiet: bool,
+    force_build: bool,
+    skip_build: bool,
+    log_dir: Path,
+) -> dict[str, object]:
+    defines = [
+        "ZCASH_DEFAULT_NETWORK=regtest",
+        "VIZOR_E2E_HIDDEN_WINDOW=true",
+        "ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
+        f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}",
+        f"ZCASH_E2E_ZCASHD_RPC_URL={ports.rpc_url}",
+        f"ZCASH_E2E_CONTROL_URL={ports.control_url}",
+    ]
+    build_key = compute_build_key(
+        target=SUITE_TARGET,
+        bundle_id=bundle_id,
+        defines=defines,
+        source_fingerprint=compute_source_fingerprint(ROOT),
+    )
+    if should_skip_prebuilt_build(
+        app_path=PREBUILT_APP,
+        stamp_path=BUILD_STAMP_PATH,
+        build_key=build_key,
+        force_build=force_build,
+        skip_build=skip_build,
+    ):
+        return {
+            "skipped": True,
+            "build_s": 0.0,
+            "relinked_rust": False,
+            "build_key": build_key[:12],
+        }
+
+    cmd = [
+        *_quiet_prefix(quiet),
+        "fvm",
+        "flutter",
+        "build",
+        "macos",
+        "--debug",
+        "--no-pub",
+        f"--target={SUITE_TARGET}",
+        *[f"--dart-define={d}" for d in defines],
+    ]
+    log_path = log_dir / "prebuilt-build.log"
+    scc_before = read_sccache_stats()
+    elapsed, output = run_logged_command(
+        cmd,
+        log_path,
+        env=_base_env(quiet),
+        timeout=1200,
+    )
+    scc_after = read_sccache_stats()
+    write_build_stamp(
+        BUILD_STAMP_PATH,
+        build_key,
+        target=SUITE_TARGET,
+        bundle_id=bundle_id,
+    )
+    return {
+        "skipped": False,
+        "build_s": elapsed,
+        "relinked_rust": detect_rust_relink(output),
+        "sccache_delta": diff_sccache_stats(scc_before, scc_after),
+        "build_key": build_key[:12],
+        "log": str(log_path),
+    }
+
+
+def run_prebuilt_suite(
+    *,
+    scenarios: list[ScenarioSpec],
+    backends: list[str],
+    lane: int,
+    quiet: bool,
+    force_build: bool,
+    skip_build: bool,
+    keep_override: bool,
+) -> dict[str, object]:
+    for spec in scenarios:
+        validate_proxy_eligibility(spec.name)
+
+    ports = LanePorts.for_lane(lane)
+    bundle_id = f"com.keplr.vizor.e2e.lane{lane}"
+    session_dir = ROOT / ".regtest-logs" / f"suite-prebuilt-{uuid.uuid4().hex[:10]}"
+    session_dir.mkdir(mode=0o700, parents=True)
+
+    t_suite = time.monotonic()
+    pub_s = ensure_pub_ready(quiet=quiet)
+    funder, funder_build_s = build_funder(quiet=quiet)
+
+    results: list[dict[str, object]] = []
+    with flavor_override_guard(
+        FLAVOR_OVERRIDES_PATH, bundle_id, keep_override=keep_override
+    ):
+        build_info = build_prebuilt_app(
+            ports=ports,
+            bundle_id=bundle_id,
+            quiet=quiet,
+            force_build=force_build,
+            skip_build=skip_build,
+            log_dir=session_dir,
+        )
+        print(
+            f"[prebuilt] build_s={build_info['build_s']} skipped={build_info['skipped']} "
+            f"relinked_rust={build_info['relinked_rust']}",
+            flush=True,
+        )
+
+        with LaneProxy(ports) as proxy:
+            for backend_name in backends:
+                backend = BACKENDS[backend_name]
+                for spec in scenarios:
+                    case_dir = session_dir / f"{backend_name}-{spec.name.replace('.', '_')}"
+                    case_dir.mkdir(mode=0o700, parents=True)
+                    timings: dict[str, float] = {}
+                    t_case = time.monotonic()
+                    print(f"[prebuilt] running {spec.name} on {backend_name} ({case_dir})", flush=True)
+                    with chain(backend, case_dir, timings=timings) as endpoints:
+                        fund_payments(endpoints, funder, spec.payments, timings=timings)
+                        proxy.configure_run(
+                            scenario=spec.name,
+                            backend=backend_name,
+                            lwd_upstream_port=int(endpoints["VIZOR_E2E_LWD_PORT"]),
+                            rpc_upstream_port=int(endpoints["VIZOR_E2E_RPC_PORT"]),
+                            nu63_height=int(endpoints["VIZOR_E2E_NU63"]),
+                            birthday_height=spec.birthday_height,
+                        )
+                        try:
+                            drive_cmd = [
+                                *_quiet_prefix(quiet),
+                                "fvm",
+                                "flutter",
+                                "drive",
+                                "--no-pub",
+                                "-d",
+                                "macos",
+                                "--driver=test_driver/integration_test.dart",
+                                f"--use-application-binary={PREBUILT_APP.relative_to(ROOT)}",
+                            ]
+                            app_run_s, _ = run_logged_command(
+                                drive_cmd,
+                                case_dir / "wallet.log",
+                                env=_base_env(quiet),
+                                timeout=1200,
+                                success_markers=spec.success_markers,
+                            )
+                            timings["app_run_s"] = app_run_s
+                        finally:
+                            proxy.clear_run()
+                    timings["case_total_s"] = round(time.monotonic() - t_case, 3)
+                    print(
+                        f"[prebuilt] PASS {spec.name} ({backend_name}) "
+                        f"app_run={timings['app_run_s']}s case_total={timings['case_total_s']}s "
+                        f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
+                        f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
+                        flush=True,
+                    )
+                    results.append(
+                        {
+                            "scenario": spec.name,
+                            "backend": backend_name,
+                            "log_dir": str(case_dir),
+                            "timings": timings,
+                        }
+                    )
+
+    return {
+        "mode": "prebuilt",
+        "pub_s": pub_s,
+        "funder_build_s": funder_build_s,
+        "build": build_info,
+        "cases": results,
+        "suite_total_s": round(time.monotonic() - t_suite, 3),
+    }
+
+
+def run_legacy_suite(
+    *,
+    scenarios: list[ScenarioSpec],
+    backends: list[str],
+    quiet: bool,
+) -> dict[str, object]:
+    """Runs traditional per-case `fvm flutter test` with ephemeral ports for A/B profiling."""
+    session_dir = ROOT / ".regtest-logs" / f"suite-legacy-{uuid.uuid4().hex[:10]}"
+    session_dir.mkdir(mode=0o700, parents=True)
+
+    t_suite = time.monotonic()
+    funder, funder_build_s = build_funder(quiet=quiet)
+    results: list[dict[str, object]] = []
+
+    for backend_name in backends:
+        backend = BACKENDS[backend_name]
+        for spec in scenarios:
+            case_dir = session_dir / f"{backend_name}-{spec.name.replace('.', '_')}"
+            case_dir.mkdir(mode=0o700, parents=True)
+            timings: dict[str, float] = {}
+            t_case = time.monotonic()
+            print(f"[legacy] running {spec.name} on {backend_name} ({case_dir})", flush=True)
+            scc_before = read_sccache_stats()
+            with chain(backend, case_dir, timings=timings) as endpoints:
+                fund_payments(endpoints, funder, spec.payments, timings=timings)
+                cmd = [
+                    *_quiet_prefix(quiet),
+                    "fvm",
+                    "flutter",
+                    "test",
+                    spec.legacy_test_file,
+                    "-d",
+                    "macos",
+                    "--reporter",
+                    "expanded",
+                    "--dart-define=ZCASH_DEFAULT_NETWORK=regtest",
+                    "--dart-define=VIZOR_E2E_HIDDEN_WINDOW=true",
+                    "--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
+                    f"--dart-define=ZCASH_E2E_BIRTHDAY_HEIGHT={spec.birthday_height}",
+                    f"--dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT={endpoints['VIZOR_E2E_NU63']}",
+                    f"--dart-define=ZCASH_E2E_LIGHTWALLETD_URL=http://127.0.0.1:{endpoints['VIZOR_E2E_LWD_PORT']}",
+                    f"--dart-define=ZCASH_E2E_ZCASHD_RPC_URL=http://127.0.0.1:{endpoints['VIZOR_E2E_RPC_PORT']}",
+                ]
+                with flavor_override_guard(
+                    FLAVOR_OVERRIDES_PATH,
+                    "com.keplr.vizor.e2e.send",
+                    keep_override=False,
+                ):
+                    wallet_s, output = run_logged_command(
+                        cmd,
+                        case_dir / "wallet.log",
+                        env=_base_env(quiet),
+                        timeout=1200,
+                        success_markers=spec.success_markers,
+                    )
+                timings["wallet_total_s"] = wallet_s
+                relinked = detect_rust_relink(output)
+            scc_after = read_sccache_stats()
+            timings["case_total_s"] = round(time.monotonic() - t_case, 3)
+            print(
+                f"[legacy] PASS {spec.name} ({backend_name}) "
+                f"wallet_total={timings['wallet_total_s']}s case_total={timings['case_total_s']}s "
+                f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
+                f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
+                flush=True,
+            )
+            results.append(
+                {
+                    "scenario": spec.name,
+                    "backend": backend_name,
+                    "log_dir": str(case_dir),
+                    "relinked_rust": relinked,
+                    "sccache_delta": diff_sccache_stats(scc_before, scc_after),
+                    "timings": timings,
+                }
+            )
+
+    return {
+        "mode": "legacy",
+        "funder_build_s": funder_build_s,
+        "cases": results,
+        "suite_total_s": round(time.monotonic() - t_suite, 3),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--mode",
+        choices=("prebuilt", "legacy"),
+        default="prebuilt",
+        help="prebuilt reuses one Vizor.app via flutter drive; legacy runs flutter test per case.",
+    )
+    parser.add_argument(
+        "--backends",
+        default="zakura",
+        help="Comma-separated backends to run (zakura,zebra).",
+    )
+    parser.add_argument(
+        "--lane",
+        type=int,
+        default=0,
+        help="Fixed lane index for loopback proxy ports and bundle identifier.",
+    )
+    parser.add_argument(
+        "--quiet",
+        action="store_true",
+        default=os.environ.get("VIZOR_E2E_QUIET", "") == "1",
+        help="Run builds/tests with nice -n 10 and CARGO_BUILD_JOBS=2.",
+    )
+    parser.add_argument("--force-build", action="store_true")
+    parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--keep-override", action="store_true")
+    parser.add_argument("--report-json", type=Path)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument(
+        "scenarios",
+        nargs="*",
+        default=["flutter.macos.multi-account-send"],
+    )
+    args = parser.parse_args(argv)
+
+    if args.list:
+        print(*SCENARIOS.keys(), sep="\n")
+        return 0
+
+    backends = [b.strip() for b in args.backends.split(",") if b.strip()]
+    for b in backends:
+        if b not in BACKENDS:
+            raise SystemExit(f"unknown backend: {b} (expected one of {', '.join(BACKENDS)})")
+
+    selected: list[ScenarioSpec] = []
+    for name in args.scenarios:
+        if name not in SCENARIOS:
+            raise SystemExit(f"unknown scenario: {name} (expected one of {', '.join(SCENARIOS)})")
+        selected.append(SCENARIOS[name])
+
+    if args.mode == "prebuilt":
+        report = run_prebuilt_suite(
+            scenarios=selected,
+            backends=backends,
+            lane=args.lane,
+            quiet=args.quiet,
+            force_build=args.force_build,
+            skip_build=args.skip_build,
+            keep_override=args.keep_override,
+        )
+    else:
+        report = run_legacy_suite(
+            scenarios=selected,
+            backends=backends,
+            quiet=args.quiet,
+        )
+
+    rendered = json.dumps(report, indent=2)
+    print(rendered, flush=True)
+    if args.report_json:
+        args.report_json.parent.mkdir(parents=True, exist_ok=True)
+        args.report_json.write_text(rendered + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    raise SystemExit(main())
