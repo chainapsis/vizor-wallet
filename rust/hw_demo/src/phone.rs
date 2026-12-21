@@ -215,12 +215,14 @@ impl Prepared {
         .encode()
     }
 
-    /// Proves every JoinSplit with `prove` into the finished transaction, with
-    /// `auth_proof` for a key switch.
-    pub fn prove(
+    /// Proves every JoinSplit into the finished transaction, with `auth_proof` for a
+    /// key switch: `key` gives the statement for a JoinSplit's size, compiling it on
+    /// first use, and `prove` proves with it. Only `prove` is timed.
+    pub fn prove<'k, K: 'k>(
         &self,
         auth_proof: Option<Vec<u8>>,
-        prove: impl Fn(&JoinSplitWitness) -> Result<Vec<u8>, String>,
+        key: impl Fn(usize) -> Result<&'k K, String>,
+        prove: impl Fn(&K, &JoinSplitWitness) -> Result<Vec<u8>, String>,
     ) -> Result<Proven, String> {
         let mut tx = self.tx.clone();
         if let (
@@ -234,8 +236,9 @@ impl Prepared {
         }
         let mut millis = Vec::new();
         for witness in &self.witnesses {
+            let key = key(witness.notes())?;
             let start = Instant::now();
-            tx.proofs.push(prove(witness)?);
+            tx.proofs.push(prove(key, witness)?);
             millis.push(start.elapsed().as_millis() as u64);
         }
         Ok(Proven { tx, millis })
@@ -403,11 +406,11 @@ impl Phone {
         circuits: &Circuits,
     ) -> Result<Proven, String> {
         let (trapdoor, extra) = (self.trapdoor()?, self.extra()?);
-        prepared.prove(Some(auth_proof), |witness| {
-            circuits
-                .validity(witness.notes())?
-                .prove(witness, &trapdoor, &extra, &prepared.sighash)
-        })
+        prepared.prove(
+            Some(auth_proof),
+            |size| circuits.validity(size),
+            |key, witness| key.prove(witness, &trapdoor, &extra, &prepared.sighash),
+        )
     }
 
     /// Proves each JoinSplit of a payment with the payment statement, under
@@ -420,15 +423,19 @@ impl Phone {
         circuits: &Circuits,
     ) -> Result<Proven, String> {
         let trapdoor = self.trapdoor()?;
-        prepared.prove(None, |witness| {
-            circuits.payment(witness.notes())?.prove(
-                witness,
-                &trapdoor,
-                registration,
-                &prepared.sighash,
-                authorization,
-            )
-        })
+        prepared.prove(
+            None,
+            |size| circuits.payment(size),
+            |key, witness| {
+                key.prove(
+                    witness,
+                    &trapdoor,
+                    registration,
+                    &prepared.sighash,
+                    authorization,
+                )
+            },
+        )
     }
 }
 

@@ -742,11 +742,11 @@ impl Demo {
             ],
         );
         let circuits = self.circuits;
-        let proven = prepared.prove(None, |witness| {
-            circuits
-                .software(witness.notes())?
-                .prove(&sk, witness, &prepared.sighash)
-        })?;
+        let proven = prepared.prove(
+            None,
+            |size| circuits.software(size),
+            |key, witness| key.prove(&sk, witness, &prepared.sighash),
+        )?;
         self.log_proven(STEP, "Alice", "spending-key", &proven);
         self.submit(STEP, proven.tx)
             .map_err(|rejection| rejection.reason)?;
@@ -802,11 +802,11 @@ impl Demo {
             ],
         );
         let circuits = self.circuits;
-        let proven = prepared.prove(None, |witness| {
-            circuits
-                .software(witness.notes())?
-                .prove(&sk, witness, &prepared.sighash)
-        })?;
+        let proven = prepared.prove(
+            None,
+            |size| circuits.software(size),
+            |key, witness| key.prove(&sk, witness, &prepared.sighash),
+        )?;
         self.log_proven(&step, "Alice", "spending-key", &proven);
         self.submit(&step, proven.tx)
             .map_err(|rejection| rejection.reason)?;
