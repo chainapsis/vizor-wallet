@@ -3,6 +3,12 @@
 //! [`HardwareSigner`], so a Keystone simulator or a ForgeBox can replace the
 //! virtual one without wallet changes.
 
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
+
 use orchard::{
     note::{RandomSeed, Rho},
     value::NoteValue,

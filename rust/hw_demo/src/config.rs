@@ -2,7 +2,7 @@
 //! format's working values and fee, and which parts of the demo are real or
 //! stand-ins.
 
-use orchard::circuit::hardware_wallet::{BonsaiProfile, BONSAI_V2};
+use orchard::hardware_wallet::{BonsaiProfile, BONSAI_V2};
 use serde::Serialize;
 
 /// The Bonsai signature format the device signs with and the payment circuit

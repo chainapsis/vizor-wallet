@@ -14,15 +14,14 @@ use orchard::{
 };
 use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
+use super::{bob, fact, mallory, millis, new_note, pair, Carol, Demo};
 use crate::{
     chain::LeafKind,
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
     device::VirtualKeystone,
-    fact, mallory, millis, new_note, pair,
     phone::{self, Phone, Prepared, Proven},
     tx::{short, Kind},
     wire::{Request, Response},
-    Carol, Demo,
 };
 
 /// An attack that needs the user's own confirmation on the Keystone first.
@@ -108,7 +107,7 @@ pub(crate) fn finish(
 
 /// Case 1: no device signature.
 fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
-    let prepared = demo.phone.payment(&demo.chain, crate::bob(), ZATOSHIS)?;
+    let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
     let unsigned = PaymentAuthorization {
         public_key: demo.phone.keys()?.public_key.clone(),
         signature: vec![0; BONSAI_PROFILE.signature_bytes],
@@ -145,7 +144,7 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
 
 /// Case 2: a Bonsai key the phone made itself.
 fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
-    let prepared = demo.phone.payment(&demo.chain, crate::bob(), ZATOSHIS)?;
+    let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
     let fake = phone_made_signer();
     let authorization = PaymentAuthorization {
         public_key: fake.public_key().to_vec(),
@@ -448,7 +447,7 @@ fn prove(
     demo: &Demo,
     prepared: &Prepared,
     authorization: &PaymentAuthorization,
-    path: Option<orchard::circuit::hardware_wallet::TreePath>,
+    path: Option<orchard::hardware_wallet::TreePath>,
 ) -> Result<Proven, String> {
     let path = path.ok_or("no registration path")?;
     demo.phone

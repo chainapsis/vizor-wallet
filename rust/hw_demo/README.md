@@ -35,7 +35,7 @@ scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keyston
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`. Start the simulator with `KEYSTONE_SIMULATOR_QR_FILE=C:/bridge/vizor_out.txt` and `KEYSTONE_SIMULATOR_QR_OUT=$HOME/keystone-hwdemo-bridge/sim_out.txt`, with `ui_simulator/bridge` linked to the same folder. The branch carries the simulator-only hooks that mirror its QR codes to that file. The app picks up each reply by itself. Tap Done on the simulator once the phone has it: while the simulator shows an animated reply, it keeps rewriting `sim_out.txt`, and the app would take that as the answer to the next request. Without the bridge, "Scan reply" opens the camera.
 
-A ForgeBox can pair and sign payments, but proving the key switch needs the low-memory prover (`pq_bench` on the firmware's `adam/sok-sk-bench` branch) re-exported for this statement.
+A ForgeBox links the crate without its default `std` feature: `config`, `device`, `tx` and `wire` only, on orchard's `hardware-wallet` feature, which needs no prover. That build pairs and signs payments, and refuses a key switch request. Proving the key switch on the device needs the low-memory prover (`pq_bench` on the firmware's `adam/sok-sk-bench` branch) re-exported for this statement.
 
 ## Test
 
@@ -73,8 +73,8 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
 - `src/chain.rs`: the demo node.
+- `src/demo.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
 - `src/negative.rs`: the six attacks.
-- `src/lib.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
 - `rust/src/api/hw_demo.rs`: two bridge functions, `hw_demo_open` and `hw_demo_run`.
 - `lib/src/features/hw_demo/`: the screen.
 

@@ -2,15 +2,25 @@
 //! [`Profile`] is what the device shares with its phone at pairing, and is enough to
 //! check a request and build its review, so a Keystone keeps it from unlock and
 //! takes the seed only to answer, as [`Device`]. The virtual Keystone wraps a
-//! [`Device`] behind [`HardwareSigner`]; the Keystone firmware app links the same
-//! two types.
+//! [`Device`] behind [`HardwareSigner`](crate::wire::HardwareSigner); the Keystone
+//! firmware app links the same two types. Without `std` the device has no prover,
+//! so it refuses key switch requests.
 
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
+#[cfg(feature = "std")]
 use std::{sync::OnceLock, time::Instant};
 
+#[cfg(feature = "std")]
+use orchard::{circuit::KeySwitchAuthKey, hardware_wallet::KeyCommitment};
 use orchard::{
-    circuit::{
-        hardware_wallet::{DeviceSecrets, JoinSplitWitness, PaymentAuthorization, TreePath},
-        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, KeySwitchAuthKey,
+    hardware_wallet::{
+        DeviceSecrets, JoinSplitWitness, KeyCommitmentExtra, KeyCommitmentTrapdoor,
+        PaymentAuthorization, TreePath,
     },
     keys::{FullViewingKey, SpendingKey},
 };
@@ -19,10 +29,11 @@ use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{short, JoinSplit, Kind, Transaction, H32},
-    wire::{Draft, HardwareSigner, Request, Response},
-    zec, Circuits,
+    tx::{short, zec, JoinSplit, Kind, Transaction, H32},
+    wire::{Draft, Request, Response},
 };
+#[cfg(feature = "std")]
+use crate::{wire::HardwareSigner, Circuits};
 
 /// One line of a review screen.
 #[derive(Clone, Debug, Serialize)]
@@ -34,6 +45,7 @@ pub struct Row {
 }
 
 /// What the virtual Keystone shows before its user confirms.
+#[cfg(feature = "std")]
 #[derive(Clone, Debug, Serialize)]
 pub struct Review {
     /// The screen title.
@@ -47,6 +59,7 @@ pub struct Review {
 }
 
 /// What a confirmation produced.
+#[cfg(feature = "std")]
 #[derive(Clone, Debug)]
 pub struct Confirmed {
     /// What the device made.
@@ -63,8 +76,13 @@ pub struct Confirmed {
 #[derive(Clone, Debug)]
 enum Task {
     Export,
-    KeySwitch { sighash: [u8; 32] },
-    Payment { sighash: [u8; 32] },
+    #[cfg(feature = "std")]
+    KeySwitch {
+        sighash: [u8; 32],
+    },
+    Payment {
+        sighash: [u8; 32],
+    },
 }
 
 /// A request the device checked, with its review screen.
@@ -88,6 +106,7 @@ pub struct Answer {
 
 /// The authorization statement, compiled on first use. A Keystone compiles only
 /// this one: the demo's other statements belong to the phone and the node.
+#[cfg(feature = "std")]
 pub fn auth_key() -> Result<&'static KeySwitchAuthKey, String> {
     static KEY: OnceLock<Result<KeySwitchAuthKey, String>> = OnceLock::new();
     KEY.get_or_init(KeySwitchAuthKey::new)
@@ -163,6 +182,11 @@ impl Profile {
                     row("Profile", BONSAI_PROFILE.name.into()),
                 ],
             )),
+            #[cfg(not(feature = "std"))]
+            Request::KeySwitch { .. } => {
+                Err("this device build has no prover for the key switch".into())
+            }
+            #[cfg(feature = "std")]
             Request::KeySwitch {
                 expiry_height,
                 commitment,
@@ -272,6 +296,8 @@ impl Profile {
 /// The device holding its seed: its [`Profile`] and the keys that answer.
 pub struct Device {
     profile: Profile,
+    /// Only the key switch proof takes `sk`.
+    #[cfg(feature = "std")]
     sk: SpendingKey,
     bonsai: SigningKey,
 }
@@ -296,6 +322,7 @@ impl Device {
                 extra: BONSAI_PROFILE.key_digest(&public_key),
                 public_key,
             },
+            #[cfg(feature = "std")]
             sk,
             bonsai,
         })
@@ -309,7 +336,11 @@ impl Device {
     /// Checks `request` again and answers it: the profile for pairing, the
     /// authorization proof under `auth` for a key switch, or a Bonsai signature for a
     /// payment.
-    pub fn answer(&self, request: &[u8], auth: &KeySwitchAuthKey) -> Result<Answer, String> {
+    pub fn answer(
+        &self,
+        request: &[u8],
+        #[cfg(feature = "std")] auth: &KeySwitchAuthKey,
+    ) -> Result<Answer, String> {
         let profile = &self.profile;
         let (made, response, artifact_bytes) = match profile.check(request)?.task {
             Task::Export => {
@@ -320,6 +351,7 @@ impl Device {
                     len,
                 )
             }
+            #[cfg(feature = "std")]
             Task::KeySwitch { sighash } => {
                 let proof = auth.prove(&self.sk, &profile.extra, &profile.trapdoor, &sighash)?;
                 let auth_proof = proof.as_bytes().to_vec();
@@ -370,6 +402,7 @@ impl Device {
 }
 
 /// A request waiting on the user.
+#[cfg(feature = "std")]
 struct Inbox {
     request: Vec<u8>,
     review: Review,
@@ -377,6 +410,7 @@ struct Inbox {
 
 /// A [`Device`] behind [`HardwareSigner`], whose user confirms or rejects in the
 /// demo's UI.
+#[cfg(feature = "std")]
 pub struct VirtualKeystone {
     name: String,
     device: Device,
@@ -384,6 +418,7 @@ pub struct VirtualKeystone {
     outbox: Option<Vec<u8>>,
 }
 
+#[cfg(feature = "std")]
 impl VirtualKeystone {
     /// A virtual Keystone holding `seed`; see [`Device::from_seed`].
     pub fn from_seed(name: &str, seed: &[u8]) -> Result<Self, String> {
@@ -442,6 +477,7 @@ impl VirtualKeystone {
     }
 }
 
+#[cfg(feature = "std")]
 impl HardwareSigner for VirtualKeystone {
     fn send(&mut self, request: Vec<u8>) -> Result<(), String> {
         let request_bytes = request.len();

@@ -4,8 +4,10 @@
 //! No spec defines a JoinSplit bundle yet. This one follows the Ironwood bundle's
 //! shape, and the values `config` marks provisional are working choices.
 
+use alloc::{format, string::String, vec, vec::Vec};
+
 use orchard::{
-    circuit::hardware_wallet::JoinSplitPublic,
+    hardware_wallet::JoinSplitPublic,
     keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Rho},
     note_encryption::{
@@ -18,7 +20,7 @@ use zcash_note_encryption::{
     note_bytes::NoteBytesData, try_note_decryption, Domain, EphemeralKeyBytes, ShieldedOutput,
 };
 
-use crate::config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE};
+use crate::config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, ZATOSHIS};
 
 /// 32 bytes, written as hex.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -53,6 +55,18 @@ pub fn short(bytes: &[u8]) -> String {
         hex::encode(&bytes[..4]),
         hex::encode(&bytes[bytes.len() - 2..])
     )
+}
+
+/// An amount in ZEC, with at least two decimals.
+pub fn zec(zatoshis: i128) -> String {
+    let sign = if zatoshis < 0 { "-" } else { "" };
+    let zatoshis = zatoshis.unsigned_abs();
+    let whole = zatoshis / u128::from(ZATOSHIS);
+    let mut fraction = format!("{:08}", zatoshis % u128::from(ZATOSHIS));
+    while fraction.len() > 2 && fraction.ends_with('0') {
+        fraction.pop();
+    }
+    format!("{sign}{whole}.{fraction} ZEC")
 }
 
 /// Serde for byte strings of any length as hex.

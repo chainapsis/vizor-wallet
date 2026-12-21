@@ -315,7 +315,7 @@ bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 [patch.crates-io]
 # Hardware-wallet key switch demo: the valargroup/orchard branch with the
 # demo circuits. It pins Halo 2 (Hinoki) itself; see rust/hw_demo/README.md.
-orchard = { git = "https://github.com/valargroup/orchard.git", rev = "12465a8bc1c0bf4783f65f19967c9eeedc8db892" }
+orchard = { git = "https://github.com/valargroup/orchard.git", rev = "a58d5814b3c3f33778800367aec9257506a79331" }
 # Its Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch, at the
 # same rev that orchard patches for its tests.
 zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }
