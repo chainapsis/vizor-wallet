@@ -47,7 +47,17 @@ cargo run --release --features hinoki-device-export --example key_switch_device_
 
 Copy `ksa_key_split.zst` and `ksa_frames.bin` to the card's root and leave the card in. The firmware pins both files' BLAKE2b-256 digests and checks them before it parses either one, so it proves only from the export its build pinned. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none. Each key switch writes an `HWDEMO ksa` line to the system log with the proof size, each step's time, the heap's peaks and the stacks used, which Export System Log saves to the card.
 
-On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. The key switch took 2 min 34 s on the device, from scanning the request to showing the reply. Its reply, the 60 KB proof, took 2 min 18 s to scan (419 QR frames). A payment's reply, one Bonsai signature and its public key, took 70 to 85 frames. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
+On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured on the device with the current pins:
+
+| Step | Time |
+| --- | --- |
+| Unlock: derive the demo profile, W375 Bonsai key included | 6.0 s |
+| Key switch proof, from the card to the proof | 114 s: 2.6 s loading the key, 6.9 s witness synthesis, 104 s proving |
+| Key switch, from scanning the request to showing the reply | 2 min 7 s |
+| Scanning the key switch reply, the 60 KB proof | 2 min 44 s with an iPhone camera |
+| Signing a payment | 9.4 s |
+
+During the proof the PSRAM heap peaked at 6.4 MB in use, 0.6 MB of it before the proof started. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 41 KB of its PSRAM stack. A payment's reply, one Bonsai signature and its public key, takes 70 to 85 QR frames. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
 The demo app doesn't scan the device's reply with a camera on a Mac that has none. Any camera that writes the reply's UR frames to the bridge folder's `sim_out.txt` works, such as another Mac's.
 
