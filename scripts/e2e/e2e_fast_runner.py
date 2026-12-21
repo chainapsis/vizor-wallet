@@ -33,8 +33,11 @@ from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy
 from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
+IOS_SUITE_TARGET = "integration_test/regtest_mobile_suite_runner_test.dart"
 PREBUILT_APP = ROOT / "build/macos/Build/Products/Debug/Vizor.app"
 PREBUILT_CACHE_DIR = ROOT / "build/macos/e2e-cache"
+IOS_PREBUILT_APP = ROOT / "build/ios/iphonesimulator/Runner.app"
+IOS_PREBUILT_CACHE_DIR = ROOT / "build/ios/e2e-cache"
 BUILD_STAMP_PATH = ROOT / "build/macos/.e2e_prebuilt_stamp.json"
 FLAVOR_OVERRIDES_PATH = ROOT / "macos/Runner/Configs/FlavorOverrides.xcconfig"
 
@@ -52,6 +55,7 @@ class ScenarioSpec:
     legacy_test_file: str
     payments: tuple[tuple[str, int], ...]
     success_markers: tuple[str, ...]
+    platform: str = "macos"  # "macos" or "ios"
     birthday_height: int = 2
     build_profile: str = "default"  # "default" or "no_lwd_override"
     uses_driver: bool = False
@@ -246,6 +250,73 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         success_markers=("stalled UTXO stream recovered on the healthy retry", "All tests passed"),
         birthday_height=2,
         build_profile="no_lwd_override",
+    ),
+    "flutter.ios.create-sync": ScenarioSpec(
+        name="flutter.ios.create-sync",
+        legacy_test_file="integration_test/regtest_mobile_create_sync_test.dart",
+        payments=(),
+        success_markers=("sync completed", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.import-sync": ScenarioSpec(
+        name="flutter.ios.import-sync",
+        legacy_test_file="integration_test/regtest_mobile_import_sync_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("All tests passed",),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.account-management": ScenarioSpec(
+        name="flutter.ios.account-management",
+        legacy_test_file="integration_test/regtest_mobile_account_management_test.dart",
+        payments=(),
+        success_markers=("new passcode authorized last-account reset", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.multi-account-send": ScenarioSpec(
+        name="flutter.ios.multi-account-send",
+        legacy_test_file="integration_test/regtest_mobile_multi_account_send_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("first account sent activity matched", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.mempool-receive": ScenarioSpec(
+        name="flutter.ios.mempool-receive",
+        legacy_test_file="integration_test/regtest_mobile_mempool_receive_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("All tests passed",),
+        platform="ios",
+        birthday_height=2,
+        uses_driver=True,
+    ),
+    "flutter.ios.payment-uri-send": ScenarioSpec(
+        name="flutter.ios.payment-uri-send",
+        legacy_test_file="integration_test/regtest_mobile_payment_uri_send_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("first account sent activity matched", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.payment-link-round-trip": ScenarioSpec(
+        name="flutter.ios.payment-link-round-trip",
+        legacy_test_file="integration_test/regtest_mobile_payment_link_round_trip_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("mobile payment-link round trip completed", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+    ),
+    "flutter.ios.fallback-endpoint": ScenarioSpec(
+        name="flutter.ios.fallback-endpoint",
+        legacy_test_file="integration_test/regtest_mobile_fallback_endpoint_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("shielded balance synced through fallback", "All tests passed"),
+        platform="ios",
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        extra_config=(("start_fallback_proxy_on_9067", True),),
     ),
 }
 
@@ -580,11 +651,18 @@ def ensure_pub_ready(*, quiet: bool) -> float:
     return round(time.monotonic() - t0, 3)
 
 
-def _cached_profile_app(profile: str) -> Path:
-    return PREBUILT_CACHE_DIR / f"Vizor-{profile}.app"
+def _cached_profile_app(platform: str, profile: str) -> Path:
+    # Keep the original .app basename ("Runner.app" / "Vizor.app") because
+    # Flutter's iOS simulator log stream predicate matches processImagePath
+    # against the .app directory name rather than CFBundleExecutable.
+    if platform == "ios":
+        return IOS_PREBUILT_CACHE_DIR / profile / "Runner.app"
+    return PREBUILT_CACHE_DIR / profile / "Vizor.app"
 
 
-def _cached_profile_stamp(profile: str) -> Path:
+def _cached_profile_stamp(platform: str, profile: str) -> Path:
+    if platform == "ios":
+        return IOS_PREBUILT_CACHE_DIR / f".e2e_prebuilt_stamp_{profile}.json"
     return PREBUILT_CACHE_DIR / f".e2e_prebuilt_stamp_{profile}.json"
 
 
@@ -598,8 +676,73 @@ def _copy_app_bundle_cow(src: Path, dst: Path) -> None:
         subprocess.run(["cp", "-R", str(src), str(dst)], check=True)
 
 
+@contextmanager
+def dedicated_ios_simulator(*, lane: int, explicit_udid: str | None = None):
+    """Yield a dedicated iOS simulator UDID without touching other user simulators."""
+    if explicit_udid:
+        yield explicit_udid
+        return
+
+    sim_name = f"vizor-e2e-mobile-lane{lane}"
+    devices_json = json.loads(
+        subprocess.check_output(
+            ["xcrun", "simctl", "list", "devices", "available", "--json"],
+            text=True,
+        )
+    )
+    udid: str | None = None
+    already_booted = False
+    for devices in devices_json.get("devices", {}).values():
+        for dev in devices:
+            if dev.get("name") == sim_name and dev.get("isAvailable"):
+                udid = dev["udid"]
+                already_booted = dev.get("state") == "Booted"
+                break
+        if udid:
+            break
+
+    if udid is None:
+        runtimes_json = json.loads(
+            subprocess.check_output(
+                ["xcrun", "simctl", "list", "runtimes", "available", "--json"],
+                text=True,
+            )
+        )
+        ios_runtimes = [
+            r for r in runtimes_json.get("runtimes", []) if r.get("platform") == "iOS"
+        ]
+        if not ios_runtimes:
+            raise RuntimeError("No available iOS simulator runtime found.")
+        runtime_id = ios_runtimes[-1]["identifier"]
+        udid = subprocess.check_output(
+            [
+                "xcrun",
+                "simctl",
+                "create",
+                sim_name,
+                "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+                runtime_id,
+            ],
+            text=True,
+        ).strip()
+        print(f"[ios-sim] created dedicated simulator {sim_name} ({udid})", flush=True)
+
+    if not already_booted:
+        subprocess.run(["xcrun", "simctl", "boot", udid], check=False)
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True)
+        print(f"[ios-sim] booted {sim_name} ({udid})", flush=True)
+
+    try:
+        yield udid
+    finally:
+        if not already_booted:
+            subprocess.run(["xcrun", "simctl", "shutdown", udid], check=False)
+            print(f"[ios-sim] shut down {sim_name} ({udid})", flush=True)
+
+
 def build_prebuilt_app(
     *,
+    platform: str,
     ports: LanePorts,
     bundle_id: str,
     build_profile: str,
@@ -608,26 +751,32 @@ def build_prebuilt_app(
     skip_build: bool,
     log_dir: Path,
 ) -> dict[str, object]:
+    target = IOS_SUITE_TARGET if platform == "ios" else SUITE_TARGET
+    built_app = IOS_PREBUILT_APP if platform == "ios" else PREBUILT_APP
     defines = [
         "ZCASH_DEFAULT_NETWORK=regtest",
-        "VIZOR_E2E_HIDDEN_WINDOW=true",
-        "ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
         "VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true",
         "VIZOR_DEEPLINK_BASE_URL=https://link-dev.vizor.cash",
         f"ZCASH_E2E_ZCASHD_RPC_URL={ports.rpc_url}",
         f"ZCASH_E2E_CONTROL_URL={ports.control_url}",
         f"ZCASH_E2E_DRIVER_URL={ports.driver_url}",
     ]
+    if platform == "ios":
+        defines.append("VIZOR_FORM_FACTOR=mobile")
+    else:
+        defines.append("VIZOR_E2E_HIDDEN_WINDOW=true")
+        defines.append("ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true")
+
     if build_profile == "default":
         defines.append(f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}")
     elif build_profile != "no_lwd_override":
         raise ValueError(f"unknown build_profile: {build_profile}")
 
-    cached_app = _cached_profile_app(build_profile)
-    cached_stamp = _cached_profile_stamp(build_profile)
+    cached_app = _cached_profile_app(platform, build_profile)
+    cached_stamp = _cached_profile_stamp(platform, build_profile)
     build_key = compute_build_key(
-        target=SUITE_TARGET,
-        bundle_id=bundle_id,
+        target=target,
+        bundle_id=bundle_id if platform == "macos" else "ios-sim",
         defines=defines,
         source_fingerprint=compute_source_fingerprint(ROOT),
     )
@@ -639,6 +788,7 @@ def build_prebuilt_app(
         skip_build=skip_build,
     ):
         return {
+            "platform": platform,
             "profile": build_profile,
             "app_path": str(cached_app),
             "skipped": True,
@@ -647,34 +797,49 @@ def build_prebuilt_app(
             "build_key": build_key[:12],
         }
 
-    cmd = [
-        *_quiet_prefix(quiet),
-        "fvm",
-        "flutter",
-        "build",
-        "macos",
-        "--debug",
-        "--no-pub",
-        f"--target={SUITE_TARGET}",
-        *[f"--dart-define={d}" for d in defines],
-    ]
-    log_path = log_dir / f"prebuilt-build-{build_profile}.log"
+    if platform == "ios":
+        cmd = [
+            *_quiet_prefix(quiet),
+            "fvm",
+            "flutter",
+            "build",
+            "ios",
+            "--simulator",
+            "--debug",
+            "--no-pub",
+            f"--target={target}",
+            *[f"--dart-define={d}" for d in defines],
+        ]
+    else:
+        cmd = [
+            *_quiet_prefix(quiet),
+            "fvm",
+            "flutter",
+            "build",
+            "macos",
+            "--debug",
+            "--no-pub",
+            f"--target={target}",
+            *[f"--dart-define={d}" for d in defines],
+        ]
+    log_path = log_dir / f"prebuilt-build-{platform}-{build_profile}.log"
     scc_before = read_sccache_stats()
     elapsed, output = run_logged_command(
         cmd,
         log_path,
         env=_base_env(quiet),
-        timeout=1200,
+        timeout=1800,
     )
     scc_after = read_sccache_stats()
-    _copy_app_bundle_cow(PREBUILT_APP, cached_app)
+    _copy_app_bundle_cow(built_app, cached_app)
     write_build_stamp(
         cached_stamp,
         build_key,
-        target=SUITE_TARGET,
-        bundle_id=bundle_id,
+        target=target,
+        bundle_id=bundle_id if platform == "macos" else "ios-sim",
     )
     return {
+        "platform": platform,
         "profile": build_profile,
         "app_path": str(cached_app),
         "skipped": False,
@@ -696,6 +861,7 @@ def run_prebuilt_suite(
     skip_build: bool,
     keep_override: bool,
     continue_on_error: bool = False,
+    ios_udid: str | None = None,
 ) -> dict[str, object]:
     for spec in scenarios:
         validate_proxy_eligibility(spec.name, build_profile=spec.build_profile)
@@ -710,14 +876,35 @@ def run_prebuilt_suite(
     funder, funder_build_s = build_funder(quiet=quiet)
 
     results: list[dict[str, object]] = []
-    builds_by_profile: dict[str, dict[str, object]] = {}
-    needed_profiles = list(dict.fromkeys(spec.build_profile for spec in scenarios))
+    builds_by_key: dict[str, dict[str, object]] = {}
+    needed_builds = list(
+        dict.fromkeys((spec.platform, spec.build_profile) for spec in scenarios)
+    )
+    needs_macos = any(spec.platform == "macos" for spec in scenarios)
+    needs_ios = any(spec.platform == "ios" for spec in scenarios)
 
-    with flavor_override_guard(
-        FLAVOR_OVERRIDES_PATH, bundle_id, keep_override=keep_override
-    ):
-        for profile in needed_profiles:
+    @contextmanager
+    def _maybe_override():
+        if needs_macos:
+            with flavor_override_guard(
+                FLAVOR_OVERRIDES_PATH, bundle_id, keep_override=keep_override
+            ):
+                yield
+        else:
+            yield
+
+    @contextmanager
+    def _maybe_ios_sim():
+        if needs_ios:
+            with dedicated_ios_simulator(lane=lane, explicit_udid=ios_udid) as udid:
+                yield udid
+        else:
+            yield None
+
+    with _maybe_override():
+        for platform, profile in needed_builds:
             build_info = build_prebuilt_app(
+                platform=platform,
                 ports=ports,
                 bundle_id=bundle_id,
                 build_profile=profile,
@@ -726,14 +913,14 @@ def run_prebuilt_suite(
                 skip_build=skip_build,
                 log_dir=session_dir,
             )
-            builds_by_profile[profile] = build_info
+            builds_by_key[f"{platform}:{profile}"] = build_info
             print(
-                f"[prebuilt:{profile}] build_s={build_info['build_s']} "
+                f"[prebuilt:{platform}:{profile}] build_s={build_info['build_s']} "
                 f"skipped={build_info['skipped']} relinked_rust={build_info['relinked_rust']}",
                 flush=True,
             )
 
-        with LaneProxy(ports) as proxy:
+        with _maybe_ios_sim() as active_ios_udid, LaneProxy(ports) as proxy:
             for backend_name in backends:
                 backend = BACKENDS[backend_name]
                 for spec in scenarios:
@@ -741,12 +928,14 @@ def run_prebuilt_suite(
                     case_dir.mkdir(mode=0o700, parents=True)
                     timings: dict[str, float] = {}
                     t_case = time.monotonic()
-                    app_binary = Path(str(builds_by_profile[spec.build_profile]["app_path"]))
+                    bkey = f"{spec.platform}:{spec.build_profile}"
+                    app_binary = Path(str(builds_by_key[bkey]["app_path"]))
+                    device_id = active_ios_udid if spec.platform == "ios" else "macos"
                     steps = spec.steps or (
                         PhaseStep(spec.name, success_markers=spec.success_markers),
                     )
                     print(
-                        f"[prebuilt:{spec.build_profile}] running {spec.name} "
+                        f"[prebuilt:{bkey}] running {spec.name} "
                         f"({len(steps)} step(s)) on {backend_name} ({case_dir})",
                         flush=True,
                     )
@@ -795,7 +984,7 @@ def run_prebuilt_suite(
                                     "drive",
                                     "--no-pub",
                                     "-d",
-                                    "macos",
+                                    str(device_id),
                                     "--driver=test_driver/integration_test.dart",
                                     f"--use-application-binary={app_binary.relative_to(ROOT)}",
                                 ]
@@ -827,7 +1016,7 @@ def run_prebuilt_suite(
                     timings["case_total_s"] = round(time.monotonic() - t_case, 3)
                     tag = "PASS" if status == "passed" else "FAIL"
                     print(
-                        f"[prebuilt:{spec.build_profile}] {tag} {spec.name} ({backend_name}) "
+                        f"[prebuilt:{bkey}] {tag} {spec.name} ({backend_name}) "
                         f"app_run={timings.get('app_run_s', 0)}s case_total={timings['case_total_s']}s "
                         f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
                         f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
@@ -836,6 +1025,7 @@ def run_prebuilt_suite(
                     entry: dict[str, object] = {
                         "scenario": spec.name,
                         "backend": backend_name,
+                        "platform": spec.platform,
                         "build_profile": spec.build_profile,
                         "status": status,
                         "log_dir": str(case_dir),
@@ -849,7 +1039,7 @@ def run_prebuilt_suite(
         "mode": "prebuilt",
         "pub_s": pub_s,
         "funder_build_s": funder_build_s,
-        "builds": builds_by_profile,
+        "builds": builds_by_key,
         "cases": results,
         "suite_total_s": round(time.monotonic() - t_suite, 3),
     }
@@ -1064,6 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--keep-override", action="store_true")
     parser.add_argument("--continue-on-error", action="store_true")
+    parser.add_argument("--ios-udid", default=None, help="Explicit iOS simulator UDID.")
     parser.add_argument("--report-json", type=Path)
     parser.add_argument("--list", action="store_true")
     parser.add_argument(
@@ -1091,6 +1282,11 @@ def main(argv: list[str] | None = None) -> int:
             expanded.extend(k for k in RUST_CASES if k.startswith("rust.multi-account."))
         elif name == "flutter.macos":
             expanded.extend(k for k in SCENARIOS if k.startswith("flutter.macos."))
+        elif name == "flutter.ios":
+            expanded.extend(k for k in SCENARIOS if k.startswith("flutter.ios."))
+        elif name == "all":
+            expanded.extend(RUST_CASES.keys())
+            expanded.extend(SCENARIOS.keys())
         else:
             expanded.append(name)
 
@@ -1126,6 +1322,7 @@ def main(argv: list[str] | None = None) -> int:
                     skip_build=args.skip_build,
                     keep_override=args.keep_override,
                     continue_on_error=args.continue_on_error,
+                    ios_udid=args.ios_udid,
                 )
             )
         else:

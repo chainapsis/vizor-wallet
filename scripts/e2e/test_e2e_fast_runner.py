@@ -14,6 +14,9 @@ from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e_fast_runner import (
+    RUST_CASES,
+    SCENARIOS,
+    _cached_profile_app,
     compute_build_key,
     compute_source_fingerprint,
     flavor_override_guard,
@@ -177,10 +180,37 @@ class RunnerHelpersTest(unittest.TestCase):
         validate_proxy_eligibility(
             "flutter.macos.fallback-endpoint", build_profile="no_lwd_override"
         )
+        validate_proxy_eligibility(
+            "flutter.ios.fallback-endpoint", build_profile="no_lwd_override"
+        )
         with self.assertRaises(ValueError):
             validate_proxy_eligibility("flutter.macos.regtest.fallback-endpoint")
         with self.assertRaises(ValueError):
+            validate_proxy_eligibility("flutter.ios.fallback-endpoint")
+        with self.assertRaises(ValueError):
             validate_proxy_eligibility("flutter.macos.regtest.preset-endpoint")
+
+    def test_cached_app_preserves_flutter_expected_basename(self) -> None:
+        # Flutter's iOS simulator log stream matches processImagePath ENDSWITH
+        # the .app bundle basename; renaming Runner.app breaks flutter drive.
+        self.assertEqual(_cached_profile_app("ios", "default").name, "Runner.app")
+        self.assertEqual(_cached_profile_app("ios", "no_lwd_override").name, "Runner.app")
+        self.assertEqual(_cached_profile_app("macos", "default").name, "Vizor.app")
+        self.assertEqual(_cached_profile_app("macos", "no_lwd_override").name, "Vizor.app")
+        self.assertNotEqual(
+            _cached_profile_app("ios", "default"),
+            _cached_profile_app("ios", "no_lwd_override"),
+        )
+
+    def test_scenario_registry_covers_rust_macos_and_ios(self) -> None:
+        macos = [k for k in SCENARIOS if k.startswith("flutter.macos.")]
+        ios = [k for k in SCENARIOS if k.startswith("flutter.ios.")]
+        self.assertEqual(len(RUST_CASES), 13)
+        self.assertEqual(len(macos), 17)
+        self.assertEqual(len(ios), 8)
+        for name, spec in SCENARIOS.items():
+            expected_platform = "ios" if name.startswith("flutter.ios.") else "macos"
+            self.assertEqual(spec.platform, expected_platform)
 
     def test_source_fingerprint_detects_dirty_edit_and_ignores_flavor_override(self) -> None:
         import subprocess

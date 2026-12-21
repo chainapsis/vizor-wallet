@@ -1,5 +1,45 @@
 # End-to-end tests
 
+## Fast dual-backend regtest runner (`e2e_fast_runner.py`)
+
+`scripts/e2e/e2e_fast_runner.py` runs the Rust (13 cases), macOS Flutter (17 cases),
+and iOS Simulator Mobile Flutter (8 cases) regtest suites against both **Zakura**
+and **Zebra** (including NU7/NU8 activation heights) while reusing prebuilt test
+binaries via `flutter drive --no-pub --use-application-binary`:
+
+```bash
+# List all registered scenarios (38 total: 13 Rust + 17 macOS + 8 iOS)
+python3 scripts/e2e/e2e_fast_runner.py --list
+
+# Run a single group or specific scenarios against both backends
+python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra rust
+python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra flutter.macos
+python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra flutter.ios
+
+# Run everything quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
+python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra all
+
+# Compare prebuilt mode against legacy full-rebuild flutter test per scenario
+python3 scripts/e2e/e2e_fast_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
+```
+
+How it avoids redundant rebuilds while keeping isolation:
+
+- **Fixed lane proxy (`scripts/e2e/e2e_lane_proxy.py`)**: Each lane binds fixed
+  loopback ports (`19101` lightwalletd, `19102` RPC, `19103` runtime config,
+  `19104` dual-backend HTTP funder/miner) and retargets them to each scenario's
+  ephemeral Docker Compose Zakura/Zebra stack without changing compiled `--dart-define`s.
+- **Two cached build profiles**: `default` (with `ZCASH_E2E_LIGHTWALLETD_URL`) and
+  `no_lwd_override` (without it, preserving real preset/fallback/proxy tests) are
+  cached with APFS copy-on-write stamps under `build/{macos,ios}/e2e-cache/<profile>/`.
+  Cached bundles keep the exact `Vizor.app` / `Runner.app` basenames required by
+  Flutter's simulator log stream predicate.
+- **Dedicated iOS simulator**: iOS runs boot and tear down an isolated simulator
+  (`vizor-e2e-mobile-lane<N>`) rather than touching unrelated booted simulators.
+- **Dual-backend compatibility**: Uses `scripts/e2e/regtest_chain.py` +
+  `rust/examples/regtest_ironwood_funder.rs` so both Zakura and Zebra share one
+  funding/mining driver and NU7/NU8 runtime activation heights.
+
 ## Gift Cards
 
 Sender usage tracking and empty observer DB reuse:

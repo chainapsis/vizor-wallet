@@ -23,25 +23,27 @@ void main() {
 
   testWidgets(
     'imports a funded regtest wallet on mobile and shows the balance',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      logE2e('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _mnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: true,
-      );
-
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-    },
+    runRegtestMobileImportSyncTest,
     timeout: const Timeout(Duration(minutes: 6)),
   );
+}
+
+Future<void> runRegtestMobileImportSyncTest(WidgetTester tester) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  logE2e('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _mnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: true,
+  );
+
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
 }
