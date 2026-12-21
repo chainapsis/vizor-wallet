@@ -147,11 +147,12 @@ struct Saved {
     phone: Phone,
     /// Alice's notes. Her spending key is fixed, see [`alice`].
     alice: Notes,
-    /// The virtual device's seed. A real device keeps it in its secure element.
+    /// Which device the phone pairs with.
     signer: Signer,
-    /// The virtual Keystone's seed. A real Keystone keeps its own.
+    /// The virtual Keystone's seed. A real Keystone keeps its own. Any length, so a
+    /// real Keystone's BIP 39 seed (64 bytes) gives the virtual one the same keys.
     #[serde(with = "hex_bytes")]
-    device_seed: [u8; 32],
+    device_seed: Vec<u8>,
     /// Carol, a second hardware wallet the registration attack borrows.
     carol: Option<Carol>,
     log: Vec<LogEntry>,
@@ -172,7 +173,7 @@ pub struct Demo {
     phone: Phone,
     alice: Notes,
     signer: Signer,
-    device_seed: [u8; 32],
+    device_seed: Vec<u8>,
     device: Keystone,
     carol: Option<Carol>,
     log: Vec<LogEntry>,
@@ -205,7 +206,7 @@ impl Demo {
             phone: Phone::default(),
             alice: Notes::default(),
             signer,
-            device_seed: phone::random(),
+            device_seed: phone::random().to_vec(),
             carol: None,
             log: Vec::new(),
         });
@@ -700,7 +701,7 @@ impl Demo {
             phone: self.phone.clone(),
             alice: self.alice.clone(),
             signer: self.signer,
-            device_seed: self.device_seed,
+            device_seed: self.device_seed.clone(),
             carol: self.carol.clone(),
             log: self.log.clone(),
         };
