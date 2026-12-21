@@ -626,14 +626,16 @@ class NoteConsolidationService {
     return result;
   }
 
-  Future<void> discardKeystoneRound({required String requestId}) async {
-    if (requestId.trim().isEmpty) return;
+  Future<bool> discardKeystoneRound({required String requestId}) async {
+    if (requestId.trim().isEmpty) return true;
     final discard = _discardKeystoneRound;
-    if (discard == null) return;
+    if (discard == null) return true;
     try {
       await discard(requestId: requestId);
+      return true;
     } catch (e) {
       log('NoteConsolidation: discardKeystoneRound failed (non-critical): $e');
+      return false;
     }
   }
 

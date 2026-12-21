@@ -2249,6 +2249,60 @@ pub(crate) async fn complete_keystone_consolidation_round(
         return Err(error);
     }
 
+    // Re-check live tip, upgrade edge, and expiry immediately before promoting
+    // the durable lock and broadcasting after a 60–90s QR signing cycle.
+    let live_tip = match fetch_consolidation_live_tip(lightwalletd_url, network).await {
+        Ok(tip) => tip,
+        Err(error) => {
+            if let Err(cleanup_error) = release_keystone_round_locks(
+                &round.db_path,
+                round.network,
+                round.lock_owner,
+                &round.all_input_refs,
+            ) {
+                if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
+                    rounds.insert(request_id.to_string(), round);
+                }
+                return Err(format!(
+                    "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
+                ));
+            }
+            return Err(error);
+        }
+    };
+    let live_height = BlockHeight::from_u32(live_tip);
+    let pre_broadcast_check = ensure_send_outside_upgrade_edge(&network, live_height).and_then(
+        |()| {
+            for (index, item) in prepared.iter().enumerate() {
+                let expiry = u32::from(item.extracted.tx.expiry_height());
+                if expiry != 0 && live_tip >= expiry {
+                    return Err(format!(
+                        "Consolidation transaction {} of {} expired while waiting for signature; please retry.",
+                        index + 1,
+                        prepared.len()
+                    ));
+                }
+            }
+            Ok(())
+        },
+    );
+    if let Err(error) = pre_broadcast_check {
+        if let Err(cleanup_error) = release_keystone_round_locks(
+            &round.db_path,
+            round.network,
+            round.lock_owner,
+            &round.all_input_refs,
+        ) {
+            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
+                rounds.insert(request_id.to_string(), round);
+            }
+            return Err(format!(
+                "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
+            ));
+        }
+        return Err(error);
+    }
+
     let total_count = to_u32(prepared.len(), "Keystone consolidation total count")?;
     let mut broadcasted_count = 0u32;
     let mut persist_prefix_len = 0usize;
@@ -2280,7 +2334,16 @@ pub(crate) async fn complete_keystone_consolidation_round(
                     );
                 }
                 Some(rejection) => {
-                    failure_kind = Some("rejected".to_string());
+                    // Zebra/Zakura can re-queue a transaction with finite expiry
+                    // after a nonzero SendResponse, so keep its inputs locked
+                    // until expiry (matching `pczt.rs`) instead of unlocking.
+                    if u32::from(item.extracted.tx.expiry_height()) != 0 {
+                        persist_prefix_len = index + 1;
+                        has_ambiguous = true;
+                        failure_kind = Some("unknown".to_string());
+                    } else {
+                        failure_kind = Some("rejected".to_string());
+                    }
                     failure_message = Some(rejection);
                     break;
                 }
@@ -2295,43 +2358,45 @@ pub(crate) async fn complete_keystone_consolidation_round(
         }
     }
 
-    let (
-        storage_error,
-        remaining_spendable_note_count,
-        needs_more_rounds,
-        needs_more_after_confirmation,
-    ) =
-        with_wallet_db_write_lock("consolidation.complete_keystone_round", || {
-            let mut db = open_wallet_db(db_path, network)?;
-            let store_err =
-                store_keystone_consolidation_prefix(&mut db, network, &prepared, persist_prefix_len)
-                    .err();
+    let post_broadcast = with_wallet_db_write_lock("consolidation.complete_keystone_round", || {
+        let mut db = open_wallet_db(db_path, network)?;
+        let mut errors: Vec<String> = Vec::new();
+        let store_err =
+            store_keystone_consolidation_prefix(&mut db, network, &prepared, persist_prefix_len)
+                .err();
+        if let Some(ref err) = store_err {
+            errors.push(err.clone());
+        }
 
-            if store_err.is_none() || persist_prefix_len == 0 {
-                // Stored transactions now own the spent notes of `0..persist_prefix_len`,
-                // and unsent/rejected transactions `persist_prefix_len..` are unlocked.
-                for input in &round.all_input_refs {
-                    db.unlock_output(input, round.lock_owner)
-                        .map_err(|e| format!("Unlock Keystone consolidation input: {e}"))?;
+        if store_err.is_none() || persist_prefix_len == 0 {
+            // Stored transactions now own the spent notes of `0..persist_prefix_len`,
+            // and unsent transactions `persist_prefix_len..` are unlocked.
+            for input in &round.all_input_refs {
+                if let Err(e) = db.unlock_output(input, round.lock_owner) {
+                    errors.push(format!("Unlock Keystone consolidation input: {e}"));
                 }
-                super::proposal_locks::release_with_timeout(
-                    db_path,
-                    round.lock_owner,
-                    READ_DB_BUSY_TIMEOUT,
-                )?;
-            } else {
-                // Storage failed after broadcast: unlock unsent/rejected inputs
-                // while keeping the existing durable `retain_until_expiry` lock
-                // row intact (never remove before replacing) so the
-                // accepted-or-ambiguous prefix stays protected until expiry.
-                for item in &prepared[persist_prefix_len..] {
-                    for input in &item.input_refs {
-                        db.unlock_output(input, round.lock_owner)
-                            .map_err(|e| format!("Unlock unsent Keystone consolidation input: {e}"))?;
+            }
+            if let Err(e) = super::proposal_locks::release_with_timeout(
+                db_path,
+                round.lock_owner,
+                READ_DB_BUSY_TIMEOUT,
+            ) {
+                errors.push(e);
+            }
+        } else {
+            // Storage failed after broadcast: unlock only unsent inputs while
+            // keeping the durable `retain_until_expiry` lock row intact so the
+            // accepted-or-ambiguous prefix stays protected until expiry.
+            for item in &prepared[persist_prefix_len..] {
+                for input in &item.input_refs {
+                    if let Err(e) = db.unlock_output(input, round.lock_owner) {
+                        errors.push(format!("Unlock unsent Keystone consolidation input: {e}"));
                     }
                 }
             }
+        }
 
+        let (remaining_spendable, needs_more, needs_more_after_confirmation) = (|| -> Result<(u32, bool, bool), String> {
             let account_id = parse_account_uuid(account_uuid)?;
             let spendable = query_authoritative_consolidation_notes(
                 &db,
@@ -2376,14 +2441,32 @@ pub(crate) async fn complete_keystone_consolidation_round(
                 projected_confirmed > round.effective_target_notes_max && has_next_batch;
             let needs_more_after_confirmation =
                 projected_confirmed > round.effective_target_notes_max && !has_next_batch;
+            Ok((remaining_spendable, needs_more, needs_more_after_confirmation))
+        })()
+        .unwrap_or_else(|e| {
+            errors.push(e);
+            (0, false, false)
+        });
 
-            Ok::<_, String>((
-                store_err,
-                remaining_spendable,
-                needs_more,
-                needs_more_after_confirmation,
-            ))
-        })?;
+        let storage_error = (!errors.is_empty()).then(|| errors.join("; "));
+        Ok::<_, String>((
+            storage_error,
+            remaining_spendable,
+            needs_more,
+            needs_more_after_confirmation,
+        ))
+    });
+
+    let (
+        storage_error,
+        remaining_spendable_note_count,
+        needs_more_rounds,
+        needs_more_after_confirmation,
+    ) = match post_broadcast {
+        Ok(values) => values,
+        Err(error) if persist_prefix_len > 0 => (Some(error), 0, false, false),
+        Err(error) => return Err(error),
+    };
 
     let txids: Vec<String> = prepared
         .iter()

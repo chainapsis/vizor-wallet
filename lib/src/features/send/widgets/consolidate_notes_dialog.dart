@@ -290,10 +290,15 @@ class _ConsolidateNotesDialogState
   Future<void> _discardActiveKeystoneRound() async {
     final requestId = _activeKeystoneRequestId;
     final service = _activeKeystoneService;
-    _activeKeystoneRequestId = null;
     _keystoneProveFuture = null;
-    if (requestId == null || service == null) return;
-    await service.discardKeystoneRound(requestId: requestId);
+    if (requestId == null || service == null) {
+      _activeKeystoneRequestId = null;
+      return;
+    }
+    final released = await service.discardKeystoneRound(requestId: requestId);
+    if (released && _activeKeystoneRequestId == requestId) {
+      _activeKeystoneRequestId = null;
+    }
   }
 
   Future<void> _loadStatus() async {

@@ -1372,7 +1372,7 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
         ),
         params![
             run_id,
-            account_uuid,
+            canonical_account_uuid_key(account_uuid).as_ref(),
             network_name(network),
             db_path,
             initial_phase,
@@ -1482,7 +1482,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
         ),
         params![
             run_id,
-            account_uuid,
+            canonical_account_uuid_key(account_uuid).as_ref(),
             network_name(network),
             db_path,
             PHASE_AWAITING_PREPARATION,
@@ -7646,7 +7646,10 @@ fn active_run(
              ORDER BY created_at_ms DESC
              LIMIT 1"
         ),
-        params![account_uuid, network_name(network)],
+        params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
         |row| {
             let target_values_json: String = row.get(2)?;
             let target_values_zatoshi =
@@ -7734,7 +7737,10 @@ fn latest_idempotent_broadcast_failure(
                  ORDER BY created_at_ms DESC
                  LIMIT 1"
             ),
-            params![account_uuid, network_name(network)],
+            params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -7793,7 +7799,10 @@ fn latest_run(
              ORDER BY created_at_ms DESC
              LIMIT 1"
         ),
-        params![account_uuid, network_name(network)],
+        params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
         |row| {
             let target_values_json: String = row.get(2)?;
             Ok(ActiveRun {
