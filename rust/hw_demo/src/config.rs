@@ -44,7 +44,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest. It runs on the Mac at the device profile (2^14 rows), not on Keystone hardware.",
+        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the phone verifies with the same key. The virtual Keystone and the simulator prove it on the Mac with orchard's prover.",
     },
     Part {
         name: "Key switch validity ZKP",
@@ -59,7 +59,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hinoki prover and verifier",
         real: true,
-        detail: "zcash/halo2 at the revision orchard pins, Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
+        detail: "valargroup/halo2 adam/hinoki-lowmem, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
     },
     Part {
         name: "Bonsai signature",
@@ -92,14 +92,34 @@ pub const PARTS: &[Part] = &[
         detail: "Alice is a software wallet. She pays the pre-switch address with the spending-key JoinSplit, the pinned Recovery key, and the node verifies it.",
     },
     Part {
+        name: "Hardware wallet (ForgeBox)",
+        real: true,
+        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware demo app. It derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. Requests and replies are the same bytes as with the virtual one, as animated QR in zcash-pczt URs.",
+    },
+    Part {
         name: "Node",
         real: false,
         detail: "An in-process demo chain stands in for a full node. It keeps the tree, nullifiers and anchors and runs the real verifiers.",
     },
     Part {
-        name: "Hardware wallet",
+        name: "Hardware wallet (default)",
         real: false,
-        detail: "A virtual Keystone by default. \"Use a real Keystone\" sends the same bytes over animated QR in zcash-pczt URs to the valargroup/keystone3-firmware demo app, which runs on the simulator. A ForgeBox can't prove the key switch until the low-memory prover is ported.",
+        detail: "A virtual Keystone runs the same device code in the app, so the demo works with no device. The Keystone simulator runs the firmware demo app on the Mac. Both prove the key switch with orchard's prover rather than the device's.",
+    },
+    Part {
+        name: "Prover key on the SD card",
+        real: false,
+        detail: "The ForgeBox reads the key switch authorization key (267 KB compressed) and its schedule frames (189 KB) from its SD card and checks them against the pinned key digest, as the Keystone prover benchmark did. A shipping firmware would carry the key itself.",
+    },
+    Part {
+        name: "ForgeBox firmware build",
+        real: false,
+        detail: "A debug cypherpunk build signed with a ForgeBox developer key. A production build would replace the ForgeBox's own bootloader. The prover's halo2 and orchard code is copied into the firmware by a script (tools/port.py), since neither builds without std.",
+    },
+    Part {
+        name: "Phone and camera link",
+        real: false,
+        detail: "The phone is this macOS app. The ForgeBox scans its request QR from the screen. On a Mac with no camera, another Mac's camera reads the device's reply QR and a script copies the frames into the app's debug-only bridge folder (VIZOR_E2E_QR_BRIDGE_DIR).",
     },
     Part {
         name: "Starting funds",
