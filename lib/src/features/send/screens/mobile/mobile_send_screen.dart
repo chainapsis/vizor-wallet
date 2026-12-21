@@ -1600,7 +1600,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       _amountError = '';
       _error = null;
     });
-    unawaited(_resolveMaxEstimate());
+    unawaited(_resolveMaxEstimate(userInitiated: true));
   }
 
   String? _maxEstimatePreconditionError() {
@@ -1612,7 +1612,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     return null;
   }
 
-  Future<void> _resolveMaxEstimate() async {
+  Future<void> _resolveMaxEstimate({bool userInitiated = false}) async {
     _validateSeq++;
     final seq = ++_maxSeq;
     final accountUuid = _activeAccountUuid;
@@ -1741,7 +1741,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
             txLimit,
           );
         });
-        if (txLimit.consolidatable) {
+        if (userInitiated && txLimit.consolidatable) {
           unawaited(_openConsolidateNotesSheet(txLimit));
         }
         return;
@@ -2047,142 +2047,149 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               }
             : null,
       );
+
+      if (outcome == ConsolidateNotesModalOutcome.handedOffToHardware &&
+          hardwareHandoff != null) {
+        final handoff = hardwareHandoff!;
+        final reviewArgs = handoff.reviewArgs;
+        final proposal = handoff.proposal;
+        var proposalConsumed = false;
+        var keepRetainedForRetry = false;
+        try {
+          if (!mounted) return;
+          LedgerBroadcastArgs? ledgerArgs;
+          KeystoneBroadcastArgs? keystoneArgs;
+          if (hardwareSignerKind == HardwareSignerKind.ledger) {
+            ledgerArgs = await context.push<LedgerBroadcastArgs>(
+              '/send/ledger-sign',
+              extra: reviewArgs,
+            );
+            if (ledgerArgs == null) return;
+          } else {
+            keystoneArgs = await context.push<KeystoneBroadcastArgs>(
+              '/send/keystone-sign',
+              extra: reviewArgs,
+            );
+            if (keystoneArgs == null) return;
+          }
+          if (!mounted) return;
+
+          final broadcast = await runSendBroadcast(
+            ref: ref,
+            l10n: l10n,
+            args: reviewArgs,
+            ledger: ledgerArgs,
+            keystone: keystoneArgs,
+            confirmSaplingParamsDownload: () async => false,
+          );
+          proposalConsumed = broadcast.proposalConsumed;
+          keepRetainedForRetry = broadcast.canRetryBroadcast;
+          if (!mounted) return;
+
+          switch (broadcast.phase) {
+            case SendBroadcastPhase.succeeded:
+            case SendBroadcastPhase.pendingBroadcast:
+              final isPending =
+                  broadcast.phase == SendBroadcastPhase.pendingBroadcast;
+              final postNotice = isPending
+                  ? l10n.sendConsolidateHardwarePendingNotice
+                  : proposal.needsMoreBatches
+                  ? l10n.sendConsolidateStatusMoreBatchesNotice
+                  : proposal.needsMoreAfterConfirmation
+                  ? l10n.sendConsolidateStatusMoreAfterConfirmationNotice(
+                      kNoteConsolidationConfirmations,
+                    )
+                  : _isMaxMode
+                  ? l10n.sendConsolidateSentWaitMaxNotice(
+                      kNoteConsolidationConfirmations,
+                    )
+                  : l10n.sendConsolidateSentWaitConfirmationsNotice(
+                      kNoteConsolidationConfirmations,
+                    );
+              setState(() {
+                if (!proposal.needsMoreBatches) {
+                  _txLimitExceeded = null;
+                  if (_isMaxMode) {
+                    _isMaxMode = false;
+                    _maxQuote = null;
+                    _isResolvingMax = false;
+                    _amountError = null;
+                  }
+                }
+                _reviewFeeNotice = postNotice;
+                _error = null;
+              });
+              showAppToast(
+                context,
+                postNotice,
+                iconName: isPending ? AppIcons.warning : AppIcons.checkCircle,
+              );
+              return;
+            case SendBroadcastPhase.aborted:
+              return;
+            case SendBroadcastPhase.failed:
+              final errMsg =
+                  broadcast.error ?? l10n.sendConsolidateErrorGeneric;
+              setState(() {
+                _reviewFeeNotice = errMsg;
+              });
+              showAppToast(
+                context,
+                errMsg,
+                iconName: AppIcons.warning,
+                tone: AppToastTone.destructive,
+              );
+              return;
+          }
+        } finally {
+          if (!proposalConsumed && !keepRetainedForRetry) {
+            final released = await discardSendProposal(
+              proposalId: reviewArgs.proposalId,
+              sendFlowId: reviewArgs.sendFlowId,
+              logContext: 'MobileSend(consolidation-hardware-cleanup)',
+              syncNotifier: _syncNotifier,
+              accountUuid: accountUuid,
+            );
+            if (!released) {
+              log(
+                'MobileSend: consolidation proposal cleanup did not confirm release',
+              );
+            }
+          }
+        }
+      }
+
+      if (!mounted) return;
+      if (outcome == ConsolidateNotesModalOutcome.completed) {
+        if (_isMaxMode) {
+          // Do not immediately recompute Send Max against the temporarily
+          // reduced unconfirmed balance after broadcasting consolidation batches.
+          setState(() {
+            _txLimitExceeded = null;
+            _isMaxMode = false;
+            _maxQuote = null;
+            _isResolvingMax = false;
+            _amountError = null;
+            _reviewFeeNotice = l10n.sendConsolidateSentWaitMaxNotice(
+              kNoteConsolidationConfirmations,
+            );
+            _error = null;
+          });
+        } else {
+          setState(() {
+            _txLimitExceeded = null;
+            _reviewFeeNotice = null;
+            _error = null;
+          });
+          if (_step == _SendStep.review) {
+            unawaited(_refreshReviewQuote());
+          } else if (_amountText.trim().isNotEmpty) {
+            unawaited(_validateAmount());
+          }
+        }
+      }
     } finally {
       _isConsolidationSheetOpen = false;
-    }
-
-    if (outcome == ConsolidateNotesModalOutcome.handedOffToHardware &&
-        hardwareHandoff != null) {
-      final handoff = hardwareHandoff!;
-      final reviewArgs = handoff.reviewArgs;
-      final proposal = handoff.proposal;
-      var proposalConsumed = false;
-      try {
-        if (!mounted) return;
-        LedgerBroadcastArgs? ledgerArgs;
-        KeystoneBroadcastArgs? keystoneArgs;
-        if (hardwareSignerKind == HardwareSignerKind.ledger) {
-          ledgerArgs = await context.push<LedgerBroadcastArgs>(
-            '/send/ledger-sign',
-            extra: reviewArgs,
-          );
-          if (ledgerArgs == null) return;
-        } else {
-          keystoneArgs = await context.push<KeystoneBroadcastArgs>(
-            '/send/keystone-sign',
-            extra: reviewArgs,
-          );
-          if (keystoneArgs == null) return;
-        }
-        if (!mounted) return;
-
-        final broadcast = await runSendBroadcast(
-          ref: ref,
-          l10n: l10n,
-          args: reviewArgs,
-          ledger: ledgerArgs,
-          keystone: keystoneArgs,
-          confirmSaplingParamsDownload: () async => false,
-        );
-        proposalConsumed = broadcast.proposalConsumed;
-        if (!mounted) return;
-
-        switch (broadcast.phase) {
-          case SendBroadcastPhase.succeeded:
-          case SendBroadcastPhase.pendingBroadcast:
-            final isPending =
-                broadcast.phase == SendBroadcastPhase.pendingBroadcast;
-            final postNotice = isPending
-                ? l10n.sendConsolidateHardwarePendingNotice
-                : proposal.needsMoreBatches
-                ? l10n.sendConsolidateStatusMoreBatchesNotice
-                : proposal.needsMoreAfterConfirmation
-                ? l10n.sendConsolidateStatusMoreAfterConfirmationNotice(
-                    kNoteConsolidationConfirmations,
-                  )
-                : _isMaxMode
-                ? l10n.sendConsolidateSentWaitMaxNotice(
-                    kNoteConsolidationConfirmations,
-                  )
-                : l10n.sendConsolidateSentWaitConfirmationsNotice(
-                    kNoteConsolidationConfirmations,
-                  );
-            setState(() {
-              if (!proposal.needsMoreBatches) {
-                _txLimitExceeded = null;
-                if (_isMaxMode) {
-                  _isMaxMode = false;
-                  _maxQuote = null;
-                  _isResolvingMax = false;
-                  _amountError = null;
-                }
-              }
-              _reviewFeeNotice = postNotice;
-              _error = null;
-            });
-            showAppToast(
-              context,
-              postNotice,
-              iconName: isPending ? AppIcons.warning : AppIcons.checkCircle,
-            );
-            return;
-          case SendBroadcastPhase.aborted:
-            return;
-          case SendBroadcastPhase.failed:
-            final errMsg =
-                broadcast.error ?? l10n.sendConsolidateErrorGeneric;
-            setState(() {
-              _reviewFeeNotice = errMsg;
-            });
-            showAppToast(
-              context,
-              errMsg,
-              iconName: AppIcons.warning,
-              tone: AppToastTone.destructive,
-            );
-            return;
-        }
-      } finally {
-        if (!proposalConsumed) {
-          await discardSendProposal(
-            proposalId: reviewArgs.proposalId,
-            sendFlowId: reviewArgs.sendFlowId,
-            logContext: 'MobileSend(consolidation-hardware-cleanup)',
-            syncNotifier: _syncNotifier,
-            accountUuid: accountUuid,
-          );
-        }
-      }
-    }
-
-    if (!mounted) return;
-    if (outcome == ConsolidateNotesModalOutcome.completed) {
-      if (_isMaxMode) {
-        // Do not immediately recompute Send Max against the temporarily
-        // reduced unconfirmed balance after broadcasting consolidation batches.
-        setState(() {
-          _txLimitExceeded = null;
-          _isMaxMode = false;
-          _maxQuote = null;
-          _isResolvingMax = false;
-          _amountError = null;
-          _reviewFeeNotice = l10n.sendConsolidateSentWaitMaxNotice(
-            kNoteConsolidationConfirmations,
-          );
-          _error = null;
-        });
-      } else {
-        setState(() {
-          _txLimitExceeded = null;
-          _reviewFeeNotice = null;
-          _error = null;
-        });
-        if (_step == _SendStep.review) {
-          unawaited(_refreshReviewQuote());
-        } else if (_amountText.trim().isNotEmpty) {
-          unawaited(_validateAmount());
-        }
-      }
     }
   }
 
@@ -2366,6 +2373,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       setState(() {
         _feeZatoshi = fee;
         _amountError = null;
+        _txLimitExceeded = null;
         _reviewFeeQuote = _MobileSendFeeQuote(
           accountUuid: accountUuid,
           fundingPool: _fundingPool,

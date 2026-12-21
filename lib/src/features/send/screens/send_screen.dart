@@ -993,7 +993,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       _error = null;
       _txLimitExceeded = null;
     });
-    _scheduleMaxEstimate(immediate: true);
+    _scheduleMaxEstimate(immediate: true, userInitiated: true);
   }
 
   String? _maxEstimatePreconditionError() {
@@ -1004,7 +1004,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     return _memoError;
   }
 
-  void _scheduleMaxEstimate({bool immediate = false}) {
+  void _scheduleMaxEstimate({bool immediate = false, bool userInitiated = false}) {
     _maxDebounceTimer?.cancel();
     _validateSeq++;
     final seq = ++_maxSeq;
@@ -1022,16 +1022,16 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     if (preconditionError != null) return;
 
     if (immediate) {
-      unawaited(_resolveMaxEstimate(seq));
+      unawaited(_resolveMaxEstimate(seq, userInitiated: userInitiated));
     } else {
       _maxDebounceTimer = Timer(
         _maxDebounceDuration,
-        () => unawaited(_resolveMaxEstimate(seq)),
+        () => unawaited(_resolveMaxEstimate(seq, userInitiated: userInitiated)),
       );
     }
   }
 
-  Future<void> _resolveMaxEstimate(int seq) async {
+  Future<void> _resolveMaxEstimate(int seq, {bool userInitiated = false}) async {
     final accountUuid = widget.activeAccountUuid;
     final address = _transactionAddress;
     final memo = _effectiveMemo;
@@ -1134,7 +1134,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
           _txLimitExceeded = txLimit;
           _error = friendlyTxLimitExceededMessage(context.l10n, txLimit);
         });
-        if (txLimit.consolidatable) {
+        if (userInitiated && txLimit.consolidatable) {
           unawaited(_openConsolidateNotesModal(txLimit));
         }
         return;

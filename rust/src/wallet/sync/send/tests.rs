@@ -1518,7 +1518,7 @@ fn swap_funding_spends_only_ironwood_notes() {
         assert!(!policy.permits_shielded(ShieldedPool::Sapling));
         assert!(!policy.permits_shielded(ShieldedPool::Orchard));
         assert!(policy.permits_shielded(ShieldedPool::Ironwood));
-        assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
+        assert_eq!(policy.note_selection(), NoteSelection::PreferConsolidation);
     }
     let ordinary = SendRequest::Single {
         to_address: "t1deposit",

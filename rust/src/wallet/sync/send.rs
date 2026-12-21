@@ -1361,9 +1361,7 @@ impl SendRequest<'_> {
     fn spend_policy(self, orchard_reserved_for_migration: bool) -> SpendPolicy {
         match self {
             Self::SwapFunding { .. } => SpendPolicy::shielded_pools(vec![ShieldedPool::Ironwood])
-                .with_note_selection(NoteSelection::ProactiveConsolidation(
-                    ConsolidationOptions::proactive_default(),
-                )),
+                .with_note_selection(NoteSelection::PreferConsolidation),
             Self::Single { .. } | Self::PaymentLinkBatch(_) => {
                 ordinary_send_spend_policy(orchard_reserved_for_migration)
             }
@@ -1419,7 +1417,10 @@ fn propose_request(
     let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
     let orchard_reserved_for_migration =
         super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
-    let spend_policy = request.spend_policy(orchard_reserved_for_migration);
+    let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
+    let spend_policy = request
+        .spend_policy(orchard_reserved_for_migration)
+        .with_tx_limits(limits.backend);
     let propose = |transaction_request: TransactionRequest, tx_version: Option<TxVersion>| {
         let proposal = propose_send_with_reserved_notes(
             db,
@@ -1455,7 +1456,6 @@ fn propose_request(
         validate_payment_link_batch_proposal(&proposal, network, signer)?;
     }
 
-    let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let _step_byte_estimates =
         super::tx_limits::validate_proposal_limits(&proposal, network, limits)?;
 
@@ -1541,7 +1541,8 @@ pub(crate) fn estimate_send_max_for_purpose(
     let proposed_tx_version =
         proposed_tx_version_for_wallet_db(&db, network, "estimating send-max")?;
     let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
-    let spend_policy = ordinary_send_spend_policy(orchard_reserved_for_migration);
+    let spend_policy =
+        ordinary_send_spend_policy(orchard_reserved_for_migration).with_tx_limits(limits.backend);
     realizable_send_max(quote, |amount_zatoshi| {
         let proposed = select_send_proposal(
             &db,
@@ -1558,6 +1559,27 @@ pub(crate) fn estimate_send_max_for_purpose(
         if let Ok(ref candidate_proposal) = proposed {
             let _step_byte_estimates =
                 super::tx_limits::validate_proposal_limits(candidate_proposal, network, limits)?;
+        }
+        if let Err(InputSelectorError::Proposal(ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        })) = &proposed
+        {
+            let consolidatable = account_has_consolidatable_notes(
+                &db,
+                account_id,
+                &spend_pools,
+                purpose.confirmations_policy(),
+            );
+            return Err(super::tx_limits::format_tx_limit_exceeded_error(
+                *actions_required,
+                *actions_max,
+                *bytes_estimated,
+                *bytes_max,
+                consolidatable,
+            ));
         }
         send_max_attempt(proposed)
     })
@@ -2202,7 +2224,7 @@ where
                         &proposal,
                         Some(live_expiry_height),
                     )
-                    .map_err(|e| format!("Create TX failed: {e}"))?
+                    .map_err(format_create_tx_error)?
                 }
                 _ => {
                     let spend_prover = NoOpSpendProver;
@@ -2217,7 +2239,7 @@ where
                         &proposal,
                         Some(live_expiry_height),
                     )
-                    .map_err(|e| format!("Create TX failed: {e}"))?
+                    .map_err(format_create_tx_error)?
                 }
             };
             // USK and derived spending keys dropped here, before broadcast.
@@ -4856,8 +4878,85 @@ fn propose_send_with_reserved_notes(
         InputSelectorError::InsufficientFunds { .. } if swap_funding => {
             format!("{SWAP_FUNDING_NEEDS_IRONWOOD}: {e}")
         }
+        InputSelectorError::Proposal(ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        }) => {
+            let pools = if swap_funding {
+                vec![ShieldedPool::Ironwood]
+            } else {
+                vec![ShieldedPool::Orchard, ShieldedPool::Ironwood]
+            };
+            let consolidatable =
+                account_has_consolidatable_notes(db, account_id, &pools, confirmations_policy);
+            super::tx_limits::format_tx_limit_exceeded_error(
+                actions_required,
+                actions_max,
+                bytes_estimated,
+                bytes_max,
+                consolidatable,
+            )
+        }
         e => format!("Propose failed: {e}"),
     })
+}
+
+fn format_create_tx_error<DbErrT, TreeErrT, SelectorErrT, FeeErrT, ChangeErrT, NoteRef>(
+    error: WalletError<DbErrT, TreeErrT, SelectorErrT, FeeErrT, ChangeErrT, NoteRef>,
+) -> String
+where
+    WalletError<DbErrT, TreeErrT, SelectorErrT, FeeErrT, ChangeErrT, NoteRef>: std::fmt::Display,
+{
+    if let WalletError::Proposal(ProposalError::TxLimitExceeded {
+        actions_required,
+        actions_max,
+        bytes_estimated,
+        bytes_max,
+    }) = error
+    {
+        return super::tx_limits::format_tx_limit_exceeded_error(
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+            false,
+        );
+    }
+    format!("Create TX failed: {error}")
+}
+
+fn account_has_consolidatable_notes(
+    db: &WalletDatabase,
+    account_id: AccountUuid,
+    pools: &[ShieldedPool],
+    confirmations_policy: ConfirmationsPolicy,
+) -> bool {
+    let consolidation_pools: Vec<ShieldedPool> = pools
+        .iter()
+        .copied()
+        .filter(|pool| matches!(pool, ShieldedPool::Orchard | ShieldedPool::Ironwood))
+        .collect();
+    if consolidation_pools.is_empty() {
+        return false;
+    }
+    let Ok(Some((target_height, _))) = db.get_target_and_anchor_heights(confirmations_policy.trusted())
+    else {
+        return false;
+    };
+    let Ok(notes) = db.select_spendable_notes(
+        account_id,
+        TargetValue::AllFunds(MaxSpendMode::MaxSpendable),
+        &consolidation_pools,
+        target_height,
+        confirmations_policy,
+        &[],
+        LockFilter::Policy(&LockedInputPolicy::Exclude),
+    ) else {
+        return false;
+    };
+    notes.orchard().len() >= 2 || notes.ironwood().len() >= 2
 }
 
 /// The selector's error for a send proposal over the wallet's notes.
@@ -5367,7 +5466,9 @@ fn build_send_max_proposal(
             bytes_max,
         })) => {
             // Re-run unconstrained only to inspect the oversized proposal and
-            // compute the exact `consolidatable` flag for Dart's UX.
+            // compute the exact `consolidatable` flag for Dart's UX. If the
+            // wallet also exceeds the NU7 consensus budget (`ShieldedBudget`),
+            // fall back to checking whether Orchard/Ironwood has >= 2 notes.
             if let Ok(unconstrained) = propose_send_max_transfer_with_limits::<_, _, _, Infallible>(
                 db,
                 &network,
@@ -5384,12 +5485,14 @@ fn build_send_max_proposal(
             ) {
                 super::tx_limits::validate_proposal_limits(&unconstrained, network, limits)?;
             }
+            let consolidatable =
+                account_has_consolidatable_notes(db, account_id, spend_pools, confirmations_policy);
             Err(super::tx_limits::format_tx_limit_exceeded_error(
                 actions_required,
                 actions_max,
                 bytes_estimated,
                 bytes_max,
-                false,
+                consolidatable,
             ))
         }
         Err(e) => Err(format!("Propose max failed: {e}")),

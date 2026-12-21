@@ -1486,8 +1486,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         _maxFundingQuote = null;
         _maxFundingQuoteInProgress = false;
         if (txLimit != null &&
-            (_amountSupportingText == null ||
-                _amountController.text.trim().isEmpty)) {
+            (_amountUsesMax || _amountController.text.trim().isEmpty)) {
           _amountSupportingText = friendlyTxLimitExceededMessage(context.l10n, txLimit);
           _amountSupportingTextIsError = true;
         }
