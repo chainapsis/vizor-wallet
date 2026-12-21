@@ -40,14 +40,14 @@ The app writes each request's frames to `vizor_out.txt` there and reads the devi
 The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypherpunk build.
 
 - **Bonsai key.** At the first unlock after flashing, the device builds its W375 key from the seed and stores the public part in flash, MAC'd under a key from the seed. Later unlocks read the record back and check its MAC, and each payment restores the signing key from the stored top-tree hashes. A record that fails its MAC is rebuilt and never signs.
-- **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover (`rust/apps/zcash_hw_key_prover`). The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
-- **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) are built into the firmware image, so its signature covers them. The prover's `tools/port.py` copies them in, along with the prover's halo2 and orchard code, since neither crate builds without `std`. orchard's `key_switch_device_export` example writes the two files:
+- **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from halo2's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
+- **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. orchard's `key_switch_device_export` example writes the two files:
 
   ```bash
   cargo run --release --features hinoki-device-export --example key_switch_device_export -- <out dir>
   ```
 
-On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured with the current pins:
+On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured on that first run:
 
 | Step | Time |
 | --- | --- |
@@ -60,7 +60,11 @@ On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and th
 | Signing a payment, restoring the key included | 4.5 to 4.8 s |
 | A payment, from showing the request to the reply scanned | 57 s to 1 min 28 s |
 
-The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its PSRAM stack. An earlier run read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
+The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack.
+
+That run's firmware carried a copy of the prover. The firmware now takes it from halo2 and orchard as dependencies, and a second run on that build matched within 1%: the proof took 113.8 s (7.2 s synthesis, 105 s proving), and both stacks moved by under 1 KB. The key switch reply took 2 min 31 s to show and 2 min 37 s to scan. The image's code is 45 KB larger, because the compiler inlines across crates differently.
+
+Before both, a demo firmware read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
 ## Test
 
