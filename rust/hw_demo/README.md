@@ -1,6 +1,6 @@
 # Hardware wallet key switch demo
 
-A clickable, end-to-end run of the hardware wallet key switch: a one-time key switch transaction, payments signed by one Bonsai signature on the device, a note that arrives after the switch at a pre-switch address, and six attacks that must fail. The proofs, verifiers, Bonsai signatures, transaction format, SigHash and note encryption are real, with working values where no spec exists yet. The chain is a labeled stand-in. The device is a virtual Keystone, the Keystone simulator over QR, or a ForgeBox that proves the key switch itself.
+A clickable, end-to-end run of the hardware wallet key switch: a one-time key switch transaction, payments signed by one Bonsai signature on the device, a note that arrives after the switch at a pre-switch address, and six attacks that must fail. The proofs, verifiers, Bonsai signatures, transaction format, SigHash and note encryption are real, with working values where no spec exists yet. The chain is a labeled stand-in. The device is a virtual Keystone or a ForgeBox running the hardware wallet key switch firmware, which proves the key switch itself.
 
 This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo feature is off by default, and the app opens it only through its own entry point, `lib/hw_demo_main.dart`.
 
@@ -25,41 +25,42 @@ Reject on the Keystone cancels a request. The phone then sends nothing.
 
 ## Real Keystone
 
-"Use a real Keystone" (top right) starts over with the phone talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the demo app on the `adam/hw-key-switch-demo` branch of valargroup/keystone3-firmware. It links this crate's `Profile` and `Device`, keeps the profile from unlock, checks and shows a request without the seed, and takes the seed only to answer.
+"Use a real Keystone" (top right) starts over with the phone talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the phone takes the viewing key, `r` and the Bonsai public key from the pairing reply.
 
-That branch runs on the Keystone simulator, which has no camera link to the app. In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` stands in for the cameras on both sides:
+In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
 ```bash
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`. Start the simulator with `KEYSTONE_SIMULATOR_QR_FILE=C:/bridge/vizor_out.txt` and `KEYSTONE_SIMULATOR_QR_OUT=$HOME/keystone-hwdemo-bridge/sim_out.txt`, with `ui_simulator/bridge` linked to the same folder. The branch carries the simulator-only hooks that mirror its QR codes to that file. The app picks up each reply by itself. Tap Done on the simulator once the phone has it: while the simulator shows an animated reply, it keeps rewriting `sim_out.txt`, and the app would take that as the answer to the next request. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
+The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
 ## ForgeBox
 
-The same branch runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypherpunk build. It links the crate without its default `std` feature: `config`, `device`, `tx` and `wire` only, on orchard's `hardware-wallet` feature. `tools/port.py` copies the prover's halo2 and orchard code into the firmware, since neither builds without `std`. The device answers every request itself. For a key switch, `Device::answer` takes the firmware's `KeySwitchProver`: `app_hw_demo_prover` derives the key commitment's opening from the device's own `sk`, synthesizes the statement's witness with the same circuit code the phone runs, and proves it with Hinoki's low-memory prover. The phone verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest.
+The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypherpunk build.
 
-The prover needs the statement's key and its schedule frames on the device's SD card, next to `forgebox.bin`. orchard's `key_switch_device_export` example writes them:
+- **Bonsai key.** At the first unlock after flashing, the device builds its W375 key from the seed and stores the public part in flash, MAC'd under a key from the seed. Later unlocks read the record back and check its MAC, and each payment restores the signing key from the stored top-tree hashes. A record that fails its MAC is rebuilt and never signs.
+- **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the phone runs, and proves it with Hinoki's low-memory prover (`rust/apps/zcash_hw_key_prover`). The phone verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
+- **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) are built into the firmware image, so its signature covers them. The prover's `tools/port.py` copies them in, along with the prover's halo2 and orchard code, since neither crate builds without `std`. orchard's `key_switch_device_export` example writes the two files:
 
-```bash
-cargo run --release --features hinoki-device-export --example key_switch_device_export -- <out dir>
-```
+  ```bash
+  cargo run --release --features hinoki-device-export --example key_switch_device_export -- <out dir>
+  ```
 
-Copy `ksa_key_split.zst` and `ksa_frames.bin` to the card's root and leave the card in. The firmware pins both files' BLAKE2b-256 digests and checks them before it parses either one, so it proves only from the export its build pinned. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none. Each key switch writes an `HWDEMO ksa` line to the system log with the proof size, each step's time, the heap's peaks and the stacks used, which Export System Log saves to the card.
-
-On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured on the device with the current pins:
+On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured with the current pins:
 
 | Step | Time |
 | --- | --- |
-| Unlock: derive the demo profile, W375 Bonsai key included | 6.0 s |
-| Key switch proof, from the card to the proof | 114 s: 2.6 s loading the key, 6.9 s witness synthesis, 104 s proving |
-| Key switch, from scanning the request to showing the reply | 2 min 7 s |
-| Scanning the key switch reply, the 60 KB proof | 2 min 44 s with an iPhone camera |
-| Signing a payment | 9.4 s, about 6 s of it rebuilding the W375 key from the seed (estimated from the unlock time), since unlock keeps only the public profile |
+| First unlock after flashing: build and store the key record | 8.5 s, 5.9 s of it building the W375 key |
+| Each later unlock: read the record and check its MAC | 2.4 s: 1.4 s reading the seed, 1.0 s opening the record |
+| Pairing reply, restoring the key included | 1.1 s |
+| Key switch proof | 113 s: 1.5 s loading the key from flash, 6.9 s witness synthesis, 104 s proving |
+| Key switch, from showing the request to the reply's first frame | 2 min 20 s |
+| Scanning the key switch reply, the 60 KB proof | 2 min 23 s |
+| Signing a payment, restoring the key included | 4.5 to 4.8 s |
+| A payment, from showing the request to the reply scanned | 57 s to 1 min 28 s |
 
-During the proof the PSRAM heap peaked at 6.4 MB in use, 0.6 MB of it before the proof started. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 41 KB of its PSRAM stack. A payment's reply, one Bonsai signature and its public key, takes 70 to 85 QR frames. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
-
-The demo app doesn't scan the device's reply with a camera on a Mac that has none. Any camera that writes the reply's UR frames to the bridge folder's `sim_out.txt` works, such as another Mac's.
+The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its PSRAM stack. An earlier run read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
 ## Test
 
@@ -83,10 +84,8 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
 | Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
 | Alice's late note | Real | A software wallet's spending-key JoinSplit (`SoftwareKey` in orchard), verified by the node |
-| Hardware wallet | Real | The firmware demo app on a ForgeBox: it derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
+| Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set, the anchors and the outputs, and runs the real verifiers |
-| Prover key on the SD card | Stand-in | The ForgeBox reads the authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key |
-| Bonsai key on the device | Stand-in | The ForgeBox derives the whole W375 key from its seed at unlock (about 6 s), keeps only the public profile, and derives the key again for every payment. A shipping device builds it once at setup, keeps the public key, `k` and the public top-tree hashes in flash under a MAC keyed from the seed, and derives only the part of the tree each signature needs. The demo's device code keeps no stored state, so it has nowhere to keep that record |
 | Request format | Stand-in | A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and `rseed`, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided |
 | Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |
 
@@ -95,7 +94,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 ## Layout
 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
-- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. `Device` derives `sk` from the seed and the Bonsai key and `r` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow, and the firmware app links the same two types.
+- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. `Device` derives `sk` from the seed and the Bonsai key and `r` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.

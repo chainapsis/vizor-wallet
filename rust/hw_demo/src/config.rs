@@ -94,22 +94,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hardware wallet",
         real: true,
-        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware demo app. It derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the phone over animated QR.",
+        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its W375 key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the phone over animated QR.",
     },
     Part {
         name: "Node",
         real: false,
         detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set and the anchors, and runs the real verifiers.",
-    },
-    Part {
-        name: "Prover key on the SD card",
-        real: false,
-        detail: "The ForgeBox reads the key switch authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key itself.",
-    },
-    Part {
-        name: "Bonsai key on the device",
-        real: false,
-        detail: "The ForgeBox derives the whole W375 key from its seed at unlock, about 6 s, keeps only the public profile, and derives the key again for every payment. A shipping device builds it once at setup, keeps the public key, k and the public top-tree hashes in flash under a MAC keyed from the seed, and derives only the part of the tree each signature needs. The demo's device code keeps no stored state, so it has nowhere to keep that record.",
     },
     Part {
         name: "Request format",

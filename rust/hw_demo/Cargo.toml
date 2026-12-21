@@ -8,7 +8,7 @@ description = "Demo of the hardware-wallet key switch: a virtual Keystone, a pho
 [features]
 default = ["std"]
 # Everything but the device core: the phone, the demo chain, the virtual Keystone,
-# the QR signer and the provers. A Keystone links the crate without it.
+# the QR signer and the provers. Without it the crate builds for `no_std`.
 std = [
     "dep:getrandom",
     "dep:serde_json",
