@@ -3962,12 +3962,6 @@ abstract class AppLocalizations {
   /// **'Pay in USDC'**
   String get homePayInUsdc;
 
-  /// Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.
-  ///
-  /// In en, this message translates to:
-  /// **'Available: {amount}'**
-  String homeQuantumSafeAvailable(String amount);
-
   /// Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title.
   ///
   /// In en, this message translates to:
@@ -14551,6 +14545,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The post-quantum vault isn\'t available for this account.'**
   String get quantumSafeStorageUnavailable;
+
+  /// Balance tooltip in the post-quantum vault while a deposit is confirming. Both amounts include the currency unit. Hidden in privacy mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Available: {available} · Confirming: {confirming}'**
+  String quantumVaultBalanceTooltip(String available, String confirming);
 
   /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets.
   ///
