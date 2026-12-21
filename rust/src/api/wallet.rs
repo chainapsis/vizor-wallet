@@ -1102,15 +1102,27 @@ pub(crate) async fn discover_used_software_accounts(
         if !private.is_available() {
             return Err(SOFTWARE_ACCOUNT_DISCOVERY_UNAVAILABLE.to_string());
         }
-        // The tip request names nothing of the wallet's.
-        let tip =
-            crate::wallet::sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-                .await
-                .map_err(|e| {
-                    log::warn!("software account discovery: could not get chain tip: {e}");
-                    SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED.to_string()
-                })?
-                .height;
+        // The tip request names nothing of the wallet's. It skips the tip cache:
+        // a cached tip can be behind a block that holds an account's only
+        // receipt.
+        let tip = async {
+            let scope = crate::wallet::sync_engine::TipRequestScope::capture();
+            let mut client = crate::wallet::sync_engine::open_lwd_channel(lightwalletd_url).await?;
+            crate::wallet::sync_engine::get_latest_block_recorded(
+                &mut client,
+                lightwalletd_url,
+                network,
+                scope,
+                || false,
+            )
+            .await
+        }
+        .await
+        .map_err(|e| {
+            log::warn!("software account discovery: could not get chain tip: {e}");
+            SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED.to_string()
+        })?
+        .height;
         return discover_privately(network, seed, birthday_height, private, tip, &[]).await;
     }
     let start_height = discovery_start_height(network, birthday_height);
@@ -2454,6 +2466,15 @@ mod tests {
         let gate = private_gate(network);
         let lwd = CapturingLwd::start_with(Vec::new(), 3_000_000, |_| {}).await;
         let url = lwd.url.clone();
+        // An older tip that another request just cached must not stand in.
+        crate::wallet::sync_engine::record_latest_block(
+            &url,
+            network,
+            zcash_client_backend::proto::service::BlockId {
+                height: 2_999_999,
+                hash: vec![0; 32],
+            },
+        );
         let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
         let addresses = keys::software_account_transparent_addresses(network, &seed, 0, 2).unwrap();
         // The service finds accounts 1 and 7.

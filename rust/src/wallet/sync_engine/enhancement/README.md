@@ -912,7 +912,9 @@ trusted, since every commit comes from the configured origin.
   mid-run, `PrivateAccountDiscovery`
   (`transparent_ledger/import_discovery.rs`) asks this service about every
   candidate through the library's `discover_active_addresses`, keeping any
-  account the public probes already found. It downloads every filter from the birthday's shard to the
+  account the public probes already found. It first waits up to two minutes for
+  the public shard map to reach the chain tip, which it reads from lightwalletd.
+  It then downloads every filter from the birthday's shard to the
   publication's end and confirms each filter match by private retrieval, so a
   filter false positive never offers an empty account; it stores nothing and
   opens no companion or wallet. The answer keeps the public batch rule (stop
