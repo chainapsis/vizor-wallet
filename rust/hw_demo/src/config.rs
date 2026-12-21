@@ -122,16 +122,6 @@ pub const PARTS: &[Part] = &[
         detail: "Requests use the demo's own encoding (HWKS) inside a zcash-pczt UR. For each JoinSplit it carries the anchor, the full input notes and each output's address, value and rseed, and the device builds the transaction from them. No PCZT format covers a JoinSplit bundle yet, so the real request's layout isn't decided.",
     },
     Part {
-        name: "ForgeBox firmware build",
-        real: false,
-        detail: "A debug cypherpunk build signed with a ForgeBox developer key. A production build would replace the ForgeBox's own bootloader. The prover's halo2 and orchard code is copied into the firmware by a script (tools/port.py), since neither builds without std.",
-    },
-    Part {
-        name: "Phone and camera link",
-        real: false,
-        detail: "The phone is this macOS app. The ForgeBox scans its request QR from the screen. On a Mac with no camera, another camera, such as an iPhone on another Mac, reads the device's reply QR and a script copies the frames into the app's debug-only bridge folder (VIZOR_E2E_QR_BRIDGE_DIR).",
-    },
-    Part {
         name: "Starting funds",
         real: false,
         detail: "The demo chain mints each wallet's first note, as an encrypted output, standing in for funds from earlier transactions.",
