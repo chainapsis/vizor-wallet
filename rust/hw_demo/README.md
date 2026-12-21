@@ -75,7 +75,7 @@ The prover used 34 KB of its 64 KB on-chip stack and witness synthesis 40 KB of 
 
 Earlier runs, on the same device:
 
-- **`acc6b409c`, before the prover walked its schedule once:** the proof took 113.8 s, 105 s of it proving. Opening the record took 1.0 s, the pairing reply 1.1 s and signing a 2x2 payment 4.6 s. Those three are still 0.8 to 1.1 s slower today. The likely reason is that `zakura-pasta-curves` has no Cortex-M assembly for its field arithmetic, which `pasta_curves` 0.6.3 has.
+- **`acc6b409c`, before the prover walked its schedule once:** the proof took 113.8 s, 105 s of it proving. Opening the record took 1.0 s, the pairing reply 1.1 s and signing a 2x2 payment 4.6 s. Those three are still 0.8 to 1.1 s slower today. The cause isn't known. `zakura-pasta-curves` lacks the Cortex-M assembly that `pasta_curves` 0.6.3 has, but on an emulated Cortex-M4 that saves only about 11% of a scalar multiplication's instructions, which is too little to explain it alone.
 - **`df1644394`, without `uninline-portable` on `zakura-pasta-curves`:** opening the record took 25.7 s, signing a 2x2 payment 49 s and a 5x5 one 69.8 s. The compiler had inlined the field arithmetic, which this device runs very slowly. `rust/apps/zcash_hw_key/Cargo.toml` in the firmware turns the feature on.
 
 The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
