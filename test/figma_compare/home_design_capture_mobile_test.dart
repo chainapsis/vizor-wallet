@@ -39,7 +39,9 @@ void main() {
         overrideConfiguration: FigmaCompareConfiguration(
           scenarioId: id,
           themeMode: theme,
-          outputPath: 'build/home-design-captures/$id-${theme.name}.png',
+          outputPath: autoUpdateGoldenFiles
+              ? 'build/home-design-captures/$id-${theme.name}.png'
+              : '',
           logicalSize: const Size(393, 852),
           pixelRatio: 2,
         ),

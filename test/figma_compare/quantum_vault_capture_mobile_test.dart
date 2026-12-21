@@ -3,7 +3,8 @@ library;
 
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_test/flutter_test.dart' show Tags;
+import 'package:flutter_test/flutter_test.dart'
+    show Tags, autoUpdateGoldenFiles;
 import 'package:zcash_wallet/figma_compare/figma_compare_configuration.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 
@@ -59,8 +60,9 @@ void main() {
         overrideConfiguration: FigmaCompareConfiguration(
           scenarioId: id,
           themeMode: theme,
-          outputPath:
-              'build/post-quantum-captures/mobile/$id-${theme.name}.png',
+          outputPath: autoUpdateGoldenFiles
+              ? 'build/post-quantum-captures/mobile/$id-${theme.name}.png'
+              : '',
           logicalSize: viewport,
           pixelRatio: 3,
         ),

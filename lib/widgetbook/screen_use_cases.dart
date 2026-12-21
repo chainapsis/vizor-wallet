@@ -9,8 +9,6 @@ import '../src/features/quantum_safe/screens/quantum_vault_screens.dart';
 import '../src/features/quantum_safe/screens/post_quantum_amount_view.dart';
 import '../src/features/quantum_safe/screens/vault_private_queries_notice.dart';
 import '../src/features/send/screens/mobile/mobile_send_status_screen.dart';
-import '../src/features/home/widgets/desktop_home_setup_carousel.dart'
-    show quantumVaultNoticeProvider;
 import '../src/core/formatting/address_display.dart' show truncatedAddress;
 import '../src/core/navigation/external_action_guard_provider.dart';
 import '../src/core/layout/mobile/mobile_adaptive_frame.dart';
@@ -832,6 +830,7 @@ Widget buildMobileSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
       ),
@@ -1209,6 +1208,7 @@ Widget _buildMobileSettingsTargetUseCase({
 }) {
   return ProviderScope(
     overrides: [
+      postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
       ),
@@ -4284,7 +4284,6 @@ Widget _buildDesktopHomeUseCase({
   SpendableWait? spendableWait,
   Widget? sendScreen,
   bool quantumSafe = false,
-  bool vaultNotice = false,
   bool? swapEnabled,
 }) {
   return ProviderScope(
@@ -4296,7 +4295,6 @@ Widget _buildDesktopHomeUseCase({
         ),
       ],
       postQuantumActiveProvider.overrideWithValue(quantumSafe),
-      if (vaultNotice) quantumVaultNoticeProvider.overrideWithValue(true),
       if (receivedSpendableWaits != null)
         activeReceivedSpendableWaitsProvider.overrideWithValue(
           receivedSpendableWaits,
@@ -7954,13 +7952,13 @@ SyncState _vaultHomeState() => _homeSyncedState(
   recentTransactions: [_homeTx(5)],
 );
 
-Widget buildDesktopHomeVaultNoticeUseCase(BuildContext context) =>
+Widget buildDesktopHomeVaultBannerUseCase(BuildContext context) =>
     _buildDesktopHomeUseCase(
       accountState: _accountsDesignState,
       syncState: _vaultHomeState(),
       migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
       zecUsdPrice: 334.96,
-      vaultNotice: true,
+      quantumSafe: true,
     );
 
 Widget buildDesktopHomeVaultBackupUseCase(BuildContext context) =>
@@ -7972,7 +7970,7 @@ Widget buildDesktopHomeVaultBackupUseCase(BuildContext context) =>
       migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
       zecUsdPrice: 334.96,
       setupPreview: true,
-      vaultNotice: true,
+      quantumSafe: true,
     );
 
 Widget buildDesktopSettingsVaultUseCase(BuildContext context) =>

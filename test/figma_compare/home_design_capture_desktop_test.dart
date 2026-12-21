@@ -4,10 +4,12 @@ library;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/widgets/app_carousel.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/figma_compare/figma_compare_configuration.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import '../support/test_l10n.dart';
 import 'figma_compare_capture_support.dart';
 
 void main() {
@@ -16,6 +18,8 @@ void main() {
     'desktop-home-quantum-safe',
     'desktop-home-pq-empty-design',
     'desktop-home-recent-activity-design',
+    'qv-home',
+    'qv-home-backup',
   ]) {
     for (final theme in [ThemeMode.light, ThemeMode.dark]) {
       runFigmaCompareCaptureTest(
@@ -67,15 +71,31 @@ void main() {
             find.byKey(const ValueKey('home_nu8_background')),
             id.contains('-nu7-') ? findsNothing : findsOneWidget,
           );
+          final banner = find.byKey(const ValueKey('post_quantum_home_banner'));
           expect(
-            find.byKey(const ValueKey('post_quantum_home_banner')),
-            id.contains('-pq-empty-') ? findsOneWidget : findsNothing,
+            banner,
+            id.contains('-pq-empty-') || id.startsWith('qv-home')
+                ? findsOneWidget
+                : findsNothing,
           );
+          if (id == 'qv-home-backup') {
+            final carousel = find.byType(AppCarousel);
+            expect(
+              tester.widget<AppCarousel>(carousel).items.single.title,
+              testL10n.homeSetupBackupTitle,
+            );
+            expect(
+              tester.getBottomLeft(banner).dy,
+              lessThanOrEqualTo(tester.getTopLeft(carousel).dy),
+            );
+          }
         },
         overrideConfiguration: FigmaCompareConfiguration(
           scenarioId: id,
           themeMode: theme,
-          outputPath: 'build/home-design-captures/$id-${theme.name}.png',
+          outputPath: autoUpdateGoldenFiles
+              ? 'build/home-design-captures/$id-${theme.name}.png'
+              : '',
           logicalSize: const Size(1080, 720),
           pixelRatio: 2,
         ),
