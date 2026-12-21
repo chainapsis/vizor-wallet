@@ -96,7 +96,7 @@ the define cannot vary per test. Mobile-UI tests are opt-in via the
 `mobile` tag:
 
 - A test file that asserts mobile-mode UI MUST start with
-  `@Tags(['mobile'])`.
+  `@Tags(['mobile'])` or `@Tags(['mobile', 'figma-capture'])` for capture tests.
 - `dart_test.yaml` marks the `mobile` tag as skipped by default, so the
   plain desktop lane (`fvm flutter test`, no flags) never runs them —
   they report as skipped with the mobile-lane command as the reason.
@@ -107,6 +107,14 @@ the define cannot vary per test. Mobile-UI tests are opt-in via the
   set). Note `--run-skipped` lifts every skip inside the selected
   tests, so don't use `skip:` to park a broken mobile test — comment it
   out or fix it.
+- The normal mobile lane also runs tests tagged with both `mobile` and
+  `figma-capture`. They must render and run their widget assertions on a
+  clean checkout without reading or writing capture PNGs. For generated
+  captures, pass `outputPath: autoUpdateGoldenFiles ? path : ''` to
+  `FigmaCompareConfiguration` so only explicit `--update-goldens` runs
+  export PNGs. Keep `runFigmaCompareCaptureTest` and its `beforeCapture`
+  checks active in both modes. See
+  `test/figma_compare/home_design_capture_mobile_test.dart`.
 - `test/mobile_lane_sanity_test.dart` (tagged `mobile`) asserts the
   define, so a mobile-lane run missing `--dart-define` fails loudly by
   name instead of as confusing metric mismatches.
