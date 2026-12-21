@@ -44,7 +44,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the phone verifies with the same key. The virtual Keystone and the simulator prove it on the Mac with orchard's prover.",
+        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the phone verifies with the same key.",
     },
     Part {
         name: "Key switch validity ZKP",
@@ -92,19 +92,14 @@ pub const PARTS: &[Part] = &[
         detail: "Alice is a software wallet. She pays the pre-switch address with the spending-key JoinSplit, the pinned Recovery key, and the node verifies it.",
     },
     Part {
-        name: "Hardware wallet (ForgeBox)",
+        name: "Hardware wallet",
         real: true,
-        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware demo app. It derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. Requests and replies are the same bytes as with the virtual one, as animated QR in zcash-pczt URs.",
+        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware demo app. It derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the phone over animated QR.",
     },
     Part {
         name: "Node",
         real: false,
         detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set and the anchors, and runs the real verifiers.",
-    },
-    Part {
-        name: "Hardware wallet (default)",
-        real: false,
-        detail: "A virtual Keystone runs the same device code in the app, so the demo works with no device. The Keystone simulator runs the firmware demo app on the Mac. Both prove the key switch with orchard's prover rather than the device's.",
     },
     Part {
         name: "Prover key on the SD card",
