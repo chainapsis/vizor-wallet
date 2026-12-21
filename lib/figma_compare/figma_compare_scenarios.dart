@@ -3626,28 +3626,20 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-home',
-    description: 'Quantum vault v2: Home with the vault notice, breakdown open',
-    builder: buildDesktopHomeVaultNoticeUseCase,
+    description: 'Home with the Post-quantum vault banner',
+    builder: buildDesktopHomeVaultBannerUseCase,
     renderShadows: true,
     platform: TargetPlatform.macOS,
     allowPointer: true,
   ),
   FigmaCompareScenario(
     id: 'qv-home-backup',
-    description: 'Quantum vault v2: Home carousel, backup notice first',
+    description:
+        'Home with the Post-quantum vault banner above the backup reminder',
     builder: buildDesktopHomeVaultBackupUseCase,
     renderShadows: true,
     platform: TargetPlatform.macOS,
     allowPointer: true,
-  ),
-  FigmaCompareScenario(
-    id: 'qv-home-backup-vault',
-    description: 'Quantum vault v2: Home carousel, vault notice second',
-    builder: buildDesktopHomeVaultBackupUseCase,
-    renderShadows: true,
-    platform: TargetPlatform.macOS,
-    allowPointer: true,
-    tapBeforeCaptureKeys: ['app_carousel_indicator_1'],
   ),
   FigmaCompareScenario(
     id: 'qv-settings',
