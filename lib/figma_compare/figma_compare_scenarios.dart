@@ -2641,6 +2641,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'mobile-settings-secret-passphrase-reveal',
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_seed_phrase_biometric_footer'],
     description: 'Mobile recovery with BIP39 passphrase and birthday',
     builder: buildMobileSettingsSecretPassphraseRevealUseCase,
     desktop: false,
@@ -2655,6 +2657,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'mobile-settings-secret-passphrase-reveal-large-text',
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_seed_phrase_biometric_footer'],
     description: 'Mobile recovery information at 200 percent text size',
     builder: buildMobileSettingsSecretPassphraseRevealLargeTextUseCase,
     scrollToEnd: true,

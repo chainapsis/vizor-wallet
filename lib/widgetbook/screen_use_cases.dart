@@ -832,6 +832,7 @@ Widget buildMobileSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
       ),
@@ -1209,6 +1210,7 @@ Widget _buildMobileSettingsTargetUseCase({
 }) {
   return ProviderScope(
     overrides: [
+      postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
       ),

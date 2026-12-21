@@ -1,7 +1,45 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+
+/// The desktop sidebar reads GoRouterState. Keep the route and container
+/// mounted as the test swaps the signing or pairing screen for a placeholder.
+Widget Function(Widget) routedPaymentUriSurfaceHost(
+  ProviderContainer container,
+) {
+  final body = ValueNotifier<Widget>(const SizedBox.shrink());
+  addTearDown(body.dispose);
+  final router = GoRouter(
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => ValueListenableBuilder<Widget>(
+          valueListenable: body,
+          builder: (_, child, _) => Scaffold(body: child),
+        ),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  final app = UncontrolledProviderScope(
+    container: container,
+    child: AppTheme(
+      data: AppThemeData.dark,
+      child: MaterialApp.router(
+        localizationsDelegates: appLocalizationsDelegates,
+        routerConfig: router,
+      ),
+    ),
+  );
+  return (child) {
+    body.value = child;
+    return app;
+  };
+}
 
 /// Asserts that [surface] holds `externalActionGuardProvider` for exactly as
 /// long as it is mounted: the count is 1 while it is up and back to 0 once it

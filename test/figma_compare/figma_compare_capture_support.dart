@@ -226,6 +226,12 @@ void runFigmaCompareCaptureTest({
         await tester.pump(const Duration(milliseconds: 400));
       }
 
+      if (scenario.id.startsWith('mobile-settings-secret-passphrase-reveal')) {
+        // The passcode gate can itself scroll at large text sizes. Verify
+        // the preview completed its mock biometric check before scrolling.
+        expect(find.byKey(const ValueKey('mobile_seed_copy')), findsOneWidget);
+      }
+
       if (scenario.scrollToEnd) {
         final scrollable = find.byType(Scrollable);
         expect(scrollable, findsOneWidget);
