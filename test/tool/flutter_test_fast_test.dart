@@ -279,6 +279,55 @@ void main() => registerGiftCardAmountCurrencyChecks(mobile: true);
       expect(src, contains("@Tags(['mobile'])"));
       expect(src, contains('shared_preferences/shared_preferences.dart'));
       expect(src, contains('SharedPreferences.setMockInitialValues'));
+      expect(src, contains("}, tags: <String>['mobile']);"));
+    });
+
+    test('preserves each bundled file tags on its enclosing group', () {
+      final desktopTagged = FastTestFile(
+        relPath: 'test/core/widgets/app_pane_modal_focus_test.dart',
+        tags: const {'desktop'},
+        bytes: 100,
+        estimatedTests: 2,
+        loadsRealFonts: false,
+        mocksSharedPreferences: false,
+        leaksSurfaceSize: false,
+        mustIsolate: false,
+        heavyStandalone: false,
+        isLoopGenerated: false,
+      );
+      final untagged = FastTestFile(
+        relPath: 'test/core/untagged_test.dart',
+        tags: const {},
+        bytes: 100,
+        estimatedTests: 1,
+        loadsRealFonts: false,
+        mocksSharedPreferences: false,
+        leaksSurfaceSize: false,
+        mustIsolate: false,
+        heavyStandalone: false,
+        isLoopGenerated: false,
+      );
+
+      final src = renderShardSource(
+        [desktopTagged, untagged],
+        'desktop',
+        resetSharedPreferences: false,
+      );
+      expect(
+        src,
+        contains(
+          "import 'package:test_api/scaffolding.dart' as test_scaffolding;",
+        ),
+      );
+      expect(
+        src,
+        contains(
+          "test_scaffolding.group('test/core/widgets/app_pane_modal_focus_test.dart', () {",
+        ),
+      );
+      expect(src, contains("}, tags: <String>['desktop']);"));
+      expect(src, contains("  group('test/core/untagged_test.dart', () {"));
+      expect(src, contains('    t1.main();\n  });'));
     });
   });
 

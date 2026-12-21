@@ -582,6 +582,7 @@ String renderShardSource(
   String lane, {
   required bool resetSharedPreferences,
 }) {
+  final hasTaggedFiles = files.any((f) => f.tags.isNotEmpty);
   final buf = StringBuffer();
   if (lane == 'mobile') {
     buf.writeln("@Tags(['mobile'])");
@@ -589,11 +590,19 @@ String renderShardSource(
     buf.writeln();
   }
   buf.writeln('// Generated temporary test bundle — safe to delete.');
+  if (hasTaggedFiles) {
+    buf.writeln('// ignore_for_file: depend_on_referenced_packages');
+  }
   buf.writeln("import 'dart:io' show HttpOverrides;");
   buf.writeln(
     "import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;",
   );
   buf.writeln("import 'package:flutter_test/flutter_test.dart';");
+  if (hasTaggedFiles) {
+    buf.writeln(
+      "import 'package:test_api/scaffolding.dart' as test_scaffolding;",
+    );
+  }
   if (resetSharedPreferences) {
     buf.writeln("import 'package:shared_preferences/shared_preferences.dart';");
   }
@@ -609,7 +618,12 @@ String renderShardSource(
   buf.writeln('void main() {');
   for (var i = 0; i < files.length; i++) {
     final label = files[i].relPath.replaceAll("'", r"\'");
-    buf.writeln("  group('$label', () {");
+    final sortedTags = files[i].tags.toList()..sort();
+    final groupFn = sortedTags.isEmpty ? 'group' : 'test_scaffolding.group';
+    final tagsArg = sortedTags.isEmpty
+        ? ''
+        : ", tags: <String>[${sortedTags.map((t) => "'${t.replaceAll("'", r"\'")}'").join(', ')}]";
+    buf.writeln("  $groupFn('$label', () {");
     buf.writeln('    tearDownAll(() {');
     if (resetSharedPreferences) {
       buf.writeln(
@@ -629,7 +643,7 @@ String renderShardSource(
     buf.writeln('      } catch (_) {}');
     buf.writeln('    });');
     buf.writeln('    t$i.main();');
-    buf.writeln('  });');
+    buf.writeln('  }$tagsArg);');
   }
   buf.writeln('}');
   return buf.toString();
