@@ -46,7 +46,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-The firmware takes the same requests (`HWKS` version 4) at both JoinSplit sizes from commit `7d4cd42b2` on, and carries the same prover as this build from `df1644394` on. An image older than `7d4cd42b2` reads version 3 and refuses this build's requests, so flash a newer one first.
+The firmware takes the same requests (`HWKS` version 4) at both JoinSplit sizes from commit `7d4cd42b2` on, and carries the same prover as this build from `cfb5419ee` on. An image older than `7d4cd42b2` reads version 3 and refuses this build's requests, so flash a newer one first.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -58,24 +58,27 @@ The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypher
 - **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from halo2's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
 - **Prover key.** The key (266 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
 
-On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured on that first run:
+On a ForgeBox the whole flow ran on firmware `cfb5419ee`: pairing, the key switch, both 2x2 payments with the late note in between, and a 5x5 payment. The node accepted every transaction. Measured on that run:
 
 | Step | Time |
 | --- | --- |
-| First unlock after flashing: build and store the key record | 8.5 s, 5.9 s of it building the W375 key |
-| Each later unlock: read the record and check its MAC | 2.4 s: 1.4 s reading the seed, 1.0 s opening the record |
-| Pairing reply, restoring the key included | 1.1 s |
-| Key switch proof | 113 s: 1.5 s loading the key from flash, 6.9 s witness synthesis, 104 s proving |
-| Key switch, from showing the request to the reply's first frame | 2 min 20 s |
-| Scanning the key switch reply, the 60 KB proof | 2 min 23 s |
-| Signing a payment, restoring the key included | 4.5 to 4.8 s |
-| A payment, from showing the request to the reply scanned | 57 s to 1 min 28 s |
+| First unlock after flashing onto a new seed: build and store the key record (an earlier image) | 8.5 s, 5.9 s of it building the W375 key |
+| Each later unlock: read the record and check its MAC | 3.2 s: 1.4 s reading the seed, 1.8 s opening the record |
+| Pairing reply, restoring the key included | 1.9 s |
+| Key switch proof | 93.3 s: 1.6 s loading the key from flash, 7.5 s witness synthesis, 84.3 s proving |
+| Key switch, from showing the request to the reply's first frame | 3 min 49 s |
+| Scanning the key switch reply, the 60 KB proof | 4 min 31 s, against 2 min 23 s and 2 min 37 s on earlier runs |
+| Signing a payment, restoring the key included | 5.7 s for 2x2, 8.3 s for 5x5 |
+| A payment, from showing the request to the reply scanned | 52 to 59 s for 2x2, 1 min 11 s for 5x5 |
 
-The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack.
+The prover used 34 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.85 MB free at its lowest.
 
-That run's firmware carried a copy of the prover. The firmware now takes it from halo2 and orchard as dependencies, and a second run on that build matched within 1%: the proof took 113.8 s (7.2 s synthesis, 105 s proving), and both stacks moved by under 1 KB. The key switch reply took 2 min 31 s to show and 2 min 37 s to scan. The image's code is 45 KB larger, because the compiler inlines across crates differently.
+Earlier runs, on the same device:
 
-Before both, a demo firmware read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
+- **`acc6b409c`, before the prover walked its schedule once:** the proof took 113.8 s, 105 s of it proving. Opening the record took 1.0 s, the pairing reply 1.1 s and signing a 2x2 payment 4.6 s. Those three are still 0.8 to 1.1 s slower today. The likely reason is that `zakura-pasta-curves` has no Cortex-M assembly for its field arithmetic, which `pasta_curves` 0.6.3 has.
+- **`df1644394`, without `uninline-portable` on `zakura-pasta-curves`:** opening the record took 25.7 s, signing a 2x2 payment 49 s and a 5x5 one 69.8 s. The compiler had inlined the field arithmetic, which this device runs very slowly. `rust/apps/zcash_hw_key/Cargo.toml` in the firmware turns the feature on.
+
+The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
 ## Test
 
