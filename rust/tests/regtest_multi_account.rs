@@ -1,11 +1,11 @@
 mod common;
 
 use common::{
-    add_account_with_birthday, create_wallet, create_wallet_with_birthday, current_tip_height,
-    ensure_regtest_up, exclusive_regtest, fund_wallet, get_balance, get_transaction_history,
-    has_pending_scan_below, history_txids, inject_orphaned_historic_below,
-    inject_orphaned_scanned_below, list_accounts, min_account_birthday, mine_blocks,
-    positive_history_count, sync_wallet, unique_account_uuids,
+    add_account_with_birthday, assert_confirmed_receives, create_wallet,
+    create_wallet_with_birthday, current_tip_height, ensure_regtest_up, exclusive_regtest,
+    fund_spendable, get_balance, get_transaction_history, has_pending_scan_below, history_txids,
+    inject_orphaned_historic_below, inject_orphaned_scanned_below, list_accounts,
+    min_account_birthday, mine_blocks, positive_history_count, sync_wallet, unique_account_uuids,
 };
 
 /// VZR-89 rescue path: a wallet already stuck by a PRE-FIX account deletion
@@ -19,7 +19,7 @@ use common::{
 /// sync entry point and assert it is pruned. The on-delete prevention path is
 /// covered by the in-crate unit tests.
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn sync_start_rescues_wallet_stuck_by_orphaned_historical_scan_range() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -28,7 +28,7 @@ fn sync_start_rescues_wallet_stuck_by_orphaned_historical_scan_range() {
     let birthday = current_tip_height();
     let (main_dir, wallet) = create_wallet_with_birthday("Primary", Some(birthday));
     let main_db = main_dir.path().join("zcash_wallet.db");
-    fund_wallet(&wallet.unified_address, "1.0");
+    fund_spendable(&wallet.unified_address, 100_000_000);
     mine_blocks(10);
     sync_wallet(&main_db);
 
@@ -85,7 +85,7 @@ fn sync_start_rescues_wallet_stuck_by_orphaned_historical_scan_range() {
 /// then drive the real sync entry point: without the fix `sync_wallet` errors
 /// at completion and panics; with the fix it completes.
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn sync_completes_when_deleted_account_left_scanned_range_below_birthday() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -93,7 +93,7 @@ fn sync_completes_when_deleted_account_left_scanned_range_below_birthday() {
     let birthday = current_tip_height();
     let (main_dir, wallet) = create_wallet_with_birthday("Primary", Some(birthday));
     let main_db = main_dir.path().join("zcash_wallet.db");
-    fund_wallet(&wallet.unified_address, "1.0");
+    fund_spendable(&wallet.unified_address, 100_000_000);
     mine_blocks(10);
     sync_wallet(&main_db);
 
@@ -130,7 +130,7 @@ fn sync_completes_when_deleted_account_left_scanned_range_below_birthday() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn adding_second_account_after_tip_sync_recovers_historical_and_future_funds() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -138,7 +138,7 @@ fn adding_second_account_after_tip_sync_recovers_historical_and_future_funds() {
     let (main_dir, first_wallet) = create_wallet("Primary");
     let main_db = main_dir.path().join("zcash_wallet.db");
 
-    fund_wallet(&first_wallet.unified_address, "1.1");
+    fund_spendable(&first_wallet.unified_address, 110_000_000);
     sync_wallet(&main_db);
     let first_before = get_balance(&main_db, &first_wallet.account_uuid);
     assert!(
@@ -149,7 +149,7 @@ fn adding_second_account_after_tip_sync_recovers_historical_and_future_funds() {
 
     let historical_birthday = current_tip_height();
     let (_external_dir, external_wallet) = create_wallet("Secondary Source");
-    fund_wallet(&external_wallet.unified_address, "0.7");
+    let mut second_txids = fund_spendable(&external_wallet.unified_address, 70_000_000);
     mine_blocks(20);
 
     sync_wallet(&main_db);
@@ -183,8 +183,8 @@ fn adding_second_account_after_tip_sync_recovers_historical_and_future_funds() {
         "adding a second account must not disturb the first account balance"
     );
 
-    fund_wallet(&first_wallet.unified_address, "0.4");
-    fund_wallet(&second_account.unified_address, "0.6");
+    fund_spendable(&first_wallet.unified_address, 40_000_000);
+    second_txids.extend(fund_spendable(&second_account.unified_address, 60_000_000));
 
     sync_wallet(&main_db);
 
@@ -203,19 +203,11 @@ fn adding_second_account_after_tip_sync_recovers_historical_and_future_funds() {
     );
 
     let second_history = get_transaction_history(&main_db, &second_account.account_uuid);
-    let inbound_count = second_history
-        .iter()
-        .filter(|tx| tx.account_balance_delta > 0)
-        .count();
-    assert!(
-        inbound_count >= 2,
-        "second account should show both historical and new inbound transactions, got {}",
-        inbound_count
-    );
+    assert_confirmed_receives(&second_history, &second_txids);
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn late_added_account_with_tip_birthday_still_recovers_historical_funds() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -225,7 +217,7 @@ fn late_added_account_with_tip_birthday_still_recovers_historical_funds() {
     sync_wallet(&main_db);
 
     let (_external_dir, external_wallet) = create_wallet("Future Birthday Source");
-    fund_wallet(&external_wallet.unified_address, "0.9");
+    fund_spendable(&external_wallet.unified_address, 90_000_000);
     mine_blocks(12);
     let too_new_birthday = current_tip_height();
 
@@ -243,7 +235,7 @@ fn late_added_account_with_tip_birthday_still_recovers_historical_funds() {
         "account added at tip birthday should still recover historical funds in the current add_account flow"
     );
 
-    fund_wallet(&second_account.unified_address, "0.5");
+    fund_spendable(&second_account.unified_address, 50_000_000);
     sync_wallet(&main_db);
 
     let after_balance = get_balance(&main_db, &second_account.account_uuid);
@@ -259,7 +251,7 @@ fn late_added_account_with_tip_birthday_still_recovers_historical_funds() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn two_new_accounts_added_before_single_sync_are_both_recovered() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -272,8 +264,8 @@ fn two_new_accounts_added_before_single_sync_are_both_recovered() {
     let (_second_source_dir, second_source_wallet) = create_wallet("Second Source");
     let (_third_source_dir, third_source_wallet) = create_wallet("Third Source");
 
-    fund_wallet(&second_source_wallet.unified_address, "0.8");
-    fund_wallet(&third_source_wallet.unified_address, "0.6");
+    fund_spendable(&second_source_wallet.unified_address, 80_000_000);
+    fund_spendable(&third_source_wallet.unified_address, 60_000_000);
     mine_blocks(15);
 
     let second_account = add_account_with_birthday(
@@ -312,15 +304,15 @@ fn two_new_accounts_added_before_single_sync_are_both_recovered() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn existing_account_history_is_unchanged_when_new_account_is_added() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
 
     let (main_dir, first_wallet) = create_wallet("Primary");
     let main_db = main_dir.path().join("zcash_wallet.db");
-    fund_wallet(&first_wallet.unified_address, "0.5");
-    fund_wallet(&first_wallet.unified_address, "0.4");
+    fund_spendable(&first_wallet.unified_address, 50_000_000);
+    fund_spendable(&first_wallet.unified_address, 40_000_000);
     sync_wallet(&main_db);
 
     let first_history_before = get_transaction_history(&main_db, &first_wallet.account_uuid);
@@ -329,7 +321,7 @@ fn existing_account_history_is_unchanged_when_new_account_is_added() {
 
     let birthday = current_tip_height();
     let (_external_dir, external_wallet) = create_wallet("Secondary Source");
-    fund_wallet(&external_wallet.unified_address, "0.7");
+    fund_spendable(&external_wallet.unified_address, 70_000_000);
     mine_blocks(12);
 
     let second_account = add_account_with_birthday(
@@ -360,7 +352,7 @@ fn existing_account_history_is_unchanged_when_new_account_is_added() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn multi_account_sync_keeps_balances_isolated_per_account() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -377,39 +369,29 @@ fn multi_account_sync_keeps_balances_isolated_per_account() {
         Some(birthday),
     );
 
-    fund_wallet(&first_wallet.unified_address, "0.55");
-    fund_wallet(&second_account.unified_address, "0.85");
+    let first_txids = fund_spendable(&first_wallet.unified_address, 55_000_000);
+    let second_txids = fund_spendable(&second_account.unified_address, 85_000_000);
     sync_wallet(&main_db);
 
-    let first_balance = get_balance(&main_db, &first_wallet.account_uuid);
-    let second_balance = get_balance(&main_db, &second_account.account_uuid);
-    assert!(
-        first_balance.spendable >= 55_000_000 && first_balance.spendable < 85_000_000,
-        "first account balance should reflect only first-account funding, got {}",
-        first_balance.spendable
-    );
-    assert!(
-        second_balance.spendable >= 85_000_000,
-        "second account balance should reflect only second-account funding, got {}",
-        second_balance.spendable
-    );
-
-    let first_history = get_transaction_history(&main_db, &first_wallet.account_uuid);
-    let second_history = get_transaction_history(&main_db, &second_account.account_uuid);
-    assert_eq!(
-        positive_history_count(&first_history),
-        1,
-        "first account should record exactly one inbound transaction"
-    );
-    assert_eq!(
-        positive_history_count(&second_history),
-        1,
-        "second account should record exactly one inbound transaction"
-    );
+    // Zebra pays multiple coinbases, so the requested minima need not equal
+    // the credited amounts. Check each balance against its own receipts.
+    for (account, txids, minimum) in [
+        (&first_wallet.account_uuid, first_txids, 55_000_000),
+        (&second_account.account_uuid, second_txids, 85_000_000),
+    ] {
+        let history = get_transaction_history(&main_db, account);
+        assert_confirmed_receives(&history, &txids);
+        let credited: u64 = history
+            .iter()
+            .filter_map(|tx| u64::try_from(tx.account_balance_delta).ok())
+            .sum();
+        assert!(credited >= minimum);
+        assert_eq!(get_balance(&main_db, account).spendable, credited);
+    }
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn repeated_sync_is_idempotent_for_multi_account_wallet() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -425,8 +407,8 @@ fn repeated_sync_is_idempotent_for_multi_account_wallet() {
         Some(birthday),
     );
 
-    fund_wallet(&first_wallet.unified_address, "0.45");
-    fund_wallet(&second_account.unified_address, "0.65");
+    fund_spendable(&first_wallet.unified_address, 45_000_000);
+    fund_spendable(&second_account.unified_address, 65_000_000);
     sync_wallet(&main_db);
 
     let first_balance_before = get_balance(&main_db, &first_wallet.account_uuid);

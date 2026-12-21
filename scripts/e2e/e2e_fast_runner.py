@@ -78,6 +78,52 @@ SCENARIOS: dict[str, ScenarioSpec] = {
     ),
 }
 
+RUST_CASES: dict[str, tuple[str, str]] = {
+    "rust.send.basic": ("regtest_send", "funded_wallet_can_send_to_second_wallet"),
+    "rust.send.second-account": ("regtest_send", "imported_second_account_can_send_using_its_own_seed"),
+    "rust.receive.sync": ("regtest_receive_sync", "create_wallet_receives_funds_and_syncs_balance"),
+    "rust.import.historical-birthday": (
+        "regtest_import",
+        "import_wallet_with_historical_birthday_recovers_existing_funds",
+    ),
+    "rust.import.future-birthday": (
+        "regtest_import",
+        "import_wallet_with_future_birthday_does_not_rescan_old_receive",
+    ),
+    "rust.multi-account.orphaned-range": (
+        "regtest_multi_account",
+        "sync_start_rescues_wallet_stuck_by_orphaned_historical_scan_range",
+    ),
+    "rust.multi-account.deleted-range": (
+        "regtest_multi_account",
+        "sync_completes_when_deleted_account_left_scanned_range_below_birthday",
+    ),
+    "rust.multi-account.late-add-history-future": (
+        "regtest_multi_account",
+        "adding_second_account_after_tip_sync_recovers_historical_and_future_funds",
+    ),
+    "rust.multi-account.tip-birthday-history": (
+        "regtest_multi_account",
+        "late_added_account_with_tip_birthday_still_recovers_historical_funds",
+    ),
+    "rust.multi-account.two-before-sync": (
+        "regtest_multi_account",
+        "two_new_accounts_added_before_single_sync_are_both_recovered",
+    ),
+    "rust.multi-account.preserve-history": (
+        "regtest_multi_account",
+        "existing_account_history_is_unchanged_when_new_account_is_added",
+    ),
+    "rust.multi-account.isolated-balances": (
+        "regtest_multi_account",
+        "multi_account_sync_keeps_balances_isolated_per_account",
+    ),
+    "rust.multi-account.idempotent-sync": (
+        "regtest_multi_account",
+        "repeated_sync_is_idempotent_for_multi_account_wallet",
+    ),
+}
+
 DISALLOWED_PROXY_PATTERNS = ("preset", "fallback")
 
 
@@ -629,6 +675,101 @@ def run_legacy_suite(
     }
 
 
+def build_rust_test_binaries(targets: set[str], *, quiet: bool) -> tuple[dict[str, str], float]:
+    """Build all requested Rust regtest binaries in a single cargo invocation."""
+    t0 = time.monotonic()
+    cmd = [
+        *_quiet_prefix(quiet),
+        "cargo",
+        "build",
+        "--locked",
+        "--manifest-path",
+        "rust/Cargo.toml",
+        "--features",
+        "regtest-tests",
+        "--message-format=json-render-diagnostics",
+    ]
+    for target in sorted(targets):
+        cmd.extend(["--test", target])
+    output = subprocess.check_output(cmd, cwd=ROOT, env=_base_env(quiet), text=True)
+    elapsed = round(time.monotonic() - t0, 3)
+    binaries: dict[str, str] = {}
+    for line in output.splitlines():
+        item = json.loads(line)
+        if item.get("executable") and item["target"]["name"] in targets:
+            binaries[item["target"]["name"]] = item["executable"]
+    missing = targets - set(binaries)
+    if missing:
+        raise RuntimeError(f"Cargo did not produce test binaries: {sorted(missing)}")
+    return binaries, elapsed
+
+
+def run_rust_suite(
+    *,
+    case_names: list[str],
+    backends: list[str],
+    quiet: bool,
+) -> dict[str, object]:
+    session_dir = ROOT / ".regtest-logs" / f"suite-rust-{uuid.uuid4().hex[:10]}"
+    session_dir.mkdir(mode=0o700, parents=True)
+    t_suite = time.monotonic()
+
+    funder: str | None = None
+    funder_build_s = 0.0
+    if "zakura" in backends:
+        funder, funder_build_s = build_funder(quiet=quiet)
+
+    targets = {RUST_CASES[name][0] for name in case_names}
+    binaries, rust_build_s = build_rust_test_binaries(targets, quiet=quiet)
+    print(f"[rust] built {len(binaries)} test bin(s) in {rust_build_s}s", flush=True)
+
+    results: list[dict[str, object]] = []
+    for backend_name in backends:
+        backend = BACKENDS[backend_name]
+        for case_name in case_names:
+            target, test_fn = RUST_CASES[case_name]
+            case_dir = session_dir / f"{backend_name}-{case_name.replace('.', '_')}"
+            case_dir.mkdir(mode=0o700, parents=True)
+            timings: dict[str, float] = {}
+            t_case = time.monotonic()
+            print(f"[rust] running {case_name} on {backend_name} ({case_dir})", flush=True)
+            with chain(backend, case_dir, timings=timings) as endpoints:
+                env = _base_env(quiet)
+                env.update(endpoints)
+                if funder is not None:
+                    env["VIZOR_E2E_FUNDER"] = funder
+                test_s, _ = run_logged_command(
+                    [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
+                    case_dir / "wallet.log",
+                    env=env,
+                    timeout=600,
+                    success_markers=("test result: ok. 1 passed;",),
+                )
+                timings["test_run_s"] = test_s
+            timings["case_total_s"] = round(time.monotonic() - t_case, 3)
+            print(
+                f"[rust] PASS {case_name} ({backend_name}) "
+                f"test_run={timings['test_run_s']}s case_total={timings['case_total_s']}s",
+                flush=True,
+            )
+            results.append(
+                {
+                    "scenario": case_name,
+                    "backend": backend_name,
+                    "log_dir": str(case_dir),
+                    "timings": timings,
+                }
+            )
+
+    return {
+        "mode": "rust",
+        "funder_build_s": funder_build_s,
+        "rust_build_s": rust_build_s,
+        "cases": results,
+        "suite_total_s": round(time.monotonic() - t_suite, 3),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -667,7 +808,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.list:
-        print(*SCENARIOS.keys(), sep="\n")
+        print(*RUST_CASES.keys(), *SCENARIOS.keys(), sep="\n")
         return 0
 
     backends = [b.strip() for b in args.backends.split(",") if b.strip()]
@@ -675,28 +816,61 @@ def main(argv: list[str] | None = None) -> int:
         if b not in BACKENDS:
             raise SystemExit(f"unknown backend: {b} (expected one of {', '.join(BACKENDS)})")
 
-    selected: list[ScenarioSpec] = []
+    # Expand convenience group prefixes ("rust", "rust.multi-account", "flutter.macos").
+    expanded: list[str] = []
     for name in args.scenarios:
-        if name not in SCENARIOS:
-            raise SystemExit(f"unknown scenario: {name} (expected one of {', '.join(SCENARIOS)})")
-        selected.append(SCENARIOS[name])
+        if name == "rust":
+            expanded.extend(RUST_CASES.keys())
+        elif name == "rust.multi-account":
+            expanded.extend(k for k in RUST_CASES if k.startswith("rust.multi-account."))
+        elif name == "flutter.macos":
+            expanded.extend(k for k in SCENARIOS if k.startswith("flutter.macos."))
+        else:
+            expanded.append(name)
 
-    if args.mode == "prebuilt":
-        report = run_prebuilt_suite(
-            scenarios=selected,
-            backends=backends,
-            lane=args.lane,
-            quiet=args.quiet,
-            force_build=args.force_build,
-            skip_build=args.skip_build,
-            keep_override=args.keep_override,
+    rust_selected = [n for n in expanded if n in RUST_CASES]
+    flutter_selected: list[ScenarioSpec] = []
+    for name in expanded:
+        if name in RUST_CASES:
+            continue
+        if name not in SCENARIOS:
+            raise SystemExit(
+                f"unknown scenario: {name} (expected one of {', '.join([*RUST_CASES, *SCENARIOS])})"
+            )
+        flutter_selected.append(SCENARIOS[name])
+
+    sections: list[dict[str, object]] = []
+    if rust_selected:
+        sections.append(
+            run_rust_suite(
+                case_names=rust_selected,
+                backends=backends,
+                quiet=args.quiet,
+            )
         )
-    else:
-        report = run_legacy_suite(
-            scenarios=selected,
-            backends=backends,
-            quiet=args.quiet,
-        )
+    if flutter_selected:
+        if args.mode == "prebuilt":
+            sections.append(
+                run_prebuilt_suite(
+                    scenarios=flutter_selected,
+                    backends=backends,
+                    lane=args.lane,
+                    quiet=args.quiet,
+                    force_build=args.force_build,
+                    skip_build=args.skip_build,
+                    keep_override=args.keep_override,
+                )
+            )
+        else:
+            sections.append(
+                run_legacy_suite(
+                    scenarios=flutter_selected,
+                    backends=backends,
+                    quiet=args.quiet,
+                )
+            )
+
+    report: dict[str, object] = sections[0] if len(sections) == 1 else {"suites": sections}
 
     rendered = json.dumps(report, indent=2)
     print(rendered, flush=True)

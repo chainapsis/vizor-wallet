@@ -1,10 +1,10 @@
 mod common;
 
 use common::{
-    create_wallet, current_tip_height, ensure_regtest_up, exclusive_regtest, fund_wallet,
-    get_balance, get_transaction_history, history_txids, import_wallet_with_birthday,
-    import_wallet_with_passphrase_and_birthday, list_accounts, mine_blocks, positive_history_count,
-    sync_wallet,
+    assert_confirmed_receives, create_wallet, current_tip_height, ensure_regtest_up,
+    exclusive_regtest, fund_spendable, fund_wallet, get_balance, get_transaction_history,
+    history_txids, import_wallet_with_birthday, import_wallet_with_passphrase_and_birthday,
+    list_accounts, mine_blocks, positive_history_count, sync_wallet,
 };
 use zcash_keys::keys::{ReceiverRequirement, UnifiedAddressRequest, UnifiedSpendingKey};
 use zcash_protocol::consensus::{BlockHeight, NetworkType, NetworkUpgrade, Parameters};
@@ -110,7 +110,7 @@ fn bip39_passphrase_import_recovers_funds_sent_to_independently_derived_address(
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd services"]
 fn import_wallet_with_historical_birthday_recovers_existing_funds() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -118,7 +118,7 @@ fn import_wallet_with_historical_birthday_recovers_existing_funds() {
     let historical_birthday = current_tip_height();
     let (_source_dir, source_wallet) = create_wallet("Import Source");
 
-    fund_wallet(&source_wallet.unified_address, "1.4");
+    let txids = fund_spendable(&source_wallet.unified_address, 140_000_000);
     mine_blocks(15);
 
     let (imported_dir, imported_wallet) = import_wallet_with_birthday(
@@ -146,20 +146,21 @@ fn import_wallet_with_historical_birthday_recovers_existing_funds() {
     assert_eq!(accounts[0].uuid, imported_wallet.account_uuid);
 
     let history = get_transaction_history(&imported_db, &imported_wallet.account_uuid);
-    assert!(
-        history.iter().any(|tx| tx.account_balance_delta > 0),
-        "imported wallet should show an inbound historical transaction"
+    println!(
+        "birthday={historical_birthday} recovered={}",
+        balance.spendable
     );
+    assert_confirmed_receives(&history, &txids);
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd services"]
 fn import_wallet_with_future_birthday_does_not_rescan_old_receive() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
 
     let (_source_dir, source_wallet) = create_wallet("Future Import Source");
-    fund_wallet(&source_wallet.unified_address, "1.2");
+    let earlier = fund_spendable(&source_wallet.unified_address, 120_000_000);
     mine_blocks(12);
     let future_birthday = current_tip_height();
 
@@ -177,7 +178,16 @@ fn import_wallet_with_future_birthday_does_not_rescan_old_receive() {
         "future birthday import should not recover funds that predate its birthday"
     );
 
-    fund_wallet(&imported_wallet.unified_address, "0.8");
+    assert_eq!(before_balance.total, 0);
+    assert_eq!(
+        positive_history_count(&get_transaction_history(
+            &imported_db,
+            &imported_wallet.account_uuid
+        )),
+        0
+    );
+    let later = fund_spendable(&imported_wallet.unified_address, 80_000_000);
+    assert!(!earlier.is_empty() && earlier.iter().all(|txid| !later.contains(txid)));
     sync_wallet(&imported_db);
 
     let after_balance = get_balance(&imported_db, &imported_wallet.account_uuid);
@@ -188,11 +198,13 @@ fn import_wallet_with_future_birthday_does_not_rescan_old_receive() {
     );
 
     let history = get_transaction_history(&imported_db, &imported_wallet.account_uuid);
-    assert_eq!(
-        positive_history_count(&history),
-        1,
-        "future birthday import should only record the post-birthday receive"
+    println!(
+        "birthday={future_birthday} excluded={} before={} after={}",
+        earlier.len(),
+        before_balance.total,
+        after_balance.spendable
     );
+    assert_confirmed_receives(&history, &later);
 }
 
 #[test]

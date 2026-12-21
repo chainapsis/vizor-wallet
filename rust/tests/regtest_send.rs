@@ -1,12 +1,15 @@
 mod common;
 
+use zcash_protocol::TxId;
+
 use common::{
-    add_account_with_birthday, create_wallet, ensure_regtest_up, exclusive_regtest, execute_send,
-    fund_wallet, get_balance, get_transaction_history, mine_blocks, sync_wallet,
+    add_account_with_birthday, create_wallet, default_birthday, ensure_regtest_up,
+    exclusive_regtest, execute_send, fund_spendable, get_balance, get_transaction_history,
+    mine_blocks, sync_wallet,
 };
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn funded_wallet_can_send_to_second_wallet() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -16,25 +19,25 @@ fn funded_wallet_can_send_to_second_wallet() {
     let (receiver_dir, receiver_wallet) = create_wallet("Receiver");
     let receiver_db = receiver_dir.path().join("zcash_wallet.db");
 
-    fund_wallet(&sender_wallet.unified_address, "2.0");
+    const MINIMUM: u64 = 200_000_000;
+    fund_spendable(&sender_wallet.unified_address, MINIMUM);
     sync_wallet(&sender_db);
 
     let sender_before = get_balance(&sender_db, &sender_wallet.account_uuid);
     assert!(
-        sender_before.spendable >= 200_000_000,
+        sender_before.spendable >= MINIMUM,
         "expected sender to have at least 2 ZEC before send, got {}",
         sender_before.spendable
     );
 
+    let amount_zatoshi = 50_000_000;
     let txid = execute_send(
         &sender_db,
         &sender_wallet.account_uuid,
         &sender_wallet.mnemonic,
         &receiver_wallet.unified_address,
-        50_000_000,
+        amount_zatoshi,
     );
-    assert!(!txid.is_empty(), "execute_proposal should return a txid");
-
     mine_blocks(10);
     sync_wallet(&sender_db);
     sync_wallet(&receiver_db);
@@ -52,17 +55,47 @@ fn funded_wallet_can_send_to_second_wallet() {
         receiver_after.spendable
     );
 
-    let receiver_history = get_transaction_history(&receiver_db, &receiver_wallet.account_uuid);
+    assert_confirmed_send(
+        &receiver_db,
+        &receiver_wallet.account_uuid,
+        &txid,
+        amount_zatoshi,
+    );
+}
+
+fn assert_confirmed_send(
+    receiver_db: &std::path::Path,
+    account: &str,
+    txid: &str,
+    amount_zatoshi: u64,
+) {
+    let txid = TxId::from_hex(txid).expect("an ordinary send should return one transaction ID");
+    // Broadcast returns the RPC form. History encodes the stored txid bytes.
+    let history_txid = hex::encode(txid.as_ref());
+
+    let receiver_history = get_transaction_history(receiver_db, account);
+    let received: Vec<_> = receiver_history
+        .iter()
+        .filter(|tx| tx.txid_hex == history_txid)
+        .collect();
+    assert_eq!(
+        received.len(),
+        1,
+        "receiver should record the sent transaction once"
+    );
     assert!(
-        receiver_history
-            .iter()
-            .any(|tx| tx.account_balance_delta > 0),
-        "receiver should record an inbound transaction"
+        received[0].mined_height > 0,
+        "receiver did not confirm the transaction"
+    );
+    assert_eq!(received[0].account_balance_delta, amount_zatoshi as i64);
+    println!(
+        "confirmed send {txid} at height {} after syncing both wallets: received {amount_zatoshi} zatoshi",
+        received[0].mined_height
     );
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires Docker-based regtest and lightwalletd"]
 fn imported_second_account_can_send_using_its_own_seed() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -77,10 +110,12 @@ fn imported_second_account_can_send_using_its_own_seed() {
         &main_db,
         "Secondary",
         &secondary_source_wallet.mnemonic,
-        Some(1),
+        Some(default_birthday()),
     );
 
-    fund_wallet(&second_account.unified_address, "1.6");
+    assert_ne!(primary_wallet.account_uuid, second_account.account_uuid);
+    const MINIMUM: u64 = 160_000_000;
+    fund_spendable(&second_account.unified_address, MINIMUM);
     sync_wallet(&main_db);
 
     let primary_before = get_balance(&main_db, &primary_wallet.account_uuid);
@@ -90,19 +125,19 @@ fn imported_second_account_can_send_using_its_own_seed() {
         "primary account should remain unfunded in this scenario"
     );
     assert!(
-        second_before.spendable >= 160_000_000,
+        second_before.spendable >= MINIMUM,
         "second account should have spendable funds before send, got {}",
         second_before.spendable
     );
 
+    let amount_zatoshi = 60_000_000;
     let txid = execute_send(
         &main_db,
         &second_account.account_uuid,
         &secondary_source_wallet.mnemonic,
         &receiver_wallet.unified_address,
-        60_000_000,
+        amount_zatoshi,
     );
-    assert!(!txid.is_empty(), "second account send should return a txid");
 
     mine_blocks(10);
     sync_wallet(&main_db);
@@ -121,8 +156,20 @@ fn imported_second_account_can_send_using_its_own_seed() {
         "second account spendable balance should decrease after sending"
     );
     assert!(
-        receiver_after.spendable >= 60_000_000,
+        receiver_after.spendable >= amount_zatoshi,
         "receiver should see at least 0.6 ZEC after imported-account send, got {}",
         receiver_after.spendable
+    );
+    assert_eq!(primary_before.total, 0);
+    assert_eq!(primary_after.total, primary_before.total);
+    assert_confirmed_send(
+        &receiver_db,
+        &receiver_wallet.account_uuid,
+        &txid,
+        amount_zatoshi,
+    );
+    println!(
+        "primary={} -> {}, secondary={} -> {} zatoshi",
+        primary_before.total, primary_after.total, second_before.spendable, second_after.spendable
     );
 }
