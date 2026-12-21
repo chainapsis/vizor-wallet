@@ -46,7 +46,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-The firmware still parses the request format from before JoinSplit sizes (`HWKS` version 3, with no size before each JoinSplit), so it refuses this build's requests until its `zcash_hw_key` crate takes the size.
+The firmware takes the same requests (`HWKS` version 4) at all three JoinSplit sizes from commit `7d4cd42b2` on. An older image reads version 3 and refuses this build's requests, so flash a newer one first.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
