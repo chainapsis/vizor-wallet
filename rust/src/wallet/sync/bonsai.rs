@@ -146,9 +146,9 @@ pub(crate) fn balance_with_pending(
     if require_index(path, id, height).is_err() {
         return Ok(None);
     }
-    let PqTransparentBalanceStatus::Complete(confirmed) = db
-        .pq_transparent_balance(id, crate::wallet::confirmations_policy())
-        .map_err(error)?
+    let policy = crate::wallet::confirmations_policy();
+    let PqTransparentBalanceStatus::Complete(confirmed) =
+        db.pq_transparent_balance(id, policy).map_err(error)?
     else {
         return Ok(None);
     };
@@ -161,10 +161,21 @@ pub(crate) fn balance_with_pending(
     // missing hint invalidate an otherwise usable balance.
     let expected = confirmed.value_pending_spendability.into_u64();
     if expected > 0 && confirmed.tip.height == u64::from(pending.tip_height) {
-        if let Ok(entries) =
-            waiting_receipts(path, id, pending.tip_height, &confirmed.tip.hash, expected)
-        {
-            pending.entries.extend(entries);
+        if let Ok(exposure) = db.pending_untrusted_exposure(
+            id,
+            zcash_client_backend::data_api::wallet::TargetHeight::from(height),
+            policy,
+        ) {
+            if let Ok(entries) = waiting_receipts(
+                path,
+                id,
+                pending.tip_height,
+                &confirmed.tip.hash,
+                expected,
+                &exposure,
+            ) {
+                pending.entries.extend(entries);
+            }
         }
     }
     Ok(Some((
@@ -182,8 +193,10 @@ fn waiting_receipts(
     tip: u32,
     hash: &[u8],
     expected: u64,
+    exposure: &zcash_client_backend::data_api::wallet::PendingUntrustedExposure,
 ) -> Result<Vec<transactions::PendingSpendable>, String> {
-    let depth = u32::from(crate::wallet::confirmations_policy().untrusted());
+    let policy = crate::wallet::confirmations_policy();
+    let max_depth = u32::from(policy.untrusted());
     let conn = open_readonly_conn(path)?;
     let mut stmt = conn
         .prepare(
@@ -204,7 +217,7 @@ fn waiting_receipts(
     let mut rows = stmt
         .query(params![
             account.expose_uuid(),
-            (i64::from(tip) + 2) - i64::from(depth),
+            (i64::from(tip) + 2) - i64::from(max_depth),
             tip,
             hash
         ])
@@ -219,8 +232,18 @@ fn waiting_receipts(
         if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
             return Ok(Vec::new());
         }
-        let confirmations = tip - row.get::<_, u32>(1).map_err(error)? + 1;
+        let mined_height: u32 = row.get(1).map_err(error)?;
+        let confirmations = tip - mined_height + 1;
         let value = row.get(3).map_err(error)?;
+        let output_value = Zatoshis::from_u64(value)
+            .unwrap_or(Zatoshis::const_from_u64(zcash_protocol::value::MAX_MONEY));
+        let cumulative = exposure
+            .cumulative_value_through(Some(BlockHeight::from_u32(mined_height)))
+            .max(output_value);
+        let required = u32::from(policy.untrusted_for_value(cumulative));
+        if confirmations >= required {
+            continue;
+        }
         total = total.checked_add(value).ok_or("PQ receipt overflow")?;
         entries.push(transactions::PendingSpendable {
             pool: "quantum_safe",
@@ -228,7 +251,7 @@ fn waiting_receipts(
             value,
             is_change: row.get(4).map_err(error)?,
             confirmations,
-            blocks_until_spendable: depth - confirmations,
+            blocks_until_spendable: required - confirmations,
         });
     }
     Ok(if total == expected {

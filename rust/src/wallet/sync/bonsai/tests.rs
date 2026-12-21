@@ -371,10 +371,11 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
 }
 
 #[test]
-fn vault_receipts_wait_only_until_the_sixth_confirmation() {
+fn vault_receipts_wait_for_their_amount_tier_confirmation() {
     let f = Fixture::new();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    for (height, remaining) in [(20, 5), (16, 1), (15, 0)] {
+    // Fixture holds a 0.01 ZEC (< 10 ZEC) PQ transparent receipt at tip 20 => 2 confirmations.
+    for (height, remaining) in [(20, 1), (19, 0)] {
         conn.execute(
             "UPDATE pq_transparent_transactions SET mined_height=?1",
             [height],
@@ -394,7 +395,7 @@ fn vault_receipts_wait_only_until_the_sixth_confirmation() {
             assert!(!entry.is_change);
             assert_eq!(entry.value, 1_000_000);
             assert_eq!(entry.blocks_until_spendable, remaining);
-            assert_eq!(entry.confirmations, 6 - remaining);
+            assert_eq!(entry.confirmations, 2 - remaining);
         }
     }
 }
