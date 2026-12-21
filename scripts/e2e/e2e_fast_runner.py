@@ -490,6 +490,9 @@ def run_prebuilt_suite(
                             lwd_upstream_port=int(endpoints["VIZOR_E2E_LWD_PORT"]),
                             rpc_upstream_port=int(endpoints["VIZOR_E2E_RPC_PORT"]),
                             nu63_height=int(endpoints["VIZOR_E2E_NU63"]),
+                            nu7_height=int(endpoints.get("VIZOR_E2E_NU7", 0xFFFFFFFF)),
+                            nu8_height=int(endpoints.get("VIZOR_E2E_NU8", 0xFFFFFFFF)),
+                            pq_height=int(endpoints.get("VIZOR_E2E_PQ", 0xFFFFFFFF)),
                             birthday_height=spec.birthday_height,
                         )
                         try:

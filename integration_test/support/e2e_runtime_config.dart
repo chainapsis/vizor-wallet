@@ -15,16 +15,27 @@ const _defaultZcashdRpcUrl = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:18232',
 );
 const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
+const _defaultNu8Height = int.fromEnvironment(
+  'ZCASH_REGTEST_NU8_ACTIVATION_HEIGHT',
+  defaultValue: 0xFFFFFFFF,
+);
+const _defaultPqHeight = int.fromEnvironment(
+  'ZCASH_REGTEST_PQ_ACTIVATION_HEIGHT',
+  defaultValue: 0xFFFFFFFF,
+);
 
 /// Per-run configuration delivered by the local E2E control server so a single
 /// prebuilt app binary can execute different scenarios and regtest backends
-/// (Zakura, Zebra) without recompiling.
+/// (Zakura, Zebra) — including NU6.3, NU7, and NU8/Bonsai activation schedules
+/// — without recompiling.
 class E2eRuntimeConfig {
   const E2eRuntimeConfig({
     required this.scenario,
     required this.backend,
     required this.nu63Height,
     required this.nu7Height,
+    required this.nu8Height,
+    required this.pqHeight,
     required this.birthdayHeight,
     required this.lightwalletdUrl,
     required this.zcashdRpcUrl,
@@ -34,6 +45,8 @@ class E2eRuntimeConfig {
   final String backend;
   final int nu63Height;
   final int nu7Height;
+  final int nu8Height;
+  final int pqHeight;
   final int birthdayHeight;
   final String lightwalletdUrl;
   final String zcashdRpcUrl;
@@ -46,6 +59,8 @@ class E2eRuntimeConfig {
         backend: 'compile-time',
         nu63Height: kZcashRegtestIronwoodActivationHeight,
         nu7Height: kZcashRegtestNu7ActivationHeight,
+        nu8Height: _defaultNu8Height,
+        pqHeight: _defaultPqHeight,
         birthdayHeight: _defaultBirthdayHeight,
         lightwalletdUrl: _defaultLightwalletdUrl,
         zcashdRpcUrl: _defaultZcashdRpcUrl,
@@ -67,6 +82,11 @@ class E2eRuntimeConfig {
       if (decoded is! Map<String, Object?>) {
         throw StateError('E2E control server returned non-object JSON: $body');
       }
+      final nu8Height =
+          (decoded['nu8_height'] as num?)?.toInt() ?? _defaultNu8Height;
+      final pqHeight =
+          (decoded['pq_height'] as num?)?.toInt() ??
+          (nu8Height != 0xFFFFFFFF ? nu8Height : _defaultPqHeight);
       return E2eRuntimeConfig(
         scenario: (decoded['scenario'] as String? ?? _defaultScenario).trim(),
         backend: (decoded['backend'] as String? ?? 'unknown').trim(),
@@ -76,6 +96,8 @@ class E2eRuntimeConfig {
         nu7Height:
             (decoded['nu7_height'] as num?)?.toInt() ??
             kZcashRegtestNu7ActivationHeight,
+        nu8Height: nu8Height,
+        pqHeight: pqHeight,
         birthdayHeight:
             (decoded['birthday_height'] as num?)?.toInt() ??
             _defaultBirthdayHeight,
@@ -108,6 +130,15 @@ Future<void> applyRegtestActivationHeights(E2eRuntimeConfig config) async {
   if (config.nu7Height > 1 && config.nu7Height != 0xFFFFFFFF) {
     await rust_simple.configureRegtestNu7ActivationHeight(
       height: config.nu7Height,
+    );
+  }
+  if (config.nu8Height > 1 && config.nu8Height != 0xFFFFFFFF) {
+    final pq = config.pqHeight != 0xFFFFFFFF
+        ? config.pqHeight
+        : config.nu8Height;
+    await rust_simple.configureBonsaiRegtest(
+      nu71Height: config.nu8Height,
+      pqHeight: pq,
     );
   }
 }

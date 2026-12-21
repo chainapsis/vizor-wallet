@@ -84,13 +84,16 @@ class LaneProxyTest(unittest.TestCase):
                 self.assertEqual(cfg["nu63_height"], 2)
                 self.assertEqual(cfg["lightwalletd_url"], proxy.ports.lwd_url)
 
-                # Retarget the exact same fixed proxy ports to Zebra without restarting proxy.
+                # Retarget the exact same fixed proxy ports to Zebra + NU8 heights without restarting proxy.
                 proxy.configure_run(
                     scenario="flutter.macos.import-sync",
                     backend="zebra",
                     lwd_upstream_port=port2,
                     rpc_upstream_port=port2,
                     nu63_height=500,
+                    nu7_height=500,
+                    nu8_height=500,
+                    pq_height=500,
                     birthday_height=2,
                 )
                 with socket.create_connection(("127.0.0.1", proxy.ports.rpc_port), timeout=5) as c:
@@ -101,6 +104,9 @@ class LaneProxyTest(unittest.TestCase):
                     cfg2 = json.loads(resp.read())
                 self.assertEqual(cfg2["backend"], "zebra")
                 self.assertEqual(cfg2["nu63_height"], 500)
+                self.assertEqual(cfg2["nu7_height"], 500)
+                self.assertEqual(cfg2["nu8_height"], 500)
+                self.assertEqual(cfg2["pq_height"], 500)
                 self.assertEqual(cfg2["scenario"], "flutter.macos.import-sync")
         finally:
             s1.close()

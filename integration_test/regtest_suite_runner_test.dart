@@ -25,7 +25,8 @@ void main() {
     debugPrint(
       '[regtest-suite-runner] scenario=${config.scenario} '
       'backend=${config.backend} nu63=${config.nu63Height} '
-      'birthday=${config.birthdayHeight} '
+      'nu7=${config.nu7Height} nu8=${config.nu8Height} '
+      'pq=${config.pqHeight} birthday=${config.birthdayHeight} '
       'lwd=${config.lightwalletdUrl} rpc=${config.zcashdRpcUrl}',
     );
   });

@@ -256,6 +256,8 @@ class LaneProxy:
         nu63_height: int,
         birthday_height: int,
         nu7_height: int = 0xFFFFFFFF,
+        nu8_height: int = 0xFFFFFFFF,
+        pq_height: int = 0xFFFFFFFF,
     ) -> None:
         self._lwd.close_active_connections()
         self._rpc.close_active_connections()
@@ -267,6 +269,8 @@ class LaneProxy:
                 "backend": backend,
                 "nu63_height": int(nu63_height),
                 "nu7_height": int(nu7_height),
+                "nu8_height": int(nu8_height),
+                "pq_height": int(pq_height),
                 "birthday_height": int(birthday_height),
                 "lightwalletd_url": self.ports.lwd_url,
                 "zcashd_rpc_url": self.ports.rpc_url,
