@@ -10016,7 +10016,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      'Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They\'ll become available shortly.';
+      'Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.';
 
   @override
   String get sendSpendableTooltipTitle =>
@@ -10024,7 +10024,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendSpendableVaultTooltipBody =>
-      'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.';
+      'Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.';
 
   @override
   String get sendStatusDonationFailed => 'Donation failed';
