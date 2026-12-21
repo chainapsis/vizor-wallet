@@ -156,7 +156,9 @@ windows. Newly generated children are eligible on a following sync. It does not
 reconstruct the use of fully spent historical addresses to cross arbitrary gaps.
 Software additional-account discovery still uses its existing birthday-bounded
 first-address history check, through the transparent PIR service under private
-queries. Returned funds to ephemeral addresses used by
+queries. The private check asks lightwalletd for the chain tip and waits up to
+two minutes for the service to publish it. It fails, and the user retries, if
+the service stays behind. Returned funds to ephemeral addresses used by
 another wallet sharing the seed, arbitrary derivation paths, Sprout shielded
 funds, and Keystone device signing are outside this change.
 

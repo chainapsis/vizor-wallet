@@ -320,7 +320,7 @@ async fn a_fresh_phrase_discovers_no_accounts_against_the_live_service() {
 
     let started = std::time::Instant::now();
     let active = PrivateAccountDiscovery::new(&path, MAIN)
-        .active(u64::from(floor), candidates)
+        .active(u64::from(floor), u64::from(target), candidates)
         .await;
     let requests = seam.seam.observer.requests();
     eprintln!(

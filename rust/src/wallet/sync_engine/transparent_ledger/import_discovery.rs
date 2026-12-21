@@ -15,8 +15,12 @@
 //!
 //! A discovery runs through [`run_detached`], on a thread and runtime of its
 //! own as a recovery pass does, and stops at [`DISCOVERY_DEADLINE`]. It
-//! succeeds only when every candidate is covered through the publication's
-//! end; anything else is a failure the user retries, never a shorter list.
+//! succeeds only when every candidate is covered through the chain tip its
+//! caller read from lightwalletd; anything else is a failure the user retries,
+//! never a shorter list. The publication's own end is not enough: a lagging
+//! service would hide an account whose history it has not published yet. The
+//! service usually trails the tip by a block, so discovery first waits for the
+//! public shard map to reach it, before any private query.
 //! The library follows a pass its query or byte budget stopped with one over
 //! the candidates it did not confirm, since a heavily used address spends the
 //! budget on its own history.
@@ -29,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use transparent::address::TransparentAddress;
 use zakura_pir_client::transparent::{
-    discover_active_addresses, Discovery, DiscoveryLimits, Outcome, RecoveryError,
+    discover_active_addresses, Discovery, DiscoveryLimits, FilterSource, Outcome, RecoveryError,
     TransparentPirHttp,
 };
 
@@ -44,6 +48,11 @@ use crate::wallet::sync_engine::enhancement::RoutedExchange;
 /// Wall-clock bound on one discovery. A walk from Sapling activation
 /// downloads about 50 filters, one at a time, over Tor when it is on.
 pub(crate) const DISCOVERY_DEADLINE: Duration = Duration::from_secs(300);
+
+/// How often, and how many times, to read the shard map while the publication
+/// is behind the chain tip: two minutes of [`DISCOVERY_DEADLINE`].
+const MAP_POLL_INTERVAL: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
+const MAP_POLLS: usize = 24;
 
 /// The private discovery failed or did not finish; the user retries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,10 +127,11 @@ impl PrivateAccountDiscovery {
     }
 
     /// The indices into `addresses` of those holding a receive or a spend at
-    /// or above `floor`, through the publication's end.
+    /// or above `floor`, from a publication that covers `tip`.
     pub(crate) async fn active(
         &self,
         floor: u64,
+        tip: u64,
         addresses: Vec<TransparentAddress>,
     ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
         #[cfg(test)]
@@ -166,6 +176,7 @@ impl PrivateAccountDiscovery {
                     #[cfg(test)]
                     let exchange = transport.attach(exchange);
                     let mut http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
+                    wait_for_publication(&mut http.split().0, tip, &exit)?;
                     let result = {
                         let (mut filters, mut shards) = http.split();
                         // The caller chose the candidates; the script limit is
@@ -184,7 +195,7 @@ impl PrivateAccountDiscovery {
                             &mut shards,
                         )
                     };
-                    Ok(interpret(result, http.outage()))
+                    Ok(interpret(result, http.outage(), tip))
                 })();
                 result.unwrap_or_else(|name: &str| {
                     log::warn!("private account discovery: {name}");
@@ -215,14 +226,50 @@ impl PrivateAccountDiscovery {
     }
 }
 
+/// Waits until the public shard map reaches `tip`. A service that does not
+/// answer the first read fails at once; later failed reads count as polls. The
+/// discovery that follows reads and validates the map itself.
+fn wait_for_publication(
+    filters: &mut impl FilterSource,
+    tip: u64,
+    exit: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    for poll in 0..MAP_POLLS {
+        if poll > 0 {
+            std::thread::sleep(MAP_POLL_INTERVAL);
+        }
+        if exit() {
+            return Err("cancelled");
+        }
+        match published_end(filters) {
+            Some(end) if end >= tip => return Ok(()),
+            None if poll == 0 => return Err("no usable shard map"),
+            _ => {}
+        }
+    }
+    Err("publication behind the chain tip")
+}
+
+/// The last height the shard map lists.
+fn published_end(filters: &mut impl FilterSource) -> Option<u64> {
+    let (map, _) = filters.shard_map().ok()?;
+    let map: serde_json::Value = serde_json::from_slice(&map).ok()?;
+    map["shards"].as_array()?.last()?["end_height"].as_u64()
+}
+
 /// The candidates with history, from a discovery's result. `outage` says a
 /// failure was the service being unreachable or not serving.
 pub(crate) fn interpret(
     result: Result<Discovery, RecoveryError>,
     outage: bool,
+    tip: u64,
 ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
     match result {
         Ok(Discovery { active, progress }) => match progress.outcome {
+            Outcome::Complete if progress.covered_through < tip => {
+                log::warn!("private account discovery: publication behind the chain tip");
+                Err(PrivateDiscoveryFailed)
+            }
             Outcome::Complete => Ok(active.into_iter().collect()),
             Outcome::More => {
                 log::warn!("private account discovery: budget reached with nothing new confirmed");
@@ -264,7 +311,7 @@ mod tests {
     #[test]
     fn only_a_complete_discovery_answers() {
         assert_eq!(
-            interpret(discovery(vec![0, 6], Outcome::Complete), false),
+            interpret(discovery(vec![0, 6], Outcome::Complete), false, 3_500_000),
             Ok(BTreeSet::from([0, 6]))
         );
         for outcome in [
@@ -274,7 +321,7 @@ mod tests {
             Outcome::Stalled,
         ] {
             assert_eq!(
-                interpret(discovery(vec![0], outcome), false),
+                interpret(discovery(vec![0], outcome), false, 3_500_000),
                 Err(PrivateDiscoveryFailed),
                 "{outcome:?}"
             );
@@ -285,8 +332,59 @@ mod tests {
             (RecoveryError::Failure("x".into()), true),
             (RecoveryError::PublicationChanged, false),
         ] {
-            assert_eq!(interpret(Err(error), outage), Err(PrivateDiscoveryFailed));
+            assert_eq!(
+                interpret(Err(error), outage, 3_500_000),
+                Err(PrivateDiscoveryFailed)
+            );
         }
+    }
+
+    #[test]
+    fn a_pass_that_ends_below_the_tip_is_not_an_answer() {
+        assert_eq!(
+            interpret(discovery(vec![0], Outcome::Complete), false, 3_500_001),
+            Err(PrivateDiscoveryFailed)
+        );
+    }
+
+    /// Answers each map read with the next scripted end height; `None` is a
+    /// failed read.
+    struct Maps(std::vec::IntoIter<Option<u64>>);
+
+    impl FilterSource for Maps {
+        fn shard_map(
+            &mut self,
+        ) -> Result<(Vec<u8>, u64), Box<dyn std::error::Error + Send + Sync>> {
+            let end = self.0.next().flatten().ok_or("unavailable")?;
+            Ok((
+                format!(r#"{{"shards":[{{"end_height":1}},{{"end_height":{end}}}]}}"#).into_bytes(),
+                0,
+            ))
+        }
+        fn filter(
+            &mut self,
+            _: u64,
+        ) -> Result<(Vec<u8>, u64), Box<dyn std::error::Error + Send + Sync>> {
+            unreachable!("the wait reads only the map")
+        }
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_publication_reaches_the_tip() {
+        let wait = |ends: Vec<Option<u64>>| {
+            let mut maps = Maps(ends.into_iter());
+            let result = wait_for_publication(&mut maps, 20, &|| false);
+            (result.is_ok(), maps.0.len())
+        };
+        assert_eq!(wait(vec![Some(20), Some(21)]), (true, 1));
+        // One failed read between good ones does not end the wait.
+        assert_eq!(wait(vec![Some(19), None, Some(21)]), (true, 0));
+        // A service that is down fails without two minutes of polling.
+        assert_eq!(wait(vec![None, Some(20)]), (false, 1));
+        assert_eq!(wait(vec![Some(19); MAP_POLLS + 1]), (false, 1));
+        let mut maps = Maps(vec![Some(20)].into_iter());
+        assert!(wait_for_publication(&mut maps, 20, &|| true).is_err());
+        assert_eq!(maps.0.len(), 1, "a cancelled wait sends nothing");
     }
 
     #[tokio::test]
@@ -336,13 +434,13 @@ mod tests {
             discovery.generation = generation;
             let addresses = vec![TransparentAddress::PublicKeyHash([1; 20])];
             assert_eq!(
-                discovery.active(1, addresses.clone()).await,
+                discovery.active(1, 20, addresses.clone()).await,
                 Err(PrivateDiscoveryFailed)
             );
-            assert_eq!(observer.requests().len(), if revoke { 1 } else { 2 });
+            assert_eq!(observer.requests().len(), if revoke { 1 } else { 3 });
             if revoke {
                 assert_eq!(
-                    discovery.active(1, addresses).await,
+                    discovery.active(1, 20, addresses).await,
                     Err(PrivateDiscoveryFailed)
                 );
                 assert_eq!(
@@ -361,7 +459,7 @@ mod tests {
         assert!(!discovery.is_available());
         assert_eq!(
             discovery
-                .active(1, vec![TransparentAddress::PublicKeyHash([1; 20])])
+                .active(1, 20, vec![TransparentAddress::PublicKeyHash([1; 20])])
                 .await,
             Err(PrivateDiscoveryFailed)
         );
@@ -373,7 +471,7 @@ mod tests {
         assert!(!discovery.is_available());
         assert_eq!(
             discovery
-                .active(1, vec![TransparentAddress::PublicKeyHash([1; 20])])
+                .active(1, 20, vec![TransparentAddress::PublicKeyHash([1; 20])])
                 .await,
             Err(PrivateDiscoveryFailed)
         );

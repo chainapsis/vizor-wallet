@@ -171,6 +171,26 @@ impl ShardService {
         self.observer_with(|_, _, _| {})
     }
 
+    /// Like [`Self::observer`], but `next` answers from the second map read on:
+    /// a publication that catches up while the wallet waits for it.
+    pub(super) fn observer_then(&self, next: &Self) -> RequestObserver {
+        let (stale, fresh) = (self.service.clone(), next.service.clone());
+        let maps = std::sync::atomic::AtomicUsize::new(0);
+        RequestObserver::answering(move |observed| {
+            let read = usize::from(observed.path == super::pir::MAP);
+            let maps = read + maps.fetch_add(read, std::sync::atomic::Ordering::SeqCst);
+            let request = http::Request::builder()
+                .method(observed.method.clone())
+                .uri(observed.path.clone())
+                .body(observed.body.clone())
+                .unwrap();
+            let service = if maps > 1 { &fresh } else { &stale };
+            service
+                .answer(request)
+                .map(|body| Full::new(Bytes::from(body)))
+        })
+    }
+
     /// Like [`Self::observer`], but `tamper` may rewrite each reply's status,
     /// headers and body before the wallet reads it: a misbehaving service
     /// in front of real data.

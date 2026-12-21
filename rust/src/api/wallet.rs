@@ -1099,7 +1099,19 @@ pub(crate) async fn discover_used_software_accounts(
 ) -> Result<Vec<SoftwareWalletDiscoveredAccount>, String> {
     if !gate.is_allowed() {
         log::info!("software account discovery: public lookups withheld; checking privately");
-        return discover_privately(network, seed, birthday_height, private, &[]).await;
+        if !private.is_available() {
+            return Err(SOFTWARE_ACCOUNT_DISCOVERY_UNAVAILABLE.to_string());
+        }
+        // The tip request names nothing of the wallet's.
+        let tip =
+            crate::wallet::sync_engine::latest_block_for_transaction(lightwalletd_url, network)
+                .await
+                .map_err(|e| {
+                    log::warn!("software account discovery: could not get chain tip: {e}");
+                    SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED.to_string()
+                })?
+                .height;
+        return discover_privately(network, seed, birthday_height, private, tip, &[]).await;
     }
     let start_height = discovery_start_height(network, birthday_height);
     let tip_scope = crate::wallet::sync_engine::TipRequestScope::capture();
@@ -1164,8 +1176,15 @@ pub(crate) async fn discover_used_software_accounts(
                             account.zip32_account_index
                         })
                         .collect();
-                    return discover_privately(network, seed, birthday_height, private, &found)
-                        .await;
+                    return discover_privately(
+                        network,
+                        seed,
+                        birthday_height,
+                        private,
+                        tip,
+                        &found,
+                    )
+                    .await;
                 }
             }
         }
@@ -1178,18 +1197,18 @@ pub(crate) async fn discover_used_software_accounts(
 }
 
 /// Account discovery under private queries: the same candidates, floor and
-/// batch rule as the public probes, answered by the transparent PIR service,
-/// with nothing sent to lightwalletd. Accounts in `found`, which public probes
-/// confirmed before the policy withheld them, count as used too: a lagging
-/// publication may not show them yet. Fails with
+/// batch rule as the public probes, answered by the transparent PIR service.
+/// Accounts in `found`, which public probes confirmed before the policy
+/// withheld them, count as used too. Fails with
 /// [`SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED`] unless every candidate was
-/// covered, and with [`SOFTWARE_ACCOUNT_DISCOVERY_UNAVAILABLE`] on a network
-/// with no service.
+/// covered through `tip`, the chain tip, and with
+/// [`SOFTWARE_ACCOUNT_DISCOVERY_UNAVAILABLE`] on a network with no service.
 async fn discover_privately(
     network: WalletNetwork,
     seed: &secrecy::SecretVec<u8>,
     birthday_height: Option<u64>,
     private: &PrivateAccountDiscovery,
+    tip: u64,
     found: &[u32],
 ) -> Result<Vec<SoftwareWalletDiscoveredAccount>, String> {
     if !private.is_available() {
@@ -1206,7 +1225,7 @@ async fn discover_privately(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| failed())?;
     let active = private
-        .active(floor, candidates)
+        .active(floor, tip, candidates)
         .await
         .map_err(|_| failed())?;
     let used: std::collections::BTreeSet<u32> = active
@@ -2428,12 +2447,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn private_queries_discover_accounts_without_lightwalletd() {
+    async fn private_queries_ask_lightwalletd_only_for_the_tip() {
+        use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let network = WalletNetwork::Main;
         let gate = private_gate(network);
-        // Any connection to this endpoint would be a disclosure.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let lwd = CapturingLwd::start_with(Vec::new(), 3_000_000, |_| {}).await;
+        let url = lwd.url.clone();
         let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
         let addresses = keys::software_account_transparent_addresses(network, &seed, 0, 2).unwrap();
         // The service finds accounts 1 and 7.
@@ -2471,42 +2491,38 @@ mod tests {
             Err(TRANSPARENT_PREVIEW_UNAVAILABLE.to_string()),
             "an unavailable preview is not a zero balance"
         );
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept())
-                .await
-                .is_err()
-        );
+        assert_eq!(lwd.requests().len(), 1);
+        assert_eq!(lwd.count("/GetLatestBlock"), 1);
     }
 
     #[tokio::test]
     async fn a_failed_private_discovery_is_not_an_empty_one() {
+        use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+        let _route = crate::network_privacy::test_route_policy::lock_route_policy();
         let network = WalletNetwork::Main;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let lwd = CapturingLwd::start_with(Vec::new(), 3_000_000, |_| {}).await;
         let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
-        let private = PrivateAccountDiscovery::canned(Err(
-            crate::wallet::sync_engine::transparent_ledger::import_discovery::PrivateDiscoveryFailed,
-        ));
-
-        assert_eq!(
-            discover_used_software_accounts(
-                network,
-                &seed,
-                None,
-                &url,
-                &private_gate(network),
-                &private
-            )
-            .await
-            .err(),
-            Some(SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED.to_string())
-        );
-        assert_eq!(private.asked().len(), 1);
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept())
+        // Without a chain tip, nothing says how far the service must reach.
+        for (url, asked) in [(lwd.url.as_str(), 1), ("http://127.0.0.1:1", 0)] {
+            let private = PrivateAccountDiscovery::canned(Err(
+                crate::wallet::sync_engine::transparent_ledger::import_discovery::PrivateDiscoveryFailed,
+            ));
+            assert_eq!(
+                discover_used_software_accounts(
+                    network,
+                    &seed,
+                    None,
+                    url,
+                    &private_gate(network),
+                    &private
+                )
                 .await
-                .is_err()
-        );
+                .err(),
+                Some(SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED.to_string())
+            );
+            assert_eq!(private.asked().len(), asked);
+        }
+        assert_eq!(lwd.requests().len(), 1);
     }
 
     #[tokio::test]
