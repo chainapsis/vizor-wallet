@@ -49,6 +49,7 @@ const _sendAmount = '0.25';
 final _sendZatoshi = BigInt.from(25_000_000);
 const _returnAmount = '0.1';
 final _returnZatoshi = BigInt.from(10_000_000);
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
 void main() {
@@ -60,155 +61,165 @@ void main() {
 
   testWidgets(
     'sends shielded funds to a regtest TEX address',
-    (tester) async {
-      if (_texAddress.isEmpty) {
-        fail('Set ZCASH_E2E_TEX_ADDRESS for the regtest TEX send test.');
-      }
-
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _importFirstWallet(tester);
-      await _waitForBalance(tester, shielded: '1.25');
-
-      await _openAddAccountFlow(tester);
-      await _importAdditionalWallet(tester);
-      await _waitForHome(tester);
-      final senderAccountUuid = await _accountUuidAtOrder(0);
-      final receiverAccountUuid = await _accountUuidAtOrder(1);
-
-      final validation = await rust_sync.validateAddress(
-        address: _texAddress,
-        network: _network,
-      );
-      expect(validation.isValid, isTrue);
-      expect(validation.addressType, 'tex');
-      // The same address on the wrong network is well-formed but refused.
-      final mainnetTex = await rust_sync.validateAddress(
-        address: 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte',
-        network: _network,
-      );
-      expect(mainnetTex.isValid, isFalse);
-      expect(mainnetTex.wrongNetwork, isTrue);
-      expect(_texAddress, startsWith('texregtest1'));
-      _log('validated receiver TEX address $_texAddress');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForBalance(tester, shielded: '1.25');
-      final expectedSenderFee = await _estimateSendFee(
-        accountUuid: senderAccountUuid,
-        toAddress: _texAddress,
-        amountZatoshi: _sendZatoshi,
-      );
-
-      await _sendToAddress(tester, _texAddress, _sendAmount);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: senderAccountUuid,
-        txKind: 'sent',
-        displayAmount: _sendZatoshi,
-        pending: true,
-        expectedFee: expectedSenderFee,
-      );
-      await _mineRegtestBlocks(10);
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 1);
-      await _waitForBalance(
-        tester,
-        transparent: 'Transparent: $_sendAmount $_currencyTicker',
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: receiverAccountUuid,
-        txKind: 'received',
-        displayAmount: _sendZatoshi,
-        pending: false,
-        timeout: const Duration(minutes: 5),
-      );
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Received',
-        amount: '+$_sendAmount $_currencyTicker',
-        status: 'Completed',
-      );
-      await _openActivity(tester);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('activity_screen_row_0'),
-        title: 'Received',
-        amount: '+$_sendAmount $_currencyTicker',
-        status: 'Completed',
-      );
-      _log('receiver transparent TEX activity matched');
-
-      // ZIP 320: the recipient may return funds to the pair's ephemeral
-      // source, and the sender must recognize and be able to spend them.
-      final ephemeral = await _texEphemeralSource(receiverAccountUuid);
-      _log('TEX ephemeral source $ephemeral');
-      final returned = await _postDriver('/fund-confirmed', {
-        'address': ephemeral,
-        'amount': _returnAmount,
-        'confirmations': 1,
-      });
-      _log('returned funds txid=${returned['txid']}');
-      // The source becomes checkable once the first leg can no longer expire.
-      await _mineRegtestBlocks(45);
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForReturnedFunds(senderAccountUuid);
-      await _waitForShieldBalanceUi(tester);
-
-      final dbPath = await getWalletDbPath();
-      final shieldStatus = await rust_sync.getShieldTransparentStatus(
-        dbPath: dbPath,
-        network: _network,
-        accountUuid: senderAccountUuid,
-      );
-      expect(shieldStatus.canShield, isTrue);
-      final expectedShielded = shieldStatus.shieldedZatoshi;
-      expect(expectedShielded, greaterThan(BigInt.zero));
-      expect(expectedShielded, lessThanOrEqualTo(_returnZatoshi));
-      await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: senderAccountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: true,
-        timeout: const Duration(minutes: 4),
-      );
-      await _mineRegtestBlocks(10);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: senderAccountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: false,
-        timeout: const Duration(minutes: 4),
-      );
-      _log('returned TEX funds detected and shielded');
-    },
+    (tester) => runRegtestTexSendTest(
+      tester,
+      texAddress: _texAddress,
+      birthdayHeight: _defaultBirthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 20)),
   );
 }
 
-Future<void> _importFirstWallet(WidgetTester tester) async {
-  _log('importing first wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
+Future<void> runRegtestTexSendTest(
+  WidgetTester tester, {
+  String texAddress = _texAddress,
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  if (texAddress.isEmpty) {
+    fail('Set ZCASH_E2E_TEX_ADDRESS for the regtest TEX send test.');
+  }
+
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForBalance(tester, shielded: '1.25');
+
+  await _openAddAccountFlow(tester);
+  await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForHome(tester);
+  final senderAccountUuid = await _accountUuidAtOrder(0);
+  final receiverAccountUuid = await _accountUuidAtOrder(1);
+
+  final validation = await rust_sync.validateAddress(
+    address: texAddress,
+    network: _network,
   );
+  expect(validation.isValid, isTrue);
+  expect(validation.addressType, 'tex');
+  // The same address on the wrong network is well-formed but refused.
+  final mainnetTex = await rust_sync.validateAddress(
+    address: 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte',
+    network: _network,
+  );
+  expect(mainnetTex.isValid, isFalse);
+  expect(mainnetTex.wrongNetwork, isTrue);
+  expect(texAddress, startsWith('texregtest1'));
+  _log('validated receiver TEX address $texAddress');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForBalance(tester, shielded: '1.25');
+  final expectedSenderFee = await _estimateSendFee(
+    accountUuid: senderAccountUuid,
+    toAddress: texAddress,
+    amountZatoshi: _sendZatoshi,
+  );
+
+  await _sendToAddress(tester, texAddress, _sendAmount);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: senderAccountUuid,
+    txKind: 'sent',
+    displayAmount: _sendZatoshi,
+    pending: true,
+    expectedFee: expectedSenderFee,
+  );
+  await _mineRegtestBlocks(10);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 1);
+  await _waitForBalance(
+    tester,
+    transparent: 'Transparent: $_sendAmount $_currencyTicker',
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: receiverAccountUuid,
+    txKind: 'received',
+    displayAmount: _sendZatoshi,
+    pending: false,
+    timeout: const Duration(minutes: 5),
+  );
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Received',
+    amount: '+$_sendAmount $_currencyTicker',
+    status: 'Completed',
+  );
+  await _openActivity(tester);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('activity_screen_row_0'),
+    title: 'Received',
+    amount: '+$_sendAmount $_currencyTicker',
+    status: 'Completed',
+  );
+  _log('receiver transparent TEX activity matched');
+
+  // ZIP 320: the recipient may return funds to the pair's ephemeral
+  // source, and the sender must recognize and be able to spend them.
+  final ephemeral = await _texEphemeralSource(receiverAccountUuid);
+  _log('TEX ephemeral source $ephemeral');
+  final returned = await _postDriver('/fund-confirmed', {
+    'address': ephemeral,
+    'amount': _returnAmount,
+    'confirmations': 1,
+  });
+  _log('returned funds txid=${returned['txid']}');
+  // The source becomes checkable once the first leg can no longer expire.
+  await _mineRegtestBlocks(45);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForReturnedFunds(senderAccountUuid);
+  await _waitForShieldBalanceUi(tester);
+
+  final dbPath = await getWalletDbPath();
+  final shieldStatus = await rust_sync.getShieldTransparentStatus(
+    dbPath: dbPath,
+    network: _network,
+    accountUuid: senderAccountUuid,
+  );
+  expect(shieldStatus.canShield, isTrue);
+  final expectedShielded = shieldStatus.shieldedZatoshi;
+  expect(expectedShielded, greaterThan(BigInt.zero));
+  expect(expectedShielded, lessThanOrEqualTo(_returnZatoshi));
+  await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: senderAccountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: true,
+    timeout: const Duration(minutes: 4),
+  );
+  await _mineRegtestBlocks(10);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: senderAccountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: false,
+    timeout: const Duration(minutes: 4),
+  );
+  _log('returned TEX funds detected and shielded');
+}
+
+Future<void> _importFirstWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
+  _log('importing first wallet');
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -219,11 +230,7 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
     _firstMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _enterText(
     tester,
@@ -241,12 +248,12 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
   _log('first wallet imported');
 }
 
-Future<void> _importAdditionalWallet(WidgetTester tester) async {
+Future<void> _importAdditionalWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing second wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -257,11 +264,7 @@ Future<void> _importAdditionalWallet(WidgetTester tester) async {
     _secondMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _waitForHome(tester);
   _log('second wallet imported');
@@ -408,9 +411,12 @@ Future<void> _waitForShieldBalanceUi(WidgetTester tester) async {
     () {
       final button = find.byKey(const ValueKey('home_shield_balance_button'));
       return tester.any(button) &&
-          tester.any(
-            find.descendant(of: button, matching: find.text('Shield now')),
-          );
+          (tester.any(
+                find.descendant(of: button, matching: find.text('Shield')),
+              ) ||
+              tester.any(
+                find.descendant(of: button, matching: find.text('Shield now')),
+              ));
     },
     description: 'shield balance action to render',
     timeout: const Duration(minutes: 2),

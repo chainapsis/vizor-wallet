@@ -30,7 +30,7 @@ import time
 import uuid
 
 from e2e_lane_proxy import LanePorts, LaneProxy
-from regtest_chain import BACKENDS, ROOT, chain, fund_payments
+from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
 PREBUILT_APP = ROOT / "build/macos/Build/Products/Debug/Vizor.app"
@@ -46,20 +46,24 @@ class ScenarioSpec:
     success_markers: tuple[str, ...]
     birthday_height: int = 2
     uses_proxy: bool = True
+    uses_driver: bool = False
+    pre_mine_blocks: int = 0
+    extra_config: tuple[tuple[str, object], ...] = ()
+    extra_env: tuple[tuple[str, str], ...] = ()
 
+
+FIRST_ACCOUNT_UA = (
+    "uregtest1nu0qx0nca0ncpshm5x47ldc90835m2fy3gjuh3empp5js9qanzjwxppsw7x07a2ec3z52ute7d7f0z68ez90"
+    "qlagx5ankjm4eyd6l90p"
+)
+FIRST_ACCOUNT_TADDR = "tmL2r9VUGJgdCmUig5XRf8ADwGDyq1twkpq"
+SECOND_ACCOUNT_TEX = "texregtest1q906juazxn7clrs5ruy8z6s8ct2fs49zzdkdug"
 
 SCENARIOS: dict[str, ScenarioSpec] = {
     "flutter.macos.multi-account-send": ScenarioSpec(
         name="flutter.macos.multi-account-send",
         legacy_test_file="integration_test/regtest_multi_account_send_test.dart",
-        payments=(
-            (
-                "uregtest1nu0qx0nca0ncpshm5x47ldc90835m2fy3gjuh3empp5js9qanzjwxppsw7x07a2ec3z52ute7d7f0z68ez90"
-                "qlagx5ankjm4eyd6l90p",
-                125_000_000,
-            ),
-            ("tmL2r9VUGJgdCmUig5XRf8ADwGDyq1twkpq", 75_000_000),
-        ),
+        payments=((FIRST_ACCOUNT_UA, 125_000_000), (FIRST_ACCOUNT_TADDR, 75_000_000)),
         success_markers=("first account sent activity matched", "All tests passed"),
         birthday_height=2,
     ),
@@ -75,6 +79,73 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         ),
         success_markers=("transparent balance matched", "All tests passed"),
         birthday_height=2,
+    ),
+    "flutter.macos.payment-uri-send": ScenarioSpec(
+        name="flutter.macos.payment-uri-send",
+        legacy_test_file="integration_test/regtest_payment_uri_send_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("first account sent activity matched", "All tests passed"),
+        birthday_height=2,
+    ),
+    "flutter.macos.payment-uri-locked-send": ScenarioSpec(
+        name="flutter.macos.payment-uri-locked-send",
+        legacy_test_file="integration_test/regtest_payment_uri_locked_send_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("first account sent activity matched", "All tests passed"),
+        birthday_height=2,
+    ),
+    "flutter.macos.payment-request-round-trip": ScenarioSpec(
+        name="flutter.macos.payment-request-round-trip",
+        legacy_test_file="integration_test/regtest_payment_request_round_trip_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("received memo matched the requested message", "All tests passed"),
+        birthday_height=2,
+    ),
+    "flutter.macos.payment-link-round-trip": ScenarioSpec(
+        name="flutter.macos.payment-link-round-trip",
+        legacy_test_file="integration_test/regtest_payment_link_round_trip_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("payment-link round trip completed", "All tests passed"),
+        birthday_height=2,
+    ),
+    "flutter.macos.shield-transparent": ScenarioSpec(
+        name="flutter.macos.shield-transparent",
+        legacy_test_file="integration_test/regtest_shield_transparent_test.dart",
+        payments=(),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        uses_driver=True,
+    ),
+    "flutter.macos.mempool-receive-history": ScenarioSpec(
+        name="flutter.macos.mempool-receive-history",
+        legacy_test_file="integration_test/regtest_mempool_receive_history_test.dart",
+        payments=(),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        uses_driver=True,
+    ),
+    "flutter.macos.mempool-during-sync": ScenarioSpec(
+        name="flutter.macos.mempool-during-sync",
+        legacy_test_file="integration_test/regtest_mempool_receive_history_test.dart",
+        payments=(),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        uses_driver=True,
+        pre_mine_blocks=300,
+        extra_env=(
+            ("ZCASH_E2E_SYNC_BATCH_SIZE", "50"),
+            ("ZCASH_E2E_SYNC_BATCH_DELAY_MS", "750"),
+        ),
+    ),
+    "flutter.macos.tex-send": ScenarioSpec(
+        name="flutter.macos.tex-send",
+        legacy_test_file="integration_test/regtest_tex_send_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("returned TEX funds detected and shielded", "All tests passed"),
+        birthday_height=2,
+        uses_driver=True,
+        extra_config=(("tex_address", SECOND_ACCOUNT_TEX),),
+        extra_env=(("ZCASH_E2E_EPHEMERAL_CHECKS_DUE_NOW", "1"),),
     ),
 }
 
@@ -419,9 +490,12 @@ def build_prebuilt_app(
         "ZCASH_DEFAULT_NETWORK=regtest",
         "VIZOR_E2E_HIDDEN_WINDOW=true",
         "ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
+        "VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true",
+        "VIZOR_DEEPLINK_BASE_URL=https://link-dev.vizor.cash",
         f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}",
         f"ZCASH_E2E_ZCASHD_RPC_URL={ports.rpc_url}",
         f"ZCASH_E2E_CONTROL_URL={ports.control_url}",
+        f"ZCASH_E2E_DRIVER_URL={ports.driver_url}",
     ]
     build_key = compute_build_key(
         target=SUITE_TARGET,
@@ -488,6 +562,7 @@ def run_prebuilt_suite(
     force_build: bool,
     skip_build: bool,
     keep_override: bool,
+    continue_on_error: bool = False,
 ) -> dict[str, object]:
     for spec in scenarios:
         validate_proxy_eligibility(spec.name)
@@ -529,7 +604,14 @@ def run_prebuilt_suite(
                     t_case = time.monotonic()
                     print(f"[prebuilt] running {spec.name} on {backend_name} ({case_dir})", flush=True)
                     with chain(backend, case_dir, timings=timings) as endpoints:
-                        fund_payments(endpoints, funder, spec.payments, timings=timings)
+                        driver = DualBackendFunder(endpoints, funder)
+                        if spec.payments:
+                            t_fund = time.monotonic()
+                            for address, amount in spec.payments:
+                                driver.fund_confirmed_zatoshi(address, amount)
+                            timings["funding_s"] = round(time.monotonic() - t_fund, 3)
+                        if spec.pre_mine_blocks > 0:
+                            driver.mine(spec.pre_mine_blocks)
                         proxy.configure_run(
                             scenario=spec.name,
                             backend=backend_name,
@@ -540,8 +622,14 @@ def run_prebuilt_suite(
                             nu8_height=int(endpoints.get("VIZOR_E2E_NU8", 0xFFFFFFFF)),
                             pq_height=int(endpoints.get("VIZOR_E2E_PQ", 0xFFFFFFFF)),
                             birthday_height=spec.birthday_height,
+                            driver=driver if spec.uses_driver else None,
+                            extra=dict(spec.extra_config),
                         )
+                        status = "passed"
+                        error_msg: str | None = None
                         try:
+                            drive_env = _base_env(quiet)
+                            drive_env.update(dict(spec.extra_env))
                             drive_cmd = [
                                 *_quiet_prefix(quiet),
                                 "fvm",
@@ -556,29 +644,37 @@ def run_prebuilt_suite(
                             app_run_s, _ = run_logged_command(
                                 drive_cmd,
                                 case_dir / "wallet.log",
-                                env=_base_env(quiet),
+                                env=drive_env,
                                 timeout=1200,
                                 success_markers=spec.success_markers,
                             )
                             timings["app_run_s"] = app_run_s
+                        except SystemExit as exc:
+                            status = "failed"
+                            error_msg = str(exc)
+                            if not continue_on_error:
+                                raise
                         finally:
                             proxy.clear_run()
                     timings["case_total_s"] = round(time.monotonic() - t_case, 3)
+                    tag = "PASS" if status == "passed" else "FAIL"
                     print(
-                        f"[prebuilt] PASS {spec.name} ({backend_name}) "
-                        f"app_run={timings['app_run_s']}s case_total={timings['case_total_s']}s "
+                        f"[prebuilt] {tag} {spec.name} ({backend_name}) "
+                        f"app_run={timings.get('app_run_s', 0)}s case_total={timings['case_total_s']}s "
                         f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
                         f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
                         flush=True,
                     )
-                    results.append(
-                        {
-                            "scenario": spec.name,
-                            "backend": backend_name,
-                            "log_dir": str(case_dir),
-                            "timings": timings,
-                        }
-                    )
+                    entry: dict[str, object] = {
+                        "scenario": spec.name,
+                        "backend": backend_name,
+                        "status": status,
+                        "log_dir": str(case_dir),
+                        "timings": timings,
+                    }
+                    if error_msg is not None:
+                        entry["error"] = error_msg.splitlines()[0]
+                    results.append(entry)
 
     return {
         "mode": "prebuilt",
@@ -798,6 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force-build", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--keep-override", action="store_true")
+    parser.add_argument("--continue-on-error", action="store_true")
     parser.add_argument("--report-json", type=Path)
     parser.add_argument("--list", action="store_true")
     parser.add_argument(
@@ -859,6 +956,7 @@ def main(argv: list[str] | None = None) -> int:
                     force_build=args.force_build,
                     skip_build=args.skip_build,
                     keep_override=args.keep_override,
+                    continue_on_error=args.continue_on_error,
                 )
             )
         else:

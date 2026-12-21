@@ -54,17 +54,19 @@ class LaneProxyTest(unittest.TestCase):
             p0.lwd_port,
             p0.rpc_port,
             p0.control_port,
+            p0.driver_port,
             p1.lwd_port,
             p1.rpc_port,
             p1.control_port,
+            p1.driver_port,
         }
-        self.assertEqual(len(all_ports), 6)
+        self.assertEqual(len(all_ports), 8)
 
     def test_dynamic_retarget_and_control_config(self) -> None:
         s1, port1, _ = _start_echo_server(b"zakura:")
         s2, port2, _ = _start_echo_server(b"zebra:")
         try:
-            ports = LanePorts(lane=0, lwd_port=0, rpc_port=0, control_port=0)
+            ports = LanePorts(lane=0, lwd_port=0, rpc_port=0, control_port=0, driver_port=0)
             with LaneProxy(ports) as proxy:
                 proxy.configure_run(
                     scenario="flutter.macos.multi-account-send",

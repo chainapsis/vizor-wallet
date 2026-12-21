@@ -8,16 +8,23 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+MINER_ADDRESS = "tmLomwDqZSUb1Mvsfpjtmt4cLBA7c9tGssX"
+
+
+def zec_to_zatoshi(amount: str | int | float) -> int:
+    return int((Decimal(str(amount)) * Decimal("100000000")).to_integral_exact())
 
 
 def rpc(port, method, *params):
@@ -84,8 +91,8 @@ def wait_synced(port, lwd):
     wait_for(synced, f"lightwalletd at {height} ({tip})")
 
 
-def fund_exact(port, funder, source, address, amount):
-    """Spend one mature, post-NU6.3 miner output and confirm the payment."""
+def build_raw_funding_tx(port, funder, source, address, amount):
+    """Build a signed raw tx spending one mature, post-NU6.3 miner output."""
     height = rpc(port, "getblockcount")
     block = rpc(port, "getblock", rpc(port, "getblockhash", source), 2)
     raw = subprocess.check_output(
@@ -94,11 +101,100 @@ def fund_exact(port, funder, source, address, amount):
         text=True,
         timeout=120,
     )
-    txid = rpc(port, "sendrawtransaction", raw.strip())
-    blocks = rpc(port, "generate", 10)
+    return raw.strip()
+
+
+def fund_exact(port, funder, source, address, amount, *, confirmations: int = 10):
+    """Spend one mature, post-NU6.3 miner output and confirm the payment."""
+    raw = build_raw_funding_tx(port, funder, source, address, amount)
+    txid = rpc(port, "sendrawtransaction", raw)
+    blocks = rpc(port, "generate", int(confirmations))
     if txid not in rpc(port, "getblock", blocks[0], 1)["tx"]:
         raise RuntimeError("funding payment was not mined")
     return txid
+
+
+class DualBackendFunder:
+    """Thread-safe coinbase tracker for mid-test driver funding on Zakura & Zebra."""
+
+    def __init__(self, endpoints: dict[str, str], funder: str) -> None:
+        self.port = endpoints["VIZOR_E2E_RPC_PORT"]
+        self.lwd_port = endpoints["VIZOR_E2E_LWD_PORT"]
+        self.backend = endpoints["VIZOR_E2E_BACKEND"]
+        self.funder = funder
+        self._lock = threading.Lock()
+        self._available_sources: list[int] = []
+        self._spent_sources: set[int] = set()
+        self._next_zakura_scan = 2
+
+    def _next_mature_source(self) -> int:
+        height = rpc(self.port, "getblockcount")
+        max_mature = height - 100
+
+        if self.backend == "zakura":
+            while self._next_zakura_scan <= max_mature:
+                candidate = self._next_zakura_scan
+                self._next_zakura_scan += 1
+                if candidate not in self._spent_sources:
+                    self._spent_sources.add(candidate)
+                    return candidate
+            # Mine one more mature coinbase if we ran through the initial pool.
+            rpc(self.port, "generate", 101)
+            candidate = self._next_zakura_scan
+            self._next_zakura_scan += 1
+            self._spent_sources.add(candidate)
+            return candidate
+
+        # Zebra: mine a batch of 4 coinbases to MINER_ADDRESS and mature them once.
+        for candidate in list(self._available_sources):
+            if candidate <= max_mature and candidate not in self._spent_sources:
+                self._available_sources.remove(candidate)
+                self._spent_sources.add(candidate)
+                return candidate
+
+        batch = 4
+        start_height = rpc(self.port, "getblockcount") + 1
+        rpc(self.port, "generatetoaddress", batch, MINER_ADDRESS)
+        rpc(self.port, "generate", 100)
+        wait_synced(self.port, self.lwd_port)
+        self._available_sources.extend(range(start_height, start_height + batch))
+        candidate = self._available_sources.pop(0)
+        self._spent_sources.add(candidate)
+        return candidate
+
+    def fund_confirmed_zatoshi(
+        self, address: str, zatoshi: int, confirmations: int = 10
+    ) -> str:
+        with self._lock:
+            source = self._next_mature_source()
+            txid = fund_exact(
+                self.port,
+                self.funder,
+                source,
+                address,
+                int(zatoshi),
+                confirmations=confirmations,
+            )
+            wait_synced(self.port, self.lwd_port)
+            return txid
+
+    def fund_confirmed(self, address: str, amount_zec: str, confirmations: int = 10) -> str:
+        return self.fund_confirmed_zatoshi(
+            address, zec_to_zatoshi(amount_zec), confirmations=confirmations
+        )
+
+    def fund_unmined(self, address: str, amount_zec: str) -> str:
+        with self._lock:
+            zatoshi = zec_to_zatoshi(amount_zec)
+            source = self._next_mature_source()
+            raw = build_raw_funding_tx(self.port, self.funder, source, address, zatoshi)
+            txid = rpc(self.port, "sendrawtransaction", raw)
+            return txid
+
+    def mine(self, blocks: int = 1) -> None:
+        with self._lock:
+            rpc(self.port, "generate", int(blocks))
+            wait_synced(self.port, self.lwd_port)
 
 
 def fund_payments(endpoints, funder, payments, *, timings: dict[str, float] | None = None):

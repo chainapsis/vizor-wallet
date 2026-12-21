@@ -49,6 +49,7 @@ const _secondMnemonic =
     'range neck proof gauge east rifle swim tray twin venue fossil will '
     'version';
 const _password = 'Vizor123!';
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
 void main() {
@@ -60,71 +61,79 @@ void main() {
 
   testWidgets(
     'opening a zcash: payment URI prefills and sends shielded funds',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _importFirstWallet(tester);
-      await _waitForBalance(tester, shielded: '1.25');
-
-      await _openAddAccountFlow(tester);
-      await _importAdditionalWallet(tester);
-      await _waitForHome(tester);
-
-      _log('copying second account shielded address');
-      final secondAddress = await _copyActiveShieldedAddress(tester);
-      expect(secondAddress, startsWith('uregtest1'));
-      final secondAccountUuid = await _accountUuidAtOrder(1);
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForBalance(tester, shielded: '1.25');
-      await _waitForMempoolObserver();
-
-      // The heart of this test: a zcash: URI must raise the payment-request
-      // card and be answered from it, not typed into the composer by hand.
-      await _sendViaPaymentUri(tester, secondAddress, '0.25');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 1);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: secondAccountUuid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-        pending: true,
-      );
-      _log('second account observed the incoming payment-URI transaction');
-
-      await _mineRegtestBlocks(10);
-
-      await _openWallet(tester);
-      await _waitForBalance(
-        tester,
-        shielded: '0.25',
-        timeout: const Duration(minutes: 4),
-      );
-      _log('second account received the payment-URI funds');
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _expectActivityRow(
-        tester,
-        const ValueKey('home_desktop_activity_row_0'),
-        title: 'Sent',
-        amount: '-0.25 $_currencyTicker',
-        status: 'Completed',
-      );
-      _log('first account sent activity matched');
-    },
+    (tester) => runRegtestPaymentUriSendTest(
+      tester,
+      birthdayHeight: _defaultBirthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 10)),
   );
+}
+
+Future<void> runRegtestPaymentUriSendTest(
+  WidgetTester tester, {
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForBalance(tester, shielded: '1.25');
+
+  await _openAddAccountFlow(tester);
+  await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForHome(tester);
+
+  _log('copying second account shielded address');
+  final secondAddress = await _copyActiveShieldedAddress(tester);
+  expect(secondAddress, startsWith('uregtest1'));
+  final secondAccountUuid = await _accountUuidAtOrder(1);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForBalance(tester, shielded: '1.25');
+  await _waitForMempoolObserver();
+
+  // The heart of this test: a zcash: URI must raise the payment-request
+  // card and be answered from it, not typed into the composer by hand.
+  await _sendViaPaymentUri(tester, secondAddress, '0.25');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 1);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: secondAccountUuid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+    pending: true,
+  );
+  _log('second account observed the incoming payment-URI transaction');
+
+  await _mineRegtestBlocks(10);
+
+  await _openWallet(tester);
+  await _waitForBalance(
+    tester,
+    shielded: '0.25',
+    timeout: const Duration(minutes: 4),
+  );
+  _log('second account received the payment-URI funds');
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Sent',
+    amount: '-0.25 $_currencyTicker',
+    status: 'Completed',
+  );
+  _log('first account sent activity matched');
 }
 
 /// Simulates the native side delivering a `zcash:` deep link, then asserts the
@@ -194,12 +203,12 @@ Future<void> _sendViaPaymentUri(
   _log('payment-URI send succeeded');
 }
 
-Future<void> _importFirstWallet(WidgetTester tester) async {
+Future<void> _importFirstWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing first wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -210,11 +219,7 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
     _firstMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _enterText(
     tester,
@@ -232,12 +237,12 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
   _log('first wallet imported');
 }
 
-Future<void> _importAdditionalWallet(WidgetTester tester) async {
+Future<void> _importAdditionalWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing second wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -248,11 +253,7 @@ Future<void> _importAdditionalWallet(WidgetTester tester) async {
     _secondMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _waitForHome(tester);
   _log('second wallet imported');
@@ -274,15 +275,10 @@ Future<String> _copyActiveShieldedAddress(WidgetTester tester) async {
   await _tapReceiveButton(tester);
   await _pumpUntil(
     tester,
-    () => tester.any(
-      find.byKey(const ValueKey('receive_copy_address_button')),
-    ),
+    () => tester.any(find.byKey(const ValueKey('receive_copy_address_button'))),
     description: 'shielded receive copy button',
   );
-  await _tapWidget(
-    tester,
-    const ValueKey('receive_copy_address_button'),
-  );
+  await _tapWidget(tester, const ValueKey('receive_copy_address_button'));
   final data = await Clipboard.getData('text/plain');
   final address = data?.text?.trim() ?? '';
   if (address.isEmpty) {

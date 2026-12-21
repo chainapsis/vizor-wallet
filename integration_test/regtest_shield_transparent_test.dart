@@ -34,111 +34,111 @@ void main() {
 
   testWidgets(
     'creates a wallet, detects transparent funds, shields them, and shows history',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _createFirstWallet(tester);
-      final accountUuid = await _accountUuidAtOrder(0);
-      final transparentAddress = await _transparentAddressForAccount(
-        accountUuid,
-      );
-      expect(transparentAddress, startsWith('t'));
-      _log('created account $accountUuid transparent=$transparentAddress');
-
-      final fundingTxid = await _fundConfirmed(
-        transparentAddress,
-        _transparentFundingAmount,
-      );
-      _log('external confirmed transparent funding txid=$fundingTxid');
-
-      await _waitForBalance(
-        tester,
-        transparent:
-            'Transparent: ${_formatBalance(_transparentFundingZatoshi)} '
-            '$_currencyTicker',
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForShieldBalanceUi(tester);
-
-      final dbPath = await getWalletDbPath();
-      final shieldStatus = await rust_sync.getShieldTransparentStatus(
-        dbPath: dbPath,
-        network: _network,
-        accountUuid: accountUuid,
-      );
-      expect(shieldStatus.canShield, isTrue);
-      expect(shieldStatus.shieldedZatoshi, greaterThan(BigInt.zero));
-      final expectedShielded = shieldStatus.shieldedZatoshi;
-      _log(
-        'shield status fee=${shieldStatus.feeZatoshi} '
-        'shielded=$expectedShielded',
-      );
-
-      await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
-      await tester.pump(const Duration(milliseconds: 100));
-      if (tester.any(find.text('Shielding...'))) {
-        _log('shielding loading state observed');
-      }
-
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: accountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: true,
-        timeout: const Duration(minutes: 4),
-      );
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'In progress',
-        timeout: const Duration(minutes: 2),
-      );
-
-      await _mineRegtestBlocks(10);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: accountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: false,
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForBalance(
-        tester,
-        shielded: _formatBalance(expectedShielded),
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForTransparentBalanceCleared(tester);
-
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'Completed',
-        timeout: const Duration(minutes: 2),
-      );
-      await _openActivity(tester);
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'activity_screen',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'Completed',
-        timeout: const Duration(minutes: 2),
-      );
-    },
+    runRegtestShieldTransparentTest,
     timeout: const Timeout(Duration(minutes: 15)),
+  );
+}
+
+Future<void> runRegtestShieldTransparentTest(WidgetTester tester) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _createFirstWallet(tester);
+  final accountUuid = await _accountUuidAtOrder(0);
+  final transparentAddress = await _transparentAddressForAccount(accountUuid);
+  expect(transparentAddress, startsWith('t'));
+  _log('created account $accountUuid transparent=$transparentAddress');
+
+  final fundingTxid = await _fundConfirmed(
+    transparentAddress,
+    _transparentFundingAmount,
+  );
+  _log('external confirmed transparent funding txid=$fundingTxid');
+
+  await _waitForBalance(
+    tester,
+    transparent:
+        'Transparent: ${_formatBalance(_transparentFundingZatoshi)} '
+        '$_currencyTicker',
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForShieldBalanceUi(tester);
+
+  final dbPath = await getWalletDbPath();
+  final shieldStatus = await rust_sync.getShieldTransparentStatus(
+    dbPath: dbPath,
+    network: _network,
+    accountUuid: accountUuid,
+  );
+  expect(shieldStatus.canShield, isTrue);
+  expect(shieldStatus.shieldedZatoshi, greaterThan(BigInt.zero));
+  final expectedShielded = shieldStatus.shieldedZatoshi;
+  _log(
+    'shield status fee=${shieldStatus.feeZatoshi} '
+    'shielded=$expectedShielded',
+  );
+
+  await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
+  await tester.pump(const Duration(milliseconds: 100));
+  if (tester.any(find.text('Shielding...'))) {
+    _log('shielding loading state observed');
+  }
+
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: accountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: true,
+    timeout: const Duration(minutes: 4),
+  );
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Shielding',
+    amount: _formatActivity(expectedShielded),
+    status: 'In progress',
+    timeout: const Duration(minutes: 2),
+  );
+
+  await _mineRegtestBlocks(10);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: accountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: false,
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForBalance(
+    tester,
+    shielded: _formatBalance(expectedShielded),
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForTransparentBalanceCleared(tester);
+
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Shielded',
+    amount: _formatActivity(expectedShielded),
+    status: 'Completed',
+    timeout: const Duration(minutes: 2),
+  );
+  await _openActivity(tester);
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Shielded',
+    amount: _formatActivity(expectedShielded),
+    status: 'Completed',
+    timeout: const Duration(minutes: 2),
   );
 }
 
@@ -268,9 +268,12 @@ Future<void> _waitForShieldBalanceUi(WidgetTester tester) async {
     () {
       final button = find.byKey(const ValueKey('home_shield_balance_button'));
       return tester.any(button) &&
-          tester.any(
-            find.descendant(of: button, matching: find.text('Shield now')),
-          );
+          (tester.any(
+                find.descendant(of: button, matching: find.text('Shield')),
+              ) ||
+              tester.any(
+                find.descendant(of: button, matching: find.text('Shield now')),
+              ));
     },
     description: 'shield balance action to render',
     timeout: const Duration(minutes: 2),

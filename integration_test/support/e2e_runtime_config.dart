@@ -14,6 +14,10 @@ const _defaultZcashdRpcUrl = String.fromEnvironment(
   'ZCASH_E2E_ZCASHD_RPC_URL',
   defaultValue: 'http://127.0.0.1:18232',
 );
+const _defaultDriverUrl = String.fromEnvironment(
+  'ZCASH_E2E_DRIVER_URL',
+  defaultValue: 'http://127.0.0.1:39068',
+);
 const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 const _defaultNu8Height = int.fromEnvironment(
   'ZCASH_REGTEST_NU8_ACTIVATION_HEIGHT',
@@ -39,6 +43,8 @@ class E2eRuntimeConfig {
     required this.birthdayHeight,
     required this.lightwalletdUrl,
     required this.zcashdRpcUrl,
+    required this.driverUrl,
+    this.extra = const {},
   });
 
   final String scenario;
@@ -50,6 +56,8 @@ class E2eRuntimeConfig {
   final int birthdayHeight;
   final String lightwalletdUrl;
   final String zcashdRpcUrl;
+  final String driverUrl;
+  final Map<String, Object?> extra;
 
   static Future<E2eRuntimeConfig> load() async {
     final controlUrl = _controlUrl.trim();
@@ -64,6 +72,7 @@ class E2eRuntimeConfig {
         birthdayHeight: _defaultBirthdayHeight,
         lightwalletdUrl: _defaultLightwalletdUrl,
         zcashdRpcUrl: _defaultZcashdRpcUrl,
+        driverUrl: _defaultDriverUrl,
       );
     }
 
@@ -107,6 +116,9 @@ class E2eRuntimeConfig {
         zcashdRpcUrl:
             (decoded['zcashd_rpc_url'] as String? ?? _defaultZcashdRpcUrl)
                 .trim(),
+        driverUrl: (decoded['driver_url'] as String? ?? _defaultDriverUrl)
+            .trim(),
+        extra: decoded,
       );
     } finally {
       client.close(force: true);

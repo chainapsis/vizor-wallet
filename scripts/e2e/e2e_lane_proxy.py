@@ -26,6 +26,7 @@ class LanePorts:
     lwd_port: int
     rpc_port: int
     control_port: int
+    driver_port: int
 
     @classmethod
     def for_lane(cls, lane: int = 0) -> "LanePorts":
@@ -37,6 +38,7 @@ class LanePorts:
             lwd_port=base + 1,
             rpc_port=base + 2,
             control_port=base + 3,
+            driver_port=base + 4,
         )
 
     @property
@@ -50,6 +52,10 @@ class LanePorts:
     @property
     def control_url(self) -> str:
         return f"http://127.0.0.1:{self.control_port}"
+
+    @property
+    def driver_url(self) -> str:
+        return f"http://127.0.0.1:{self.driver_port}"
 
 
 def _relay_stream(src: socket.socket, dst: socket.socket) -> None:
@@ -219,19 +225,95 @@ class _ControlHttpServer(ThreadingHTTPServer):
         return Handler
 
 
+class _DriverHttpServer(ThreadingHTTPServer):
+    """Dual-backend (Zakura + Zebra) E2E HTTP driver replacing zcashd shell scripts."""
+
+    allow_reuse_address = True
+
+    def __init__(self, port: int) -> None:
+        self._lock = threading.Lock()
+        self._driver: Any = None
+        super().__init__(("127.0.0.1", port), self._make_handler())
+
+    def set_driver(self, driver: Any) -> None:
+        with self._lock:
+            self._driver = driver
+
+    def get_driver(self) -> Any:
+        with self._lock:
+            return self._driver
+
+    def _make_handler(self) -> type[BaseHTTPRequestHandler]:
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _send(self, status: int, data: dict[str, Any]) -> None:
+                payload = json.dumps(data).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path == "/health":
+                    self._send(200, {"ok": True})
+                    return
+                self._send(404, {"error": "not found"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                driver = outer.get_driver()
+                if driver is None:
+                    self._send(503, {"error": "no active regtest backend"})
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    raw = self.rfile.read(length) if length else b"{}"
+                    body = json.loads(raw.decode("utf-8"))
+                    if self.path == "/fund-confirmed":
+                        txid = driver.fund_confirmed(
+                            str(body["address"]),
+                            str(body.get("amount", "0.25")),
+                            int(body.get("confirmations", 10)),
+                        )
+                        self._send(200, {"txid": txid})
+                        return
+                    if self.path in ("/fund-unmined", "/fund-unmined-prepared"):
+                        txid = driver.fund_unmined(
+                            str(body["address"]),
+                            str(body.get("amount", "0.25")),
+                        )
+                        self._send(200, {"txid": txid})
+                        return
+                    if self.path == "/mine":
+                        driver.mine(int(body.get("blocks", 1)))
+                        self._send(200, {"ok": True})
+                        return
+                    self._send(404, {"error": f"unsupported path: {self.path}"})
+                except Exception as exc:  # noqa: BLE001
+                    self._send(500, {"error": str(exc)})
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        return Handler
+
+
 class LaneProxy:
-    """Context manager providing stable loopback proxy + config ports for a lane."""
+    """Context manager providing stable loopback proxy + config + driver ports for a lane."""
 
     def __init__(self, ports: LanePorts | None = None) -> None:
         self.ports = ports or LanePorts.for_lane(0)
         self._lwd = DynamicTcpForwarder(self.ports.lwd_port)
         self._rpc = DynamicTcpForwarder(self.ports.rpc_port)
         self._control = _ControlHttpServer(self.ports.control_port)
+        self._driver = _DriverHttpServer(self.ports.driver_port)
         self.ports = LanePorts(
             lane=self.ports.lane,
             lwd_port=self._lwd.listen_port,
             rpc_port=self._rpc.listen_port,
             control_port=self._control.server_address[1],
+            driver_port=self._driver.server_address[1],
         )
         self._control_thread = threading.Thread(
             target=self._control.serve_forever,
@@ -239,11 +321,18 @@ class LaneProxy:
             name=f"e2e-control-{self.ports.control_port}",
             daemon=True,
         )
+        self._driver_thread = threading.Thread(
+            target=self._driver.serve_forever,
+            kwargs={"poll_interval": 0.2},
+            name=f"e2e-driver-{self.ports.driver_port}",
+            daemon=True,
+        )
 
     def start(self) -> "LaneProxy":
         self._lwd.start()
         self._rpc.start()
         self._control_thread.start()
+        self._driver_thread.start()
         return self
 
     def configure_run(
@@ -258,28 +347,40 @@ class LaneProxy:
         nu7_height: int = 0xFFFFFFFF,
         nu8_height: int = 0xFFFFFFFF,
         pq_height: int = 0xFFFFFFFF,
+        driver: Any = None,
+        extra: dict[str, Any] | None = None,
     ) -> None:
         self._lwd.close_active_connections()
         self._rpc.close_active_connections()
-        self._lwd.set_target("127.0.0.1", lwd_upstream_port)
-        self._rpc.set_target("127.0.0.1", rpc_upstream_port)
-        self._control.set_config(
-            {
-                "scenario": scenario,
-                "backend": backend,
-                "nu63_height": int(nu63_height),
-                "nu7_height": int(nu7_height),
-                "nu8_height": int(nu8_height),
-                "pq_height": int(pq_height),
-                "birthday_height": int(birthday_height),
-                "lightwalletd_url": self.ports.lwd_url,
-                "zcashd_rpc_url": self.ports.rpc_url,
-            }
-        )
+        if lwd_upstream_port > 0:
+            self._lwd.set_target("127.0.0.1", lwd_upstream_port)
+        else:
+            self._lwd.clear_target()
+        if rpc_upstream_port > 0:
+            self._rpc.set_target("127.0.0.1", rpc_upstream_port)
+        else:
+            self._rpc.clear_target()
+        self._driver.set_driver(driver)
+        config: dict[str, Any] = {
+            "scenario": scenario,
+            "backend": backend,
+            "nu63_height": int(nu63_height),
+            "nu7_height": int(nu7_height),
+            "nu8_height": int(nu8_height),
+            "pq_height": int(pq_height),
+            "birthday_height": int(birthday_height),
+            "lightwalletd_url": self.ports.lwd_url,
+            "zcashd_rpc_url": self.ports.rpc_url,
+            "driver_url": self.ports.driver_url,
+        }
+        if extra:
+            config.update(extra)
+        self._control.set_config(config)
 
     def clear_run(self) -> None:
         self._lwd.clear_target()
         self._rpc.clear_target()
+        self._driver.set_driver(None)
         self._lwd.close_active_connections()
         self._rpc.close_active_connections()
 
@@ -289,6 +390,9 @@ class LaneProxy:
         self._control.shutdown()
         self._control.server_close()
         self._control_thread.join(timeout=2.0)
+        self._driver.shutdown()
+        self._driver.server_close()
+        self._driver_thread.join(timeout=2.0)
 
     def __enter__(self) -> "LaneProxy":
         return self.start()

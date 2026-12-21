@@ -27,13 +27,22 @@ const secondDesktopRegtestMnemonic =
 const desktopRegtestPassword = 'Vizor123!';
 var _nextE2ePointer = 1000;
 
+const _defaultDesktopBirthdayHeight = int.fromEnvironment(
+  'ZCASH_E2E_BIRTHDAY_HEIGHT',
+);
+
+/// Runtime override set by the prebuilt suite runner so shared desktop flows
+/// use the active backend's birthday height (e.g. 2 for Zakura/Zebra) without
+/// changing standalone test signatures.
+int desktopRegtestBirthdayHeightOverride = _defaultDesktopBirthdayHeight;
+
 int _takeE2ePointer() => _nextE2ePointer++;
 
-Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+Future<void> importDesktopRegtestWallet(
+  WidgetTester tester, {
+  int? birthdayHeight,
+}) async {
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -44,8 +53,10 @@ Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
     desktopRegtestMnemonic,
   );
   await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await selectDesktopImportBirthday(
+    tester,
+    height: birthdayHeight ?? desktopRegtestBirthdayHeightOverride,
+  );
   await finishDesktopAccountCustomisation(tester);
   await enterAppText(
     tester,
@@ -69,7 +80,10 @@ Future<void> importDesktopRegtestWallet(WidgetTester tester) async {
   );
 }
 
-Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
+Future<void> importAdditionalDesktopRegtestWallet(
+  WidgetTester tester, {
+  int? birthdayHeight,
+}) async {
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_button'));
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_add'));
   await pumpUntil(
@@ -78,10 +92,7 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
         tester.any(find.byKey(const ValueKey('welcome_import_wallet_button'))),
     description: 'add-account import option',
   );
-  await tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -92,8 +103,10 @@ Future<void> importAdditionalDesktopRegtestWallet(WidgetTester tester) async {
     secondDesktopRegtestMnemonic,
   );
   await tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await tapAppButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+  await selectDesktopImportBirthday(
+    tester,
+    height: birthdayHeight ?? desktopRegtestBirthdayHeightOverride,
+  );
   await finishDesktopAccountCustomisation(tester);
   await pumpUntil(
     tester,

@@ -66,6 +66,7 @@ const _secondMnemonic =
 const _password = 'Vizor123!';
 const _requestAmount = '0.25';
 const _requestMessage = 'Table 4';
+const _defaultBirthdayHeight = int.fromEnvironment('ZCASH_E2E_BIRTHDAY_HEIGHT');
 final _currencyTicker = kZcashDefaultCurrencyTicker;
 
 void main() {
@@ -77,94 +78,112 @@ void main() {
 
   testWidgets(
     'a request composed in the receive pane is paid from the card',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      // Account 0 holds the faucet funds and will pay; account 1 asks.
-      await _importFirstWallet(tester);
-      await _waitForBalance(tester, shielded: '1.25');
-
-      await _openAddAccountFlow(tester);
-      await _importAdditionalWallet(tester);
-      await _waitForHome(tester);
-
-      final requesterUuid = await _accountUuidAtOrder(1);
-
-      // Marker for screen-recording runners: everything before this line is
-      // wallet setup, the round trip itself starts here.
-      _log('demo recording start');
-
-      // The requesting account composes the link the payer will open.
-      final requestUri = await _composeRequestLink(tester);
-      _log('composed request link: $requestUri');
-      expect(requestUri, startsWith('zcash:uregtest1'));
-      expect(requestUri, contains('amount=$_requestAmount'));
-      expect(requestUri, contains('memo='));
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 0);
-      await _waitForBalance(tester, shielded: '1.25');
-      await _waitForMempoolObserver();
-
-      await _payRequestLink(tester, requestUri);
-
-      await _openWallet(tester);
-      await _switchAccount(tester, 1);
-      final incoming = await _waitForHistoryEntry(
-        tester,
-        accountUuid: requesterUuid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-        pending: true,
-      );
-      _log('requesting account observed the incoming payment');
-
-      await _mineRegtestBlocks(10);
-
-      await _openWallet(tester);
-      await _waitForBalance(
-        tester,
-        shielded: _requestAmount,
-        timeout: const Duration(minutes: 4),
-      );
-      _log('requesting account received the requested amount');
-
-      // The message typed into the request has to survive the whole round
-      // trip: URI memo -> prefill -> proposal -> on-chain encrypted memo.
-      await _expectReceivedMemo(
-        tester,
-        accountUuid: requesterUuid,
-        txidHex: incoming.txidHex,
-        memo: _requestMessage,
-      );
-      _log('received memo matched the requested message');
-
-      // Hold the final screen so a recording capped by duration ends on the
-      // paid state instead of on the teardown.
-      for (var i = 0; i < 25; i++) {
-        await _demoPause(tester);
-      }
-    },
+    (tester) => runRegtestPaymentRequestRoundTripTest(
+      tester,
+      birthdayHeight: _defaultBirthdayHeight,
+    ),
     timeout: const Timeout(Duration(minutes: 10)),
   );
+}
+
+Future<void> runRegtestPaymentRequestRoundTripTest(
+  WidgetTester tester, {
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  // Account 0 holds the faucet funds and will pay; account 1 asks.
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForBalance(tester, shielded: '1.25');
+
+  await _openAddAccountFlow(tester);
+  await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForHome(tester);
+
+  final requesterUuid = await _accountUuidAtOrder(1);
+
+  // Marker for screen-recording runners: everything before this line is
+  // wallet setup, the round trip itself starts here.
+  _log('demo recording start');
+
+  // The requesting account composes the link the payer will open.
+  final requestUri = await _composeRequestLink(tester);
+  _log('composed request link: $requestUri');
+  expect(requestUri, startsWith('zcash:uregtest1'));
+  expect(requestUri, contains('amount=$_requestAmount'));
+  expect(requestUri, contains('memo='));
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 0);
+  await _waitForBalance(tester, shielded: '1.25');
+  await _waitForMempoolObserver();
+
+  await _payRequestLink(tester, requestUri);
+
+  await _openWallet(tester);
+  await _switchAccount(tester, 1);
+  final incoming = await _waitForHistoryEntry(
+    tester,
+    accountUuid: requesterUuid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+    pending: true,
+  );
+  _log('requesting account observed the incoming payment');
+
+  await _mineRegtestBlocks(10);
+
+  await _openWallet(tester);
+  await _waitForBalance(
+    tester,
+    shielded: _requestAmount,
+    timeout: const Duration(minutes: 4),
+  );
+  _log('requesting account received the requested amount');
+
+  // The message typed into the request has to survive the whole round
+  // trip: URI memo -> prefill -> proposal -> on-chain encrypted memo.
+  await _expectReceivedMemo(
+    tester,
+    accountUuid: requesterUuid,
+    txidHex: incoming.txidHex,
+    memo: _requestMessage,
+  );
+  _log('received memo matched the requested message');
+
+  // Hold the final screen so a recording capped by duration ends on the
+  // paid state instead of on the teardown.
+  for (var i = 0; i < 25; i++) {
+    await _demoPause(tester);
+  }
 }
 
 /// Composes a request on the active account's shielded address and returns the
 /// `zcash:` link the modal put on the clipboard.
 Future<String> _composeRequestLink(WidgetTester tester) async {
   await _tapReceiveButton(tester);
+  final requestBtn = find.byKey(const ValueKey('receive_request_button'));
+  final optionsBtn = find.byKey(const ValueKey('receive_options'));
   await _pumpUntil(
     tester,
-    () => tester.any(find.byKey(const ValueKey('receive_request_button'))),
-    description: 'the receive pane request action',
+    () => tester.any(requestBtn) || tester.any(optionsBtn),
+    description: 'the receive pane request or options action',
   );
+  if (!tester.any(requestBtn)) {
+    await _tapAppButton(tester, const ValueKey('receive_options'));
+    await _pumpUntil(
+      tester,
+      () => tester.any(requestBtn),
+      description: 'the receive pane request action in options menu',
+    );
+  }
   await _tapWidget(tester, const ValueKey('receive_request_button'));
   await _pumpUntil(
     tester,
@@ -323,12 +342,12 @@ Future<void> _expectReceivedMemo(
   );
 }
 
-Future<void> _importFirstWallet(WidgetTester tester) async {
+Future<void> _importFirstWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing first wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -339,11 +358,7 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
     _firstMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _enterText(
     tester,
@@ -361,12 +376,12 @@ Future<void> _importFirstWallet(WidgetTester tester) async {
   _log('first wallet imported');
 }
 
-Future<void> _importAdditionalWallet(WidgetTester tester) async {
+Future<void> _importAdditionalWallet(
+  WidgetTester tester, {
+  required int birthdayHeight,
+}) async {
   _log('importing second wallet');
-  await _tapAppButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapWidget(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -377,11 +392,7 @@ Future<void> _importAdditionalWallet(WidgetTester tester) async {
     _secondMnemonic,
   );
   await _tapAppButton(tester, const ValueKey('import_secret_submit_button'));
-  await _tapAppButton(tester, const ValueKey('import_birthday_skip_button'));
-  await _tapAppButton(
-    tester,
-    const ValueKey('unknown_birthday_confirm_button'),
-  );
+  await selectDesktopImportBirthday(tester, height: birthdayHeight);
   await finishDesktopAccountCustomisation(tester);
   await _waitForHome(tester);
   _log('second wallet imported');
