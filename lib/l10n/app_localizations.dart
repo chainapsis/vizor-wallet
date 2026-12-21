@@ -16390,7 +16390,7 @@ abstract class AppLocalizations {
   /// [security] Body of the tooltip next to Use Max explaining confirmation counts before funds are spendable.
   ///
   /// In en, this message translates to:
-  /// **'Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They\'ll become available shortly.'**
+  /// **'Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.'**
   String get sendSpendableTooltipBody;
 
   /// [security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total.
@@ -16399,10 +16399,10 @@ abstract class AppLocalizations {
   /// **'Your spendable balance may be lower than your total balance.'**
   String get sendSpendableTooltipTitle;
 
-  /// [security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth.
+  /// [security] Desktop Vault Send spendable balance tooltip. Confirmation counts depend on the amount, including for change.
   ///
   /// In en, this message translates to:
-  /// **'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.'**
+  /// **'Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.'**
   String get sendSpendableVaultTooltipBody;
 
   /// Title on the status screen when a donation failed.
