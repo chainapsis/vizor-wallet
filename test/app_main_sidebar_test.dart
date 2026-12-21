@@ -61,6 +61,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('incomplete payments replace the green synced label and height', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _sidebarHarness(
+        SyncState(
+          accountUuid: 'account-1',
+          hasBalanceData: true,
+          percentage: 1,
+          scannedHeight: 100,
+          chainTipHeight: 100,
+          isSyncComplete: true,
+          swapCheck: rust_sync.PaymentCheck.failed,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(testL10n.syncPartiallySynced), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar_sync_height')), findsNothing);
+    expect(find.text(testL10n.syncSynced), findsNothing);
+  });
+
   const failureLabels = {
     SyncFailureKind.privateStatusCoverage: 'Syncing failed. Private lookup...',
     SyncFailureKind.endpoint: 'Syncing failed. Endpoint error...',
@@ -1289,16 +1311,7 @@ void main() {
   testWidgets('sidebar shows synced state after sync completes', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _sidebarHarness(
-        SyncState(
-          isSyncComplete: true,
-          percentage: 1,
-          scannedHeight: 3_428_143,
-          chainTipHeight: 3_428_143,
-        ),
-      ),
-    );
+    await tester.pumpWidget(_sidebarHarness(_syncedSyncState));
     await tester.pump();
 
     expect(find.text('Synced'), findsOneWidget);

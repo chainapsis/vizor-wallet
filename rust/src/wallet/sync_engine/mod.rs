@@ -63,6 +63,7 @@ pub(crate) mod gift_card_claim;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;
+pub(crate) mod payment_checks;
 #[cfg(test)]
 mod private_recovery_reorg_tests;
 mod progress_work;

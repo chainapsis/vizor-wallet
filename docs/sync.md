@@ -199,6 +199,24 @@ still completes. The rules:
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
 
+## When a balance can still change
+
+Block completion releases the scan as before. Each live account balance also
+reports whether transparent recovery or private swap discovery is checking
+payments or has failed. The wallet reads the transparent authority and swap
+queue alongside the amounts. It remembers failed requests per account and
+server in memory, so a cached amount or an ordinary wait for publication
+doesn't by itself trigger a warning. On restart the local coverage and
+outstanding lookups determine what needs rechecking.
+
+A failed check shows “Partially synced” and marks the affected balance until
+a fresh read covers the missed work. A last known transparent zero stays
+visible. A missing swap payment or refund can affect the shielded balance.
+A successful retry can leave the amount unchanged, so a pending check still
+needs a refresh in that case. A memo or receipt details update by itself
+doesn't affect the status. These indicators don't change spending authority,
+network requests or retry timing.
+
 ## Dart Sync Provider
 
 `lib/src/providers/sync_provider.dart` — Riverpod `AsyncNotifier`.

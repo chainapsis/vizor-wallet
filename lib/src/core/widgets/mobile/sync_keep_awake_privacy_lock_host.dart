@@ -423,6 +423,20 @@ class _SyncKeepAwakeStatusScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final main = switch (mode) {
       SyncKeepAwakePrivacyLockMode.done => const _SyncKeepAwakeDoneLockup(),
+      SyncKeepAwakePrivacyLockMode.partial => _SyncKeepAwakeStatusLockup(
+        iconName: AppIcons.warning,
+        iconKey: const ValueKey('sync_keep_awake_privacy_partial'),
+        title: l10n.syncPartiallySynced,
+        body: l10n.syncPaymentWarning,
+        success: false,
+      ),
+      SyncKeepAwakePrivacyLockMode.checking => _SyncKeepAwakeStatusLockup(
+        iconName: AppIcons.shieldKeyhole,
+        iconKey: const ValueKey('sync_keep_awake_privacy_checking'),
+        title: l10n.syncCheckingBalance,
+        body: l10n.lockUnlockToContinue,
+        success: false,
+      ),
       SyncKeepAwakePrivacyLockMode.interrupted => _SyncKeepAwakeStatusLockup(
         iconName: AppIcons.warning,
         iconKey: const ValueKey('sync_keep_awake_privacy_interrupted_warning'),
@@ -436,6 +450,8 @@ class _SyncKeepAwakeStatusScreen extends ConsumerWidget {
     };
     final semanticsLabel = switch (mode) {
       SyncKeepAwakePrivacyLockMode.done => l10n.syncVizorSynced,
+      SyncKeepAwakePrivacyLockMode.partial => l10n.syncPartiallySynced,
+      SyncKeepAwakePrivacyLockMode.checking => l10n.syncCheckingBalance,
       SyncKeepAwakePrivacyLockMode.interrupted => l10n.lockSyncPausedSemantics,
       SyncKeepAwakePrivacyLockMode.hidden ||
       SyncKeepAwakePrivacyLockMode.syncing => l10n.lockSyncingMessage,
@@ -580,6 +596,8 @@ class _SyncKeepAwakeLayoutSpec {
 
   factory _SyncKeepAwakeLayoutSpec.forMode(SyncKeepAwakePrivacyLockMode mode) {
     if (mode == SyncKeepAwakePrivacyLockMode.done ||
+        mode == SyncKeepAwakePrivacyLockMode.partial ||
+        mode == SyncKeepAwakePrivacyLockMode.checking ||
         mode == SyncKeepAwakePrivacyLockMode.interrupted) {
       return const _SyncKeepAwakeLayoutSpec(
         logoToMainGap: SyncKeepAwakePrivacyLockScreen._logoToDoneStatusGap,
@@ -777,6 +795,8 @@ class _SyncKeepAwakePasscodeConfirmScreen extends StatelessWidget {
   ) {
     return switch (mode) {
       SyncKeepAwakePrivacyLockMode.done => (l10n.syncSynced, null),
+      SyncKeepAwakePrivacyLockMode.partial => (l10n.syncPartiallySynced, null),
+      SyncKeepAwakePrivacyLockMode.checking => (l10n.syncCheckingBalance, null),
       SyncKeepAwakePrivacyLockMode.interrupted => (
         l10n.lockSyncPausedTitle,
         null,
@@ -801,6 +821,8 @@ class _SyncKeepAwakePasscodeConfirmScreen extends StatelessWidget {
     if (submitting) return l10n.lockCheckingPasscode;
     return switch (mode) {
       SyncKeepAwakePrivacyLockMode.done => l10n.lockBodySynced,
+      SyncKeepAwakePrivacyLockMode.partial => l10n.syncPaymentWarning,
+      SyncKeepAwakePrivacyLockMode.checking => l10n.lockUnlockToContinue,
       SyncKeepAwakePrivacyLockMode.interrupted => l10n.lockBodyPaused,
       SyncKeepAwakePrivacyLockMode.hidden ||
       SyncKeepAwakePrivacyLockMode.syncing => l10n.lockUnlockToContinue,

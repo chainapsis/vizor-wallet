@@ -1870,6 +1870,51 @@ async fn expired_service_wait_retries_only_its_account() {
     );
 }
 
+#[tokio::test]
+async fn missed_transparent_payments_stay_flagged_until_covered() {
+    let mut wallet = wallet();
+    let _mode = activate(&mut wallet).await;
+    let source = funded_source(&wallet);
+    let read = |wallet: &Wallet| {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &wallet.uuid)
+            .unwrap()
+            .1
+            .transparent_failed
+    };
+    assert!(!read(&wallet));
+    let completed = (u64::from(TIP), u64::from(TIP));
+    let refreshed = std::sync::Mutex::new(false);
+    followup(
+        &mut wallet,
+        &unavailable(),
+        &|event| {
+            assert_eq!(event.kind, SyncEventKind::FollowupUpdated);
+            assert!(!event.is_syncing);
+            *refreshed.lock().unwrap() = true;
+        },
+        completed,
+    )
+    .await;
+    assert!(*refreshed.lock().unwrap());
+    assert!(read(&wallet));
+    assert_eq!(balance(&wallet, &wallet.uuid).transparent, 0);
+    // Reaching the server does not imply that it has published the payment.
+    source.pending(Some(Outcome::Complete));
+    run_required_once(&mut wallet, &source).await;
+    assert!(read(&wallet));
+    source.pending(None);
+    run_required(&mut wallet, &source).await;
+    assert!(!read(&wallet));
+    assert_eq!(balance(&wallet, &wallet.uuid).transparent, VALUE);
+    // Losing the service with no gap at this tip cannot stale the amount.
+    run_required_once(&mut wallet, &unavailable()).await;
+    assert!(!read(&wallet));
+    assert_eq!(
+        balance(&wallet, &wallet.uuid).transparent_authority,
+        TransparentBalanceAuthority::Current
+    );
+}
+
 /// An active account can catch up to each new block after the publication
 /// briefly trails it, recovering spend authority before the next block.
 #[tokio::test]

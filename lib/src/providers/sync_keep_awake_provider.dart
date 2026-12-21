@@ -163,7 +163,14 @@ final syncKeepAwakePrivacyLockProvider =
       SyncKeepAwakePrivacyLockState
     >(SyncKeepAwakePrivacyLockNotifier.new);
 
-enum SyncKeepAwakePrivacyLockMode { hidden, syncing, done, interrupted }
+enum SyncKeepAwakePrivacyLockMode {
+  hidden,
+  syncing,
+  done,
+  checking,
+  partial,
+  interrupted,
+}
 
 final syncKeepAwakeActiveProvider = Provider<bool>((ref) {
   if (ref.watch(appSecurityProvider).requiresUnlock) return false;
@@ -186,10 +193,14 @@ final syncKeepAwakePrivacyLockModeProvider =
         return SyncKeepAwakePrivacyLockMode.hidden;
       }
       final sync = ref.watch(syncProvider).asData?.value;
-      if (sync != null && isSyncKeepAwakeCompletedSync(sync)) {
-        return SyncKeepAwakePrivacyLockMode.done;
-      }
-      if (ref.watch(syncKeepAwakeCompleteThroughCatchUpProvider)) {
+      if ((sync != null && isSyncKeepAwakeCompletedSync(sync)) ||
+          ref.watch(syncKeepAwakeCompleteThroughCatchUpProvider)) {
+        if (sync?.partiallySynced ?? false) {
+          return SyncKeepAwakePrivacyLockMode.partial;
+        }
+        if (sync?.checkingPayments ?? false) {
+          return SyncKeepAwakePrivacyLockMode.checking;
+        }
         return SyncKeepAwakePrivacyLockMode.done;
       }
       if (sync?.isSyncing == true && sync?.isBackgroundMode != true) {

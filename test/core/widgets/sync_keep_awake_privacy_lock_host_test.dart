@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_keyboard_toolbar.dar
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/platform/device_power.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
@@ -335,6 +336,34 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Geist-Medium.ttf'))
       ..addFont(rootBundle.load('assets/fonts/Geist-SemiBold.ttf'));
     await loader.load();
+  });
+
+  testWidgets('the privacy lock reports partial sync without naming payments', (
+    tester,
+  ) async {
+    _setMobileViewport(tester, size: const Size(320, 852));
+    final notifier = FakeSyncNotifier(
+      _sync(lastSyncStartedAt: DateTime.utc(2026, 10, 12)),
+    );
+    await tester.pumpWidget(_app(syncNotifier: notifier));
+    await _settleInitialSync(tester);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    expect(find.text('Vizor is syncing'), findsOneWidget);
+    notifier.emit(
+      SyncState(
+        percentage: 1,
+        isSyncComplete: true,
+        scannedHeight: 200,
+        chainTipHeight: 200,
+        remainingScanBlocks: 0,
+        swapCheck: rust_sync.PaymentCheck.failed,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Partially synced'), findsOneWidget);
+    expect(find.text('Sync Complete'), findsNothing);
+    expect(find.textContaining('swap'), findsNothing);
   });
 
   testWidgets(

@@ -288,6 +288,28 @@ class SyncState {
   /// current amount then lasts only while the private ledger covers the chain
   /// tip, so it is not carried into a new sync as current.
   final bool transparentPrivate;
+
+  /// Discovery is separate from block progress and spendability. Only an
+  /// accepted account balance read may clear a missed payment check.
+  final rust_sync.PaymentCheck? transparentCheck;
+  final rust_sync.PaymentCheck? swapCheck;
+
+  bool get transparentRecoveryFailed =>
+      transparentCheck == rust_sync.PaymentCheck.failed ||
+      transparentAuthority == rust_sync.TransparentBalanceAuthority.stopped;
+  bool get swapRecoveryFailed => swapCheck == rust_sync.PaymentCheck.failed;
+  bool get partiallySynced => transparentRecoveryFailed || swapRecoveryFailed;
+  bool get checkingPayments =>
+      transparentCheck == rust_sync.PaymentCheck.checking ||
+      swapCheck == rust_sync.PaymentCheck.checking ||
+      (transparentPrivate &&
+          transparentAuthority !=
+              rust_sync.TransparentBalanceAuthority.current) ||
+      (accountUuid != null &&
+          !isSyncing &&
+          (isUsingCompletedSpendableSnapshot ||
+              (!hasBalanceData && (isSyncComplete || hasCachedBalance))));
+
   final BigInt saplingPendingBalance;
   final BigInt orchardPendingBalance;
   final BigInt ironwoodPendingBalance;
@@ -472,6 +494,7 @@ class SyncState {
     return copyWith(
       hasCachedBalance: true,
       homeRead: balance,
+      preservePaymentChecks: true,
       quantumSafeSnapshot: cached.quantumSafe,
       displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
       displaySpendableBalance: balance.spendable,
@@ -548,6 +571,10 @@ class SyncState {
       transparentBalance: balance?.transparent,
       homeRead: balance,
       preserveHomeRows: preservePoolDisplay,
+      preservePaymentChecks:
+          preservePoolDisplay ||
+          (balance != null &&
+              balance.pendingSpendableTipHeight < chainTipHeight),
       quantumSafeSnapshot: balance == null
           ? quantumSafeSnapshot
           : QuantumSafeBalanceSnapshot.fromBalance(
@@ -662,6 +689,8 @@ class SyncState {
     rust_sync.TransparentBalanceAuthority? transparentAuthority,
     this.transparentLastKnownBalance,
     this.transparentStop,
+    this.transparentCheck,
+    this.swapCheck,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
     BigInt? orchardPendingBalance,
@@ -780,6 +809,7 @@ class SyncState {
     bool? hasQuantumSafeBalanceData,
     rust_sync.WalletBalance? homeRead,
     bool preserveHomeRows = false,
+    bool preservePaymentChecks = false,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -885,6 +915,16 @@ class SyncState {
           ? transparentStop
           : this.transparentStop,
       transparentPrivate: transparentPrivate ?? this.transparentPrivate,
+      transparentCheck: preservePaymentChecks
+          ? transparentCheck
+          : transparentPrivate == false
+          ? null
+          : homeRead == null
+          ? transparentCheck
+          : homeRead.transparentCheck,
+      swapCheck: homeRead == null || preservePaymentChecks
+          ? swapCheck
+          : homeRead.swapCheck,
       saplingPendingBalance:
           saplingPendingBalance ?? this.saplingPendingBalance,
       orchardPendingBalance:
@@ -1583,7 +1623,28 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       _swapRecoveryRoundEnd = Completer<Object?>();
       ended.complete(null);
     }
-    if (current) unawaited(_checkSwapRecoveryWork());
+    if (current) {
+      unawaited(_checkSwapRecoveryWork());
+      // A filter can establish coverage without a lookup or a new receipt.
+      unawaited(_refreshPendingSwapCheck(generation));
+    }
+  }
+
+  // Never keep the recovery slot while waiting for a progress read. Lock
+  // and reset drain that slot while invalidating outstanding balance reads.
+  Future<void> _refreshPendingSwapCheck(int generation) async {
+    try {
+      await _lastForegroundProgressHandling;
+      if (ref.mounted &&
+          generation == _swapRecoveryGeneration &&
+          !_requiresUnlock &&
+          _walletMutationPauseCount == 0 &&
+          state.value?.swapCheck != null) {
+        await _requestBalanceRefresh();
+      }
+    } catch (error) {
+      log('SyncNotifier: payment check refresh failed: $error');
+    }
   }
 
   /// Runs automatic rounds while Rust reports more work it can run now, or a
@@ -1779,8 +1840,13 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       }
       if (round == null) return null;
       if (round.rescan) startSync();
+      // A successful retry can confirm the same amount.
       if (round.changed || _swapRecoveryRefreshOwed) {
         await _refreshAfterSwapRecovery();
+      } else if (!round.more) {
+        // Completion and recovery race. Check the state after the
+        // completion read lands before skipping a quiet round's refresh.
+        unawaited(_refreshPendingSwapCheck(generation));
       }
       return round;
     } catch (error) {
@@ -2648,6 +2714,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentLastKnownBalance: carried?.transparentLastKnownBalance,
         transparentStop: carried?.transparentStop,
         transparentPrivate: scopedPrev?.transparentPrivate,
+        transparentCheck: scopedPrev?.transparentCheck,
+        swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
@@ -3088,6 +3156,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentLastKnownBalance: scopedPrev?.transparentLastKnownBalance,
         transparentStop: scopedPrev?.transparentStop,
         transparentPrivate: scopedPrev?.transparentPrivate,
+        transparentCheck: scopedPrev?.transparentCheck,
+        swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
@@ -3232,6 +3302,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentLastKnownBalance: scopedPrev?.transparentLastKnownBalance,
         transparentStop: scopedPrev?.transparentStop,
         transparentPrivate: scopedPrev?.transparentPrivate,
+        transparentCheck: scopedPrev?.transparentCheck,
+        swapCheck: scopedPrev?.swapCheck,
         saplingPendingBalance: scopedPrev?.saplingPendingBalance,
         orchardPendingBalance: scopedPrev?.orchardPendingBalance,
         ironwoodPendingBalance: scopedPrev?.ironwoodPendingBalance,
@@ -4499,6 +4571,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         spendableDisplay.freshness ==
         SpendableBalanceFreshness.lastCompletedSync;
 
+    final acceptChecks =
+        useFetchedBalance &&
+        !preservePoolDisplay &&
+        fetchedBalance!.pendingSpendableTipHeight >= nextChainTipHeight &&
+        event.chainTipHeight >= (currentState?.chainTipHeight ?? 0);
+
     state = AsyncData(
       SyncState(
         accountUuid: stateAccountUuid,
@@ -4601,6 +4679,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         transparentStop: useFetchedBalance
             ? transparentStop
             : carriedPrev?.transparentStop,
+        transparentCheck: acceptChecks
+            ? fetchedBalance.transparentCheck
+            : carriedPrev?.transparentCheck,
+        swapCheck: acceptChecks
+            ? fetchedBalance.swapCheck
+            : carriedPrev?.swapCheck,
         transparentPrivate: useFetchedBalance
             ? transparentPrivate
             : carriedPrev?.transparentPrivate,

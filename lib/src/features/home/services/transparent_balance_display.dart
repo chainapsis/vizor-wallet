@@ -7,7 +7,14 @@ import '../../activity/transaction_completeness.dart';
 /// as such, an explicit unavailable state, or a stopped private recovery with
 /// what the user can do about it. Unknown funds never read as 0.
 class TransparentBalanceDisplay {
-  const TransparentBalanceDisplay._(this.amount, this.authority, [this.stop]);
+  const TransparentBalanceDisplay._(
+    this.amount,
+    this.authority, [
+    this.stop,
+    this.failed = false,
+  ]);
+
+  final bool failed;
 
   factory TransparentBalanceDisplay.of(SyncState sync) {
     return switch (sync.transparentAuthority) {
@@ -21,11 +28,15 @@ class TransparentBalanceDisplay {
         TransparentBalanceDisplay._(
           sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.lastKnown,
+          null,
+          sync.transparentRecoveryFailed,
         ),
       rust_sync.TransparentBalanceAuthority.unavailable =>
-        const TransparentBalanceDisplay._(
+        TransparentBalanceDisplay._(
           null,
           rust_sync.TransparentBalanceAuthority.unavailable,
+          null,
+          sync.transparentRecoveryFailed,
         ),
       rust_sync.TransparentBalanceAuthority.stopped =>
         TransparentBalanceDisplay._(
@@ -50,7 +61,7 @@ class TransparentBalanceDisplay {
   bool get visible => switch (authority) {
     rust_sync.TransparentBalanceAuthority.unavailable ||
     rust_sync.TransparentBalanceAuthority.stopped => true,
-    _ => (amount ?? BigInt.zero) > BigInt.zero,
+    _ => failed || (amount ?? BigInt.zero) > BigInt.zero,
   };
 
   /// Row text, with [format] rendering a known amount.
@@ -58,7 +69,9 @@ class TransparentBalanceDisplay {
       switch (authority) {
         rust_sync.TransparentBalanceAuthority.current => format(amount!),
         rust_sync.TransparentBalanceAuthority.lastKnown =>
-          l10n.homeTransparentLastKnown(format(amount ?? BigInt.zero)),
+          amount == null
+              ? l10n.homeTransparentUnavailable
+              : l10n.homeTransparentLastKnown(format(amount!)),
         rust_sync.TransparentBalanceAuthority.unavailable =>
           l10n.homeTransparentUnavailable,
         rust_sync.TransparentBalanceAuthority.stopped => switch (amount) {
@@ -67,10 +80,9 @@ class TransparentBalanceDisplay {
         },
       };
 
-  /// Why recovery stopped and what the user can do about it, or null when it
-  /// has not stopped.
+  /// Keep specific recovery instructions ahead of a generic warning.
   String? hint(AppLocalizations l10n) => switch (stop) {
     final stop? => transparentStopHint(l10n, stop),
-    null => null,
+    null => failed ? l10n.syncTransparentWarning : null,
   };
 }

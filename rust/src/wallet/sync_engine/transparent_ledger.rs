@@ -393,6 +393,8 @@ enum AccountOutcome {
     /// A failure, a rejection, or a withdrawal ended the account's passes for
     /// this run; it is not offered for promotion.
     Skipped,
+    /// A time slice ended between commits. Resume without promotion or warning.
+    Deferred,
     Stop(RunOutcome),
 }
 
@@ -437,6 +439,9 @@ pub(crate) async fn run<S: RecoverySource>(
     // Deleted accounts must not leave a deadline that restarts every poll.
     holds().retain(|(path, account), _| path != db_path || accounts.contains(account));
     let accounts = visiting_order(db_path, accounts, first);
+    let server = crate::wallet::pir_config::process_selection().generation();
+    let failed =
+        |account| super::payment_checks::Payment::Transparent.failed(db_path, account, server);
     let mut run = Run {
         db,
         db_path,
@@ -447,7 +452,7 @@ pub(crate) async fn run<S: RecoverySource>(
         should_exit,
         stats: RunStats::default(),
     };
-    for account in accounts {
+    for (index, &account) in accounts.iter().enumerate() {
         if should_exit() {
             return Ok(RunOutcome::Exited);
         }
@@ -465,7 +470,8 @@ pub(crate) async fn run<S: RecoverySource>(
         }
         match run
             .recover_account(account, (now + ACCOUNT_BUDGET).min(deadline))
-            .await?
+            .await
+            .inspect_err(|_| failed(account))?
         {
             AccountOutcome::Done => {
                 run.stats.accounts += 1;
@@ -473,8 +479,19 @@ pub(crate) async fn run<S: RecoverySource>(
                     run.stats.promoted += 1;
                 }
             }
-            AccountOutcome::Skipped => run.stats.accounts += 1,
+            AccountOutcome::Deferred => run.stats.accounts += 1,
+            AccountOutcome::Skipped => {
+                failed(account);
+                run.stats.accounts += 1;
+            }
             AccountOutcome::Stop(outcome) => {
+                if matches!(outcome, RunOutcome::SourceUnavailable) {
+                    // The service outage also prevented the remaining passes.
+                    // A live balance read excludes accounts already covered.
+                    for &missed in &accounts[index..] {
+                        failed(missed);
+                    }
+                }
                 // Restore a consumed retry when cancellation interrupted it,
                 // but keep any newer delay the source reported before settlement.
                 if service_retry && matches!(outcome, RunOutcome::Exited) {
@@ -670,6 +687,7 @@ impl<S: RecoverySource> Run<'_, S> {
                                 "transparent ledger: account budget spent while settling; \
                                  the next run continues"
                             );
+                            return Ok(AccountOutcome::Deferred);
                         }
                         Ok(_) => log::warn!(
                             "transparent ledger: nothing to settle; skipping the account"

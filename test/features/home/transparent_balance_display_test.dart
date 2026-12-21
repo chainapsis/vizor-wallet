@@ -45,6 +45,35 @@ void main() {
       expect(TransparentBalanceDisplay.of(demoted).amount, BigInt.from(11));
     });
 
+    test('a failed check keeps the first deposit row visible at zero', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentPrivate: true,
+          transparentCheck: rust_sync.PaymentCheck.failed,
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
+          transparentLastKnownBalance: BigInt.zero,
+        ),
+      );
+      expect(display.visible, isTrue);
+      expect(display.text(testL10n, _format), '0zat (last known)');
+      expect(display.hint(testL10n), testL10n.syncTransparentWarning);
+    });
+
+    test('a failed check without a previous amount never implies zero', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentPrivate: true,
+          transparentCheck: rust_sync.PaymentCheck.failed,
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
+        ),
+      );
+      expect(display.visible, isTrue);
+      expect(
+        display.text(testL10n, _format),
+        testL10n.homeTransparentUnavailable,
+      );
+    });
+
     test('hides a current zero balance', () {
       expect(TransparentBalanceDisplay.of(SyncState()).visible, isFalse);
     });

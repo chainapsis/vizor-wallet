@@ -2955,6 +2955,41 @@ void main() {
     expect(find.text('Transparent: 2.42 ZEC'), findsOneWidget);
   });
 
+  testWidgets(
+    'shows a missing swap and a failed first transparent check together',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            percentage: 1,
+            transparentAuthority:
+                rust_sync.TransparentBalanceAuthority.lastKnown,
+            transparentLastKnownBalance: BigInt.zero,
+            transparentPrivate: true,
+            transparentCheck: rust_sync.PaymentCheck.failed,
+            swapCheck: rust_sync.PaymentCheck.failed,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text('A swap payment or refund may be missing.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('mobile_home_transparent_balance_hint')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('mobile_home_shield_balance_button')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('shows a stopped recovery with its reason on tap', (
     tester,
   ) async {

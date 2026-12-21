@@ -12387,6 +12387,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncCatchingUpSemantics => 'Syncing';
 
   @override
+  String get syncCheckingBalance => 'Checking balance…';
+
+  @override
   String syncCheckingPercentSemantics(String percent) {
     return '$percent% checking';
   }
@@ -12472,6 +12475,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncFailureUnknown => 'Sync failed. Retry sync to continue.';
 
   @override
+  String get syncPartiallySynced => 'Partially synced';
+
+  @override
+  String get syncPaymentWarning => 'Some payments may be missing.';
+
+  @override
+  String get syncSwapWarning => 'A swap payment or refund may be missing.';
+
+  @override
   String get syncSynced => 'Synced';
 
   @override
@@ -12494,6 +12506,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncTorFailedSemantics => 'Tor couldn\'t connect';
+
+  @override
+  String get syncTransparentWarning => 'Transparent payments may be missing.';
 
   @override
   String get syncVizorSynced => 'Vizor is synced';
