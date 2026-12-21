@@ -3,25 +3,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/app.dart';
 
+import 'regtest_custom_endpoint_no_fallback_test.dart';
+import 'regtest_fallback_endpoint_test.dart';
+import 'regtest_gift_card_tracking_prepare_test.dart';
+import 'regtest_gift_card_tracking_resume_test.dart';
 import 'regtest_import_sync_test.dart';
 import 'regtest_mempool_receive_history_test.dart';
 import 'regtest_multi_account_send_test.dart';
+import 'regtest_payment_link_batch_restart_prepare_test.dart';
+import 'regtest_payment_link_batch_restart_resume_test.dart';
+import 'regtest_payment_link_restart_prepare_test.dart';
+import 'regtest_payment_link_restart_resume_test.dart';
 import 'regtest_payment_link_round_trip_test.dart';
 import 'regtest_payment_request_round_trip_test.dart';
 import 'regtest_payment_uri_locked_send_test.dart';
 import 'regtest_payment_uri_send_test.dart';
+import 'regtest_shield_transparent_retry_test.dart';
 import 'regtest_shield_transparent_test.dart';
+import 'regtest_sync_startup_stall_recovery_test.dart';
 import 'regtest_tex_send_test.dart';
 import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_runtime_config.dart';
+import 'support/regtest_lightwalletd_proxy.dart';
 
 /// Fixed macOS E2E entrypoint for prebuilt binary reuse (`flutter build macos`
-/// once, then `flutter drive --use-application-binary` across scenarios and
-/// regtest backends: Zakura, Zebra, NU7/NU8).
+/// once per build profile, then `flutter drive --use-application-binary` across
+/// scenarios and regtest backends: Zakura, Zebra, NU7/NU8).
 ///
-/// Preset/fallback endpoint scenarios are intentionally excluded from this
-/// pooled lightwalletd-override runner so they exercise endpoint selection and
-/// failover directly.
+/// Build profiles:
+/// - `default`: compiles with `ZCASH_E2E_LIGHTWALLETD_URL` pointing to the
+///   lane's fixed loopback proxy.
+/// - `no_lwd_override`: omits `ZCASH_E2E_LIGHTWALLETD_URL` so preset/fallback
+///   and in-test fault-injection proxy scenarios exercise genuine endpoint
+///   selection without bootstrap overrides.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -32,6 +46,10 @@ void main() {
     config = await E2eRuntimeConfig.load();
     await applyRegtestActivationHeights(config);
     desktopRegtestBirthdayHeightOverride = config.birthdayHeight;
+    final lwdUri = Uri.tryParse(config.lightwalletdUrl);
+    if (lwdUri != null && lwdUri.hasPort) {
+      RegtestLightwalletdProxy.defaultTargetPort = lwdUri.port;
+    }
     debugPrint(
       '[regtest-suite-runner] scenario=${config.scenario} '
       'backend=${config.backend} nu63=${config.nu63Height} '
@@ -43,6 +61,16 @@ void main() {
   });
 
   testWidgets('dispatches configured regtest E2E scenario', (tester) async {
+    RegtestLightwalletdProxy? fallbackProxy;
+    if (config.extra['start_fallback_proxy_on_9067'] == true) {
+      fallbackProxy = RegtestLightwalletdProxy(
+        listenPort: 9067,
+        normalizeRegtestChainName: true,
+        log: (m) => debugPrint('[fallback-9067-proxy] $m'),
+      );
+      await fallbackProxy.start();
+      addTearDown(fallbackProxy.stop);
+    }
     switch (config.scenario) {
       case 'flutter.macos.multi-account-send':
         await runRegtestMultiAccountSendTest(
@@ -73,8 +101,22 @@ void main() {
         );
       case 'flutter.macos.payment-link-round-trip':
         await runRegtestPaymentLinkRoundTripTest(tester);
+      case 'flutter.macos.payment-link-restart.prepare':
+        await runRegtestPaymentLinkRestartPrepareTest(tester);
+      case 'flutter.macos.payment-link-restart.resume':
+        await runRegtestPaymentLinkRestartResumeTest(tester);
+      case 'flutter.macos.gift-card-tracking.prepare':
+        await runRegtestGiftCardTrackingPrepareTest(tester);
+      case 'flutter.macos.gift-card-tracking.resume':
+        await runRegtestGiftCardTrackingResumeTest(tester);
+      case 'flutter.macos.payment-link-batch-restart.prepare':
+        await runRegtestPaymentLinkBatchRestartPrepareTest(tester);
+      case 'flutter.macos.payment-link-batch-restart.resume':
+        await runRegtestPaymentLinkBatchRestartResumeTest(tester);
       case 'flutter.macos.shield-transparent':
         await runRegtestShieldTransparentTest(tester);
+      case 'flutter.macos.shield-transparent-retry':
+        await runRegtestShieldTransparentRetryTest(tester);
       case 'flutter.macos.mempool-receive-history':
         await runRegtestMempoolReceiveHistorySteadyTest(
           tester,
@@ -91,6 +133,15 @@ void main() {
           texAddress: (config.extra['tex_address'] as String? ?? '').trim(),
           birthdayHeight: config.birthdayHeight,
         );
+      case 'flutter.macos.fallback-endpoint':
+        await runRegtestFallbackEndpointTest(
+          tester,
+          birthdayHeight: config.birthdayHeight,
+        );
+      case 'flutter.macos.custom-endpoint-no-fallback':
+        await runRegtestCustomEndpointNoFallbackTest(tester);
+      case 'flutter.macos.sync-startup-stall-recovery':
+        await runRegtestSyncStartupStallRecoveryTest(tester);
       default:
         fail('Unknown or unsupported E2E scenario "${config.scenario}".');
     }

@@ -29,13 +29,21 @@ import sys
 import time
 import uuid
 
-from e2e_lane_proxy import LanePorts, LaneProxy
+from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy
 from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
 PREBUILT_APP = ROOT / "build/macos/Build/Products/Debug/Vizor.app"
+PREBUILT_CACHE_DIR = ROOT / "build/macos/e2e-cache"
 BUILD_STAMP_PATH = ROOT / "build/macos/.e2e_prebuilt_stamp.json"
 FLAVOR_OVERRIDES_PATH = ROOT / "macos/Runner/Configs/FlavorOverrides.xcconfig"
+
+
+@dataclass(frozen=True)
+class PhaseStep:
+    scenario_id: str
+    success_markers: tuple[str, ...] = ("All tests passed",)
+    post_mine_blocks: int = 0
 
 
 @dataclass(frozen=True)
@@ -45,9 +53,11 @@ class ScenarioSpec:
     payments: tuple[tuple[str, int], ...]
     success_markers: tuple[str, ...]
     birthday_height: int = 2
-    uses_proxy: bool = True
+    build_profile: str = "default"  # "default" or "no_lwd_override"
     uses_driver: bool = False
+    bind_default_fallback_port: bool = False
     pre_mine_blocks: int = 0
+    steps: tuple[PhaseStep, ...] = ()
     extra_config: tuple[tuple[str, object], ...] = ()
     extra_env: tuple[tuple[str, str], ...] = ()
 
@@ -147,6 +157,96 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         extra_config=(("tex_address", SECOND_ACCOUNT_TEX),),
         extra_env=(("ZCASH_E2E_EPHEMERAL_CHECKS_DUE_NOW", "1"),),
     ),
+    "flutter.macos.payment-link-restart": ScenarioSpec(
+        name="flutter.macos.payment-link-restart",
+        legacy_test_file="integration_test/regtest_payment_link_restart_prepare_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("both retained claims recovered and deleted after restart", "All tests passed"),
+        birthday_height=2,
+        steps=(
+            PhaseStep(
+                "flutter.macos.payment-link-restart.prepare",
+                success_markers=("two Receiving Gift Cards prepared for process restart", "All tests passed"),
+                post_mine_blocks=6,
+            ),
+            PhaseStep(
+                "flutter.macos.payment-link-restart.resume",
+                success_markers=("both retained claims recovered and deleted after restart", "All tests passed"),
+            ),
+        ),
+    ),
+    "flutter.macos.gift-card-tracking": ScenarioSpec(
+        name="flutter.macos.gift-card-tracking",
+        legacy_test_file="integration_test/regtest_gift_card_tracking_prepare_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        steps=(
+            PhaseStep(
+                "flutter.macos.gift-card-tracking.prepare",
+                success_markers=("All tests passed",),
+                post_mine_blocks=200,
+            ),
+            PhaseStep(
+                "flutter.macos.gift-card-tracking.resume",
+                success_markers=("All tests passed",),
+            ),
+        ),
+    ),
+    "flutter.macos.payment-link-batch-restart": ScenarioSpec(
+        name="flutter.macos.payment-link-batch-restart",
+        legacy_test_file="integration_test/regtest_payment_link_batch_restart_prepare_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("batch restart recovered", "All tests passed"),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        steps=(
+            PhaseStep(
+                "flutter.macos.payment-link-batch-restart.prepare",
+                success_markers=("batch restart prepared", "All tests passed"),
+                post_mine_blocks=6,
+            ),
+            PhaseStep(
+                "flutter.macos.payment-link-batch-restart.resume",
+                success_markers=("batch restart recovered", "All tests passed"),
+            ),
+        ),
+    ),
+    "flutter.macos.shield-transparent-retry": ScenarioSpec(
+        name="flutter.macos.shield-transparent-retry",
+        legacy_test_file="integration_test/regtest_shield_transparent_retry_test.dart",
+        payments=(),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        uses_driver=True,
+        extra_config=(("start_fallback_proxy_on_9067", True),),
+    ),
+    "flutter.macos.fallback-endpoint": ScenarioSpec(
+        name="flutter.macos.fallback-endpoint",
+        legacy_test_file="integration_test/regtest_fallback_endpoint_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("shielded balance synced through fallback", "All tests passed"),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        extra_config=(("start_fallback_proxy_on_9067", True),),
+    ),
+    "flutter.macos.custom-endpoint-no-fallback": ScenarioSpec(
+        name="flutter.macos.custom-endpoint-no-fallback",
+        legacy_test_file="integration_test/regtest_custom_endpoint_no_fallback_test.dart",
+        payments=(),
+        success_markers=("custom endpoint failed without fallback toast", "All tests passed"),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+    ),
+    "flutter.macos.sync-startup-stall-recovery": ScenarioSpec(
+        name="flutter.macos.sync-startup-stall-recovery",
+        legacy_test_file="integration_test/regtest_sync_startup_stall_recovery_test.dart",
+        payments=(),
+        success_markers=("stalled UTXO stream recovered on the healthy retry", "All tests passed"),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+    ),
 }
 
 RUST_CASES: dict[str, tuple[str, str]] = {
@@ -198,13 +298,16 @@ RUST_CASES: dict[str, tuple[str, str]] = {
 DISALLOWED_PROXY_PATTERNS = ("preset", "fallback")
 
 
-def validate_proxy_eligibility(scenario_name: str) -> None:
+def validate_proxy_eligibility(scenario_name: str, *, build_profile: str = "default") -> None:
+    if build_profile == "no_lwd_override":
+        return
     lowered = scenario_name.lower()
     for token in DISALLOWED_PROXY_PATTERNS:
         if token in lowered:
             raise ValueError(
                 f"Scenario '{scenario_name}' exercises {token} endpoint behavior "
-                "and must not run through the pooled loopback proxy."
+                "and must not run with ZCASH_E2E_LIGHTWALLETD_URL override "
+                "(use build_profile='no_lwd_override')."
             )
 
 
@@ -477,10 +580,29 @@ def ensure_pub_ready(*, quiet: bool) -> float:
     return round(time.monotonic() - t0, 3)
 
 
+def _cached_profile_app(profile: str) -> Path:
+    return PREBUILT_CACHE_DIR / f"Vizor-{profile}.app"
+
+
+def _cached_profile_stamp(profile: str) -> Path:
+    return PREBUILT_CACHE_DIR / f".e2e_prebuilt_stamp_{profile}.json"
+
+
+def _copy_app_bundle_cow(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        subprocess.run(["rm", "-rf", str(dst)], check=True)
+    # APFS clonefile copy (-cR) is instantaneous and consumes zero extra disk.
+    res = subprocess.run(["cp", "-cR", str(src), str(dst)], capture_output=True)
+    if res.returncode != 0:
+        subprocess.run(["cp", "-R", str(src), str(dst)], check=True)
+
+
 def build_prebuilt_app(
     *,
     ports: LanePorts,
     bundle_id: str,
+    build_profile: str,
     quiet: bool,
     force_build: bool,
     skip_build: bool,
@@ -492,11 +614,17 @@ def build_prebuilt_app(
         "ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
         "VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true",
         "VIZOR_DEEPLINK_BASE_URL=https://link-dev.vizor.cash",
-        f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}",
         f"ZCASH_E2E_ZCASHD_RPC_URL={ports.rpc_url}",
         f"ZCASH_E2E_CONTROL_URL={ports.control_url}",
         f"ZCASH_E2E_DRIVER_URL={ports.driver_url}",
     ]
+    if build_profile == "default":
+        defines.append(f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}")
+    elif build_profile != "no_lwd_override":
+        raise ValueError(f"unknown build_profile: {build_profile}")
+
+    cached_app = _cached_profile_app(build_profile)
+    cached_stamp = _cached_profile_stamp(build_profile)
     build_key = compute_build_key(
         target=SUITE_TARGET,
         bundle_id=bundle_id,
@@ -504,13 +632,15 @@ def build_prebuilt_app(
         source_fingerprint=compute_source_fingerprint(ROOT),
     )
     if should_skip_prebuilt_build(
-        app_path=PREBUILT_APP,
-        stamp_path=BUILD_STAMP_PATH,
+        app_path=cached_app,
+        stamp_path=cached_stamp,
         build_key=build_key,
         force_build=force_build,
         skip_build=skip_build,
     ):
         return {
+            "profile": build_profile,
+            "app_path": str(cached_app),
             "skipped": True,
             "build_s": 0.0,
             "relinked_rust": False,
@@ -528,7 +658,7 @@ def build_prebuilt_app(
         f"--target={SUITE_TARGET}",
         *[f"--dart-define={d}" for d in defines],
     ]
-    log_path = log_dir / "prebuilt-build.log"
+    log_path = log_dir / f"prebuilt-build-{build_profile}.log"
     scc_before = read_sccache_stats()
     elapsed, output = run_logged_command(
         cmd,
@@ -537,13 +667,16 @@ def build_prebuilt_app(
         timeout=1200,
     )
     scc_after = read_sccache_stats()
+    _copy_app_bundle_cow(PREBUILT_APP, cached_app)
     write_build_stamp(
-        BUILD_STAMP_PATH,
+        cached_stamp,
         build_key,
         target=SUITE_TARGET,
         bundle_id=bundle_id,
     )
     return {
+        "profile": build_profile,
+        "app_path": str(cached_app),
         "skipped": False,
         "build_s": elapsed,
         "relinked_rust": detect_rust_relink(output),
@@ -565,7 +698,7 @@ def run_prebuilt_suite(
     continue_on_error: bool = False,
 ) -> dict[str, object]:
     for spec in scenarios:
-        validate_proxy_eligibility(spec.name)
+        validate_proxy_eligibility(spec.name, build_profile=spec.build_profile)
 
     ports = LanePorts.for_lane(lane)
     bundle_id = f"com.keplr.vizor.e2e.lane{lane}"
@@ -577,22 +710,28 @@ def run_prebuilt_suite(
     funder, funder_build_s = build_funder(quiet=quiet)
 
     results: list[dict[str, object]] = []
+    builds_by_profile: dict[str, dict[str, object]] = {}
+    needed_profiles = list(dict.fromkeys(spec.build_profile for spec in scenarios))
+
     with flavor_override_guard(
         FLAVOR_OVERRIDES_PATH, bundle_id, keep_override=keep_override
     ):
-        build_info = build_prebuilt_app(
-            ports=ports,
-            bundle_id=bundle_id,
-            quiet=quiet,
-            force_build=force_build,
-            skip_build=skip_build,
-            log_dir=session_dir,
-        )
-        print(
-            f"[prebuilt] build_s={build_info['build_s']} skipped={build_info['skipped']} "
-            f"relinked_rust={build_info['relinked_rust']}",
-            flush=True,
-        )
+        for profile in needed_profiles:
+            build_info = build_prebuilt_app(
+                ports=ports,
+                bundle_id=bundle_id,
+                build_profile=profile,
+                quiet=quiet,
+                force_build=force_build,
+                skip_build=skip_build,
+                log_dir=session_dir,
+            )
+            builds_by_profile[profile] = build_info
+            print(
+                f"[prebuilt:{profile}] build_s={build_info['build_s']} "
+                f"skipped={build_info['skipped']} relinked_rust={build_info['relinked_rust']}",
+                flush=True,
+            )
 
         with LaneProxy(ports) as proxy:
             for backend_name in backends:
@@ -602,7 +741,17 @@ def run_prebuilt_suite(
                     case_dir.mkdir(mode=0o700, parents=True)
                     timings: dict[str, float] = {}
                     t_case = time.monotonic()
-                    print(f"[prebuilt] running {spec.name} on {backend_name} ({case_dir})", flush=True)
+                    app_binary = Path(str(builds_by_profile[spec.build_profile]["app_path"]))
+                    steps = spec.steps or (
+                        PhaseStep(spec.name, success_markers=spec.success_markers),
+                    )
+                    print(
+                        f"[prebuilt:{spec.build_profile}] running {spec.name} "
+                        f"({len(steps)} step(s)) on {backend_name} ({case_dir})",
+                        flush=True,
+                    )
+                    status = "passed"
+                    error_msg: str | None = None
                     with chain(backend, case_dir, timings=timings) as endpoints:
                         driver = DualBackendFunder(endpoints, funder)
                         if spec.payments:
@@ -612,43 +761,60 @@ def run_prebuilt_suite(
                             timings["funding_s"] = round(time.monotonic() - t_fund, 3)
                         if spec.pre_mine_blocks > 0:
                             driver.mine(spec.pre_mine_blocks)
-                        proxy.configure_run(
-                            scenario=spec.name,
-                            backend=backend_name,
-                            lwd_upstream_port=int(endpoints["VIZOR_E2E_LWD_PORT"]),
-                            rpc_upstream_port=int(endpoints["VIZOR_E2E_RPC_PORT"]),
-                            nu63_height=int(endpoints["VIZOR_E2E_NU63"]),
-                            nu7_height=int(endpoints.get("VIZOR_E2E_NU7", 0xFFFFFFFF)),
-                            nu8_height=int(endpoints.get("VIZOR_E2E_NU8", 0xFFFFFFFF)),
-                            pq_height=int(endpoints.get("VIZOR_E2E_PQ", 0xFFFFFFFF)),
-                            birthday_height=spec.birthday_height,
-                            driver=driver if spec.uses_driver else None,
-                            extra=dict(spec.extra_config),
-                        )
-                        status = "passed"
-                        error_msg: str | None = None
-                        try:
-                            drive_env = _base_env(quiet)
-                            drive_env.update(dict(spec.extra_env))
-                            drive_cmd = [
-                                *_quiet_prefix(quiet),
-                                "fvm",
-                                "flutter",
-                                "drive",
-                                "--no-pub",
-                                "-d",
-                                "macos",
-                                "--driver=test_driver/integration_test.dart",
-                                f"--use-application-binary={PREBUILT_APP.relative_to(ROOT)}",
-                            ]
-                            app_run_s, _ = run_logged_command(
-                                drive_cmd,
-                                case_dir / "wallet.log",
-                                env=drive_env,
-                                timeout=1200,
-                                success_markers=spec.success_markers,
+
+                        fallback_forwarder: DynamicTcpForwarder | None = None
+                        if spec.bind_default_fallback_port:
+                            fallback_forwarder = DynamicTcpForwarder(9067)
+                            fallback_forwarder.set_target(
+                                "127.0.0.1", int(endpoints["VIZOR_E2E_LWD_PORT"])
                             )
-                            timings["app_run_s"] = app_run_s
+                            fallback_forwarder.start()
+
+                        total_app_run_s = 0.0
+                        try:
+                            for idx, step in enumerate(steps):
+                                proxy.configure_run(
+                                    scenario=step.scenario_id,
+                                    backend=backend_name,
+                                    lwd_upstream_port=int(endpoints["VIZOR_E2E_LWD_PORT"]),
+                                    rpc_upstream_port=int(endpoints["VIZOR_E2E_RPC_PORT"]),
+                                    nu63_height=int(endpoints["VIZOR_E2E_NU63"]),
+                                    nu7_height=int(endpoints.get("VIZOR_E2E_NU7", 0xFFFFFFFF)),
+                                    nu8_height=int(endpoints.get("VIZOR_E2E_NU8", 0xFFFFFFFF)),
+                                    pq_height=int(endpoints.get("VIZOR_E2E_PQ", 0xFFFFFFFF)),
+                                    birthday_height=spec.birthday_height,
+                                    driver=driver if spec.uses_driver else None,
+                                    extra=dict(spec.extra_config),
+                                )
+                                drive_env = _base_env(quiet)
+                                drive_env.update(dict(spec.extra_env))
+                                drive_cmd = [
+                                    *_quiet_prefix(quiet),
+                                    "fvm",
+                                    "flutter",
+                                    "drive",
+                                    "--no-pub",
+                                    "-d",
+                                    "macos",
+                                    "--driver=test_driver/integration_test.dart",
+                                    f"--use-application-binary={app_binary.relative_to(ROOT)}",
+                                ]
+                                log_name = (
+                                    "wallet.log"
+                                    if len(steps) == 1
+                                    else f"wallet-step{idx + 1}.log"
+                                )
+                                step_s, _ = run_logged_command(
+                                    drive_cmd,
+                                    case_dir / log_name,
+                                    env=drive_env,
+                                    timeout=1200,
+                                    success_markers=step.success_markers,
+                                )
+                                total_app_run_s += step_s
+                                if step.post_mine_blocks > 0:
+                                    driver.mine(step.post_mine_blocks)
+                            timings["app_run_s"] = round(total_app_run_s, 3)
                         except SystemExit as exc:
                             status = "failed"
                             error_msg = str(exc)
@@ -656,10 +822,12 @@ def run_prebuilt_suite(
                                 raise
                         finally:
                             proxy.clear_run()
+                            if fallback_forwarder is not None:
+                                fallback_forwarder.stop()
                     timings["case_total_s"] = round(time.monotonic() - t_case, 3)
                     tag = "PASS" if status == "passed" else "FAIL"
                     print(
-                        f"[prebuilt] {tag} {spec.name} ({backend_name}) "
+                        f"[prebuilt:{spec.build_profile}] {tag} {spec.name} ({backend_name}) "
                         f"app_run={timings.get('app_run_s', 0)}s case_total={timings['case_total_s']}s "
                         f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
                         f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
@@ -668,6 +836,7 @@ def run_prebuilt_suite(
                     entry: dict[str, object] = {
                         "scenario": spec.name,
                         "backend": backend_name,
+                        "build_profile": spec.build_profile,
                         "status": status,
                         "log_dir": str(case_dir),
                         "timings": timings,
@@ -680,7 +849,7 @@ def run_prebuilt_suite(
         "mode": "prebuilt",
         "pub_s": pub_s,
         "funder_build_s": funder_build_s,
-        "build": build_info,
+        "builds": builds_by_profile,
         "cases": results,
         "suite_total_s": round(time.monotonic() - t_suite, 3),
     }

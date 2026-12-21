@@ -174,6 +174,9 @@ class RunnerHelpersTest(unittest.TestCase):
     def test_proxy_rejects_preset_and_fallback_scenarios(self) -> None:
         validate_proxy_eligibility("flutter.macos.multi-account-send")
         validate_proxy_eligibility("flutter.macos.import-sync")
+        validate_proxy_eligibility(
+            "flutter.macos.fallback-endpoint", build_profile="no_lwd_override"
+        )
         with self.assertRaises(ValueError):
             validate_proxy_eligibility("flutter.macos.regtest.fallback-endpoint")
         with self.assertRaises(ValueError):

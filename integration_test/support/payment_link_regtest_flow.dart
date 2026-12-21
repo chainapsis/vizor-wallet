@@ -390,21 +390,37 @@ Future<rust_sync.WalletBalance> waitForPaymentLinkAccountBalance(
 
 var _regtestChainVerified = false;
 
+const _regtestGenesisHash =
+    '029f11d80ef9765602235e1bc9727e3eb6ba20839319f761fee920d63401e327';
+
 /// Fails before any destructive RPC (`generate`, `invalidateblock`,
 /// `prioritisetransaction`) when the node on the RPC port is not regtest.
 Future<void> ensurePaymentLinkRegtestChain() async {
   if (_regtestChainVerified) return;
+  final rpcUri = Uri.parse(paymentLinkRegtestZcashdRpcUrl);
+  if (rpcUri.host != '127.0.0.1' && rpcUri.host != 'localhost') {
+    fail('Refusing to drive non-loopback RPC $paymentLinkRegtestZcashdRpcUrl.');
+  }
   final info = await paymentLinkZcashdRpc<Map<String, Object?>>(
     'getblockchaininfo',
   );
   final chain = info['chain'];
-  if (chain != paymentLinkRegtestNetwork) {
-    fail(
-      'Refusing to drive $paymentLinkRegtestZcashdRpcUrl: getblockchaininfo '
-      'reported chain "$chain", not $paymentLinkRegtestNetwork.',
-    );
+  if (chain == paymentLinkRegtestNetwork) {
+    _regtestChainVerified = true;
+    return;
   }
-  _regtestChainVerified = true;
+  // Zakura and Zebra regtest nodes report chain="test" with the regtest genesis.
+  if (chain == 'test') {
+    final genesis = await paymentLinkZcashdRpc<String>('getblockhash', [0]);
+    if (genesis == _regtestGenesisHash) {
+      _regtestChainVerified = true;
+      return;
+    }
+  }
+  fail(
+    'Refusing to drive $paymentLinkRegtestZcashdRpcUrl: getblockchaininfo '
+    'reported chain "$chain", not $paymentLinkRegtestNetwork.',
+  );
 }
 
 Future<void> minePaymentLinkRegtestBlocks(int blocks) async {
