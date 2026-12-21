@@ -56,11 +56,7 @@ The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypher
 
 - **Bonsai key.** At the first unlock after flashing, the device builds its W375 key from the seed and stores the public part in flash, MAC'd under a key from the seed. Later unlocks read the record back and check its MAC, and each payment restores the signing key from the stored top-tree hashes. A record that fails its MAC is rebuilt and never signs.
 - **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from halo2's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
-- **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. orchard's `key_switch_device_export` example writes the two files:
-
-  ```bash
-  cargo run --release --features hinoki-device-export --example key_switch_device_export -- <out dir>
-  ```
+- **Prover key.** The key (266 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
 
 On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. Measured on that first run:
 
@@ -93,10 +89,10 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 
 | Part | | What runs |
 | --- | --- | --- |
-| Key switch authorization ZKP | Real | `KeySwitchAuthKey` from valargroup/orchard PR 26 at its pinned digest. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
+| Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common's key switch stack at its pinned digest. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
 | Key switch validity ZKP | Real | `ValidityKey`: the Recovery JoinSplit with the viewing key in place of `sk`, opening the public `C` |
 | Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)` membership, all in circuit |
-| Hinoki prover and verifier | Real | valargroup/halo2 `adam/hinoki-lowmem-prover`, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. The demo's orchard pins that rev |
+| Hinoki prover and verifier | Real | `zakura-halo2-proofs` and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
 | Contexts and domains | Real, working values | The `H_reg` context, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
@@ -127,16 +123,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Orchard circuits.** Push the change to a branch on valargroup/orchard, then set the `orchard` rev in `[patch.crates-io]` and run `cargo update -p orchard` in `rust/`. If the orchard version changes, update the `=` requirement in `hw_demo/Cargo.toml` too.
-- **Hinoki (halo2).** Orchard pins halo2 by git URL and rev, so the simplest bump is in orchard's own `Cargo.toml`, followed by an orchard rev bump here. To try a fork without touching orchard, such as the valargroup/halo2 low-memory prover, patch the git source from Vizor. Cargo can't patch a git source to another rev of the same URL, so point it at the fork:
+- **Circuits and Hinoki.** Both come from zakura-core/common's `adam/hw-key-switch-demo` branch. It holds only the demo's JoinSplit circuits, on top of the stack that adds the low-memory prover and the key switch authorization statement. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.2` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch also renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
+- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. Keep that rev equal to the one the circuits branch patches for its own tests. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
-  ```toml
-  [patch."https://github.com/zcash/halo2.git"]
-  halo2_proofs = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
-  halo2_gadgets = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
-  halo2_poseidon = { git = "https://github.com/valargroup/halo2.git", rev = "<rev>" }
-  ```
-
-- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. Keep that rev equal to the one orchard patches for its own tests. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
-
-The circuit digests change with any circuit edit. Orchard's own tests pin the authorization key digest. The validity and payment keys are compiled at startup.
+The circuit digests change with any circuit edit. Orchard's own tests pin the authorization key digest. The JoinSplit keys are compiled on first use.

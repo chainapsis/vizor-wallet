@@ -10,14 +10,12 @@ use orchard::{
     hardware_wallet::{JoinSplitPublic, JOINSPLIT_SIZES},
     keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Rho},
-    note_encryption::{
-        CompactNoteCiphertextBytes, IronwoodDomain, IronwoodNoteEncryption, NoteCiphertextBytes,
-    },
+    note_encryption::{IronwoodDomain, IronwoodNoteEncryption},
     Note,
 };
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use zcash_note_encryption::{
-    note_bytes::NoteBytesData, try_note_decryption, Domain, EphemeralKeyBytes, ShieldedOutput,
+    try_note_decryption, Domain, EphemeralKeyBytes, ShieldedOutput, ENC_CIPHERTEXT_SIZE,
 };
 
 use crate::{
@@ -123,7 +121,7 @@ impl Output {
         Self {
             cmx: H32(ExtractedNoteCommitment::from(note.commitment()).to_bytes()),
             epk: H32(IronwoodDomain::epk_bytes(encryption.epk()).0),
-            enc: encryption.encrypt_note_plaintext().0.to_vec(),
+            enc: encryption.encrypt_note_plaintext().to_vec(),
         }
     }
 
@@ -133,8 +131,8 @@ impl Output {
         let rho = Option::<Rho>::from(Rho::from_bytes(rho))?;
         let output = Ciphertext {
             epk: EphemeralKeyBytes(self.epk.0),
-            cmx: Option::from(ExtractedNoteCommitment::from_bytes(&self.cmx.0))?,
-            enc: NoteBytesData(self.enc.as_slice().try_into().ok()?),
+            cmx: self.cmx.0,
+            enc: self.enc.as_slice().try_into().ok()?,
         };
         [Scope::External, Scope::Internal]
             .into_iter()
@@ -149,25 +147,21 @@ impl Output {
 /// An [`Output`] parsed for trial decryption.
 struct Ciphertext {
     epk: EphemeralKeyBytes,
-    cmx: ExtractedNoteCommitment,
-    enc: NoteCiphertextBytes,
+    cmx: [u8; 32],
+    enc: [u8; ENC_CIPHERTEXT_SIZE],
 }
 
-impl ShieldedOutput<IronwoodDomain> for Ciphertext {
+impl ShieldedOutput<IronwoodDomain, ENC_CIPHERTEXT_SIZE> for Ciphertext {
     fn ephemeral_key(&self) -> EphemeralKeyBytes {
         EphemeralKeyBytes(self.epk.0)
     }
 
-    fn cmstar(&self) -> &ExtractedNoteCommitment {
-        &self.cmx
+    fn cmstar_bytes(&self) -> [u8; 32] {
+        self.cmx
     }
 
-    fn enc_ciphertext(&self) -> Option<&NoteCiphertextBytes> {
-        Some(&self.enc)
-    }
-
-    fn enc_ciphertext_compact(&self) -> CompactNoteCiphertextBytes {
-        NoteBytesData(*self.enc.0.first_chunk().expect("52 bytes"))
+    fn enc_ciphertext(&self) -> &[u8; ENC_CIPHERTEXT_SIZE] {
+        &self.enc
     }
 }
 

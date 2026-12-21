@@ -45,22 +45,22 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
+        detail: "KeySwitchAuthKey from zakura-core/common's key switch stack at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
     },
     Part {
         name: "Key switch validity ZKP",
         real: true,
-        detail: "ValidityKey on the demo orchard branch: the Recovery JoinSplit with the viewing key in place of sk, opening the public C.",
+        detail: "ValidityKey on the demo branch of zakura-core/common: the Recovery JoinSplit with the viewing key in place of sk, opening the public C.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "PaymentKey on the demo orchard branch: checks note ownership, the Bonsai signature over SigHash, the C opening and H_reg(C) membership, all in circuit.",
+        detail: "PaymentKey on the demo branch of zakura-core/common: checks note ownership, the Bonsai signature over SigHash, the C opening and H_reg(C) membership, all in circuit.",
     },
     Part {
         name: "Hinoki prover and verifier",
         real: true,
-        detail: "valargroup/halo2 adam/hinoki-lowmem-prover, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
+        detail: "zakura-halo2-proofs and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
     },
     Part {
         name: "Bonsai signature",

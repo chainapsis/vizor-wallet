@@ -18,12 +18,18 @@ fn main() {
                 .map(|value| value.trim_end_matches('"').to_string())
         };
         let Some(name) = field("name") else { continue };
-        if matches!(
-            name.as_str(),
-            "orchard" | "halo2_proofs" | "halo2_gadgets" | "zpq-blake2-160"
-        ) {
+        let source = field("source").unwrap_or_else(|| "path".into());
+        // The wallet also links crates.io releases of these.
+        if source.starts_with("git+")
+            && matches!(
+                name.as_str(),
+                "zakura-orchard"
+                    | "zakura-halo2-proofs"
+                    | "zakura-halo2-gadgets"
+                    | "zpq-blake2-160"
+            )
+        {
             let version = field("version").unwrap_or_default();
-            let source = field("source").unwrap_or_else(|| "path".into());
             pins.push(format!("{name} {version} {source}"));
         }
     }
