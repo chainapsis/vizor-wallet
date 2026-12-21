@@ -2975,9 +2975,11 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
+      final warning = find.text('A swap payment or refund may be missing.');
+      expect(warning, findsOneWidget);
       expect(
-        find.text('A swap payment or refund may be missing.'),
-        findsOneWidget,
+        tester.widget<Text>(warning).style?.fontSize,
+        AppTypography.bodyMedium.fontSize,
       );
       expect(
         find.byKey(const ValueKey('mobile_home_transparent_balance_hint')),

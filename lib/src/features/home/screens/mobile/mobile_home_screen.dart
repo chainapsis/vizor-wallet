@@ -2082,7 +2082,7 @@ class _BalanceCard extends StatelessWidget {
                       if (swapWarning)
                         Text(
                           context.l10n.syncSwapWarning,
-                          style: AppTypography.bodySmall.copyWith(
+                          style: AppTypography.bodyMedium.copyWith(
                             color: cardText,
                           ),
                         ),
