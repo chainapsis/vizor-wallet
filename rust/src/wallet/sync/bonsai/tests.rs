@@ -445,6 +445,13 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
     );
 }
 
+fn internal_change_index(request: &Request) -> NonHardenedChildIndex {
+    match request.legacy_change {
+        Some(LegacyChange::Internal(index, _)) => index,
+        _ => panic!("expected reserved internal change"),
+    }
+}
+
 #[test]
 fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
     let f = Fixture::new();
@@ -473,15 +480,15 @@ fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
     // The sixth review used to fail after consuming the five internal addresses.
     for _ in 0..25 {
         let r = reserve(100_000, false);
-        assert_eq!(r.legacy_change.unwrap().0.index(), 0);
+        assert_eq!(internal_change_index(&r).index(), 0);
         assert_eq!(exposed(), before);
     }
     let first = reserve(100_000, true);
     let second = reserve(100_000, false);
     assert_eq!(exposed(), before + 1);
     assert_ne!(
-        first.legacy_change.unwrap().0,
-        second.legacy_change.unwrap().0
+        internal_change_index(&first),
+        internal_change_index(&second)
     );
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let pczt = Pczt::parse(&first.envelope, &bonsai_network(), 21.into()).unwrap();
@@ -493,7 +500,7 @@ fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
 
 #[cfg(feature = "bonsai-hardware")]
 #[tokio::test(flavor = "multi_thread")]
-async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
+async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal_change() {
     for keystone in [false, true] {
         let f = Fixture::ledger();
         f.add_legacy(500_000);
@@ -514,6 +521,32 @@ async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
         };
         let (id, r) = review();
         if keystone {
+            let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), 21.into()).unwrap();
+            let [output] = pczt.transparent().outputs().as_slice() else {
+                panic!("expected one transparent change output");
+            };
+            let input = &pczt.transparent().inputs()[0];
+            let input_address = transparent::address::TransparentAddress::from_script_from_chain(
+                input.script_pubkey(),
+            )
+            .unwrap();
+            assert_eq!(
+                transparent::address::TransparentAddress::from_script_pubkey(
+                    output.script_pubkey()
+                ),
+                Some(input_address)
+            );
+            assert_eq!(
+                output.value().into_u64() + pczt.fee().unwrap().into_u64(),
+                400_000
+            );
+            let mut wrong = r.clone();
+            wrong.legacy_change = Some(LegacyChange::KeystoneInput(Zatoshis::ZERO));
+            assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
+            wrong.legacy_change = r.legacy_change;
+            wrong.legacy[0].0 = TransparentKeyScope::INTERNAL;
+            assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
             let qr = || {
                 keystone::sign_request(f.path(), id, "deposit", None)
                     .unwrap()
@@ -539,7 +572,16 @@ async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
         }
         super::super::pczt::discard_proposal(id, "deposit").unwrap();
         let (next, other) = review();
-        assert_ne!(r.legacy_change.unwrap().0, other.legacy_change.unwrap().0);
+        if keystone {
+            for request in [&r, &other] {
+                assert!(matches!(
+                    request.legacy_change,
+                    Some(LegacyChange::KeystoneInput(_))
+                ));
+            }
+        } else {
+            assert_ne!(internal_change_index(&r), internal_change_index(&other));
+        }
         super::super::pczt::discard_proposal(next, "deposit").unwrap();
     }
 }
@@ -559,7 +601,7 @@ fn abandoned_legacy_reviews_recover_only_unexported_change() {
         recover_unsigned(f.path(), &mut db, r.account).unwrap();
         assert!(db.expose_pq_transparent_change(r.durable_id).is_err());
         super::super::pczt::discard_proposal(p.proposal_id, "deposit").unwrap();
-        r.legacy_change.unwrap().0
+        internal_change_index(&r)
     };
     let first = abandon(false);
     assert_eq!(abandon(true), first);
@@ -1453,7 +1495,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         .unwrap();
         assert_eq!(result.status, "broadcasted", "{:?}", result.message);
         let conn = open_readonly_conn(f.path()).unwrap();
-        if let Some((index, _)) = r.legacy_change {
+        if let Some(LegacyChange::Internal(index, _)) = r.legacy_change {
             let exposed: bool = conn
                 .query_row(
                     "SELECT exposed_at_height IS NOT NULL FROM addresses
@@ -1584,7 +1626,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             let request = REQUESTS.lock().unwrap()[&next.proposal_id].clone();
             assert_eq!(
                 request.legacy,
-                [(TransparentKeyScope::INTERNAL, r.legacy_change.unwrap().0)]
+                [(TransparentKeyScope::INTERNAL, internal_change_index(&r))]
             );
             let server = serve_legacy_funding(&request).await;
             let result = execute(
