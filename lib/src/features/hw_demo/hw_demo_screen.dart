@@ -164,11 +164,17 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     }
   }
 
+  /// The wallet's name for this platform, from the Rust side.
+  String get _walletName => _snapshot?['wallet_name'] as String? ?? 'Wallet';
+
   /// Confirms on the Keystone, then lets the phone finish.
   Future<void> _confirm() async {
     await _run('device_confirm', 'Keystone is signing');
     if (_snapshot?['awaiting'] == 'phone') {
-      await _run('phone_continue', 'Phone is proving, node is verifying');
+      await _run(
+        'phone_continue',
+        '$_walletName is proving, node is verifying',
+      );
     }
   }
 
@@ -176,7 +182,7 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
   Future<void> _reject() async {
     await _run('device_reject', 'Keystone is rejecting');
     if (_snapshot?['awaiting'] == 'phone') {
-      await _run('phone_continue', 'Phone is reading the response');
+      await _run('phone_continue', '$_walletName is reading the response');
     }
   }
 
@@ -422,6 +428,7 @@ class _PhonePanel extends StatelessWidget {
     final colors = context.colors;
     final wallet = snapshot['wallet'] as Map<String, dynamic>;
     final paired = wallet['paired'] == true;
+    final walletName = snapshot['wallet_name'] as String;
     final switched = wallet['switched'] == true;
     final late = wallet['has_late_note'] == true;
     final lateSpent = wallet['late_note_spent'] == true;
@@ -440,17 +447,17 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Key switch',
-        'Device proves it holds sk. Phone proves the JoinSplit opens C. Node adds H_reg(C).',
+        'Device proves it holds sk. $walletName proves the JoinSplit opens C. Node adds the key switch leaf.',
         'key_switch',
-        'Phone is building the key switch',
+        '$walletName is building the key switch',
         paired && !switched,
         switched,
       ),
       (
         'Pay Bob 3 ZEC',
-        'One Bonsai signature from the device. Phone proves everything else.',
+        'One Bonsai signature from the device. $walletName proves everything else.',
         'pay_bob_3',
-        'Phone is building the payment',
+        '$walletName is building the payment',
         switched,
         paidBob,
       ),
@@ -466,13 +473,13 @@ class _PhonePanel extends StatelessWidget {
         'Pay Bob 4 ZEC',
         'Spends the late note. No second key switch.',
         'pay_bob_4',
-        'Phone is building the payment',
+        '$walletName is building the payment',
         late && !lateSpent,
         lateSpent,
       ),
     ];
     return _Panel(
-      title: 'Phone',
+      title: walletName,
       subtitle:
           'Vizor. Holds the viewing key, r and the Bonsai public key, never sk.',
       child: ListView(
@@ -488,8 +495,8 @@ class _PhonePanel extends StatelessWidget {
           _Fact('Bonsai key k', wallet['k'] as String? ?? '-'),
           _Fact('Key commitment C', wallet['c'] as String? ?? '-'),
           _Fact(
-            'H_reg(C) position',
-            switched ? '${wallet['registration']}' : 'not registered',
+            'Key switch leaf',
+            switched ? 'position ${wallet['registration']}' : 'not registered',
           ),
           _Fact("Alice's balance", wallet['alice_balance'] as String? ?? '-'),
           const SizedBox(height: AppSpacing.sm),
@@ -907,6 +914,15 @@ class _ChainPanel extends StatelessWidget {
           _Fact('Nullifier set', '${chain['nullifiers']} nullifiers'),
           const SizedBox(height: AppSpacing.sm),
           _Title('Note commitment tree'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: Text(
+              "Leaves are notes and key switch registrations. A registration, H_reg(C), holds no value. Payments prove it's in the tree.",
+              style: AppTypography.bodyExtraSmall.copyWith(
+                color: colors.text.secondary,
+              ),
+            ),
+          ),
           for (final leaf in leaves)
             _LeafRow(leaf: leaf as Map<String, dynamic>),
           const SizedBox(height: AppSpacing.sm),
@@ -963,22 +979,27 @@ class _LeafRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(width: 36, child: Text('${leaf['position']}', style: style)),
-          Container(
-            width: 84,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
-            decoration: BoxDecoration(
-              color: registration
-                  ? colors.background.brandCrimsonSubtle
-                  : colors.background.overlay,
-              borderRadius: BorderRadius.circular(AppRadii.xSmall),
-            ),
-            child: Text(
-              registration ? 'H_reg(C)' : 'note',
-              textAlign: TextAlign.center,
-              style: AppTypography.bodyExtraSmall.copyWith(
+          Tooltip(
+            message: registration
+                ? 'H_reg(C), the hash of a key commitment C'
+                : '',
+            child: Container(
+              width: 84,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+              decoration: BoxDecoration(
                 color: registration
-                    ? colors.text.brandCrimson
-                    : colors.text.secondary,
+                    ? colors.background.brandCrimsonSubtle
+                    : colors.background.overlay,
+                borderRadius: BorderRadius.circular(AppRadii.xSmall),
+              ),
+              child: Text(
+                registration ? 'key switch' : 'note',
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyExtraSmall.copyWith(
+                  color: registration
+                      ? colors.text.brandCrimson
+                      : colors.text.secondary,
+                ),
               ),
             ),
           ),

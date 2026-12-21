@@ -33,6 +33,14 @@ use crate::{
     wire::{self, HardwareSigner, Response},
 };
 
+/// The demo's name for the wallet it runs in, in the UI and the step log: the
+/// phone on iOS and Android, the desktop app elsewhere.
+pub const WALLET: &str = if cfg!(any(target_os = "ios", target_os = "android")) {
+    "Phone"
+} else {
+    "Desktop wallet"
+};
+
 /// The compiled statements, shared by the device, the wallets and the node.
 pub struct Circuits {
     /// The phone's key switch validity statement.
@@ -239,12 +247,12 @@ impl Demo {
     /// Runs one action, logging any error, and saves.
     pub fn run(&mut self, action: &str) {
         if let Err(error) = self.dispatch(action) {
-            self.note("Error", "Phone", &error, "error", Vec::new());
+            self.note("Error", WALLET, &error, "error", Vec::new());
         }
         if let Err(error) = self.save() {
             self.note(
                 "Error",
-                "Phone",
+                WALLET,
                 &format!("saving: {error}"),
                 "error",
                 Vec::new(),
@@ -297,7 +305,7 @@ impl Demo {
                 self.device.signer().receive();
                 self.note(
                     &step,
-                    "Phone",
+                    WALLET,
                     "Cancelled the request",
                     "refused",
                     Vec::new(),
@@ -328,7 +336,7 @@ impl Demo {
                 device.send(request)?;
                 self.note(
                     "Setup",
-                    "Phone",
+                    WALLET,
                     "Showed the Keystone the pairing request",
                     "info",
                     Vec::new(),
@@ -372,7 +380,7 @@ impl Demo {
         let k = self.phone.extra()?.to_bytes();
         self.note(
             "Setup",
-            "Phone",
+            WALLET,
             "Paired the Keystone over QR and found its starting note at the pre-switch address by trial decryption",
             "info",
             vec![
@@ -416,7 +424,7 @@ impl Demo {
         self.device.signer().send(request)?;
         self.note(
             "Key switch",
-            "Phone",
+            WALLET,
             "Built the key switch transaction and showed it to the Keystone",
             "info",
             facts,
@@ -447,7 +455,7 @@ impl Demo {
         self.device.signer().send(request)?;
         self.note(
             step,
-            "Phone",
+            WALLET,
             "Built the payment and showed it to the Keystone",
             "info",
             facts,
@@ -498,7 +506,7 @@ impl Demo {
             .signer()
             .receive()
             .ok_or("the Keystone hasn't answered")?;
-        let flow = self.flow.take().ok_or("nothing waiting on the phone")?;
+        let flow = self.flow.take().ok_or("nothing waiting on the wallet")?;
         let response = Response::decode(&bytes)?;
         if matches!(response, Response::Rejected) {
             let step = match &flow {
@@ -508,7 +516,7 @@ impl Demo {
             };
             self.note(
                 step,
-                "Phone",
+                WALLET,
                 "The Keystone rejected the request; nothing was sent",
                 "refused",
                 Vec::new(),
@@ -524,7 +532,7 @@ impl Demo {
                 let proven = self
                     .phone
                     .prove_key_switch(&prepared, auth_proof, self.circuits)?;
-                self.log_proven("Key switch", "Phone", "validity", &proven);
+                self.log_proven("Key switch", WALLET, "validity", &proven);
                 if let Ok(receipt) = self.submit("Key switch", proven.tx) {
                     let position = receipt
                         .positions
@@ -565,7 +573,7 @@ impl Demo {
                     &registration,
                     self.circuits,
                 )?;
-                self.log_proven(&step, "Phone", "payment", &proven);
+                self.log_proven(&step, WALLET, "payment", &proven);
                 let _ = self.submit(&step, proven.tx);
                 Ok(())
             }
@@ -632,7 +640,7 @@ impl Demo {
                         .iter()
                         .map(|(position, kind)| match kind {
                             LeafKind::Note => format!("{position} note"),
-                            LeafKind::Registration => format!("{position} H_reg(C)"),
+                            LeafKind::Registration => format!("{position} key switch"),
                         })
                         .collect::<Vec<_>>()
                         .join(", "),
@@ -777,6 +785,7 @@ impl Demo {
             .collect();
         let circuits = self.circuits;
         json!({
+            "wallet_name": WALLET,
             "wallet": {
                 "paired": self.phone.keys.is_some(),
                 "switched": self.phone.registration.is_some(),
@@ -820,8 +829,8 @@ impl Demo {
                 "blocks": blocks,
             },
             "circuits": [
-                {"name": "Validity (phone)", "digest": short(&circuits.validity.key_digest()), "compile_ms": circuits.compile_millis[0]},
-                {"name": "Payment (phone)", "digest": short(&circuits.payment.key_digest()), "compile_ms": circuits.compile_millis[1]},
+                {"name": format!("Validity ({})", WALLET.to_lowercase()), "digest": short(&circuits.validity.key_digest()), "compile_ms": circuits.compile_millis[0]},
+                {"name": format!("Payment ({})", WALLET.to_lowercase()), "digest": short(&circuits.payment.key_digest()), "compile_ms": circuits.compile_millis[1]},
                 {"name": "Key switch authorization (device)", "digest": "pinned digest checked", "compile_ms": circuits.compile_millis[2]},
                 {"name": "Spending-key JoinSplit (Alice)", "digest": short(&circuits.software.key_digest()), "compile_ms": circuits.compile_millis[3]},
             ],

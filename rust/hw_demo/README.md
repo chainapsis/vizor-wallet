@@ -10,22 +10,22 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v4.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v4.json` and survives restarts. Start over (top right) deletes it.
 
 The first open compiles the four circuits, which takes a few seconds. Then:
 
-1. **Pair.** The phone asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
-2. **Key switch.** The phone builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the phone makes the validity proof, and the node verifies both and appends `H_reg(C)`.
-3. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The phone proves the payment, and the block shows nothing about the signature on chain.
-4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet with her own spending-key proof, and the phone finds the note by trial decryption.
+1. **Pair.** The wallet asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
+2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and appends the key switch leaf, `H_reg(C)`.
+3. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The wallet proves the payment, and the block shows nothing about the signature on chain.
+4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet with her own spending-key proof, and the wallet finds the note by trial decryption.
 5. **Pay Bob 4 ZEC.** It spends Alice's late note with no second key switch.
 6. **Negative cases.** Each button runs one attack. The step log shows the prover refusing or the node rejecting, with the failed check.
 
-Reject on the Keystone cancels a request. The phone then sends nothing.
+Reject on the Keystone cancels a request. The wallet then sends nothing.
 
 ## Real Keystone
 
-"Use a real Keystone" (top right) starts over with the phone talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the phone takes the viewing key, `r` and the Bonsai public key from the pairing reply.
+"Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `r` and the Bonsai public key from the pairing reply.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
@@ -40,7 +40,7 @@ The app writes each request's frames to `vizor_out.txt` there and reads the devi
 The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypherpunk build.
 
 - **Bonsai key.** At the first unlock after flashing, the device builds its W375 key from the seed and stores the public part in flash, MAC'd under a key from the seed. Later unlocks read the record back and check its MAC, and each payment restores the signing key from the stored top-tree hashes. A record that fails its MAC is rebuilt and never signs.
-- **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the phone runs, and proves it with Hinoki's low-memory prover (`rust/apps/zcash_hw_key_prover`). The phone verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
+- **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover (`rust/apps/zcash_hw_key_prover`). The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
 - **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) are built into the firmware image, so its signature covers them. The prover's `tools/port.py` copies them in, along with the prover's halo2 and orchard code, since neither crate builds without `std`. orchard's `key_switch_device_export` example writes the two files:
 
   ```bash
@@ -60,7 +60,7 @@ On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and th
 | Signing a payment, restoring the key included | 4.5 to 4.8 s |
 | A payment, from showing the request to the reply scanned | 57 s to 1 min 28 s |
 
-The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its PSRAM stack. An earlier run read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
+The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its PSRAM stack. An earlier run read the key from the SD card instead: loading took 2.6 s rather than 1.5 s, proving took the same time, and the PSRAM heap peaked at 6.4 MB in use during the proof. That peak includes BitZ's row-image cache, which takes free memory down to a 2.3 MB reserve, so it isn't the prover's floor. The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
 ## Test
 
@@ -68,7 +68,7 @@ The prover used 35 KB of its 64 KB on-chip stack and witness synthesis 40 KB of 
 cd rust && cargo test -p hw_demo --test flow -- --nocapture
 ```
 
-One test drives the same actions as the UI: pairing, the key switch, both payments, the late note, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs and switches through `QrKeystone`, with a virtual device scanning the phone's frames. Both take about a minute on an M-series Mac.
+One test drives the same actions as the UI: pairing, the key switch, both payments, the late note, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs and switches through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
 
 ## What's real
 

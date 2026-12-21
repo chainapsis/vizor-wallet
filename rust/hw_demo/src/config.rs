@@ -44,7 +44,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the phone verifies with the same key.",
+        detail: "KeySwitchAuthKey from valargroup/orchard PR 26 at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
     },
     Part {
         name: "Key switch validity ZKP",
@@ -94,7 +94,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hardware wallet",
         real: true,
-        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its W375 key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the phone over animated QR.",
+        detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its W375 key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the wallet over animated QR.",
     },
     Part {
         name: "Node",

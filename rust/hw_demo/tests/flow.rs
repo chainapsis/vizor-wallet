@@ -4,7 +4,7 @@
 
 use std::{fs, time::Instant};
 
-use hw_demo::{device::VirtualKeystone, wire::HardwareSigner, Demo, Signer};
+use hw_demo::{device::VirtualKeystone, wire::HardwareSigner, Demo, Signer, WALLET};
 use serde_json::Value;
 use ur_registry::{traits::RegistryItem, zcash::zcash_pczt::ZcashPczt};
 
@@ -62,7 +62,7 @@ fn outcomes<'a>(log: &'a [Value], actor: &str) -> Vec<&'a str> {
 /// refusals by the prover and rejections by the node.
 fn stopped(demo: &Demo, log: &[Value], refused: usize, rejected: usize) {
     assert!(
-        outcomes(log, "Phone")
+        outcomes(log, WALLET)
             .iter()
             .all(|outcome| *outcome != "error"),
         "{log:#?}"
@@ -122,7 +122,7 @@ fn key_switch_payments_late_note_and_attacks() {
     run(&mut demo, "pay_bob_3");
     run(&mut demo, "device_reject");
     let log = run(&mut demo, "phone_continue");
-    assert_eq!(outcomes(&log, "Phone"), ["refused"]);
+    assert_eq!(outcomes(&log, WALLET), ["refused"]);
     assert_eq!(wallet(&demo)["balance"], "4.9997 ZEC");
 
     // The state survives a restart.
@@ -193,7 +193,7 @@ fn qr_keystone() {
             &mut demo,
             &format!("qr:{}", frames(keystone.receive().unwrap())),
         );
-        assert!(!outcomes(&log, "Phone").contains(&"error"), "{action}");
+        assert!(!outcomes(&log, WALLET).contains(&"error"), "{action}");
         assert!(demo.snapshot()["awaiting"].is_null(), "{action}");
     }
     let wallet = &demo.snapshot()["wallet"];

@@ -14,7 +14,7 @@ use orchard::{
 };
 use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
-use super::{bob, fact, mallory, millis, new_note, pair, Carol, Demo};
+use super::{bob, fact, mallory, millis, new_note, pair, Carol, Demo, WALLET};
 use crate::{
     chain::LeafKind,
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
@@ -45,17 +45,17 @@ pub(crate) const CASES: &[Case] = &[
     Case {
         id: 1,
         title: "Payment without the device signature",
-        detail: "The phone tries to prove a payment with no valid signature, then sends one with no proof.",
+        detail: "The wallet tries to prove a payment with no valid signature, then sends one with no proof.",
     },
     Case {
         id: 2,
-        title: "Signature from a phone-made key",
-        detail: "The phone signs with a Bonsai key it made itself. That key's C was never registered.",
+        title: "Signature from a wallet-made key",
+        detail: "The wallet signs with a Bonsai key it made itself. That key's C was never registered.",
     },
     Case {
         id: 3,
         title: "C registered without a valid authorization",
-        detail: "A phone that knows the viewing key registers its own C: first with no authorization proof, then with one from another sk.",
+        detail: "A wallet that knows the viewing key registers its own C: first with no authorization proof, then with one from another sk.",
     },
     Case {
         id: 4,
@@ -65,12 +65,12 @@ pub(crate) const CASES: &[Case] = &[
     Case {
         id: 5,
         title: "Transaction changed after signing",
-        detail: "You confirm a payment to Bob on the Keystone. The phone then pays Mallory instead.",
+        detail: "You confirm a payment to Bob on the Keystone. The wallet then pays Mallory instead.",
     },
     Case {
         id: 6,
         title: "Note leaf passed off as a registration leaf",
-        detail: "You confirm a payment on the Keystone. The phone points the registration path at a note leaf.",
+        detail: "You confirm a payment on the Keystone. The wallet points the registration path at a note leaf.",
     },
 ];
 
@@ -115,7 +115,7 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
     demo.note(
         step,
         "Attacker",
-        "The phone skips the Keystone and proves with an all-zero signature",
+        "The wallet skips the Keystone and proves with an all-zero signature",
         "info",
         vec![fact("SigHash", short(&prepared.sighash))],
     );
@@ -156,12 +156,12 @@ fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
     demo.note(
         step,
         "Attacker",
-        "The phone signs SigHash with a Bonsai key it made itself",
+        "The wallet signs SigHash with a Bonsai key it made itself",
         "info",
         vec![
             fact("Registered k", short(&demo.phone.extra()?.to_bytes())),
             fact(
-                "Phone-made k'",
+                "Wallet-made k'",
                 short(
                     &BONSAI_PROFILE
                         .key_digest(&authorization.public_key)
@@ -200,7 +200,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
     demo.note(
         step,
         "Attacker",
-        "A phone that knows the viewing key builds a key switch to its own Bonsai key",
+        "A wallet that knows the viewing key builds a key switch to its own Bonsai key",
         "info",
         vec![
             fact("Its C", short(&commitment)),
@@ -268,7 +268,7 @@ fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
     demo.note(
         step,
         "Attacker",
-        "Carol's device signs a spend of this wallet's notes; the phone points at Carol's registration leaf",
+        "Carol's device signs a spend of this wallet's notes; the wallet points at Carol's registration leaf",
         "info",
         vec![
             fact("Carol's H_reg(C) position", position.to_string()),
@@ -357,7 +357,7 @@ fn tampered(
     demo.note(
         step,
         "Attacker",
-        "After the Keystone signed, the phone swaps the payment to Bob for one to Mallory",
+        "After the Keystone signed, the wallet swaps the payment to Bob for one to Mallory",
         "info",
         vec![
             fact("Signed SigHash", short(&prepared.sighash)),
@@ -459,7 +459,7 @@ fn attempt(demo: &mut Demo, step: &str, why: &str, start: Instant, result: Resul
     match result {
         Err(error) => demo.note(
             step,
-            "Phone",
+            WALLET,
             &format!("Prover refused: {why}"),
             "refused",
             vec![
@@ -468,7 +468,7 @@ fn attempt(demo: &mut Demo, step: &str, why: &str, start: Instant, result: Resul
             ],
         ),
         Ok(proven) => {
-            demo.log_proven(step, "Phone", "payment", &proven);
+            demo.log_proven(step, WALLET, "payment", &proven);
             let _ = demo.submit(step, proven.tx);
         }
     }

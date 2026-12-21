@@ -198,7 +198,7 @@ impl Profile {
         match Request::decode(request)? {
             Request::Export => Ok(checked(
                 Task::Export,
-                "Share keys with this phone",
+                "Share keys with this wallet",
                 vec![
                     row("Viewing key", "ak, nk and rivk_ext".into()),
                     row("Trapdoor r", "derived from the seed".into()),
