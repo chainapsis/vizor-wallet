@@ -236,6 +236,39 @@ pub(super) fn read(
     Ok(entries.into_values().collect())
 }
 
+/// Estimate the first spendable block assuming no new receipts. The SDK's
+/// wait at today's tier is an upper bound: at each future tip older receipts
+/// can leave the window, reducing the tier. Subtract just that expired prefix
+/// from the same snapshot, keeping the SDK's per-output minimum.
+///
+/// `wait_for_value` always measures from today's tip, so compare it with the
+/// elapsed blocks. A zero wait still comes only from today's policy.
+pub(in crate::wallet::sync) fn projected_confirmation_wait(
+    target_height: u32,
+    effective_height: Option<BlockHeight>,
+    exposure: &PendingUntrustedExposure,
+    output_value: Zatoshis,
+    wait_for_value: impl Fn(Zatoshis) -> u32,
+) -> u32 {
+    let cumulative = exposure.cumulative_value_through(effective_height);
+    let upper = wait_for_value(cumulative.max(output_value));
+    // A saturated prefix has lost information. Keep the conservative estimate.
+    if cumulative <= output_value || cumulative.into_u64() == MAX_MONEY {
+        return upper;
+    }
+    for elapsed in 1..upper {
+        let floor = target_height
+            .saturating_add(elapsed)
+            .saturating_sub(crate::wallet::UNTRUSTED_CONFIRMATIONS);
+        let expired = exposure.cumulative_value_through(Some(BlockHeight::from_u32(floor)));
+        let remaining = (cumulative - expired).unwrap_or(Zatoshis::ZERO);
+        if wait_for_value(remaining.max(output_value)) <= elapsed {
+            return elapsed;
+        }
+    }
+    upper
+}
+
 struct WaitingNote {
     txid: Vec<u8>,
     pool: ShieldedPool,
@@ -259,20 +292,37 @@ impl WaitingNote {
         let policy = crate::wallet::confirmations_policy();
         let output_value =
             Zatoshis::from_u64(self.value).unwrap_or(Zatoshis::const_from_u64(MAX_MONEY));
-        let by_policy = policy.confirmations_until_spendable_with_exposure(
-            TargetHeight::from(target_height),
-            PoolType::Shielded(self.pool),
-            match self.scope {
-                Some(0) => Some(Scope::External),
-                Some(1) => Some(Scope::Internal),
-                _ => None,
-            },
-            self.mined_height.map(BlockHeight::from_u32),
-            self.tx_trusted,
-            self.max_shielding_input_height.map(BlockHeight::from_u32),
-            self.shielding_inputs_trusted,
+        let scope = match self.scope {
+            Some(0) => Some(Scope::External),
+            Some(1) => Some(Scope::Internal),
+            _ => None,
+        };
+        let mined = self.mined_height.map(BlockHeight::from_u32);
+        let input = self.max_shielding_input_height.map(BlockHeight::from_u32);
+        // As in the SDK's confirmations_until_spendable_with_exposure,
+        // internal shielding inherits the transparent inputs' height.
+        let effective_height = if scope == Some(Scope::Internal) {
+            input.or(mined)
+        } else {
+            mined
+        };
+        let by_policy = projected_confirmation_wait(
+            target_height,
+            effective_height,
             exposure,
             output_value,
+            |value| {
+                policy.confirmations_until_spendable_for_value(
+                    TargetHeight::from(target_height),
+                    PoolType::Shielded(self.pool),
+                    scope,
+                    mined,
+                    self.tx_trusted,
+                    input,
+                    self.shielding_inputs_trusted,
+                    value,
+                )
+            },
         );
         by_policy.max(blocks_until_anchored(
             self.mined_height,
@@ -501,6 +551,75 @@ mod tests {
                 assert!(entries.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn countdown_tracks_the_summary_as_older_receipts_leave_the_window() {
+        const ZEC: u64 = 100_000_000;
+        // A new 6 ZEC receipt drops to the lowest tier once the older
+        // receipt reaches six confirmations. Check each intervening tip.
+        for (older, gap, wait) in [
+            (6, 4, 1),
+            (1000, 4, 1),
+            (1000, 3, 2),
+            (1000, 2, 3),
+            (1000, 1, 4),
+        ] {
+            let mut st = wallet();
+            let fvk = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
+            let (first, _, _) =
+                st.generate_next_block(&fvk, AddressType::DefaultExternal, zat(older * ZEC));
+            st.scan_cached_blocks(first, 1);
+            for _ in 1..gap {
+                mine_empty(&mut st);
+            }
+            let (second, _, _) =
+                st.generate_next_block(&fvk, AddressType::DefaultExternal, zat(6 * ZEC));
+            st.scan_cached_blocks(second, 1);
+
+            for elapsed in 0..wait {
+                let (entries, _, pending) = snapshot(&mut st);
+                assert_eq!(entries.iter().map(|e| e.value).sum::<u64>(), pending);
+                let newer = entries
+                    .iter()
+                    .find(|e| e.confirmations == elapsed + 1)
+                    .unwrap();
+                assert_eq!(newer.blocks_until_spendable, wait - elapsed);
+                mine_empty(&mut st);
+            }
+            let (entries, spendable, pending) = snapshot(&mut st);
+            assert!(entries.is_empty());
+            assert_eq!(pending, 0);
+            assert_eq!(spendable, (older + 6) * ZEC);
+        }
+    }
+
+    #[test]
+    fn countdown_uses_the_input_height_only_for_internal_shielding() {
+        let exposure = PendingUntrustedExposure::from_receipts(
+            TargetHeight::from(101u32),
+            crate::wallet::confirmations_policy(),
+            [
+                (Some(BlockHeight::from_u32(99)), zat(VALUE)),
+                (Some(BlockHeight::from_u32(100)), zat(100_000_000_000)),
+            ],
+        );
+        let mut note = WaitingNote {
+            txid: vec![],
+            pool: ShieldedPool::Ironwood,
+            scope: Some(1),
+            value: VALUE,
+            is_change: false,
+            mined_height: Some(100),
+            tx_trusted: false,
+            max_shielding_input_height: Some(99),
+            shielding_inputs_trusted: false,
+        };
+        // The input is already confirmed. Only the shielded anchor remains.
+        assert_eq!(note.blocks_until_spendable(101, &exposure), 1);
+        // An external output includes the large receipt at its own height.
+        note.scope = Some(0);
+        assert_eq!(note.blocks_until_spendable(101, &exposure), 5);
     }
 
     #[test]

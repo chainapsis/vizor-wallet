@@ -3176,6 +3176,7 @@ mod history_summary_tests;
 
 #[path = "transactions/pending_spendable.rs"]
 mod pending_spendable;
+pub(super) use pending_spendable::projected_confirmation_wait;
 
 #[cfg(test)]
 #[path = "transactions/private_shielding_tests.rs"]

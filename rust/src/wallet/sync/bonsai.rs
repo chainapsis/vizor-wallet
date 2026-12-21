@@ -237,11 +237,14 @@ fn waiting_receipts(
         let value = row.get(3).map_err(error)?;
         let output_value = Zatoshis::from_u64(value)
             .unwrap_or(Zatoshis::const_from_u64(zcash_protocol::value::MAX_MONEY));
-        let cumulative = exposure
-            .cumulative_value_through(Some(BlockHeight::from_u32(mined_height)))
-            .max(output_value);
-        let required = u32::from(policy.untrusted_for_value(cumulative));
-        if confirmations >= required {
+        let blocks_until_spendable = transactions::projected_confirmation_wait(
+            tip.saturating_add(1),
+            Some(BlockHeight::from_u32(mined_height)),
+            exposure,
+            output_value,
+            |amount| u32::from(policy.untrusted_for_value(amount)).saturating_sub(confirmations),
+        );
+        if blocks_until_spendable == 0 {
             continue;
         }
         total = total.checked_add(value).ok_or("PQ receipt overflow")?;
@@ -251,7 +254,7 @@ fn waiting_receipts(
             value,
             is_change: row.get(4).map_err(error)?,
             confirmations,
-            blocks_until_spendable: required - confirmations,
+            blocks_until_spendable,
         });
     }
     Ok(if total == expected {
