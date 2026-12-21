@@ -3,8 +3,7 @@
 //! check a request and build its review, so a Keystone keeps it from unlock and
 //! takes the seed only to answer, as [`Device`]. The virtual Keystone wraps a
 //! [`Device`] behind [`HardwareSigner`](crate::wire::HardwareSigner); the Keystone
-//! firmware app links the same two types. Without `std` the device has no prover,
-//! so it refuses key switch requests.
+//! firmware app links the same two types, with its own [`KeySwitchProver`].
 
 use alloc::{
     format,
@@ -16,11 +15,11 @@ use alloc::{
 use std::{sync::OnceLock, time::Instant};
 
 #[cfg(feature = "std")]
-use orchard::{circuit::KeySwitchAuthKey, hardware_wallet::KeyCommitment};
+use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
-        DeviceSecrets, JoinSplitWitness, KeyCommitmentExtra, KeyCommitmentTrapdoor,
-        PaymentAuthorization, TreePath,
+        DeviceSecrets, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
+        KeyCommitmentTrapdoor, PaymentAuthorization, TreePath,
     },
     keys::{FullViewingKey, SpendingKey},
 };
@@ -76,7 +75,6 @@ pub struct Confirmed {
 #[derive(Clone, Debug)]
 enum Task {
     Export,
-    #[cfg(feature = "std")]
     KeySwitch {
         sighash: [u8; 32],
     },
@@ -102,6 +100,36 @@ pub struct Answer {
     pub response: Vec<u8>,
     /// The size of the proof or signature in it.
     pub artifact_bytes: usize,
+}
+
+/// Makes the key switch authorization proof, as orchard's `KeySwitchAuthKey::prove`
+/// does. The virtual Keystone uses orchard's prover; a Keystone synthesizes the same
+/// statement and proves it with Hinoki's low-memory prover.
+pub trait KeySwitchProver {
+    /// Proves knowledge of `sk` whose keys and `extra` open the wallet's key
+    /// commitment under `trapdoor`, signing `message`, and returns the proof's bytes.
+    fn prove(
+        &self,
+        sk: &SpendingKey,
+        extra: &KeyCommitmentExtra,
+        trapdoor: &KeyCommitmentTrapdoor,
+        message: &[u8; 32],
+    ) -> Result<Vec<u8>, String>;
+}
+
+#[cfg(feature = "std")]
+impl KeySwitchProver for KeySwitchAuthKey {
+    /// Proves with orchard's prover.
+    fn prove(
+        &self,
+        sk: &SpendingKey,
+        extra: &KeyCommitmentExtra,
+        trapdoor: &KeyCommitmentTrapdoor,
+        message: &[u8; 32],
+    ) -> Result<Vec<u8>, String> {
+        KeySwitchAuthKey::prove(self, sk, extra, trapdoor, message)
+            .map(|proof| proof.as_bytes().to_vec())
+    }
 }
 
 /// The authorization statement, compiled on first use. A Keystone compiles only
@@ -182,11 +210,6 @@ impl Profile {
                     row("Profile", BONSAI_PROFILE.name.into()),
                 ],
             )),
-            #[cfg(not(feature = "std"))]
-            Request::KeySwitch { .. } => {
-                Err("this device build has no prover for the key switch".into())
-            }
-            #[cfg(feature = "std")]
             Request::KeySwitch {
                 expiry_height,
                 commitment,
@@ -297,7 +320,6 @@ impl Profile {
 pub struct Device {
     profile: Profile,
     /// Only the key switch proof takes `sk`.
-    #[cfg(feature = "std")]
     sk: SpendingKey,
     bonsai: SigningKey,
 }
@@ -322,7 +344,6 @@ impl Device {
                 extra: BONSAI_PROFILE.key_digest(&public_key),
                 public_key,
             },
-            #[cfg(feature = "std")]
             sk,
             bonsai,
         })
@@ -334,13 +355,9 @@ impl Device {
     }
 
     /// Checks `request` again and answers it: the profile for pairing, the
-    /// authorization proof under `auth` for a key switch, or a Bonsai signature for a
+    /// authorization proof from `prover` for a key switch, or a Bonsai signature for a
     /// payment.
-    pub fn answer(
-        &self,
-        request: &[u8],
-        #[cfg(feature = "std")] auth: &KeySwitchAuthKey,
-    ) -> Result<Answer, String> {
+    pub fn answer(&self, request: &[u8], prover: &dyn KeySwitchProver) -> Result<Answer, String> {
         let profile = &self.profile;
         let (made, response, artifact_bytes) = match profile.check(request)?.task {
             Task::Export => {
@@ -351,10 +368,9 @@ impl Device {
                     len,
                 )
             }
-            #[cfg(feature = "std")]
             Task::KeySwitch { sighash } => {
-                let proof = auth.prove(&self.sk, &profile.extra, &profile.trapdoor, &sighash)?;
-                let auth_proof = proof.as_bytes().to_vec();
+                let auth_proof =
+                    prover.prove(&self.sk, &profile.extra, &profile.trapdoor, &sighash)?;
                 let len = auth_proof.len();
                 (
                     "key switch authorization proof",

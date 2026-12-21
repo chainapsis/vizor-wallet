@@ -314,8 +314,8 @@ bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 # Use one wallet-libraries revision across the wallet, voting and PIR dependencies.
 [patch.crates-io]
 # Hardware-wallet key switch demo: the valargroup/orchard branch with the
-# demo circuits. It pins Halo 2 (Hinoki) itself; see rust/hw_demo/README.md.
-orchard = { git = "https://github.com/valargroup/orchard.git", rev = "a58d5814b3c3f33778800367aec9257506a79331" }
+# demo circuits. Its Halo 2 (Hinoki) is patched below; see rust/hw_demo/README.md.
+orchard = { git = "https://github.com/valargroup/orchard.git", rev = "ec2b3279cd99aef194917ceea762c1f5b4ba1fba" }
 # Its Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch, at the
 # same rev that orchard patches for its tests.
 zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }
@@ -333,3 +333,11 @@ zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-librari
 zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
 zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
 zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries.git", rev = "3304b833d31d2a8a52ed52eeaad5a5bdc09d87eb" }
+
+# The demo orchard's Halo 2: the Hinoki low-memory prover branch a Keystone proves
+# with, so the phone's key switch authorization key is the device's. Orchard
+# patches the same rev for its own tests.
+[patch."https://github.com/zcash/halo2.git"]
+halo2_gadgets = { git = "https://github.com/valargroup/halo2.git", rev = "2151c8f186eb01d3a8f6e5385496151f3c765c3e" }
+halo2_proofs = { git = "https://github.com/valargroup/halo2.git", rev = "2151c8f186eb01d3a8f6e5385496151f3c765c3e" }
+halo2_poseidon = { git = "https://github.com/valargroup/halo2.git", rev = "2151c8f186eb01d3a8f6e5385496151f3c765c3e" }
