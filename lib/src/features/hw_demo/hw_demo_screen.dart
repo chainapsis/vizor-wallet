@@ -904,7 +904,7 @@ class _ChainPanel extends StatelessWidget {
         children: [
           _Fact('Height', '${chain['height']}'),
           _Fact('Root', chain['root'] as String),
-          _Fact('Nullifiers', '${chain['nullifiers']}'),
+          _Fact('Nullifier set', '${chain['nullifiers']} nullifiers'),
           const SizedBox(height: AppSpacing.sm),
           _Title('Note commitment tree'),
           for (final leaf in leaves)
