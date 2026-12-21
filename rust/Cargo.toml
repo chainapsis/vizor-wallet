@@ -5,6 +5,9 @@ edition = "2021"
 
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
+# There are no executable rustdoc examples in this crate; skip scanning 200+
+# files with rustdoc on every `cargo test`.
+doctest = false
 
 [dependencies]
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
@@ -298,10 +301,66 @@ opt-level = 3
 [profile.dev.package."*"]
 opt-level = 3
 
+# Keep external crypto/PIR/SQLite dependencies at opt-level=3 (inherited from
+# `profile.dev.package."*"`), while compiling the workspace crate and test
+# harnesses at opt-level=0 for fast incremental test builds. `rust/.cargo/config.toml`
+# raises `RUST_MIN_STACK` to 8 MiB so large unoptimized async test futures
+# (e.g. `run_sync_inner`) do not overflow the 2 MiB default test thread stack.
+[profile.test]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+opt-level = 3
+debug = 0
+
 [features]
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+# Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
+# `cargo test` / `cargo nextest` skips compiling and linking 10 unused binaries.
+regtest-tests = []
+
+[[test]]
+name = "bonsai_withdraw_regtest"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_confirmation_timing"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_gift_card_claim"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_migration"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "nu7_regtest_upgrade"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_gift_card_tracking"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_multi_account"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_payment_link_competition"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_receive_sync"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_send"
+required-features = ["regtest-tests"]
 
 # Use one wallet-libraries revision across the wallet, voting and PIR dependencies.
 [patch.crates-io]

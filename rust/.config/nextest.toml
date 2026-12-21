@@ -1,0 +1,8 @@
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Schedule slow PIR / sync / vault modules first so fast unit tests fill the
+# tail cleanly instead of leaving long stragglers after alphabetical ordering.
+[[profile.default.overrides]]
+filter = 'test(wallet::sync_engine::swap_private::) | test(wallet::sync_engine::transparent_ledger::) | test(wallet::sync_engine::transparent_recovery_tests::) | test(wallet::transparent_receive_cache::) | test(wallet::sync::bonsai::tests::cross_pool_tests::)'
+priority = 10

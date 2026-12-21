@@ -112,12 +112,12 @@ shared local Docker chain. See `scripts/e2e/README.md` for phases and logs.
 The explicit two-wallet competition scenario is compiled by:
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml --test regtest_payment_link_competition --no-run
+cargo test --manifest-path rust/Cargo.toml --features regtest-tests --test regtest_payment_link_competition --no-run
 ```
 
 Run it only when regtest execution is explicitly requested (it uses the shared
 Docker regtest services and mines blocks):
 
 ```sh
-cargo test --manifest-path rust/Cargo.toml --test regtest_payment_link_competition -- --ignored --nocapture --test-threads=1
+cargo test --manifest-path rust/Cargo.toml --features regtest-tests --test regtest_payment_link_competition -- --ignored --nocapture --test-threads=1
 ```

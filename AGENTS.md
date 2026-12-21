@@ -1676,7 +1676,7 @@ private copy:
   - These regtest scenarios are slow and heavy. Do not run them unless the user explicitly asks for regtest/integration execution.
   - Manual flow:
     - Start services: `./scripts/regtest/up.sh`
-    - Run individual scenario tests: `cd rust && cargo test --test regtest_receive_sync -- --ignored --nocapture --test-threads=1`
+    - Run individual scenario tests: `cd rust && cargo test --features regtest-tests --test regtest_receive_sync -- --ignored --nocapture --test-threads=1`
     - Other available targets: `regtest_send`, `regtest_import`, `regtest_multi_account`
     - Stop services: `./scripts/regtest/down.sh`
   - The one-shot runner streams the full test output to the terminal and also saves a copy to `.regtest-logs/regtest-rust-tests.log`.

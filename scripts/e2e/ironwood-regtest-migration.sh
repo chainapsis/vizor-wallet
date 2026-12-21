@@ -10,6 +10,7 @@ scripts/ironwood-regtest/up.sh
 
 cd rust
 cargo test \
+  --features regtest-tests \
   --test ironwood_regtest_migration \
   orchard_funds_migrate_after_controlled_nu6_3_activation \
   -- --ignored --exact --nocapture
