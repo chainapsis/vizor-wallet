@@ -302,3 +302,21 @@ opt-level = 3
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+
+# Temporary: wallet-libraries with `Pczt::update_legacy_output`, until a release has it.
+[patch.crates-io]
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }

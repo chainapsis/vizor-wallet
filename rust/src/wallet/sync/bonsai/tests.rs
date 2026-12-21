@@ -586,6 +586,42 @@ async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal
                     .unwrap()
             };
             assert_eq!(qr(), qr());
+            // The change pays the input's key, so the request names it for the device.
+            let request = qr();
+            let (envelope, _) = postcard::take_from_bytes::<Vec<u8>>(&request[5..]).unwrap();
+            let sent = Pczt::parse(&envelope, &bonsai_network(), 21.into()).unwrap();
+            let derivations = sent.transparent().outputs()[0].bip32_derivation();
+            let (key, derivation) = derivations.iter().next().expect("the change names its key");
+            let account = db.get_account(r.account).unwrap().unwrap();
+            let origin = account.source().key_derivation().unwrap();
+            let (scope, index) = r.legacy[0];
+            let viewing = db.get_unified_full_viewing_keys().unwrap();
+            let expected = viewing[&r.account]
+                .p2pkh()
+                .unwrap()
+                .derive_address_pubkey(scope, index)
+                .unwrap();
+            assert_eq!(derivations.len(), 1);
+            assert_eq!(*key, expected.serialize());
+            assert_eq!(
+                derivation.seed_fingerprint(),
+                &origin.seed_fingerprint().to_bytes()
+            );
+            let hardened = |i: u32| i | (1 << 31);
+            assert_eq!(
+                derivation
+                    .derivation_path()
+                    .iter()
+                    .map(|&n| u32::from(n))
+                    .collect::<Vec<_>>(),
+                [
+                    hardened(44),
+                    hardened(bonsai_network().coin_type()),
+                    hardened(origin.account_index().into()),
+                    u32::from(scope == TransparentKeyScope::INTERNAL),
+                    index.index(),
+                ]
+            );
         } else {
             ledger::tests::refuse_review(&f);
             let server = serve_legacy_funding(&r).await;
