@@ -8,6 +8,12 @@ fvm flutter run
 fvm flutter test      # mobile-tagged tests auto-skip (dart_test.yaml)
 fvm flutter analyze
 
+# Fast local sharded test runner (bundles non-isolated suites into N shards to
+# cut per-file loading/compilation overhead while keeping pass/fail parity).
+scripts/flutter-test-fast.sh --lane desktop
+scripts/flutter-test-fast.sh --lane mobile
+scripts/flutter-test-fast.sh --lane mobile --exclude-figma-capture  # opt-in local speed-up
+
 # Unless the task explicitly requires a visible window, run macOS E2E with the
 # app window hidden. The scripts do this by default; opt out only when the
 # window is needed for debugging or visual verification.
