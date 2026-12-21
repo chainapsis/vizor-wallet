@@ -511,8 +511,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f360145194ee8e21db5ee7f3fcd4fe52210864c75c985dae33218202c8bbe040"
 dependencies = [
  "find-msvc-tools",
- "jobserver",
- "libc",
  "shlex",
 ]
 
@@ -1503,7 +1501,7 @@ dependencies = [
 [[package]]
 name = "halo2_gadgets"
 version = "0.6.0"
-source = "git+https://github.com/valargroup/halo2.git?rev=2151c8f186eb01d3a8f6e5385496151f3c765c3e#2151c8f186eb01d3a8f6e5385496151f3c765c3e"
+source = "git+https://github.com/valargroup/halo2.git?rev=0bf5122d830f29afa31e77579c13f85c780fde33#0bf5122d830f29afa31e77579c13f85c780fde33"
 dependencies = [
  "arrayvec",
  "bitvec",
@@ -1530,7 +1528,7 @@ checksum = "47716fe1ae67969c5e0b2ef826f32db8c3be72be325e1aa3c1951d06b5575ec5"
 [[package]]
 name = "halo2_poseidon"
 version = "0.2.1"
-source = "git+https://github.com/valargroup/halo2.git?rev=2151c8f186eb01d3a8f6e5385496151f3c765c3e#2151c8f186eb01d3a8f6e5385496151f3c765c3e"
+source = "git+https://github.com/valargroup/halo2.git?rev=0bf5122d830f29afa31e77579c13f85c780fde33#0bf5122d830f29afa31e77579c13f85c780fde33"
 dependencies = [
  "bitvec",
  "ff",
@@ -1541,7 +1539,7 @@ dependencies = [
 [[package]]
 name = "halo2_proofs"
 version = "0.4.2"
-source = "git+https://github.com/valargroup/halo2.git?rev=2151c8f186eb01d3a8f6e5385496151f3c765c3e#2151c8f186eb01d3a8f6e5385496151f3c765c3e"
+source = "git+https://github.com/valargroup/halo2.git?rev=0bf5122d830f29afa31e77579c13f85c780fde33#0bf5122d830f29afa31e77579c13f85c780fde33"
 dependencies = [
  "blake2b_simd",
  "blake3",
@@ -1555,7 +1553,6 @@ dependencies = [
  "rand_core 0.10.1",
  "ruzstd",
  "tracing",
- "zstd",
 ]
 
 [[package]]
@@ -2129,16 +2126,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 
 [[package]]
-name = "jobserver"
-version = "0.1.36"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
-dependencies = [
- "getrandom 0.4.3",
- "libc",
-]
-
-[[package]]
 name = "js-sys"
 version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2547,7 +2534,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 [[package]]
 name = "orchard"
 version = "0.17.0-pre.0"
-source = "git+https://github.com/valargroup/orchard.git?rev=ec2b3279cd99aef194917ceea762c1f5b4ba1fba#ec2b3279cd99aef194917ceea762c1f5b4ba1fba"
+source = "git+https://github.com/valargroup/orchard.git?rev=b70cd4f7b51d3cfe3d397d413c4044f54426e805#b70cd4f7b51d3cfe3d397d413c4044f54426e805"
 dependencies = [
  "aes 0.9.3",
  "bitvec",
@@ -6961,32 +6948,4 @@ source = "git+https://github.com/valargroup/bonsai.git?rev=629f5ec7a2e60e9c988db
 dependencies = [
  "blake2",
  "zeroize",
-]
-
-[[package]]
-name = "zstd"
-version = "0.13.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
-dependencies = [
- "zstd-safe",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "7.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
-dependencies = [
- "zstd-sys",
-]
-
-[[package]]
-name = "zstd-sys"
-version = "2.2.0+zstd.1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
-dependencies = [
- "cc",
- "pkg-config",
 ]

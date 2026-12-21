@@ -45,7 +45,7 @@ The prover needs the statement's key and its schedule frames on the device's SD 
 cargo run --release --features hinoki-device-export --example key_switch_device_export -- <out dir>
 ```
 
-Copy `ksa_key_split.zst` and `ksa_frames.bin` to the card's root and leave the card in. The firmware checks the key's digest before it proves. Each key switch writes an `HWDEMO ksa` line to the system log with the proof size and each step's time, which Export System Log saves to the card.
+Copy `ksa_key_split.zst` and `ksa_frames.bin` to the card's root and leave the card in. The firmware pins both files' BLAKE2b-256 digests and checks them before it parses either one, so it proves only from the export its build pinned. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none. Each key switch writes an `HWDEMO ksa` line to the system log with the proof size, each step's time, the heap's peaks and the stacks used, which Export System Log saves to the card.
 
 On a ForgeBox the whole flow ran: pairing, the key switch, both payments, and the late note in between, which needs no device. The key switch took 2 min 34 s on the device, from scanning the request to showing the reply. Its reply, the 60 KB proof, took 2 min 18 s to scan (419 QR frames). A payment's reply, one Bonsai signature and its public key, took 70 to 85 frames. The phone's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
 
@@ -66,7 +66,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Key switch authorization ZKP | Real | `KeySwitchAuthKey` from valargroup/orchard PR 26 at its pinned digest. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover. The virtual Keystone and the simulator prove it on the Mac with orchard's prover |
 | Key switch validity ZKP | Real | `ValidityKey`: the Recovery JoinSplit with the viewing key in place of `sk`, opening the public `C` |
 | Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)` membership, all in circuit |
-| Hinoki prover and verifier | Real | valargroup/halo2 `adam/hinoki-lowmem`, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. Vizor and orchard patch the same rev |
+| Hinoki prover and verifier | Real | valargroup/halo2 `adam/hinoki-lowmem-prover`, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. The demo's orchard pins that rev |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
 | Contexts and domains | Real, working values | The `H_reg` context, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
@@ -76,7 +76,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Hardware wallet (ForgeBox) | Real | The firmware demo app on a ForgeBox: it derives its keys from its seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the tree, nullifiers, anchors and outputs, and runs the real verifiers |
 | Hardware wallet (default) | Stand-in | `VirtualKeystone` (`src/device.rs`) behind the `HardwareSigner` seam runs the same device code in the app, and the Keystone simulator runs the firmware on the Mac. Both prove the key switch with orchard's prover rather than the device's |
-| Prover key on the SD card | Stand-in | The ForgeBox reads the authorization key (267 KB compressed) and its schedule frames (189 KB) from its SD card and checks the key's digest, as the Keystone prover benchmark did. A shipping firmware would carry the key |
+| Prover key on the SD card | Stand-in | The ForgeBox reads the authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key |
 | ForgeBox firmware build | Stand-in | A debug cypherpunk build signed with a ForgeBox developer key, since a production build replaces the ForgeBox's own bootloader. `tools/port.py` copies the prover's halo2 and orchard code into the firmware, since neither builds without `std` |
 | Phone and camera link | Stand-in | The phone is this macOS app. The ForgeBox scans its request QR from the screen. On a Mac with no camera, another camera reads the device's reply and a script copies its frames into the debug-only bridge folder |
 | Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |

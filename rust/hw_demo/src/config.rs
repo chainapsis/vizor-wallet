@@ -59,7 +59,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hinoki prover and verifier",
         real: true,
-        detail: "valargroup/halo2 adam/hinoki-lowmem, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
+        detail: "valargroup/halo2 adam/hinoki-lowmem-prover, the Hinoki branch with the Keystone's low-memory prover, whose BLAKE2b gadget derives each XOR-rotated word. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
     },
     Part {
         name: "Bonsai signature",
@@ -109,7 +109,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Prover key on the SD card",
         real: false,
-        detail: "The ForgeBox reads the key switch authorization key (267 KB compressed) and its schedule frames (189 KB) from its SD card and checks them against the pinned key digest, as the Keystone prover benchmark did. A shipping firmware would carry the key itself.",
+        detail: "The ForgeBox reads the key switch authorization key (267 KB compressed) and its schedule frames (170 KB) from its SD card and checks both against digests its firmware pins, as the Keystone prover benchmark read them. A shipping firmware would carry the key itself.",
     },
     Part {
         name: "ForgeBox firmware build",
