@@ -12565,9 +12565,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingBallotWaitingChain => 'Waiting for chain confirmation';
 
   @override
-  String get votingBetaSemantics => 'Beta';
-
-  @override
   String votingBundleCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

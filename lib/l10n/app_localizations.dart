@@ -20590,12 +20590,6 @@ abstract class AppLocalizations {
   /// **'Waiting for chain confirmation'**
   String get votingBallotWaitingChain;
 
-  /// Accessibility label of the Beta badge image next to the Vote title.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get votingBetaSemantics;
-
   /// Number of voting bundles one Keystone request signs.
   ///
   /// In en, this message translates to:

@@ -12371,9 +12371,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingBallotWaitingChain => '체‍인 확‍인 대‍기 중';
 
   @override
-  String get votingBetaSemantics => '베‍타';
-
-  @override
   String votingBundleCount(int count) {
     return '투‍표 묶‍음 $count‍개';
   }

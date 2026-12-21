@@ -3404,7 +3404,6 @@
   "votingBallotDelivering": "응답을 전달하는 중",
   "votingBallotPreparing": "투표용지를 준비하는 중",
   "votingBallotWaitingChain": "체인 확인 대기 중",
-  "votingBetaSemantics": "베타",
   "votingBundleCount": "투표 묶음 {count}개",
   "votingBundleOf": "{total}개 중 {number}번째 묶음",
   "votingChoiceFallback": "선택 {number}",

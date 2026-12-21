@@ -16075,10 +16075,6 @@
   "@votingBallotWaitingChain": {
     "description": "Detail under the casting step while waiting for the votes to confirm on chain."
   },
-  "votingBetaSemantics": "Beta",
-  "@votingBetaSemantics": {
-    "description": "Accessibility label of the Beta badge image next to the Vote title."
-  },
   "votingBundleCount": "{count, plural, =1{1 voting bundle} other{{count} voting bundles}}",
   "@votingBundleCount": {
     "description": "Number of voting bundles one Keystone request signs.",

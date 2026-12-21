@@ -11592,9 +11592,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotWaitingChain => '正在等待链上确认';
 
   @override
-  String get votingBetaSemantics => '测试版';
-
-  @override
   String votingBundleCount(int count) {
     return '$count 个投票票据包';
   }
