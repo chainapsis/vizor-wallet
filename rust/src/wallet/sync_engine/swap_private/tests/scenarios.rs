@@ -4186,6 +4186,10 @@ fn a_panicking_held_action_releases_and_joins_its_worker() {
 /// Runs `test` in its own process, including when it is ignored, because the worker's
 /// cancellation state and the app's switches are process wide.
 pub(super) fn isolated(test: &str) -> bool {
+    // cargo-nextest already runs every test in its own process.
+    if std::env::var_os("NEXTEST_RUN_ID").is_some() {
+        return false;
+    }
     let name = format!("wallet::sync_engine::swap_private::tests::scenarios::{test}");
     const MARKER: &str = "VIZOR_TEST_PROCESS";
     if std::env::var(MARKER).as_deref() == Ok(name.as_str()) {

@@ -22,7 +22,7 @@ The companion Rust scenario verifies the skipped block interval directly with
 real shielded notes and a changed tree frontier, then imports an older card:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml --test regtest_gift_card_tracking -- --ignored --nocapture --test-threads=1
+cargo test --manifest-path rust/Cargo.toml --features regtest-tests --test regtest_gift_card_tracking -- --ignored --nocapture --test-threads=1
 ```
 
 Start a healthy regtest stack first. Do not run this command concurrently with
