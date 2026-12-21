@@ -1,7 +1,7 @@
 //! The whole demo, headless: setup, key switch, a payment, Alice's late note from
 //! her software wallet, a payment that spends it, a 5x5 round, a rejection on the
-//! device, a restart, and every negative case. The key switch is 1x1 and the other
-//! payments 2x2.
+//! device, a restart, and every negative case. The key switch and the other payments
+//! are 2x2.
 
 use std::{fs, time::Instant};
 

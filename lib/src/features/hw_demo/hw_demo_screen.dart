@@ -515,9 +515,7 @@ class _PhonePanel extends StatelessWidget {
           _Title('JoinSplit sizes'),
           for (final size in (wallet['sizes'] as List).cast<int>()) ...[
             _ActionRow(
-              title: size == 1
-                  ? 'Alice sends 1 note of 1 ZEC'
-                  : 'Alice sends $size notes of 1 ZEC',
+              title: 'Alice sends $size notes of 1 ZEC',
               detail:
                   'One ${size}x$size spending-key JoinSplit to the wallet\'s second address. The demo chain gives her the ZEC first.',
               label: 'Run',
@@ -529,9 +527,7 @@ class _PhonePanel extends StatelessWidget {
                   : null,
             ),
             _ActionRow(
-              title: size == 1
-                  ? 'Pay Bob from 1 note'
-                  : 'Pay Bob from $size notes',
+              title: 'Pay Bob from $size notes',
               detail:
                   'One ${size}x$size payment JoinSplit spends the wallet\'s $size smallest, all but the fee. One Bonsai signature from the device.',
               label: 'Run',

@@ -25,7 +25,7 @@ Reject on the Keystone cancels a request. The wallet then sends nothing.
 
 ## JoinSplit sizes
 
-A JoinSplit spends N notes and makes N, at 1x1, 2x2 or 5x5. The wallet uses the smallest one that holds its notes, padding with zero-value notes. So the key switch, which spends one note and keeps the change, is 1x1, and a payment with change is 2x2.
+A JoinSplit spends N notes and makes N, at 2x2 or 5x5. The wallet uses the smallest one that holds its notes, padding with zero-value notes. So the key switch and an ordinary payment are 2x2.
 
 The JoinSplit sizes section runs each size once the wallet has paired:
 
@@ -46,7 +46,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-The firmware takes the same requests (`HWKS` version 4) at all three JoinSplit sizes from commit `7d4cd42b2` on, and carries the same prover as this build from `df1644394` on. An image older than `7d4cd42b2` reads version 3 and refuses this build's requests, so flash a newer one first.
+The firmware takes the same requests (`HWKS` version 4) at both JoinSplit sizes from commit `7d4cd42b2` on, and carries the same prover as this build from `df1644394` on. An image older than `7d4cd42b2` reads version 3 and refuses this build's requests, so flash a newer one first.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
