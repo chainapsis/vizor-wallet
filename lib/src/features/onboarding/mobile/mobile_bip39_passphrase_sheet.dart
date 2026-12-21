@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../shared/bip39_passphrase_footer.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 /// Height of the sheet's Cancel and Add/Save buttons. The desktop modal uses
 /// 36px; on a phone they are taller to make an easier touch target.
@@ -119,27 +120,30 @@ class _MobileBip39PassphraseSheetState
             ],
             KeyedSubtree(
               key: const ValueKey('bip39_passphrase_field'),
-              child: AppTextField(
-                label: context.l10n.onboardingBip39PassphraseFieldLabel,
-                showLabel: false,
-                controller: _controller,
-                focusNode: _focusNode,
-                hintText: context.l10n.onboardingBip39PassphraseHint,
-                multilineVisibleLines: 3,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                autocorrect: false,
-                enableSuggestions: false,
-                showClearButton: true,
-                clearButtonSemanticLabel:
-                    context.l10n.onboardingBip39PassphraseClear,
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(
-                    kBip39PassphraseMaxCharacters,
-                  ),
-                ],
-                onChanged: (_) => setState(() {}),
-                onClear: () => setState(() {}),
+              child: SensitiveSemantics(
+                child: AppTextField(
+                  label: context.l10n.onboardingBip39PassphraseFieldLabel,
+                  showLabel: false,
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  hintText: context.l10n.onboardingBip39PassphraseHint,
+                  multilineVisibleLines: 3,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  showClearButton: true,
+                  clearButtonSemanticLabel:
+                      context.l10n.onboardingBip39PassphraseClear,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(
+                      kBip39PassphraseMaxCharacters,
+                    ),
+                  ],
+                  onChanged: (_) => setState(() {}),
+                  onClear: () => setState(() {}),
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.md),

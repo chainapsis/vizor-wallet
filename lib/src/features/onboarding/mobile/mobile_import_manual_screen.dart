@@ -25,6 +25,7 @@ import 'mobile_import_screens.dart';
 import 'mobile_onboarding_progress.dart';
 import 'mobile_onboarding_progress_scope.dart';
 import 'mobile_onboarding_scaffold.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 final _kManualInvalidWordError = OnboardingSubmitError.localized(
   (l10n) => l10n.onboardingManualInvalidWord,
@@ -472,33 +473,42 @@ class _MobileImportManualScreenState extends State<MobileImportManualScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _WordField(
-              index: position,
-              controller: _controller,
-              focusNode: _focusNode,
-              hasError: _error != null,
-              onChanged: _onChanged,
-              onSubmitted: _onSubmitted,
+            // Held from the first frame: words typed before the screen's
+            // privacy overlay turns on would otherwise reach accessibility
+            // services through text-change events.
+            SensitiveSemantics(
+              child: _WordField(
+                index: position,
+                controller: _controller,
+                focusNode: _focusNode,
+                hasError: _error != null,
+                onChanged: _onChanged,
+                onSubmitted: _onSubmitted,
+              ),
             ),
             if (_suggestions.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.sm),
-              SizedBox(
-                key: const ValueKey('mobile_import_manual_suggestions'),
-                height: _kManualSuggestionsHeight,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final word in _suggestions)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: AppSpacing.xs),
-                          child: _SuggestionChip(
-                            word: word,
-                            onTap: () => _acceptWord(word),
+              SensitiveSemantics(
+                child: SizedBox(
+                  key: const ValueKey('mobile_import_manual_suggestions'),
+                  height: _kManualSuggestionsHeight,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      for (final word in _suggestions)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              right: AppSpacing.xs,
+                            ),
+                            child: _SuggestionChip(
+                              word: word,
+                              onTap: () => _acceptWord(word),
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -514,11 +524,13 @@ class _MobileImportManualScreenState extends State<MobileImportManualScreen>
             ],
             if (_accepted.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              Text(
-                _accepted.join(' · '),
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: colors.text.secondary,
+              SensitiveSemantics(
+                child: Text(
+                  _accepted.join(' · '),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: colors.text.secondary,
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),

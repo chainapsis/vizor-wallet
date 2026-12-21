@@ -18,6 +18,7 @@ import '../../../rust/api/wallet.dart' as rust_wallet;
 import 'onboarding_split_view.dart';
 import '../shared/onboarding_chrome.dart';
 import '../shared/onboarding_flow_args.dart';
+import '../../../core/privacy/sensitive_semantics.dart';
 
 class SecretPassphraseScreen extends ConsumerStatefulWidget {
   const SecretPassphraseScreen({
@@ -530,7 +531,9 @@ class _SeedPhraseRevealContent extends StatelessWidget {
             horizontal: AppSpacing.md,
             vertical: AppSpacing.base,
           ),
-          child: _SeedGrid(mnemonic: mnemonic, textColor: textColor),
+          child: SensitiveSemantics(
+            child: _SeedGrid(mnemonic: mnemonic, textColor: textColor),
+          ),
         ),
         Positioned(
           top: AppSpacing.s,

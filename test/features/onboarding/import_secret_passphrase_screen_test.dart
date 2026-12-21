@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart'
     show Color, FontWeight, MaterialApp, Scaffold, Scrollbar, TextField;
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart'
     show
@@ -37,6 +39,8 @@ import 'package:zcash_wallet/src/features/onboarding/shared/onboarding_flow_args
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
+import '../../support/sensitive_semantics_support.dart';
+
 void main() {
   setUpAll(() {
     RustLib.initMock(api: _RustApiFake());
@@ -56,6 +60,22 @@ void main() {
     expect(find.text('cabin'), findsOneWidget);
     expect(find.text('cable'), findsOneWidget);
     expect(find.text('cactus'), findsOneWidget);
+  });
+
+  testWidgets('macOS keeps typed words and suggestions from accessibility '
+      'apps', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final semantics = tester.ensureSemantics();
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(_importPassphraseScreen());
+    await tester.enterText(_wordField(0), 'cab');
+    await tester.pump();
+
+    expect(find.text('cabbage'), findsOneWidget);
+    expect(semanticsExposes('cab'), isFalse);
+    debugDefaultTargetPlatformOverride = null;
+    semantics.dispose();
   });
 
   testWidgets('lays out mnemonic fields from left to right by word number', (

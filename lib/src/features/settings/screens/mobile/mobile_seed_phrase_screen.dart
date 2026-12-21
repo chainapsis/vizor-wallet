@@ -24,6 +24,7 @@ import '../../../../core/layout/mobile/mobile_sticky_bottom_action.dart';
 import '../../../../core/layout/mobile/mobile_top_nav.dart';
 import '../../../../core/platform/screenshot_observer.dart';
 import '../../../../core/privacy/sensitive_privacy_overlay.dart';
+import '../../../../core/privacy/sensitive_semantics.dart';
 import '../../../../core/storage/wallet_paths.dart';
 import '../../../../core/feedback/app_haptics.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -854,7 +855,7 @@ class _MobileSeedPhraseScreenState
                           ),
                         ),
                         const SizedBox(height: AppSpacing.md),
-                        _LightWordGrid(words: words),
+                        SensitiveSemantics(child: _LightWordGrid(words: words)),
                         if (_bip39Passphrase case final passphrase?) ...[
                           const SizedBox(height: AppSpacing.sm),
                           Container(height: 1, color: colors.border.subtle),
@@ -1121,13 +1122,17 @@ class _MobileBip39PassphraseRow extends StatelessWidget {
     final valueAndCopy = Row(
       children: [
         Expanded(
-          child: Text(
-            passphrase,
-            key: const ValueKey('mobile_bip39_passphrase_value'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
-            style: AppTypography.labelLarge.copyWith(color: colors.text.accent),
+          child: SensitiveSemantics(
+            child: Text(
+              passphrase,
+              key: const ValueKey('mobile_bip39_passphrase_value'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: AppTypography.labelLarge.copyWith(
+                color: colors.text.accent,
+              ),
+            ),
           ),
         ),
         Semantics(

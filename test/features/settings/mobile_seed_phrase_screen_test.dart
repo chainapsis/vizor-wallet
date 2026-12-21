@@ -16,6 +16,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fakes/recording_sensitive_privacy_controller.dart';
+import '../../support/sensitive_semantics_support.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/clipboard/sensitive_clipboard.dart';
@@ -542,6 +543,29 @@ void main() {
     expect(find.text('abandon'), findsOneWidget);
     expect(find.text('BIP39 Passphrase'), findsOneWidget);
     expect(find.text(_bip39Passphrase), findsOneWidget);
+  });
+
+  testWidgets('revealed words reach accessibility services only once the '
+      'window is protected', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final protection = Completer<Object?>();
+    mockAccessibilityDataSensitive(tester, () => protection.future);
+
+    await tester.pumpWidget(_app());
+    await _revealSecret(tester);
+
+    expect(find.text('abandon'), findsOneWidget);
+    expect(semanticsExposes('abandon'), isFalse);
+    expect(semanticsExposes(_bip39Passphrase), isFalse);
+
+    protection.complete({'applied': true});
+    // One pump delivers the reply, the next rebuilds with it.
+    await tester.pump();
+    await tester.pump();
+
+    expect(semanticsExposes('abandon'), isTrue);
+    expect(semanticsExposes(_bip39Passphrase), isTrue);
+    semantics.dispose();
   });
 
   testWidgets('small screen with large text keeps passcode entry usable', (
