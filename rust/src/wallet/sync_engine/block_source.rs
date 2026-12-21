@@ -41,6 +41,7 @@ pub(super) struct MemoryBlockSource {
     blocks: Vec<EncodedBlock>,
     /// Every block's transaction ids, for the enhancement queue.
     txids: Vec<Vec<u8>>,
+    pub(super) has_ironwood_actions: bool,
 }
 
 struct EncodedBlock {
@@ -77,14 +78,17 @@ impl MemoryBlockSource {
         Self {
             blocks: Vec::with_capacity(blocks),
             txids: Vec::new(),
+            has_ironwood_actions: false,
         }
     }
 
     /// Appends `block`, keeping only its encoding and what the accessors
     /// below read without decoding.
     pub(super) fn push(&mut self, block: CompactBlock) {
-        self.txids
-            .extend(block.vtx.iter().map(|tx| tx.txid.clone()));
+        for tx in &block.vtx {
+            self.has_ironwood_actions |= !tx.ironwood_actions.is_empty();
+            self.txids.push(tx.txid.clone());
+        }
         self.blocks.push(EncodedBlock {
             height: block.height,
             has_orchard_actions: block.vtx.iter().any(|tx| !tx.actions.is_empty()),
