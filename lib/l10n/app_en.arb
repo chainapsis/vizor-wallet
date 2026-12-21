@@ -12753,7 +12753,7 @@
   "@sendSpendableInfoLabel": {
     "description": "Accessibility label of the help icon that opens the spendable balance tooltip."
   },
-  "sendSpendableTooltipBody": "Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They'll become available shortly.",
+  "sendSpendableTooltipBody": "Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.",
   "@sendSpendableTooltipBody": {
     "description": "[security] Body of the tooltip next to Use Max explaining confirmation counts before funds are spendable."
   },
@@ -12761,9 +12761,9 @@
   "@sendSpendableTooltipTitle": {
     "description": "[security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total."
   },
-  "sendSpendableVaultTooltipBody": "Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.",
+  "sendSpendableVaultTooltipBody": "Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.",
   "@sendSpendableVaultTooltipBody": {
-    "description": "[security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth."
+    "description": "[security] Desktop Vault Send spendable balance tooltip. Confirmation counts depend on the amount, including for change."
   },
   "sendStatusDonationFailed": "Donation failed",
   "@sendStatusDonationFailed": {

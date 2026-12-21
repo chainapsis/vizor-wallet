@@ -401,6 +401,38 @@ fn vault_receipts_wait_for_their_amount_tier_confirmation() {
 }
 
 #[test]
+fn vault_countdown_tracks_legacy_receipts_leaving_the_window() {
+    let f = Fixture::new();
+    f.add_legacy(100_000_000_000);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // At tip 20 the older 1000 ZEC legacy receipt is one block short of
+    // leaving the window. Advance both receipts' ages together.
+    for (legacy, pq) in [(16, 20), (15, 19)] {
+        conn.execute(
+            "UPDATE transactions SET mined_height=?1
+             WHERE id_tx IN (SELECT transaction_id FROM transparent_received_outputs)",
+            [legacy],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE pq_transparent_transactions SET mined_height=?1",
+            [pq],
+        )
+        .unwrap();
+        let b = crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap();
+        if pq == 20 {
+            assert_eq!(b.quantum_safe_spendable, Some(0));
+            assert_eq!(b.pending_spendable.len(), 1);
+            assert_eq!(b.pending_spendable[0].blocks_until_spendable, 1);
+        } else {
+            assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
+            assert!(b.pending_spendable.is_empty());
+        }
+    }
+}
+
+#[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
     let b =

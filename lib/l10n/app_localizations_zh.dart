@@ -9228,13 +9228,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      '资金需要先获得确认才能使用：来自自己钱包的找零需要 3 次确认，收到的他人转账需要 6 次确认。隐私票据还需要完整扫描。它们很快就会可用。';
+      '付款后的找零需要 2 次确认。收到的资金根据金额大小需要 2–6 次确认。隐私资金还需完成扫描后才能使用。';
 
   @override
   String get sendSpendableTooltipTitle => '可用余额可能低于总余额。';
 
   @override
-  String get sendSpendableVaultTooltipBody => '后量子资金需要 6 次确认后才能使用，包括自己付款时的找零。';
+  String get sendSpendableVaultTooltipBody =>
+      '后量子资金根据金额大小需要 2–6 次确认后才能使用。付款后的找零也适用这一规则。';
 
   @override
   String get sendStatusDonationFailed => '捐赠失败';
