@@ -32,6 +32,11 @@ VIZOR_RUST_FEATURES=hw-demo xcodebuild \
   PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
   build
 
+# A Mac with no camera of its own, like a Mac Studio, can scan the device's
+# replies with an iPhone as its Continuity Camera. macOS shows that camera only
+# to apps that ask for it.
+plutil -replace NSCameraUseContinuityCameraDeviceType -bool YES "$APP/Contents/Info.plist"
+
 pkill -f "$APP/Contents/MacOS/Vizor" || true
 sleep 1
 if [ -n "${SSH_CONNECTION:-}" ]; then
