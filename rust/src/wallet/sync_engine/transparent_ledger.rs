@@ -43,6 +43,7 @@
 //! names a delay; the account is skipped without traffic until it passes,
 //! then may retry at the same block. Such a retry visits only accounts whose
 //! service waits expired, so private content cannot unlock another pass.
+//! An interrupted retry stays due unless the service supplied a new delay.
 //! An account that cannot progress is held in memory
 //! for [`HOLD`] and skipped without traffic, as is a quarantined account.
 //! Software and hardware accounts recover from their stored birthday.
@@ -468,11 +469,25 @@ pub(crate) async fn run<S: RecoverySource>(
         if schedule == RecoverySchedule::ServiceWait && !service_retry {
             continue;
         }
-        match run
+        let outcome = run
             .recover_account(account, (now + ACCOUNT_BUDGET).min(deadline))
             .await
-            .inspect_err(|_| failed(account))?
+            .inspect_err(|_| failed(account))?;
+        // A cancelled run or an expired time slice can interrupt settlement.
+        // Restore only a consumed retry and respect any newer service delay.
+        if service_retry
+            && matches!(
+                outcome,
+                AccountOutcome::Deferred | AccountOutcome::Stop(RunOutcome::Exited)
+            )
         {
+            holds()
+                .entry((db_path.to_owned(), account))
+                .or_default()
+                .not_before
+                .get_or_insert(now);
+        }
+        match outcome {
             AccountOutcome::Done => {
                 run.stats.accounts += 1;
                 if run.promote(account)? {
@@ -491,15 +506,6 @@ pub(crate) async fn run<S: RecoverySource>(
                     for &missed in &accounts[index..] {
                         failed(missed);
                     }
-                }
-                // Restore a consumed retry when cancellation interrupted it,
-                // but keep any newer delay the source reported before settlement.
-                if service_retry && matches!(outcome, RunOutcome::Exited) {
-                    holds()
-                        .entry((db_path.to_owned(), account))
-                        .or_default()
-                        .not_before
-                        .get_or_insert_with(clock);
                 }
                 return Ok(outcome);
             }

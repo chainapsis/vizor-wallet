@@ -1762,13 +1762,16 @@ async fn a_stale_commit_does_not_bypass_the_service_wait() {
     assert!(waiting_at(&wallet.path, wallet.account, now()));
 }
 
-/// Cancellation during settlement must preserve a new service delay, while
-/// an interrupted retry with no new delay stays eligible for the next sync.
-#[tokio::test(start_paused = true)]
-async fn cancelling_a_service_retry_preserves_its_new_wait() {
+/// Interrupt settlement between commits, either by cancelling the run or
+/// by ending just this account's time slice.
+fn interrupt_settlement<'a>(
+    source: &'a FixtureSource,
+    outcome: Outcome,
+    cancel: Option<&'a AtomicBool>,
+) -> impl RecoverySource + 'a {
     struct InterruptSettlement<'a> {
         source: &'a FixtureSource,
-        exit: &'a AtomicBool,
+        cancel: Option<&'a AtomicBool>,
         outcome: Outcome,
     }
     impl RecoverySource for InterruptSettlement<'_> {
@@ -1788,7 +1791,9 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             _trust: Trust,
             _should_exit: &(dyn Fn() -> bool + Sync),
         ) -> impl Future<Output = Result<Option<Applied>, ApplyFailure>> + Send {
-            self.exit.store(true, Ordering::SeqCst);
+            if let Some(cancel) = self.cancel {
+                cancel.store(true, Ordering::SeqCst);
+            }
             std::future::ready(Err(ApplyFailure {
                 error: zakura_pir_client::transparent::ApplyError::Interrupted,
                 stats: zakura_pir_client::transparent::ApplyStats::default(),
@@ -1799,6 +1804,49 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             }))
         }
     }
+    source.next(Some(outcome));
+    InterruptSettlement {
+        source,
+        cancel,
+        outcome,
+    }
+}
+
+#[tokio::test]
+async fn deferred_settlement_resumes_only_an_expired_service_retry() {
+    let tip = u64::from(TIP);
+    for (retry, outcome) in [
+        (true, Outcome::Complete),
+        (true, Outcome::Behind),
+        (false, Outcome::Complete),
+    ] {
+        let mut wallet = private_wallet();
+        let source = FixtureSource::new(main_hash);
+        if retry {
+            recovery_ran(&wallet.path, tip);
+            set_not_before(&wallet.path, wallet.account, Instant::now(), Duration::ZERO);
+        }
+        let interrupted = interrupt_settlement(&source, outcome, None);
+        followup(&mut wallet, &interrupted, &|_| {}, (tip, tip)).await;
+        assert_eq!(source.calls(), 1);
+        let resume = retry && outcome == Outcome::Complete;
+        assert_eq!(service_retry_due(&wallet.path), resume);
+        assert_eq!(
+            waiting_at(&wallet.path, wallet.account, Instant::now()),
+            outcome == Outcome::Behind
+        );
+
+        source.next(Some(Outcome::Complete));
+        followup(&mut wallet, &source, &|_| {}, (tip, tip)).await;
+        assert_eq!(source.calls(), if resume { 2 } else { 1 });
+        assert!(!recovery_due(&wallet.path, tip));
+    }
+}
+
+/// Cancellation during settlement must preserve a new service delay, while
+/// an interrupted retry with no new delay stays eligible for the next sync.
+#[tokio::test(start_paused = true)]
+async fn cancelling_a_service_retry_preserves_its_new_wait() {
     for (outcome, delay) in [
         (Outcome::Behind, Some(Retry::BEHIND)),
         (Outcome::Overloaded, Some(Retry::OVERLOADED)),
@@ -1806,13 +1854,8 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
     ] {
         let mut wallet = private_wallet();
         let source = FixtureSource::new(main_hash);
-        source.next(Some(outcome));
         let exit = AtomicBool::new(false);
-        let interrupted = InterruptSettlement {
-            source: &source,
-            exit: &exit,
-            outcome,
-        };
+        let interrupted = interrupt_settlement(&source, outcome, Some(&exit));
         recovery_ran(&wallet.path, u64::from(TIP));
         set_not_before(&wallet.path, wallet.account, now(), Duration::ZERO);
         let result = super::run(
