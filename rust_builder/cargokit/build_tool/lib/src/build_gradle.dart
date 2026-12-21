@@ -41,7 +41,27 @@ class BuildGradle {
 
       for (final lib in libs) {
         if (lib.type == AritifactType.dylib) {
-          File(lib.path).copySync(path.join(outputDir, lib.finalFileName));
+          final srcFile = File(lib.path);
+          final dstPath = path.join(outputDir, lib.finalFileName);
+          final dstFile = File(dstPath);
+          final stampFile = File(
+            path.join(
+              environment.targetTempDir,
+              'gradle_stamp_${target.android}_${lib.finalFileName}',
+            ),
+          );
+          final srcStat = srcFile.statSync();
+          final expectedStamp =
+              '${lib.path}|${srcStat.size}|${srcStat.modified.microsecondsSinceEpoch}';
+          if (dstFile.existsSync() &&
+              stampFile.existsSync() &&
+              dstFile.statSync().size == srcStat.size &&
+              stampFile.readAsStringSync() == expectedStamp) {
+            continue;
+          }
+          srcFile.copySync(dstPath);
+          stampFile.parent.createSync(recursive: true);
+          stampFile.writeAsStringSync(expectedStamp);
         }
       }
     }
