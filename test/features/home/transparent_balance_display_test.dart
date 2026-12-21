@@ -74,6 +74,20 @@ void main() {
       );
     });
 
+    test('a newer failure marks a previously current zero as last known', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentPrivate: true,
+          transparentCheck: rust_sync.PaymentCheck.failed,
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
+          transparentBalance: BigInt.zero,
+        ),
+      );
+      expect(display.visible, isTrue);
+      expect(display.text(testL10n, _format), '0zat (last known)');
+      expect(display.hint(testL10n), testL10n.syncTransparentWarning);
+    });
+
     test('hides a current zero balance', () {
       expect(TransparentBalanceDisplay.of(SyncState()).visible, isFalse);
     });

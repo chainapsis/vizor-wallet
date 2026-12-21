@@ -210,8 +210,10 @@ doesn't by itself trigger a warning. On restart the local coverage and
 outstanding lookups determine what needs rechecking.
 
 A failed check shows “Partially synced” and marks the affected balance until
-a fresh read covers the missed work. A last known transparent zero stays
-visible. A missing swap payment or refund can affect the shielded balance.
+a fresh read covers the missed work. If the check fails during a balance
+read, that read still shows the warning. A later read can clear it even at
+the same block height. A last known transparent zero stays visible. A missing
+swap payment or refund can affect the shielded balance.
 A successful retry can leave the amount unchanged, so a pending check still
 needs a refresh in that case. A memo or receipt details update by itself
 doesn't affect the status. These indicators don't change spending authority,

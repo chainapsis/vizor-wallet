@@ -17,7 +17,15 @@ class TransparentBalanceDisplay {
   final bool failed;
 
   factory TransparentBalanceDisplay.of(SyncState sync) {
-    return switch (sync.transparentAuthority) {
+    // A failure may arrive while the wallet reads a previously current
+    // amount. Keep the amount visible as last known until the next read.
+    final authority =
+        sync.transparentRecoveryFailed &&
+            sync.transparentAuthority ==
+                rust_sync.TransparentBalanceAuthority.current
+        ? rust_sync.TransparentBalanceAuthority.lastKnown
+        : sync.transparentAuthority;
+    return switch (authority) {
       // Funds a pending spend holds stay in the row, as in the total.
       rust_sync.TransparentBalanceAuthority.current =>
         TransparentBalanceDisplay._(
