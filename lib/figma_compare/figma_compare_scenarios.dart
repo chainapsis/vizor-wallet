@@ -4125,6 +4125,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'desktop-voting-polls',
+    description: 'Desktop coinholder voting poll list with mock rounds',
+    builder: buildDesktopVotingPollsUseCase,
+    renderShadows: true,
+  ),
+  FigmaCompareScenario(
     id: 'mobile-voting-polls',
     description: 'Mobile coinholder voting poll list with mock rounds',
     builder: buildMobileVotingPollsUseCase,

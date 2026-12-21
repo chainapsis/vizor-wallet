@@ -35,6 +35,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show ThemeMode, MaterialApp, Material;
 import 'package:flutter/widgets.dart';
+import '../src/features/voting/screens/voting_polls_screen.dart';
 import '../src/providers/voting/voting_home_entry_provider.dart';
 import '../src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,6 +72,7 @@ import '../src/core/l10n/app_language.dart';
 import '../src/core/l10n/l10n.dart';
 import '../src/core/theme/app_theme.dart';
 import 'keystone_use_cases.dart' show keystonePreviewUrParts;
+import 'voting_use_cases.dart' show buildVotingPollsPreviewScope;
 import '../src/features/keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../src/core/widgets/app_icon.dart';
 import '../src/core/zcash/spendable_wait.dart';
@@ -4241,6 +4243,20 @@ class _ShieldMotionPreview extends StatelessWidget {
   );
 }
 
+Widget buildDesktopVotingPollsUseCase(BuildContext context) =>
+    _buildDesktopHomeUseCase(
+      accountState: _accountsDesignState,
+      syncState: _homeSyncedState(orchardBalance: BigInt.zero),
+      migrationCta: const IronwoodHomeMigrationCtaState.hidden(),
+      swapEnabled: true,
+      previewChild: buildVotingPollsPreviewScope(
+        child: const _PreviewRouterHarness(
+          path: '/voting',
+          child: VotingPollsScreen(),
+        ),
+      ),
+    );
+
 /// Deterministic account/providers for full-screen signing captures.
 Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
     _buildDesktopHomeUseCase(
@@ -6020,7 +6036,9 @@ class _MobileMigrationScheduleHarnessState
 /// Hosts [child] as the only route, so screens that read the router build;
 /// any navigation lands on a placeholder naming the destination.
 class _PreviewRouterHarness extends StatefulWidget {
-  const _PreviewRouterHarness({required this.child});
+  const _PreviewRouterHarness({required this.child, this.path = '/preview'});
+
+  final String path;
 
   final Widget child;
 
@@ -6030,8 +6048,8 @@ class _PreviewRouterHarness extends StatefulWidget {
 
 class _PreviewRouterHarnessState extends State<_PreviewRouterHarness> {
   late final GoRouter _router = GoRouter(
-    initialLocation: '/preview',
-    routes: [GoRoute(path: '/preview', builder: (_, _) => widget.child)],
+    initialLocation: widget.path,
+    routes: [GoRoute(path: widget.path, builder: (_, _) => widget.child)],
     errorBuilder: (_, state) =>
         _PreviewRoutePlaceholder(label: state.uri.toString()),
   );

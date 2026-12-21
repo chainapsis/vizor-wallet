@@ -3404,7 +3404,6 @@
   "votingBallotDelivering": "正在发送你的答案",
   "votingBallotPreparing": "正在准备你的选票",
   "votingBallotWaitingChain": "正在等待链上确认",
-  "votingBetaSemantics": "测试版",
   "votingBundleCount": "{count} 个投票票据包",
   "votingBundleOf": "第 {number}/{total} 个票据包",
   "votingChoiceFallback": "选项 {number}",
