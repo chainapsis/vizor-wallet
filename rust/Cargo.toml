@@ -303,9 +303,10 @@ opt-level = 3
 
 # Keep external crypto/PIR/SQLite dependencies at opt-level=3 (inherited from
 # `profile.dev.package."*"`), while compiling the workspace crate and test
-# harnesses at opt-level=0 for fast incremental test builds. `rust/.cargo/config.toml`
-# raises `RUST_MIN_STACK` to 8 MiB so large unoptimized async test futures
-# (e.g. `run_sync_inner`) do not overflow the 2 MiB default test thread stack.
+# harnesses at opt-level=0 for fast incremental test builds. `.cargo/config.toml`
+# at the repository root raises `RUST_MIN_STACK` to 8 MiB so large unoptimized
+# async test futures (e.g. `run_sync_inner`) do not overflow the 2 MiB default
+# test thread stack from either repo-root or `rust/` Cargo invocations.
 [profile.test]
 opt-level = 0
 debug = "line-tables-only"
