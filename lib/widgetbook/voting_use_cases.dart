@@ -26,6 +26,9 @@ import '../src/features/voting/screens/voting_request_modal.dart';
 import '../src/features/voting/voting_request_flow.dart';
 import '../src/providers/account_models.dart';
 import '../src/features/voting/screens/keystone_voting_scan_screen.dart';
+import '../src/providers/voting/voting_service_providers.dart';
+import '../src/providers/voting/voting_pir_warmup_provider.dart';
+import '../src/providers/voting/voting_tree_sync_provider.dart';
 import '../src/providers/voting/voting_session_provider.dart';
 import '../src/providers/voting/voting_snapshot_warmup_provider.dart';
 import '../src/features/voting/voting_flow_models.dart';
@@ -128,9 +131,17 @@ Widget buildDesktopVotingVotedUseCase(BuildContext context) {
   );
 }
 
-Widget buildMobileVotingPollsUseCase(BuildContext context) {
+Widget buildMobileVotingPollsUseCase(BuildContext context) =>
+    buildVotingPollsPreviewScope(child: const MobileVotingPollsScreen());
+
+Widget buildVotingPollsPreviewScope({required Widget child}) {
   return ProviderScope(
     overrides: [
+      // Bind both services to this scope so they skip wallet work even
+      // when the surrounding desktop preview has an active account.
+      votingPirWarmupProvider.overrideWith(VotingPirWarmupCoordinator.new),
+      votingTreePreSyncProvider.overrideWith(VotingTreePreSyncService.new),
+      votingActiveAccountUuidProvider.overrideWithValue(() async => null),
       votingParticipationUnavailableProvider.overrideWith(
         (ref, roundId) => false,
       ),
@@ -146,7 +157,7 @@ Widget buildMobileVotingPollsUseCase(BuildContext context) {
         _PreviewShowTestVotingRoundsNotifier.new,
       ),
     ],
-    child: const MobileVotingPollsScreen(),
+    child: child,
   );
 }
 

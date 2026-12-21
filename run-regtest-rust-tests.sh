@@ -151,7 +151,7 @@ echo "==> Log file: $LOG_FILE"
     regtest_import \
     regtest_multi_account
   do
-    cargo test --test "$test_target" -- --ignored --nocapture --test-threads=1
+    cargo test --features regtest-tests --test "$test_target" -- --ignored --nocapture --test-threads=1
   done
 ) 2>&1 | tee "$LOG_FILE"
 test_status=${PIPESTATUS[0]}

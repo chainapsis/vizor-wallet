@@ -3962,12 +3962,6 @@ abstract class AppLocalizations {
   /// **'Pay in USDC'**
   String get homePayInUsdc;
 
-  /// Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.
-  ///
-  /// In en, this message translates to:
-  /// **'Available: {amount}'**
-  String homeQuantumSafeAvailable(String amount);
-
   /// Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title.
   ///
   /// In en, this message translates to:
@@ -14552,6 +14546,12 @@ abstract class AppLocalizations {
   /// **'The post-quantum vault isn\'t available for this account.'**
   String get quantumSafeStorageUnavailable;
 
+  /// Balance tooltip in the post-quantum vault while a deposit is confirming. Both amounts include the currency unit. Hidden in privacy mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Available: {available} · Confirming: {confirming}'**
+  String quantumVaultBalanceTooltip(String available, String confirming);
+
   /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets.
   ///
   /// In en, this message translates to:
@@ -16390,7 +16390,7 @@ abstract class AppLocalizations {
   /// [security] Body of the tooltip next to Use Max explaining confirmation counts before funds are spendable.
   ///
   /// In en, this message translates to:
-  /// **'Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They\'ll become available shortly.'**
+  /// **'Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.'**
   String get sendSpendableTooltipBody;
 
   /// [security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total.
@@ -16399,10 +16399,10 @@ abstract class AppLocalizations {
   /// **'Your spendable balance may be lower than your total balance.'**
   String get sendSpendableTooltipTitle;
 
-  /// [security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth.
+  /// [security] Desktop Vault Send spendable balance tooltip. Confirmation counts depend on the amount, including for change.
   ///
   /// In en, this message translates to:
-  /// **'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.'**
+  /// **'Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.'**
   String get sendSpendableVaultTooltipBody;
 
   /// Title on the status screen when a donation failed.
@@ -20589,12 +20589,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Waiting for chain confirmation'**
   String get votingBallotWaitingChain;
-
-  /// Accessibility label of the Beta badge image next to the Vote title.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get votingBetaSemantics;
 
   /// Number of voting bundles one Keystone request signs.
   ///

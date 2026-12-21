@@ -2641,6 +2641,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'mobile-settings-secret-passphrase-reveal',
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_seed_phrase_biometric_footer'],
     description: 'Mobile recovery with BIP39 passphrase and birthday',
     builder: buildMobileSettingsSecretPassphraseRevealUseCase,
     desktop: false,
@@ -2655,6 +2657,8 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'mobile-settings-secret-passphrase-reveal-large-text',
+    allowPointer: true,
+    tapBeforeCaptureKeys: ['mobile_seed_phrase_biometric_footer'],
     description: 'Mobile recovery information at 200 percent text size',
     builder: buildMobileSettingsSecretPassphraseRevealLargeTextUseCase,
     scrollToEnd: true,
@@ -3622,28 +3626,20 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
   ),
   FigmaCompareScenario(
     id: 'qv-home',
-    description: 'Quantum vault v2: Home with the vault notice, breakdown open',
-    builder: buildDesktopHomeVaultNoticeUseCase,
+    description: 'Home with the Post-quantum vault banner',
+    builder: buildDesktopHomeVaultBannerUseCase,
     renderShadows: true,
     platform: TargetPlatform.macOS,
     allowPointer: true,
   ),
   FigmaCompareScenario(
     id: 'qv-home-backup',
-    description: 'Quantum vault v2: Home carousel, backup notice first',
+    description:
+        'Home with the Post-quantum vault banner above the backup reminder',
     builder: buildDesktopHomeVaultBackupUseCase,
     renderShadows: true,
     platform: TargetPlatform.macOS,
     allowPointer: true,
-  ),
-  FigmaCompareScenario(
-    id: 'qv-home-backup-vault',
-    description: 'Quantum vault v2: Home carousel, vault notice second',
-    builder: buildDesktopHomeVaultBackupUseCase,
-    renderShadows: true,
-    platform: TargetPlatform.macOS,
-    allowPointer: true,
-    tapBeforeCaptureKeys: ['app_carousel_indicator_1'],
   ),
   FigmaCompareScenario(
     id: 'qv-settings',
@@ -4123,6 +4119,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     builder: buildMobileHomeTorFailedUseCase,
     desktop: false,
     mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'desktop-voting-polls',
+    description: 'Desktop coinholder voting poll list with mock rounds',
+    builder: buildDesktopVotingPollsUseCase,
+    renderShadows: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-voting-polls',

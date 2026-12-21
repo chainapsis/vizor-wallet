@@ -2193,11 +2193,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homePayInUsdc => '使用 USDC 支付';
 
   @override
-  String homeQuantumSafeAvailable(String amount) {
-    return '可用：$amount';
-  }
-
-  @override
   String get homeReceive => '接收';
 
   @override
@@ -8215,6 +8210,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeStorageUnavailable => '此账户无法使用后量子金库。';
 
   @override
+  String quantumVaultBalanceTooltip(String available, String confirming) {
+    return '可用：$available · 确认中：$confirming';
+  }
+
+  @override
   String get quantumVaultBeforeWalletsBody => '部分钱包和交易所可能不支持后量子地址。';
 
   @override
@@ -9228,13 +9228,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      '资金需要先获得确认才能使用：来自自己钱包的找零需要 3 次确认，收到的他人转账需要 6 次确认。隐私票据还需要完整扫描。它们很快就会可用。';
+      '付款后的找零需要 2 次确认。收到的资金根据金额大小需要 2–6 次确认。隐私资金还需完成扫描后才能使用。';
 
   @override
   String get sendSpendableTooltipTitle => '可用余额可能低于总余额。';
 
   @override
-  String get sendSpendableVaultTooltipBody => '后量子资金需要 6 次确认后才能使用，包括自己付款时的找零。';
+  String get sendSpendableVaultTooltipBody =>
+      '后量子资金根据金额大小需要 2–6 次确认后才能使用。付款后的找零也适用这一规则。';
 
   @override
   String get sendStatusDonationFailed => '捐赠失败';
@@ -11590,9 +11591,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get votingBallotWaitingChain => '正在等待链上确认';
-
-  @override
-  String get votingBetaSemantics => '测试版';
 
   @override
   String votingBundleCount(int count) {

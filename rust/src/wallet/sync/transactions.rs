@@ -406,7 +406,18 @@ fn read_wallet_balances_with_pending(
                     shielded,
                 );
                 let entries = if with_pending {
-                    pending_spendable::for_balance(ext, *target_id, tip_height + 1, &balance)?
+                    let exposure = db.pending_untrusted_exposure(
+                        *target_id,
+                        zcash_client_backend::data_api::wallet::TargetHeight::from(tip_height + 1),
+                        crate::wallet::confirmations_policy(),
+                    )?;
+                    pending_spendable::for_balance(
+                        ext,
+                        *target_id,
+                        tip_height + 1,
+                        &balance,
+                        &exposure,
+                    )?
                 } else {
                     Vec::new()
                 };
@@ -3165,6 +3176,7 @@ mod history_summary_tests;
 
 #[path = "transactions/pending_spendable.rs"]
 mod pending_spendable;
+pub(super) use pending_spendable::projected_confirmation_wait;
 
 #[cfg(test)]
 #[path = "transactions/private_shielding_tests.rs"]

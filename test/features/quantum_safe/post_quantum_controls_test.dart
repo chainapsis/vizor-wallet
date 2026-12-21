@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/app_test_fonts.dart';
+import '../../support/test_l10n.dart';
 import 'vault_dialog_checks.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
@@ -244,7 +245,8 @@ void postQuantumControlTests() {
   testWidgets(
     'Vault balance details cover the full amount only while confirming',
     (tester) async {
-      const message = 'Available: 0.7 ZEC · Confirming: 0.3 ZEC';
+      final message = testL10n.quantumVaultBalanceTooltip('0.7 ZEC', '0.3 ZEC');
+      expect(message, 'Available: 0.7 ZEC · Confirming: 0.3 ZEC');
       Future<void> render(String? tooltip) async {
         await tester.pumpWidget(
           MaterialApp(

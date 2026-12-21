@@ -1,0 +1,5 @@
+[env]
+# Large unoptimized (`[profile.test] opt-level = 0`) async futures such as
+# `run_sync_inner` can exceed Rust's default 2 MiB test-thread stack size.
+# Raising the default thread stack to 8 MiB matches the main thread on macOS/Linux.
+RUST_MIN_STACK = "8388608"
