@@ -2488,6 +2488,39 @@ fn store_then_mark_transparent_refreshes<T, E>(
     Ok(())
 }
 
+/// Queues the spend search for each unspent coin that nothing watches. Builds
+/// before public input freshness could store one that way, and a refresh stops
+/// returning a coin past its lookback, so it would never be spendable again.
+/// `2` is the library's ephemeral key scope, which has its own checks.
+fn watch_unwatched_coins(db_path: &str) -> Result<(), SyncError> {
+    with_wallet_db_write_lock("sync_engine.watch_unwatched_coins", || {
+        open_wallet_raw_conn_with_timeout(db_path, SYNC_DB_BUSY_TIMEOUT)?
+            .execute(
+                "INSERT INTO transparent_spend_search_queue
+                     (address, transaction_id, output_index)
+                 SELECT o.address, o.transaction_id, o.output_index
+                 FROM transparent_received_outputs o
+                 JOIN addresses a ON a.id = o.address_id
+                 WHERE a.key_scope != 2
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_spend_search_queue q
+                     WHERE q.transaction_id = o.transaction_id
+                     AND q.output_index = o.output_index
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_received_output_spends s
+                     JOIN transactions t ON t.id_tx = s.transaction_id
+                     WHERE s.transparent_received_output_id = o.id
+                     AND t.mined_height IS NOT NULL
+                 )",
+                [],
+            )
+            .map_err(|e| e.to_string())
+    })
+    .map(|_| ())
+    .map_err(|e| SyncError::db(format!("watch unwatched coins: {e}")))
+}
+
 /// Stores the outputs a UTXO refresh returned, each as observed unspent
 /// through `checked_at`, the tip the refresh was asked against.
 fn store_transparent_outputs(
@@ -4237,6 +4270,14 @@ async fn run_sync_impl(
     log::info!("[{}] sync: chain tip = {}", elapsed(), current_tip_height);
     // A new block lets work that failed on content count, and be asked, again.
     enhancement::content_failures::at_tip(db_data_path, current_tip_height);
+
+    if enhancement
+        .policy()
+        .public_transparent_lookups(&db)?
+        .is_allowed()
+    {
+        watch_unwatched_coins(db_data_path)?;
+    }
 
     // Retained send-lock expiry requires a usable target height.
     crate::wallet::sync::recover_orphaned_send_locks(db_data_path, network)

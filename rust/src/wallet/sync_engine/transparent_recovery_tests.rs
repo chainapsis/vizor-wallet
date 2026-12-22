@@ -155,6 +155,58 @@ fn pre_sapling_external_and_internal_outputs_survive_retry_and_track_external_sp
     }
 }
 
+/// Earlier versions could store a coin without watching for its spend, when
+/// another account had already stored its transaction. Refreshes no longer
+/// return an old coin, so a sync has to add the watch.
+#[test]
+fn an_unwatched_coin_is_watched_until_its_spend_is_mined() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wallet.db");
+    let path = path.to_str().unwrap();
+    let network = WalletNetwork::Main;
+    let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+    let (uuid, _) =
+        keys::init_db_and_create_account(path, network, &seed, Some(2_000_000), "watch").unwrap();
+    let address = &keys::software_account_transparent_addresses(network, &seed, 0, 1).unwrap()[0];
+    let address = TransparentAddress::decode(&network, address).unwrap();
+    let mut db = open_wallet_db_with_timeout(path, network, SYNC_DB_BUSY_TIMEOUT).unwrap();
+    let tip = BlockHeight::from_u32(2_000_100);
+    db.update_chain_tip(tip).unwrap();
+    let tx = legacy_transaction(OutPoint::new([1; 32], 0), address, 1_000_000);
+    store_at_tip(&mut db, &[downloaded(&uuid, &tx, 100)]);
+    decrypt_and_store_transaction(&network, &mut db, &tx, Some(BlockHeight::from_u32(100)))
+        .unwrap();
+    let unwatch = || {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute("DELETE FROM transparent_spend_search_queue", [])
+            .unwrap();
+    };
+    let watched_from = |db: &WalletDatabase| {
+        db.transaction_data_requests()
+            .unwrap()
+            .into_iter()
+            .filter_map(|request| {
+                let TransactionDataRequest::TransactionsInvolvingAddress(request) = request;
+                (request.address() == address).then(|| request.block_range_start())
+            })
+            .collect::<Vec<_>>()
+    };
+    unwatch();
+    db.update_chain_tip(tip + 500).unwrap();
+    assert!(watched_from(&db).is_empty());
+    for _ in 0..2 {
+        watch_unwatched_coins(path).unwrap();
+        assert_eq!(watched_from(&db), [tip + 1]);
+    }
+
+    let outside = TransparentAddress::PublicKeyHash([77; 20]);
+    let spend = legacy_transaction(OutPoint::new(*tx.txid().as_ref(), 0), outside, 990_000);
+    decrypt_and_store_transaction(&network, &mut db, &spend, Some(tip + 200)).unwrap();
+    watch_unwatched_coins(path).unwrap();
+    assert!(watched_from(&db).is_empty());
+}
+
 #[test]
 fn rewind_invalidates_external_and_internal_completion_without_changing_birthday() {
     let dir = tempfile::tempdir().unwrap();
