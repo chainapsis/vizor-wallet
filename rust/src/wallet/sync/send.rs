@@ -1635,20 +1635,24 @@ pub(crate) struct LedgerShieldingProgress {
     pub below_threshold: bool,
 }
 
-/// Reads the account's shielding progress, once [`await_shieldable_coins`]
-/// lets it: coins that only wait for a check must not read as none left.
+/// Reads the account's shielding progress after [`await_shieldable_coins`].
+/// Coins that still wait for a check are an error, never none left.
 pub(crate) async fn get_ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
 ) -> Result<LedgerShieldingProgress, String> {
-    await_shieldable_coins(db_path, network, account_uuid).await?;
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let id = parse_account_uuid(account_uuid)?;
     if !sync_engine::ledger_discovery::is_ready(db_path, network, id)? {
         return Err("Ledger transparent recovery is incomplete".into());
     }
-    ledger_shielding_progress(&mut db, db_path, network, id)
+    let progress = ledger_shielding_progress(&mut db, db_path, network, id)?;
+    if progress.input_count == 0 && has_unchecked_coins(db_path, network, account_uuid)? {
+        return Err(SHIELD_COINS_UNCHECKED.into());
+    }
+    Ok(progress)
 }
 
 fn ledger_shielding_progress(
@@ -1746,24 +1750,58 @@ fn checked_shielding_expiry(
     resolved.checked_expiry(min_target, expiry)
 }
 
-/// Waits up to [`CATCH_UP_WAIT`] while [`SHIELD_COINS_UNCHECKED`] is all that
-/// blocks shielding, as when the user taps Shield just after a block lands.
-/// The build reports any other reason. Holds no lock, so a sync can write.
+/// Whether the account holds a mined transparent coin that a shield leaves out
+/// only because it has not been observed unspent through the latest block.
+fn has_unchecked_coins(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<bool, String> {
+    if sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
+        != TransparentLedgerMode::Public
+    {
+        return Ok(false);
+    }
+    let mut db = open_wallet_db_for_read(db_path, network)?;
+    let account = parse_account_uuid(account_uuid)?;
+    let Some(tip) = db.chain_height().map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let addresses: Vec<TransparentAddress> = db
+        .get_transparent_receivers(account, true, true)
+        .map_err(|e| e.to_string())?
+        .into_keys()
+        .collect();
+    let mut mined_coins = |checked_only| {
+        db.set_public_input_freshness(checked_only);
+        db.get_spendable_transparent_outputs_for_addresses(
+            &addresses,
+            (tip + 1).into(),
+            ConfirmationsPolicy::MIN,
+            CoinbaseFilter::AllTransparentOutputs,
+            LockFilter::Policy(&LockedInputPolicy::default()),
+        )
+        .map(|coins| coins.iter().filter(|c| c.mined_height().is_some()).count())
+        .map_err(|e| e.to_string())
+    };
+    Ok(mined_coins(true)? < mined_coins(false)?)
+}
+
+/// Waits up to [`CATCH_UP_WAIT`] for a sync to check every coin, as when the
+/// user taps Shield just after a block lands: building sooner could fail, or
+/// shield less than the amount shown. After that the build uses the coins that
+/// are checked, or reports why it can't. Holds no lock, so a sync can write.
 pub(crate) async fn await_shieldable_coins(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-) -> Result<(), String> {
+) {
     let deadline = Instant::now() + CATCH_UP_WAIT;
-    while get_shield_transparent_status(db_path, network, account_uuid)
-        .is_ok_and(|status| status.catching_up)
+    while Instant::now() < deadline
+        && has_unchecked_coins(db_path, network, account_uuid).unwrap_or(false)
     {
-        if Instant::now() >= deadline {
-            return Err(SHIELD_COINS_UNCHECKED.into());
-        }
         tokio::time::sleep(CATCH_UP_POLL).await;
     }
-    Ok(())
 }
 
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
@@ -1774,7 +1812,7 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
-    await_shieldable_coins(db_path, network, account_uuid).await?;
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
@@ -1937,7 +1975,7 @@ where
     F: FnOnce() -> Result<SecretVec<u8>, String>,
 {
     let shielding_threshold = shielding_threshold()?;
-    await_shieldable_coins(db_path, network, account_uuid).await?;
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;

@@ -1384,7 +1384,7 @@ fn public_shielding_waits_until_the_coin_is_seen_at_the_latest_block() {
             BlockHeight::from_u32(TIP + 1),
         )
         .unwrap();
-        tapped.join().unwrap().unwrap();
+        tapped.join().unwrap();
     });
     let (can_shield, reason) = can_shield(&wallet);
     assert!(can_shield, "{reason}");

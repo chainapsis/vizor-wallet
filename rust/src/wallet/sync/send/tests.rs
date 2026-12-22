@@ -4837,10 +4837,26 @@ async fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     db.put_received_transparent_utxo(&coin(tip)).unwrap();
     db.update_chain_tip(tip + 1).unwrap();
     let mut read = std::pin::pin!(get_ledger_shielding_progress(path, network, &uuid));
-    let wait = std::time::Duration::from_millis(100);
+    let wait = std::time::Duration::from_millis(700);
     assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    // One coin checked could fund a shield, but not the amount shown.
     db.put_received_transparent_utxo(&coin(tip)).unwrap();
-    assert_eq!(read.await.unwrap().input_count, 1);
+    assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    db.put_received_transparent_utxo(&dust).unwrap();
+    assert_eq!(read.await.unwrap().input_count, 2);
+
+    // A leftover too small to shield still reads as one, not as none.
+    conn.execute(
+        "DELETE FROM transparent_received_outputs WHERE value_zat = 1000000",
+        [],
+    )
+    .unwrap();
+    db.update_chain_tip(tip + 2).unwrap();
+    let mut read = std::pin::pin!(get_ledger_shielding_progress(path, network, &uuid));
+    assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    db.put_received_transparent_utxo(&dust).unwrap();
+    let progress = read.await.unwrap();
+    assert_eq!((progress.input_count, progress.below_threshold), (1, true));
 }
 #[test]
 fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
