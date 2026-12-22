@@ -967,14 +967,31 @@ pub(super) fn retain_stored_proposal_lock_until_expiry(
 
 /// Persist the point of no automatic cancellation before the first RPC. The
 /// write lock orders this transition against shutdown and ordinary discard.
+/// Returns whether this call made the transition; an earlier attempt that did
+/// may have sent the transaction.
 pub(super) fn mark_proposal_broadcast_started(
     proposal_id: u64,
     send_flow_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     with_wallet_db_write_lock("sync.begin_hardware_broadcast", || {
         let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
-        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)
+        let started = proposal_locks::is_durable(&lock.db_path, lock.owner)?;
+        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)?;
+        Ok(!started)
     })
+}
+
+/// Reopens cancellation after [`mark_proposal_broadcast_started`] made the
+/// transition and nothing was sent. On failure the inputs stay locked until
+/// expiry, as they would without this.
+pub(super) fn clear_unsent_proposal_broadcast(proposal_id: u64, send_flow_id: &str) {
+    let cleared = with_wallet_db_write_lock("sync.clear_unsent_hardware_broadcast", || {
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        proposal_locks::clear_unsent_broadcast(&lock.db_path, lock.owner)
+    });
+    if let Err(error) = cleared {
+        log::warn!("hardware broadcast: unsent reservation stays locked until expiry: {error}");
+    }
 }
 
 /// Best-effort normal shutdown. Never waits on device approval or network I/O.

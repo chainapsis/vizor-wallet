@@ -732,6 +732,27 @@ async fn an_input_not_yet_seen_at_the_submission_tip_is_not_sent() {
     handle.abort();
 }
 
+/// Nothing was sent, so cancelling instead of retrying frees the input.
+#[tokio::test]
+async fn cancelling_after_an_unsent_refusal_frees_the_input() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let proposal = SignedProposal::new(&wallet);
+    let (url, service, handle) = server(206, 0).await;
+    *service.next_tips.lock().unwrap() = vec![205];
+    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
+        panic!("an input not seen at the submission tip must not be sent");
+    };
+    assert_eq!(error.code, Some(FailureCode::RetryAfterRecovery), "{error}");
+    assert!(service.submitted.lock().unwrap().is_empty());
+    proposal.assert_retained(&wallet, true);
+
+    crate::wallet::sync::discard_proposal(proposal.id, &proposal.flow).unwrap();
+    proposal.assert_retained(&wallet, false);
+    handle.abort();
+}
+
 #[tokio::test]
 async fn partially_mined_batch_preserves_count_and_mined_row() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();

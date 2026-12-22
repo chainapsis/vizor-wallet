@@ -1995,9 +1995,12 @@ async fn store_and_broadcast_pczts_inner(
                     }
                 }
             }
+            let mut unsent_proposal = None;
             if newly_broadcasted == 0 {
                 if let Some((proposal_id, send_flow_id)) = proposal {
-                    super::mark_proposal_broadcast_started(proposal_id, send_flow_id)?;
+                    if super::mark_proposal_broadcast_started(proposal_id, send_flow_id)? {
+                        unsent_proposal = proposal;
+                    }
                 }
             }
             // Once a round is out, a node refusing the next one ends the batch
@@ -2064,10 +2067,13 @@ async fn store_and_broadcast_pczts_inner(
                 }
                 // A block landed after the wait, or the wallet stayed too busy
                 // to reserve. Nothing was sent, and the retained batch stays
-                // retryable.
+                // retryable, or is released if the user cancels instead.
                 Err(refusal)
                     if refusal.is_retryable() && newly_broadcasted == 0 && mined_count == 0 =>
                 {
+                    if let Some((proposal_id, send_flow_id)) = unsent_proposal {
+                        super::clear_unsent_proposal_broadcast(proposal_id, send_flow_id);
+                    }
                     return Err(retryable_refusal(refusal));
                 }
                 // Refused for good with nothing sent: the batch fails whole.
