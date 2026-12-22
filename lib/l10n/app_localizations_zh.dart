@@ -8724,6 +8724,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get sendConsolidateDoneStorageFailed =>
+      '合并交易已发送，但此钱包未能保存这些交易。请勿再次发送，请等待钱包完成同步。';
+
+  @override
   String sendConsolidateDoneSuccess(
     int notesCount,
     int txCount,

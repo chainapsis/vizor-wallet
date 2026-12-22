@@ -235,6 +235,7 @@ class _ConsolidateNotesDialogState
   bool _capReached = false;
   bool _needsMoreAfterConfirmation = false;
   bool _hasPendingBroadcast = false;
+  bool _storageFailed = false;
   String? _errorMessage;
 
   _KeystoneDesktopPhase _keystoneDesktopPhase = _KeystoneDesktopPhase.preparing;
@@ -836,8 +837,16 @@ class _ConsolidateNotesDialogState
       return;
     }
 
-    if (result.status != 'broadcasted' &&
-        result.status != 'broadcasted_storage_failed') {
+    if (result.status == 'broadcasted_storage_failed') {
+      setState(() {
+        _keystoneRound = null;
+        _storageFailed = true;
+        _stage = _DialogStage.done;
+      });
+      return;
+    }
+
+    if (result.status != 'broadcasted') {
       if (result.status == 'pending_broadcast' &&
           result.broadcastedCount == 0) {
         setState(() {
@@ -894,6 +903,7 @@ class _ConsolidateNotesDialogState
             : l10n.sendConsolidateTitleTooLarge,
       _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
       _DialogStage.keystoneSigning => l10n.sendConsolidateAction,
+      _DialogStage.done when _storageFailed => l10n.sendConsolidateStatusSent,
       _DialogStage.done =>
         _capReached || _needsMoreAfterConfirmation
             ? l10n.sendConsolidateTitleMoreNeeded
@@ -933,7 +943,8 @@ class _ConsolidateNotesDialogState
     final colors = context.colors;
     final (String icon, Color iconColor) = switch (_stage) {
       _DialogStage.done
-          when _capReached ||
+          when _storageFailed ||
+              _capReached ||
               _needsMoreAfterConfirmation ||
               _hasPendingBroadcast => (
         AppIcons.warning,
@@ -1154,7 +1165,9 @@ class _ConsolidateNotesDialogState
         return const SizedBox.shrink();
 
       case _DialogStage.done:
-        final summaryText = _hasPendingBroadcast
+        final summaryText = _storageFailed
+            ? l10n.sendConsolidateDoneStorageFailed
+            : _hasPendingBroadcast
             ? _completedBatches > 0
                   ? l10n.sendConsolidateDonePendingBroadcast(
                       _inputsConsolidated,

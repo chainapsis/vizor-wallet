@@ -12064,6 +12064,10 @@
       }
     }
   },
+  "sendConsolidateDoneStorageFailed": "The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.",
+  "@sendConsolidateDoneStorageFailed": {
+    "description": "Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit."
+  },
   "sendConsolidateDoneSuccess": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then review and send your payment.",
   "@sendConsolidateDoneSuccess": {
     "description": "Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.",

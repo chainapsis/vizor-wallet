@@ -15440,6 +15440,12 @@ abstract class AppLocalizations {
     int confirmations,
   );
 
+  /// Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageFailed;
+
   /// Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.
   ///
   /// In en, this message translates to:

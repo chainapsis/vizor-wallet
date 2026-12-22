@@ -2546,6 +2546,7 @@
   "sendConsolidateDonePendingBroadcast": "노트 {notesCount}개를 통합할 거래 {txCount}건을 만들었어요. 마지막 거래가 대기 중이라 통합을 일시 중지했어요.",
   "sendConsolidateDonePendingBroadcastUnknown": "통합 거래 전송을 확인하지 못했어요. 추가 거래가 쌓이지 않도록 통합을 일시 중지했어요.",
   "sendConsolidateDoneStoppedEarly": "{txCount}건의 거래로 노트 {notesCount}개를 통합한 뒤 중지했어요. 보내기 전에 {confirmations}회 확인을 기다리거나 남은 노트를 통합해 주세요.",
+  "sendConsolidateDoneStorageFailed": "통합 거래를 전송했지만 지갑에 저장하지 못했어요. 다시 전송하지 말고 지갑 동기화가 끝날 때까지 기다려 주세요.",
   "sendConsolidateDoneSuccess": "{txCount}건의 거래로 노트 {notesCount}개를 통합했어요. {confirmations}회 확인을 기다린 뒤 결제를 검토하고 보내 주세요.",
   "sendConsolidateErrorGeneric": "노트 통합에 실패했어요. 다시 시도해 주세요.",
   "sendConsolidateErrorHardwareUnavailable": "여기서는 하드웨어 서명을 사용할 수 없어요. 보내기 화면에서 통합 묶음에 서명해 주세요.",

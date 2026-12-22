@@ -585,17 +585,23 @@ class NoteConsolidationService {
           responseCbor: responseCbor,
         );
         if (result.status != 'broadcasted' &&
+            result.status != 'broadcasted_storage_failed' &&
             result.broadcastFailureKind != 'rejected' &&
             result.message != null) {
-          final switched = await ref
-              .read(rpcEndpointFailoverProvider.notifier)
-              .switchToFallbackFor(
-                result.message!,
-                endpoint: endpoint,
-                operation: 'keystone note consolidation broadcast', // l10n-ignore: diagnostic operation label
-              );
-          if (switched) {
-            unawaited(ref.read(syncProvider.notifier).restartSync());
+          try {
+            final switched = await ref
+                .read(rpcEndpointFailoverProvider.notifier)
+                .switchToFallbackFor(
+                  result.message!,
+                  endpoint: endpoint,
+                  operation: 'keystone note consolidation broadcast', // l10n-ignore: diagnostic operation label
+                );
+            if (switched) {
+              unawaited(ref.read(syncProvider.notifier).restartSync());
+            }
+          } catch (error) {
+            // A failover error cannot change the outcome of a submitted round.
+            log('NoteConsolidation: Keystone endpoint failover failed: $error');
           }
         }
         return result;
@@ -656,7 +662,7 @@ class NoteConsolidationService {
       requestId: requestId,
       responseCbor: responseCbor,
     );
-    if (result.broadcastedCount > 0) {
+    if (result.broadcastedCount > 0 || result.txids.isNotEmpty) {
       await _refreshAfterSend();
     }
     return result;

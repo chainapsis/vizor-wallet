@@ -2546,6 +2546,7 @@
   "sendConsolidateDonePendingBroadcast": "已为 {notesCount} 条笔记创建 {txCount} 笔交易。最后一笔交易仍在等待处理，合并已暂停。",
   "sendConsolidateDonePendingBroadcastUnknown": "合并交易广播未能确认。已暂停合并，以免继续排队发送交易。",
   "sendConsolidateDoneStoppedEarly": "已通过 {txCount} 笔交易合并 {notesCount} 条笔记后停止。请等待 {confirmations} 次确认后再发送，或继续合并剩余笔记。",
+  "sendConsolidateDoneStorageFailed": "合并交易已发送，但此钱包未能保存这些交易。请勿再次发送，请等待钱包完成同步。",
   "sendConsolidateDoneSuccess": "已通过 {txCount} 笔交易合并 {notesCount} 条笔记。请等待 {confirmations} 次确认后，再核对并发送付款。",
   "sendConsolidateErrorGeneric": "笔记合并失败，请重试。",
   "sendConsolidateErrorHardwareUnavailable": "此处无法使用硬件签名。请前往发送页面签署合并批次。",

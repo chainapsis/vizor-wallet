@@ -9477,6 +9477,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendConsolidateDoneStorageFailed =>
+      'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.';
+
+  @override
   String sendConsolidateDoneSuccess(
     int notesCount,
     int txCount,

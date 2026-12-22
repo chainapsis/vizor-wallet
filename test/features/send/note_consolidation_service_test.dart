@@ -238,8 +238,12 @@ void main() {
         refreshAfterSend: () async => refreshes += 1,
         completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async =>
             rust_sync.KeystoneConsolidationCompleteResult(
-              txids: requestId == 'req-ok' ? const ['tx-1'] : const [],
-              status: requestId == 'req-ok' ? 'broadcasted' : 'pending_broadcast',
+              txids: requestId == 'req-0' ? const [] : const ['tx-1'],
+              status: switch (requestId) {
+                'req-ok' => 'broadcasted',
+                'req-0' => 'pending_broadcast',
+                _ => 'broadcast_unknown',
+              },
               broadcastedCount: requestId == 'req-ok' ? 1 : 0,
               totalCount: 1,
               inputsConsolidatedCount: requestId == 'req-ok' ? 16 : 0,
@@ -257,6 +261,9 @@ void main() {
       expect(refreshes, 0);
       await svc.completeKeystoneRound(accountUuid: 'acct-1', requestId: 'req-ok', responseCbor: const [1]);
       expect(refreshes, 1);
+
+      await svc.completeKeystoneRound(accountUuid: 'acct-1', requestId: 'req-unknown', responseCbor: const [1]);
+      expect(refreshes, 2);
 
       await svc.discardKeystoneRound(requestId: 'req-1');
       await svc.discardKeystoneRound(requestId: 'req-throw');
