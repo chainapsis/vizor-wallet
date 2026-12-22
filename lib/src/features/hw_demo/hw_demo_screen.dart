@@ -544,7 +544,7 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Alice sends 2 ZEC to the pre-switch address',
-        'Her software wallet proves its own spend. The note arrives encrypted to an address from before the switch.',
+        'Her software wallet makes the same proof as this one, from her sk. The note arrives encrypted to an address from before the switch.',
         'alice_late_note',
         'Alice is paying',
         switched && !late,
@@ -573,7 +573,7 @@ class _PhonePanel extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           _Fact('Pre-switch address', wallet['old_address'] as String? ?? '-'),
-          _Fact('Bonsai key k', wallet['k'] as String? ?? '-'),
+          _Fact('Bonsai public key', wallet['public_key'] as String? ?? '-'),
           _Fact('Key commitment C', wallet['c'] as String? ?? '-'),
           _Fact(
             'Key switch tree',
@@ -598,7 +598,7 @@ class _PhonePanel extends StatelessWidget {
             _ActionRow(
               title: 'Alice sends $size notes of 1 ZEC',
               detail:
-                  'One ${size}x$size spending-key JoinSplit to the wallet\'s second address. The demo chain gives her the ZEC first.',
+                  'One ${size}x$size payment JoinSplit to the wallet\'s second address. The demo chain gives her the ZEC first.',
               label: 'Run',
               onPressed: paired && run != null
                   ? () => run(
@@ -904,7 +904,7 @@ class _KeystonePanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.s),
-          _Fact('Bonsai key k', keystone['k'] as String),
+          _Fact('Bonsai public key', keystone['public_key'] as String),
           const SizedBox(height: AppSpacing.xs),
           Row(
             children: [
@@ -993,7 +993,7 @@ class _QrKeystonePanel extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: AppSpacing.s),
-          _Fact('Bonsai key k', keystone['k'] as String? ?? '-'),
+          _Fact('Bonsai public key', keystone['public_key'] as String? ?? '-'),
           const SizedBox(height: AppSpacing.xs),
           Row(
             children: [
@@ -1080,7 +1080,7 @@ class _ChainPanel extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.xs),
             child: Text(
-              "One leaf per key switch: H_reg(C), the hash of its key commitment. A hardware wallet's payments prove theirs is here. Software wallets ignore this tree.",
+              "The key commitment C of each key switch. A hardware wallet's payment proves privately that its own is here. A software wallet's payment carries the same root, so nothing shows which kind paid.",
               style: hint,
             ),
           ),
@@ -1143,7 +1143,7 @@ class _LeafRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(width: 36, child: Text('${leaf['position']}', style: style)),
-          Expanded(child: Text(leaf['digest'] as String, style: style)),
+          Expanded(child: Text(leaf['commitment'] as String, style: style)),
           Text(
             leaf['owner'] as String,
             style: AppTypography.bodyExtraSmall.copyWith(

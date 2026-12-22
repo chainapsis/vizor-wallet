@@ -20,6 +20,8 @@ pub mod wire;
 #[cfg(feature = "std")]
 pub mod chain;
 #[cfg(feature = "std")]
+pub mod circuits;
+#[cfg(feature = "std")]
 mod demo;
 #[cfg(feature = "std")]
 pub mod phone;

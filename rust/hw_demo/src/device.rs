@@ -18,21 +18,25 @@ use std::{sync::OnceLock, time::Instant};
 use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
-        DeviceSecrets, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
-        PaymentAuthorization, TreePath,
+        DeviceSecrets, JoinSplitNotes, KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
     },
     keys::{FullViewingKey, SpendingKey},
+    value::NoteValue,
+    Note,
 };
 use serde::Serialize;
-use zpq_blake2_160::{v2::SigningKey, KeyMode};
+use zpq_blake2_160::{
+    v2::{SigningKey, PUBLIC_KEY_BYTES},
+    KeyMode,
+};
 
+#[cfg(feature = "std")]
+use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
     tx::{short, zec, JoinSplit, Kind, Transaction},
     wire::{Draft, Request, Response},
 };
-#[cfg(feature = "std")]
-use crate::{wire::HardwareSigner, Circuits};
 
 /// One line of a review screen.
 #[derive(Clone, Debug, Serialize)]
@@ -144,8 +148,7 @@ pub fn auth_key() -> Result<&'static KeySwitchAuthKey, String> {
 pub struct Profile {
     fvk: FullViewingKey,
     trapdoor: KeyCommitmentTrapdoor,
-    public_key: Vec<u8>,
-    extra: KeyCommitmentExtra,
+    public_key: [u8; PUBLIC_KEY_BYTES],
 }
 
 impl Profile {
@@ -162,7 +165,6 @@ impl Profile {
         Ok(Self {
             fvk: FullViewingKey::from_bytes(&fvk).ok_or("invalid viewing key")?,
             trapdoor: KeyCommitmentTrapdoor::from_bytes(trapdoor),
-            extra: BONSAI_PROFILE.key_digest(&public_key),
             public_key,
         })
     }
@@ -172,14 +174,19 @@ impl Profile {
         Response::Export {
             fvk: self.fvk.to_bytes(),
             trapdoor: self.trapdoor.to_bytes(),
-            public_key: self.public_key.clone(),
+            public_key: self.public_key,
         }
         .encode()
     }
 
-    /// The digest `k` of the device's Bonsai public key.
-    pub fn key_digest(&self) -> [u8; 32] {
-        self.extra.to_bytes()
+    /// The device's Bonsai public key, which its key commitment binds.
+    pub fn public_key(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        &self.public_key
+    }
+
+    /// The `extra` bytes of the key commitment: the Bonsai public key.
+    fn extra(&self) -> KeyCommitmentExtra {
+        KeyCommitmentExtra::from_bytes(self.public_key)
     }
 
     /// Checks `request` and builds its review screen. The device trusts nothing the
@@ -202,7 +209,7 @@ impl Profile {
                 vec![
                     row("Viewing key", "ak, nk and rivk_ext".into()),
                     row("Trapdoor r", "derived from the seed".into()),
-                    row("Bonsai key k", short(&self.extra.to_bytes())),
+                    row("Bonsai public key", short(&self.public_key)),
                     row("Profile", BONSAI_PROFILE.name.into()),
                 ],
             )),
@@ -211,7 +218,8 @@ impl Profile {
                 joinsplits,
             } => {
                 let (tx, mut rows) = self.transaction(&transaction, &joinsplits)?;
-                let own = KeyCommitment::derive(&self.fvk, &self.extra, &self.trapdoor).to_bytes();
+                let own =
+                    KeyCommitment::derive(&self.fvk, &self.extra(), &self.trapdoor).to_bytes();
                 if tx.kind.commitment() != Some(&own) {
                     return Err("C doesn't open to this device's keys and Bonsai key".into());
                 }
@@ -219,7 +227,7 @@ impl Profile {
                     0,
                     row("Registers", format!("key commitment C {}", short(&own))),
                 );
-                rows.insert(1, row("Bonsai key k", short(&self.extra.to_bytes())));
+                rows.insert(1, row("Bonsai public key", short(&self.public_key)));
                 Ok(checked(
                     Task::KeySwitch {
                         sighash: tx.sighash(),
@@ -263,27 +271,21 @@ impl Profile {
         let mut nullifiers = Vec::new();
         let mut rows = Vec::new();
         for (joinsplit, draft) in tx.joinsplits.iter().zip(drafts) {
-            let witness = JoinSplitWitness::new(
-                self.fvk.clone(),
-                tx.anchor.0,
-                draft
-                    .inputs
-                    .iter()
-                    .map(|note| (*note, TreePath::dummy()))
-                    .collect(),
-                draft.outputs.clone(),
-            )?;
-            let public = witness.public()?;
-            if JoinSplit::new(&public, &witness.output_notes()) != *joinsplit {
+            let (rebuilt, notes) = match draft.inputs.len() {
+                2 => rebuild::<2>(&self.fvk, draft)?,
+                5 => rebuild::<5>(&self.fvk, draft)?,
+                size => return Err(format!("no JoinSplit takes {size} notes")),
+            };
+            if rebuilt != *joinsplit {
                 return Err("a JoinSplit isn't the one its notes make".into());
             }
-            for nullifier in public.nullifiers {
+            for nullifier in rebuilt.nullifiers {
                 if nullifiers.contains(&nullifier) {
                     return Err("the transaction spends a note twice".into());
                 }
                 nullifiers.push(nullifier);
             }
-            for note in witness.output_notes() {
+            for note in notes {
                 let value = note.value().inner();
                 if value == 0 {
                     continue;
@@ -313,6 +315,34 @@ impl Profile {
     }
 }
 
+/// Rebuilds a JoinSplit from the notes of `draft`, as it must be on chain, and returns
+/// the notes it makes.
+fn rebuild<const N: usize>(
+    fvk: &FullViewingKey,
+    draft: &Draft,
+) -> Result<(JoinSplit, Vec<Note>), String> {
+    let inputs: [Note; N] = (draft.inputs.as_slice().try_into()).map_err(|_| "wrong size")?;
+    let outputs: Vec<_> = draft
+        .outputs
+        .iter()
+        .map(|&(address, value, rseed)| (address, NoteValue::from_raw(value), rseed))
+        .collect();
+    let outputs = outputs.try_into().map_err(|_| "wrong size")?;
+    let notes = JoinSplitNotes::<N>::new(fvk, inputs, outputs)?;
+    let balance = i64::try_from(notes.value_balance()).map_err(|_| "the balance is too large")?;
+    let joinsplit = JoinSplit::new(&notes.nullifiers(), balance, notes.outputs());
+    Ok((joinsplit, notes.outputs().to_vec()))
+}
+
+/// A Bonsai signature with the public key that made it.
+#[derive(Clone, Debug)]
+pub struct Signature {
+    /// The Bonsai public key.
+    pub public_key: [u8; PUBLIC_KEY_BYTES],
+    /// Its signature over a SigHash.
+    pub signature: Vec<u8>,
+}
+
 /// The device holding its seed: its [`Profile`] and the keys that answer.
 pub struct Device {
     profile: Profile,
@@ -333,13 +363,11 @@ impl Device {
             &mut secrets.bonsai_secret,
             secrets.bonsai_public_seed,
         );
-        let public_key = bonsai.public_key().to_vec();
         Ok(Self {
             profile: Profile {
                 fvk: FullViewingKey::from(&sk),
                 trapdoor: secrets.trapdoor,
-                extra: BONSAI_PROFILE.key_digest(&public_key),
-                public_key,
+                public_key: bonsai.public_key(),
             },
             sk,
             bonsai,
@@ -367,7 +395,7 @@ impl Device {
             }
             Task::KeySwitch { sighash } => {
                 let auth_proof =
-                    prover.prove(&self.sk, &profile.extra, &profile.trapdoor, &sighash)?;
+                    prover.prove(&self.sk, &profile.extra(), &profile.trapdoor, &sighash)?;
                 let len = auth_proof.len();
                 (
                     "key switch authorization proof",
@@ -376,7 +404,7 @@ impl Device {
                 )
             }
             Task::Payment { sighash } => {
-                let PaymentAuthorization {
+                let Signature {
                     public_key,
                     signature,
                 } = self.sign_unreviewed(&sighash)?;
@@ -402,9 +430,9 @@ impl Device {
     /// Signs `sighash` with no review, as whoever owns the device could. Only
     /// [`Device::answer`] and the attack that borrows another wallet's registration
     /// use this.
-    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<PaymentAuthorization, String> {
-        Ok(PaymentAuthorization {
-            public_key: self.profile.public_key.clone(),
+    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<Signature, String> {
+        Ok(Signature {
+            public_key: self.profile.public_key,
             signature: self
                 .bonsai
                 .sign(sighash, BONSAI_PROFILE.context)
@@ -448,9 +476,9 @@ impl VirtualKeystone {
         &self.name
     }
 
-    /// The digest `k` of the device's Bonsai public key.
-    pub fn key_digest(&self) -> [u8; 32] {
-        self.device.profile.key_digest()
+    /// The device's Bonsai public key.
+    pub fn public_key(&self) -> &[u8; PUBLIC_KEY_BYTES] {
+        self.device.profile.public_key()
     }
 
     /// The review screen of the request waiting on the user, if any.
@@ -479,7 +507,7 @@ impl VirtualKeystone {
     }
 
     /// Signs `sighash` with no review; see [`Device::sign_unreviewed`].
-    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<PaymentAuthorization, String> {
+    pub fn sign_unreviewed(&self, sighash: &[u8; 32]) -> Result<Signature, String> {
         self.device.sign_unreviewed(sighash)
     }
 

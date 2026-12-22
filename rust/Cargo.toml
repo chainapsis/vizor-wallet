@@ -372,12 +372,10 @@ name = "regtest_send"
 required-features = ["regtest-tests"]
 
 [patch.crates-io]
-# Hardware-wallet key switch demo: the zakura-core/common branch with the demo
-# circuits, on top of the key switch stack that a Keystone proves with; see
-# rust/hw_demo/README.md. The wallet itself stays on its crates.io releases,
-# whose versions these don't match.
-zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "61a83030842be029245174aaf5a522e3249ee5c3" }
-zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "61a83030842be029245174aaf5a522e3249ee5c3" }
-# Its Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch, at the
-# same rev that orchard patches for its tests.
+# Hardware-wallet key switch demo: zakura-core/common's key switch stack, plus two
+# changes only the demo needs; see rust/hw_demo/README.md. The wallet itself stays on
+# its crates.io releases, whose versions these don't match.
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "a7f7f9ca0947647f6ca3527393075d341d7e6231" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "a7f7f9ca0947647f6ca3527393075d341d7e6231" }
+# The Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch.
 zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }

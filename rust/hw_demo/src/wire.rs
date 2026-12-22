@@ -12,16 +12,19 @@ use alloc::{
 };
 
 use orchard::{
-    hardware_wallet::JOINSPLIT_SIZES,
     note::{RandomSeed, Rho},
     value::NoteValue,
     Address, Note, NoteVersion,
 };
 
+use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
+
+use crate::config::JOINSPLIT_SIZES;
+
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 4;
+const VERSION: u8 = 5;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -82,7 +85,7 @@ pub enum Response {
         /// The key commitment trapdoor `r`.
         trapdoor: [u8; 32],
         /// The Bonsai public key.
-        public_key: Vec<u8>,
+        public_key: [u8; PUBLIC_KEY_BYTES],
     },
     /// The key switch authorization proof.
     KeySwitch {
@@ -92,7 +95,7 @@ pub enum Response {
     /// The Bonsai public key and its signature over SigHash.
     Payment {
         /// The Bonsai public key.
-        public_key: Vec<u8>,
+        public_key: [u8; PUBLIC_KEY_BYTES],
         /// The signature.
         signature: Vec<u8>,
     },
@@ -160,7 +163,7 @@ impl Response {
                 out.push(EXPORT_RESPONSE);
                 out.extend_from_slice(fvk);
                 out.extend_from_slice(trapdoor);
-                put_bytes(&mut out, public_key);
+                out.extend_from_slice(public_key);
             }
             Response::KeySwitch { auth_proof } => {
                 out.push(KEY_SWITCH_RESPONSE);
@@ -171,7 +174,7 @@ impl Response {
                 signature,
             } => {
                 out.push(PAYMENT_RESPONSE);
-                put_bytes(&mut out, public_key);
+                out.extend_from_slice(public_key);
                 put_bytes(&mut out, signature);
             }
             Response::Rejected => out.push(REJECTED),
@@ -186,13 +189,13 @@ impl Response {
             EXPORT_RESPONSE => Response::Export {
                 fvk: reader.array()?,
                 trapdoor: reader.array()?,
-                public_key: reader.bytes()?,
+                public_key: reader.array()?,
             },
             KEY_SWITCH_RESPONSE => Response::KeySwitch {
                 auth_proof: reader.bytes()?,
             },
             PAYMENT_RESPONSE => Response::Payment {
-                public_key: reader.bytes()?,
+                public_key: reader.array()?,
                 signature: reader.bytes()?,
             },
             REJECTED => Response::Rejected,

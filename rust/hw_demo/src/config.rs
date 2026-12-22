@@ -9,6 +9,9 @@ use serde::Serialize;
 /// checks.
 pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
+/// How many notes a JoinSplit can spend, which is also how many it makes.
+pub const JOINSPLIT_SIZES: [usize; 2] = [2, 5];
+
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;
 /// The fee every demo transaction pays, in zatoshis: ZIP 317's minimum of two
@@ -50,12 +53,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch validity ZKP",
         real: true,
-        detail: "ValidityKey on the demo branch of zakura-core/common: the Recovery JoinSplit with the viewing key in place of sk, opening the public C.",
+        detail: "KeySwitchValidityKey from zakura-core/common's key switch stack at its pinned digests: an IronwoodJoinSplit with the viewing key in place of sk, opening the public C.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "PaymentKey on the demo branch of zakura-core/common: checks note ownership, the Bonsai signature over SigHash, the C opening and H_reg(C) membership, all in circuit.",
+        detail: "JoinSplitKey from zakura-core/common's key switch stack at its pinned digests. Every wallet uses it. It accepts either the sk behind the notes or a Bonsai signature over SigHash from a key whose C is in the key switch tree, and doesn't show which.",
     },
     Part {
         name: "Hinoki prover and verifier",
@@ -75,7 +78,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Contexts and domains",
         real: true,
-        detail: "Working values for the H_reg context, the transcript domains and the PRF^expand bytes that derive the Bonsai key and r from sk, named like the recovery tree's. A ZIP will fix them once the flow works end to end.",
+        detail: "Working values for the key switch tree's contexts, the transcript domains and the PRF^expand bytes that derive the Bonsai key and r from sk, named like the recovery tree's. A ZIP will fix them once the flow works end to end.",
     },
     Part {
         name: "Transaction format and SigHash",
@@ -90,7 +93,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Alice's late note",
         real: true,
-        detail: "Alice is a software wallet. She pays the pre-switch address with the spending-key JoinSplit, the pinned Recovery key, and the node verifies it.",
+        detail: "Alice is a software wallet. She pays the pre-switch address with the same payment proof as the hardware wallet, from her sk, and the node verifies it the same way.",
     },
     Part {
         name: "Hardware wallet",

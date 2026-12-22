@@ -6,25 +6,24 @@ use std::{collections::BTreeSet, time::Instant};
 
 use orchard::{
     circuit::{
-        hardware_wallet::{
-            note_leaf_of_bytes, registration_leaf, HardwareTree, TreeKind, TreePath,
-        },
-        KeyCommitment, KeySwitchAuthProof,
+        KeyCommitment, KeySwitchPath, KeySwitchRoot, KeySwitchTree, LegacyLeaf, RecoveryPath,
+        RecoveryTree,
     },
+    note::{ExtractedNoteCommitment, Rho},
     Note,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    circuits::Circuits,
     tx::{Kind, Output, Transaction, H32},
-    Circuits,
 };
 
 /// The roots of both trees after a block. A transaction names only the note root,
 /// and the node looks up the key switch root that goes with it. The pair is unique
 /// because every block adds notes, a key switch's included, and this chain never
-/// reorganizes. Letting the wallet pick
-/// the key switch root would let an old one narrow down which wallet is paying.
+/// reorganizes. A wallet that could pick the key switch root could use an old one,
+/// which narrows down who is paying, or make one up.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Anchor {
     /// The note commitment tree's root.
@@ -96,36 +95,54 @@ pub struct Rejection {
 /// The demo chain's state.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Chain {
-    /// The note commitment tree's leaves, `H_note(cmx || rho)`, in position order.
-    pub leaves: Vec<H32>,
-    /// The key switch tree's leaves, `H_reg(C)`, in position order. A repeated `C`
-    /// adds another leaf.
-    pub key_switches: Vec<H32>,
     /// Every revealed nullifier.
     pub nullifiers: BTreeSet<H32>,
     /// The roots after each block: the anchors a transaction may use.
     pub anchors: Vec<Anchor>,
     /// The blocks.
     pub blocks: Vec<Block>,
-    /// Every output, in tree order.
+    /// Every output, in tree order: the note commitment tree's leaves.
     pub outputs: Vec<ChainOutput>,
 }
 
+impl ChainOutput {
+    /// Its leaf in the note commitment tree.
+    fn leaf(&self) -> LegacyLeaf {
+        let cmx = Option::from(ExtractedNoteCommitment::from_bytes(&self.output.cmx.0));
+        let rho = Option::from(Rho::from_bytes(&self.rho.0));
+        LegacyLeaf::from_parts(
+            cmx.expect("the node checked the commitment"),
+            rho.expect("the node checked the nullifier"),
+        )
+    }
+}
+
 impl Chain {
-    /// The tree of `kind`.
-    fn tree(&self, kind: TreeKind) -> HardwareTree {
-        let leaves = match kind {
-            TreeKind::Notes => &self.leaves,
-            TreeKind::KeySwitches => &self.key_switches,
-        };
-        HardwareTree::new(kind, leaves.iter().map(|leaf| leaf.0).collect())
+    /// The note commitment tree.
+    fn notes(&self) -> RecoveryTree {
+        RecoveryTree::build(self.outputs.iter().map(ChainOutput::leaf)).expect("a small tree")
+    }
+
+    /// The commitment `C` of every key switch, in the key switch tree's order. A
+    /// repeated `C` adds another leaf.
+    pub fn key_switches(&self) -> Vec<KeyCommitment> {
+        self.blocks
+            .iter()
+            .filter_map(|block| block.tx.as_ref()?.kind.commitment())
+            .map(|commitment| KeyCommitment::from_bytes(*commitment))
+            .collect()
+    }
+
+    /// The key switch tree.
+    fn key_switch_tree(&self) -> KeySwitchTree {
+        KeySwitchTree::build(self.key_switches()).expect("a small tree")
     }
 
     /// The current roots.
     pub fn anchor(&self) -> Anchor {
         Anchor {
-            notes: H32(self.tree(TreeKind::Notes).root()),
-            key_switches: H32(self.tree(TreeKind::KeySwitches).root()),
+            notes: H32(self.notes().anchor().to_bytes()),
+            key_switches: H32(self.key_switch_tree().root().to_bytes()),
         }
     }
 
@@ -134,14 +151,16 @@ impl Chain {
         self.blocks.len() as u32
     }
 
-    /// The path of the note leaf at `position` to the current note root.
-    pub fn path(&self, position: u32) -> Option<TreePath> {
-        self.tree(TreeKind::Notes).path(position)
+    /// The path of `note` at `position` to the current note root.
+    pub fn path(&self, position: u32, note: &Note) -> Option<RecoveryPath> {
+        self.notes().path(position, LegacyLeaf::from(note))
     }
 
     /// The path of the key switch at `position` to the current key switch root.
-    pub fn key_switch_path(&self, position: u32) -> Option<TreePath> {
-        self.tree(TreeKind::KeySwitches).path(position)
+    pub fn key_switch_path(&self, position: u32) -> Option<KeySwitchPath> {
+        let commitment =
+            KeyCommitment::from_bytes(self.key_switches().get(position as usize)?.to_bytes());
+        self.key_switch_tree().path(position, &commitment)
     }
 
     /// Mints `notes` in one block, as encrypted outputs.
@@ -177,10 +196,11 @@ impl Chain {
                 positions.push(self.add_output(*nullifier, output.clone()));
             }
         }
-        let key_switch = tx.kind.commitment().map(|commitment| {
-            let digest = registration_leaf(&KeyCommitment::from_bytes(*commitment));
-            append(&mut self.key_switches, digest)
-        });
+        // The block's transaction adds the leaf, see `key_switches`.
+        let key_switch = tx
+            .kind
+            .commitment()
+            .map(|_| self.key_switches().len() as u32);
         self.close_block(label, Some(tx), positions.clone());
         Ok(Receipt {
             height,
@@ -216,69 +236,54 @@ impl Chain {
         });
         let anchor = self.anchors.iter().find(|past| past.notes == tx.anchor);
         check("anchor is a past root".into(), &mut || anchor.is_some());
-        let statement = match &tx.kind {
-            Kind::Software => "spending-key",
-            Kind::KeySwitch { .. } => "validity",
-            Kind::Payment => "payment",
-        };
         let mut seen = BTreeSet::new();
-        for (i, (public, proof)) in tx.publics().iter().zip(&tx.proofs).enumerate() {
+        for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
             check(format!("JoinSplit {i}: nullifiers are new"), &mut || {
-                public.nullifiers.iter().all(|nullifier| {
-                    !self.nullifiers.contains(&H32(*nullifier)) && seen.insert(*nullifier)
+                joinsplit.nullifiers.iter().all(|nullifier| {
+                    !self.nullifiers.contains(nullifier) && seen.insert(*nullifier)
                 })
             });
-            check(
-                format!("JoinSplit {i}: {statement} proof verifies"),
-                &mut || {
-                    let size = public.nullifiers.len();
-                    match &tx.kind {
-                        Kind::Software => circuits
-                            .software(size)
-                            .is_ok_and(|key| key.verify(public, &sighash, proof)),
-                        Kind::KeySwitch { commitment, .. } => {
-                            circuits.validity(size).is_ok_and(|key| {
-                                key.verify(
-                                    public,
-                                    &KeyCommitment::from_bytes(*commitment),
-                                    &sighash,
-                                    proof,
-                                )
-                            })
-                        }
-                        Kind::Payment => anchor.is_some_and(|anchor| {
-                            circuits.payment(size).is_ok_and(|key| {
-                                key.verify(public, anchor.key_switches.0, &sighash, proof)
-                            })
-                        }),
-                    }
-                },
-            );
-        }
-        if let Kind::KeySwitch {
-            commitment,
-            auth_proof,
-        } = &tx.kind
-        {
-            check("authorization proof verifies for C".into(), &mut || {
-                circuits.auth.verify(
-                    &KeyCommitment::from_bytes(*commitment),
-                    &sighash,
-                    &KeySwitchAuthProof::from_bytes(auth_proof.clone()),
-                )
-            });
+            match &tx.kind {
+                Kind::KeySwitch {
+                    commitment,
+                    auth_proof,
+                } => check(
+                    format!("JoinSplit {i}: validity and authorization proofs verify for C"),
+                    &mut || {
+                        circuits.verify_key_switch(
+                            joinsplit,
+                            tx.anchor.0,
+                            &KeyCommitment::from_bytes(*commitment),
+                            auth_proof,
+                            sighash,
+                            proof,
+                        )
+                    },
+                ),
+                Kind::Payment => check(
+                    format!("JoinSplit {i}: payment proof verifies"),
+                    &mut || {
+                        anchor.is_some_and(|anchor| {
+                            circuits.verify_payment(
+                                joinsplit,
+                                tx.anchor.0,
+                                &KeySwitchRoot::from_bytes(anchor.key_switches.0),
+                                sighash,
+                                proof,
+                            )
+                        })
+                    },
+                ),
+            }
         }
         checks
     }
 
-    /// Appends the note leaf of `output`, whose note takes `rho`, and records the
-    /// output for wallets to scan. Returns its position.
+    /// Appends `output`, whose note takes `rho`, for wallets to scan. Returns its
+    /// position in the note tree.
     fn add_output(&mut self, rho: H32, output: Output) -> u32 {
         let height = self.height();
-        let mut leaf = [0; 64];
-        leaf[..32].copy_from_slice(&output.cmx.0);
-        leaf[32..].copy_from_slice(&rho.0);
-        let position = append(&mut self.leaves, note_leaf_of_bytes(&leaf));
+        let position = self.outputs.len() as u32;
         self.outputs.push(ChainOutput {
             position,
             height,
@@ -298,10 +303,4 @@ impl Chain {
         });
         self.anchors.push(self.anchor());
     }
-}
-
-/// Appends a leaf and returns its position.
-fn append(leaves: &mut Vec<H32>, digest: [u8; 32]) -> u32 {
-    leaves.push(H32(digest));
-    leaves.len() as u32 - 1
 }

@@ -7,9 +7,8 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
 use orchard::{
-    hardware_wallet::{JoinSplitPublic, JOINSPLIT_SIZES},
     keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
-    note::{ExtractedNoteCommitment, Rho},
+    note::{ExtractedNoteCommitment, Nullifier, Rho},
     note_encryption::{IronwoodDomain, IronwoodNoteEncryption},
     Note,
 };
@@ -19,7 +18,7 @@ use zcash_note_encryption::{
 };
 
 use crate::{
-    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, ZATOSHIS},
+    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, JOINSPLIT_SIZES, ZATOSHIS},
     wire::Reader,
 };
 
@@ -178,26 +177,16 @@ pub struct JoinSplit {
 }
 
 impl JoinSplit {
-    /// The effects of a JoinSplit with these public inputs that makes `notes`.
-    pub fn new(public: &JoinSplitPublic, notes: &[Note]) -> Self {
+    /// The effects of a JoinSplit that reveals `nullifiers`, releases `value_balance`
+    /// and makes `notes`.
+    pub fn new(nullifiers: &[Nullifier], value_balance: i64, notes: &[Note]) -> Self {
         Self {
-            nullifiers: public.nullifiers.iter().copied().map(H32).collect(),
-            value_balance: public.value_balance,
-            outputs: notes.iter().map(Output::encrypt).collect(),
-        }
-    }
-
-    /// Its public inputs at `anchor`, as the verifiers take them.
-    pub fn public(&self, anchor: &H32) -> JoinSplitPublic {
-        JoinSplitPublic {
-            anchor: anchor.0,
-            nullifiers: self
-                .nullifiers
+            nullifiers: nullifiers
                 .iter()
-                .map(|nullifier| nullifier.0)
+                .map(|nullifier| H32(nullifier.to_bytes()))
                 .collect(),
-            commitments: self.outputs.iter().map(|output| output.cmx.0).collect(),
-            value_balance: self.value_balance,
+            value_balance,
+            outputs: notes.iter().map(Output::encrypt).collect(),
         }
     }
 
@@ -207,12 +196,10 @@ impl JoinSplit {
     }
 }
 
-/// Which statement the bundle's proofs use, with what only a key switch carries.
+/// What the bundle does, with what only a key switch carries.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Kind {
-    /// A software wallet's spend: the statement derives every key from `sk`.
-    Software,
     /// Registers the key commitment `C`. The device's authorization proof shows that
     /// whoever holds the spending key for C's keys approved this transaction.
     KeySwitch {
@@ -223,17 +210,15 @@ pub enum Kind {
         #[serde(with = "hex_bytes")]
         auth_proof: Vec<u8>,
     },
-    /// Spends notes under a registered key. Nothing about the key or signature is
-    /// on chain.
+    /// Spends notes. A software and a hardware wallet make the same proof, so nothing
+    /// on chain says which one paid.
     Payment,
 }
 
 impl Kind {
-    /// The bundle's flags byte: bit 0 for the hardware statements, bit 1 for a key
-    /// switch.
+    /// The bundle's flags byte.
     fn flags(&self) -> u8 {
         match self {
-            Kind::Software => 0,
             Kind::Payment => 1,
             Kind::KeySwitch { .. } => 3,
         }
@@ -267,14 +252,6 @@ pub struct Transaction {
 }
 
 impl Transaction {
-    /// Each JoinSplit's public inputs, as the verifiers take them.
-    pub fn publics(&self) -> Vec<JoinSplitPublic> {
-        self.joinsplits
-            .iter()
-            .map(|joinsplit| joinsplit.public(&self.anchor))
-            .collect()
-    }
-
     /// Whether the value pool deltas sum to zero: the JoinSplits release exactly the
     /// fee.
     pub fn balances(&self) -> bool {
@@ -418,7 +395,7 @@ impl Transaction {
                 commitment: effecting.array()?,
                 auth_proof: Vec::new(),
             },
-            _ => return Err("not a hardware wallet bundle".into()),
+            _ => return Err("not a payment or a key switch".into()),
         };
         effecting.finish()?;
         let anchor = H32(authorizing.array()?);

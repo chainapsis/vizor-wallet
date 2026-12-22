@@ -5,32 +5,19 @@
 use std::time::Instant;
 
 use orchard::{
-    circuit::{
-        hardware_wallet::{note_leaf_of_bytes, registration_leaf, PaymentAuthorization},
-        KeyCommitment,
-    },
+    circuit::{KeyCommitment, KeyCommitmentExtra, KeySwitchPath, KeySwitchRoot, KeySwitchTree},
     keys::{FullViewingKey, SpendingKey},
-    note::ExtractedNoteCommitment,
 };
 use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use super::{bob, fact, mallory, millis, new_note, pair, Carol, Demo, WALLET};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
-    device::VirtualKeystone,
+    device::{Signature, VirtualKeystone},
     phone::{self, Phone, Prepared, Proven},
     tx::{short, Kind},
     wire::{Request, Response},
 };
-
-/// An attack that needs the user's own confirmation on the Keystone first.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Attack {
-    /// The phone changes the transaction after the device signed it.
-    Tamper,
-    /// The phone passes a note in the note tree off as its key switch.
-    NoteLeaf,
-}
 
 /// A negative case, for the UI.
 pub(crate) struct Case {
@@ -68,12 +55,12 @@ pub(crate) const CASES: &[Case] = &[
     },
     Case {
         id: 6,
-        title: "Note passed off as a key switch",
-        detail: "You confirm a payment on the Keystone. The wallet uses a note's path in the note tree as its path in the key switch tree.",
+        title: "Made-up key switch tree",
+        detail: "The wallet signs with its own Bonsai key again, and proves that key's C is in a key switch tree it made up.",
     },
 ];
 
-/// Runs case `id`. Cases 5 and 6 stop at the Keystone and finish in [`finish`].
+/// Runs case `id`. Case 5 stops at the Keystone and finishes in [`tampered`].
 pub(crate) fn run(demo: &mut Demo, id: u8) -> Result<(), String> {
     if demo.phone.registration.is_none() {
         return Err("run the key switch first".into());
@@ -84,31 +71,17 @@ pub(crate) fn run(demo: &mut Demo, id: u8) -> Result<(), String> {
         2 => phone_made_key(demo, &step),
         3 => unauthorized_switch(demo, &step),
         4 => borrowed_registration(demo, &step),
-        5 => demo.begin_payment(&step, ZATOSHIS, Some(Attack::Tamper)),
-        6 => demo.begin_payment(&step, ZATOSHIS, Some(Attack::NoteLeaf)),
+        5 => demo.begin_payment(&step, ZATOSHIS, true),
+        6 => made_up_tree(demo, &step),
         _ => Err(format!("no negative case {id}")),
-    }
-}
-
-/// Finishes case 5 or 6 once the user confirmed on the Keystone.
-pub(crate) fn finish(
-    demo: &mut Demo,
-    attack: Attack,
-    step: &str,
-    prepared: Prepared,
-    authorization: PaymentAuthorization,
-) -> Result<(), String> {
-    match attack {
-        Attack::Tamper => tampered(demo, step, prepared, authorization),
-        Attack::NoteLeaf => note_leaf(demo, step, prepared, authorization),
     }
 }
 
 /// Case 1: no device signature.
 fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
     let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
-    let unsigned = PaymentAuthorization {
-        public_key: demo.phone.keys()?.public_key.clone(),
+    let unsigned = Signature {
+        public_key: demo.phone.keys()?.public_key,
         signature: vec![0; BONSAI_PROFILE.signature_bytes],
     };
     demo.note(
@@ -119,7 +92,7 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
         vec![fact("SigHash", short(&prepared.sighash))],
     );
     let start = Instant::now();
-    let result = prove(demo, &prepared, &unsigned, prepared.registration.clone());
+    let result = prove(demo, &prepared, &unsigned, prepared.registration.as_ref());
     attempt(
         demo,
         step,
@@ -144,29 +117,18 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
 /// Case 2: a Bonsai key the phone made itself.
 fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
     let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
-    let fake = phone_made_signer();
-    let authorization = PaymentAuthorization {
-        public_key: fake.public_key().to_vec(),
-        signature: fake
-            .sign(&prepared.sighash, BONSAI_PROFILE.context)
-            .map_err(|error| format!("Bonsai signing: {error:?}"))?
-            .to_vec(),
-    };
+    let authorization = sign(&phone_made_signer(), &prepared)?;
     demo.note(
         step,
         "Attacker",
         "The wallet signs SigHash with a Bonsai key it made itself",
         "info",
         vec![
-            fact("Registered k", short(&demo.phone.extra()?.to_bytes())),
             fact(
-                "Wallet-made k'",
-                short(
-                    &BONSAI_PROFILE
-                        .key_digest(&authorization.public_key)
-                        .to_bytes(),
-                ),
+                "Registered Bonsai key",
+                short(&demo.phone.keys()?.public_key),
             ),
+            fact("Wallet-made Bonsai key", short(&authorization.public_key)),
         ],
     );
     let start = Instant::now();
@@ -174,12 +136,12 @@ fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
         demo,
         &prepared,
         &authorization,
-        prepared.registration.clone(),
+        prepared.registration.as_ref(),
     );
     attempt(
         demo,
         step,
-        "C' from k' isn't in the key switch tree",
+        "the C' that this key gives isn't in the key switch tree",
         start,
         result,
     );
@@ -192,7 +154,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
     let mut attacker = demo.phone.clone();
     attacker.registration = None;
     let keys = attacker.keys.as_mut().ok_or("no keys")?;
-    keys.public_key = fake.public_key().to_vec();
+    keys.public_key = fake.public_key();
     keys.trapdoor = phone::random();
     let prepared = attacker.key_switch(&demo.chain)?;
     let commitment = *prepared.tx.kind.commitment().ok_or("not a key switch")?;
@@ -203,7 +165,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
         "info",
         vec![
             fact("Its C", short(&commitment)),
-            fact("Its k", short(&attacker.extra()?.to_bytes())),
+            fact("Its Bonsai key", short(&attacker.keys()?.public_key)),
         ],
     );
     let proven = attacker.prove_key_switch(&prepared, Vec::new(), demo.circuits)?;
@@ -270,17 +232,17 @@ fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
         "Carol's device signs a spend of this wallet's notes; the wallet points at Carol's key switch",
         "info",
         vec![
-            fact("Carol's H_reg(C) position", position.to_string()),
-            fact("Carol's k", short(&carol_device.key_digest())),
+            fact("Carol's key switch position", position.to_string()),
+            fact("Carol's Bonsai key", short(carol_device.public_key())),
         ],
     );
     let start = Instant::now();
     let path = demo.chain.key_switch_path(position);
-    let result = prove(demo, &prepared, &authorization, path);
+    let result = prove(demo, &prepared, &authorization, path.as_ref());
     attempt(
         demo,
         step,
-        "this wallet's keys with Carol's k don't open Carol's C",
+        "this wallet's keys with Carol's Bonsai key don't open Carol's C",
         start,
         result,
     );
@@ -320,7 +282,7 @@ fn carol(demo: &mut Demo, step: &str) -> Result<Carol, String> {
         "Carol, another hardware wallet, switched keys the normal way",
         "ok",
         vec![fact(
-            "Her H_reg(C) position",
+            "Her key switch position",
             phone
                 .registration
                 .map_or("-".into(), |position| position.to_string()),
@@ -332,20 +294,20 @@ fn carol(demo: &mut Demo, step: &str) -> Result<Carol, String> {
 }
 
 /// Case 5: the user confirmed a payment to Bob; the phone pays Mallory instead.
-fn tampered(
+pub(crate) fn tampered(
     demo: &mut Demo,
     step: &str,
     prepared: Prepared,
-    authorization: PaymentAuthorization,
+    authorization: Signature,
 ) -> Result<(), String> {
     let proven = prove(
         demo,
         &prepared,
         &authorization,
-        prepared.registration.clone(),
+        prepared.registration.as_ref(),
     )?;
     demo.log_proven(step, "Attacker", "payment", &proven);
-    let amount = prepared.witnesses[0].output_notes()[0].value().inner();
+    let amount = prepared.built.outputs[0].value().inner();
     let changed =
         demo.phone
             .payment_from(&demo.chain, prepared.inputs.clone(), mallory(), amount)?;
@@ -371,7 +333,12 @@ fn tampered(
         Vec::new(),
     );
     let start = Instant::now();
-    let result = prove(demo, &changed, &authorization, changed.registration.clone());
+    let result = prove(
+        demo,
+        &changed,
+        &authorization,
+        changed.registration.as_ref(),
+    );
     attempt(
         demo,
         step,
@@ -382,71 +349,71 @@ fn tampered(
     Ok(())
 }
 
-/// Case 6: the user confirmed a payment; the phone uses a note's path in the note
-/// tree as its path in the key switch tree.
-fn note_leaf(
-    demo: &mut Demo,
-    step: &str,
-    prepared: Prepared,
-    authorization: PaymentAuthorization,
-) -> Result<(), String> {
-    let target = prepared.inputs.first().ok_or("no input note")?.clone();
-    let note = target.note();
-    let mut bytes = [0; 64];
-    bytes[..32].copy_from_slice(&ExtractedNoteCommitment::from(note.commitment()).to_bytes());
-    bytes[32..].copy_from_slice(&note.rho().to_bytes());
-    let leaf = demo.chain.leaves[target.position as usize];
-    let as_note = note_leaf_of_bytes(&bytes);
-    let as_registration = registration_leaf(&KeyCommitment::from_bytes(bytes));
+/// Case 6: a key switch tree of the wallet's own, which holds the C of a Bonsai key it
+/// made itself. That proof can be made, so only the node's own root stops it.
+fn made_up_tree(demo: &mut Demo, step: &str) -> Result<(), String> {
+    let prepared = demo.phone.payment(&demo.chain, mallory(), ZATOSHIS)?;
+    let signature = sign(&phone_made_signer(), &prepared)?;
+    let commitment = KeyCommitment::derive(
+        &demo.phone.fvk()?,
+        &KeyCommitmentExtra::from_bytes(signature.public_key),
+        &demo.phone.trapdoor()?,
+    );
+    let tree = KeySwitchTree::build([KeyCommitment::from_bytes(commitment.to_bytes())])
+        .ok_or("the tree is too large")?;
+    let path = tree.path(0, &commitment).ok_or("not in its own tree")?;
     demo.note(
         step,
         "Attacker",
-        &format!(
-            "Uses note {}'s path in the note tree as its key switch path",
-            target.position
-        ),
+        "The wallet signs with a Bonsai key it made itself and puts that key's C' in its own key switch tree",
         "info",
         vec![
-            fact("Leaf in the note tree", leaf.short()),
-            fact("Native recomputation: H_note(cmx || rho)", short(&as_note)),
+            fact("Its C'", short(&commitment.to_bytes())),
+            fact("Its tree's root", short(&tree.root().to_bytes())),
             fact(
-                "Native recomputation: H_reg(same 64 bytes)",
-                short(&as_registration),
-            ),
-            fact(
-                "Same leaf under both contexts",
-                if as_note == as_registration {
-                    "yes"
-                } else {
-                    "no (not part of the proof)"
-                }
-                .into(),
+                "The chain's key switch root",
+                short(&prepared.key_switch_root.to_bytes()),
             ),
         ],
     );
     let start = Instant::now();
-    let path = demo.chain.path(target.position);
-    let result = prove(demo, &prepared, &authorization, path);
-    attempt(
-        demo,
-        step,
-        "that path doesn't lead from H_reg(C) to the key switch root",
-        start,
-        result,
-    );
+    let result = prove_at(demo, &prepared, &signature, &path, &tree.root());
+    attempt(demo, step, "C' isn't in the tree", start, result);
     Ok(())
 }
 
-/// Proves a payment with `authorization`, with `path` in the key switch tree.
+/// Signs the SigHash of `prepared` with `key`.
+fn sign(key: &SigningKey, prepared: &Prepared) -> Result<Signature, String> {
+    Ok(Signature {
+        public_key: key.public_key(),
+        signature: key
+            .sign(&prepared.sighash, BONSAI_PROFILE.context)
+            .map_err(|error| format!("Bonsai signing: {error:?}"))?
+            .to_vec(),
+    })
+}
+
+/// Proves a payment with `signature`, with `path` in the chain's key switch tree.
 fn prove(
     demo: &Demo,
     prepared: &Prepared,
-    authorization: &PaymentAuthorization,
-    path: Option<orchard::hardware_wallet::TreePath>,
+    signature: &Signature,
+    path: Option<&KeySwitchPath>,
 ) -> Result<Proven, String> {
     let path = path.ok_or("no key switch path")?;
+    prove_at(demo, prepared, signature, path, &prepared.key_switch_root)
+}
+
+/// Proves a payment with `signature`, with `path` to the key switch root `root`.
+fn prove_at(
+    demo: &Demo,
+    prepared: &Prepared,
+    signature: &Signature,
+    path: &KeySwitchPath,
+    root: &KeySwitchRoot,
+) -> Result<Proven, String> {
     demo.phone
-        .prove_payment(prepared, authorization, &path, demo.circuits)
+        .prove_payment(prepared, signature, path, root, demo.circuits)
 }
 
 /// Logs a prover refusal, or submits the proof if one was made.

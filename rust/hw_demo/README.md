@@ -10,14 +10,14 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v5.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v7.json` and survives restarts. Start over (top right) deletes it.
 
 The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
-2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `H_reg(C)` to the key switch tree.
+2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `C` to the key switch tree.
 3. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The wallet proves the payment, and the block shows nothing about the signature on chain.
-4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet with her own spending-key proof, and the wallet finds the note by trial decryption.
+4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet. She proves her payment from her spending key with the same statement as the hardware wallet, so the two look alike on chain. The wallet finds the note by trial decryption.
 5. **Pay Bob 4 ZEC.** It spends Alice's late note with no second key switch.
 6. **Negative cases.** Each button runs one attack. The step log shows the prover refusing or the node rejecting, with the failed check.
 
@@ -33,16 +33,19 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The whole flow with a ForgeBox ran on an iPhone on 2026-12-21: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is 17 to 36% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
+The whole flow with a ForgeBox ran on an iPhone on 2026-12-21: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
 | Step | iPhone, 1 thread | iPhone, all cores | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
 | --- | --- | --- | --- | --- | --- |
-| Key switch validity proof, 2x2 | 204 ms, 29 ms | 157 ms, 27 ms | 278 ms, 39 ms | 164 ms, 29 ms | 276 ms, 35 ms |
-| Payment proof, 2x2 | 833 ms, 231 ms | 787 ms, 190 ms | 1.05 s, 310 ms | 828 ms, 189 ms | 915 ms, 174 ms |
-| Payment proof, 5x5 | 1.01 s, 269 ms | 935 ms, 230 ms | 1.30 s, 362 ms | 882 ms, 225 ms | 1.05 s, 233 ms |
-| Alice's proof, 5x5 | 580 ms, 72 ms | 343 ms, 56 ms | 680 ms, 97 ms | 415 ms, 70 ms | 493 ms, 75 ms |
+| Key switch validity proof, 2x2 | 204 ms, 29 ms | 157 ms, 27 ms | 260 ms, 48 ms | 161 ms, 35 ms | 269 ms, 41 ms |
+| Payment proof, 2x2 | 833 ms, 231 ms | 787 ms, 190 ms | 1.08 s, 329 ms | 749 ms, 197 ms | 972 ms, 177 ms |
+| Payment proof, 5x5 | 1.01 s, 269 ms | 935 ms, 230 ms | 1.29 s, 382 ms | 933 ms, 236 ms | 1.09 s, 209 ms |
 
-These are release builds. The phone's times are single runs, except Alice's, which are medians of two and four. The Mac's are one run of the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
+Every wallet makes the same payment proof, so Alice's payments take as long as the hardware wallet's. The Mac's payment times are medians of two or three runs, by both.
+
+The phone's times are single runs from before the two kinds of wallet shared one proof. That added about 1% to the hardware wallet's circuit, so the phone needs another run. Its key switch time to verify also leaves out the authorization proof, which the Mac's includes.
+
+These are release builds. The Mac's times are from the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan with the frames it read. The first includes the time to pick up the phone and open the scanner.
 
@@ -52,7 +55,7 @@ A JoinSplit spends N notes and makes N, at 2x2 or 5x5. The wallet uses the small
 
 The JoinSplit sizes section runs each size once the wallet has paired:
 
-- **Alice sends N notes of 1 ZEC.** The demo chain gives her N ZEC plus the fee, and she pays it to the wallet's second receive address as N notes in one NxN spending-key JoinSplit. They stay apart from the late note at the pre-switch address, and the one key switch covers every address of the wallet's viewing key.
+- **Alice sends N notes of 1 ZEC.** The demo chain gives her N ZEC plus the fee, and she pays it to the wallet's second receive address as N notes in one NxN payment JoinSplit. They stay apart from the late note at the pre-switch address, and the one key switch covers every address of the wallet's viewing key.
 - **Pay Bob from N notes.** After the key switch, the wallet spends its N smallest notes in one NxN payment JoinSplit, all they hold but the fee, with one Bonsai signature from the device.
 
 The step log shows each proof's size, bytes and time, and the block shows the same on chain. The What's real dialog lists each compiled statement with its compile time.
@@ -61,7 +64,7 @@ Every transaction pays the same fee whatever its size, because how ZIP 317 count
 
 ## Key switch tree
 
-Each key switch goes into a tree of its own, not the note commitment tree. A software wallet never needs the key switch tree, while a second kind of leaf in the note tree would shift note positions for every wallet. Both trees are 32 levels deep. A key switch adds at least two notes, so the note tree always fills first. A shallower key switch tree would make payments a little cheaper to prove, but someone could fill it cheaply and lock out new hardware wallets.
+Each key switch goes into a tree of its own, not the note commitment tree. A software wallet only needs that tree's root, while a second kind of leaf in the note tree would shift note positions for every wallet. Both trees are 32 levels deep. A key switch adds at least two notes, so the note tree always fills first. A shallower key switch tree would make payments a little cheaper to prove, but someone could fill it cheaply and lock out new hardware wallets.
 
 A payment proves against the roots of both trees. The transaction names only the note root, as its anchor. The node takes the key switch root from the same block, so a wallet can't pick an old one that fewer wallets are under. On one chain that lookup has one answer, because a key switch adds notes too, so the key switch root never changes without the note root changing. The demo chain never reorganizes. A real node has to roll back both trees together.
 
@@ -75,7 +78,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-The firmware takes the same requests (`HWKS` version 4) at both JoinSplit sizes from commit `7d4cd42b2` on, and carries the same prover as this build from `cfb5419ee` on. An image older than `7d4cd42b2` reads version 3 and refuses this build's requests, so flash a newer one first.
+This build speaks `HWKS` version 5, where `C` commits to the Bonsai public key itself. Firmware up to `cfb5419ee` speaks version 4 and refuses its requests, so flash a newer image first. The device then builds its key record again at the next unlock, and an existing pairing has to be redone.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -85,9 +88,9 @@ The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypher
 
 - **Bonsai key.** At the first unlock after flashing, the device builds its W375 key from the seed and stores the public part in flash, MAC'd under a key from the seed. Later unlocks read the record back and check its MAC, and each payment restores the signing key from the stored top-tree hashes. A record that fails its MAC is rebuilt and never signs.
 - **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from halo2's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
-- **Prover key.** The key (266 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
+- **Prover key.** The key (265 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
 
-On a ForgeBox the whole flow ran on firmware `cfb5419ee`: pairing, the key switch, both 2x2 payments with the late note in between, and a 5x5 payment. The node accepted every transaction. Measured on that run:
+On a ForgeBox the whole flow ran on firmware `cfb5419ee`, before `C` committed to the public key itself and before every wallet shared one payment proof. This build hasn't run on one yet. That run covered pairing, the key switch, both 2x2 payments with the late note in between, and a 5x5 payment. The node accepted every transaction. Measured on that run:
 
 | Step | Time |
 | --- | --- |
@@ -122,15 +125,15 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Part | | What runs |
 | --- | --- | --- |
 | Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common's key switch stack at its pinned digest. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
-| Key switch validity ZKP | Real | `ValidityKey`: the Recovery JoinSplit with the viewing key in place of `sk`, opening the public `C` |
-| Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)`'s path in the key switch tree, all in circuit |
+| Key switch validity ZKP | Real | `KeySwitchValidityKey` from the same stack at its pinned digests: an IronwoodJoinSplit with the viewing key in place of `sk`, opening the public `C` |
+| Payment JoinSplit ZKP | Real | `JoinSplitKey` from the same stack at its pinned digests, for every wallet. It accepts either the `sk` behind the notes or a Bonsai signature over SigHash from a key whose `C` is in the key switch tree, and doesn't show which |
 | Hinoki prover and verifier | Real | `zakura-halo2-proofs` and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
-| Contexts and domains | Real, working values | The `H_reg` context, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
+| Contexts and domains | Real, working values | The key switch tree's contexts, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
 | Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
 | Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
-| Alice's late note | Real | A software wallet's spending-key JoinSplit (`SoftwareKey` in orchard), verified by the node |
+| Alice's late note | Real | A software wallet's payment, proved from its `sk` with the same `JoinSplitKey` and verified the same way |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, a separate tree of key switches, the nullifier set, the anchors and the outputs, and runs the real verifiers |
 | Request format | Stand-in | A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and `rseed`, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided |
@@ -146,6 +149,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
 - `src/chain.rs`: the demo node.
+- `src/circuits.rs`: the compiled statements, and the one that fits a JoinSplit's size.
 - `src/demo.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
 - `src/negative.rs`: the six attacks.
 - `rust/src/api/hw_demo.rs`: two bridge functions, `hw_demo_open` and `hw_demo_run`.
@@ -155,7 +159,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Circuits and Hinoki.** Both come from zakura-core/common's `adam/hw-key-switch-demo` branch. It holds only the demo's JoinSplit circuits, on top of the stack that adds the low-memory prover and the key switch authorization statement. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.2` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch also renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
-- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. Keep that rev equal to the one the circuits branch patches for its own tests. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
+- **Circuits and Hinoki.** Every circuit comes from zakura-core/common's open key switch stack. The demo's `adam/hw-key-switch-demo` branch there is that stack plus two things the app needs: renamed Arm assembly symbols and a way to decrypt a JoinSplit's outputs. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.2` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
+- **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
-The circuit digests change with any circuit edit. Orchard's own tests pin the authorization key digest. The JoinSplit keys are compiled on first use.
+Orchard pins the digest of every statement, so a circuit that differs from the stack's doesn't compile. Each one is compiled on first use.

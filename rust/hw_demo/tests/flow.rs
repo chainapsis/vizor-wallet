@@ -101,8 +101,8 @@ fn key_switch_payments_late_note_and_attacks() {
     // Change from after the switch isn't a late note.
     assert_eq!(wallet(&demo)["has_late_note"], false);
 
-    // Alice pays with her own spending-key proof, and the wallet finds the note by
-    // trial decryption.
+    // Alice pays with the same payment proof, from her spending key, and the wallet
+    // finds the note by trial decryption.
     assert_eq!(wallet(&demo)["alice_balance"], "5.00 ZEC");
     let log = run(&mut demo, "alice_late_note");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
@@ -154,8 +154,8 @@ fn key_switch_payments_late_note_and_attacks() {
     stopped(&demo, &log, 1, 0);
     let log = confirmed(&mut demo, "negative:5");
     stopped(&demo, &log, 1, 1);
-    let log = confirmed(&mut demo, "negative:6");
-    stopped(&demo, &log, 1, 0);
+    let log = run(&mut demo, "negative:6");
+    stopped(&demo, &log, 0, 1);
 
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -189,7 +189,7 @@ fn request(frames: &Value) -> Vec<u8> {
 /// phone's frames and showing its own.
 #[test]
 fn qr_keystone() {
-    let circuits = hw_demo::circuits().unwrap();
+    let circuits = hw_demo::circuits::circuits().unwrap();
     let mut keystone = VirtualKeystone::from_seed("Keystone", &[7; 64]).unwrap();
     let mut demo = Demo::open(None, Signer::Qr).unwrap();
     for action in ["pairing", "key_switch"] {
@@ -209,6 +209,9 @@ fn qr_keystone() {
         assert!(run(&mut demo, &format!("qr:{reply}")).is_empty());
     }
     let wallet = &demo.snapshot()["wallet"];
-    assert_eq!(wallet["k"], demo.snapshot()["keystone"]["k"]);
+    assert_eq!(
+        wallet["public_key"],
+        demo.snapshot()["keystone"]["public_key"]
+    );
     assert_eq!(wallet["switched"], true);
 }

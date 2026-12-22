@@ -4,16 +4,9 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::OnceLock,
-    time::Instant,
 };
 
 use orchard::{
-    circuit::{
-        hardware_wallet::{PaymentAuthorization, PaymentKey, SoftwareKey, ValidityKey},
-        KeySwitchAuthKey,
-    },
-    hardware_wallet::JOINSPLIT_SIZES,
     keys::{FullViewingKey, Scope, SpendingKey},
     Address, Note, NoteVersion,
 };
@@ -26,11 +19,12 @@ mod negative;
 
 use crate::{
     chain::{self, Chain, Receipt, Rejection},
-    config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, ZATOSHIS},
-    device::VirtualKeystone,
+    circuits::{circuits, Circuits},
+    config::{BONSAI_PROFILE, COIN_TYPE, FEE, JOINSPLIT_SIZES, PARTS, ZATOSHIS},
+    device::{Signature, VirtualKeystone},
     phone::{self, Notes, Phone, Prepared, Proven},
     qr::QrKeystone,
-    tx::{hex_bytes, short, zec, JoinSplit, Kind, Transaction, H32},
+    tx::{hex_bytes, short, zec, Kind, Transaction, H32},
     wire::{self, HardwareSigner, Response},
 };
 
@@ -41,142 +35,6 @@ pub const WALLET: &str = if cfg!(any(target_os = "ios", target_os = "android")) 
 } else {
     "Desktop wallet"
 };
-
-/// The compiled statements, shared by the device, the wallets and the node.
-pub struct Circuits {
-    /// The phone's key switch validity statement, by JoinSplit size.
-    validity: Sizes<ValidityKey>,
-    /// The phone's payment statement, by JoinSplit size.
-    payment: Sizes<PaymentKey>,
-    /// The device's key switch authorization statement.
-    pub auth: KeySwitchAuthKey,
-    /// How long the authorization statement took to compile.
-    auth_millis: u64,
-    /// A software wallet's spending-key statement, by JoinSplit size.
-    software: Sizes<SoftwareKey>,
-}
-
-impl Circuits {
-    /// Compiles the key switch authorization statement. The JoinSplit statements
-    /// compile the first time a JoinSplit of their size needs them.
-    pub fn compile() -> Result<Self, String> {
-        let start = Instant::now();
-        let auth = KeySwitchAuthKey::new()?;
-        Ok(Self {
-            validity: Sizes::new(ValidityKey::new),
-            payment: Sizes::new(|size| PaymentKey::new(BONSAI_PROFILE, size)),
-            auth,
-            auth_millis: start.elapsed().as_millis() as u64,
-            software: Sizes::new(SoftwareKey::new),
-        })
-    }
-
-    /// The validity statement for JoinSplits of `size` notes.
-    pub fn validity(&self, size: usize) -> Result<&ValidityKey, String> {
-        self.validity.get(size)
-    }
-
-    /// The payment statement for JoinSplits of `size` notes.
-    pub fn payment(&self, size: usize) -> Result<&PaymentKey, String> {
-        self.payment.get(size)
-    }
-
-    /// The spending-key statement for JoinSplits of `size` notes.
-    pub fn software(&self, size: usize) -> Result<&SoftwareKey, String> {
-        self.software.get(size)
-    }
-
-    /// Each compiled statement for the circuits panel: its name, key digest and
-    /// compile time.
-    fn list(&self) -> Vec<Value> {
-        let wallet = WALLET.to_lowercase();
-        let mut list = Vec::new();
-        let mut add = |name: String, digest: String, millis: u64| {
-            list.push(json!({"name": name, "digest": digest, "compile_ms": millis}));
-        };
-        for (size, key, millis) in self.validity.compiled() {
-            add(
-                format!("Validity {size}x{size} ({wallet})"),
-                short(&key.key_digest()),
-                millis,
-            );
-        }
-        for (size, key, millis) in self.payment.compiled() {
-            add(
-                format!("Payment {size}x{size} ({wallet})"),
-                short(&key.key_digest()),
-                millis,
-            );
-        }
-        add(
-            "Key switch authorization (device)".into(),
-            "pinned digest checked".into(),
-            self.auth_millis,
-        );
-        for (size, key, millis) in self.software.compiled() {
-            add(
-                format!("Spending-key JoinSplit {size}x{size} (Alice)"),
-                short(&key.key_digest()),
-                millis,
-            );
-        }
-        list
-    }
-}
-
-/// One statement at each JoinSplit size, compiled on first use.
-struct Sizes<K> {
-    /// Compiles the statement for a size.
-    compile: fn(usize) -> Result<K, String>,
-    /// The key and its compile time, or the error, by position in `JOINSPLIT_SIZES`.
-    keys: [OnceLock<Result<(K, u64), String>>; JOINSPLIT_SIZES.len()],
-}
-
-impl<K> Sizes<K> {
-    /// No size compiled yet.
-    fn new(compile: fn(usize) -> Result<K, String>) -> Self {
-        Self {
-            compile,
-            keys: std::array::from_fn(|_| OnceLock::new()),
-        }
-    }
-
-    /// The statement for `size`, compiling it on first use.
-    fn get(&self, size: usize) -> Result<&K, String> {
-        let index = JOINSPLIT_SIZES
-            .iter()
-            .position(|&known| known == size)
-            .ok_or_else(|| format!("no JoinSplit takes {size} notes"))?;
-        self.keys[index]
-            .get_or_init(|| {
-                let start = Instant::now();
-                (self.compile)(size).map(|key| (key, start.elapsed().as_millis() as u64))
-            })
-            .as_ref()
-            .map(|(key, _)| key)
-            .map_err(Clone::clone)
-    }
-
-    /// Each size compiled so far, with its key and compile time.
-    fn compiled(&self) -> impl Iterator<Item = (usize, &K, u64)> {
-        JOINSPLIT_SIZES
-            .iter()
-            .zip(&self.keys)
-            .filter_map(|(&size, key)| match key.get() {
-                Some(Ok((key, millis))) => Some((size, key, *millis)),
-                _ => None,
-            })
-    }
-}
-
-/// The compiled statements, built once per process.
-pub fn circuits() -> Result<&'static Circuits, String> {
-    static CIRCUITS: OnceLock<Result<Circuits, String>> = OnceLock::new();
-    CIRCUITS
-        .get_or_init(Circuits::compile)
-        .as_ref()
-        .map_err(Clone::clone)
-}
 
 /// One entry of the step log.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -199,11 +57,11 @@ enum Flow {
     Pair,
     /// The device's authorization proof for a key switch.
     KeySwitch(Prepared),
-    /// The device's signature for a payment, honest or one an attack then misuses.
+    /// The device's signature for a payment, which the wallet then changes if `tamper`.
     Payment {
         prepared: Prepared,
         step: String,
-        attack: Option<negative::Attack>,
+        tamper: bool,
     },
 }
 
@@ -219,7 +77,7 @@ impl Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v5.json";
+pub const STATE_FILE: &str = "hw-demo-state-v7.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -373,9 +231,9 @@ impl Demo {
         }
         match action {
             "key_switch" => self.begin_key_switch(),
-            "pay_bob_3" => self.begin_payment("Payment 1", 3 * ZATOSHIS, None),
+            "pay_bob_3" => self.begin_payment("Payment 1", 3 * ZATOSHIS, false),
             "pay_bob_4" => {
-                self.begin_payment("Payment 2 (spends the late note)", 4 * ZATOSHIS, None)
+                self.begin_payment("Payment 2 (spends the late note)", 4 * ZATOSHIS, false)
             }
             "alice_late_note" => self.alice_sends(),
             other if other.starts_with("small_notes:") || other.starts_with("pay_small:") => {
@@ -516,7 +374,7 @@ impl Demo {
         let positions = self.chain.mint("Starting notes", &notes);
         self.phone.scan(&self.chain);
         self.alice.scan(&alice_fvk(), &self.chain);
-        let k = self.phone.extra()?.to_bytes();
+        let public_key = self.phone.keys()?.public_key;
         self.note(
             "Setup",
             WALLET,
@@ -528,7 +386,7 @@ impl Demo {
                     "Response",
                     format!("{response_bytes} B: viewing key, r, Bonsai public key"),
                 ),
-                fact("Bonsai key k", short(&k)),
+                fact("Bonsai public key", short(&public_key)),
                 fact(
                     "Starting note",
                     format!("{} at position {}", zec(STARTING_NOTE.into()), positions[0]),
@@ -555,7 +413,7 @@ impl Demo {
                 "C",
                 short(prepared.tx.kind.commitment().expect("key switch")),
             ),
-            fact("k", short(&self.phone.extra()?.to_bytes())),
+            fact("Bonsai public key", short(&self.phone.keys()?.public_key)),
             fact("Spends", positions(&prepared)),
             fact("SigHash", short(&prepared.sighash)),
             fact("Request", format!("{} B", request.len())),
@@ -573,14 +431,9 @@ impl Demo {
     }
 
     /// Builds a payment to Bob and sends it to the device.
-    fn begin_payment(
-        &mut self,
-        step: &str,
-        amount: u64,
-        attack: Option<negative::Attack>,
-    ) -> Result<(), String> {
+    fn begin_payment(&mut self, step: &str, amount: u64, tamper: bool) -> Result<(), String> {
         let prepared = self.phone.payment(&self.chain, bob(), amount)?;
-        self.show_payment(step, amount, prepared, attack)
+        self.show_payment(step, amount, prepared, tamper)
     }
 
     /// Builds a payment to Bob that spends the `size` smallest notes, all they hold
@@ -593,7 +446,7 @@ impl Demo {
         let prepared = self
             .phone
             .payment_from(&self.chain, inputs, bob(), amount)?;
-        self.show_payment(&format!("{size}x{size} payment"), amount, prepared, None)
+        self.show_payment(&format!("{size}x{size} payment"), amount, prepared, false)
     }
 
     /// Sends a built payment of `amount` to Bob to the device.
@@ -602,10 +455,10 @@ impl Demo {
         step: &str,
         amount: u64,
         prepared: Prepared,
-        attack: Option<negative::Attack>,
+        tamper: bool,
     ) -> Result<(), String> {
         let request = prepared.request();
-        let size = prepared.witnesses[0].notes();
+        let size = prepared.built.joinsplit.size();
         let facts = vec![
             fact(
                 "To",
@@ -628,7 +481,7 @@ impl Demo {
         self.flow = Some(Flow::Payment {
             prepared,
             step: step.into(),
-            attack,
+            tamper,
         });
         Ok(())
     }
@@ -702,7 +555,7 @@ impl Demo {
             Flow::Payment {
                 prepared,
                 step,
-                attack,
+                tamper,
             } => {
                 let Response::Payment {
                     public_key,
@@ -711,18 +564,19 @@ impl Demo {
                 else {
                     return Err("unexpected response".into());
                 };
-                let authorization = PaymentAuthorization {
+                let signature = Signature {
                     public_key,
                     signature,
                 };
-                if let Some(attack) = attack {
-                    return negative::finish(self, attack, &step, prepared, authorization);
+                if tamper {
+                    return negative::tampered(self, &step, prepared, signature);
                 }
-                let registration = prepared.registration.clone().ok_or("no key switch path")?;
+                let path = prepared.registration.as_ref().ok_or("no key switch path")?;
                 let proven = self.phone.prove_payment(
                     &prepared,
-                    &authorization,
-                    &registration,
+                    &signature,
+                    path,
+                    &prepared.key_switch_root,
                     self.circuits,
                 )?;
                 self.log_proven(&step, WALLET, "payment", &proven);
@@ -744,7 +598,7 @@ impl Demo {
         self.alice.scan(&fvk, &self.chain);
         let inputs = self.alice.select(LATE_NOTE + FEE, phone::LARGEST)?;
         let change = phone::total(&inputs) - LATE_NOTE - FEE;
-        let witness = phone::build(
+        let built = phone::build(
             &fvk,
             &self.chain,
             &inputs,
@@ -753,7 +607,7 @@ impl Demo {
                 (fvk.address_at(0u32, Scope::Internal), change),
             ],
         )?;
-        let prepared = Prepared::new(&self.chain, vec![witness], inputs, Kind::Software, None)?;
+        let prepared = Prepared::new(&self.chain, built, inputs, Kind::Payment, None);
         self.note(
             STEP,
             "Alice",
@@ -765,21 +619,16 @@ impl Demo {
                 fact("SigHash", short(&prepared.sighash)),
             ],
         );
-        let circuits = self.circuits;
-        let proven = prepared.prove(
-            None,
-            |size| circuits.software(size),
-            |key, witness| key.prove(&sk, witness, &prepared.sighash),
-        )?;
-        self.log_proven(STEP, "Alice", "spending-key", &proven);
+        let proven = prepared.prove_with_spending_key(&sk, self.circuits)?;
+        self.log_proven(STEP, "Alice", "payment", &proven);
         self.submit(STEP, proven.tx)
             .map_err(|rejection| rejection.reason)?;
         self.alice.scan(&fvk, &self.chain);
         Ok(())
     }
 
-    /// Alice sends the wallet `size` notes of [`SMALL_NOTE`] in one spending-key
-    /// JoinSplit of that size, from a note the demo chain gives her for it.
+    /// Alice sends the wallet `size` notes of [`SMALL_NOTE`] in one JoinSplit of that
+    /// size, from a note the demo chain gives her for it.
     fn alice_sends_small_notes(&mut self, size: usize) -> Result<(), String> {
         let step = format!("{size}x{size} notes from Alice");
         let address = self.phone.second_address()?;
@@ -796,19 +645,13 @@ impl Demo {
             .find(|owned| owned.position == position)
             .cloned()
             .ok_or("Alice can't find her funding note")?;
-        let witness = phone::build(
+        let built = phone::build(
             &fvk,
             &self.chain,
             std::slice::from_ref(&input),
             &vec![(address, SMALL_NOTE); size],
         )?;
-        let prepared = Prepared::new(
-            &self.chain,
-            vec![witness],
-            vec![input],
-            Kind::Software,
-            None,
-        )?;
+        let prepared = Prepared::new(&self.chain, built, vec![input], Kind::Payment, None);
         self.note(
             &step,
             "Alice",
@@ -825,13 +668,8 @@ impl Demo {
                 fact("SigHash", short(&prepared.sighash)),
             ],
         );
-        let circuits = self.circuits;
-        let proven = prepared.prove(
-            None,
-            |size| circuits.software(size),
-            |key, witness| key.prove(&sk, witness, &prepared.sighash),
-        )?;
-        self.log_proven(&step, "Alice", "spending-key", &proven);
+        let proven = prepared.prove_with_spending_key(&sk, self.circuits)?;
+        self.log_proven(&step, "Alice", "payment", &proven);
         self.submit(&step, proven.tx)
             .map_err(|rejection| rejection.reason)?;
         self.alice.scan(&fvk, &self.chain);
@@ -870,33 +708,23 @@ impl Demo {
         result
     }
 
-    /// Logs the proofs that `actor` made.
+    /// Logs the JoinSplit proof that `actor` made.
     fn log_proven(&mut self, step: &str, actor: &str, statement: &str, proven: &Proven) {
-        let mut facts = Vec::new();
-        let sizes = proven.tx.joinsplits.iter().map(JoinSplit::size);
-        for (i, ((proof, millis), size)) in proven
-            .tx
-            .proofs
-            .iter()
-            .zip(&proven.millis)
-            .zip(sizes)
-            .enumerate()
-        {
-            facts.push(fact(
-                &format!("JoinSplit {i}"),
-                format!(
-                    "{size}x{size}: {} B in {}",
-                    proof.len(),
-                    self::millis(*millis)
-                ),
-            ));
-        }
+        let size = proven.tx.joinsplits[0].size();
+        let proof = &proven.tx.proofs[0];
         self.note(
             step,
             actor,
             &format!("Made the {statement} proof"),
             "ok",
-            facts,
+            vec![fact(
+                "JoinSplit",
+                format!(
+                    "{size}x{size}: {} B in {}",
+                    proof.len(),
+                    millis(proven.millis)
+                ),
+            )],
         );
     }
 
@@ -976,16 +804,18 @@ impl Demo {
                 })
             })
             .collect();
-        let leaves = |leaves: &[H32], owner: &dyn Fn(u32) -> &'static str| {
-            let rows = (0..).zip(leaves).map(|(position, leaf)| {
+        let leaves = |commitments: Vec<String>, owner: &dyn Fn(u32) -> &'static str| {
+            let rows = (0..).zip(commitments).map(|(position, commitment)| {
                 json!({
                     "position": position,
-                    "digest": leaf.short(),
+                    "commitment": commitment,
                     "owner": owner(position),
                 })
             });
             rows.collect::<Vec<_>>()
         };
+        let notes_on_chain = self.chain.outputs.iter();
+        let key_switches = self.chain.key_switches();
         let anchor = self.chain.anchor();
         let blocks: Vec<Value> = self
             .chain
@@ -1010,7 +840,7 @@ impl Demo {
                 "switch_height": self.phone.switch_height,
                 "balance": zec(self.phone.notes.balance().into()),
                 "old_address": old.map(|address| short(&address.to_raw_address_bytes())),
-                "k": self.phone.extra().ok().map(|extra| short(&extra.to_bytes())),
+                "public_key": self.phone.keys().ok().map(|keys| short(&keys.public_key)),
                 "c": self.phone.commitment().ok().map(|commitment| short(&commitment.to_bytes())),
                 "notes": notes,
                 "has_late_note": self.phone.notes.found.iter().any(late),
@@ -1024,13 +854,13 @@ impl Demo {
                 Keystone::Virtual(device) => json!({
                     "kind": "virtual",
                     "name": device.name(),
-                    "k": short(&device.key_digest()),
+                    "public_key": short(device.public_key()),
                     "review": device.review(),
                 }),
                 Keystone::Qr(device) => json!({
                     "kind": "qr",
                     "name": "Keystone",
-                    "k": self.phone.extra().ok().map(|extra| short(&extra.to_bytes())),
+                    "public_key": self.phone.keys().ok().map(|keys| short(&keys.public_key)),
                     "frames": device.parts(),
                     "progress": device.progress(),
                 }),
@@ -1045,10 +875,14 @@ impl Demo {
                 "root": anchor.notes.short(),
                 "key_switch_root": anchor.key_switches.short(),
                 "nullifiers": self.chain.nullifiers.len(),
-                "leaves": leaves(&self.chain.leaves, &|position| self.note_owner(position)),
-                "key_switches": leaves(&self.chain.key_switches, &|position| {
-                    self.key_switch_owner(position)
-                }),
+                "leaves": leaves(
+                    notes_on_chain.map(|output| output.output.cmx.short()).collect(),
+                    &|position| self.note_owner(position),
+                ),
+                "key_switches": leaves(
+                    key_switches.iter().map(|commitment| short(&commitment.to_bytes())).collect(),
+                    &|position| self.key_switch_owner(position),
+                ),
                 "blocks": blocks,
             },
             "circuits": circuits.list(),
@@ -1197,10 +1031,9 @@ fn on_chain(tx: &Transaction) -> Vec<(String, String)> {
             ));
         }
         Kind::Payment => facts.push(fact(
-            "On chain: signature",
-            "none: no Bonsai key, signature, k or C".into(),
+            "On chain: who paid",
+            "not shown: a software and a hardware wallet make the same proof".into(),
         )),
-        Kind::Software => {}
     }
     for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
         let size = joinsplit.size();

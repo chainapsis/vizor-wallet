@@ -2,25 +2,25 @@
 //! key. It finds its notes by trial decryption, builds transactions, asks the
 //! device to approve them and makes the JoinSplit proofs.
 
-use std::time::Instant;
-
 use orchard::{
     circuit::{
-        hardware_wallet::{JoinSplitWitness, PaymentAuthorization, TreePath},
-        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
+        HardwareAuthorization, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
+        KeyCommitmentTrapdoor, KeySwitchPath, KeySwitchRoot, RecoveryAnchor, SpendAuthorization,
     },
-    hardware_wallet::JOINSPLIT_SIZES,
-    keys::{FullViewingKey, Scope},
+    keys::{FullViewingKey, Scope, SpendingKey},
+    value::NoteValue,
     Address, Note,
 };
 use serde::{Deserialize, Serialize};
+use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
 
 use crate::{
     chain::Chain,
-    config::{BONSAI_PROFILE, EXPIRY_DELTA, FEE},
+    circuits::{Circuits, Timed, Witness},
+    config::{EXPIRY_DELTA, FEE, JOINSPLIT_SIZES},
+    device::Signature,
     tx::{hex_bytes, JoinSplit, Kind, Transaction, H32},
     wire::{self, Draft, Request, Response},
-    Circuits,
 };
 
 /// What the phone learns from the device.
@@ -34,7 +34,7 @@ pub struct Keys {
     pub trapdoor: [u8; 32],
     /// The device's Bonsai public key.
     #[serde(with = "hex_bytes")]
-    pub public_key: Vec<u8>,
+    pub public_key: [u8; PUBLIC_KEY_BYTES],
 }
 
 /// A note of this wallet.
@@ -135,83 +135,86 @@ impl Notes {
     }
 }
 
-/// A transaction built and waiting for its approval and proofs.
-#[derive(Clone, Debug)]
+/// A JoinSplit ready to prove, zero-value notes in its unused slots included.
+#[derive(Debug)]
+pub struct Built {
+    /// The notes it spends.
+    pub inputs: Vec<Note>,
+    /// The notes it makes.
+    pub outputs: Vec<Note>,
+    /// What it puts on chain.
+    pub joinsplit: JoinSplit,
+    /// Its notes with their paths, for the prover.
+    pub witness: Witness,
+}
+
+/// A transaction built and waiting for its approval and proof.
+#[derive(Debug)]
 pub struct Prepared {
-    /// One witness per JoinSplit.
-    pub witnesses: Vec<JoinSplitWitness>,
-    /// The transaction, with no proofs yet.
+    /// Its one JoinSplit.
+    pub built: Built,
+    /// The transaction, with no proof yet.
     pub tx: Transaction,
     /// Its SigHash, which the device computes too.
     pub sighash: [u8; 32],
-    /// The path of this wallet's key switch in the key switch tree, for a payment.
-    pub registration: Option<TreePath>,
+    /// The path of this wallet's key switch in the key switch tree, for a payment from
+    /// a hardware wallet.
+    pub registration: Option<KeySwitchPath>,
     /// The key switch tree's root at the anchor's block, which the node looks up.
-    pub key_switch_root: [u8; 32],
+    pub key_switch_root: KeySwitchRoot,
     /// The notes it spends.
     pub inputs: Vec<OwnedNote>,
 }
 
 impl Prepared {
-    /// Builds the transaction of `kind` that the witnesses prove, at the chain's
-    /// next height.
+    /// Builds the transaction of `kind` with the JoinSplit `built`, at the chain's next
+    /// height.
     pub fn new(
         chain: &Chain,
-        witnesses: Vec<JoinSplitWitness>,
+        built: Built,
         inputs: Vec<OwnedNote>,
         kind: Kind,
-        registration: Option<TreePath>,
-    ) -> Result<Self, String> {
-        let mut joinsplits = Vec::new();
-        for witness in &witnesses {
-            joinsplits.push(JoinSplit::new(&witness.public()?, &witness.output_notes()));
-        }
+        registration: Option<KeySwitchPath>,
+    ) -> Self {
         let anchor = chain.anchor();
         let tx = Transaction {
             expiry_height: chain.height() + EXPIRY_DELTA,
             fee: FEE,
             kind,
-            joinsplits,
+            joinsplits: vec![built.joinsplit.clone()],
             anchor: anchor.notes,
             proofs: Vec::new(),
         };
-        Ok(Self {
+        Self {
             sighash: tx.sighash(),
-            witnesses,
+            built,
             tx,
             registration,
-            key_switch_root: anchor.key_switches.0,
+            key_switch_root: KeySwitchRoot::from_bytes(anchor.key_switches.0),
             inputs,
-        })
+        }
     }
 
     /// The request the device reviews.
     pub fn request(&self) -> Vec<u8> {
-        let joinsplits = self
-            .witnesses
-            .iter()
-            .map(|witness| Draft {
-                inputs: witness.input_notes(),
-                outputs: witness
-                    .output_notes()
-                    .iter()
-                    .map(|note| {
-                        (
-                            note.recipient(),
-                            note.value().inner(),
-                            *note.rseed().as_bytes(),
-                        )
-                    })
-                    .collect(),
-            })
-            .collect();
+        let outputs = self.built.outputs.iter().map(|note| {
+            (
+                note.recipient(),
+                note.value().inner(),
+                *note.rseed().as_bytes(),
+            )
+        });
+        let joinsplits = vec![Draft {
+            inputs: self.built.inputs.clone(),
+            outputs: outputs.collect(),
+        }];
         let transaction = self.tx.encode();
         match self.tx.kind {
             Kind::KeySwitch { .. } => Request::KeySwitch {
                 transaction,
                 joinsplits,
             },
-            _ => Request::Payment {
+            Kind::Payment => Request::Payment {
                 transaction,
                 joinsplits,
             },
@@ -219,42 +222,39 @@ impl Prepared {
         .encode()
     }
 
-    /// Proves every JoinSplit into the finished transaction, with `auth_proof` for a
-    /// key switch: `key` gives the statement for a JoinSplit's size, compiling it on
-    /// first use, and `prove` proves with it. Only `prove` is timed.
-    pub fn prove<'k, K: 'k>(
+    /// The payment with its proof, authorized by the spending key `sk` as a software
+    /// wallet does it.
+    pub fn prove_with_spending_key(
         &self,
-        auth_proof: Option<Vec<u8>>,
-        key: impl Fn(usize) -> Result<&'k K, String>,
-        prove: impl Fn(&K, &JoinSplitWitness) -> Result<Vec<u8>, String>,
+        sk: &SpendingKey,
+        circuits: &Circuits,
     ) -> Result<Proven, String> {
+        self.finish(
+            self.tx.kind.clone(),
+            circuits.prove_payment(
+                &self.built.witness,
+                SpendAuthorization::SpendingKey(sk),
+                &self.key_switch_root,
+                self.sighash,
+            )?,
+        )
+    }
+
+    /// The transaction with `kind` and its JoinSplit's proof.
+    fn finish(&self, kind: Kind, (proof, millis): Timed) -> Result<Proven, String> {
         let mut tx = self.tx.clone();
-        if let (
-            Kind::KeySwitch {
-                auth_proof: slot, ..
-            },
-            Some(proof),
-        ) = (&mut tx.kind, auth_proof)
-        {
-            *slot = proof;
-        }
-        let mut millis = Vec::new();
-        for witness in &self.witnesses {
-            let key = key(witness.notes())?;
-            let start = Instant::now();
-            tx.proofs.push(prove(key, witness)?);
-            millis.push(start.elapsed().as_millis() as u64);
-        }
+        tx.kind = kind;
+        tx.proofs = vec![proof];
         Ok(Proven { tx, millis })
     }
 }
 
-/// A transaction with its proofs, and how long each took.
+/// A transaction with its proof, and how long that took.
 pub struct Proven {
     /// The transaction.
     pub tx: Transaction,
-    /// Milliseconds per proof.
-    pub millis: Vec<u64>,
+    /// Milliseconds to prove its JoinSplit.
+    pub millis: u64,
 }
 
 /// The phone's wallet state.
@@ -288,9 +288,9 @@ impl Phone {
         Ok(KeyCommitmentTrapdoor::from_bytes(self.keys()?.trapdoor))
     }
 
-    /// The digest `k` of the device's Bonsai public key.
+    /// The `extra` bytes of the key commitment: the device's Bonsai public key.
     pub fn extra(&self) -> Result<KeyCommitmentExtra, String> {
-        Ok(BONSAI_PROFILE.key_digest(&self.keys()?.public_key))
+        Ok(KeyCommitmentExtra::from_bytes(self.keys()?.public_key))
     }
 
     /// The key commitment C.
@@ -321,9 +321,6 @@ impl Phone {
                 trapdoor,
                 public_key,
             } => {
-                if public_key.len() != BONSAI_PROFILE.public_key_bytes {
-                    return Err("the Bonsai public key has the wrong length".into());
-                }
                 self.keys = Some(Keys {
                     fvk,
                     trapdoor,
@@ -352,12 +349,12 @@ impl Phone {
         let fvk = self.fvk()?;
         let inputs = self.notes.select(FEE, LARGEST)?;
         let change = fvk.address_at(0u32, Scope::Internal);
-        let witness = build(&fvk, chain, &inputs, &[(change, total(&inputs) - FEE)])?;
+        let built = build(&fvk, chain, &inputs, &[(change, total(&inputs) - FEE)])?;
         let kind = Kind::KeySwitch {
             commitment: self.commitment()?.to_bytes(),
             auth_proof: Vec::new(),
         };
-        Prepared::new(chain, vec![witness], inputs, kind, None)
+        Ok(Prepared::new(chain, built, inputs, kind, None))
     }
 
     /// Builds a payment of `amount` to `recipient`, spending the newest notes first.
@@ -390,20 +387,20 @@ impl Phone {
         if rest > 0 {
             outputs.push((change, rest));
         }
-        let witness = build(&fvk, chain, &inputs, &outputs)?;
+        let built = build(&fvk, chain, &inputs, &outputs)?;
         let registration = chain
             .key_switch_path(position)
             .ok_or("no key switch at this position")?;
-        Prepared::new(
+        Ok(Prepared::new(
             chain,
-            vec![witness],
+            built,
             inputs,
             Kind::Payment,
             Some(registration),
-        )
+        ))
     }
 
-    /// Proves each JoinSplit of a key switch with the validity statement and attaches
+    /// Proves the JoinSplit of a key switch with the validity statement and attaches
     /// the device's authorization proof.
     pub fn prove_key_switch(
         &self,
@@ -411,37 +408,46 @@ impl Phone {
         auth_proof: Vec<u8>,
         circuits: &Circuits,
     ) -> Result<Proven, String> {
-        let (trapdoor, extra) = (self.trapdoor()?, self.extra()?);
-        prepared.prove(
-            Some(auth_proof),
-            |size| circuits.validity(size),
-            |key, witness| key.prove(witness, &trapdoor, &extra, &prepared.sighash),
+        let kind = Kind::KeySwitch {
+            commitment: *prepared.tx.kind.commitment().ok_or("not a key switch")?,
+            auth_proof,
+        };
+        prepared.finish(
+            kind,
+            circuits.prove_validity(
+                &prepared.built.witness,
+                &self.extra()?,
+                &self.trapdoor()?,
+                prepared.sighash,
+            )?,
         )
     }
 
-    /// Proves each JoinSplit of a payment with the payment statement, under
-    /// `authorization`, with `registration` as the path in the key switch tree.
+    /// Proves the JoinSplit of a payment that the device signed, with `path` as the
+    /// path of this wallet's key switch to `root`.
     pub fn prove_payment(
         &self,
         prepared: &Prepared,
-        authorization: &PaymentAuthorization,
-        registration: &TreePath,
+        signature: &Signature,
+        path: &KeySwitchPath,
+        root: &KeySwitchRoot,
         circuits: &Circuits,
     ) -> Result<Proven, String> {
-        let trapdoor = self.trapdoor()?;
-        prepared.prove(
-            None,
-            |size| circuits.payment(size),
-            |key, witness| {
-                key.prove(
-                    witness,
-                    &trapdoor,
-                    prepared.key_switch_root,
-                    registration,
-                    &prepared.sighash,
-                    authorization,
-                )
-            },
+        let wallet = HardwareAuthorization {
+            trapdoor: self.trapdoor()?,
+            path: path.clone(),
+            public_key: signature.public_key,
+            signature: (signature.signature.as_slice().try_into())
+                .map_err(|_| "the Bonsai signature has the wrong length")?,
+        };
+        prepared.finish(
+            Kind::Payment,
+            circuits.prove_payment(
+                &prepared.built.witness,
+                SpendAuthorization::HardwareWallet(&wallet),
+                root,
+                prepared.sighash,
+            )?,
         )
     }
 }
@@ -454,50 +460,63 @@ pub fn total(notes: &[OwnedNote]) -> u64 {
 /// The largest JoinSplit, which bounds how many notes one payment spends.
 pub const LARGEST: usize = JOINSPLIT_SIZES[JOINSPLIT_SIZES.len() - 1];
 
-/// A witness for the smallest JoinSplit that holds `inputs` and `outputs`, at the
-/// current anchor. Zero-value inputs and zero-value outputs to the first output's
-/// address fill the unused slots.
+/// Builds the smallest JoinSplit that holds `inputs` and `outputs`, at the current
+/// anchor. Zero-value inputs and zero-value outputs to the first output's address fill
+/// the unused slots.
 pub fn build(
     fvk: &FullViewingKey,
     chain: &Chain,
     inputs: &[OwnedNote],
     outputs: &[(Address, u64)],
-) -> Result<JoinSplitWitness, String> {
-    let notes = inputs.len().max(outputs.len());
-    let size = JOINSPLIT_SIZES
-        .into_iter()
-        .find(|&size| size >= notes)
-        .ok_or_else(|| format!("no JoinSplit holds {notes} notes"))?;
+) -> Result<Built, String> {
+    match inputs.len().max(outputs.len()) {
+        0..=2 => build_sized(fvk, chain, inputs, outputs, Witness::Two),
+        3..=5 => build_sized(fvk, chain, inputs, outputs, Witness::Five),
+        notes => Err(format!("no JoinSplit holds {notes} notes")),
+    }
+}
+
+/// Builds a JoinSplit of `N` notes, see [`build`]. `witness` names its size.
+fn build_sized<const N: usize>(
+    fvk: &FullViewingKey,
+    chain: &Chain,
+    inputs: &[OwnedNote],
+    outputs: &[(Address, u64)],
+    witness: fn(JoinSplitWitness<N>) -> Witness,
+) -> Result<Built, String> {
+    let mut rng = rand::rng();
     let mut spent = Vec::new();
     for owned in inputs {
-        let path = chain.path(owned.position).ok_or("note not in the tree")?;
-        spent.push((owned.note(), path));
+        let note = owned.note();
+        let path = chain.path(owned.position, &note);
+        spent.push((note, path.ok_or("note not in the tree")?));
     }
-    while spent.len() < size {
-        let dummy = (0..8)
-            .find_map(|_| JoinSplitWitness::dummy_input(fvk, random(), random()))
-            .ok_or("no dummy note")?;
-        spent.push(dummy);
+    while spent.len() < N {
+        spent.push(JoinSplitWitness::<N>::dummy_input(fvk, &mut rng));
     }
-    let mut made = outputs.to_vec();
-    let filler = made.first().ok_or("a JoinSplit needs an output")?.0;
-    made.resize(size, (filler, 0));
-    // Some rseeds give no note for a rho, so retry with fresh ones.
-    let mut last = String::new();
-    for _ in 0..8 {
-        match JoinSplitWitness::new(
-            fvk.clone(),
-            chain.anchor().notes.0,
-            spent.clone(),
-            made.iter()
-                .map(|&(address, value)| (address, value, random()))
-                .collect(),
-        ) {
-            Ok(witness) => return Ok(witness),
-            Err(error) => last = error,
-        }
-    }
-    Err(last)
+    let notes = spent.iter().map(|(note, _)| *note).collect();
+    let filler = outputs.first().ok_or("a JoinSplit needs an output")?.0;
+    let made = std::array::from_fn(|index| {
+        let (address, value) = outputs.get(index).copied().unwrap_or((filler, 0));
+        (address, NoteValue::from_raw(value))
+    });
+    let built = JoinSplitWitness::<N>::new(
+        fvk.clone(),
+        RecoveryAnchor::from_bytes(chain.anchor().notes.0),
+        spent.try_into().map_err(|_| "too many inputs")?,
+        made,
+        &mut rng,
+    )?;
+    Ok(Built {
+        inputs: notes,
+        outputs: built.output_notes().to_vec(),
+        joinsplit: JoinSplit::new(
+            &built.nullifiers(),
+            built.value_balance(),
+            built.output_notes(),
+        ),
+        witness: witness(built),
+    })
 }
 
 /// 32 random bytes.
