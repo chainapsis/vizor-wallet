@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 class FakeSyncNotifier extends SyncNotifier {
   FakeSyncNotifier([this.initialState]);
@@ -67,5 +68,34 @@ class FakeSyncNotifier extends SyncNotifier {
   Future<void> refreshAfterAccountSwitch() async {
     accountSwitchRefreshes++;
     await refreshAfterSend();
+  }
+}
+
+/// Exercises the real failure path with a controlled recent-history read.
+class ActivitySyncNotifier extends FakeSyncNotifier {
+  ActivitySyncNotifier(super.initialState);
+
+  List<rust_sync.TransactionInfo> recent = const [];
+  bool failHistory = false;
+  int recentReads = 0;
+
+  void failSync({bool preflight = false}) {
+    recordSyncFailureForTesting(
+      'connection reset',
+      dbPath: preflight ? null : 'wallet.db',
+    );
+    stopTipChecksForTesting();
+  }
+
+  @override
+  Future<List<rust_sync.TransactionInfo>> readTransactionHistory({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    int? limit,
+  }) async {
+    recentReads++;
+    if (failHistory) throw StateError('recent history unavailable');
+    return recent;
   }
 }

@@ -52,6 +52,7 @@ use crate::wallet::db::{wallet_db_on, with_wallet_db_write_lock, WalletDatabase}
 use crate::wallet::keys::parse_account_uuid;
 use crate::wallet::network::WalletNetwork;
 use crate::wallet::sync_engine::enhancement::private_queries_active;
+use crate::wallet::sync_engine::payment_checks::{BalanceRead, Payment};
 use crate::wallet::sync_engine::transparent_ledger::{recovery_hold, HoldCause};
 
 use super::{open_readonly_conn, open_wallet_db, open_wallet_db_for_read};
@@ -267,6 +268,27 @@ pub(crate) struct PendingSpendable {
 pub(crate) struct PendingSpendableRead {
     pub tip_height: u32,
     pub entries: Vec<PendingSpendable>,
+    pub transparent_failed: bool,
+    pub swap_failed: bool,
+    pub swap_checking: bool,
+}
+
+impl PendingSpendableRead {
+    /// Merge failures after reading both payment paths. Coverage can clear
+    /// failures that predate this snapshot, never one recorded during it.
+    fn apply_payment_failures(
+        &mut self,
+        read: &BalanceRead,
+        path: &str,
+        account: AccountUuid,
+        transparent_covered: bool,
+    ) {
+        self.transparent_failed =
+            read.unresolved(path, account, Payment::Transparent, transparent_covered);
+        let swap_covered = !self.swap_checking && !self.swap_failed;
+        self.swap_failed |= read.unresolved(path, account, Payment::Swap, swap_covered);
+        self.swap_checking &= !self.swap_failed;
+    }
 }
 
 /// [`get_wallet_balance`] with the account's [`PendingSpendable`] entries,
@@ -342,6 +364,8 @@ fn read_wallet_balances_with_pending(
     target_ids: &[AccountUuid],
     with_pending: bool,
 ) -> Result<Vec<(WalletBalance, PendingSpendableRead)>, String> {
+    use crate::wallet::one_time_ivk;
+    let read = BalanceRead::start();
     // Read durable policy, summary, and authority from one snapshot. The
     // library resolves this handle under a policy another connection applied
     // since `db` was opened, so a private-policy summary's suppressed zero is
@@ -421,13 +445,44 @@ fn read_wallet_balances_with_pending(
                 } else {
                     Vec::new()
                 };
-                Ok((
-                    balance,
-                    PendingSpendableRead {
-                        tip_height,
-                        entries,
-                    },
-                ))
+                let mut pending = PendingSpendableRead {
+                    tip_height,
+                    entries,
+                    ..Default::default()
+                };
+                if with_pending {
+                    if one_time_ivk::supported(network) {
+                        // The same snapshot must cover both the lookup queue and
+                        // the money it credited. A retry delay still counts.
+                        let now = one_time_ivk::now().unwrap_or_default();
+                        let state =
+                            db.one_time_recovery(*target_id, now, Some(tip_height.into()))?;
+                        let watched = one_time_ivk::in_set(&state)
+                            && (state.enabled
+                                || db
+                                    .get_account(*target_id)?
+                                    .as_ref()
+                                    .is_some_and(one_time_ivk::can_recover));
+                        let behind = state
+                            .filter_frontier
+                            .is_none_or(|point| u32::from(point.height) < tip_height);
+                        let work = state.awaiting_admission > 0
+                            || (watched
+                                && (!state.enabled
+                                    || !state.restore_complete
+                                    || !state.lookups.is_empty()
+                                    || state.waits_for_retry
+                                    || state.waits_for_publication
+                                    || behind));
+                        pending.swap_failed =
+                            work && (state.waits_for_retry || state.upgrade_required);
+                        pending.swap_checking = work && !pending.swap_failed;
+                    }
+                    let transparent_covered = !private
+                        || balance.transparent_authority == TransparentBalanceAuthority::Current;
+                    pending.apply_payment_failures(&read, db_path, *target_id, transparent_covered);
+                }
+                Ok((balance, pending))
             })
             .collect::<Result<Vec<_>, zcash_client_sqlite::error::SqliteClientError>>()
     })
@@ -602,10 +657,9 @@ pub fn decrypt_and_store_transaction(
     mined_height: Option<u64>,
 ) -> Result<(), String> {
     use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
-    use zcash_primitives::transaction::Transaction;
     use zcash_protocol::consensus::BranchId;
 
-    let tx = Transaction::read(tx_bytes, BranchId::Sapling)
+    let tx = zcash_client_backend::data_api::read_history_transaction(tx_bytes, BranchId::Sapling)
         .map_err(|e| format!("Failed to read transaction: {e}"))?;
     let height = mined_height.map(|h| BlockHeight::from_u32(h as u32));
 
@@ -801,6 +855,7 @@ struct TxBase {
     created: Option<String>,
     created_time: u64,
     spent_orchard_note: bool,
+    spent_note_count: u32,
     /// The funding transaction of the ZIP 320 pair this transaction belongs
     /// to, when the pair is known only by its spend (see
     /// [`link_funding_steps`]). Set on both transactions of the pair.
@@ -880,6 +935,8 @@ struct HistoryCompleteness {
     /// The classifier takes its rows from it for transactions private
     /// recovery reconstructed; `None` until the history read reports.
     activity: Option<AccountActivity>,
+    /// A single shielded pool that both funded and received the whole movement.
+    internal_pool: Option<i64>,
 }
 
 impl HistoryCompleteness {
@@ -902,6 +959,7 @@ impl HistoryCompleteness {
             network_fee: None,
             inferred_outgoing: None,
             activity: None,
+            internal_pool: None,
         }
     }
 
@@ -948,6 +1006,19 @@ impl HistoryCompleteness {
                 .map(|fee| fee.into_u64()),
             inferred_outgoing: details.inferred_outgoing.map(|amount| amount.into_u64()),
             activity: Some(details.activity.clone()),
+            internal_pool: details.effects.iter().find_map(|effect| {
+                if effect.spent.into_u64() == 0
+                    || effect.spent.into_u64() != details.account_movement.spent
+                    || effect.received.into_u64() != details.account_movement.received
+                {
+                    return None;
+                }
+                match effect.pool {
+                    PoolType::ORCHARD => Some(ORCHARD_POOL),
+                    PoolType::IRONWOOD => Some(IRONWOOD_POOL),
+                    _ => None,
+                }
+            }),
         }
     }
 
@@ -966,6 +1037,7 @@ impl HistoryCompleteness {
             network_fee: None,
             inferred_outgoing: None,
             activity: None,
+            internal_pool: None,
         }
     }
 
@@ -1027,6 +1099,7 @@ struct TxOutput {
     to_address: Option<String>,
     sent_to_address: Option<String>,
     transparent_receiver_address: Option<String>,
+    is_change: bool,
     to_key_scope: Option<i64>,
     value: u64,
     memo: Option<Vec<u8>>,
@@ -1035,10 +1108,8 @@ struct TxOutput {
 
 impl TxOutput {
     fn detail_address(&self, tx_kind: &str) -> Option<String> {
-        if tx_kind == "migration" {
-            // A migration moves value between pools owned by the same account.
-            // Its internal receiver is implementation detail, not a
-            // counterparty address that should be exposed in Activity.
+        if matches!(tx_kind, "migration" | "consolidation") {
+            // An internal receiver is not a counterparty address.
             None
         } else if tx_kind == "sent" {
             if self.output_pool == 0 {
@@ -1158,6 +1229,7 @@ struct ActivitySummary {
     received: ActivityAmounts,
     shielded: ActivityAmounts,
     internal_ironwood_transition: ActivityAmounts,
+    consolidation: ActivityAmounts,
     own_transparent_output_amount: u64,
     has_own_transparent_output: bool,
     has_transparent_send: bool,
@@ -1930,7 +2002,7 @@ fn read_history_base_by_txid(
                     ON spent_note.id = spent.orchard_received_note_id
                 WHERE spent_tx.txid = vt.txid
                   AND spent_note.note_version = ?3
-            ) AS spent_orchard_note
+            ) AS spent_orchard_note, vt.spent_note_count
         FROM v_transactions vt
         LEFT JOIN transactions tx ON tx.txid = vt.txid
         WHERE vt.account_uuid = ?1
@@ -1961,6 +2033,7 @@ fn read_history_base_by_txid(
                     created: row.get(12)?,
                     created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                     spent_orchard_note: row.get(14)?,
+                    spent_note_count: row.get(15)?,
                     funding_link: None,
                     history: HistoryCompleteness::unread(fee),
                 })
@@ -2075,6 +2148,7 @@ impl From<TransactionSummary> for TxBase {
             created: summary.created,
             created_time: summary.created_time.map(i64::unsigned_abs).unwrap_or(0),
             spent_orchard_note: summary.has_orchard_spend,
+            spent_note_count: summary.spent_note_count,
             funding_link: None,
             history: HistoryCompleteness::unread(summary.fee),
         }
@@ -2135,7 +2209,7 @@ fn read_history_outputs<'a>(
                   AND orn.transaction_id = txo.transaction_id
                   AND orn.action_index = txo.output_index
                 LIMIT 1
-            ) AS note_version
+            ) AS note_version, txo.is_change
         FROM v_tx_outputs txo
         JOIN rarray(?2) AS active_tx ON active_tx.value = txo.txid
         WHERE txo.from_account_uuid = ?1
@@ -2159,6 +2233,7 @@ fn read_history_outputs<'a>(
                 value: row.get::<_, i64>(9)?.unsigned_abs(),
                 memo: row.get(10)?,
                 note_version: row.get(11)?,
+                is_change: row.get(12)?,
             })
         })
         .map_err(|e| format!("Query error: {e}"))?;
@@ -2220,7 +2295,7 @@ fn read_outputs_for_tx(
                   AND orn.transaction_id = txo.transaction_id
                   AND orn.action_index = txo.output_index
                 LIMIT 1
-            ) AS note_version
+            ) AS note_version, txo.is_change
         FROM v_tx_outputs txo
         WHERE txo.txid = ?2
           AND (
@@ -2246,6 +2321,7 @@ fn read_outputs_for_tx(
                 value: row.get::<_, i64>(9)?.unsigned_abs(),
                 memo: row.get(10)?,
                 note_version: row.get(11)?,
+                is_change: row.get(12)?,
             })
         })
         .map_err(|e| format!("Query error: {e}"))?;
@@ -2260,6 +2336,33 @@ fn summarize_activity_outputs(
     account_uuid: &[u8],
 ) -> ActivitySummary {
     let mut summary = ActivitySummary::default();
+    // A batch has exactly one internal change output. Don't expose ordinary
+    // change, self-payments, mixed pools or an incomplete reconstructed debit.
+    if let [output] = outputs {
+        if !base.is_shielding
+            && base.spent_note_count >= 2
+            && base.history.details_complete
+            && !base.history.provisional
+            && base.history.has_transparent_outputs != Some(true)
+            && base.history.internal_pool == Some(output.output_pool)
+            && output.to_account_uuid.as_deref() == Some(account_uuid)
+            && output.from_account_uuid.as_deref().is_none_or(|from| from == account_uuid)
+            // The view may omit the internal scope for locally created change.
+            && (output.to_key_scope == Some(1)
+                || (output.to_key_scope.is_none() && output.is_change
+                    && output.from_account_uuid.as_deref() == Some(account_uuid)))
+            && output.to_address.is_none()
+            && output.sent_to_address.is_none()
+            && output.value > 0
+            && output.value == base.total_received
+            && matches!(base.history.fee, Fee::Known(fee)
+                if fee > 0 && output.value.checked_add(fee) == Some(base.total_spent)
+                    && base.account_balance_delta == -(fee as i64))
+        {
+            summary.consolidation.add_output(output);
+            return summary;
+        }
+    }
     let pays_others = pays_others(outputs, account_uuid);
     let recovered_self_transfer = base.history.sends_unlinked_output(outputs, account_uuid);
 
@@ -2616,6 +2719,16 @@ fn classify_history_tx(
             1,
         );
         row.outputs = summary.internal_ironwood_transition.outputs.clone();
+        return vec![row];
+    }
+
+    if summary.consolidation.amount > 0 {
+        let batch = &summary.consolidation;
+        let mut row = build_classified_tx(
+            base, "consolidation", batch.amount, batch.display_pool(), false, 1,
+        );
+        row.info.activity_pool = Some(batch.activity_pool().to_string());
+        row.outputs = batch.outputs.clone();
         return vec![row];
     }
 
@@ -3215,6 +3328,34 @@ mod tests {
     use tempfile::NamedTempFile;
 
     #[test]
+    fn a_covered_snapshot_reports_newer_payment_failures() {
+        let path = "covered-snapshot";
+        let account = AccountUuid::from_uuid(uuid::Uuid::from_u128(1));
+        let server = crate::wallet::pir_config::process_selection().generation();
+        let snapshot = |read: &BalanceRead| {
+            let mut pending = PendingSpendableRead::default();
+            pending.apply_payment_failures(read, path, account, true);
+            (
+                pending.transparent_failed,
+                pending.swap_failed,
+                pending.swap_checking,
+            )
+        };
+
+        // Both snapshots show full coverage at the same tip. Only the second
+        // started after the failure and can certify that the gap is closed.
+        for (payment, expected) in [
+            (Payment::Transparent, (true, false, false)),
+            (Payment::Swap, (false, true, false)),
+        ] {
+            let earlier = BalanceRead::start();
+            payment.failed(path, account, server);
+            assert_eq!(snapshot(&earlier), expected);
+            assert_eq!(snapshot(&BalanceRead::start()), (false, false, false));
+        }
+    }
+
+    #[test]
     fn unavailable_wallet_balance_is_zero_but_not_available() {
         for availability in [
             WalletBalanceAvailability::SummaryUnavailable,
@@ -3448,6 +3589,7 @@ mod tests {
             created: None,
             created_time: 0,
             spent_orchard_note: true,
+            spent_note_count: 1,
             funding_link: None,
             history: HistoryCompleteness {
                 has_transparent_outputs: None,
@@ -3461,8 +3603,68 @@ mod tests {
                 network_fee: None,
                 inferred_outgoing: None,
                 activity: None,
+                internal_pool: None,
             },
         }
+    }
+
+    #[test]
+    fn consolidation_requires_a_complete_fee_only_internal_merge() {
+        let account = [1u8; 16];
+        let mut base = tx_base_for_history();
+        base.spent_note_count = 2;
+        base.account_balance_delta = -20_000;
+        base.total_received = base.total_spent - 20_000;
+        base.history.internal_pool = Some(ORCHARD_POOL);
+        let mut change = TxOutput {
+            txid: base.txid.clone(),
+            output_pool: ORCHARD_POOL,
+            output_index: 0,
+            from_account_uuid: Some(account.to_vec()),
+            to_account_uuid: Some(account.to_vec()),
+            to_address: None,
+            sent_to_address: None,
+            transparent_receiver_address: None,
+            is_change: true,
+            to_key_scope: None,
+            value: base.total_received,
+            memo: None,
+            note_version: None,
+        };
+        let summarize = |tx: &TxBase, output: &TxOutput| {
+            summarize_activity_outputs(tx, std::slice::from_ref(output), &account)
+        };
+        for expired in [false, true] {
+            base.mined_height = (!expired).then_some(121);
+            base.expired_unmined = expired;
+            let summary = summarize(&base, &change);
+            let rows = classify_history_tx(&base, &summary, Fee::NotApplicable);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].info.tx_kind, "consolidation");
+            assert_eq!(rows[0].info.display_amount, change.value);
+            assert_eq!(rows[0].info.expired_unmined, expired);
+        }
+
+        let excluded = |tx: &TxBase, output: &TxOutput| {
+            assert_eq!(summarize(tx, output).consolidation.amount, 0);
+        };
+        base.spent_note_count = 1;
+        excluded(&base, &change);
+        base.spent_note_count = 2;
+        base.history.internal_pool = None;
+        excluded(&base, &change);
+        base.history.internal_pool = Some(ORCHARD_POOL);
+        base.history.details_complete = false;
+        excluded(&base, &change);
+        base.history.details_complete = true;
+        change.to_key_scope = Some(0);
+        excluded(&base, &change);
+        change.to_key_scope = None;
+        change.sent_to_address = Some("self-payment".to_owned());
+        excluded(&base, &change);
+        change.sent_to_address = None;
+        change.value -= 1;
+        excluded(&base, &change);
     }
 
     #[test]
@@ -3827,6 +4029,7 @@ mod tests {
             network_fee: None,
             inferred_outgoing: None,
             activity: None,
+            internal_pool: None,
         });
         assert!(!base.is_shielding);
 
@@ -3844,6 +4047,7 @@ mod tests {
             network_fee: None,
             inferred_outgoing: None,
             activity: None,
+            internal_pool: None,
         });
         assert!(base.is_shielding);
     }
@@ -3995,6 +4199,7 @@ mod tests {
             to_address: Some(ua.clone()),
             sent_to_address: None,
             transparent_receiver_address: Some(t_addr.clone()),
+            is_change: false,
             to_key_scope: Some(0),
             value: 1_000_000,
             memo: None,
@@ -4019,6 +4224,7 @@ mod tests {
             to_address: Some(ua.clone()),
             sent_to_address: None,
             transparent_receiver_address: None,
+            is_change: false,
             to_key_scope: Some(0),
             value: 1_000_000,
             memo: None,
@@ -4055,6 +4261,7 @@ mod tests {
                  total_spent INTEGER,
                  total_received INTEGER,
                  is_shielding INTEGER,
+                 spent_note_count INTEGER DEFAULT 0,
                  expiry_height INTEGER,
                  tx_index INTEGER
              );
@@ -4994,7 +5201,7 @@ mod tests {
                         ON spent_note.id = spent.orchard_received_note_id
                     WHERE spent_tx.txid = vt.txid
                       AND spent_note.note_version = ?2
-                ) AS spent_orchard_note
+                ) AS spent_orchard_note, vt.spent_note_count
             FROM v_transactions vt
             LEFT JOIN transactions tx ON tx.txid = vt.txid
             WHERE vt.account_uuid = ?1
@@ -5023,6 +5230,7 @@ mod tests {
                         created: row.get(12)?,
                         created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                         spent_orchard_note: row.get(14)?,
+                        spent_note_count: row.get(15)?,
                         funding_link: None,
                         history: HistoryCompleteness::unread(fee),
                     })
@@ -5269,7 +5477,7 @@ mod tests {
                       AND orn.transaction_id = txo.transaction_id
                       AND orn.action_index = txo.output_index
                     LIMIT 1
-                ) AS note_version
+                ) AS note_version, txo.is_change
             FROM v_tx_outputs txo
             JOIN (
                 SELECT DISTINCT txid
@@ -5297,6 +5505,7 @@ mod tests {
                     value: row.get::<_, i64>(9)?.unsigned_abs(),
                     memo: row.get(10)?,
                     note_version: row.get(11)?,
+                    is_change: row.get(12)?,
                 })
             })
             .map_err(|e| format!("Query error: {e}"))?;

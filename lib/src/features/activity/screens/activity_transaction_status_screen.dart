@@ -444,10 +444,15 @@ class _ActivityTransactionStatusScreenState
     return _ReceiptContentColumn(
       child: ShieldedReceiptView(
         status: _shieldedStatusFor(tx),
+        isConsolidation: tx.txKind == 'consolidation',
         vault: VaultActivity.forTransaction(tx),
         spendableWait: receivedSpendableWaitFor(
           tx,
-          ref.watch(activeReceivedSpendableWaitsProvider),
+          ref.watch(
+            tx.txKind == 'consolidation'
+                ? activeConsolidationWaitsProvider
+                : activeReceivedSpendableWaitsProvider,
+          ),
         ),
         amountText: _amountText(tx, privacyModeEnabled: privacyModeEnabled),
         timestampText: _timestampText(tx),
@@ -806,7 +811,9 @@ class _ActivityTransactionStatusScreenState
         privacyModeEnabled: privacyModeEnabled,
       );
     } else if (tx != null &&
-        (tx.txKind == 'shielded' || VaultActivity.forTransaction(tx) != null)) {
+        (tx.txKind == 'shielded' ||
+            tx.txKind == 'consolidation' ||
+            VaultActivity.forTransaction(tx) != null)) {
       redesignedContent = _shieldedContent(
         tx,
         detail,

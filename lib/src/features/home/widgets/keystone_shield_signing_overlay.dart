@@ -11,7 +11,6 @@ import '../../../core/layout/app_layout.dart';
 import '../../../core/navigation/external_action_guard_hold.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
-import '../../../core/zcash/broadcast_notice_text.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
@@ -27,7 +26,8 @@ import '../services/transparent_shielding_service.dart'
     show
         isHardwareBroadcastRetryable,
         observeShieldingBroadcast,
-        postBroadcastShieldErrorMessage;
+        postBroadcastShieldErrorMessage,
+        shieldPcztBroadcastStatusMessage;
 
 enum _KeystoneShieldPhase {
   preparing,
@@ -285,7 +285,10 @@ class _KeystoneShieldSigningOverlayState
       if (result.status != 'broadcasted') {
         setState(() {
           _phase = _KeystoneShieldPhase.broadcastWarning;
-          _statusMessage = _pcztBroadcastStatusMessage(result);
+          _statusMessage = shieldPcztBroadcastStatusMessage(
+            context.l10n,
+            result,
+          );
         });
         return;
       }
@@ -345,28 +348,6 @@ class _KeystoneShieldSigningOverlayState
     if (switched) {
       unawaited(ref.read(syncProvider.notifier).restartSync());
     }
-  }
-
-  String _pcztBroadcastStatusMessage(
-    rust_sync.ExtractAndBroadcastPcztResult result,
-  ) {
-    final upgradeHold = networkUpgradeHoldMessage(
-      context.l10n,
-      result.message ?? '',
-    );
-    if (upgradeHold != null) return upgradeHold;
-    final detail = broadcastResultText(
-      context.l10n,
-      notices: result.notices,
-      message: result.message,
-    );
-    if (result.status == 'broadcast_unknown') {
-      return detail ?? context.l10n.homeShieldBroadcastUnknown;
-    }
-    if (result.status == 'broadcasted_storage_failed') {
-      return detail ?? context.l10n.homeShieldBroadcastNotStored;
-    }
-    return detail ?? context.l10n.homeShieldStatusUncertain;
   }
 
   String _friendlyError(Object error) {
@@ -438,10 +419,14 @@ class _KeystoneShieldSigningOverlayState
               phase: modalPhase,
               urParts: _urParts,
               error: error,
-              title: isBroadcasting
+              title: isBroadcastWarning
+                  ? context.l10n.homeShieldAttentionTitle
+                  : isBroadcasting
                   ? context.l10n.homeShieldBroadcastingTitle
                   : context.l10n.homeShieldSignTitle,
-              subtitle: isBroadcasting
+              subtitle: isBroadcastWarning
+                  ? context.l10n.homeShieldBalanceTitle
+                  : isBroadcasting
                   ? context.l10n.commonSubmittingTransaction
                   : context.l10n.homeShieldScanToSign,
               instruction: isBroadcasting

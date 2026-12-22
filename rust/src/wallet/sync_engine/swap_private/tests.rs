@@ -1186,6 +1186,16 @@ fn a_failing_lookup_holds_back_no_other_lookup_of_its_account() {
     }
     assert_eq!(wallet.one_time_unspent(&account), 500_000);
     assert_eq!(wallet.queued(&account), BTreeSet::from([(RECEIVE, 0)]));
+    let read = || {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &account.uuid)
+            .unwrap()
+            .1
+            .swap_failed
+    };
+    assert!(read());
+    wallet.recover(&Service::at_tip(&chain)).unwrap();
+    assert!(!read());
+    assert_eq!(wallet.one_time_unspent(&account), 600_000);
 }
 
 /// A lookup whose step overruns its account's slice and fails, round after round, holds
@@ -2461,6 +2471,17 @@ fn a_round_that_queues_a_rescan_reports_it() {
     let round = wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(round.awaiting_admission && !round.more);
     assert_eq!(wallet.one_time_unspent(&account), 0, "admission waits");
+    let checking = |wallet: &Wallet| {
+        let (_, pending) = crate::wallet::sync::get_wallet_balance_with_pending(
+            &wallet.path,
+            NETWORK,
+            &account.uuid,
+        )
+        .unwrap();
+        assert!(!pending.swap_failed);
+        pending.swap_checking
+    };
+    assert!(checking(&wallet));
     assert!(wallet.scanned() < tip, "the tip is queued again");
     let readiness = |wallet: &Wallet| {
         crate::api::one_time_ivk::get_swap_account_readiness(
@@ -2478,6 +2499,7 @@ fn a_round_that_queues_a_rescan_reports_it() {
     let round = wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert!(!round.awaiting_admission);
     assert!(!readiness(&wallet).awaiting_admission);
+    assert!(!checking(&wallet));
     assert_eq!(wallet.one_time_unspent(&account), 1_000_000);
 }
 
@@ -2811,6 +2833,14 @@ fn status_answers_and_unsupported_formats_are_not_retried() {
     });
     assert!(wallet.recover(&refusing).is_err());
     assert_eq!(refusing.count("inventory"), 1);
+    let pending = crate::wallet::sync::get_wallet_balance_with_pending(
+        &wallet.path,
+        NETWORK,
+        &wallet.account().uuid,
+    )
+    .unwrap()
+    .1;
+    assert!(pending.swap_failed);
 
     let refusing = Service::at_tip(&chain);
     refusing.fail("query", 0, || session::Error::Transport("HTTP 404".into()));

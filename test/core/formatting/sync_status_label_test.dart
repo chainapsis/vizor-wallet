@@ -3,9 +3,47 @@ import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/providers/network_privacy_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import '../../support/test_l10n.dart';
 
 void main() {
+  test('block completion cannot clear an account payment warning', () {
+    final missed = SyncState(
+      accountUuid: 'first',
+      isSyncComplete: true,
+      percentage: 1,
+      hasBalanceData: true,
+      swapCheck: rust_sync.PaymentCheck.failed,
+    );
+    for (final short in [false, true]) {
+      final label = SyncStatusLabel.from(testL10n, missed, shortCatchUp: short);
+      expect(label.kind, SyncStatusKind.partial);
+      expect(label.semanticsLabel, contains(testL10n.syncPaymentWarning));
+    }
+    final incoming = missed.scopedToAccount('second');
+    expect(incoming.partiallySynced, isFalse);
+    expect(
+      SyncStatusLabel.from(testL10n, incoming).kind,
+      SyncStatusKind.checkingBalance,
+    );
+    expect(
+      missed.withFetchedAccountData(syncComplete: true).partiallySynced,
+      isTrue,
+    );
+    expect(missed.isSyncComplete, isTrue);
+  });
+
+  test('ordinary payment checks have no warning or success label', () {
+    final state = SyncState(
+      isSyncComplete: true,
+      percentage: 1,
+      transparentCheck: rust_sync.PaymentCheck.checking,
+    );
+    expect(
+      SyncStatusLabel.from(testL10n, state).label,
+      testL10n.syncCheckingBalance,
+    );
+  });
   test('witness inspection has no percentage and yields to failure', () {
     final sync = SyncState(
       isSyncing: true,

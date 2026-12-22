@@ -192,6 +192,18 @@ void main() {
       spacing: _nu7,
     );
 
+    test('consolidation uses only mined change waits', () {
+      final changes = receivedSpendableWaits(
+        changeOnly: true,
+        pending: pending,
+        scannedHeight: _tip,
+        spacing: _nu7,
+      );
+      expect(changes.keys, ['change']);
+      expect(changes['change']!.confirmations, 1);
+      expect(changes['change']!.requiredConfirmations, 3);
+    });
+
     test('blocks scanned since the read count as confirmations', () {
       ReceivedSpendableWait at(int scannedHeight) => receivedSpendableWaits(
         pending: pending,

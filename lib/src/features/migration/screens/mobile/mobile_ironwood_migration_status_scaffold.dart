@@ -22,7 +22,9 @@ class _MobileMigrationStatusScaffold extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final sync = ref.watch(syncProvider).value ?? SyncState();
+    final sync = (ref.watch(syncProvider).value ?? SyncState()).scopedToAccount(
+      ref.watch(accountProvider).value?.activeAccountUuid,
+    );
     return Scaffold(
       backgroundColor: colors.background.window,
       body: SafeArea(
@@ -40,10 +42,16 @@ class _MobileMigrationStatusScaffold extends ConsumerWidget {
                     networkPrivacy: ref.watch(networkPrivacyProvider),
                     shortCatchUp: ref.watch(syncShortCatchUpProvider),
                   );
+                  final syncColors = MobileSyncStatus.colorsFor(
+                    context,
+                    status.kind,
+                  );
                   return MobileTopNav.account(
                     accountName: data.accountName,
                     syncLabel: status.label,
                     syncSemanticsLabel: status.semanticsLabel,
+                    syncLabelColor: syncColors.label,
+                    syncIndicatorColor: syncColors.indicator,
                     avatar: AppProfilePicture(
                       profilePictureId: data.profilePictureId,
                       size: AppProfilePictureSize.navLarge,

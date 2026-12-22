@@ -583,11 +583,11 @@ void main() {
 }
 
 Future<void> _flush(WidgetTester tester) async {
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < 6; i++) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
     );
-    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pump(const Duration(milliseconds: 15));
   }
 }
 
@@ -689,7 +689,7 @@ Future<GoRouter> _startScanner(
   if (!waitForQr) return router;
   for (var i = 0; i < 35; i++) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
     );
     await tester.pump(const Duration(milliseconds: 100));
     final next = find.ancestor(

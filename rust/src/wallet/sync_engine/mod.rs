@@ -63,6 +63,7 @@ pub(crate) mod gift_card_claim;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;
+pub(crate) mod payment_checks;
 #[cfg(test)]
 mod private_recovery_reorg_tests;
 mod progress_work;
@@ -98,15 +99,14 @@ use lwd::{
 };
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
-    resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
-    PendingUpgrade, ResolvedSendNetwork,
+    check_broadcast_branch, fresh_payment_target, resolve_send_network,
+    resolve_send_network_with_client, BroadcastCheckError, PendingUpgrade, ResolvedSendNetwork,
+};
+pub(crate) use tip_cache::{
+    get_latest_block_recorded, latest_block_for_transaction_with_client, TipRequestScope,
 };
 #[cfg(test)]
-pub(crate) use tip_cache::record_latest_block;
-pub(crate) use tip_cache::{
-    get_latest_block_recorded, latest_block_for_transaction,
-    latest_block_for_transaction_with_client, TipRequestScope,
-};
+pub(crate) use tip_cache::{latest_block_for_transaction, record_latest_block};
 
 /// What a [`SyncProgressEvent`] reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -670,6 +670,7 @@ pub(crate) async fn resubmit_released_transactions(
     // that could have mined the transaction; it supplies the expiry boundary.
     let exclusions = recovery_resubmit_exclusions(db_path, ranges)?;
     crate::wallet::sync::resubmit_pending_transactions(
+        *db.params(),
         db_path,
         lightwalletd_url,
         client,
@@ -2255,7 +2256,7 @@ async fn refresh_utxos(
             store_then_mark_transparent_refreshes(
                 downloaded,
                 |downloaded| {
-                    store_transparent_outputs(db, downloaded)?;
+                    store_transparent_outputs(db, downloaded, tip_height)?;
                     // Outputs already received are stored, but a group answered
                     // after a transition does not advance refresh metadata, so
                     // a later pass under the new policy re-covers it.
@@ -2488,9 +2489,45 @@ fn store_then_mark_transparent_refreshes<T, E>(
     Ok(())
 }
 
+/// Queues the spend search for each unspent coin that nothing watches. Builds
+/// before public input freshness could store one that way, and a refresh stops
+/// returning a coin past its lookback, so it would never be spendable again.
+/// `2` is the library's ephemeral key scope, which has its own checks.
+fn watch_unwatched_coins(db_path: &str) -> Result<(), SyncError> {
+    with_wallet_db_write_lock("sync_engine.watch_unwatched_coins", || {
+        open_wallet_raw_conn_with_timeout(db_path, SYNC_DB_BUSY_TIMEOUT)?
+            .execute(
+                "INSERT INTO transparent_spend_search_queue
+                     (address, transaction_id, output_index)
+                 SELECT o.address, o.transaction_id, o.output_index
+                 FROM transparent_received_outputs o
+                 JOIN addresses a ON a.id = o.address_id
+                 WHERE a.key_scope != 2
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_spend_search_queue q
+                     WHERE q.transaction_id = o.transaction_id
+                     AND q.output_index = o.output_index
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_received_output_spends s
+                     JOIN transactions t ON t.id_tx = s.transaction_id
+                     WHERE s.transparent_received_output_id = o.id
+                     AND t.mined_height IS NOT NULL
+                 )",
+                [],
+            )
+            .map_err(|e| e.to_string())
+    })
+    .map(|_| ())
+    .map_err(|e| SyncError::db(format!("watch unwatched coins: {e}")))
+}
+
+/// Stores the outputs a UTXO refresh returned, each as observed unspent
+/// through `checked_at`, the tip the refresh was asked against.
 fn store_transparent_outputs(
     db: &mut WalletDatabase,
     downloaded: &[DownloadedTransparentRefresh],
+    checked_at: BlockHeight,
 ) -> Result<(), SyncError> {
     if downloaded.iter().all(|batch| batch.outputs.is_empty()) {
         return Ok(());
@@ -2500,7 +2537,7 @@ fn store_transparent_outputs(
         db.transactionally(|tx_db| -> Result<(), SqliteClientError> {
             for batch in downloaded {
                 for output in &batch.outputs {
-                    tx_db.put_received_transparent_utxo(output)?;
+                    tx_db.put_received_transparent_utxo_checked_at(output, checked_at)?;
                     // The UTXO RPC does not provide full transaction data. Fetch it
                     // once through enhancement so the backend registers spend
                     // detection (and recognizes coinbase outputs) before we rely
@@ -2997,6 +3034,52 @@ fn rewind_for_scan_error(
         },
     )?;
     Ok((actual_rewind_height, post_rewind_ranges))
+}
+
+fn scanned_wallet_activity(
+    summary: &chain::ScanSummary,
+    blocks: &block_source::MemoryBlockSource,
+    reader: &mut WalletDbReader<'_>,
+) -> bool {
+    if summary.received_sapling_note_count() > 0
+        || summary.spent_sapling_note_count() > 0
+        || summary.received_orchard_note_count() > 0
+        || summary.spent_orchard_note_count() > 0
+    {
+        return true;
+    }
+    // ScanSummary has no Ironwood counters. Check only this committed range
+    // using the mined_height and transaction_id indexes, including spends
+    // without change. Unrelated actions must not trigger a history reload.
+    if !blocks.has_ironwood_actions {
+        return false;
+    }
+    let range = summary.scanned_range();
+    const HAS_IRONWOOD_ACTIVITY: &str = "
+        SELECT EXISTS (
+            SELECT 1 FROM transactions t
+            WHERE t.mined_height >= ?1 AND t.mined_height < ?2
+              AND (EXISTS (SELECT 1 FROM ironwood_received_notes
+                           WHERE transaction_id = t.id_tx)
+                OR EXISTS (SELECT 1 FROM ironwood_received_note_spends
+                           WHERE transaction_id = t.id_tx))
+        )";
+    reader
+        .connection()
+        .and_then(|conn| {
+            conn.prepare_cached(HAS_IRONWOOD_ACTIVITY)
+                .and_then(|mut stmt| {
+                    stmt.query_row([u32::from(range.start), u32::from(range.end)], |row| {
+                        row.get(0)
+                    })
+                })
+                .map_err(|e| e.to_string())
+        })
+        .unwrap_or_else(|e| {
+            // A missing refresh hint must not fail a successful scan.
+            log::warn!("sync: could not check Ironwood activity, refreshing history: {e}");
+            true
+        })
 }
 
 type ScanBatch = (block_source::MemoryBlockSource, chain::ChainState);
@@ -3888,6 +3971,7 @@ async fn run_payment_link_claim_sync_once(
                             crate::wallet::sync::payment_link_resubmit_exclusions(db_data_path)
                                 .map_err(SyncError::db)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,
@@ -4234,6 +4318,14 @@ async fn run_sync_impl(
     // A new block lets work that failed on content count, and be asked, again.
     enhancement::content_failures::at_tip(db_data_path, current_tip_height);
 
+    if enhancement
+        .policy()
+        .public_transparent_lookups(&db)?
+        .is_allowed()
+    {
+        watch_unwatched_coins(db_data_path)?;
+    }
+
     // Retained send-lock expiry requires a usable target height.
     crate::wallet::sync::recover_orphaned_send_locks(db_data_path, network)
         .map_err(SyncError::db)?;
@@ -4392,6 +4484,7 @@ async fn run_sync_impl(
         let startup_resubmit_exclusions =
             recovery_resubmit_exclusions(db_data_path, &startup_ranges)?;
         let _ = crate::wallet::sync::resubmit_pending_transactions(
+            network,
             db_data_path,
             lightwalletd_url,
             &mut client,
@@ -6023,6 +6116,7 @@ async fn run_sync_impl(
                     if allow_resubmit {
                         complete_verified_recovery_statuses(db_data_path, &ready, relation)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,
@@ -6067,10 +6161,7 @@ async fn run_sync_impl(
         }
 
         // Report progress
-        let has_new_tx = scan_summary.received_sapling_note_count() > 0
-            || scan_summary.spent_sapling_note_count() > 0
-            || scan_summary.received_orchard_note_count() > 0
-            || scan_summary.spent_orchard_note_count() > 0;
+        let has_new_tx = scanned_wallet_activity(&scan_summary, &block_source, &mut reader);
         let post_ranges = db
             .suggest_scan_ranges()
             .map_err(|e| SyncError::db(format!("suggest_scan_ranges: {e}")))?;
@@ -6822,6 +6913,111 @@ mod tests {
     use std::time::Duration;
     use tokio::sync::{Barrier, Notify, Semaphore};
     use zcash_client_backend::proto::compact_formats::CompactBlock;
+
+    #[test]
+    fn ironwood_activity_refreshes_on_receipt_and_mined_spend_only() {
+        use zcash_client_backend::data_api::{
+            chain::BlockSource,
+            testing::{
+                orchard::OrchardPoolTester,
+                pool::{dsl::TestDsl, ShieldedPoolTester},
+                AddressType, IronwoodFvk, TestBuilder,
+            },
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_protocol::{local_consensus::LocalNetwork, value::Zatoshis};
+
+        fn batch(
+            cache: &impl BlockSource<Error: std::fmt::Debug>,
+            height: BlockHeight,
+        ) -> block_source::MemoryBlockSource {
+            let mut blocks = block_source::MemoryBlockSource::with_capacity(1);
+            cache
+                .with_blocks::<_, ()>(Some(height), Some(1), |block| {
+                    blocks.push(block.clone());
+                    Ok(())
+                })
+                .unwrap();
+            assert!(blocks.has_ironwood_actions);
+            blocks
+        }
+
+        let network = LocalNetwork {
+            nu7: Some(BlockHeight::from_u32(100_000)),
+            nu8: Some(BlockHeight::from_u32(100_002)),
+            ..TestBuilder::DEFAULT_NETWORK
+        };
+        let builder: TestDsl<TestBuilder<_, _>> = TestBuilder::new()
+            .with_network(network)
+            .with_data_store_factory(TestDbFactory::file_backed())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .into();
+        let mut st = builder.build::<OrchardPoolTester>();
+        let path = st.wallet().conn().path().unwrap().to_owned();
+        let mut reader = WalletDbReader::new(&path);
+        let recipient = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
+        st.generate_and_scan_empty_blocks(2);
+        let (h, _, _) = st.generate_next_block(
+            &recipient,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(1_000_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let received = st.scan_cached_blocks(h, 1);
+        assert_eq!(received.received_orchard_note_count(), 0);
+        assert!(!scanned_wallet_activity(
+            &received,
+            &block_source(&[100_002]),
+            &mut WalletDbReader::new("")
+        ));
+        // A failed optional lookup conservatively requests a refresh.
+        assert!(scanned_wallet_activity(
+            &received,
+            &blocks,
+            &mut WalletDbReader::new("")
+        ));
+        assert!(scanned_wallet_activity(&received, &blocks, &mut reader));
+
+        st.generate_and_scan_empty_blocks(5);
+        let to = OrchardPoolTester::sk_default_address(&OrchardPoolTester::sk(&[7; 32]));
+        let id = st.spend_to(&to, Zatoshis::const_from_u64(990_000));
+        let (h, _) = st.generate_next_block_including(id);
+        let blocks = batch(st.cache(), h);
+        let spent = st.scan_cached_blocks(h, 1);
+        assert_eq!(spent.spent_orchard_note_count(), 0);
+        assert_eq!(spent.received_orchard_note_count(), 0);
+        assert!(scanned_wallet_activity(&spent, &blocks, &mut reader));
+
+        let other = IronwoodFvk(OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(
+            &[8; 32],
+        )));
+        let (h, _, _) = st.generate_next_block(
+            &other,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(500_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let unrelated = st.scan_cached_blocks(h, 1);
+        assert!(!scanned_wallet_activity(&unrelated, &blocks, &mut reader));
+
+        // The SDK may include a zero-valued change note even for an exact
+        // spend. Model an external spend with both outputs going elsewhere
+        // so only the spent note can identify this wallet.
+        let value = Zatoshis::const_from_u64(500_000);
+        let (h, _, nf) = st.generate_next_block(&recipient, AddressType::DefaultExternal, value);
+        st.scan_cached_blocks(h, 1);
+        let (h, _) = st.generate_next_block_spending(
+            &other,
+            (nf, value),
+            to,
+            Zatoshis::const_from_u64(100_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let spend_only = st.scan_cached_blocks(h, 1);
+        assert_eq!(spend_only.received_orchard_note_count(), 0);
+        assert!(scanned_wallet_activity(&spend_only, &blocks, &mut reader));
+    }
 
     /// The 2022-23 spam window (`zcash-android-wallet-sdk`'s
     /// `SANDBLASTING_RANGE`), where the mobile byte budget comes from.

@@ -43,6 +43,7 @@
 //! names a delay; the account is skipped without traffic until it passes,
 //! then may retry at the same block. Such a retry visits only accounts whose
 //! service waits expired, so private content cannot unlock another pass.
+//! An interrupted retry stays due unless the service supplied a new delay.
 //! An account that cannot progress is held in memory
 //! for [`HOLD`] and skipped without traffic, as is a quarantined account.
 //! Software and hardware accounts recover from their stored birthday.
@@ -393,6 +394,8 @@ enum AccountOutcome {
     /// A failure, a rejection, or a withdrawal ended the account's passes for
     /// this run; it is not offered for promotion.
     Skipped,
+    /// A time slice ended between commits. Resume without promotion or warning.
+    Deferred,
     Stop(RunOutcome),
 }
 
@@ -437,6 +440,9 @@ pub(crate) async fn run<S: RecoverySource>(
     // Deleted accounts must not leave a deadline that restarts every poll.
     holds().retain(|(path, account), _| path != db_path || accounts.contains(account));
     let accounts = visiting_order(db_path, accounts, first);
+    let server = crate::wallet::pir_config::process_selection().generation();
+    let failed =
+        |account| super::payment_checks::Payment::Transparent.failed(db_path, account, server);
     let mut run = Run {
         db,
         db_path,
@@ -447,7 +453,7 @@ pub(crate) async fn run<S: RecoverySource>(
         should_exit,
         stats: RunStats::default(),
     };
-    for account in accounts {
+    for (index, &account) in accounts.iter().enumerate() {
         if should_exit() {
             return Ok(RunOutcome::Exited);
         }
@@ -463,26 +469,43 @@ pub(crate) async fn run<S: RecoverySource>(
         if schedule == RecoverySchedule::ServiceWait && !service_retry {
             continue;
         }
-        match run
+        let outcome = run
             .recover_account(account, (now + ACCOUNT_BUDGET).min(deadline))
-            .await?
+            .await
+            .inspect_err(|_| failed(account))?;
+        // A cancelled run or an expired time slice can interrupt settlement.
+        // Restore only a consumed retry and respect any newer service delay.
+        if service_retry
+            && matches!(
+                outcome,
+                AccountOutcome::Deferred | AccountOutcome::Stop(RunOutcome::Exited)
+            )
         {
+            holds()
+                .entry((db_path.to_owned(), account))
+                .or_default()
+                .not_before
+                .get_or_insert(now);
+        }
+        match outcome {
             AccountOutcome::Done => {
                 run.stats.accounts += 1;
                 if run.promote(account)? {
                     run.stats.promoted += 1;
                 }
             }
-            AccountOutcome::Skipped => run.stats.accounts += 1,
+            AccountOutcome::Deferred => run.stats.accounts += 1,
+            AccountOutcome::Skipped => {
+                failed(account);
+                run.stats.accounts += 1;
+            }
             AccountOutcome::Stop(outcome) => {
-                // Restore a consumed retry when cancellation interrupted it,
-                // but keep any newer delay the source reported before settlement.
-                if service_retry && matches!(outcome, RunOutcome::Exited) {
-                    holds()
-                        .entry((db_path.to_owned(), account))
-                        .or_default()
-                        .not_before
-                        .get_or_insert_with(clock);
+                if matches!(outcome, RunOutcome::SourceUnavailable) {
+                    // The service outage also prevented the remaining passes.
+                    // A live balance read excludes accounts already covered.
+                    for &missed in &accounts[index..] {
+                        failed(missed);
+                    }
                 }
                 return Ok(outcome);
             }
@@ -670,6 +693,7 @@ impl<S: RecoverySource> Run<'_, S> {
                                 "transparent ledger: account budget spent while settling; \
                                  the next run continues"
                             );
+                            return Ok(AccountOutcome::Deferred);
                         }
                         Ok(_) => log::warn!(
                             "transparent ledger: nothing to settle; skipping the account"

@@ -1451,13 +1451,13 @@ List<RouteBase> appDesktopOnboardingRoutes(Ref ref) => [
 /// Mirrors what go_router builds for a `builder:` route under a `MaterialApp`
 /// (`pageBuilderForMaterialApp`) in everything but the key — see
 /// [payloadScopedPageKey] for why the key has to widen.
-MaterialPage<void> _payloadKeyedDesktopPage(
+MaterialPage<Object?> _payloadKeyedDesktopPage(
   GoRouterState state, {
   required String? payloadId,
   required Widget child,
 }) {
   final key = payloadScopedPageKey(state, payloadId);
-  return MaterialPage<void>(
+  return MaterialPage<Object?>(
     key: key,
     name: state.name ?? state.path,
     arguments: <String, String>{
@@ -1755,7 +1755,7 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
           child: SendStatusScreen(args: args, ledgerReview: true),
         );
       }
-      return MaterialPage<void>(
+      return MaterialPage<Object?>(
         key: state.pageKey,
         name: state.name ?? state.path,
         restorationId: state.pageKey.value,

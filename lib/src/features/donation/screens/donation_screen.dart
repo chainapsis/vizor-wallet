@@ -26,6 +26,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../migration/providers/ironwood_migration_announcement_provider.dart';
+import '../../send/services/note_consolidation_service.dart';
 import '../../send/services/send_amount_conversion.dart';
 import '../../send/services/send_flow.dart';
 import '../../send/services/send_proving_key_warmup.dart';
@@ -240,7 +241,12 @@ class _DonationScreenState extends ConsumerState<DonationScreen> {
       });
     } catch (error) {
       if (!mounted || sequence != _validationSequence) return;
-      if (error.toString().toLowerCase().contains('insufficient')) {
+      final txLimit = parseTxLimitExceededError(error);
+      if (txLimit != null) {
+        setState(() {
+          _amountError = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+        });
+      } else if (error.toString().toLowerCase().contains('insufficient')) {
         setState(() {
           _amountError =
               context.l10n.sendInsufficientBalanceIncludingFeeShielded;

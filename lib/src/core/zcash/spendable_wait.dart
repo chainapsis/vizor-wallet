@@ -256,13 +256,14 @@ typedef ReceivedSpendableWait = ({
 ///
 /// A receipt still in the mempool is left to its pending row.
 Map<String, ReceivedSpendableWait> receivedSpendableWaits({
+  bool changeOnly = false,
   required PendingSpendable pending,
   required int scannedHeight,
   required BlockSpacing spacing,
 }) {
   final waits = <String, ReceivedSpendableWait>{};
   for (final (:entry, :blocks, :confirmations) in pending.at(scannedHeight)) {
-    if (entry.isChange || confirmations == 0) continue;
+    if (entry.isChange != changeOnly || confirmations == 0) continue;
     // A single receipt can have outputs in more than one pool.
     final prior = waits[entry.txidHex];
     if (prior != null &&
@@ -289,6 +290,7 @@ ReceivedSpendableWait? receivedSpendableWaitFor(
 ) => switch (transaction.txKind) {
   'received' ||
   'vault_deposit' ||
-  'vault_withdrawal' => waits[transaction.txidHex],
+  'vault_withdrawal' ||
+  'consolidation' => waits[transaction.txidHex],
   _ => null,
 };
