@@ -33,17 +33,17 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The whole flow with a ForgeBox ran on an iPhone on 2026-12-21: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
+The whole flow with a ForgeBox ran on an iPhone on 2026-12-22, with this build and firmware `3b95bb240`: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
 | Step | iPhone, 1 thread | iPhone, all cores | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
 | --- | --- | --- | --- | --- | --- |
-| Key switch validity proof, 2x2 | 204 ms, 29 ms | 157 ms, 27 ms | 260 ms, 48 ms | 161 ms, 35 ms | 269 ms, 41 ms |
-| Payment proof, 2x2 | 833 ms, 231 ms | 787 ms, 190 ms | 1.08 s, 329 ms | 749 ms, 197 ms | 972 ms, 177 ms |
-| Payment proof, 5x5 | 1.01 s, 269 ms | 935 ms, 230 ms | 1.29 s, 382 ms | 933 ms, 236 ms | 1.09 s, 209 ms |
+| Key switch validity proof, 2x2 | 204 ms, 29 ms | 157 ms, 31 ms | 260 ms, 48 ms | 161 ms, 35 ms | 269 ms, 41 ms |
+| Payment proof, 2x2 | 833 ms, 231 ms | 801 ms, 195 ms | 1.08 s, 329 ms | 749 ms, 197 ms | 972 ms, 177 ms |
+| Payment proof, 5x5 | 1.01 s, 269 ms | 908 ms, 207 ms | 1.29 s, 382 ms | 933 ms, 236 ms | 1.09 s, 209 ms |
 
 Every wallet makes the same payment proof, so Alice's payments take as long as the hardware wallet's. The Mac's payment times are medians of two or three runs, by both.
 
-The phone's times are single runs from before the two kinds of wallet shared one proof. That added about 1% to the hardware wallet's circuit, so the phone needs another run. Its key switch time to verify also leaves out the authorization proof, which the Mac's includes.
+The phone's times are single runs, and its payment times are the hardware wallet's. Alice's 5x5 took 799 ms and 196 ms there. The one-thread times are from 2026-12-21, before the two kinds of wallet shared one proof, which added about 1% to the hardware wallet's circuit. Their key switch time to verify also leaves out the authorization proof, which the others include.
 
 These are release builds. The Mac's times are from the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
 
@@ -90,27 +90,27 @@ The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypher
 - **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from halo2's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
 - **Prover key.** The key (265 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
 
-On a ForgeBox the whole flow ran on firmware `cfb5419ee`, before `C` committed to the public key itself and before every wallet shared one payment proof. This build hasn't run on one yet. That run covered pairing, the key switch, both 2x2 payments with the late note in between, and a 5x5 payment. The node accepted every transaction. Measured on that run:
+On 2026-12-22 the whole flow ran on a ForgeBox with firmware `3b95bb240` and an iPhone: pairing, the key switch, a 2x2 payment and a 5x5 payment. The node accepted every transaction. An earlier run on `cfb5419ee` also spent the late note. Measured on the newer run, except where the table says otherwise:
 
 | Step | Time |
 | --- | --- |
-| First unlock after flashing onto a new seed: build and store the key record (an earlier image) | 8.5 s, 5.9 s of it building the W375 key |
-| Each later unlock: read the record and check its MAC | 3.2 s: 1.4 s reading the seed, 1.8 s opening the record |
-| Pairing reply, restoring the key included | 1.9 s |
-| Key switch proof | 93.3 s: 1.6 s loading the key from flash, 7.5 s witness synthesis, 84.3 s proving |
-| Key switch, from showing the request to the reply's first frame | 3 min 49 s |
-| Scanning the key switch reply, the 60 KB proof | 4 min 31 s, against 2 min 23 s and 2 min 37 s on earlier runs |
-| Signing a payment, restoring the key included | 5.7 s for 2x2, 8.3 s for 5x5 |
-| A payment, from showing the request to the reply scanned | 52 to 59 s for 2x2, 1 min 11 s for 5x5 |
+| First unlock after flashing: build and store the key record | 10.1 s, 6.6 s of it building the W375 key |
+| Each later unlock: read the record and check its MAC (`cfb5419ee`) | 3.2 s: 1.4 s reading the seed, 1.8 s opening the record |
+| Pairing reply, restoring the key included | 1.8 s |
+| Key switch proof | 93.6 s: 1.6 s loading the key from flash, 7.5 s witness synthesis, 84.5 s proving |
+| Key switch, from showing the request to the reply's first frame | 4 min 22 s |
+| Scanning the key switch reply, the 60 KB proof | 4 min 27 s, reading 666 frames of at least 300. Earlier runs took from 2 min 23 s to 4 min 31 s |
+| Signing a payment, restoring the key included | 5.1 s for 2x2, 6.5 s for 5x5. `cfb5419ee` took 5.7 s and 8.1 to 8.3 s |
+| A payment, from showing the request to the reply scanned | 58 s for 2x2, 1 min 7 s for 5x5 |
 
 The prover used 34 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.85 MB free at its lowest.
 
 Earlier runs, on the same device:
 
-- **`acc6b409c`, before the prover walked its schedule once:** the proof took 113.8 s, 105 s of it proving. Opening the record took 1.0 s, the pairing reply 1.1 s and signing a 2x2 payment 4.6 s. Those three are still 0.8 to 1.1 s slower today. The cause isn't known. `zakura-pasta-curves` lacks the Cortex-M assembly that `pasta_curves` 0.6.3 has, but on an emulated Cortex-M4 that saves only about 11% of a scalar multiplication's instructions, which is too little to explain it alone.
+- **`acc6b409c`, before the prover walked its schedule once:** the proof took 113.8 s, 105 s of it proving. Opening the record took 1.0 s, the pairing reply 1.1 s and signing a 2x2 payment 4.6 s. Those three are still 0.5 to 0.8 s slower today. The cause isn't known. `zakura-pasta-curves` lacks the Cortex-M assembly that `pasta_curves` 0.6.3 has, but on an emulated Cortex-M4 that saves only about 11% of a scalar multiplication's instructions, which is too little to explain it alone.
 - **`df1644394`, without `uninline-portable` on `zakura-pasta-curves`:** opening the record took 25.7 s, signing a 2x2 payment 49 s and a 5x5 one 69.8 s. The compiler had inlined the field arithmetic, which this device runs very slowly. `rust/apps/zcash_hw_key/Cargo.toml` in the firmware turns the feature on.
 
-The wallet's proofs and the node's checks ran in the demo app's debug build on a Mac Studio.
+The wallet's proofs and the node's checks ran in the app's release build on the iPhone.
 
 ## Test
 
