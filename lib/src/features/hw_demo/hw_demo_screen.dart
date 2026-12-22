@@ -134,7 +134,11 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
                 if (_snapshot?['awaiting'] != 'device') break;
                 await _run('qr:$frame', 'Reading the Keystone reply');
               }
-              if (_snapshot?['awaiting'] != 'device' && dialog.mounted) {
+              // Captures overlap, so the first to finish has closed the scanner
+              // by the time the rest get here.
+              if (_snapshot?['awaiting'] != 'device' &&
+                  dialog.mounted &&
+                  (ModalRoute.of(dialog)?.isCurrent ?? false)) {
                 Navigator.of(dialog).pop();
               }
             },
