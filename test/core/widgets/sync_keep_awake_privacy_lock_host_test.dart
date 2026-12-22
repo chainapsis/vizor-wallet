@@ -362,9 +362,12 @@ void main() {
       swapCheck: check,
     );
 
+    final scan = _ringTicks(tester);
     notifier.emit(atTip(rust_sync.PaymentCheck.checking));
     await tester.pump();
-    // Compare the unrotated bounds, not the painter's transformed corners.
+    expect(_ringTicks(tester), scan);
+    expect(find.text('25%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 420));
     expect(tester.getRect(_checkingRing), ring);
     expect(tester.getRect(unlock), button);
     expect(tester.getCenter(find.text('Checking\nbalance…')), ring.center);
@@ -372,6 +375,28 @@ void main() {
     expect(find.text('Unlock to continue'), findsNothing);
     expect(_findAppIcon(AppIcons.shieldKeyhole), findsNothing);
     expect(find.text('Unlock Vizor'), findsOneWidget);
+
+    // At 25%, tick 23 was the last filled tick. Only the path from
+    // there to the advancing head should be lit after the handoff.
+    final growing = _ringTicks(tester);
+    expect(growing[22].length, closeTo(16, 0.01));
+    expect(growing[23].length, greaterThan(16));
+    expect(growing[34].length, greaterThan(27));
+    expect(growing[34].color, isNot(growing[22].color));
+    await tester.pump(const Duration(milliseconds: 580));
+    final full = _ringTicks(tester);
+    int lit(List<_RingTick> ticks) =>
+        ticks.where((tick) => tick.length > 16.01).length;
+    expect(lit(growing), lessThan(lit(full)));
+    expect(lit(full), inInclusiveRange(37, 38));
+    for (var i = 0; i < full.length; i++) {
+      expect((full[i].center - scan[i].center).distance, lessThan(0.001));
+    }
+    await tester.pump(const Duration(milliseconds: 2100));
+    final nextTurn = _ringTicks(tester);
+    for (var i = 0; i < full.length; i++) {
+      expect(nextTurn[i].length, closeTo(full[i].length, 0.001));
+    }
 
     notifier.emit(atTip(rust_sync.PaymentCheck.failed));
     await tester.pumpAndSettle();
@@ -382,7 +407,47 @@ void main() {
     expect(find.text('Sync Complete'), findsOneWidget);
   });
 
-  testWidgets('balance check rotation follows Reduce Motion while locked', (
+  testWidgets('ending a scan mid-tween hands off its visible frame once', (
+    tester,
+  ) async {
+    _setMobileViewport(tester);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final start = DateTime.utc(2026, 10, 12);
+    final notifier = FakeSyncNotifier(_sync(lastSyncStartedAt: start));
+    await tester.pumpWidget(_app(syncNotifier: notifier));
+    await _settleInitialSync(tester);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    notifier.emit(_sync(percentage: 0.99, lastSyncStartedAt: start));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('25%'), findsNothing);
+    expect(find.text('99%'), findsNothing);
+    final displayed = _ringTicks(tester);
+    notifier.emit(
+      SyncState(
+        percentage: 1,
+        isSyncComplete: true,
+        scannedHeight: 200,
+        chainTipHeight: 200,
+        transparentCheck: rust_sync.PaymentCheck.checking,
+      ),
+    );
+    await tester.pump();
+    expect(_ringTicks(tester), displayed);
+    await tester.pump(const Duration(milliseconds: 40));
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pump();
+    expect(find.textContaining('%'), findsNothing);
+    final frozen = _ringTicks(tester);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    expect(find.textContaining('%'), findsNothing);
+    expect(_ringTicks(tester), frozen);
+  });
+
+  testWidgets('direct balance check grows a trail and respects Reduce Motion', (
     tester,
   ) async {
     _setMobileViewport(tester);
@@ -391,20 +456,25 @@ void main() {
       _privacyScreenApp(mode: SyncKeepAwakePrivacyLockMode.checking),
     );
     await _settleInitialSync(tester);
-    final turns = tester.widget<RotationTransition>(_checkingRing).turns;
-    final start = turns.value;
+    expect(find.textContaining('%'), findsNothing);
+    final start = _ringTicks(tester);
+    expect(start[0].length, closeTo(28, 0.01));
+    expect(start.last.length, closeTo(16, 0.01));
     await tester.pump(const Duration(milliseconds: 525));
-    expect(turns.value, closeTo(start + 0.25, 0.001));
+    final moving = _ringTicks(tester);
+    expect(moving[16].length, greaterThan(27));
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
     await tester.pump();
-    final frozen = turns.value;
+    final frozen = _ringTicks(tester);
+    expect(frozen, moving);
     await tester.pump(const Duration(milliseconds: 525));
-    expect(turns.value, frozen);
+    expect(_ringTicks(tester), frozen);
     tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
     await tester.pump();
+    expect(_ringTicks(tester), frozen);
     await tester.pump(const Duration(milliseconds: 525));
-    expect(turns.value, isNot(frozen));
+    expect(_ringTicks(tester), isNot(frozen));
     await tester.tap(find.text('Unlock Vizor'));
     await tester.pumpAndSettle();
     expect(find.text('Checking balance…'), findsOneWidget);
@@ -2149,14 +2219,36 @@ SyncState _sync({
 Finder get _checkingRing =>
     find.byKey(const ValueKey('sync_keep_awake_privacy_checking'));
 
-Rect _ringRect(WidgetTester tester) => tester.getRect(
-  find.byWidgetPredicate(
-    (widget) =>
-        widget is CustomPaint &&
-        widget.painter.runtimeType.toString() ==
-            '_SyncKeepAwakeSegmentedRingPainter',
-  ),
+Finder get _ringPaint => find.byWidgetPredicate(
+  (widget) =>
+      widget is CustomPaint &&
+      widget.painter.runtimeType.toString() ==
+          '_SyncKeepAwakeSegmentedRingPainter',
 );
+
+Rect _ringRect(WidgetTester tester) => tester.getRect(_ringPaint);
+
+typedef _RingTick = ({Offset center, double length, Color color});
+
+List<_RingTick> _ringTicks(WidgetTester tester) {
+  final canvas = TestRecordingCanvas();
+  final box = tester.renderObject<RenderBox>(_ringPaint);
+  tester.widget<CustomPaint>(_ringPaint).painter!.paint(canvas, box.size);
+  final ticks = <_RingTick>[];
+  for (final call in canvas.invocations) {
+    final args = call.invocation.positionalArguments;
+    if (call.invocation.memberName != #drawLine) continue;
+    final a = args[0] as Offset;
+    final b = args[1] as Offset;
+    ticks.add((
+      center: box.localToGlobal((a + b) / 2),
+      length: (b - a).distance,
+      color: (args[2] as Paint).color,
+    ));
+  }
+  expect(ticks, hasLength(96));
+  return ticks;
+}
 
 /// Every line of the lockup's body and slowdown note lies within the inner
 /// ends of the ring's filled ticks (radius 122.5, less half their stroke),

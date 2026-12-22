@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -431,7 +432,7 @@ class _SyncKeepAwakeStatusScreen extends ConsumerWidget {
         success: false,
       ),
       SyncKeepAwakePrivacyLockMode.checking =>
-        const _SyncKeepAwakeBalanceCheck(),
+        const _SyncKeepAwakeDisplayProgressLockup(checking: true),
       SyncKeepAwakePrivacyLockMode.interrupted => _SyncKeepAwakeStatusLockup(
         iconName: AppIcons.warning,
         iconKey: const ValueKey('sync_keep_awake_privacy_interrupted_warning'),
@@ -544,18 +545,6 @@ class _SyncKeepAwakeStatusScreen extends ConsumerWidget {
       topGap: math.max(0, (availableHeight - stackHeight) / 2),
       logoToMainGap: logoToMainGap,
       mainToButtonGap: mainToButtonGap,
-    );
-  }
-}
-
-class _SyncKeepAwakeDisplayProgressLockup extends ConsumerWidget {
-  const _SyncKeepAwakeDisplayProgressLockup();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return _SyncKeepAwakeProgressLockup(
-      progress: ref.watch(syncDisplayPercentageProvider),
-      slowdown: ref.watch(syncScanSlowdownProvider),
     );
   }
 }
@@ -926,10 +915,63 @@ class _SyncKeepAwakeStatusLockup extends StatelessWidget {
   }
 }
 
-/// Payment discovery has no percentage. Rotate just the painted ticks so
-/// the label stays still and the scan's layout survives the transition.
+class _SyncKeepAwakeDisplayProgressLockup extends ConsumerStatefulWidget {
+  const _SyncKeepAwakeDisplayProgressLockup({this.checking = false});
+
+  final bool checking;
+
+  @override
+  ConsumerState<_SyncKeepAwakeDisplayProgressLockup> createState() =>
+      _SyncKeepAwakeDisplayProgressLockupState();
+}
+
+const _progressAnimationDuration = Duration(milliseconds: 420);
+
+class _SyncKeepAwakeDisplayProgressLockupState
+    extends ConsumerState<_SyncKeepAwakeDisplayProgressLockup> {
+  // The scan may end mid-tween. Hand off the last displayed frame, not the
+  // provider's next target (which may already be 100%).
+  _SyncKeepAwakeProgressLabel? _lastScan;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.checking) return _SyncKeepAwakeBalanceCheck(from: _lastScan);
+
+    final colors = context.colors;
+    final target = ref.watch(syncDisplayPercentageProvider).clamp(0.0, 1.0);
+    final slowdown = ref.watch(syncScanSlowdownProvider);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return SizedBox.square(
+      dimension: SyncKeepAwakePrivacyLockScreen._ringSize,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: target, end: target),
+        duration: reduceMotion ? Duration.zero : _progressAnimationDuration,
+        curve: Curves.easeOutCubic,
+        builder: (context, progress, _) {
+          final label = _SyncKeepAwakeProgressLabel(
+            progress: progress,
+            slowdown: slowdown,
+          );
+          _lastScan = label;
+          return CustomPaint(
+            painter: _SyncKeepAwakeSegmentedRingPainter(
+              progress: progress,
+              trackColor: colors.background.raised,
+              progressColor: colors.sync.lightSuccess,
+            ),
+            child: label,
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _SyncKeepAwakeBalanceCheck extends StatefulWidget {
-  const _SyncKeepAwakeBalanceCheck();
+  const _SyncKeepAwakeBalanceCheck({required this.from});
+
+  // Null when the lock opens directly on a balance check.
+  final _SyncKeepAwakeProgressLabel? from;
 
   @override
   State<_SyncKeepAwakeBalanceCheck> createState() =>
@@ -938,33 +980,67 @@ class _SyncKeepAwakeBalanceCheck extends StatefulWidget {
 
 class _SyncKeepAwakeBalanceCheckState extends State<_SyncKeepAwakeBalanceCheck>
     with SingleTickerProviderStateMixin {
-  late final _turns = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2100),
-    value: 1 / 6,
-  );
+  // Only the painter listens to the ongoing sweep. Keep elapsed time across
+  // turns so the trail grows once, and across Reduce Motion changes.
+  final _elapsed = ValueNotifier(Duration.zero);
+  Duration _offset = Duration.zero;
+  bool _skipHandoff = false;
+  late final _ticker = createTicker(_tick);
+
+  void _tick(Duration time) {
+    final fading = _fadingLabel;
+    _elapsed.value = _offset + time;
+    // After the text transition only the ring needs repainting.
+    if (fading) setState(() {});
+  }
+
+  bool get _fadingLabel =>
+      widget.from != null &&
+      !_skipHandoff &&
+      _elapsed.value < const Duration(milliseconds: 272);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (MediaQuery.disableAnimationsOf(context)) {
-      _turns.stop();
-    } else if (!_turns.isAnimating) {
-      _turns.repeat();
+      _ticker.stop();
+      // Skip the outgoing percentage permanently. A lock opened with
+      // Reduce Motion already enabled shows a static, fully grown trail.
+      _skipHandoff = true;
+      if (_elapsed.value == Duration.zero) {
+        _elapsed.value = const Duration(seconds: 1);
+      }
+    } else if (!_ticker.isActive) {
+      _offset = _elapsed.value;
+      _ticker.start();
     }
   }
 
   @override
   void dispose() {
-    _turns.dispose();
+    _ticker.dispose();
+    _elapsed.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = AppTypography.displayLarge.copyWith(
-      color: colors.text.accent,
+    final from = widget.from;
+    final ms = _elapsed.value.inMicroseconds / 1000;
+    final label = SizedBox(
+      width: 206,
+      height: 108,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          context.l10n.lockCheckingBalance('\n'),
+          semanticsLabel: context.l10n.syncCheckingBalance,
+          softWrap: false,
+          textAlign: TextAlign.center,
+          style: AppTypography.displayLarge.copyWith(color: colors.text.accent),
+        ),
+      ),
     );
     return SizedBox.square(
       dimension: SyncKeepAwakePrivacyLockScreen._ringSize,
@@ -972,45 +1048,46 @@ class _SyncKeepAwakeBalanceCheckState extends State<_SyncKeepAwakeBalanceCheck>
         alignment: Alignment.center,
         children: [
           Positioned.fill(
-            child: RotationTransition(
-              key: const ValueKey('sync_keep_awake_privacy_checking'),
-              turns: _turns,
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: _SyncKeepAwakeSegmentedRingPainter(
-                    progress: null,
-                    trackColor: colors.background.raised,
-                    progressColor: colors.sync.lightSuccess,
-                  ),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const ValueKey('sync_keep_awake_privacy_checking'),
+                painter: _SyncKeepAwakeSegmentedRingPainter(
+                  progress: from?.progress,
+                  checkingElapsed: _elapsed,
+                  skipHandoff: _skipHandoff,
+                  trackColor: colors.background.raised,
+                  progressColor: colors.sync.lightSuccess,
                 ),
               ),
             ),
           ),
-          // Fit both localized lines together inside the longest ticks.
-          SizedBox(
-            width: 206,
-            height: 108,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                context.l10n.lockCheckingBalance('\n'),
-                semanticsLabel: context.l10n.syncCheckingBalance,
-                softWrap: false,
-                textAlign: TextAlign.center,
-                style: style,
+          if (_fadingLabel && ms < 108)
+            Positioned.fill(
+              child: ExcludeSemantics(
+                child: Opacity(
+                  opacity: 1 - Curves.easeInOut.transform(ms / 108),
+                  child: from,
+                ),
               ),
             ),
-          ),
+          if (_fadingLabel)
+            Opacity(
+              opacity: Curves.easeOutCubic.transform(
+                ((ms - 92) / 180).clamp(0.0, 1.0),
+              ),
+              alwaysIncludeSemantics: true,
+              child: label,
+            )
+          else
+            label,
         ],
       ),
     );
   }
 }
 
-class _SyncKeepAwakeProgressLockup extends StatelessWidget {
-  const _SyncKeepAwakeProgressLockup({required this.progress, this.slowdown});
-
-  static const _progressAnimationDuration = Duration(milliseconds: 420);
+class _SyncKeepAwakeProgressLabel extends StatelessWidget {
+  const _SyncKeepAwakeProgressLabel({required this.progress, this.slowdown});
 
   /// Where the number's line starts inside the ring (Figma).
   static const _numberTop = 118.0;
@@ -1027,88 +1104,55 @@ class _SyncKeepAwakeProgressLockup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final targetProgress = progress.clamp(0.0, 1.0).toDouble();
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final slowdown = this.slowdown;
-    return SizedBox.square(
-      dimension: SyncKeepAwakePrivacyLockScreen._ringSize,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(begin: targetProgress, end: targetProgress),
-        // With animations reduced, the ring and number jump to each value.
-        duration: reduceMotion ? Duration.zero : _progressAnimationDuration,
-        curve: Curves.easeOutCubic,
-        builder: (context, animatedProgress, _) {
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _SyncKeepAwakeSegmentedRingPainter(
-                    progress: animatedProgress,
-                    trackColor: colors.background.raised,
-                    progressColor: colors.sync.lightSuccess,
-                  ),
+    return CustomSingleChildLayout(
+      delegate: const _SyncKeepAwakeLockupTextLayout(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${formatSyncStatusPercentage(progress)}%',
+            key: const ValueKey('sync_keep_awake_privacy_number'),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            softWrap: false,
+            style: withTabularFigures(
+              AppTypography.displayLarge,
+            ).copyWith(color: colors.text.accent),
+          ),
+          const SizedBox(height: _numberToBodyGap),
+          SizedBox(
+            width: SyncKeepAwakePrivacyLockScreen._bodyWidth,
+            child: Text(
+              context.l10n.lockSyncingMessage,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMediumStrong.copyWith(
+                color: colors.text.primary,
+              ),
+            ),
+          ),
+          if (slowdown != null) ...[
+            const SizedBox(height: _bodyToSlowdownGap),
+            SizedBox(
+              width: SyncKeepAwakePrivacyLockScreen._slowdownWidth,
+              child: Text(
+                _slowdownMessage(context.l10n, slowdown),
+                key: const ValueKey('sync_keep_awake_privacy_slowdown'),
+                textAlign: TextAlign.center,
+                style: AppTypography.bodySmall.copyWith(
+                  color: colors.text.secondary,
                 ),
               ),
-              // The number, then the body and the slowdown note in flow, so
-              // a larger text scale pushes the note down instead of drawing
-              // the two over each other.
-              Positioned.fill(
-                child: CustomSingleChildLayout(
-                  delegate: const _SyncKeepAwakeLockupTextLayout(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${formatSyncStatusPercentage(animatedProgress)}%',
-                        key: const ValueKey('sync_keep_awake_privacy_number'),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: withTabularFigures(
-                          AppTypography.displayLarge,
-                        ).copyWith(color: colors.text.accent),
-                      ),
-                      const SizedBox(height: _numberToBodyGap),
-                      SizedBox(
-                        width: SyncKeepAwakePrivacyLockScreen._bodyWidth,
-                        child: Text(
-                          context.l10n.lockSyncingMessage,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.bodyMediumStrong.copyWith(
-                            color: colors.text.primary,
-                          ),
-                        ),
-                      ),
-                      if (slowdown != null) ...[
-                        const SizedBox(height: _bodyToSlowdownGap),
-                        SizedBox(
-                          width: SyncKeepAwakePrivacyLockScreen._slowdownWidth,
-                          child: Text(
-                            _slowdownMessage(context.l10n, slowdown),
-                            key: const ValueKey(
-                              'sync_keep_awake_privacy_slowdown',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: colors.text.secondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
+            ),
+          ],
+        ],
       ),
     );
   }
 }
 
 /// Places the lockup's text at its Figma position, raised as far as a larger
-/// text scale would take it below [_SyncKeepAwakeProgressLockup._textBottom].
+/// text scale would take it below [_SyncKeepAwakeProgressLabel._textBottom].
 class _SyncKeepAwakeLockupTextLayout extends SingleChildLayoutDelegate {
   const _SyncKeepAwakeLockupTextLayout();
 
@@ -1119,8 +1163,8 @@ class _SyncKeepAwakeLockupTextLayout extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final top = math.min(
-      _SyncKeepAwakeProgressLockup._numberTop,
-      _SyncKeepAwakeProgressLockup._textBottom - childSize.height,
+      _SyncKeepAwakeProgressLabel._numberTop,
+      _SyncKeepAwakeProgressLabel._textBottom - childSize.height,
     );
     return Offset(0, math.max(0, top));
   }
@@ -1141,42 +1185,81 @@ String _slowdownMessage(AppLocalizations l10n, SyncScanSlowdown slowdown) =>
             : l10n.lockSyncSlowedPowerSaving,
     };
 
+/// Tick distances are measured along the fixed ring, clockwise from 12 o'clock.
+class _BalanceSweep {
+  _BalanceSweep(double? start, Duration elapsed, {required bool skipHandoff}) {
+    final ms = elapsed.inMicroseconds / 1000;
+    // Let the scan label start fading, then accelerate for 200 ms to one
+    // turn per 2.1 seconds. Integrate velocity so the head never jumps.
+    final t = math.max(0.0, ms - 72);
+    final travel = (t < 200 ? t * t / 400 : t - 100) * _segmentCount / 2100;
+    final origin = start == null ? 0 : math.max(0, start.floor() - 1);
+    head = origin + travel;
+    // Include the starting tick. No trail behind it until the first lap.
+    length = math.min(33.0, travel + 1);
+    mix = start == null || skipHandoff
+        ? 1
+        : Curves.easeOutCubic.transform(
+            (ms / _progressAnimationDuration.inMilliseconds).clamp(0.0, 1.0),
+          );
+  }
+
+  late final double head;
+  late final double length;
+  late final double mix;
+
+  double fill(int index, double previous) {
+    // Five ticks ahead of the crest ease in. Ticks behind it fade out.
+    final distance = (head - index + 5) % _segmentCount - 5;
+    final brightness = distance < 0
+        ? Curves.easeInOut.transform((distance + 5) / 5)
+        : distance >= length
+        ? 0.0
+        : math.pow(1 - distance / length, 1.25).toDouble();
+    return previous + (brightness - previous) * mix;
+  }
+}
+
+const _segmentCount = 96;
+
 class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
-  const _SyncKeepAwakeSegmentedRingPainter({
+  _SyncKeepAwakeSegmentedRingPainter({
+    this.checkingElapsed,
+    this.skipHandoff = false,
     required this.progress,
     required this.trackColor,
     required this.progressColor,
-  });
+  }) : super(repaint: checkingElapsed);
 
-  /// A null progress paints a fixed fading arc for the rotating balance check.
+  final ValueListenable<Duration>? checkingElapsed;
+  final bool skipHandoff;
   final double? progress;
   final Color trackColor;
   final Color progressColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const segmentCount = 96;
     const progressTickLength = 28.0;
     const trackTickLength = 16.0;
     const strokeWidth = 2.5;
-    final clampedProgress = progress?.clamp(0.0, 1.0).toDouble();
     final center = Offset(size.width / 2, size.height / 2);
     final tickCenterRadius =
         (size.shortestSide / 2) - (progressTickLength / 2) - 1;
-    final scaledProgress = clampedProgress == null
+    final scaledProgress = progress == null ? null : _segmentCount * progress!;
+    final elapsed = checkingElapsed?.value;
+    final sweep = elapsed == null
         ? null
-        : segmentCount * clampedProgress;
+        : _BalanceSweep(scaledProgress, elapsed, skipHandoff: skipHandoff);
     final trackPaint = Paint()
       ..color = trackColor
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
-    for (var index = 0; index < segmentCount; index++) {
-      final angle = (-math.pi / 2) + (math.pi * 2 * index / segmentCount);
+    for (var index = 0; index < _segmentCount; index++) {
+      final angle = (-math.pi / 2) + (math.pi * 2 * index / _segmentCount);
       final direction = Offset(math.cos(angle), math.sin(angle));
-      final segmentFill = scaledProgress == null
-          ? _sweepFill((segmentCount - index) % segmentCount)
-          : (scaledProgress - index).clamp(0.0, 1.0).toDouble();
+      final scanned = ((scaledProgress ?? 0.0) - index).clamp(0.0, 1.0);
+      final segmentFill = sweep?.fill(index, scanned) ?? scanned;
       final tickLength =
           trackTickLength +
           ((progressTickLength - trackTickLength) * segmentFill);
@@ -1190,16 +1273,11 @@ class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
     }
   }
 
-  // The brightest tick sits at 12 o'clock with a fading trail behind it.
-  static double _sweepFill(int distance) {
-    const trailTicks = 38;
-    if (distance >= trailTicks) return 0;
-    return math.pow(1 - distance / trailTicks, 1.25).toDouble();
-  }
-
   @override
   bool shouldRepaint(covariant _SyncKeepAwakeSegmentedRingPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
+    return oldDelegate.checkingElapsed != checkingElapsed ||
+        oldDelegate.skipHandoff != skipHandoff ||
+        oldDelegate.progress != progress ||
         oldDelegate.trackColor != trackColor ||
         oldDelegate.progressColor != progressColor;
   }
