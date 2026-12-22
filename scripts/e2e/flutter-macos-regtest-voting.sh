@@ -99,7 +99,7 @@ require_cmd jq
 require_cmd make
 require_cmd python3
 
-if [[ "${1:-}" != "--on-zebra" ]]; then
+if [[ "${1:-}" == "--build-deps" ]]; then
   mkdir -p "$DEPS_DIR" "$LOG_DIR" "$CONFIG_DIR" "$SHIM_DIR"
   fetch_exact_revision "$VOTE_SDK_URL" "$VOTE_SDK_REV" "$VOTE_SDK_DIR"
   fetch_exact_revision "$PIR_URL" "$PIR_REV" "$PIR_DIR"
@@ -108,7 +108,9 @@ if [[ "${1:-}" != "--on-zebra" ]]; then
   make -C "$VOTE_SDK_DIR" build-ffi build-voting-config
   cargo build --release --manifest-path "$PIR_DIR/Cargo.toml" \
     -p pir-export --features cli -p nf-server --features serve
-  exec "$ROOT_DIR/scripts/e2e/run-suite.sh" ironwood voting
+  exit 0
+elif [[ "${1:-}" != "--on-chain" ]]; then
+  exec "$ROOT_DIR/scripts/e2e/run-suite.sh" ironwood voting "$@"
 fi
 
 ACTIVATION_HEIGHT="${NU7_REGTEST_NU63_HEIGHT:?}"

@@ -94,7 +94,10 @@ pub fn ensure_regtest_up() {
 }
 
 pub fn prepare_ironwood_chain() -> u32 {
-    assert_eq!(std::env::var("VIZOR_E2E_BACKEND").as_deref(), Ok("zebra"));
+    assert!(matches!(
+        std::env::var("VIZOR_E2E_BACKEND").as_deref(),
+        Ok("zakura" | "zebra")
+    ));
     let activation = configure_upgrades();
     assert_eq!(
         current_tip_height(),

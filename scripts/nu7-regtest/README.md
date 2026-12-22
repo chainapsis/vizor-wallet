@@ -2,8 +2,10 @@
 
 A local Zebra 7.0.0 and lightwalletd v0.5.4 chain on which both NU6.3
 (Ironwood) and NU7 activate at controlled heights. The [pre-activation E2E
-fixtures](../e2e/README.md#pre-activation-ironwood-scenarios) use this same
-Zebra configuration in private projects with dynamic loopback ports.
+fixtures](../e2e/README.md#pre-activation-ironwood-scenarios) use private
+projects with dynamic loopback ports. Their wrappers default to Zebra
+and also accept `--backends zakura` or `--backends zakura,zebra`.
+The manual scripts below manage Zebra only.
 
 ```sh
 scripts/nu7-regtest/reset.sh

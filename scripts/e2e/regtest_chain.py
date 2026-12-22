@@ -239,7 +239,8 @@ class DualBackendFunder:
             wait_synced(self.port, self.lwd_port)
 
 
-def mine_empty_branch(backend, rpc_port, lwd_port, fork: int, target: int) -> None:
+def mine_empty_branch(backend, rpc_port, lwd_port, fork: int, target: int, *,
+                      ironwood_schedule=None) -> None:
     """Mine on an isolated node with the same block prefix and no mempool."""
     if not 0 < target - fork <= 101:
         raise ValueError("Invalid empty branch length")
@@ -252,7 +253,8 @@ def mine_empty_branch(backend, rpc_port, lwd_port, fork: int, target: int) -> No
 
     with tempfile.TemporaryDirectory(dir=ROOT / ".regtest-logs") as directory:
         with chain(backend, Path(directory),
-                   project=f"vizor-{uuid.uuid4().hex}-1", miner_only=True) as miner:
+                   project=f"vizor-{uuid.uuid4().hex}-1", miner_only=True,
+                   ironwood_schedule=ironwood_schedule) as miner:
             port = miner["VIZOR_E2E_RPC_PORT"]
             for height in range(1, fork + 1):
                 copy_block(rpc_port, port, height)
@@ -288,7 +290,7 @@ def restore_pending(port, raw):
     wait_for(lambda: set(raw) <= set(rpc(port, "getrawmempool")), "pending claims")
 
 
-def reorg_pending_claim(port, lwd_port, fork, txids):
+def reorg_pending_claim(backend, schedule, port, lwd_port, fork, txids):
     """Replace the empty tip while holding an unmined Rust Gift Card claim."""
     if fork != rpc(port, "getblockcount") - 1 or not txids:
         raise ValueError("Expected a one-block fork with a pending claim")
@@ -296,7 +298,7 @@ def reorg_pending_claim(port, lwd_port, fork, txids):
         raise ValueError("Claim is not pending before the reorg")
     old_hash = rpc(port, "getbestblockhash")
     raw = {txid: rpc(port, "getrawtransaction", txid, 0) for txid in txids}
-    mine_empty_branch(Zebra, port, lwd_port, fork, fork + 2)
+    mine_empty_branch(backend, port, lwd_port, fork, fork + 2, ironwood_schedule=schedule)
     if rpc(port, "getblockhash", fork + 1) == old_hash:
         raise RuntimeError("The previous tip was not replaced")
     restore_pending(port, raw)
@@ -350,10 +352,14 @@ class ActivationSchedule:
         return cls(heights["NU6.3"], heights.get("NU7", INACTIVE),
                    heights.get("NU8", INACTIVE), heights.get("PQ", INACTIVE))
 
-    def validate_backend(self, backend: str):
+    def validate_backend(self, backend: str, *, ironwood=False):
         # Neither pinned node fixture nor its funder enables Bonsai.
         if self.nu8 != INACTIVE:
             raise ValueError(f"{backend} does not support NU8/PQ in this fixture")
+        if ironwood:
+            if self.nu63 != 500 or not self.nu63 < self.nu7 < INACTIVE:
+                raise ValueError("Orchard signer requires NU6.3 at 500 and NU7 above 500")
+            return
         if backend == "zakura" and (self.nu63 != 2 or self.nu7 != INACTIVE):
             raise ValueError("Zakura funding requires NU6.3 at 2 and no NU7")
         if backend == "zebra" and not (250 <= self.nu63 < self.nu7 < INACTIVE):
@@ -375,7 +381,22 @@ class Zakura:
     lwd_service = "lightwalletd"
 
     @staticmethod
-    def start(compose, env, directory, *, miner_only=False):
+    def start(compose, env, directory, *, miner_only=False, schedule=None):
+        # Never inherit another run's mount, including for the common suite.
+        env.pop("ZAKURA_REGTEST_CONFIG", None)
+        env.pop("ZAKURA_REGTEST_LIGHTWALLETD_PORT", None)
+        if schedule is not None:
+            template = Zakura.compose_file.with_name("zakura.toml").read_text()
+            config = template.replace('"NU6.3" = 2\n',
+                                      f'"NU6.3" = {schedule.nu63}\nNU7 = {schedule.nu7}\n')
+            if miner_only:
+                # Zakura has no generatetoaddress. Give the fork a distinct coinbase.
+                config = config.replace(MINER_ADDRESS, "t27eWDgjFYJGVXmzrXeVjnb5J3uXDM9xH9v")
+            path = directory / "zakura.toml"
+            path.write_text(config)
+            if ActivationSchedule.from_node(path) != schedule:
+                raise ValueError("Generated Zakura activation heights differ from the requested schedule")
+            env["ZAKURA_REGTEST_CONFIG"] = str(path.resolve())
         compose("up", "-d", "zakura")
 
     @staticmethod
@@ -401,12 +422,13 @@ class Zebra:
     lwd_service = "zebra"
 
     @staticmethod
-    def start(compose, env, directory, *, miner_only=False):
+    def start(compose, env, directory, *, miner_only=False, schedule=None):
+        schedule = schedule or Zebra.schedule
         env.update(
             NU7_REGTEST_RUN_DIR=str(directory),
             NU7_REGTEST_ZEBRA_CONFIG=str(directory / "zebrad.toml"),
-            NU7_REGTEST_NU63_HEIGHT=str(Zebra.schedule.nu63),
-            NU7_REGTEST_NU7_HEIGHT=str(Zebra.schedule.nu7),
+            NU7_REGTEST_NU63_HEIGHT=str(schedule.nu63),
+            NU7_REGTEST_NU7_HEIGHT=str(schedule.nu7),
             NU7_REGTEST_RPC_PORT="0",
             NU7_REGTEST_LIGHTWALLETD_PORT="0",
         )
@@ -421,7 +443,7 @@ class Zebra:
             env=env,
             check=True,
         )
-        if ActivationSchedule.from_node(directory / "zebrad.toml") != Zebra.schedule:
+        if ActivationSchedule.from_node(directory / "zebrad.toml") != schedule:
             raise ValueError("Generated Zebra activation heights differ from the requested schedule")
         services = ["zebra"] if miner_only else ["zebra", "lightwalletd"]
         compose("up", "-d", *services)
@@ -461,10 +483,9 @@ def _require_unused_project(project: str, env: dict[str, str]) -> None:
 
 @contextmanager
 def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None,
-          miner_only: bool = False, pre_activation: bool = False):
-    if pre_activation and (backend is not Zebra or miner_only):
-        raise ValueError("Pre-activation tests require a full Zebra chain")
-    backend.schedule.validate_backend(backend.name)
+          miner_only: bool = False, ironwood_schedule: ActivationSchedule | None = None):
+    schedule = ironwood_schedule or backend.schedule
+    schedule.validate_backend(backend.name, ironwood=ironwood_schedule is not None)
     env = os.environ.copy()
     t = timings if timings is not None else {}
 
@@ -501,7 +522,7 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
 
     try:
         t0 = time.monotonic()
-        backend.start(compose, env, directory, miner_only=miner_only)
+        backend.start(compose, env, directory, miner_only=miner_only, schedule=ironwood_schedule)
         t["compose_up_s"] = round(time.monotonic() - t0, 3)
 
         t1 = time.monotonic()
@@ -514,9 +535,15 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             return
 
         t2 = time.monotonic()
-        if pre_activation:
+        if ironwood_schedule is not None:
+            upgrades = rpc(port, "getblockchaininfo")["upgrades"]
+            heights = {item["name"]: item["activationheight"] for item in upgrades.values()}
+            if (heights.get("NU6.3"), heights.get("NU7")) != (schedule.nu63, schedule.nu7):
+                raise RuntimeError(f"{backend.name} reported unexpected activation heights: {heights}")
             # Anchor birthday 2 before the offline signer creates Orchard notes.
             rpc(port, "generate", 2)
+            if backend is Zakura:
+                compose("up", "-d", "lightwalletd")
         else:
             backend.bootstrap(compose, port)
         t["chain_bootstrap_s"] = round(time.monotonic() - t2, 3)
@@ -530,7 +557,7 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             VIZOR_E2E_BACKEND=backend.name,
             VIZOR_E2E_RPC_PORT=port,
             VIZOR_E2E_LWD_PORT=lwd,
-            **backend.schedule.environment(),
+            **schedule.environment(),
         )
     finally:
         if up_attempted:
@@ -558,8 +585,11 @@ if __name__ == "__main__":
         case ["fund", address, amount]:
             for txid in backend.fund(port, address, int(amount)):
                 print(txid)
-        case ["reorg-pending", fork, *txids] if backend is Zebra:
-            reorg_pending_claim(port, os.environ["VIZOR_E2E_LWD_PORT"], int(fork), txids)
+        case ["reorg-pending", fork, *txids]:
+            schedule = ActivationSchedule(int(os.environ["VIZOR_E2E_NU63"]),
+                                          int(os.environ["VIZOR_E2E_NU7"]))
+            reorg_pending_claim(backend, schedule, port, os.environ["VIZOR_E2E_LWD_PORT"],
+                                int(fork), txids)
         case ["fund-exact", address, amount]:
             driver_port = int(os.environ["VIZOR_E2E_FUNDING_PORT"])
             req = Request(

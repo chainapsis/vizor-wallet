@@ -1,4 +1,4 @@
-"""Run pre-NU6.3 fixtures on a fresh Zebra chain. Invoked by run-suite.sh."""
+"""Run pre-NU6.3 fixtures on a private Zakura or Zebra chain. Invoked by run-suite.sh."""
 import argparse
 from contextlib import contextmanager
 from decimal import Decimal
@@ -14,7 +14,7 @@ import uuid
 
 from e2e_scenarios import FIRST_ACCOUNT_UA
 from nu7_regtest_driver import DriverHandler
-from regtest_chain import ROOT, Zebra, chain, rpc
+from regtest_chain import BACKENDS, ROOT, ActivationSchedule, Zebra, chain, rpc
 
 RUST_CASES = ("migration", "confirmation-timing", "gift-card-claim")
 
@@ -31,10 +31,10 @@ def build(name, *options):
 
 
 @contextmanager
-def driver(env, url, gift_binary, gift_db):
+def driver(env, url, gift_binary, gift_db, *, nu7=False):
     class Handler(DriverHandler):
         repo_root = ROOT
-        activate_through = "NU6.3"
+        activate_through = "NU7" if nu7 else "NU6.3"
         lightwalletd_url = url
         gift_funder_binary = gift_binary
         gift_funder_db = gift_db
@@ -58,24 +58,43 @@ def run_flutter(case, udid, env, gift_binary, private):
     port = env["VIZOR_E2E_RPC_PORT"]
     url = "http://127.0.0.1:" + env["VIZOR_E2E_LWD_PORT"]
     gift_db = None
+    nu7 = case == "migration-nu7"
     addresses = [FIRST_ACCOUNT_UA]
+    confirmations = "10"
+    amount = {"gift": 150_000_000, "restart": 123_000_000, "voting": 13_000_000}.get(case)
+    if nu7:
+        # 0.0105 ZEC clears only the NU7 fee gate.
+        value = Decimal(env.get("E2E_ORCHARD_FUNDING_AMOUNT") or "0.0105") * 100_000_000
+        if not value.is_finite() or value <= 0 or value != value.to_integral_value():
+            raise ValueError("Expected a positive ZEC amount with at most eight decimals")
+        amount = int(value)
+        confirmations = env.get("E2E_ORCHARD_FUNDING_CONFIRMATIONS") or "10"
+        count = int(env.get("E2E_ORCHARD_FUNDING_NOTE_COUNT") or 1)
+        if not 1 <= count <= 500:
+            raise ValueError("Expected between 1 and 500 Orchard notes")
+        if count > 1:
+            binary = build("regtest_wallet_addresses", "--manifest-path", "rust/Cargo.toml", "--example")
+            mnemonic = ("winter shiver fetch refuse absurd mail pistol eight market lounge manual "
+                        "roast miracle ethics found child scare curve congress renew salute pig better used")
+            addresses = json.loads(subprocess.check_output([binary, mnemonic, str(count)], env=env))[
+                "unifiedAddresses"]
     if case == "gift":
         gift_db = str(private / "funder.db")
         result = subprocess.check_output([gift_binary, "prepare", gift_db], env=env)
         addresses = json.loads(result)["addresses"]
         if len(addresses) != 3 or len(set(addresses)) != 3:
             raise ValueError("Gift onboarding needs three independent Orchard notes")
-    amount = {"gift": 150_000_000, "restart": 123_000_000, "voting": 13_000_000}[case]
     run("scripts/nu7-regtest/fund-orchard.py", "--funder", env["VIZOR_E2E_ORCHARD_FUNDER"],
-        "--amount-zatoshi", str(amount), "--confirmations", "10", *addresses)
+        "--amount-zatoshi", str(amount), "--confirmations", confirmations, *addresses)
     if case == "gift":
         run("scripts/nu7-regtest/mine.sh", str(int(activation) - rpc(port, "getblockcount")))
         if rpc(port, "getblockcount") != int(activation):
             raise RuntimeError("Gift onboarding requires an active Ironwood chain")
 
-    with driver(env, url, gift_binary, gift_db) as driver_url:
+    device = "macos" if case == "voting" else udid
+    with driver(env, url, gift_binary, gift_db, nu7=nu7) as driver_url:
         defines = {
-            "VIZOR_FORM_FACTOR": "desktop" if case == "voting" else "mobile",
+            "VIZOR_FORM_FACTOR": "desktop" if device == "macos" else "mobile",
             "ZCASH_DEFAULT_NETWORK": "regtest",
             "ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT": activation,
             "ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT": env["VIZOR_E2E_NU7"],
@@ -87,11 +106,21 @@ def run_flutter(case, udid, env, gift_binary, private):
         }
 
         def test(name, *args):
-            run("fvm", "flutter", "test", f"integration_test/regtest_{name}_test.dart",
-                "-d", "macos" if case == "voting" else udid, *args,
+            target = f"integration_test/regtest_{name}_test.dart"
+            if nu7:
+                target = env.get("E2E_TEST_FILE") or target
+            run("fvm", "flutter", "test", target, "-d", device, *args,
                 *(f"--dart-define={key}={value}" for key, value in defines.items()))
 
-        if case == "gift":
+        if nu7:
+            defines.update(ZCASH_E2E_ORCHARD_FUNDING_ZATOSHI=str(amount),
+                           ZCASH_E2E_ORCHARD_FUNDING_NOTE_COUNT=str(len(addresses)),
+                           ZCASH_E2E_ORCHARD_FUNDING_TX_COUNT="1",
+                           ZCASH_FAST_TESTNET_MIGRATION=env.get("E2E_FAST_TESTNET_MIGRATION", "false"))
+            if device == "macos":
+                defines["ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN"] = "true"
+            test("ironwood_migration" if device == "macos" else "mobile_ironwood_migration")
+        elif case == "gift":
             defines.update(VIZOR_PAYMENT_LINK_REGTEST_ENABLED="true",
                            VIZOR_DEEPLINK_BASE_URL=env.get("VIZOR_DEEPLINK_BASE_URL")
                            or "https://link-dev.vizor.cash")
@@ -112,10 +141,16 @@ def run_flutter(case, udid, env, gift_binary, private):
             test("voting_ironwood_setup")
     if case == "voting":
         # The snapshot, PIR export and voting app must all see the setup chain.
-        run("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-zebra")
+        run("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-chain")
 
 
-def execute(case, udid=None):
+def execute(case, udid=None, *, backend=Zebra):
+    nu7_height = 1000
+    if case == "migration-nu7":
+        nu7_height = int(os.getenv("NU7_REGTEST_NU7_HEIGHT") or 520)
+        udid = udid or os.getenv("FLUTTER_DEVICE") or "macos"
+    schedule = ActivationSchedule(nu63=500, nu7=nu7_height)
+    schedule.validate_backend(backend.name, ironwood=True)
     if case == "restart" and Decimal(os.getenv("E2E_ORCHARD_FUNDING_AMOUNT") or "1.23") != Decimal("1.23"):
         raise ValueError("The restart test asserts a balance of 1.23 ZEC")
     signer = build("regtest_orchard_funder", "--manifest-path",
@@ -130,11 +165,14 @@ def execute(case, udid=None):
     project = f"vizor-{uuid.uuid4().hex}-1"
     directory = ROOT / ".regtest-logs" / project
     directory.mkdir(mode=0o700, parents=True)
-    with chain(Zebra, directory, project=project, pre_activation=True) as endpoints:
+    print(f"[ironwood] {case} on {backend.name} ({directory})", flush=True)
+    with chain(backend, directory, project=project, ironwood_schedule=schedule) as endpoints:
         env = {**os.environ, **endpoints}
         env.update(COMPOSE_PROJECT_NAME=project, LIGHTWALLETD_HOST="127.0.0.1",
                    NU7_REGTEST_RUN_DIR=str(directory),
                    NU7_REGTEST_ZEBRA_CONFIG=str(directory / "zebrad.toml"),
+                   ZAKURA_REGTEST_CONFIG=str(directory / "zakura.toml"),
+                   ZAKURA_REGTEST_LIGHTWALLETD_PORT=endpoints["VIZOR_E2E_LWD_PORT"],
                    NU7_REGTEST_NU63_HEIGHT=endpoints["VIZOR_E2E_NU63"],
                    NU7_REGTEST_NU7_HEIGHT=endpoints["VIZOR_E2E_NU7"],
                    NU7_REGTEST_RPC_PORT=endpoints["VIZOR_E2E_RPC_PORT"],
@@ -150,11 +188,23 @@ def execute(case, udid=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("case", choices=(*RUST_CASES, "restart", "gift", "voting"))
+    parser.add_argument("case", choices=(*RUST_CASES, "restart", "gift", "voting", "migration-nu7"))
     parser.add_argument("--udid")
+    parser.add_argument("--backends", default=os.getenv("E2E_BACKENDS") or "zebra")
+    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
+    backends = list(dict.fromkeys(name.strip() for name in args.backends.split(",")))
+    if any(name not in BACKENDS for name in backends):
+        parser.error("--backends expects zakura, zebra or both separated by a comma")
+    if args.quiet:
+        os.nice(max(0, 10 - os.getpriority(os.PRIO_PROCESS, 0)))
+        os.environ.setdefault("CARGO_BUILD_JOBS", "2")
     if args.case in ("restart", "gift") and not args.udid:
         parser.error("iOS scenarios require a simulator --udid")
     os.chdir(ROOT)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    execute(args.case, args.udid)
+    if args.case == "voting":
+        # Build once, after applying --quiet and before starting either node.
+        subprocess.run(["scripts/e2e/flutter-macos-regtest-voting.sh", "--build-deps"], check=True)
+    for name in backends:
+        execute(args.case, args.udid, backend=BACKENDS[name])

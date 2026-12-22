@@ -21,9 +21,10 @@ class ZebraIronwoodTest(unittest.TestCase):
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         stack.enter_context(patch.object(runner, "ROOT", root))
         stack.enter_context(patch.object(runner, "build", side_effect=lambda name, *args: name))
+        self.schedule = regtest_chain.ActivationSchedule(500, 1000)
         self.chain = stack.enter_context(patch.object(runner, "chain"))
         self.chain.return_value.__enter__.return_value = dict(
-            runner.Zebra.schedule.environment(), VIZOR_E2E_BACKEND="zebra",
+            self.schedule.environment(), VIZOR_E2E_BACKEND="zebra",
             VIZOR_E2E_RPC_PORT="42111", VIZOR_E2E_LWD_PORT="42112")
         self.run = stack.enter_context(patch.object(subprocess, "run"))
 
@@ -35,12 +36,29 @@ class ZebraIronwoodTest(unittest.TestCase):
             with self.subTest(case=case):
                 runner.execute(case)
                 self.assertEqual(self.commands()[-1][0], "ironwood_regtest_" + case.replace("-", "_"))
-                self.assertTrue(self.chain.call_args.kwargs["pre_activation"])
+                self.assertEqual(self.chain.call_args.kwargs["ironwood_schedule"], self.schedule)
                 env = self.run.call_args.kwargs["env"]
                 self.assertEqual(env["NU7_REGTEST_RPC_PORT"], "42111")
                 self.assertEqual(env["NU7_REGTEST_LIGHTWALLETD_PORT"], "42112")
                 self.assertEqual(env["COMPOSE_PROJECT_NAME"], self.chain.call_args.kwargs["project"])
                 self.assertEqual(env["VIZOR_E2E_ORCHARD_FUNDER"], "regtest_orchard_funder")
+
+    def test_nu7_fee_fixture_passes_custom_heights_and_device(self):
+        endpoints = self.chain.return_value.__enter__.return_value
+        endpoints.update(VIZOR_E2E_BACKEND="zakura", VIZOR_E2E_NU7="525")
+        with patch.dict(os.environ, {"NU7_REGTEST_NU7_HEIGHT": "525", "E2E_TEST_FILE": "",
+                                     "E2E_ORCHARD_FUNDING_AMOUNT": "0.0105",
+                                     "E2E_ORCHARD_FUNDING_NOTE_COUNT": "1"}):
+            runner.execute("migration-nu7", backend=regtest_chain.Zakura, udid="macos")
+        self.assertIs(self.chain.call_args.args[0], regtest_chain.Zakura)
+        self.assertEqual(self.chain.call_args.kwargs["ironwood_schedule"],
+                         regtest_chain.ActivationSchedule(500, 525))
+        fund, app = self.commands()
+        self.assertIn("1050000", fund)
+        self.assertIn("integration_test/regtest_ironwood_migration_test.dart", app)
+        self.assertIn("--dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=525", app)
+        self.assertIn("--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true", app)
+        self.assertEqual(self.run.call_args.kwargs["env"]["VIZOR_E2E_BACKEND"], "zakura")
 
     def test_restart_preserves_install_and_uses_one_driver(self):
         runner.execute("restart", "sim-id")
@@ -75,7 +93,7 @@ class ZebraIronwoodTest(unittest.TestCase):
         self.assertIn("13000000", fund)
         self.assertIn("macos", setup)
         self.assertIn("--dart-define=VIZOR_FORM_FACTOR=desktop", setup)
-        self.assertEqual(vote, ("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-zebra"))
+        self.assertEqual(vote, ("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-chain"))
         env = self.run.call_args.kwargs["env"]
         self.assertIs(self.run.call_args_list[1].kwargs["env"], env)
         self.assertEqual(env["FLUTTER_DEVICE"], "sim-id")
@@ -85,19 +103,23 @@ class ZebraIronwoodTest(unittest.TestCase):
         with patch.object(regtest_chain, "rpc", side_effect=[508, ["tx"], "old", "raw", "new"]):
             with patch.object(regtest_chain, "mine_empty_branch") as mine:
                 with patch.object(regtest_chain, "restore_pending") as restore:
-                    regtest_chain.reorg_pending_claim("rpc", "lwd", 507, ["tx"])
-        mine.assert_called_once_with(runner.Zebra, "rpc", "lwd", 507, 509)
+                    regtest_chain.reorg_pending_claim(
+                        regtest_chain.Zakura, self.schedule, "rpc", "lwd", 507, ["tx"])
+        mine.assert_called_once_with(regtest_chain.Zakura, "rpc", "lwd", 507, 509,
+                                     ironwood_schedule=self.schedule)
         restore.assert_called_once_with("rpc", {"tx": "raw"})
 
     def test_reorg_rejects_missing_claim_before_starting_miner(self):
         with patch.object(regtest_chain, "rpc", side_effect=[508, ["other"]]):
             with patch.object(regtest_chain, "mine_empty_branch") as mine:
                 with self.assertRaisesRegex(ValueError, "not pending"):
-                    regtest_chain.reorg_pending_claim("rpc", "lwd", 507, ["tx"])
+                    regtest_chain.reorg_pending_claim(
+                        regtest_chain.Zakura, self.schedule, "rpc", "lwd", 507, ["tx"])
                 mine.assert_not_called()
 
     def test_reorg_rejects_an_extension_of_the_original_tip(self):
         with patch.object(regtest_chain, "rpc", side_effect=[508, ["tx"], "old", "raw", "old"]):
             with patch.object(regtest_chain, "mine_empty_branch"):
                 with self.assertRaisesRegex(RuntimeError, "not replaced"):
-                    regtest_chain.reorg_pending_claim("rpc", "lwd", 507, ["tx"])
+                    regtest_chain.reorg_pending_claim(
+                        regtest_chain.Zakura, self.schedule, "rpc", "lwd", 507, ["tx"])

@@ -442,12 +442,23 @@ class BackendContractTest(unittest.TestCase):
                 cmd.extend(["-f", configs / f"compose.{name}.yml", "config", "--format", "json"])
                 env = os.environ.copy()
                 env.pop("NU7_REGTEST_ZEBRA_CONFIG", None)
+                env.pop("ZAKURA_REGTEST_CONFIG", None)
+                env.pop("ZAKURA_REGTEST_LIGHTWALLETD_PORT", None)
                 services = json.loads(subprocess.check_output(cmd, env=env))["services"]
                 self.assertEqual(set(services), {service, "lightwalletd"})
                 mounts = {Path(v["source"]) for svc in services.values()
                           for v in svc.get("volumes", []) if v["type"] == "bind"}
                 for source in sources:
                     self.assertIn(root / source, mounts)
+                if name == "zakura":
+                    override = root / ".regtest-logs/private/zakura.toml"
+                    env.update(ZAKURA_REGTEST_CONFIG=str(override), ZAKURA_REGTEST_LIGHTWALLETD_PORT="43210")
+                    services = json.loads(subprocess.check_output(cmd, env=env))["services"]
+                    mount = services["zakura"]["volumes"][0]
+                    self.assertEqual(Path(mount["source"]), override)
+                    self.assertTrue(mount["read_only"])
+                    port = services["lightwalletd"]["ports"][0]
+                    self.assertEqual((port["host_ip"], str(port["published"])), ("127.0.0.1", "43210"))
 
 
 class SuiteResultTest(unittest.TestCase):
@@ -624,17 +635,46 @@ class ComposeOwnershipTest(unittest.TestCase):
                          ["up", "port", "up", "port", "logs", "down"])
         self.assertEqual(self.commands()[-1], ["down", "--volumes"])
 
-    def test_pre_activation_bootstraps_only_zebra_at_the_wallet_birthday(self):
-        with self.assertRaisesRegex(ValueError, "full Zebra"):
-            with regtest_chain.chain(regtest_chain.Zakura, self.directory,
-                                     project=self.project, pre_activation=True):
-                self.fail("Zakura activates at height two")
-        with patch.object(regtest_chain.Zebra, "start"), patch.object(regtest_chain.Zebra, "bootstrap") as boot:
-            with regtest_chain.chain(regtest_chain.Zebra, self.directory,
-                                     project=self.project, pre_activation=True) as endpoints:
-                self.assertEqual(endpoints["VIZOR_E2E_NU63"], "500")
-                regtest_chain.rpc.assert_called_with("23456", "generate", 2)
-            boot.assert_not_called()
+    def test_private_ironwood_schedule_bootstraps_both_backends_at_two(self):
+        schedule = regtest_chain.ActivationSchedule(500, 520)
+        upgrades = {"a": {"name": "NU6.3", "activationheight": 500},
+                    "b": {"name": "NU7", "activationheight": 520}}
+        for backend in regtest_chain.BACKENDS.values():
+            with self.subTest(name=backend.name), patch.object(backend, "start"), patch.object(backend, "bootstrap") as boot:
+                regtest_chain.rpc.side_effect = [0, {"upgrades": upgrades}, []]
+                with regtest_chain.chain(backend, self.directory, project=self.project,
+                                         ironwood_schedule=schedule) as endpoints:
+                    self.assertEqual(endpoints["VIZOR_E2E_NU63"], "500")
+                    self.assertEqual(endpoints["VIZOR_E2E_NU7"], "520")
+                    regtest_chain.rpc.assert_called_with("23456", "generate", 2)
+                boot.assert_not_called()
+
+    def test_signer_schedule_rejects_mismatched_daemon_before_mining(self):
+        regtest_chain.rpc.side_effect = [0, {"upgrades": {}}]
+        with self.assertRaisesRegex(RuntimeError, "unexpected activation heights"):
+            with regtest_chain.chain(regtest_chain.Zakura, self.directory, project=self.project,
+                                     ironwood_schedule=regtest_chain.ActivationSchedule(500, 520)):
+                self.fail("mismatched node reached the test")
+        self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+        self.assertEqual(regtest_chain.rpc.call_count, 2)
+
+    def test_zakura_config_is_private_and_fork_changes_only_coinbase(self):
+        env = {"ZAKURA_REGTEST_CONFIG": "stale", "ZAKURA_REGTEST_LIGHTWALLETD_PORT": "43210"}
+        node = regtest_chain.Zakura
+        node.start(lambda *args: None, env, self.directory)
+        self.assertEqual(env, {})
+        for miner in (False, True):
+            schedule = regtest_chain.ActivationSchedule(500, 1000)
+            node.start(lambda *args: None, env, self.directory, schedule=schedule, miner_only=miner)
+            config = Path(env["ZAKURA_REGTEST_CONFIG"])
+            self.assertEqual(config.parent, self.directory.resolve())
+            self.assertEqual(regtest_chain.ActivationSchedule.from_node(config), schedule)
+            self.assertEqual(regtest_chain.MINER_ADDRESS in config.read_text(), not miner)
+        self.assertEqual(node.schedule, regtest_chain.ActivationSchedule(2))
+        for schedule in (regtest_chain.ActivationSchedule(2), regtest_chain.ActivationSchedule(499, 520),
+                         regtest_chain.ActivationSchedule(500, 500)):
+            with self.assertRaisesRegex(ValueError, "Orchard signer"):
+                schedule.validate_backend("zakura", ironwood=True)
 
     def test_empty_branch_miner_never_bootstraps_or_starts_lightwalletd(self):
         with self.assertRaisesRegex(RuntimeError, "interrupted copy"):

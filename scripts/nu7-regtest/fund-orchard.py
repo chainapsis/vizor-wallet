@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Fund Orchard notes before NU6.3 on the Zebra NU7 regtest chain.
+"""Fund Orchard notes before NU6.3 on Zakura or Zebra regtest.
 
-Zebra has no wallet, so coinbase is mined to the offline signer in
+Coinbase is mined to the offline signer in
 rust/examples/regtest-orchard-funder, matured, and spent into Orchard. The total splits
 evenly across the given addresses, one note each, in one transaction.
 """
@@ -87,7 +87,11 @@ def main():
     # plus one per Orchard payment, padded to at least two Orchard actions.
     orchard_actions = max(2, len(addresses))
     for input_count in range(1, MAX_INPUTS + 1):
-        rpc("generatetoaddress", [1, miner])
+        if os.environ.get("VIZOR_E2E_BACKEND") == "zakura":
+            # The private node config pays the signer. Verify every output below.
+            rpc("generate", [1])
+        else:
+            rpc("generatetoaddress", [1, miner])
         source, source_value = coinbase_source(rpc("getblockcount"), miner)
         inputs.append(source)
         value += source_value

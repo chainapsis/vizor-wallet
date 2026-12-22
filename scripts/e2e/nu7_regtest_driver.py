@@ -110,10 +110,16 @@ class DriverHandler(BaseHTTPRequestHandler):
                 return
             if self.path in ("/lightwalletd/start", "/lightwalletd/stop") and self.env:
                 action = self.path.rsplit("/", 1)[1]
+                backend = self.env["VIZOR_E2E_BACKEND"]
+                command = [action]
+                if backend == "zakura" and action == "start":
+                    # Docker assigns a new ephemeral port on start. Recreate just
+                    # lightwalletd with its original host port and data volume.
+                    command = ["up", "-d", "--no-deps", "--force-recreate"]
                 with self.chain_operation_lock:
                     self.run_tool(["docker", "compose", "-p", self.env["COMPOSE_PROJECT_NAME"],
-                                  "-f", "docker/regtest/compose.zebra.yml", action, "lightwalletd"],
-                                 timeout=240)
+                                   "-f", f"docker/regtest/compose.{backend}.yml",
+                                   *command, "lightwalletd"], timeout=240)
                     if action == "start":
                         self.run_tool(["bash", "-c",
                                       "source scripts/nu7-regtest/lib.sh; wait_for_lightwalletd_tip"],

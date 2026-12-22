@@ -2,4 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-exec "$ROOT_DIR/scripts/e2e/run-suite.sh" ironwood "${1:-migration}"
+case "${1:-}" in
+  ""|--*) set -- migration "$@" ;;
+esac
+exec "$ROOT_DIR/scripts/e2e/run-suite.sh" ironwood "$@"

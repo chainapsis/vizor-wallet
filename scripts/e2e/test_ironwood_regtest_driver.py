@@ -20,9 +20,9 @@ SPEC.loader.exec_module(DRIVER)
 
 class GiftFundingTest(unittest.TestCase):
     @contextlib.contextmanager
-    def server(self, run_command):
+    def server(self, run_command, backend="zebra"):
         class Handler(DRIVER.DriverHandler):
-            env = {"COMPOSE_PROJECT_NAME": "vizor-case"}
+            env = {"COMPOSE_PROJECT_NAME": "vizor-case", "VIZOR_E2E_BACKEND": backend}
             repo_root = DRIVER_PATH.parent
             gift_funder_db = "/tmp/gift-funder.db"
             gift_funder_binary = "/tmp/regtest_gift_funder"
@@ -96,16 +96,18 @@ class GiftFundingTest(unittest.TestCase):
             calls.append(args)
             return "{}"
 
-        with self.server(command) as url:
-            for endpoint in ("/lightwalletd/stop", "/lightwalletd/start"):
-                with self.request(url.replace("/fund-confirmed", endpoint)) as response:
-                    self.assertEqual(response.status, 200)
-        self.assertEqual(calls[:2], [
-            ["docker", "compose", "-p", "vizor-case", "-f",
-             "docker/regtest/compose.zebra.yml", action, "lightwalletd"]
-            for action in ("stop", "start")
-        ])
-        self.assertIn("wait_for_lightwalletd_tip", calls[2][-1])
+        for backend in ("zakura", "zebra"):
+            calls.clear()
+            with self.server(command, backend) as url:
+                for endpoint in ("/lightwalletd/stop", "/lightwalletd/start"):
+                    with self.request(url.replace("/fund-confirmed", endpoint)) as response:
+                        self.assertEqual(response.status, 200)
+            compose = ["docker", "compose", "-p", "vizor-case", "-f",
+                       f"docker/regtest/compose.{backend}.yml"]
+            start = ["up", "-d", "--no-deps", "--force-recreate"] if backend == "zakura" else ["start"]
+            self.assertEqual(calls[0], [*compose, "stop", "lightwalletd"])
+            self.assertEqual(calls[1], [*compose, *start, "lightwalletd"])
+            self.assertIn("wait_for_lightwalletd_tip", calls[2][-1])
 
     def test_activation_stops_at_the_selected_upgrade(self):
         for name, height in [("NU6.3", 500), ("NU7", 1000)]:

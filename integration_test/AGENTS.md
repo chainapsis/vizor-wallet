@@ -48,7 +48,7 @@ See also [scripts/e2e/README.md](../scripts/e2e/README.md) for runner details an
 - **Platform coverage notes**:
   - Desktop-only scenarios today: custom-endpoint privacy (no mobile endpoint settings UI), mempool during-sync / expiry variants, payment-request round trip, payment-URI locked-send, Gift Card restart/reorg recovery.
   - Mobile Gift Card round trip drives **Redeem a card → Paste card link** (universal-link claiming requires a publicly reachable HTTPS origin). Mobile payment-URI send injects `onUris` over `com.zcash.wallet/payment_uri`.
-  - Ironwood NU6.3→NU7 migration, mobile Ironwood restart/gift-onboarding, and voting suites run on isolated Zebra chains (`scripts/e2e/zebra_ironwood.py`, `scripts/nu7-regtest/`).
+  - Ironwood NU6.3→NU7 migration, mobile Ironwood restart/gift-onboarding, and voting suites run on private Zakura or Zebra chains (`scripts/e2e/zebra_ironwood.py`, `scripts/nu7-regtest/`). Standalone wrappers default to Zebra and accept `--backends zakura,zebra` for sequential runs. The pre-activation Orchard signer requires NU6.3 at 500.
 
 ## Validation Before Committing E2E Changes
 

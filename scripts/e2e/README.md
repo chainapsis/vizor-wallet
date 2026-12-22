@@ -40,16 +40,30 @@ have their own fixtures and are invoked separately.
 
 ### Pre-activation Ironwood scenarios
 
-These fixtures use Zebra because they need Orchard funds before NU6.3.
+Both Zakura 1.10.2 and Zebra support Orchard funding before NU6.3.
+The standalone wrappers below default to Zebra. Pass `--backends zakura`
+or set `E2E_BACKENDS=zakura` to select Zakura. For a sequential comparison
+pass `--backends zakura,zebra`. The first failing backend stops the wrapper.
+Use `--quiet` to reduce the priority of the runner and limit Cargo jobs.
+
 Each invocation starts a private Compose project at height 2 with dynamic
 loopback ports, funds the wallet with the offline Orchard signer, and
 removes the project and its volumes on exit. NU6.3 activates at 500 and
-NU7 at 1000. The separate NU7 fee regression uses 500 and 520.
+NU7 at 1000. The NU7 fee regression uses 500 and 520 by default and
+accepts `NU7_REGTEST_NU7_HEIGHT` above 500. The signer requires NU6.3 at 500.
+
+The runner writes a private node config for each project and checks the
+heights reported by RPC before funding. Zakura uses `generate` with the
+signer's miner address in `zakura.toml`. Zebra uses `generatetoaddress`.
+Both paths verify the actual coinbase outputs before signing. For direct
+Compose use, `ZAKURA_REGTEST_CONFIG` can point to an alternate TOML file.
+The common runner ignores inherited mount overrides and retains NU6.3 at 2.
 
 ```bash
 scripts/e2e/ironwood-regtest-migration.sh
 scripts/e2e/ironwood-regtest-migration.sh confirmation-timing
 scripts/e2e/ironwood-regtest-migration.sh gift-card-claim
+scripts/e2e/flutter-macos-ironwood-migration-nu7.sh --quiet --backends zakura,zebra
 scripts/e2e/flutter-ios-regtest-mobile-ironwood-background-restart.sh
 scripts/e2e/flutter-ios-regtest-mobile-gift-onboarding.sh
 scripts/e2e/flutter-macos-regtest-voting.sh
@@ -58,7 +72,7 @@ scripts/e2e/flutter-macos-regtest-voting.sh
 The iOS wrappers select a booted simulator with `SIMULATOR_UDID`. The restart
 test keeps the installation between phases. Set `E2E_MINE_BETWEEN_PHASES`
 to mine while the app is stopped. Voting builds its pinned vote-sdk and PIR
-dependencies before starting Zebra. Its macOS setup, snapshot export and
+dependencies before starting the node. Its macOS setup, snapshot export and
 desktop or mobile vote all use the same chain. Run voting wrappers serially
 because the auxiliary services share local ports and `.regtest-voting/`.
 
@@ -178,7 +192,7 @@ flag and deeplink URL. It uses a dedicated simulator unless `SIMULATOR_UDID`
 or `--ios-udid` selects a specific test simulator.
 
 The onboarding runner prepares three independent Orchard notes before
-activation. After activation the shared Zebra driver uses the Rust wallet
+activation. After activation the shared Ironwood driver uses the Rust wallet
 transaction builder to fund fresh external Gift addresses. The private
 funder DB is removed when the runner exits.
 

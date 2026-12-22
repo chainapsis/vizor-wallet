@@ -1,11 +1,11 @@
 services:
   zakura:
-    image: zakuracore/zakura@sha256:bf53c178e9549217fce7cfaa21efc85c478129ba6dc5307d55640514affeb0ac
+    image: zakuracore/zakura:1.10.2@sha256:e5e128082b2eaadd486fdd76651e3ed18f2b4cafa9a4a5efa7c938eab698215f
     command: ["zakurad", "start"]
     environment:
       CONFIG_FILE_PATH: /config/zakurad.toml
     volumes:
-      - ./zakura.toml:/config/zakurad.toml:ro
+      - ${ZAKURA_REGTEST_CONFIG:-./zakura.toml}:/config/zakurad.toml:ro
     ports:
       - "127.0.0.1::18232"
   lightwalletd:
@@ -18,7 +18,7 @@ services:
       "--log-file", "/dev/stdout"
     ]
     ports:
-      - "127.0.0.1::9067"
+      - "127.0.0.1:${ZAKURA_REGTEST_LIGHTWALLETD_PORT:-0}:9067"
     volumes:
       - lightwalletd-data:/var/lib/lightwalletd
 volumes:
