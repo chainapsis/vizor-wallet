@@ -68,12 +68,12 @@ void votingWalkthroughTests() {
             tester.element(option),
             alignment: .25,
           );
-          await tester.pumpAndSettle();
+          await tester.pump();
           await tester.tap(option);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 750));
-          await tester.pumpAndSettle();
         }
+        await tester.pumpAndSettle();
         expect(
           tester
               .widgetList<VotingProposalCard>(find.byType(VotingProposalCard))
