@@ -736,6 +736,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
         Mutex::new(ProposalStore {
             proposals: HashMap::new(),
             locks: HashMap::new(),
+            broadcasting: Default::default(),
             next_id: 1,
         })
     });
@@ -743,7 +744,42 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
     pub locks: HashMap<u64, StoredProposalLock>,
+    /// Proposals a [`ProposalBroadcast`] owns.
+    broadcasting: std::collections::HashSet<u64>,
     pub next_id: u64,
+}
+
+/// The right to submit a hardware-signed proposal and settle its inputs, held
+/// until the result is stored. A second submission is refused without cleanup,
+/// since the inputs belong to the first.
+pub(super) struct ProposalBroadcast(u64);
+
+impl ProposalBroadcast {
+    /// Claims `proposal_id` and returns its input lock.
+    pub(super) fn claim(
+        proposal_id: u64,
+        send_flow_id: &str,
+    ) -> Result<(Self, StoredProposalLock), String> {
+        let claimed = PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock error: {e}"))?
+            .broadcasting
+            .insert(proposal_id);
+        if !claimed {
+            return Err("Proposal broadcast already in progress".into());
+        }
+        let claim = Self(proposal_id);
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        Ok((claim, lock))
+    }
+}
+
+impl Drop for ProposalBroadcast {
+    fn drop(&mut self) {
+        if let Ok(mut store) = PROPOSAL_STORE.lock() {
+            store.broadcasting.remove(&self.0);
+        }
+    }
 }
 
 pub(super) fn consume_stored_proposal(

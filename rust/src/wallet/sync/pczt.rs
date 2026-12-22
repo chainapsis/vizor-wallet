@@ -1723,12 +1723,7 @@ async fn store_and_broadcast_pczts_for_proposal(
     spend_params_path: Option<&str>,
     output_params_path: Option<&str>,
 ) -> Result<StoreAndBroadcastPcztsResult, WalletFailure> {
-    let proposal_lock = match stored_proposal_lock(proposal_id, send_flow_id) {
-        Ok(lock) => lock,
-        Err(error) => {
-            return release_pczt_proposal_after_failure(proposal_id, send_flow_id, error);
-        }
-    };
+    let (_claim, proposal_lock) = super::ProposalBroadcast::claim(proposal_id, send_flow_id)?;
     if proposal_lock.db_path != db_path || proposal_lock.network != network {
         return release_pczt_proposal_after_failure(
             proposal_id,

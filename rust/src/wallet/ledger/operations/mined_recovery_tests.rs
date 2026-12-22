@@ -753,6 +753,37 @@ async fn cancelling_after_an_unsent_refusal_frees_the_input() {
     handle.abort();
 }
 
+/// A second submission of a proposal whose first is still running must not
+/// release the inputs the first is spending.
+#[tokio::test]
+async fn a_second_submission_leaves_the_first_ones_inputs_locked() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let proposal = SignedProposal::new(&wallet);
+    // Never answers, so the first submission stays open.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_url = format!("http://{}", silent.local_addr().unwrap());
+    let mut first = Box::pin(proposal.recover_batch(&wallet, &silent_url));
+    let wait = std::time::Duration::from_millis(200);
+    assert!(tokio::time::timeout(wait, &mut first).await.is_err());
+
+    // The transaction has expired at this tip, which releases its inputs.
+    let (url, service, handle) = server(1_000, 0).await;
+    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
+        panic!("only one submission may own the proposal");
+    };
+    assert!(error.message.contains("already in progress"), "{error}");
+    assert!(service.calls.lock().unwrap().is_empty());
+    proposal.assert_retained(&wallet, true);
+
+    drop(first);
+    let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+    assert_eq!(result.status, "expired");
+    proposal.assert_retained(&wallet, false);
+    handle.abort();
+}
+
 #[tokio::test]
 async fn partially_mined_batch_preserves_count_and_mined_row() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
