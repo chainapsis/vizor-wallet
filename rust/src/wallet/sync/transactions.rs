@@ -602,10 +602,9 @@ pub fn decrypt_and_store_transaction(
     mined_height: Option<u64>,
 ) -> Result<(), String> {
     use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
-    use zcash_primitives::transaction::Transaction;
     use zcash_protocol::consensus::BranchId;
 
-    let tx = Transaction::read(tx_bytes, BranchId::Sapling)
+    let tx = zcash_client_backend::data_api::read_history_transaction(tx_bytes, BranchId::Sapling)
         .map_err(|e| format!("Failed to read transaction: {e}"))?;
     let height = mined_height.map(|h| BlockHeight::from_u32(h as u32));
 
