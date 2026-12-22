@@ -267,6 +267,90 @@ void main() {
       expect(discarded, [BigInt.from(77), BigInt.from(88)]);
     });
 
+    testWidgets(
+      'Keystone stops at the target even with a stale continuation flag',
+      (tester) async {
+        final reductions = <int?>[];
+        final priors = <int>[];
+        await _pumpDialog(
+          tester,
+          hardwareSignerKind: HardwareSignerKind.keystone,
+          limitInfo: const TxLimitExceededInfo(
+            actionsRequired: 149,
+            actionsMax: 32,
+            bytesEstimated: 255300,
+            bytesMax: 240000,
+            consolidatable: true,
+            message: 'Too many notes.',
+          ),
+          service: _service(
+            loadStatus:
+                ({required accountUuid, requiredActionReduction}) async {
+                  reductions.add(requiredActionReduction);
+                  return _status(
+                    spendable: [149, 85, 25][priors.length],
+                    target: 32,
+                  );
+                },
+            prepareKeystoneRound:
+                ({
+                  required accountUuid,
+                  priorPendingOutputsCount = 0,
+                  targetNotesMax,
+                }) async {
+                  priors.add(priorPendingOutputsCount);
+                  return rust_sync.KeystoneConsolidationRoundResult(
+                    requestId: 'round-${priors.length}',
+                    poolName: 'ironwood',
+                    batchCount: 4,
+                    totalInputsCount: 64,
+                    totalOutputZatoshi: BigInt.from(6080000),
+                    totalFeeZatoshi: BigInt.from(320000),
+                    remainingSpendableNoteCount: priors.length == 1 ? 85 : 21,
+                    needsMoreRounds: priors.length == 1,
+                    urParts: const ['UR:ZCASH-SIGN-BATCH/TESTDATA'],
+                    messages: const [],
+                  );
+                },
+            proveKeystoneRound: ({required requestId}) async {},
+            completeKeystoneRound:
+                ({
+                  required accountUuid,
+                  required requestId,
+                  required responseCbor,
+                }) async => rust_sync.KeystoneConsolidationCompleteResult(
+                  txids: List.generate(4, (i) => '$requestId-$i'),
+                  status: 'broadcasted',
+                  broadcastedCount: 4,
+                  totalCount: 4,
+                  inputsConsolidatedCount: 64,
+                  // The first four outputs confirmed during the second scan.
+                  remainingSpendableNoteCount: priors.length == 1 ? 85 : 25,
+                  needsMoreRounds: true,
+                  needsMoreAfterConfirmation: false,
+                ),
+          ),
+          onScanKeystoneBatchResponse: () async => const [0xa1, 0x01],
+        );
+        await tester.pumpAndSettle();
+        for (var round = 0; round < 2; round++) {
+          await tester.tap(
+            find.byKey(const ValueKey('consolidate_confirm_button')),
+          );
+          await tester.pump();
+          await tester.pump();
+          await tester.tap(
+            find.byKey(const ValueKey('keystone_signing_primary_action')),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(priors, [0, 4]);
+        expect(reductions, [117, 57]);
+        expect(find.text('Waiting for confirmation'), findsOneWidget);
+        expect(find.text('Sign next batch'), findsNothing);
+      },
+    );
+
     testWidgets('Keystone multi-tx batch QR signing runs multi-round and discards on cancel/dispose', (tester) async {
       final seenPriors = <int>[];
       final provedIds = <String>[];

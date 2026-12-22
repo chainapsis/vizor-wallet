@@ -1027,21 +1027,24 @@ class _ConsolidateNotesDialogState
     }
 
     if (result.needsMoreRounds && result.broadcastedCount > 0) {
-      // Compare with the reservation, since an earlier round can confirm
-      // while this QR is being signed or broadcast.
-      _keystoneProgress = HardwareConsolidationProgress(
+      // The reservation and pending count refer to the same snapshot. Stop
+      // here if the target was met, even if the continuation flag is stale.
+      final progress = HardwareConsolidationProgress(
         targetNotesMax: _initialTargetNotesMax!,
         remainingSpendable: _reservedRemainingSpendable!,
         pendingOutputs: _priorPendingOutputsCount,
       );
-      setState(() {
-        _keystoneRound = null;
-        _keystoneError = null;
-        _needsMoreAfterConfirmation = false;
-        _stage = _DialogStage.loadingStatus;
-      });
-      await _loadStatus();
-      return;
+      if (progress.remainingReduction > 0) {
+        _keystoneProgress = progress;
+        setState(() {
+          _keystoneRound = null;
+          _keystoneError = null;
+          _needsMoreAfterConfirmation = false;
+          _stage = _DialogStage.loadingStatus;
+        });
+        await _loadStatus();
+        return;
+      }
     }
 
     setState(() {

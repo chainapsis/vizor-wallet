@@ -54,6 +54,18 @@ NoteConsolidationService _service({
 );
 
 void main() {
+  test('hardware consolidation never requests a negative reduction', () {
+    for (final target in [28, 29, 32]) {
+      final progress = HardwareConsolidationProgress(
+        targetNotesMax: target,
+        remainingSpendable: 21,
+        pendingOutputs: 8,
+      );
+      expect(progress.pendingFor(25), 4);
+      expect(progress.remainingReduction, target == 28 ? 1 : 0);
+    }
+  });
+
   test('expired Keystone signing requests tell the user to start over', () {
     expect(
       friendlyConsolidationError(testL10n, 'Hardware signing request expired before broadcast: txid=abc'),

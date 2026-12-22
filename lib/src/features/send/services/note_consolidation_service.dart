@@ -43,8 +43,10 @@ class HardwareConsolidationProgress {
   final int remainingSpendable;
   final int pendingOutputs;
 
-  int get remainingReduction =>
-      remainingSpendable + pendingOutputs - targetNotesMax;
+  int get remainingReduction {
+    final remaining = remainingSpendable + pendingOutputs - targetNotesMax;
+    return remaining > 0 ? remaining : 0;
+  }
 
   /// A prior output can become spendable while the signer is away. Count it
   /// exactly once. Other changes invalidate the quote and require a new plan.
