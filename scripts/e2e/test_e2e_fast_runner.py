@@ -216,8 +216,8 @@ class RunnerHelpersTest(unittest.TestCase):
         macos = [k for k in SCENARIOS if k.startswith("flutter.macos.")]
         ios = [k for k in SCENARIOS if k.startswith("flutter.ios.")]
         self.assertEqual(len(RUST_CASES), 13)
-        self.assertEqual(len(macos), 17)
-        self.assertEqual(len(ios), 8)
+        self.assertEqual(len(macos), 18)
+        self.assertEqual(len(ios), 9)
         for name, spec in SCENARIOS.items():
             expected_platform = "ios" if name.startswith("flutter.ios.") else "macos"
             self.assertEqual(spec.platform, expected_platform)

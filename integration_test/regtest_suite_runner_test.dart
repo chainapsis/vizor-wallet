@@ -20,6 +20,7 @@ import 'regtest_payment_uri_locked_send_test.dart';
 import 'regtest_payment_uri_send_test.dart';
 import 'regtest_shield_transparent_retry_test.dart';
 import 'regtest_shield_transparent_test.dart';
+import 'regtest_slow_height_fallback_test.dart';
 import 'regtest_sync_startup_stall_recovery_test.dart';
 import 'regtest_tex_send_test.dart';
 import 'support/desktop_regtest_flow.dart';
@@ -136,6 +137,14 @@ void main() {
       case 'flutter.macos.fallback-endpoint':
         await runRegtestFallbackEndpointTest(
           tester,
+          birthdayHeight: config.birthdayHeight,
+        );
+      case 'flutter.macos.slow-height-fallback':
+        await runRegtestSlowHeightFallbackTest(
+          tester,
+          unifiedAddress: (config.extra['unified_address'] as String? ?? '')
+              .trim(),
+          driverUrl: config.driverUrl,
           birthdayHeight: config.birthdayHeight,
         );
       case 'flutter.macos.custom-endpoint-no-fallback':

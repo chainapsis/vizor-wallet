@@ -197,6 +197,19 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         build_profile="no_lwd_override",
         extra_config=(("start_fallback_proxy_on_9067", True),),
     ),
+    "flutter.macos.slow-height-fallback": ScenarioSpec(
+        name="flutter.macos.slow-height-fallback",
+        legacy_test_file="integration_test/regtest_slow_height_fallback_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("All tests passed",),
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        uses_driver=True,
+        extra_config=(
+            ("start_fallback_proxy_on_9067", True),
+            ("unified_address", FIRST_ACCOUNT_UA),
+        ),
+    ),
     "flutter.macos.custom-endpoint-no-fallback": ScenarioSpec(
         name="flutter.macos.custom-endpoint-no-fallback",
         legacy_test_file="integration_test/regtest_custom_endpoint_no_fallback_test.dart",
@@ -279,6 +292,20 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         birthday_height=2,
         build_profile="no_lwd_override",
         extra_config=(("start_fallback_proxy_on_9067", True),),
+    ),
+    "flutter.ios.slow-height-fallback": ScenarioSpec(
+        name="flutter.ios.slow-height-fallback",
+        legacy_test_file="integration_test/regtest_mobile_slow_height_fallback_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("All tests passed",),
+        platform="ios",
+        birthday_height=2,
+        build_profile="no_lwd_override",
+        uses_driver=True,
+        extra_config=(
+            ("start_fallback_proxy_on_9067", True),
+            ("unified_address", FIRST_ACCOUNT_UA),
+        ),
     ),
 }
 

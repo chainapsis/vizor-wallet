@@ -11,6 +11,7 @@ import 'regtest_mobile_mempool_receive_test.dart';
 import 'regtest_mobile_multi_account_send_test.dart';
 import 'regtest_mobile_payment_link_round_trip_test.dart';
 import 'regtest_mobile_payment_uri_send_test.dart';
+import 'regtest_mobile_slow_height_fallback_test.dart';
 import 'support/e2e_runtime_config.dart';
 import 'support/mobile_regtest_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
@@ -76,6 +77,13 @@ void main() {
         await runRegtestMobilePaymentLinkRoundTripTest(tester);
       case 'flutter.ios.fallback-endpoint':
         await runRegtestMobileFallbackEndpointTest(tester);
+      case 'flutter.ios.slow-height-fallback':
+        await runRegtestMobileSlowHeightFallbackTest(
+          tester,
+          unifiedAddress: (config.extra['unified_address'] as String? ?? '')
+              .trim(),
+          driverUrl: config.driverUrl,
+        );
       default:
         fail(
           'Unknown or unsupported mobile E2E scenario "${config.scenario}".',
