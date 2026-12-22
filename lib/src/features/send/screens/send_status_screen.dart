@@ -211,6 +211,22 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
 
   Future<void> _exitStatus() async {
     if (!mounted || _ledgerPayment.owns(widget.args)) return;
+    if (widget.args.flowKind == SendFlowKind.consolidation &&
+        context.canPop()) {
+      if (_phase == _SendStatusPhase.sending) return;
+      if (!_proposalConsumed) {
+        await _discardProposalIfNeeded('SendStatus(consolidation-exit)');
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      }
+      ref.read(sendStatusRoutePayloadProvider.notifier).clear();
+      context.pop(switch (_phase) {
+        _SendStatusPhase.succeeded => SendBroadcastPhase.succeeded,
+        _SendStatusPhase.pendingBroadcast =>
+          SendBroadcastPhase.pendingBroadcast,
+        _ => SendBroadcastPhase.failed,
+      });
+      return;
+    }
     ref.read(sendStatusRoutePayloadProvider.notifier).clear();
     if (widget.args.flowKind == SendFlowKind.quantumSafeMoveIn ||
         widget.args.flowKind == SendFlowKind.quantumSafeMoveOut) {
@@ -465,7 +481,7 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
             _phase == _SendStatusPhase.pendingBroadcast) &&
         _txid != null;
 
-    return PopScope<void>(
+    return PopScope<Object?>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {

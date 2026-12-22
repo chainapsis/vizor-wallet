@@ -131,6 +131,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
             accountUuid: accountUuid,
             limitInfo: limitInfo,
             isHardware: isHardware,
+            progress: progress,
             service: service,
             onStartHardwareBatch: onStartHardwareBatch,
             presentation: ConsolidateNotesPresentation.desktopDialog,
