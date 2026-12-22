@@ -715,6 +715,12 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   String? _error;
   TxLimitExceededInfo? _txLimitExceeded;
   bool _isConsolidationSheetOpen = false;
+  SendReviewArgs? _unreleasedConsolidation;
+
+  bool get _sendBusy =>
+      _isConfirmingSend ||
+      _isConsolidationSheetOpen ||
+      _pendingCancellation != null;
 
   @override
   void initState() {
@@ -901,7 +907,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   // into `onPopInvokedWithResult` → [_handleBack] instead.
   bool get _routePopAllowed {
     if (_phase != _SendPhase.compose) return false;
-    if (_isConfirmingSend || _pendingCancellation != null) return false;
+    if (_sendBusy) return false;
     if (!widget.useRouteSteps && _step != _SendStep.recipient) return false;
     // Without an enclosing route (bare widgetbook renders) there is no way to
     // tell whether a pop would go anywhere, so keep the framework default.
@@ -1992,6 +1998,66 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     return context.l10n.sendAmountCtaEnterAmount;
   }
 
+  Future<bool> _releaseConsolidation(SendReviewArgs args) async {
+    final released = await discardSendProposal(
+      proposalId: args.proposalId,
+      sendFlowId: args.sendFlowId,
+      logContext: 'MobileSend(consolidation-hardware-cleanup)',
+      syncNotifier: _syncNotifier,
+      accountUuid: args.proposalAccountUuid,
+    );
+    _unreleasedConsolidation = released ? null : args;
+    if (!released && mounted) {
+      showAppToast(
+        context,
+        context.l10n.commonCancellationFailed,
+        iconName: AppIcons.warning,
+        tone: AppToastTone.destructive,
+      );
+    }
+    return released;
+  }
+
+  Future<bool> _confirmConsolidationRetry(String message) async {
+    final l10n = context.l10n;
+    return await showAppMobileSheet<bool>(
+          context: context,
+          builder: (sheetContext) {
+            final navigator = Navigator.of(sheetContext);
+            return MobileModalScaffold(
+              title: l10n.sendConsolidateStatusFailed,
+              onClose: () => navigator.pop(false),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    message,
+                    style: AppTypography.bodyMedium.copyWith(
+                      color: sheetContext.colors.text.secondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton(
+                    key: const ValueKey('consolidation_retry'),
+                    onPressed: () => navigator.pop(true),
+                    child: Text(l10n.commonRetry),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(
+                    key: const ValueKey('consolidation_abandon'),
+                    variant: AppButtonVariant.ghost,
+                    onPressed: () => navigator.pop(false),
+                    child: Text(l10n.commonCancel),
+                  ),
+                ],
+              ),
+            );
+          },
+        ) ==
+        true;
+  }
+
   Future<void> _openConsolidateNotesSheet(TxLimitExceededInfo limitInfo) async {
     if (_isConsolidationSheetOpen) return;
     final accountUuid = _activeAccountUuid;
@@ -1999,17 +2065,23 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final l10n = context.l10n;
     // Confirmation can launch this sheet without awaiting it. Own a distinct
     // hold through signing, broadcast and any asynchronous proposal cleanup.
-    final lease = _externalActionGuard.acquire();
-    _isConsolidationSheetOpen = true;
     final hardwareSignerKind = _activeHardwareSignerKind;
     final isHardware = hardwareSignerKind != null;
+    final lease = _externalActionGuard.acquire();
+    setState(() => _isConsolidationSheetOpen = true);
     ({
       rust_sync.ConsolidationBatchProposalResult proposal,
       SendReviewArgs reviewArgs,
-    })? hardwareHandoff;
+    })?
+    hardwareHandoff;
 
     late final ConsolidateNotesModalOutcome outcome;
     try {
+      final outstanding = _unreleasedConsolidation;
+      if (outstanding != null && !await _releaseConsolidation(outstanding)) {
+        return;
+      }
+      if (!mounted || _activeAccountUuid != accountUuid) return;
       outcome = await showConsolidateNotesModal(
         context: context,
         accountUuid: accountUuid,
@@ -2057,9 +2129,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         final reviewArgs = handoff.reviewArgs;
         final proposal = handoff.proposal;
         var proposalConsumed = false;
-        var keepRetainedForRetry = false;
         try {
-          if (!mounted) return;
+          if (!mounted || _activeAccountUuid != accountUuid) return;
           LedgerBroadcastArgs? ledgerArgs;
           KeystoneBroadcastArgs? keystoneArgs;
           if (hardwareSignerKind == HardwareSignerKind.ledger) {
@@ -2077,16 +2148,32 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           }
           if (!mounted) return;
 
-          final broadcast = await runSendBroadcast(
-            ref: ref,
-            l10n: l10n,
-            args: reviewArgs,
-            ledger: ledgerArgs,
-            keystone: keystoneArgs,
-            confirmSaplingParamsDownload: () async => false,
-          );
-          proposalConsumed = broadcast.proposalConsumed;
-          keepRetainedForRetry = broadcast.canRetryBroadcast;
+          final runner = ref.read(consolidationBroadcastProvider);
+          bool stale() => !mounted || _activeAccountUuid != accountUuid;
+          SendBroadcastOutcome broadcast;
+          while (true) {
+            if (stale()) return;
+            broadcast = await runner(
+              ref: ref,
+              l10n: l10n,
+              args: reviewArgs,
+              ledger: ledgerArgs,
+              keystone: keystoneArgs,
+              confirmSaplingParamsDownload: () async => false,
+              shouldAbort: () async => stale(),
+            );
+            proposalConsumed = broadcast.proposalConsumed;
+            if (stale()) return;
+            if (!broadcast.canRetryBroadcast || keystoneArgs == null) break;
+            // Rust retained this signed batch. Never propose or sign a
+            // replacement while it is awaiting an explicit retry decision.
+            if (!await _confirmConsolidationRetry(
+              broadcast.error ?? l10n.sendStatusRetryAfterSync,
+            )) {
+              return;
+            }
+            keystoneArgs = keystoneArgs.forRecoveryRetry();
+          }
           if (!mounted) return;
 
           switch (broadcast.phase) {
@@ -2145,20 +2232,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
               return;
           }
         } finally {
-          if (!proposalConsumed && !keepRetainedForRetry) {
-            final released = await discardSendProposal(
-              proposalId: reviewArgs.proposalId,
-              sendFlowId: reviewArgs.sendFlowId,
-              logContext: 'MobileSend(consolidation-hardware-cleanup)',
-              syncNotifier: _syncNotifier,
-              accountUuid: accountUuid,
-            );
-            if (!released) {
-              log(
-                'MobileSend: consolidation proposal cleanup did not confirm release',
-              );
-            }
-          }
+          if (!proposalConsumed) await _releaseConsolidation(reviewArgs);
         }
       }
 
@@ -2192,7 +2266,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         }
       }
     } finally {
-      _isConsolidationSheetOpen = false;
+      if (mounted) setState(() => _isConsolidationSheetOpen = false);
       lease.release();
     }
   }
@@ -2809,7 +2883,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   }
 
   void _cancelSend() {
-    if (_isConfirmingSend || _pendingCancellation != null) return;
+    if (_sendBusy) return;
     if (_isDonation) {
       context.go('/settings');
       return;
@@ -2822,7 +2896,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   }
 
   void _handleBack() {
-    if (_isConfirmingSend || _pendingCancellation != null) return;
+    if (_sendBusy) return;
     switch (_phase) {
       case _SendPhase.failed:
         setState(() => _phase = _SendPhase.compose);
@@ -3083,7 +3157,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     };
 
     return MobileSidebarExitScope(
-      canNavigate: !_isConfirmingSend && _pendingCancellation == null,
+      canNavigate: !_sendBusy,
       child: PopScope<void>(
         canPop: _routePopAllowed,
         onPopInvokedWithResult: (didPop, _) {
@@ -3100,12 +3174,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                     children: [
                       MobileTopNav.back(
                         title: title,
-                        onBack:
-                            _isConfirmingSend || _pendingCancellation != null
-                            ? null
-                            : _handleBack,
+                        onBack: _sendBusy ? null : _handleBack,
                       ),
-                      Expanded(child: body),
+                      Expanded(
+                        child: AbsorbPointer(
+                          absorbing: _isConsolidationSheetOpen,
+                          child: body,
+                        ),
+                      ),
                     ],
                   ),
                 ),

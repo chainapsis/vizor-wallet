@@ -845,6 +845,8 @@ Widget _sendFlowRouterApp({
   FutureOr<Map<String, AccountInfo>> ownAccounts = const {},
   AccountNotifier Function()? accountNotifier,
   SyncNotifier Function()? syncNotifier,
+  NoteConsolidationService? consolidationService,
+  Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)? broadcast,
   MobileSendFeeEstimator? estimateFee,
   String? initialMemo,
   bool preserveInitialMemoWhitespace = false,
@@ -979,11 +981,27 @@ Widget _sendFlowRouterApp({
       // that the test decides when — and with what — it pops.
       GoRoute(
         path: '/send/keystone-sign',
-        builder: (context, _) => TextButton(
-          key: const ValueKey('mobile_send_keystone_cancel'),
-          onPressed: () => context.pop(),
-          child: const Text('keystone sign'),
-        ),
+        builder: (context, state) => broadcast != null
+            ? TextButton(
+                key: const ValueKey('sign_consolidation'),
+                onPressed: () => context.pop(
+                  KeystoneBroadcastArgs(
+                    reviewArgs: state.extra! as SendReviewArgs,
+                    pcztWithProofs: const [
+                      [1],
+                    ],
+                    pcztWithSignatures: const [
+                      [2],
+                    ],
+                  ),
+                ),
+                child: const Text('Sign'),
+              )
+            : TextButton(
+                key: const ValueKey('mobile_send_keystone_cancel'),
+                onPressed: () => context.pop(),
+                child: const Text('keystone sign'),
+              ),
       ),
       GoRoute(
         path: '/send/ledger-sign',
@@ -997,6 +1015,22 @@ Widget _sendFlowRouterApp({
   );
   return ProviderScope(
     overrides: [
+      if (consolidationService != null)
+        noteConsolidationServiceProvider.overrideWithValue(
+          consolidationService,
+        ),
+      if (broadcast != null)
+        consolidationBroadcastProvider.overrideWithValue(
+          ({
+            required ref,
+            required l10n,
+            required args,
+            keystone,
+            ledger,
+            required confirmSaplingParamsDownload,
+            shouldAbort,
+          }) => broadcast(keystone!),
+        ),
       if (initialFundingPool == 'quantum_safe_only')
         postQuantumActiveProvider.overrideWithValue(true),
       if (accountNotifier != null)
@@ -2985,6 +3019,71 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(_proposeCalls, 0);
   });
+
+  for (final retry in [true, false]) {
+    testWidgets(
+      'Keystone consolidation retains the signed batch until retry=$retry',
+      (tester) async {
+        final attempts = <KeystoneBroadcastArgs>[];
+        final first = Completer<SendBroadcastOutcome>();
+        final proposals = <(int?, int)>[];
+        await tester.pumpWidget(
+          _hardwareConsolidationApp(
+            proposals: proposals,
+            broadcast: (args) async {
+              attempts.add(args);
+              if (attempts.length == 1) return first.future;
+              return const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.succeeded,
+                proposalConsumed: true,
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(MobileSendScreen)),
+        );
+        bool blocked() => container
+            .read(externalActionGuardProvider)
+            .blocks(ExternalAction.paymentRequest);
+        await _signConsolidation(tester);
+        expect(blocked(), isTrue);
+        first.complete(
+          const SendBroadcastOutcome(
+            phase: SendBroadcastPhase.failed,
+            proposalConsumed: false,
+            canRetryBroadcast: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(blocked(), isTrue);
+        expect(_discardCalls, 0);
+        await tester.tap(
+          find.byKey(
+            ValueKey(retry ? 'consolidation_retry' : 'consolidation_abandon'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(blocked(), isFalse);
+        expect(proposals, [(32, 0)]);
+        expect(attempts.length, retry ? 2 : 1);
+        expect(_discardCalls, retry ? 0 : 1);
+        if (retry) {
+          expect(attempts.last.isRecoveryRetry, isTrue);
+          expect(attempts.last.reviewArgs, same(attempts.first.reviewArgs));
+          expect(
+            attempts.last.pcztWithSignatures,
+            same(attempts.first.pcztWithSignatures),
+          );
+          expect(
+            attempts.last.pcztWithProofs,
+            same(attempts.first.pcztWithProofs),
+          );
+        }
+      },
+    );
+  }
 
   testWidgets(
     'consolidation holds incoming payments across the async batch and releases on exit',
@@ -6902,6 +7001,107 @@ void main() {
 
 AppButton _confirmButton(WidgetTester tester) =>
     tester.widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')));
+
+Future<void> _signConsolidation(WidgetTester tester) async {
+  for (final key in [
+    'mobile_send_confirm',
+    'consolidate_confirm_button',
+    'sign_consolidation',
+  ]) {
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+  }
+}
+
+Widget _hardwareConsolidationApp({
+  required List<(int?, int)> proposals,
+  required Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)
+  broadcast,
+}) => _sendFlowRouterApp(
+  initialLocation: '/send/review',
+  initialReviewDraft: MobileSendReviewDraftArgs(
+    sendFlowId: 'hardware-consolidation',
+    recipient: _shieldedAddress,
+    addressType: 'unified',
+    amountText: '1.5',
+    feeZatoshi: BigInt.from(10000),
+  ),
+  accountState: const AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account-1',
+        name: 'Keystone',
+        order: 0,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.keystone,
+      ),
+    ],
+    activeAccountUuid: 'account-1',
+    activeAddress: 'u1activeaddress',
+  ),
+  estimateFee:
+      ({
+        required dbPath,
+        required network,
+        required accountUuid,
+        required toAddress,
+        required amountZatoshi,
+        memo,
+      }) async => throw StateError(
+        'TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:'
+        'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions',
+      ),
+  broadcast: broadcast,
+  consolidationService: NoteConsolidationService(
+    loadStatus: ({required accountUuid, int? requiredActionReduction}) async {
+      final count = 63 - 16 * proposals.length;
+      final target = (count - (requiredActionReduction ?? 0)).clamp(1, 32);
+      final batches = ((count - target) / 15).ceil();
+      return NoteConsolidationStatus(
+        spendableNoteCount: count,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: count,
+        txActionsCountMax: 32,
+        targetNotesMax: target,
+        maxInputsPerBatch: 16,
+        batchesNeededCount: batches,
+        notesToConsolidateCount: batches * 16,
+        estimatedTotalFeeZatoshi: BigInt.from(80000 * batches),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      );
+    },
+    proposeBatch:
+        ({
+          required accountUuid,
+          required sendFlowId,
+          int priorPendingOutputsCount = 0,
+          int? targetNotesMax,
+        }) async {
+          proposals.add((targetNotesMax, priorPendingOutputsCount));
+          final remaining = 63 - 16 * proposals.length;
+          return ConsolidationBatchProposalResult(
+            proposalId: BigInt.from(proposals.length),
+            poolName: 'ironwood',
+            inputsCount: 16,
+            outputZatoshi: BigInt.from(1000000),
+            feeZatoshi: BigInt.from(80000),
+            remainingSpendableNoteCount: remaining,
+            needsMoreBatches:
+                remaining + priorPendingOutputsCount + 1 > targetNotesMax!,
+            needsMoreAfterConfirmation: false,
+          );
+        },
+    executeSoftwareBatch:
+        ({
+          required accountUuid,
+          int priorPendingOutputsCount = 0,
+          int? targetNotesMax,
+        }) => throw UnimplementedError(),
+    loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+    refreshAfterSend: () async {},
+  ),
+);
 
 Widget _cancelRecoveryApp(
   SyncNotifier sync, {

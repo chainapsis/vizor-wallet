@@ -15,7 +15,7 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../rust/api/wallet.dart' as rust_wallet;
-import 'send_flow.dart' show discardSendProposal;
+import 'send_flow.dart' show discardSendProposal, runSendBroadcast;
 
 /// Prefix emitted by Rust when a transaction proposal or serialized tx
 /// exceeds shielded action or byte limits.
@@ -303,6 +303,8 @@ typedef NoteConsolidationProposalDiscarder =
       required String accountUuid,
       required String logContext,
     });
+
+final consolidationBroadcastProvider = Provider((ref) => runSendBroadcast);
 
 final noteConsolidationServiceProvider = Provider<NoteConsolidationService>((
   ref,
