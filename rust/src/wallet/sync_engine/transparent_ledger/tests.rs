@@ -1722,6 +1722,24 @@ async fn parent_filter_preflight_holds_on_the_first_pass() {
     assert!(!waiting_at(&wallet.path, wallet.account, now()));
 }
 
+#[test]
+fn a_hold_preserves_a_service_wait_but_clears_an_invalid_retry() {
+    let now = Instant::now();
+    let deadline = now + INVALID_BACKOFF[0];
+    let mut service = Hold {
+        not_before: Some(deadline),
+        ..Hold::default()
+    };
+    let mut retry = service;
+    retry.invalid_backoff.record_failure(&INVALID_BACKOFF, now);
+
+    service.set(HoldCause::FailedEntries, now);
+    assert_eq!(service.not_before, Some(deadline));
+    retry.set(HoldCause::IncompatibleServer, now);
+    assert!(!retry.invalid_backoff.has_failures());
+    assert_eq!(retry.not_before, None);
+}
+
 #[tokio::test]
 async fn invalid_passes_back_off_and_only_hold_after_three_consecutive_failures() {
     let mut wallet = private_wallet();
@@ -1763,7 +1781,8 @@ async fn invalid_passes_back_off_and_only_hold_after_three_consecutive_failures(
         Some(HoldCause::IncompatibleServer)
     );
     let hold = holds()[&(wallet.path.clone(), wallet.account)];
-    assert_eq!((hold.invalid_failures, hold.not_before), (0, None));
+    assert!(!hold.invalid_backoff.has_failures());
+    assert_eq!(hold.not_before, None);
     run_required_once(&mut wallet, &source).await;
     assert_eq!(source.calls(), 6);
 }
@@ -1772,6 +1791,7 @@ async fn invalid_passes_back_off_and_only_hold_after_three_consecutive_failures(
 async fn forgetting_the_ledger_clears_pending_invalid_retries_for_that_wallet_only() {
     let mut wallet = private_wallet();
     let source = FixtureSource::new(main_hash);
+    tokio::time::pause();
     source.fail(Some(SourceError::Invalid));
     run_required_once(&mut wallet, &source).await;
     recovery_ran(&wallet.path, TIP.into());
@@ -1781,10 +1801,9 @@ async fn forgetting_the_ledger_clears_pending_invalid_retries_for_that_wallet_on
     assert!(waiting_at("other-wallet", wallet.account, now()));
     run_required_once(&mut wallet, &source).await;
     assert_eq!(source.calls(), 2);
-    assert_eq!(
-        holds()[&(wallet.path.clone(), wallet.account)].invalid_failures,
-        1
-    );
+    let hold = holds()[&(wallet.path.clone(), wallet.account)];
+    assert!(hold.invalid_backoff.has_failures());
+    assert_eq!(hold.not_before, Some(now() + INVALID_BACKOFF[0]));
     clear_holds("other-wallet");
 }
 

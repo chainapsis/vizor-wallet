@@ -66,6 +66,7 @@ pub(crate) mod mempool;
 #[cfg(test)]
 mod private_recovery_reorg_tests;
 mod progress_work;
+mod retry_backoff;
 mod retry_progress;
 mod rpc_upgrades;
 pub(crate) mod scan_power;

@@ -73,6 +73,7 @@ use zcash_client_backend::data_api::{
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
 
 use super::enhancement::{may_raise, EnhancementPolicy};
+use super::retry_backoff::{BoundedBackoff, RetryAction};
 use super::SyncError;
 use crate::wallet::db::{with_wallet_db_write_lock, WalletDatabase};
 use crate::wallet::network::WalletNetwork;
@@ -242,7 +243,7 @@ pub(crate) fn recovery_hold(db_path: &str, account: AccountUuid) -> Option<HoldC
 struct Hold {
     held: Option<(HoldCause, Instant)>,
     not_before: Option<Instant>,
-    invalid_failures: usize,
+    invalid_backoff: BoundedBackoff,
 }
 
 impl Hold {
@@ -250,8 +251,8 @@ impl Hold {
         self.held = Some((cause, now + HOLD));
         // Only supersede an invalid-pass backoff. A service wait reported
         // before settlement must survive an evidence hold.
-        if self.invalid_failures > 0 {
-            self.invalid_failures = 0;
+        if self.invalid_backoff.has_failures() {
+            self.invalid_backoff.reset();
             self.not_before = None;
         }
     }
@@ -287,12 +288,16 @@ fn set_hold(db_path: &str, account: AccountUuid, cause: HoldCause, now: Instant)
 fn record_invalid(db_path: &str, account: AccountUuid, now: Instant) {
     let mut holds = holds();
     let hold = holds.entry((db_path.to_owned(), account)).or_default();
-    if let Some(delay) = INVALID_BACKOFF.get(hold.invalid_failures) {
-        hold.held = None;
-        hold.invalid_failures += 1;
-        hold.not_before = Some(now + *delay);
-    } else {
-        hold.set(HoldCause::IncompatibleServer, now);
+    match hold.invalid_backoff.record_failure(&INVALID_BACKOFF, now) {
+        RetryAction::RetryAt(deadline) => {
+            hold.held = None;
+            hold.not_before = Some(deadline);
+        }
+        RetryAction::Exhausted => {
+            // Exhaustion already reset the count, so set() will keep the deadline.
+            hold.not_before = None;
+            hold.set(HoldCause::IncompatibleServer, now);
+        }
     }
 }
 
@@ -326,7 +331,7 @@ pub(crate) fn clear_holds(db_path: &str) {
 pub(crate) fn clear_incompatible_server_holds() {
     let mut tips = recovery_tips();
     holds().retain(|(path, _), hold| {
-        if hold.invalid_failures > 0
+        if hold.invalid_backoff.has_failures()
             || matches!(hold.held, Some((HoldCause::IncompatibleServer, _)))
         {
             tips.remove(path);
@@ -613,7 +618,7 @@ impl<S: RecoverySource> Run<'_, S> {
                     | SourceError::Cancelled))
             ) {
                 if let Some(hold) = holds().get_mut(&(self.db_path.to_owned(), account)) {
-                    hold.invalid_failures = 0;
+                    hold.invalid_backoff.reset();
                 }
             }
             let report = match answer {
