@@ -879,8 +879,7 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
             .map(|request| request.path.as_str())
             .collect::<Vec<_>>(),
         [
-            // The wait for the chain tip, then the pass's own read.
-            MAP,
+            // Discovery reuses the map that reached the chain tip.
             MAP,
             INIT,
             "/transparent/v1/filters/shards/0/filter"
