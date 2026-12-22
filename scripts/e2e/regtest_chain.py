@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 import json
 import os
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -222,10 +224,52 @@ def fund_payments(endpoints, funder, payments, *, timings: dict[str, float] | No
         timings["funding_s"] = round(time.monotonic() - t0, 3)
 
 
+INACTIVE = 0xFFFFFFFF
+
+
+@dataclass(frozen=True)
+class ActivationSchedule:
+    nu63: int
+    nu7: int = INACTIVE
+    nu8: int = INACTIVE
+    pq: int = INACTIVE
+
+    def __post_init__(self):
+        heights = (self.nu63, self.nu7, self.nu8, self.pq)
+        if (any(type(h) is not int or not 1 < h <= INACTIVE for h in heights)
+                or self.nu63 == INACTIVE or heights != tuple(sorted(heights))
+                or (self.nu8 == INACTIVE) != (self.pq == INACTIVE)):
+            raise ValueError(f"Expected NU6.3 <= NU7 <= NU8 <= PQ, got {heights}")
+
+    @classmethod
+    def from_node(cls, path: Path):
+        with path.open("rb") as file:
+            heights = tomllib.load(file)["network"]["testnet_parameters"]["activation_heights"]
+        return cls(heights["NU6.3"], heights.get("NU7", INACTIVE),
+                   heights.get("NU8", INACTIVE), heights.get("PQ", INACTIVE))
+
+    def validate_backend(self, backend: str):
+        # Neither pinned node fixture nor its funder enables Bonsai.
+        if self.nu8 != INACTIVE:
+            raise ValueError(f"{backend} does not support NU8/PQ in this fixture")
+        if backend == "zakura" and (self.nu63 != 2 or self.nu7 != INACTIVE):
+            raise ValueError("Zakura funding requires NU6.3 at 2 and no NU7")
+        if backend == "zebra" and not (250 <= self.nu63 < self.nu7 < INACTIVE):
+            raise ValueError("Zebra requires a NU7 height above NU6.3 (at least 250)")
+
+    def environment(self) -> dict[str, str]:
+        return {
+            "VIZOR_E2E_NU63": str(self.nu63),
+            "VIZOR_E2E_NU7": str(self.nu7),
+            "VIZOR_E2E_NU8": str(self.nu8),
+            "VIZOR_E2E_PQ": str(self.pq),
+        }
+
+
 class Zakura:
     name = "zakura"
     compose_file = ROOT / "docker/regtest/compose.zakura.yml"
-    activation = 2
+    schedule = ActivationSchedule.from_node(compose_file.with_name("zakura.toml"))
     lwd_service = "lightwalletd"
 
     @staticmethod
@@ -235,7 +279,7 @@ class Zakura:
     @staticmethod
     def bootstrap(compose, port):
         # Block 1 anchors wallet scans. Block 2 pays the Ironwood funding input.
-        rpc(port, "generate", Zakura.activation + 100)
+        rpc(port, "generate", Zakura.schedule.nu63 + 100)
         compose("up", "-d", "lightwalletd")
 
     @staticmethod
@@ -250,9 +294,8 @@ class Zakura:
 class Zebra:
     name = "zebra"
     compose_file = ROOT / "docker/regtest/compose.zebra.yml"
-    activation = 500
     # Allow four successive funding rounds with 100-block coinbase maturity.
-    nu7 = 1000
+    schedule = ActivationSchedule(nu63=500, nu7=1000)
     lwd_service = "zebra"
 
     @staticmethod
@@ -260,8 +303,8 @@ class Zebra:
         env.update(
             NU7_REGTEST_RUN_DIR=str(directory),
             NU7_REGTEST_ZEBRA_CONFIG=str(directory / "zebrad.toml"),
-            NU7_REGTEST_NU63_HEIGHT=str(Zebra.activation),
-            NU7_REGTEST_NU7_HEIGHT=str(Zebra.nu7),
+            NU7_REGTEST_NU63_HEIGHT=str(Zebra.schedule.nu63),
+            NU7_REGTEST_NU7_HEIGHT=str(Zebra.schedule.nu7),
             NU7_REGTEST_RPC_PORT="0",
             NU7_REGTEST_LIGHTWALLETD_PORT="0",
         )
@@ -276,18 +319,20 @@ class Zebra:
             env=env,
             check=True,
         )
+        if ActivationSchedule.from_node(directory / "zebrad.toml") != Zebra.schedule:
+            raise ValueError("Generated Zebra activation heights differ from the requested schedule")
         compose("up", "-d", "zebra", "lightwalletd")
 
     @staticmethod
     def bootstrap(compose, port):
-        rpc(port, "generate", Zebra.activation)
+        rpc(port, "generate", Zebra.schedule.nu63)
 
     @staticmethod
     def fund(port, address, minimum):
         # Budget at least half a ZEC per coinbase before NU7 on this fixture.
         per_block = 50_000_000
         blocks = (minimum + per_block - 1) // per_block
-        if rpc(port, "getblockcount") + blocks + 100 >= Zebra.nu7:
+        if rpc(port, "getblockcount") + blocks + 100 >= Zebra.schedule.nu7:
             raise ValueError("coinbase maturity would cross NU7")
         hashes = rpc(port, "generatetoaddress", blocks, address)
         rpc(port, "generate", 100)
@@ -313,6 +358,7 @@ def _require_unused_project(project: str, env: dict[str, str]) -> None:
 
 @contextmanager
 def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None):
+    backend.schedule.validate_backend(backend.name)
     env = os.environ.copy()
     t = timings if timings is not None else {}
 
@@ -370,7 +416,7 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             VIZOR_E2E_BACKEND=backend.name,
             VIZOR_E2E_RPC_PORT=port,
             VIZOR_E2E_LWD_PORT=lwd,
-            VIZOR_E2E_NU63=str(backend.activation),
+            **backend.schedule.environment(),
         )
     finally:
         if up_attempted:

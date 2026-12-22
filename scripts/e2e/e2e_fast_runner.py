@@ -17,8 +17,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from dataclasses import dataclass
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,357 +28,26 @@ import tempfile
 import time
 import uuid
 
+from e2e_build_cache import (
+    _cached_profile_app,
+    compute_build_key,
+    compute_source_fingerprint,
+    publish_bundle,
+    should_skip_prebuilt_build,
+    write_build_stamp,
+)
+from e2e_scenarios import (
+    PhaseStep, RUST_CASES, SCENARIOS, ScenarioSpec,
+    validate_legacy_eligibility, validate_proxy_eligibility,
+)
 from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy
 from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
 IOS_SUITE_TARGET = "integration_test/regtest_mobile_suite_runner_test.dart"
 PREBUILT_APP = ROOT / "build/macos/Build/Products/Debug/Vizor.app"
-PREBUILT_CACHE_DIR = ROOT / "build/macos/e2e-cache"
 IOS_PREBUILT_APP = ROOT / "build/ios/iphonesimulator/Runner.app"
-IOS_PREBUILT_CACHE_DIR = ROOT / "build/ios/e2e-cache"
-BUILD_STAMP_PATH = ROOT / "build/macos/.e2e_prebuilt_stamp.json"
 FLAVOR_OVERRIDES_PATH = ROOT / "macos/Runner/Configs/FlavorOverrides.xcconfig"
-
-
-@dataclass(frozen=True)
-class PhaseStep:
-    scenario_id: str
-    success_markers: tuple[str, ...] = ("All tests passed",)
-    post_mine_blocks: int = 0
-
-
-@dataclass(frozen=True)
-class ScenarioSpec:
-    name: str
-    legacy_test_file: str
-    payments: tuple[tuple[str, int], ...]
-    success_markers: tuple[str, ...]
-    platform: str = "macos"  # "macos" or "ios"
-    birthday_height: int = 2
-    build_profile: str = "default"  # "default" or "no_lwd_override"
-    uses_driver: bool = False
-    bind_default_fallback_port: bool = False
-    pre_mine_blocks: int = 0
-    steps: tuple[PhaseStep, ...] = ()
-    extra_config: tuple[tuple[str, object], ...] = ()
-    extra_env: tuple[tuple[str, str], ...] = ()
-
-
-FIRST_ACCOUNT_UA = (
-    "uregtest1nu0qx0nca0ncpshm5x47ldc90835m2fy3gjuh3empp5js9qanzjwxppsw7x07a2ec3z52ute7d7f0z68ez90"
-    "qlagx5ankjm4eyd6l90p"
-)
-FIRST_ACCOUNT_TADDR = "tmL2r9VUGJgdCmUig5XRf8ADwGDyq1twkpq"
-SECOND_ACCOUNT_TEX = "texregtest1q906juazxn7clrs5ruy8z6s8ct2fs49zzdkdug"
-
-SCENARIOS: dict[str, ScenarioSpec] = {
-    "flutter.macos.multi-account-send": ScenarioSpec(
-        name="flutter.macos.multi-account-send",
-        legacy_test_file="integration_test/regtest_multi_account_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000), (FIRST_ACCOUNT_TADDR, 75_000_000)),
-        success_markers=("first account sent activity matched", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.import-sync": ScenarioSpec(
-        name="flutter.macos.import-sync",
-        legacy_test_file="integration_test/regtest_import_sync_test.dart",
-        payments=(
-            (
-                "uregtest1ykjd398elks624qyz0d0vffn6vpqkl6atp2wsr9795eql4kw47hwlffxyyfakv0l2twj635fpmxmeu3tzyrfhf5s9eg9ea8gsa0srdfwjudp3fs0qaaqxvkxr364a8vjy3y9vglm7lf8rs0vsev9p5mzky52rq4wkr5lhc842vuf5lhn",
-                125_000_000,
-            ),
-            ("tmPTcChwqcza88W1mydzwkZ25C9qQm3ugiM", 75_000_000),
-        ),
-        success_markers=("transparent balance matched", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.payment-uri-send": ScenarioSpec(
-        name="flutter.macos.payment-uri-send",
-        legacy_test_file="integration_test/regtest_payment_uri_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("first account sent activity matched", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.payment-uri-locked-send": ScenarioSpec(
-        name="flutter.macos.payment-uri-locked-send",
-        legacy_test_file="integration_test/regtest_payment_uri_locked_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("first account sent activity matched", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.payment-request-round-trip": ScenarioSpec(
-        name="flutter.macos.payment-request-round-trip",
-        legacy_test_file="integration_test/regtest_payment_request_round_trip_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("received memo matched the requested message", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.payment-link-round-trip": ScenarioSpec(
-        name="flutter.macos.payment-link-round-trip",
-        legacy_test_file="integration_test/regtest_payment_link_round_trip_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("payment-link round trip completed", "All tests passed"),
-        birthday_height=2,
-    ),
-    "flutter.macos.shield-transparent": ScenarioSpec(
-        name="flutter.macos.shield-transparent",
-        legacy_test_file="integration_test/regtest_shield_transparent_test.dart",
-        payments=(),
-        success_markers=("All tests passed",),
-        birthday_height=2,
-        uses_driver=True,
-    ),
-    "flutter.macos.mempool-receive-history": ScenarioSpec(
-        name="flutter.macos.mempool-receive-history",
-        legacy_test_file="integration_test/regtest_mempool_receive_history_test.dart",
-        payments=(),
-        success_markers=("All tests passed",),
-        birthday_height=2,
-        uses_driver=True,
-    ),
-    "flutter.macos.mempool-during-sync": ScenarioSpec(
-        name="flutter.macos.mempool-during-sync",
-        legacy_test_file="integration_test/regtest_mempool_receive_history_test.dart",
-        payments=(),
-        success_markers=("All tests passed",),
-        birthday_height=2,
-        uses_driver=True,
-        pre_mine_blocks=300,
-        extra_env=(
-            ("ZCASH_E2E_SYNC_BATCH_SIZE", "50"),
-            ("ZCASH_E2E_SYNC_BATCH_DELAY_MS", "750"),
-        ),
-    ),
-    "flutter.macos.tex-send": ScenarioSpec(
-        name="flutter.macos.tex-send",
-        legacy_test_file="integration_test/regtest_tex_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("returned TEX funds detected and shielded", "All tests passed"),
-        birthday_height=2,
-        uses_driver=True,
-        extra_config=(("tex_address", SECOND_ACCOUNT_TEX),),
-        extra_env=(("ZCASH_E2E_EPHEMERAL_CHECKS_DUE_NOW", "1"),),
-    ),
-    "flutter.macos.payment-link-restart": ScenarioSpec(
-        name="flutter.macos.payment-link-restart",
-        legacy_test_file="integration_test/regtest_payment_link_restart_prepare_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("both retained claims recovered and deleted after restart", "All tests passed"),
-        birthday_height=2,
-        steps=(
-            PhaseStep(
-                "flutter.macos.payment-link-restart.prepare",
-                success_markers=("two Receiving Gift Cards prepared for process restart", "All tests passed"),
-                post_mine_blocks=6,
-            ),
-            PhaseStep(
-                "flutter.macos.payment-link-restart.resume",
-                success_markers=("both retained claims recovered and deleted after restart", "All tests passed"),
-            ),
-        ),
-    ),
-    "flutter.macos.gift-card-tracking": ScenarioSpec(
-        name="flutter.macos.gift-card-tracking",
-        legacy_test_file="integration_test/regtest_gift_card_tracking_prepare_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("All tests passed",),
-        birthday_height=2,
-        steps=(
-            PhaseStep(
-                "flutter.macos.gift-card-tracking.prepare",
-                success_markers=("All tests passed",),
-                post_mine_blocks=200,
-            ),
-            PhaseStep(
-                "flutter.macos.gift-card-tracking.resume",
-                success_markers=("All tests passed",),
-            ),
-        ),
-    ),
-    "flutter.macos.payment-link-batch-restart": ScenarioSpec(
-        name="flutter.macos.payment-link-batch-restart",
-        legacy_test_file="integration_test/regtest_payment_link_batch_restart_prepare_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("batch restart recovered", "All tests passed"),
-        birthday_height=2,
-        build_profile="no_lwd_override",
-        steps=(
-            PhaseStep(
-                "flutter.macos.payment-link-batch-restart.prepare",
-                success_markers=("batch restart prepared", "All tests passed"),
-                post_mine_blocks=6,
-            ),
-            PhaseStep(
-                "flutter.macos.payment-link-batch-restart.resume",
-                success_markers=("batch restart recovered", "All tests passed"),
-            ),
-        ),
-    ),
-    "flutter.macos.shield-transparent-retry": ScenarioSpec(
-        name="flutter.macos.shield-transparent-retry",
-        legacy_test_file="integration_test/regtest_shield_transparent_retry_test.dart",
-        payments=(),
-        success_markers=("All tests passed",),
-        birthday_height=2,
-        build_profile="no_lwd_override",
-        uses_driver=True,
-        extra_config=(("start_fallback_proxy_on_9067", True),),
-    ),
-    "flutter.macos.fallback-endpoint": ScenarioSpec(
-        name="flutter.macos.fallback-endpoint",
-        legacy_test_file="integration_test/regtest_fallback_endpoint_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("shielded balance synced through fallback", "All tests passed"),
-        birthday_height=2,
-        build_profile="no_lwd_override",
-        extra_config=(("start_fallback_proxy_on_9067", True),),
-    ),
-    "flutter.macos.custom-endpoint-no-fallback": ScenarioSpec(
-        name="flutter.macos.custom-endpoint-no-fallback",
-        legacy_test_file="integration_test/regtest_custom_endpoint_no_fallback_test.dart",
-        payments=(),
-        success_markers=("custom endpoint failed without fallback toast", "All tests passed"),
-        birthday_height=2,
-        build_profile="no_lwd_override",
-    ),
-    "flutter.macos.sync-startup-stall-recovery": ScenarioSpec(
-        name="flutter.macos.sync-startup-stall-recovery",
-        legacy_test_file="integration_test/regtest_sync_startup_stall_recovery_test.dart",
-        payments=(),
-        success_markers=("stalled UTXO stream recovered on the healthy retry", "All tests passed"),
-        birthday_height=2,
-        build_profile="no_lwd_override",
-    ),
-    "flutter.ios.create-sync": ScenarioSpec(
-        name="flutter.ios.create-sync",
-        legacy_test_file="integration_test/regtest_mobile_create_sync_test.dart",
-        payments=(),
-        success_markers=("sync completed", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.import-sync": ScenarioSpec(
-        name="flutter.ios.import-sync",
-        legacy_test_file="integration_test/regtest_mobile_import_sync_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("All tests passed",),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.account-management": ScenarioSpec(
-        name="flutter.ios.account-management",
-        legacy_test_file="integration_test/regtest_mobile_account_management_test.dart",
-        payments=(),
-        success_markers=("new passcode authorized last-account reset", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.multi-account-send": ScenarioSpec(
-        name="flutter.ios.multi-account-send",
-        legacy_test_file="integration_test/regtest_mobile_multi_account_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("first account sent activity matched", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.mempool-receive": ScenarioSpec(
-        name="flutter.ios.mempool-receive",
-        legacy_test_file="integration_test/regtest_mobile_mempool_receive_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("All tests passed",),
-        platform="ios",
-        birthday_height=2,
-        uses_driver=True,
-    ),
-    "flutter.ios.payment-uri-send": ScenarioSpec(
-        name="flutter.ios.payment-uri-send",
-        legacy_test_file="integration_test/regtest_mobile_payment_uri_send_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("first account sent activity matched", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.payment-link-round-trip": ScenarioSpec(
-        name="flutter.ios.payment-link-round-trip",
-        legacy_test_file="integration_test/regtest_mobile_payment_link_round_trip_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("mobile payment-link round trip completed", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-    ),
-    "flutter.ios.fallback-endpoint": ScenarioSpec(
-        name="flutter.ios.fallback-endpoint",
-        legacy_test_file="integration_test/regtest_mobile_fallback_endpoint_test.dart",
-        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
-        success_markers=("shielded balance synced through fallback", "All tests passed"),
-        platform="ios",
-        birthday_height=2,
-        build_profile="no_lwd_override",
-        extra_config=(("start_fallback_proxy_on_9067", True),),
-    ),
-}
-
-RUST_CASES: dict[str, tuple[str, str]] = {
-    "rust.send.basic": ("regtest_send", "funded_wallet_can_send_to_second_wallet"),
-    "rust.send.second-account": ("regtest_send", "imported_second_account_can_send_using_its_own_seed"),
-    "rust.receive.sync": ("regtest_receive_sync", "create_wallet_receives_funds_and_syncs_balance"),
-    "rust.import.historical-birthday": (
-        "regtest_import",
-        "import_wallet_with_historical_birthday_recovers_existing_funds",
-    ),
-    "rust.import.future-birthday": (
-        "regtest_import",
-        "import_wallet_with_future_birthday_does_not_rescan_old_receive",
-    ),
-    "rust.multi-account.orphaned-range": (
-        "regtest_multi_account",
-        "sync_start_rescues_wallet_stuck_by_orphaned_historical_scan_range",
-    ),
-    "rust.multi-account.deleted-range": (
-        "regtest_multi_account",
-        "sync_completes_when_deleted_account_left_scanned_range_below_birthday",
-    ),
-    "rust.multi-account.late-add-history-future": (
-        "regtest_multi_account",
-        "adding_second_account_after_tip_sync_recovers_historical_and_future_funds",
-    ),
-    "rust.multi-account.tip-birthday-history": (
-        "regtest_multi_account",
-        "late_added_account_with_tip_birthday_still_recovers_historical_funds",
-    ),
-    "rust.multi-account.two-before-sync": (
-        "regtest_multi_account",
-        "two_new_accounts_added_before_single_sync_are_both_recovered",
-    ),
-    "rust.multi-account.preserve-history": (
-        "regtest_multi_account",
-        "existing_account_history_is_unchanged_when_new_account_is_added",
-    ),
-    "rust.multi-account.isolated-balances": (
-        "regtest_multi_account",
-        "multi_account_sync_keeps_balances_isolated_per_account",
-    ),
-    "rust.multi-account.idempotent-sync": (
-        "regtest_multi_account",
-        "repeated_sync_is_idempotent_for_multi_account_wallet",
-    ),
-}
-
-DISALLOWED_PROXY_PATTERNS = ("preset", "fallback")
-
-
-def validate_proxy_eligibility(scenario_name: str, *, build_profile: str = "default") -> None:
-    if build_profile == "no_lwd_override":
-        return
-    lowered = scenario_name.lower()
-    for token in DISALLOWED_PROXY_PATTERNS:
-        if token in lowered:
-            raise ValueError(
-                f"Scenario '{scenario_name}' exercises {token} endpoint behavior "
-                "and must not run with ZCASH_E2E_LIGHTWALLETD_URL override "
-                "(use build_profile='no_lwd_override')."
-            )
 
 
 def _quiet_prefix(quiet: bool) -> list[str]:
@@ -389,6 +56,8 @@ def _quiet_prefix(quiet: bool) -> list[str]:
 
 def _base_env(quiet: bool) -> dict[str, str]:
     env = os.environ.copy()
+    for name in ("NU63", "NU7", "NU8", "PQ", "FUNDER"):
+        env.pop(f"VIZOR_E2E_{name}", None)
     if quiet:
         env.setdefault("CARGO_BUILD_JOBS", "2")
     return env
@@ -458,116 +127,6 @@ def flavor_override_guard(
                     path.write_text(previous)
             elif path.exists():
                 path.unlink()
-
-
-def compute_source_fingerprint(root: Path) -> str:
-    """Fast fingerprint of HEAD + dirty/untracked tracked-tree state (~20ms).
-
-    Ensures prebuilt app reuse never silently runs a stale binary after a
-    Dart/Rust/macOS edit, while allowing 0s build skip when the tree is unchanged.
-    """
-    h = hashlib.sha256()
-    try:
-        head = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=root, text=True, stderr=subprocess.DEVNULL
-        ).strip()
-        status = subprocess.check_output(
-            [
-                "git",
-                "status",
-                "--porcelain=v1",
-                "-uall",
-                "--",
-                "lib",
-                "integration_test",
-                "rust/src",
-                "rust/Cargo.toml",
-                "rust/Cargo.lock",
-                "macos",
-                "pubspec.lock",
-            ],
-            cwd=root,
-            text=True,
-            stderr=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.CalledProcessError):
-        return f"no-git-{time.time_ns()}"
-
-    h.update(head.encode("utf-8"))
-    h.update(b"\0")
-    for line in sorted(status.splitlines()):
-        # Ignore FlavorOverrides.xcconfig itself; bundle_id is already in build_key.
-        rel = line[3:].strip()
-        if rel == "macos/Runner/Configs/FlavorOverrides.xcconfig":
-            continue
-        h.update(line.encode("utf-8"))
-        h.update(b"\0")
-        file_path = root / rel
-        if file_path.is_file():
-            st = file_path.stat()
-            h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("utf-8"))
-            h.update(b"\0")
-    return h.hexdigest()
-
-
-def compute_build_key(
-    *,
-    target: str,
-    bundle_id: str,
-    defines: list[str],
-    source_fingerprint: str = "",
-) -> str:
-    payload = json.dumps(
-        {
-            "target": target,
-            "bundle_id": bundle_id,
-            "defines": sorted(defines),
-            "source_fingerprint": source_fingerprint,
-        },
-        sort_keys=True,
-    ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
-
-
-def should_skip_prebuilt_build(
-    *,
-    app_path: Path,
-    stamp_path: Path,
-    build_key: str,
-    force_build: bool,
-    skip_build: bool,
-) -> bool:
-    if force_build:
-        return False
-    if not app_path.exists():
-        if skip_build:
-            raise FileNotFoundError(f"--skip-build set, but {app_path} does not exist")
-        return False
-    if skip_build:
-        return True
-    if not stamp_path.exists():
-        return False
-    try:
-        stamp = json.loads(stamp_path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return False
-    return stamp.get("build_key") == build_key
-
-
-def write_build_stamp(stamp_path: Path, build_key: str, *, target: str, bundle_id: str) -> None:
-    stamp_path.parent.mkdir(parents=True, exist_ok=True)
-    stamp_path.write_text(
-        json.dumps(
-            {
-                "build_key": build_key,
-                "target": target,
-                "bundle_id": bundle_id,
-                "built_at": time.time(),
-            },
-            indent=2,
-        )
-        + "\n"
-    )
 
 
 def build_funder(*, quiet: bool) -> tuple[str, float]:
@@ -640,7 +199,11 @@ def detect_rust_relink(build_output: str) -> bool:
 
 def ensure_pub_ready(*, quiet: bool) -> float:
     pkg_cfg = ROOT / ".dart_tool/package_config.json"
-    if pkg_cfg.exists():
+    manifests = [ROOT / p for p in ("pubspec.yaml", "pubspec.lock", "pubspec_overrides.yaml", ".fvmrc")]
+    if pkg_cfg.is_file() and all(
+        not path.exists() or path.stat().st_mtime_ns <= pkg_cfg.stat().st_mtime_ns
+        for path in manifests
+    ):
         return 0.0
     t0 = time.monotonic()
     subprocess.run(
@@ -650,31 +213,6 @@ def ensure_pub_ready(*, quiet: bool) -> float:
         check=True,
     )
     return round(time.monotonic() - t0, 3)
-
-
-def _cached_profile_app(platform: str, profile: str) -> Path:
-    # Keep the original .app basename ("Runner.app" / "Vizor.app") because
-    # Flutter's iOS simulator log stream predicate matches processImagePath
-    # against the .app directory name rather than CFBundleExecutable.
-    if platform == "ios":
-        return IOS_PREBUILT_CACHE_DIR / profile / "Runner.app"
-    return PREBUILT_CACHE_DIR / profile / "Vizor.app"
-
-
-def _cached_profile_stamp(platform: str, profile: str) -> Path:
-    if platform == "ios":
-        return IOS_PREBUILT_CACHE_DIR / f".e2e_prebuilt_stamp_{profile}.json"
-    return PREBUILT_CACHE_DIR / f".e2e_prebuilt_stamp_{profile}.json"
-
-
-def _copy_app_bundle_cow(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists():
-        subprocess.run(["rm", "-rf", str(dst)], check=True)
-    # APFS clonefile copy (-cR) is instantaneous and consumes zero extra disk.
-    res = subprocess.run(["cp", "-cR", str(src), str(dst)], capture_output=True)
-    if res.returncode != 0:
-        subprocess.run(["cp", "-R", str(src), str(dst)], check=True)
 
 
 @contextmanager
@@ -773,17 +311,16 @@ def build_prebuilt_app(
     elif build_profile != "no_lwd_override":
         raise ValueError(f"unknown build_profile: {build_profile}")
 
-    cached_app = _cached_profile_app(platform, build_profile)
-    cached_stamp = _cached_profile_stamp(platform, build_profile)
     build_key = compute_build_key(
         target=target,
         bundle_id=bundle_id if platform == "macos" else "ios-sim",
         defines=defines,
-        source_fingerprint=compute_source_fingerprint(ROOT),
+        source_fingerprint=compute_source_fingerprint(ROOT, platform),
     )
+    cached_app = _cached_profile_app(platform, build_profile, build_key)
     if should_skip_prebuilt_build(
         app_path=cached_app,
-        stamp_path=cached_stamp,
+        stamp_path=cached_app.parent / "stamp.json",
         build_key=build_key,
         force_build=force_build,
         skip_build=skip_build,
@@ -791,7 +328,7 @@ def build_prebuilt_app(
         return {
             "platform": platform,
             "profile": build_profile,
-            "app_path": str(cached_app),
+            "app_path": str(cached_app.resolve()),
             "skipped": True,
             "build_s": 0.0,
             "relinked_rust": False,
@@ -832,17 +369,15 @@ def build_prebuilt_app(
         timeout=1800,
     )
     scc_after = read_sccache_stats()
-    _copy_app_bundle_cow(built_app, cached_app)
-    write_build_stamp(
-        cached_stamp,
-        build_key,
+    cached_app = publish_bundle(
+        built_app, cached_app, build_key,
         target=target,
         bundle_id=bundle_id if platform == "macos" else "ios-sim",
     )
     return {
         "platform": platform,
         "profile": build_profile,
-        "app_path": str(cached_app),
+        "app_path": str(cached_app.resolve()),
         "skipped": False,
         "build_s": elapsed,
         "relinked_rust": detect_rust_relink(output),
@@ -1015,9 +550,9 @@ def run_prebuilt_suite(
                                     lwd_upstream_port=int(endpoints["VIZOR_E2E_LWD_PORT"]),
                                     rpc_upstream_port=int(endpoints["VIZOR_E2E_RPC_PORT"]),
                                     nu63_height=int(endpoints["VIZOR_E2E_NU63"]),
-                                    nu7_height=int(endpoints.get("VIZOR_E2E_NU7", 0xFFFFFFFF)),
-                                    nu8_height=int(endpoints.get("VIZOR_E2E_NU8", 0xFFFFFFFF)),
-                                    pq_height=int(endpoints.get("VIZOR_E2E_PQ", 0xFFFFFFFF)),
+                                    nu7_height=int(endpoints["VIZOR_E2E_NU7"]),
+                                    nu8_height=int(endpoints["VIZOR_E2E_NU8"]),
+                                    pq_height=int(endpoints["VIZOR_E2E_PQ"]),
                                     birthday_height=spec.birthday_height,
                                     driver=driver if spec.uses_driver else None,
                                     extra=dict(spec.extra_config),
@@ -1086,6 +621,7 @@ def run_legacy_suite(
                     "--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true",
                     f"--dart-define=ZCASH_E2E_BIRTHDAY_HEIGHT={spec.birthday_height}",
                     f"--dart-define=ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT={endpoints['VIZOR_E2E_NU63']}",
+                    f"--dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT={endpoints['VIZOR_E2E_NU7']}",
                     f"--dart-define=ZCASH_E2E_LIGHTWALLETD_URL=http://127.0.0.1:{endpoints['VIZOR_E2E_LWD_PORT']}",
                     f"--dart-define=ZCASH_E2E_ZCASHD_RPC_URL=http://127.0.0.1:{endpoints['VIZOR_E2E_RPC_PORT']}",
                 ]
@@ -1206,8 +742,9 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("VIZOR_E2E_QUIET", "") == "1",
         help="Run builds/tests with nice -n 10 and CARGO_BUILD_JOBS=2.",
     )
-    parser.add_argument("--force-build", action="store_true")
-    parser.add_argument("--skip-build", action="store_true")
+    build_flags = parser.add_mutually_exclusive_group()
+    build_flags.add_argument("--force-build", action="store_true")
+    build_flags.add_argument("--skip-build", action="store_true")
     parser.add_argument("--keep-override", action="store_true")
     parser.add_argument(
         "--continue-on-error", action="store_true",
@@ -1261,7 +798,13 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(
                 f"unknown scenario: {name} (expected one of {', '.join([*RUST_CASES, *SCENARIOS])})"
             )
-        flutter_selected.append(SCENARIOS[name])
+        spec = SCENARIOS[name]
+        if args.mode == "legacy":
+            try:
+                validate_legacy_eligibility(spec)
+            except ValueError as exc:
+                parser.error(str(exc))
+        flutter_selected.append(spec)
 
     sections: list[dict] = []
 

@@ -5,6 +5,9 @@ from __future__ import annotations
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
+import os
+import re
+import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -17,6 +20,7 @@ from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import e2e_build_cache as cache
 import e2e_fast_runner as runner
 import regtest_chain
 from e2e_fast_runner import (
@@ -218,8 +222,8 @@ class RunnerHelpersTest(unittest.TestCase):
             expected_platform = "ios" if name.startswith("flutter.ios.") else "macos"
             self.assertEqual(spec.platform, expected_platform)
 
-    def test_source_fingerprint_detects_dirty_edit_and_ignores_flavor_override(self) -> None:
-        import subprocess
+    @patch.object(cache, "sdk_identity", return_value={"flutterVersion": "a", "dartSdkVersion": "b"})
+    def test_source_fingerprint_detects_dirty_edit_and_ignores_flavor_override(self, sdk) -> None:
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -243,6 +247,126 @@ class RunnerHelpersTest(unittest.TestCase):
             dart_file.write_text("void main() { print('changed'); }\n")
             fp3 = compute_source_fingerprint(root)
             self.assertNotEqual(fp1, fp3)
+            for path in ("ios/Podfile", "macos/Podfile", "rust_builder/cargokit/build.dart",
+                         "assets/sample.webp", "pubspec.yaml", "pubspec.lock"):
+                with self.subTest(path=path):
+                    file = root / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("A")
+                    ios = compute_source_fingerprint(root, "ios")
+                    macos = compute_source_fingerprint(root, "macos")
+                    original_mtime = file.stat().st_mtime_ns
+                    file.write_text("B")
+                    os.utime(file, ns=(original_mtime, original_mtime))
+                    self.assertEqual(ios == compute_source_fingerprint(root, "ios"), path.startswith("macos/"))
+                    self.assertEqual(macos == compute_source_fingerprint(root, "macos"), path.startswith("ios/"))
+            for field in ("flutterVersion", "dartSdkVersion"):
+                prior = compute_source_fingerprint(root)
+                sdk.return_value[field] = "updated"
+                self.assertNotEqual(prior, compute_source_fingerprint(root))
+
+    def test_skip_build_requires_valid_matching_stamp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Runner.app"
+            app.mkdir()
+            stamp = app.parent / "stamp.json"
+            for content in (None, "{", "null", '{"build_key":"other"}'):
+                if content is not None:
+                    stamp.write_text(content)
+                with self.assertRaisesRegex(ValueError, "matching build stamp"):
+                    should_skip_prebuilt_build(
+                        app_path=app, stamp_path=stamp, build_key="k",
+                        force_build=False, skip_build=True,
+                    )
+
+    def test_failed_publish_keeps_previous_bundle_and_stamp_together(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(cache, "ROOT", Path(tmp)):
+            src = Path(tmp) / "Vizor.app"
+            src.mkdir()
+            binary = src / "app"
+            binary.write_text("v1")
+            app = _cached_profile_app("macos", "default", "key")
+            self.assertNotEqual(app, _cached_profile_app("macos", "default", "other"))
+            def publish():
+                return cache.publish_bundle(src, app, "key", target="suite.dart", bundle_id="lane1")
+
+            first = publish()
+            binary.write_text("v2")
+            with patch.object(cache, "write_build_stamp", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    publish()
+            self.assertTrue(app.samefile(first))
+            self.assertEqual((app / "app").read_text(), "v1")
+            self.assertEqual(json.loads((app.parent / "stamp.json").read_text())["build_key"], "key")
+            second = publish()
+            self.assertTrue(app.samefile(second))
+            self.assertEqual((app / "app").read_text(), "v2")
+            self.assertEqual((first / "app").read_text(), "v1")
+
+    def test_flutter_dispatch_exactly_matches_phases(self):
+        for platform, target in (("macos", runner.SUITE_TARGET), ("ios", runner.IOS_SUITE_TARGET)):
+            expected = []
+            for spec in SCENARIOS.values():
+                if spec.platform == platform:
+                    expected.extend([step.scenario_id for step in spec.steps] or [spec.name])
+            source = (runner.ROOT / target).read_text()
+            actual = re.findall(r"case ['\"]([^'\"]+)['\"]:", source)
+            self.assertCountEqual(actual, expected)
+            self.assertEqual(len(set(expected)), len(expected))
+
+
+
+class BackendContractTest(unittest.TestCase):
+    def test_activation_validation(self):
+        schedule = regtest_chain.ActivationSchedule
+        for args in ((500, 499), (500, 1000, 999, 1200), (500, 1000, 1100, 1099),
+                     (500, 1000, 1200), (500, 1000, 1200, 2**32)):
+            with self.assertRaises(ValueError):
+                schedule(*args)
+        for backend in regtest_chain.BACKENDS:
+            with self.assertRaisesRegex(ValueError, "NU8/PQ"):
+                schedule(500, 1000, 1000, 1000).validate_backend(backend)
+        with self.assertRaises(ValueError):
+            schedule(500).validate_backend("zebra")
+        with self.assertRaises(ValueError):
+            schedule(2, 500).validate_backend("zakura")
+
+    def test_zebra_node_schedule_and_clean_parent_environment(self):
+        dirty = dict.fromkeys(regtest_chain.Zebra.schedule.environment(), "123")
+        with patch.dict(os.environ, dirty), tempfile.TemporaryDirectory() as tmp:
+            env = runner._base_env(False)
+            self.assertTrue(dirty.keys().isdisjoint(env))
+            regtest_chain.Zebra.start(lambda *args: None, env, Path(tmp))
+            pinned = regtest_chain.ActivationSchedule.from_node(Path(tmp) / "zebrad.toml")
+            self.assertEqual(pinned, regtest_chain.ActivationSchedule(500, 1000))
+            self.assertEqual(regtest_chain.Zakura.schedule, regtest_chain.ActivationSchedule(2))
+
+    @unittest.skipUnless(shutil.which("docker"), "Docker CLI required to render Compose files")
+    def test_compose_paths_and_overlays(self):
+        root = runner.ROOT
+        configs = root / "docker/regtest"
+        for name, service, sources in (
+            ("zcashd", "zcashd", [".regtest/zcashd", "scripts/regtest/zcash.conf"]),
+            ("zcashd-expiry", "zcashd", ["scripts/regtest/zcash-expiry.conf"]),
+            ("ironwood", "zcashd", [".ironwood-regtest/zcashd", "scripts/ironwood-regtest/zcash.conf"]),
+            ("zebra", "zebra", [".nu7-regtest/zebrad.toml", "scripts/nu7-regtest/lightwalletd-zcash.conf"]),
+            ("zakura", "zakura", ["docker/regtest/zakura.toml"]),
+        ):
+            with self.subTest(name=name):
+                cmd = ["docker", "compose"]
+                if name == "zcashd-expiry":
+                    cmd.extend(["-f", configs / "compose.zcashd.yml"])
+                cmd.extend(["-f", configs / f"compose.{name}.yml", "config", "--format", "json"])
+                env = os.environ.copy()
+                env.pop("NU7_REGTEST_ZEBRA_CONFIG", None)
+                services = json.loads(subprocess.check_output(cmd, env=env))["services"]
+                self.assertEqual(set(services), {service, "lightwalletd"})
+                mounts = {Path(v["source"]) for svc in services.values()
+                          for v in svc.get("volumes", []) if v["type"] == "bind"}
+                for source in sources:
+                    self.assertIn(root / source, mounts)
+                if name == "zcashd-expiry":
+                    self.assertIn("-conf=/etc/zcash/zcash-expiry.conf", services[service]["command"])
 
 
 class SuiteResultTest(unittest.TestCase):
@@ -268,13 +392,13 @@ class SuiteResultTest(unittest.TestCase):
             "app_path": str(root / "Vizor.app"), "build_s": 0,
             "skipped": True, "relinked_rust": False,
         })
-        stub("LaneProxy")
+        self.proxy = stub("LaneProxy").return_value.__enter__.return_value
         stub("DualBackendFunder")
         stub("read_sccache_stats", return_value={})
         stub("fund_payments")
         self.chain = stub("chain")
         self.chain.return_value.__enter__.return_value = {
-            "VIZOR_E2E_NU63": "2", "VIZOR_E2E_LWD_PORT": "1", "VIZOR_E2E_RPC_PORT": "2"
+            **regtest_chain.Zakura.schedule.environment(), "VIZOR_E2E_LWD_PORT": "1", "VIZOR_E2E_RPC_PORT": "2"
         }
         self.command = stub("run_logged_command", return_value=(0.1, "ok"))
 
@@ -338,6 +462,27 @@ class SuiteResultTest(unittest.TestCase):
         self.assertEqual(rust["cases"][0]["status"], "passed")
         self.assertEqual(flutter["error"], "build failed")
         self.assertEqual(flutter["cases"], [])
+
+    def test_legacy_rejects_unsupported_cases_before_any_build(self):
+        for case in ("flutter.ios.create-sync", "flutter.macos.payment-link-restart",
+                     "flutter.macos.fallback-endpoint", "flutter.macos.shield-transparent"):
+            with self.assertRaises(SystemExit) as caught:
+                self.invoke("--mode", "legacy", "rust.receive.sync", case)
+            self.assertEqual(caught.exception.code, 2)
+        self.build_rust.assert_not_called()
+        self.chain.assert_not_called()
+
+    def test_zebra_schedule_forwarded_to_both_consumers(self):
+        schedule = regtest_chain.Zebra.schedule.environment()
+        self.chain.return_value.__enter__.return_value.update(schedule)
+        with patch.dict(os.environ, dict.fromkeys(schedule, "123")):
+            code, _ = self.invoke("--backends", "zebra", "rust.receive.sync", "flutter.macos.import-sync")
+        self.assertEqual(code, 0)
+        env = self.command.call_args_list[0].kwargs["env"]
+        config = self.proxy.configure_run.call_args.kwargs
+        for key, value in schedule.items():
+            self.assertEqual(env[key], value)
+            self.assertEqual(config[key.removeprefix("VIZOR_E2E_").lower() + "_height"], int(value))
 
     def test_empty_backends_rejected_before_build(self):
         for backends in ("", " , "):

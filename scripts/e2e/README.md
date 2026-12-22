@@ -4,8 +4,8 @@
 
 `scripts/e2e/e2e_fast_runner.py` runs the Rust (13 cases), macOS Flutter (17 cases),
 and iOS Simulator Mobile Flutter (8 cases) regtest suites against both **Zakura**
-and **Zebra** (including NU7/NU8 activation heights) while reusing prebuilt test
-binaries via `flutter drive --no-pub --use-application-binary`:
+and **Zebra**. It requires Python 3.11+ for TOML parsing and reuses prebuilt test
+binaries via `flutter drive --no-pub --use-application-binary`.
 
 ```bash
 # List all registered scenarios (38 total: 13 Rust + 17 macOS + 8 iOS)
@@ -19,7 +19,8 @@ python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra flutter.ios
 # Run everything quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
 python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra all
 
-# Compare prebuilt mode against legacy full-rebuild flutter test per scenario
+# Legacy mode only supports single-stage macOS cases using the default profile
+# without driver, pre-mining, or extra runtime settings.
 python3 scripts/e2e/e2e_fast_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
 ```
 
@@ -31,14 +32,20 @@ How it avoids redundant rebuilds while keeping isolation:
   ephemeral Docker Compose Zakura/Zebra stack without changing compiled `--dart-define`s.
 - **Two cached build profiles**: `default` (with `ZCASH_E2E_LIGHTWALLETD_URL`) and
   `no_lwd_override` (without it, preserving real preset/fallback/proxy tests) are
-  cached with APFS copy-on-write stamps under `build/{macos,ios}/e2e-cache/<profile>/`.
+  cached under `build/{macos,ios}/e2e-cache/<profile>/<build_key>/`. The key covers
+  source files, platform inputs, assets, manifests, SDK versions, target, bundle ID
+  and defines. Each key points to a complete app and stamp published together.
+  `--skip-build` requires a matching stamp. A forced rebuild retains the previous
+  generation for any in-flight runs.
   Cached bundles keep the exact `Vizor.app` / `Runner.app` basenames required by
   Flutter's simulator log stream predicate.
 - **Dedicated iOS simulator**: iOS runs boot and tear down an isolated simulator
   (`vizor-e2e-mobile-lane<N>`) rather than touching unrelated booted simulators.
 - **Dual-backend compatibility**: Uses `scripts/e2e/regtest_chain.py` +
   `rust/examples/regtest_ironwood_funder.rs` so both Zakura and Zebra share one
-  funding/mining driver and NU7/NU8 runtime activation heights.
+  funding/mining driver. Node configuration, Rust environment and Dart runtime
+  config agree on NU6.3 at block 2 for Zakura and NU6.3 at 500, NU7 at 1000
+  for Zebra. Neither fixture supports NU8 or PQ.
 
 ## Gift Cards
 
