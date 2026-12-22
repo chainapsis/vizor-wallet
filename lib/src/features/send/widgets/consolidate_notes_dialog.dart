@@ -893,7 +893,12 @@ class _ConsolidateNotesDialogState
 
     if (_effectivePresentation == ConsolidateNotesPresentation.mobileSheet) {
       return PopScope<ConsolidateNotesModalOutcome>(
-        canPop: _canDismiss,
+        // A direct system pop returns null, which the composer treats as
+        // cancellation even after a batch was submitted.
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleClose();
+        },
         child: MobileModalScaffold(
           title: title,
           leading: _buildHeaderIcon(context),

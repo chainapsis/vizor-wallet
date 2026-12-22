@@ -3245,42 +3245,10 @@ void main() {
     'consolidation holds incoming payments across the async batch and releases on exit',
     (tester) async {
       final batch = Completer<ConsolidationBatchResult>();
-      final service = NoteConsolidationService(
-        loadStatus:
-            ({required accountUuid, int? requiredActionReduction}) async =>
-                NoteConsolidationStatus(
-                  spendableNoteCount: 40,
-                  orchardSpendableNoteCount: 0,
-                  ironwoodSpendableNoteCount: 40,
-                  txActionsCountMax: 32,
-                  targetNotesMax: 32,
-                  maxInputsPerBatch: 16,
-                  batchesNeededCount: 1,
-                  notesToConsolidateCount: 16,
-                  estimatedTotalFeeZatoshi: BigInt.from(80000),
-                  canConsolidate: true,
-                  poolName: 'ironwood',
-                ),
-        proposeBatch:
-            ({
-              required accountUuid,
-              required sendFlowId,
-              int priorPendingOutputsCount = 0,
-              int? targetNotesMax,
-            }) => throw UnimplementedError(),
-        executeSoftwareBatch:
-            ({
-              required accountUuid,
-              int priorPendingOutputsCount = 0,
-              int? targetNotesMax,
-            }) => batch.future,
-        loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
-        refreshAfterSend: () async {},
-      );
       await tester.pumpWidget(
         _reviewApp(
           syncNotifier: _FakeSyncNotifier(),
-          consolidationService: service,
+          consolidationService: _softwareConsolidationService(batch.future),
           estimateFee:
               ({
                 required dbPath,
@@ -3289,10 +3257,7 @@ void main() {
                 required toAddress,
                 required amountZatoshi,
                 memo,
-              }) async => throw StateError(
-                'TX_LIMIT_EXCEEDED:actions_required=40:actions_max=32:'
-                'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions',
-              ),
+              }) async => throw StateError(_softwareConsolidationLimit),
         ),
       );
       await tester.pumpAndSettle();
@@ -3311,22 +3276,24 @@ void main() {
       expect(blocked(), isFalse);
       await tester.tap(open);
       await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('consolidate_confirm_button')),
       );
       await tester.pump();
       expect(blocked(), isTrue);
-      batch.complete(
-        ConsolidationBatchResult(
-          txid: 'tx',
-          status: 'broadcasted',
-          inputsConsolidatedCount: 16,
-          outputZatoshi: BigInt.from(1000000),
-          feeZatoshi: BigInt.from(80000),
-          remainingSpendableNoteCount: 24,
-          needsMoreBatches: false,
-        ),
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('consolidate_stop_button')),
+        findsOneWidget,
       );
+      expect(blocked(), isTrue);
+      batch.complete(_softwareConsolidationResult());
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('consolidate_back_to_send_button')),
@@ -3335,6 +3302,66 @@ void main() {
       expect(blocked(), isFalse);
     },
   );
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'system Back after software consolidation exits Max mode (pending=$pending)',
+      (tester) async {
+        final sync = _RebuildableSyncNotifier();
+        _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+            throw StateError(_softwareConsolidationLimit);
+        await tester.pumpWidget(
+          _reviewApp(
+            syncNotifier: sync,
+            initialMaxMode: true,
+            initialAmount: '4.9999',
+            estimateFee: _fixedFeeEstimator,
+            consolidationService: _softwareConsolidationService(
+              Future.value(_softwareConsolidationResult(pending: pending)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('consolidate_confirm_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('consolidate_done_summary')),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('consolidate_done_summary')),
+          findsNothing,
+        );
+        expect(
+          find.text(
+            pending
+                ? testL10n.sendConsolidatePendingGuidance
+                : testL10n.sendConsolidateSentWaitMaxNotice(
+                    kNoteConsolidationConfirmations,
+                  ),
+          ),
+          findsOneWidget,
+        );
+        final calls = _estimateSendMaxCalls;
+        _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+            SendMaxEstimateResult(
+              amountZatoshi: BigInt.from(399990000),
+              feeZatoshi: BigInt.from(10000),
+              needsSaplingParams: false,
+            );
+        sync.publishNewBalance();
+        await tester.pumpAndSettle();
+        expect(_estimateSendMaxCalls, calls);
+        expect(_confirmButton(tester).onPressed, isNull);
+      },
+    );
+  }
 
   testWidgets('failed review fee estimate exposes a working retry action', (
     tester,
@@ -7168,6 +7195,55 @@ Future<void> _signConsolidation(WidgetTester tester) async {
     await tester.pumpAndSettle();
   }
 }
+
+const _softwareConsolidationLimit =
+    'TX_LIMIT_EXCEEDED:actions_required=40:actions_max=32:'
+    'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions';
+
+ConsolidationBatchResult _softwareConsolidationResult({bool pending = false}) =>
+    ConsolidationBatchResult(
+      txid: 'tx',
+      status: pending ? 'pending_broadcast' : 'broadcasted',
+      inputsConsolidatedCount: 16,
+      outputZatoshi: BigInt.from(1000000),
+      feeZatoshi: BigInt.from(80000),
+      remainingSpendableNoteCount: 24,
+      needsMoreBatches: false,
+    );
+
+NoteConsolidationService _softwareConsolidationService(
+  Future<ConsolidationBatchResult> batch,
+) => NoteConsolidationService(
+  loadStatus: ({required accountUuid, int? requiredActionReduction}) async =>
+      NoteConsolidationStatus(
+        spendableNoteCount: 40,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: 40,
+        txActionsCountMax: 32,
+        targetNotesMax: 32,
+        maxInputsPerBatch: 16,
+        batchesNeededCount: 1,
+        notesToConsolidateCount: 16,
+        estimatedTotalFeeZatoshi: BigInt.from(80000),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      ),
+  proposeBatch:
+      ({
+        required accountUuid,
+        required sendFlowId,
+        int priorPendingOutputsCount = 0,
+        int? targetNotesMax,
+      }) => throw UnimplementedError(),
+  executeSoftwareBatch:
+      ({
+        required accountUuid,
+        int priorPendingOutputsCount = 0,
+        int? targetNotesMax,
+      }) => batch,
+  loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+  refreshAfterSend: () async {},
+);
 
 const _hardwareConsolidationLimit =
     'TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:'
