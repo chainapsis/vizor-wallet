@@ -4037,6 +4037,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockBodySynced => 'Synced successfully. Unlock Vizor to continue.';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return 'Checking${lineBreak}balance…';
+  }
+
+  @override
   String get lockCheckingPasscode => 'Checking passcode...';
 
   @override

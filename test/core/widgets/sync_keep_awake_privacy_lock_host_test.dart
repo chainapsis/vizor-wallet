@@ -35,6 +35,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 
+import '../../../tool/l10n/korean_arb.dart' show wordJoiner;
 import '../../fakes/fake_sync_notifier.dart';
 import '../../support/app_test_fonts.dart';
 
@@ -366,7 +367,7 @@ void main() {
     // Compare the unrotated bounds, not the painter's transformed corners.
     expect(tester.getRect(_checkingRing), ring);
     expect(tester.getRect(unlock), button);
-    expect(tester.getCenter(find.text('Checking balance…')), ring.center);
+    expect(tester.getCenter(find.text('Checking\nbalance…')), ring.center);
     expect(find.textContaining('%'), findsNothing);
     expect(find.text('Unlock to continue'), findsNothing);
     expect(_findAppIcon(AppIcons.shieldKeyhole), findsNothing);
@@ -375,7 +376,7 @@ void main() {
     notifier.emit(atTip(rust_sync.PaymentCheck.failed));
     await tester.pumpAndSettle();
     expect(find.text('Partially synced'), findsOneWidget);
-    expect(find.text('Checking balance…'), findsNothing);
+    expect(find.text('Checking\nbalance…'), findsNothing);
     notifier.emit(atTip(null));
     await tester.pumpAndSettle();
     expect(find.text('Sync Complete'), findsOneWidget);
@@ -416,6 +417,11 @@ void main() {
       _setMobileViewport(tester, size: const Size(320, 568));
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const expectedLabels = {
+        'en': 'Checking\nbalance…',
+        'ko': '잔액\n확인 중…',
+        'zh': '正在检查\n余额…',
+      };
       for (final locale in appSupportedLocales()) {
         await tester.pumpWidget(
           _privacyScreenApp(
@@ -426,9 +432,17 @@ void main() {
         await _settleInitialSync(tester);
         final context = tester.element(_checkingRing);
         expect(Localizations.localeOf(context), locale);
-        final rect = tester.getRect(
-          find.text(context.l10n.syncCheckingBalance),
+        final label = context.l10n.lockCheckingBalance('\n');
+        expect(
+          label.replaceAll(wordJoiner, ''),
+          expectedLabels[locale.languageCode],
         );
+        final text = find.text(label);
+        expect(
+          tester.widget<Text>(text).semanticsLabel,
+          context.l10n.syncCheckingBalance,
+        );
+        final rect = tester.getRect(text);
         final ring = tester.getRect(_checkingRing);
         expect((rect.center - ring.center).distance, lessThan(0.1));
         expect((rect.topLeft - ring.center).distance, lessThan(120));

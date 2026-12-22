@@ -5177,6 +5177,15 @@
   "@lockBodySynced": {
     "description": "[security] Body of the passcode entry screen after sync has finished."
   },
+  "lockCheckingBalance": "Checking{lineBreak}balance…",
+  "@lockCheckingBalance": {
+    "description": "[security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.",
+    "placeholders": {
+      "lineBreak": {
+        "type": "String"
+      }
+    }
+  },
   "lockCheckingPasscode": "Checking passcode...",
   "@lockCheckingPasscode": {
     "description": "[security] Body of the passcode entry screen while the entered passcode is verified."

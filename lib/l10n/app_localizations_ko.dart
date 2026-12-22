@@ -3994,6 +3994,11 @@ class AppLocalizationsKo extends AppLocalizations {
       '동‍기‍화‍를 마‍쳤‍어‍요. 계‍속‍하‍려‍면 Vizor 잠‍금‍을 해‍제‍하‍세‍요.';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return '잔‍액‍$lineBreak‍확‍인 중…';
+  }
+
+  @override
   String get lockCheckingPasscode => '암‍호‍를 확‍인‍하‍는 중...';
 
   @override

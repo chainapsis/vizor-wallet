@@ -966,7 +966,6 @@ class _SyncKeepAwakeBalanceCheckState extends State<_SyncKeepAwakeBalanceCheck>
     final style = AppTypography.displayLarge.copyWith(
       color: colors.text.accent,
     );
-    final em = MediaQuery.textScalerOf(context).scale(style.fontSize!);
     return SizedBox.square(
       dimension: SyncKeepAwakePrivacyLockScreen._ringSize,
       child: Stack(
@@ -987,20 +986,18 @@ class _SyncKeepAwakeBalanceCheckState extends State<_SyncKeepAwakeBalanceCheck>
               ),
             ),
           ),
-          // Keep the same line breaks as text scales. The corners of this
-          // box stay inside the longest ticks (inner radius ~121).
+          // Fit both localized lines together inside the longest ticks.
           SizedBox(
             width: 206,
             height: 108,
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: 4.5 * em),
-                child: Text(
-                  context.l10n.syncCheckingBalance,
-                  textAlign: TextAlign.center,
-                  style: style,
-                ),
+              child: Text(
+                context.l10n.lockCheckingBalance('\n'),
+                semanticsLabel: context.l10n.syncCheckingBalance,
+                softWrap: false,
+                textAlign: TextAlign.center,
+                style: style,
               ),
             ),
           ),

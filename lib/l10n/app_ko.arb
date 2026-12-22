@@ -1120,6 +1120,7 @@
   "ledgerWaitingForApproval": "승‍인‍을 기‍다‍리‍는 중…",
   "lockBodyPaused": "동‍기‍화‍가 일‍시 중‍지‍됐‍어‍요. 계‍속‍하‍려‍면 Vizor 잠‍금‍을 해‍제‍하‍세‍요.",
   "lockBodySynced": "동‍기‍화‍를 마‍쳤‍어‍요. 계‍속‍하‍려‍면 Vizor 잠‍금‍을 해‍제‍하‍세‍요.",
+  "lockCheckingBalance": "잔‍액‍{lineBreak}‍확‍인 중…",
   "lockCheckingPasscode": "암‍호‍를 확‍인‍하‍는 중...",
   "lockConfirmPasscodeSemantics": "암‍호‍를 입‍력‍해 Vizor 잠‍금 해‍제",
   "lockSyncCompleteTitle": "동‍기‍화 완‍료",

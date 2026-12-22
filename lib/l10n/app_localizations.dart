@@ -6854,6 +6854,12 @@ abstract class AppLocalizations {
   /// **'Synced successfully. Unlock Vizor to continue.'**
   String get lockBodySynced;
 
+  /// [security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking{lineBreak}balance…'**
+  String lockCheckingBalance(String lineBreak);
+
   /// [security] Body of the passcode entry screen while the entered passcode is verified.
   ///
   /// In en, this message translates to:

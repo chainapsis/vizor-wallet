@@ -3776,6 +3776,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lockBodySynced => '同步成功。解锁 Vizor 以继续。';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return '正在检查$lineBreak余额…';
+  }
+
+  @override
   String get lockCheckingPasscode => '正在验证数字密码...';
 
   @override

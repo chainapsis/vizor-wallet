@@ -1120,6 +1120,7 @@
   "ledgerWaitingForApproval": "正在等待批准…",
   "lockBodyPaused": "同步已暂停。解锁 Vizor 以继续。",
   "lockBodySynced": "同步成功。解锁 Vizor 以继续。",
+  "lockCheckingBalance": "正在检查{lineBreak}余额…",
   "lockCheckingPasscode": "正在验证数字密码...",
   "lockConfirmPasscodeSemantics": "确认数字密码以解锁 Vizor",
   "lockSyncCompleteTitle": "同步完成",
