@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rand::RngCore;
 use secrecy::{ExposeSecret, SecretVec};
@@ -1239,6 +1239,19 @@ struct StoredKeystoneConsolidationEntry {
     input_refs: Vec<OutputRef>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeystoneRoundPhase {
+    Ready,
+    Completing { abandoned: bool },
+    CleanupOnly,
+}
+
+struct KeystoneRoundSlot {
+    phase: KeystoneRoundPhase,
+    round: Arc<StoredKeystoneConsolidationRound>,
+}
+
+#[derive(Clone)]
 struct StoredKeystoneConsolidationRound {
     db_path: String,
     network: WalletNetwork,
@@ -1250,13 +1263,64 @@ struct StoredKeystoneConsolidationRound {
     entries: Vec<StoredKeystoneConsolidationEntry>,
 }
 
-static KEYSTONE_CONSOLIDATION_ROUNDS: OnceLock<
-    Mutex<HashMap<String, StoredKeystoneConsolidationRound>>,
-> = OnceLock::new();
+fn keystone_consolidation_rounds() -> &'static Mutex<HashMap<String, KeystoneRoundSlot>> {
+    static ROUNDS: OnceLock<Mutex<HashMap<String, KeystoneRoundSlot>>> = OnceLock::new();
+    ROUNDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
-fn keystone_consolidation_rounds() -> &'static Mutex<HashMap<String, StoredKeystoneConsolidationRound>>
-{
-    KEYSTONE_CONSOLIDATION_ROUNDS.get_or_init(|| Mutex::new(HashMap::new()))
+// A verified response owns submission through storage. A closing UI can
+// relinquish a future retry, but cannot cancel this signed submission.
+struct KeystoneCompletion {
+    request_id: String,
+    round: Arc<StoredKeystoneConsolidationRound>,
+    active: bool,
+}
+
+impl KeystoneCompletion {
+    fn pre_dispatch_failure(
+        mut self,
+        error: String,
+        retryable: bool,
+    ) -> Result<KeystoneConsolidationCompleteResult, String> {
+        let mut rounds = keystone_consolidation_rounds()
+            .lock()
+            .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
+        let slot = rounds
+            .get_mut(&self.request_id)
+            .ok_or("Missing Keystone submission")?;
+        self.active = false;
+        if retryable && slot.phase == (KeystoneRoundPhase::Completing { abandoned: false }) {
+            slot.phase = KeystoneRoundPhase::Ready;
+            return Ok(KeystoneConsolidationCompleteResult {
+                txids: vec![],
+                status: "retryable".to_string(),
+                broadcasted_count: 0,
+                total_count: self.round.entries.len() as u32,
+                inputs_consolidated_count: 0,
+                remaining_spendable_note_count: 0,
+                needs_more_rounds: false,
+                needs_more_after_confirmation: false,
+                message: Some(error),
+                broadcast_failure_kind: None,
+            });
+        }
+        slot.phase = KeystoneRoundPhase::CleanupOnly;
+        drop(rounds);
+        discard_keystone_consolidation_round(&self.request_id).map_err(|cleanup| {
+            format!("{error}; failed to release consolidation inputs: {cleanup}")
+        })?;
+        Err(error)
+    }
+}
+
+impl Drop for KeystoneCompletion {
+    fn drop(&mut self) {
+        if self.active {
+            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
+                rounds.remove(&self.request_id);
+            }
+        }
+    }
 }
 
 fn new_keystone_consolidation_request_id() -> String {
@@ -1614,17 +1678,6 @@ fn remaining_after_keystone_round(
     Ok((remaining_spendable, needs_more_rounds))
 }
 
-fn release_keystone_round_locks(
-    db_path: &str,
-    network: WalletNetwork,
-    lock_owner: LockOwner,
-    input_refs: &[OutputRef],
-) -> Result<(), String> {
-    with_wallet_db_write_lock("consolidation.release_keystone_locks", || {
-        release_keystone_round_locks_locked(db_path, network, lock_owner, input_refs)
-    })
-}
-
 // Caller holds the wallet write lock throughout replacement or cancellation.
 fn release_keystone_round_locks_locked(
     db_path: &str,
@@ -1652,37 +1705,17 @@ fn discard_keystone_consolidation_rounds_for_account_locked(
     account_uuid: &str,
 ) -> Result<(), String> {
     let canonical_uuid = canonical_account_uuid_str(account_uuid);
-    let stale: Vec<(String, StoredKeystoneConsolidationRound)> = {
-        let mut rounds = keystone_consolidation_rounds()
-            .lock()
-            .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-        let keys: Vec<String> = rounds
-            .iter()
-            .filter(|(_, round)| {
-                round.db_path == db_path && round.account_uuid == canonical_uuid
-            })
-            .map(|(k, _)| k.clone())
-            .collect();
-        keys.into_iter()
-            .filter_map(|k| rounds.remove(&k).map(|round| (k, round)))
-            .collect()
-    };
-    let mut iter = stale.into_iter();
-    while let Some((request_id, round)) = iter.next() {
-        if let Err(error) = release_keystone_round_locks_locked(
-            &round.db_path,
-            round.network,
-            round.lock_owner,
-            &round.all_input_refs,
-        ) {
-            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                rounds.insert(request_id, round);
-                for (remaining_id, remaining_round) in iter {
-                    rounds.insert(remaining_id, remaining_round);
-                }
-            }
-            return Err(error);
-        }
+    let request_ids: Vec<_> = keystone_consolidation_rounds()
+        .lock()
+        .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?
+        .iter()
+        .filter(|(_, slot)| {
+            slot.round.db_path == db_path && slot.round.account_uuid == canonical_uuid
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in request_ids {
+        discard_keystone_consolidation_round_locked(&id, false)?;
     }
     Ok(())
 }
@@ -1921,7 +1954,13 @@ fn prepare_keystone_consolidation_round_at_live_tip(
                 return Err(format!("Lock Keystone consolidation rounds: {error}"));
             }
         };
-        rounds.insert(request_id.clone(), stored);
+        rounds.insert(
+            request_id.clone(),
+            KeystoneRoundSlot {
+                phase: KeystoneRoundPhase::Ready,
+                round: Arc::new(stored),
+            },
+        );
 
         Ok(KeystoneConsolidationRoundResult {
             request_id,
@@ -1945,7 +1984,11 @@ pub(crate) fn prove_keystone_consolidation_round(request_id: &str) -> Result<(),
         let rounds = keystone_consolidation_rounds()
             .lock()
             .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-        let Some(round) = rounds.get(request_id) else {
+        let Some(round) = rounds
+            .get(request_id)
+            .filter(|slot| slot.phase == KeystoneRoundPhase::Ready)
+            .map(|slot| &slot.round)
+        else {
             return Ok(());
         };
         round
@@ -1966,7 +2009,9 @@ pub(crate) fn prove_keystone_consolidation_round(request_id: &str) -> Result<(),
             let rounds = keystone_consolidation_rounds()
                 .lock()
                 .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-            rounds.contains_key(request_id)
+            rounds
+                .get(request_id)
+                .is_some_and(|slot| slot.phase == KeystoneRoundPhase::Ready)
         };
         if !still_active {
             return Ok(());
@@ -1975,7 +2020,11 @@ pub(crate) fn prove_keystone_consolidation_round(request_id: &str) -> Result<(),
         let mut rounds = keystone_consolidation_rounds()
             .lock()
             .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-        let Some(round) = rounds.get_mut(request_id) else {
+        let Some(round) = rounds
+            .get_mut(request_id)
+            .filter(|slot| slot.phase == KeystoneRoundPhase::Ready)
+            .map(|slot| Arc::make_mut(&mut slot.round))
+        else {
             return Ok(());
         };
         if let Some(entry) = round.entries.get_mut(index) {
@@ -1994,7 +2043,7 @@ fn validate_and_take_keystone_consolidation_round(
     response_cbor: &[u8],
 ) -> Result<
     (
-        StoredKeystoneConsolidationRound,
+        KeystoneCompletion,
         Vec<Vec<pczt::roles::signer::SpendAuthSignature>>,
     ),
     String,
@@ -2015,7 +2064,11 @@ fn validate_and_take_keystone_consolidation_round(
             .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
         let round = rounds
             .get(request_id)
-            .ok_or_else(|| "Keystone consolidation round not found or already completed".to_string())?;
+            .filter(|slot| slot.phase == KeystoneRoundPhase::Ready)
+            .map(|slot| &slot.round)
+            .ok_or_else(|| {
+                "Keystone consolidation round not found or already completed".to_string()
+            })?;
         if round.db_path != db_path
             || round.network != network
             || round.account_uuid != canonical_uuid
@@ -2035,7 +2088,13 @@ fn validate_and_take_keystone_consolidation_round(
         round
             .entries
             .iter()
-            .map(|e| (e.id.clone(), e.base_pczt.clone(), e.expected_signature_count))
+            .map(|e| {
+                (
+                    e.id.clone(),
+                    e.base_pczt.clone(),
+                    e.expected_signature_count,
+                )
+            })
             .collect()
     };
 
@@ -2059,20 +2118,28 @@ fn validate_and_take_keystone_consolidation_round(
         let mut rounds = keystone_consolidation_rounds()
             .lock()
             .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-        let round = rounds.remove(request_id).ok_or_else(|| {
-            "Keystone consolidation round was discarded while verifying signatures".to_string()
-        })?;
+        let slot = rounds
+            .get_mut(request_id)
+            .filter(|slot| slot.phase == KeystoneRoundPhase::Ready)
+            .ok_or_else(|| {
+                "Keystone consolidation round was discarded while verifying signatures".to_string()
+            })?;
+        let round = &slot.round;
         if round.db_path != db_path
             || round.network != network
             || round.account_uuid != canonical_uuid
         {
-            rounds.insert(request_id.to_string(), round);
             return Err(
                 "Keystone consolidation round belongs to a different wallet, network, or account"
                     .to_string(),
             );
         }
-        round
+        slot.phase = KeystoneRoundPhase::Completing { abandoned: false };
+        KeystoneCompletion {
+            request_id: request_id.to_string(),
+            round: Arc::clone(round),
+            active: true,
+        }
     };
 
     Ok((round, all_sigs))
@@ -2218,7 +2285,7 @@ pub(crate) async fn complete_keystone_consolidation_round(
     response_cbor: &[u8],
 ) -> Result<KeystoneConsolidationCompleteResult, String> {
     super::proposal_locks::require_active_session()?;
-    let (round, all_sigs) = validate_and_take_keystone_consolidation_round(
+    let (completion, all_sigs) = validate_and_take_keystone_consolidation_round(
         db_path,
         network,
         account_uuid,
@@ -2226,63 +2293,44 @@ pub(crate) async fn complete_keystone_consolidation_round(
         response_cbor,
     )?;
 
-    // A local refusal releases the whole round. Keep the request available
-    // for explicit cleanup if the wallet was temporarily unavailable.
-    let abort = |round: StoredKeystoneConsolidationRound, error: String| {
-        if let Err(cleanup) = release_keystone_round_locks(
-            &round.db_path,
-            round.network,
-            round.lock_owner,
-            &round.all_input_refs,
-        ) {
-            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                rounds.insert(request_id.to_string(), round);
-            }
-            return Err(format!("{error}; failed to release consolidation inputs: {cleanup}"));
-        }
-        Err(error)
-    };
-
+    let round = &completion.round;
     let prepared = match finalize_keystone_consolidation_entries(&round.entries, &all_sigs) {
         Ok(prepared) => prepared,
-        Err(error) => return abort(round, error),
+        Err(error) => return completion.pre_dispatch_failure(error, false),
     };
     let total_count = prepared.len() as u32; // bounded by the Keystone message limit
     let unmined: Vec<_> = prepared.iter().map(|item| &item.extracted.tx).collect();
 
     // A connection failure before dispatch can reuse the signed response.
     // Reservations remain process-scoped until this first route is ready.
-    let retry = |round: StoredKeystoneConsolidationRound, error: String| {
-        keystone_consolidation_rounds()
-            .lock()
-            .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?
-            .insert(request_id.to_string(), round);
-        Ok(KeystoneConsolidationCompleteResult {
-            txids: vec![],
-            status: "retryable".to_string(),
-            broadcasted_count: 0,
-            total_count,
-            inputs_consolidated_count: 0,
-            remaining_spendable_note_count: 0,
-            needs_more_rounds: false,
-            needs_more_after_confirmation: false,
-            message: Some(error),
-            broadcast_failure_kind: None,
-        })
-    };
     let scope = sync_engine::TipRequestScope::capture();
     let transport = match sync_engine::open_isolated_lwd_transport(lightwalletd_url).await {
         Ok(transport) => transport,
-        Err(error) => return retry(round, format!("Open broadcast route: {error}")),
+        Err(error) => {
+            return completion.pre_dispatch_failure(format!("Open broadcast route: {error}"), true)
+        }
     };
     use super::pczt::PcztSubmissionError;
     match super::pczt::ensure_pczt_submission_unexpired(
-        &transport, lightwalletd_url, network, scope, &unmined,
-    ).await {
+        &transport,
+        lightwalletd_url,
+        network,
+        scope,
+        &unmined,
+    )
+    .await
+    {
         Ok(_) => {}
-        Err(PcztSubmissionError::Expired(notice)) => return abort(round, notice.sentence()),
-        Err(PcztSubmissionError::TipUnavailable(error)) => return retry(round, error),
-        Err(_) => return abort(round, "Unexpected Keystone preflight failure".to_string()),
+        Err(PcztSubmissionError::Expired(notice)) => {
+            return completion.pre_dispatch_failure(notice.sentence(), false)
+        }
+        Err(PcztSubmissionError::TipUnavailable(error)) => {
+            return completion.pre_dispatch_failure(error, true)
+        }
+        Err(_) => {
+            return completion
+                .pre_dispatch_failure("Unexpected Keystone preflight failure".to_string(), false)
+        }
     }
     let mut first_transport = Some(transport);
     let mut broadcasted_count = 0u32;
@@ -2299,7 +2347,7 @@ pub(crate) async fn complete_keystone_consolidation_round(
                 "consolidation.mark_keystone_broadcast_started",
                 || super::proposal_locks::mark_retain_until_expiry(db_path, round.lock_owner),
             ) {
-                return abort(round, error);
+                return completion.pre_dispatch_failure(error, false);
             }
             client
         } else {
@@ -2500,29 +2548,42 @@ pub(crate) async fn complete_keystone_consolidation_round(
     })
 }
 
-/// Idempotently removes a stored Keystone consolidation round and releases its
-/// SQLite input locks. If releasing locks fails, the round stays registered so
-/// cancellation can be retried without leaking locked inputs.
+/// Release a pending round, or relinquish retries for an accepted submission.
 pub(crate) fn discard_keystone_consolidation_round(request_id: &str) -> Result<(), String> {
-    let removed = {
+    with_wallet_db_write_lock("consolidation.release_keystone_locks", || {
+        discard_keystone_consolidation_round_locked(request_id, true)
+    })
+}
+
+fn discard_keystone_consolidation_round_locked(
+    request_id: &str,
+    abandon_retry: bool,
+) -> Result<(), String> {
+    let round = {
         let mut rounds = keystone_consolidation_rounds()
             .lock()
             .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?;
-        rounds.remove(request_id)
-    };
-    if let Some(round) = removed {
-        if let Err(error) = release_keystone_round_locks(
-            &round.db_path,
-            round.network,
-            round.lock_owner,
-            &round.all_input_refs,
-        ) {
-            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                rounds.insert(request_id.to_string(), round);
-            }
-            return Err(error);
+        let Some(slot) = rounds.get_mut(request_id) else {
+            return Ok(());
+        };
+        if let KeystoneRoundPhase::Completing { abandoned } = &mut slot.phase {
+            *abandoned |= abandon_retry;
+            return Err("Keystone consolidation submission already in progress".to_string());
         }
-    }
+        // Failed unlocks may be retried but must never permit another submission.
+        slot.phase = KeystoneRoundPhase::CleanupOnly;
+        Arc::clone(&slot.round)
+    };
+    release_keystone_round_locks_locked(
+        &round.db_path,
+        round.network,
+        round.lock_owner,
+        &round.all_input_refs,
+    )?;
+    keystone_consolidation_rounds()
+        .lock()
+        .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?
+        .remove(request_id);
     Ok(())
 }
 
@@ -3204,6 +3265,88 @@ mod tests {
         assert_eq!(get_note_consolidation_status(&db_o, net, &acct_o, None).unwrap().spendable_note_count, 32);
     }
 
+    fn sign_ironwood_round(seed: &SecretVec<u8>, request_id: &str) -> Vec<u8> {
+        let net = WalletNetwork::Regtest;
+        let usk = UnifiedSpendingKey::from_seed(&net, seed.expose_secret(), zip32::AccountId::ZERO)
+            .unwrap();
+        let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
+        let base_pczts: Vec<(Vec<u8>, u32)> = {
+            let rounds = keystone_consolidation_rounds().lock().unwrap();
+            rounds
+                .get(request_id)
+                .unwrap()
+                .round
+                .entries
+                .iter()
+                .map(|e| (e.base_pczt.clone(), e.expected_signature_count))
+                .collect()
+        };
+        let mut real_sigs = Vec::new();
+        for (base_pczt, sig_count) in base_pczts {
+            let parsed = pczt::Pczt::parse(&base_pczt).unwrap();
+            let mut signer = pczt::roles::signer::Signer::new(parsed).unwrap();
+            for idx in 0..sig_count as usize {
+                signer.sign_ironwood(idx, &ask).unwrap();
+            }
+            let signed_pczt = signer.finish();
+            real_sigs
+                .push(super::super::pczt::extract_compact_sigs_from_pczt(&signed_pczt).unwrap());
+        }
+        encode_test_batch_sig_response(request_id, real_sigs)
+    }
+
+    #[test]
+    fn a_discard_during_keystone_submission_prevents_retry_after_preflight_failure() {
+        let net = WalletNetwork::Regtest;
+        let (_dir, path, account, seed, _) = seed_regtest_wallet(
+            &[],
+            &[100_000u64; 34],
+            Some(crate::wallet::keys::HardwareSignerKind::Keystone),
+        );
+        let prepare = || {
+            prepare_keystone_consolidation_round_at_live_tip(
+                &path,
+                net,
+                &account,
+                regtest_network(15),
+                0,
+                Some(5),
+                400,
+            )
+        };
+        let id = prepare().unwrap().request_id;
+        let response = sign_ironwood_round(&seed, &id);
+        let claim =
+            || validate_and_take_keystone_consolidation_round(&path, net, &account, &id, &response);
+        let (submission, _) = claim().unwrap();
+        assert!(claim().is_err());
+        assert!(prepare().err().unwrap().contains("already in progress"));
+        // A blocked replacement must not abandon the owner's retry.
+        let retry = submission
+            .pre_dispatch_failure("offline".into(), true)
+            .unwrap();
+        assert_eq!(retry.status, "retryable");
+        let (submission, _) = claim().unwrap();
+        assert!(discard_keystone_consolidation_round(&id)
+            .unwrap_err()
+            .contains("already in progress"));
+        let spendable = || {
+            get_note_consolidation_status(&path, net, &account, None)
+                .unwrap()
+                .spendable_note_count
+        };
+        assert_eq!(spendable(), 2);
+        assert!(submission
+            .pre_dispatch_failure("offline".into(), true)
+            .is_err());
+        assert!(claim().is_err());
+        assert!(!keystone_consolidation_rounds()
+            .lock()
+            .unwrap()
+            .contains_key(&id));
+        assert_eq!(spendable(), 34);
+    }
+
     #[test]
     fn keystone_consolidation_complete_rejects_bad_responses_and_finalizes_valid_sigs() {
         let net = WalletNetwork::Regtest;
@@ -3274,29 +3417,7 @@ mod tests {
         // 4. Prove in background, sign both entries with real Orchard SpendAuthorizingKey,
         //    validate, finalize/extract, and store atomically.
         prove_keystone_consolidation_round(&round.request_id).unwrap();
-        let usk = UnifiedSpendingKey::from_seed(&net, seed.expose_secret(), zip32::AccountId::ZERO).unwrap();
-        let ask = orchard::keys::SpendAuthorizingKey::from(usk.orchard());
-        let base_pczts: Vec<(Vec<u8>, u32)> = {
-            let rounds = keystone_consolidation_rounds().lock().unwrap();
-            rounds
-                .get(&round.request_id)
-                .unwrap()
-                .entries
-                .iter()
-                .map(|e| (e.base_pczt.clone(), e.expected_signature_count))
-                .collect()
-        };
-        let mut real_sigs = Vec::new();
-        for (base_pczt, sig_count) in base_pczts {
-            let parsed = pczt::Pczt::parse(&base_pczt).unwrap();
-            let mut signer = pczt::roles::signer::Signer::new(parsed).unwrap();
-            for idx in 0..sig_count as usize {
-                signer.sign_ironwood(idx, &ask).unwrap();
-            }
-            let signed_pczt = signer.finish();
-            real_sigs.push(super::super::pczt::extract_compact_sigs_from_pczt(&signed_pczt).unwrap());
-        }
-        let valid_cbor = encode_test_batch_sig_response(&round.request_id, real_sigs);
+        let valid_cbor = sign_ironwood_round(&seed, &round.request_id);
         // A failed route must leave a reusable request and no durable locks.
         let retry = tokio::runtime::Runtime::new().unwrap().block_on(
             complete_keystone_consolidation_round(
@@ -3313,22 +3434,28 @@ mod tests {
         assert_eq!(retained, 0);
         drop(db);
 
-        let (stored_round, verified_sigs) = validate_and_take_keystone_consolidation_round(
+        let (completion, verified_sigs) = validate_and_take_keystone_consolidation_round(
             &db_path, net, &acct, &round.request_id, &valid_cbor,
         ).unwrap();
-        let prepared = finalize_keystone_consolidation_entries(&stored_round.entries, &verified_sigs).unwrap();
+        // Dismissing the UI cannot interrupt an accepted, valid submission.
+        assert!(discard_keystone_consolidation_round(&round.request_id).is_err());
+        let prepared = finalize_keystone_consolidation_entries(&completion.round.entries, &verified_sigs).unwrap();
         assert_eq!(prepared.len(), 2);
         assert_ne!(prepared[0].extracted.txid, prepared[1].extracted.txid);
 
         let mut db = open_wallet_db(&db_path, net).unwrap();
         store_keystone_consolidation_prefix(&mut db, net, &prepared, 2).unwrap();
         drop(db);
-        release_keystone_round_locks(
-            &stored_round.db_path,
-            stored_round.network,
-            stored_round.lock_owner,
-            &stored_round.all_input_refs,
-        ).unwrap();
+        let stored_round = &completion.round;
+        with_wallet_db_write_lock("test.release_keystone_round", || {
+            release_keystone_round_locks_locked(
+                &stored_round.db_path,
+                stored_round.network,
+                stored_round.lock_owner,
+                &stored_round.all_input_refs,
+            )
+        }).unwrap();
+        drop(completion);
         assert!(open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(prepared[0].extracted.txid).unwrap().is_some());
         assert!(open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(prepared[1].extracted.txid).unwrap().is_some());
         assert_eq!(get_note_consolidation_status(&db_path, net, &acct, None).unwrap().spendable_note_count, 2);
