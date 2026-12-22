@@ -26,6 +26,7 @@ class ShieldedReceiptView extends StatelessWidget {
     required this.timestampText,
     required this.txIdText,
     this.vault,
+    this.isConsolidation = false,
     this.spendableWait,
     this.status = ShieldedReceiptStatus.completed,
     this.feeText,
@@ -45,6 +46,7 @@ class ShieldedReceiptView extends StatelessWidget {
   final String txIdText;
   final ShieldedReceiptStatus status;
   final VaultActivity? vault;
+  final bool isConsolidation;
   final ReceivedSpendableWait? spendableWait;
   final String? feeText;
   final String? feeLabel;
@@ -65,19 +67,27 @@ class ShieldedReceiptView extends StatelessWidget {
     final memo = memoText?.trim();
     final from = vault?.from ?? VaultBalance.transparent;
     final to = vault?.to ?? VaultBalance.shielded;
-    final title =
-        vault?.title(
-          l10n,
-          failed: status == ShieldedReceiptStatus.failed,
-          pending: status == ShieldedReceiptStatus.inProgress,
-          receipt: true,
-        ) ??
-        switch (status) {
-          ShieldedReceiptStatus.inProgress =>
-            l10n.activityTitleShieldingInProgress,
-          ShieldedReceiptStatus.completed => l10n.commonShieldedSuccessfully,
-          ShieldedReceiptStatus.failed => l10n.activityTitleShieldingFailed,
-        };
+    final title = isConsolidation
+        ? switch (status) {
+            ShieldedReceiptStatus.inProgress =>
+              l10n.sendConsolidateStatusInProgress,
+            ShieldedReceiptStatus.completed => l10n.activityTitleConsolidated,
+            ShieldedReceiptStatus.failed => l10n.sendConsolidateStatusFailed,
+          }
+        : vault?.title(
+                l10n,
+                failed: status == ShieldedReceiptStatus.failed,
+                pending: status == ShieldedReceiptStatus.inProgress,
+                receipt: true,
+              ) ??
+              switch (status) {
+                ShieldedReceiptStatus.inProgress =>
+                  l10n.activityTitleShieldingInProgress,
+                ShieldedReceiptStatus.completed =>
+                  l10n.commonShieldedSuccessfully,
+                ShieldedReceiptStatus.failed =>
+                  l10n.activityTitleShieldingFailed,
+              };
     final (statusValue, statusIconName, statusColor) = switch (status) {
       ShieldedReceiptStatus.inProgress => (
         l10n.commonInProgress,
@@ -130,11 +140,11 @@ class ShieldedReceiptView extends StatelessWidget {
                     fit: BoxFit.cover,
                   ),
                 ),
-                bottomLeftIconName: from.icon,
+                bottomLeftIconName: isConsolidation ? null : from.icon,
                 bottomLeftIconColor: from == VaultBalance.transparent
                     ? null
                     : colors.text.brandCrimson,
-                bottomLeftText: from.fromLabel(l10n),
+                bottomLeftText: isConsolidation ? null : from.fromLabel(l10n),
               ),
               ReviewInfoRow(
                 label: l10n.commonTo,

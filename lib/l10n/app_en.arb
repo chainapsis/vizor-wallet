@@ -798,6 +798,14 @@
   "@activitySwapTitle": {
     "description": "Title of the mobile swap detail screen when the swap is not loaded."
   },
+  "activityTitleConsolidated": "Notes consolidated",
+  "@activityTitleConsolidated": {
+    "description": "Activity row and receipt title for a confirmed note consolidation."
+  },
+  "activityTitleConsolidatingVerb": "Consolidating notes",
+  "@activityTitleConsolidatingVerb": {
+    "description": "Activity title while a note consolidation is pending. The row adds an ellipsis."
+  },
   "activityTitleMigrated": "Migrated to Ironwood",
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."

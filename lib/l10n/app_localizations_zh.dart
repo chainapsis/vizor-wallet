@@ -569,6 +569,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySwapTitle => '兑换';
 
   @override
+  String get activityTitleConsolidated => '笔记已合并';
+
+  @override
+  String get activityTitleConsolidatingVerb => '正在合并笔记';
+
+  @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override

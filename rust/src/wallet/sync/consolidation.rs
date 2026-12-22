@@ -1446,6 +1446,43 @@ mod tests {
         (dir, db_path, account_id.expose_uuid().to_string(), SecretVec::new(seed_bytes), taddr)
     }
 
+    fn assert_batch_history(
+        path: &str,
+        account: &str,
+        txid: TxId,
+        batch: &BuiltConsolidationBatch,
+    ) {
+        use super::super::transactions::{
+            get_resubmittable_txs, get_transaction_detail, get_transaction_history,
+        };
+        // Like other locally stored sends, a fee-only debit remains eligible
+        // for sync to retry until it is mined or expires.
+        let pending = get_resubmittable_txs(path, 15).unwrap();
+        let stored = pending.iter().find(|tx| tx.txid_bytes == txid.as_ref()).unwrap();
+        assert!(!stored.raw_tx.is_empty());
+        assert!(stored.expiry_height > 15);
+        assert!(get_resubmittable_txs(path, stored.expiry_height)
+            .unwrap()
+            .iter()
+            .all(|tx| tx.txid_bytes != txid.as_ref()));
+        let net = WalletNetwork::Regtest;
+        let id = hex::encode(txid.as_ref());
+        for limit in [None, Some(20)] {
+            let rows = get_transaction_history(path, net, limit, account).unwrap();
+            let matching: Vec<_> = rows.iter().filter(|row| row.txid_hex == id).collect();
+            assert_eq!(matching.len(), 1, "{rows:?}");
+            let row = matching[0];
+            assert_eq!(row.tx_kind, "consolidation");
+            assert_eq!(row.display_amount, batch.output_zatoshi);
+            assert_eq!(row.fee, batch.fee_zatoshi);
+            assert_eq!(row.account_balance_delta, -(batch.fee_zatoshi as i64));
+        }
+        let detail = get_transaction_detail(path, net, account, &id, "consolidation").unwrap();
+        assert!(detail.primary_address.is_none());
+        assert_eq!(detail.outputs.len(), 1);
+        assert!(detail.outputs[0].address.is_none());
+    }
+
     #[test]
     fn e2e_ironwood_limits_single_batch_stale_tip_and_ledger_cap() {
         let net = WalletNetwork::Regtest;
@@ -1479,6 +1516,7 @@ mod tests {
         let mut raw = Vec::new();
         tx.write(&mut raw).unwrap();
         assert!(raw.len() <= built.step_byte_estimates[0] as usize && raw.len() <= super::super::tx_limits::TX_SIZE_BYTES_MAX as usize);
+        assert_batch_history(&db_path, &acct, txid, &built);
 
         // Ledger account enforces 32-action cap (63 notes -> 3 batches, blocked on send-max, batch 1 needs more).
         let (_ldir, ldb, lacct, _, ltaddr) = seed_regtest_wallet(&[], &vec![100_000u64; 63], true);
@@ -1508,6 +1546,7 @@ mod tests {
         let mut raw = Vec::new();
         tx.write(&mut raw).unwrap();
         assert!(raw.len() <= built.step_byte_estimates[0] as usize && raw.len() <= super::super::tx_limits::TX_SIZE_BYTES_MAX as usize);
+        assert_batch_history(&db_path, &acct, txid, &built);
         assert_eq!(get_note_consolidation_status(&db_path, net, &acct, None).unwrap().orchard_spendable_note_count, 2);
     }
 }

@@ -1107,6 +1107,18 @@ abstract class AppLocalizations {
   /// **'Swap'**
   String get activitySwapTitle;
 
+  /// Activity row and receipt title for a confirmed note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes consolidated'**
+  String get activityTitleConsolidated;
+
+  /// Activity title while a note consolidation is pending. The row adds an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get activityTitleConsolidatingVerb;
+
   /// Title of an activity row or receipt for funds moved from Orchard to Ironwood.
   ///
   /// In en, this message translates to:

@@ -589,6 +589,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activitySwapTitle => '스‍왑';
 
   @override
+  String get activityTitleConsolidated => '노‍트 통‍합 완‍료';
+
+  @override
+  String get activityTitleConsolidatingVerb => '노‍트 통‍합 중';
+
+  @override
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override

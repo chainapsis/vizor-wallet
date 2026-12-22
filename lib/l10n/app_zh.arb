@@ -170,6 +170,8 @@
   "activitySwapSwapping": "兑换中...",
   "activitySwapTimeout": "已超时",
   "activitySwapTitle": "兑换",
+  "activityTitleConsolidated": "笔记已合并",
+  "activityTitleConsolidatingVerb": "正在合并笔记",
   "activityTitleMigrated": "已迁移到 Ironwood",
   "activityTitleMigrating": "正在迁移到 Ironwood...",
   "activityTitleMigratingVerb": "正在迁移到 Ironwood",

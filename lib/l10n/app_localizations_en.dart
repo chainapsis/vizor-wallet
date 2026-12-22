@@ -608,6 +608,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitySwapTitle => 'Swap';
 
   @override
+  String get activityTitleConsolidated => 'Notes consolidated';
+
+  @override
+  String get activityTitleConsolidatingVerb => 'Consolidating notes';
+
+  @override
   String get activityTitleMigrated => 'Migrated to Ironwood';
 
   @override
