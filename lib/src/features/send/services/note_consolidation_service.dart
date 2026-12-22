@@ -393,6 +393,13 @@ class NoteConsolidationService {
        _discardKeystoneRound = discardKeystoneRound;
 
   factory NoteConsolidationService.fromRef(Ref ref) {
+    void ensureActiveKeystoneAccount(String accountUuid) {
+      final active = ref.read(accountProvider).value?.activeAccount;
+      if (active == null || active.uuid != accountUuid || !active.isKeystone) {
+        throw StateError('Keystone consolidation account changed');
+      }
+    }
+
     return NoteConsolidationService(
       loadStatus: ({required String accountUuid, int? requiredActionReduction}) {
         return ref
@@ -555,6 +562,7 @@ class NoteConsolidationService {
               operation: () async {
                 final dbPath = await getWalletDbPath();
                 final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+                ensureActiveKeystoneAccount(accountUuid);
                 return rust_sync.prepareKeystoneConsolidationRound(
                   dbPath: dbPath,
                   lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
@@ -576,6 +584,7 @@ class NoteConsolidationService {
       }) async {
         final dbPath = await getWalletDbPath();
         final endpoint = ref.read(rpcEndpointFailoverProvider).current;
+        ensureActiveKeystoneAccount(accountUuid);
         final result = await rust_sync.completeKeystoneConsolidationRound(
           dbPath: dbPath,
           lightwalletdUrl: endpoint.normalizedLightwalletdUrl,

@@ -2035,46 +2035,6 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     return released;
   }
 
-  Future<bool> _confirmConsolidationRetry(String message) async {
-    final l10n = context.l10n;
-    return await showAppMobileSheet<bool>(
-          context: context,
-          builder: (sheetContext) {
-            final navigator = Navigator.of(sheetContext);
-            return MobileModalScaffold(
-              title: l10n.sendConsolidateStatusFailed,
-              onClose: () => navigator.pop(false),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    message,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: sheetContext.colors.text.secondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton(
-                    key: const ValueKey('consolidation_retry'),
-                    onPressed: () => navigator.pop(true),
-                    child: Text(l10n.commonRetry),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  AppButton(
-                    key: const ValueKey('consolidation_abandon'),
-                    variant: AppButtonVariant.ghost,
-                    onPressed: () => navigator.pop(false),
-                    child: Text(l10n.commonCancel),
-                  ),
-                ],
-              ),
-            );
-          },
-        ) ==
-        true;
-  }
-
   Future<void> _openConsolidateNotesSheet(TxLimitExceededInfo limitInfo) async {
     if (!mounted || _isConsolidationSheetOpen) return;
     final accountUuid = _activeAccountUuid;
@@ -2116,7 +2076,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                 required priorPendingOutputsCount,
               }) async {
                 // Close the root-navigator sheet first so the inner-shell
-                // `/send/ledger-sign` or `/send/keystone-sign` route renders
+                // `/send/ledger-sign` route renders
                 // cleanly on top instead of behind the sheet.
                 hardwareHandoff = (
                   proposal: proposal,
@@ -2151,50 +2111,22 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         var proposalConsumed = false;
         try {
           if (!mounted || _activeAccountUuid != accountUuid) return;
-          LedgerBroadcastArgs? ledgerArgs;
-          KeystoneBroadcastArgs? keystoneArgs;
-          if (hardwareSignerKind == HardwareSignerKind.ledger) {
-            ledgerArgs = await context.push<LedgerBroadcastArgs>(
-              '/send/ledger-sign',
-              extra: reviewArgs,
-            );
-            if (ledgerArgs == null) return;
-          } else {
-            keystoneArgs = await context.push<KeystoneBroadcastArgs>(
-              '/send/keystone-sign',
-              extra: reviewArgs,
-            );
-            if (keystoneArgs == null) return;
-          }
-          if (!mounted) return;
-
-          final runner = ref.read(consolidationBroadcastProvider);
+          final ledgerArgs = await context.push<LedgerBroadcastArgs>(
+            '/send/ledger-sign',
+            extra: reviewArgs,
+          );
           bool stale() => !mounted || _activeAccountUuid != accountUuid;
-          SendBroadcastOutcome broadcast;
-          while (true) {
-            if (stale()) return;
-            broadcast = await runner(
-              ref: ref,
-              l10n: l10n,
-              args: reviewArgs,
-              ledger: ledgerArgs,
-              keystone: keystoneArgs,
-              confirmSaplingParamsDownload: () async => false,
-              shouldAbort: () async => stale(),
-            );
-            proposalConsumed = broadcast.proposalConsumed;
-            if (stale()) return;
-            if (!broadcast.canRetryBroadcast || keystoneArgs == null) break;
-            // Rust retained this signed batch. Never propose or sign a
-            // replacement while it is awaiting an explicit retry decision.
-            if (!await _confirmConsolidationRetry(
-              broadcast.error ?? l10n.sendStatusRetryAfterSync,
-            )) {
-              return;
-            }
-            keystoneArgs = keystoneArgs.forRecoveryRetry();
-          }
-          if (!mounted) return;
+          if (ledgerArgs == null || stale()) return;
+          final broadcast = await ref.read(consolidationBroadcastProvider)(
+            ref: ref,
+            l10n: l10n,
+            args: reviewArgs,
+            ledger: ledgerArgs,
+            confirmSaplingParamsDownload: () async => false,
+            shouldAbort: () async => stale(),
+          );
+          proposalConsumed = broadcast.proposalConsumed;
+          if (!mounted || _activeAccountUuid != accountUuid) return;
 
           switch (broadcast.phase) {
             case SendBroadcastPhase.succeeded:

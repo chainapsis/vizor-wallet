@@ -1,6 +1,9 @@
 @Tags(['mobile'])
 library;
 
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart' show MaterialApp, Scaffold;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -231,98 +234,143 @@ void main() {
     },
   );
 
-  testWidgets(
-    'mobile Keystone sheet pushes MobileKeystonePcztSigningFlow above root sheet and discards on cancel',
-    (tester) async {
-      expect(kAppFormFactor, AppFormFactor.mobile);
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final discarded = <String>[];
-      final proved = <String>[];
-      final service = NoteConsolidationService(
-        loadStatus: ({required accountUuid, int? requiredActionReduction}) async =>
-            rust_sync.NoteConsolidationStatus(
-              spendableNoteCount: 80, orchardSpendableNoteCount: 80, ironwoodSpendableNoteCount: 0,
-              txActionsCountMax: 32, targetNotesMax: 32, maxInputsPerBatch: 16,
-              batchesNeededCount: 2, notesToConsolidateCount: 32,
-              estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
-            ),
-        proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
-            throw UnimplementedError(),
-        executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
-            throw UnimplementedError(),
-        loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
-        refreshAfterSend: () async {},
-        prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
-            rust_sync.KeystoneConsolidationRoundResult(
-              requestId: 'req-mob-1',
-              poolName: 'orchard',
-              batchCount: 2,
-              totalInputsCount: 32,
-              totalOutputZatoshi: BigInt.from(2000000),
-              totalFeeZatoshi: BigInt.from(160000),
-              remainingSpendableNoteCount: 0,
+  for (final action in ['cancel', 'retry', 'abandon', 'cancelPreparing']) {
+    testWidgets(
+      'mobile Keystone batch signing handles $action',
+      (tester) async {
+        expect(kAppFormFactor, AppFormFactor.mobile);
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        final discarded = <String>[];
+        final proved = <String>[];
+        final prepare = Completer<void>();
+        final submitted = <List<int>>[];
+        if (action != 'cancelPreparing') prepare.complete();
+        final service = NoteConsolidationService(
+          loadStatus: ({required accountUuid, int? requiredActionReduction}) async =>
+              rust_sync.NoteConsolidationStatus(
+                spendableNoteCount: 80, orchardSpendableNoteCount: 80, ironwoodSpendableNoteCount: 0,
+                txActionsCountMax: 32, targetNotesMax: 32, maxInputsPerBatch: 16,
+                batchesNeededCount: 2, notesToConsolidateCount: 32,
+                estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
+              ),
+          proposeBatch: ({required accountUuid, required sendFlowId, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+              throw UnimplementedError(),
+          executeSoftwareBatch: ({required accountUuid, int priorPendingOutputsCount = 0, int? targetNotesMax}) =>
+              throw UnimplementedError(),
+          loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+          refreshAfterSend: () async {},
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+            await prepare.future;
+            return rust_sync.KeystoneConsolidationRoundResult(
+                requestId: 'req-mob-1',
+                poolName: 'orchard',
+                batchCount: 2,
+                totalInputsCount: 32,
+                totalOutputZatoshi: BigInt.from(2000000),
+                totalFeeZatoshi: BigInt.from(160000),
+                remainingSpendableNoteCount: 48,
+                needsMoreRounds: false,
+                urParts: const ['UR:ZCASH-SIGN-BATCH/MOBILE'],
+                messages: const [],
+              );
+          },
+          completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async {
+            expectSync(requestId, 'req-mob-1');
+            submitted.add(responseCbor);
+            final retry = submitted.length == 1;
+            return rust_sync.KeystoneConsolidationCompleteResult(
+              txids: retry ? const [] : const ['tx1', 'tx2'],
+              status: retry ? 'retryable' : 'broadcasted',
+              broadcastedCount: retry ? 0 : 2,
+              totalCount: 2,
+              inputsConsolidatedCount: retry ? 0 : 32,
+              remainingSpendableNoteCount: 48,
               needsMoreRounds: false,
-              urParts: const ['UR:ZCASH-SIGN-BATCH/MOBILE'],
-              messages: const [],
-            ),
-        proveKeystoneRound: ({required requestId}) async => proved.add(requestId),
-        discardKeystoneRound: ({required requestId}) async => discarded.add(requestId),
-      );
+              needsMoreAfterConfirmation: false,
+            );
+          },
+          proveKeystoneRound: ({required requestId}) async => proved.add(requestId),
+          discardKeystoneRound: ({required requestId}) async => discarded.add(requestId),
+        );
 
-      await tester.pumpWidget(
-        ProviderScope(
-          child: AppTheme(
-            data: AppThemeData.dark,
-            child: MaterialApp(
-              localizationsDelegates: appLocalizationsDelegates,
-              home: Scaffold(
-                body: Builder(
-                  builder: (context) => Center(
-                    child: AppButton(
-                      key: const ValueKey('open_keystone_sheet'),
-                      onPressed: () {
-                        showConsolidateNotesModal(
-                          context: context,
-                          accountUuid: 'acct-ks',
-                          limitInfo: const TxLimitExceededInfo(
-                            actionsRequired: 80, actionsMax: 32, bytesEstimated: 255300, bytesMax: 240000,
-                            consolidatable: true, message: 'Too many notes.',
-                          ),
-                          hardwareSignerKind: HardwareSignerKind.keystone,
-                          service: service,
-                        );
-                      },
-                      child: const Text('Open'),
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp(
+                localizationsDelegates: appLocalizationsDelegates,
+                home: Scaffold(
+                  body: Builder(
+                    builder: (context) => Center(
+                      child: AppButton(
+                        key: const ValueKey('open_keystone_sheet'),
+                        onPressed: () {
+                          showConsolidateNotesModal(
+                            context: context,
+                            accountUuid: 'acct-ks',
+                            limitInfo: const TxLimitExceededInfo(
+                              actionsRequired: 80, actionsMax: 32, bytesEstimated: 255300, bytesMax: 240000,
+                              consolidatable: true, message: 'Too many notes.',
+                            ),
+                            hardwareSignerKind: HardwareSignerKind.keystone,
+                            service: service,
+                          );
+                        },
+                        child: const Text('Open'),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.tap(find.byKey(const ValueKey('open_keystone_sheet')));
-      await tester.pumpAndSettle();
-      final ksGuidance = tester.widget<Text>(
-        find.text('Keystone can sign multiple consolidation transactions in one QR scan.'),
-      );
-      expect(ksGuidance.style?.fontSize, greaterThanOrEqualTo(16));
+        await tester.tap(find.byKey(const ValueKey('open_keystone_sheet')));
+        await tester.pumpAndSettle();
+        final ksGuidance = tester.widget<Text>(
+          find.text('Keystone can sign multiple consolidation transactions in one QR scan.'),
+        );
+        expect(ksGuidance.style?.fontSize, greaterThanOrEqualTo(16));
 
-      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
-      await tester.pumpAndSettle();
-      final flow = tester.widget<MobileKeystonePcztSigningFlow>(
-        find.byType(MobileKeystonePcztSigningFlow),
-      );
-      expect(flow.expectedSignedUrType, 'zcash-batch-sig-result');
-      expect(proved, ['req-mob-1']);
-
-      await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
-      await tester.pumpAndSettle();
-      expect(find.byType(MobileKeystonePcztSigningFlow), findsNothing);
-      expect(discarded, ['req-mob-1']);
-    },
-  );
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        if (action == 'cancelPreparing') {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsNothing);
+          prepare.complete();
+          await tester.pumpAndSettle();
+          expect(proved, isEmpty);
+        } else {
+          await tester.pumpAndSettle();
+          final finder = find.byType(MobileKeystonePcztSigningFlow);
+          final flow = tester.widget<MobileKeystonePcztSigningFlow>(finder);
+          expect(flow.expectedSignedUrType, 'zcash-batch-sig-result');
+          expect(proved, ['req-mob-1']);
+          if (action == 'cancel') {
+            await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
+          } else {
+            final element = tester.element(finder);
+            final bytes = Uint8List.fromList([1, 2, 3]);
+            final signing = flow.onSigned(element, element as WidgetRef, const [], bytes);
+            await tester.pumpAndSettle();
+            expect(submitted, [same(bytes)]);
+            await tester.tap(find.byKey(ValueKey('consolidation_$action')));
+            await tester.pumpAndSettle();
+            await signing;
+            expect(submitted, [same(bytes), if (action == 'retry') same(bytes)]);
+            expect(proved, ['req-mob-1']);
+          }
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(MobileKeystonePcztSigningFlow), findsNothing);
+        expect(discarded, [if (action != 'retry') 'req-mob-1']);
+      },
+    );
+  }
 }
