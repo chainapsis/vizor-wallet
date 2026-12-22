@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-DRIVER_PATH = Path(__file__).with_name("ironwood-regtest-driver.py")
+DRIVER_PATH = Path(__file__).with_name("nu7_regtest_driver.py")
 SPEC = importlib.util.spec_from_file_location("ironwood_regtest_driver", DRIVER_PATH)
 assert SPEC is not None and SPEC.loader is not None
 DRIVER = importlib.util.module_from_spec(SPEC)
@@ -21,13 +21,14 @@ SPEC.loader.exec_module(DRIVER)
 class GiftFundingTest(unittest.TestCase):
     @contextlib.contextmanager
     def server(self, run_command):
-        handler = DRIVER.DriverHandler
-        handler.repo_root = DRIVER_PATH.parent
-        handler.activation_height = "150"
-        handler.gift_funder_db = "/tmp/gift-funder.db"
-        handler.gift_funder_binary = "/tmp/regtest_gift_funder"
-        handler.lightwalletd_url = "http://127.0.0.1:19067"
-        server = DRIVER.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        class Handler(DRIVER.DriverHandler):
+            env = {"COMPOSE_PROJECT_NAME": "vizor-case"}
+            repo_root = DRIVER_PATH.parent
+            gift_funder_db = "/tmp/gift-funder.db"
+            gift_funder_binary = "/tmp/regtest_gift_funder"
+            lightwalletd_url = "http://127.0.0.1:19067"
+
+        server = DRIVER.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         with patch.object(DRIVER, "run_command", run_command):
             thread.start()
@@ -37,9 +38,6 @@ class GiftFundingTest(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join()
-                handler.gift_funder_db = None
-                handler.gift_funder_binary = None
-                handler.lightwalletd_url = None
 
     def request(self, url, amount="0.1001", confirmations=2):
         request = urllib.request.Request(
@@ -57,14 +55,14 @@ class GiftFundingTest(unittest.TestCase):
             calls.append(args)
             if args[0] == "/tmp/regtest_gift_funder":
                 return json.dumps({"txids": "funding-txid"})
-            return "mined"
+            return "7"
 
         with self.server(command) as url, self.request(url) as response:
             self.assertEqual(json.load(response), {"txid": "funding-txid"})
         self.assertEqual(calls, [
-            ["/tmp/regtest_gift_funder", "fund", "/tmp/gift-funder.db", "150",
+            ["/tmp/regtest_gift_funder", "fund", "/tmp/gift-funder.db",
              "http://127.0.0.1:19067", "uregtest1fixture", "10010000"],
-            ["scripts/ironwood-regtest/mine.sh", "2"],
+            ["scripts/nu7-regtest/mine.sh", "2"],
         ])
 
     def test_failed_broadcast_never_mines(self):
@@ -98,18 +96,35 @@ class GiftFundingTest(unittest.TestCase):
             calls.append(args)
             return "{}"
 
-        with patch.dict(DRIVER.os.environ, {"IRONWOOD_COMPOSE_FILE": "/tmp/isolated-compose.yml"}):
-            with self.server(command) as url:
-                for endpoint in ("/lightwalletd/stop", "/node/restart"):
-                    request = urllib.request.Request(
-                        url.replace("/fund-confirmed", endpoint), data=b"{}",
-                        headers={"content-type": "application/json"}, method="POST",
-                    )
-                    with urllib.request.urlopen(request, timeout=5) as response:
-                        self.assertEqual(response.status, 200)
-        compose_calls = [args for args in calls if args[0] == "docker"]
-        self.assertEqual(len(compose_calls), 2)
-        self.assertTrue(all(args[3] == "/tmp/isolated-compose.yml" for args in compose_calls))
+        with self.server(command) as url:
+            for endpoint in ("/lightwalletd/stop", "/lightwalletd/start"):
+                with self.request(url.replace("/fund-confirmed", endpoint)) as response:
+                    self.assertEqual(response.status, 200)
+        self.assertEqual(calls[:2], [
+            ["docker", "compose", "-p", "vizor-case", "-f",
+             "docker/regtest/compose.zebra.yml", action, "lightwalletd"]
+            for action in ("stop", "start")
+        ])
+        self.assertIn("wait_for_lightwalletd_tip", calls[2][-1])
+
+    def test_activation_stops_at_the_selected_upgrade(self):
+        for name, height in [("NU6.3", 500), ("NU7", 1000)]:
+            calls = []
+
+            def command(repo_root, args, timeout, env=None):
+                calls.append(args)
+                if args[1] == "getblockchaininfo":
+                    return json.dumps({"blocks": 120, "upgrades": {
+                        "first": {"name": "NU6.3", "activationheight": 500},
+                        "next": {"name": "NU7", "activationheight": 1000}}})
+                return str(height)
+
+            with self.subTest(name=name), patch.object(DRIVER.DriverHandler, "activate_through", name):
+                with self.server(command) as url:
+                    with self.request(url.replace("/fund-confirmed", "/activate")) as response:
+                        self.assertEqual(json.load(response), {"ok": True})
+                self.assertEqual(calls[1], ["scripts/nu7-regtest/mine.sh", str(height - 120)])
+                self.assertEqual(calls[2][1], "getblockcount")
 
 
 class DriverConcurrencyTest(unittest.TestCase):
@@ -119,7 +134,7 @@ class DriverConcurrencyTest(unittest.TestCase):
 
         def fake_run_command(repo_root, args, timeout, env=None):
             del repo_root, timeout, env
-            self.assertEqual(args[0], "scripts/ironwood-regtest/mine.sh")
+            self.assertEqual(args[0], "scripts/nu7-regtest/mine.sh")
             with state_lock:
                 state["active"] += 1
                 state["max_active"] = max(state["max_active"], state["active"])
@@ -127,10 +142,9 @@ class DriverConcurrencyTest(unittest.TestCase):
             time.sleep(0.1)
             with state_lock:
                 state["active"] -= 1
-            return "mined"
+            return "7"
 
         DRIVER.DriverHandler.repo_root = DRIVER_PATH.parent
-        DRIVER.DriverHandler.activation_height = "500"
         server = DRIVER.ThreadingHTTPServer(
             ("127.0.0.1", 0),
             DRIVER.DriverHandler,

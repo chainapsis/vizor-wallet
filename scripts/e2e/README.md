@@ -24,7 +24,7 @@ python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra all
 python3 scripts/e2e/e2e_fast_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
 ```
 
-The individual shell commands and both `*-full.sh` wrappers forward arguments
+The catalog shell commands and both `*-full.sh` wrappers forward arguments
 to the fast runner. They default to Zakura. Set `E2E_BACKENDS=zebra` or
 `E2E_BACKENDS=zakura,zebra` to change the selection. `./run-regtest-rust-tests.sh`
 runs the Rust group. Choose individual Rust tests by scenario name via the
@@ -37,6 +37,30 @@ or set `SAPLING_PARAMS_DIR` when using the root wrapper.
 The full wrappers run the macOS or iOS group from the catalog. The separate
 Ironwood migration, background restart, voting and Gift onboarding runners
 have their own fixtures and are invoked separately.
+
+### Pre-activation Ironwood scenarios
+
+These fixtures use Zebra because they need Orchard funds before NU6.3.
+Each invocation starts a private Compose project at height 2 with dynamic
+loopback ports, funds the wallet with the offline Orchard signer, and
+removes the project and its volumes on exit. NU6.3 activates at 500 and
+NU7 at 1000. The separate NU7 fee regression uses 500 and 520.
+
+```bash
+scripts/e2e/ironwood-regtest-migration.sh
+scripts/e2e/ironwood-regtest-migration.sh confirmation-timing
+scripts/e2e/ironwood-regtest-migration.sh gift-card-claim
+scripts/e2e/flutter-ios-regtest-mobile-ironwood-background-restart.sh
+scripts/e2e/flutter-ios-regtest-mobile-gift-onboarding.sh
+scripts/e2e/flutter-macos-regtest-voting.sh
+```
+
+The iOS wrappers select a booted simulator with `SIMULATOR_UDID`. The restart
+test keeps the installation between phases. Set `E2E_MINE_BETWEEN_PHASES`
+to mine while the app is stopped. Voting builds its pinned vote-sdk and PIR
+dependencies before starting Zebra. Its macOS setup, snapshot export and
+desktop or mobile vote all use the same chain. Run voting wrappers serially
+because the auxiliary services share local ports and `.regtest-voting/`.
 
 The iOS `screenshot-tour` and `send-screenshots` shell commands are tools
 outside the suite. They start the same private chain, fund the first wallet
@@ -153,16 +177,10 @@ sets the mobile form factor, regtest network, lane endpoint, payment-link
 flag and deeplink URL. It uses a dedicated simulator unless `SIMULATOR_UDID`
 or `--ios-udid` selects a specific test simulator.
 
-The onboarding runner uses the Ironwood regtest stack. It prepares three
-independent faucet notes before activation, then funds fresh external Gift
-addresses through the Rust wallet's transaction builder, driven by
-`ironwood-regtest-driver.py`. Ironwood shares the Orchard receiver.
-The runner supplies the same activation height to the node and app, defaults
-to lightwalletd port 19067 and node RPC port 19232, and accepts
-`IRONWOOD_LIGHTWALLETD_PORT`, `IRONWOOD_ZCASHD_RPC_PORT`,
-`E2E_LIGHTWALLETD_URL`, and `E2E_ZCASHD_RPC_URL` overrides. Use
-`IRONWOOD_COMPOSE_FILE` for an isolated Compose definition. `RESET_REGTEST=0`
-reuses an already running, activated chain with its prepared Gift funder DB.
+The onboarding runner prepares three independent Orchard notes before
+activation. After activation the shared Zebra driver uses the Rust wallet
+transaction builder to fund fresh external Gift addresses. The private
+funder DB is removed when the runner exits.
 
 The onboarding test drives **Activate gift card → Paste card link** in a walletless
 app. It verifies account/passcode persistence, real claim transactions and Home

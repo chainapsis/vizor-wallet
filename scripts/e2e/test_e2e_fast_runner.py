@@ -431,8 +431,9 @@ class BackendContractTest(unittest.TestCase):
     def test_compose_paths_and_overlays(self):
         root = runner.ROOT
         configs = root / "docker/regtest"
+        self.assertEqual({path.name for path in configs.iterdir()},
+                         {"compose.zakura.yml", "compose.zebra.yml", "zakura.toml"})
         for name, service, sources in (
-            ("ironwood", "zcashd", [".ironwood-regtest/zcashd", "scripts/ironwood-regtest/zcash.conf"]),
             ("zebra", "zebra", [".nu7-regtest/zebrad.toml", "scripts/nu7-regtest/lightwalletd-zcash.conf"]),
             ("zakura", "zakura", ["docker/regtest/zakura.toml"]),
         ):
@@ -622,6 +623,18 @@ class ComposeOwnershipTest(unittest.TestCase):
         self.assertEqual([cmd[0] for cmd in self.commands()],
                          ["up", "port", "up", "port", "logs", "down"])
         self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    def test_pre_activation_bootstraps_only_zebra_at_the_wallet_birthday(self):
+        with self.assertRaisesRegex(ValueError, "full Zebra"):
+            with regtest_chain.chain(regtest_chain.Zakura, self.directory,
+                                     project=self.project, pre_activation=True):
+                self.fail("Zakura activates at height two")
+        with patch.object(regtest_chain.Zebra, "start"), patch.object(regtest_chain.Zebra, "bootstrap") as boot:
+            with regtest_chain.chain(regtest_chain.Zebra, self.directory,
+                                     project=self.project, pre_activation=True) as endpoints:
+                self.assertEqual(endpoints["VIZOR_E2E_NU63"], "500")
+                regtest_chain.rpc.assert_called_with("23456", "generate", 2)
+            boot.assert_not_called()
 
     def test_empty_branch_miner_never_bootstraps_or_starts_lightwalletd(self):
         with self.assertRaisesRegex(RuntimeError, "interrupted copy"):

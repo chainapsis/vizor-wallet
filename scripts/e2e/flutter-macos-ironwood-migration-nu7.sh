@@ -66,7 +66,7 @@ scripts/nu7-regtest/fund-orchard.py --funder "$FUNDER" \
   --amount-zatoshi "$funding_zatoshi" --confirmations "$FUNDING_CONFIRMATIONS" $addresses
 
 port_file="$NU7_REGTEST_RUN_DIR/driver.port"
-python3 -u scripts/e2e/nu7-regtest-driver.py --repo-root "$ROOT_DIR" \
+python3 -u scripts/e2e/nu7_regtest_driver.py --repo-root "$ROOT_DIR" \
   --port "${E2E_DRIVER_PORT:-0}" --port-file "$port_file" \
   >"$DRIVER_LOG" 2>&1 &
 driver_pid="$!"

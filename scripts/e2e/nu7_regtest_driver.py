@@ -2,6 +2,7 @@
 """HTTP driver that lets a running Flutter E2E mine and inspect the NU7 regtest chain."""
 import argparse
 import json
+from decimal import Decimal
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,10 +10,11 @@ from pathlib import Path
 from typing import List
 
 
-def run_command(repo_root: Path, args: List[str], timeout: int) -> str:
+def run_command(repo_root: Path, args: List[str], timeout: int, env=None) -> str:
     result = subprocess.run(
         args,
         cwd=repo_root,
+        env=env,
         text=True,
         capture_output=True,
         timeout=timeout,
@@ -29,13 +31,20 @@ def run_command(repo_root: Path, args: List[str], timeout: int) -> str:
 
 class DriverHandler(BaseHTTPRequestHandler):
     repo_root: Path
+    env = None
+    activate_through = "NU7"
+    gift_funder_db = None
+    gift_funder_binary = None
+    lightwalletd_url = None
+
+    def run_tool(self, args, timeout):
+        return run_command(self.repo_root, args, timeout=timeout, env=self.env)
+
     # One chain mutation at a time, so each waits for lightwalletd's own tip.
     chain_operation_lock = threading.Lock()
 
     def rpc(self, method: str, params: str = "[]") -> object:
-        output = run_command(
-            self.repo_root, ["scripts/nu7-regtest/rpc.sh", method, params], timeout=120
-        )
+        output = self.run_tool(["scripts/nu7-regtest/rpc.sh", method, params], timeout=120)
         return json.loads(output)
 
     def do_GET(self) -> None:
@@ -51,8 +60,7 @@ class DriverHandler(BaseHTTPRequestHandler):
                 }
                 height = info["blocks"]
                 nu7 = upgrades["NU7"]
-                # zcashdHeight and ironwoodActive keep the keys the shared
-                # helpers and the Ironwood driver use.
+                # Keep the height field consumed by the Dart integration helpers.
                 self.respond(
                     200,
                     {
@@ -81,27 +89,56 @@ class DriverHandler(BaseHTTPRequestHandler):
                 if type(blocks) is not int or blocks < 1:
                     raise ValueError("blocks must be a positive integer")
                 with self.chain_operation_lock:
-                    height = run_command(
-                        self.repo_root,
+                    height = self.run_tool(
                         ["scripts/nu7-regtest/mine.sh", str(blocks)],
                         timeout=240,
                     )
                 self.respond(200, {"height": int(height)})
                 return
             if self.path == "/activate":
-                # Mines through NU6.3 and NU7, so the next migration pays the NU7 fee.
                 with self.chain_operation_lock:
                     info = self.rpc("getblockchaininfo")
-                    nu7 = next(upgrade["activationheight"]
-                               for upgrade in info["upgrades"].values()
-                               if upgrade["name"] == "NU7")
-                    if info["blocks"] < nu7:
-                        run_command(
-                            self.repo_root,
-                            ["scripts/nu7-regtest/mine.sh", str(nu7 - info["blocks"])],
-                            timeout=600,
-                        )
+                    target = next(upgrade["activationheight"]
+                                  for upgrade in info["upgrades"].values()
+                                  if upgrade["name"] == self.activate_through)
+                    if info["blocks"] < target:
+                        self.run_tool(["scripts/nu7-regtest/mine.sh", str(target - info["blocks"])],
+                                     timeout=600)
+                    if self.rpc("getblockcount") != target:
+                        raise RuntimeError(f"Expected {self.activate_through} at height {target}")
                 self.respond(200, {"ok": True})
+                return
+            if self.path in ("/lightwalletd/start", "/lightwalletd/stop") and self.env:
+                action = self.path.rsplit("/", 1)[1]
+                with self.chain_operation_lock:
+                    self.run_tool(["docker", "compose", "-p", self.env["COMPOSE_PROJECT_NAME"],
+                                  "-f", "docker/regtest/compose.zebra.yml", action, "lightwalletd"],
+                                 timeout=240)
+                    if action == "start":
+                        self.run_tool(["bash", "-c",
+                                      "source scripts/nu7-regtest/lib.sh; wait_for_lightwalletd_tip"],
+                                     timeout=240)
+                self.respond(200, {"ok": True})
+                return
+            if self.path == "/fund-confirmed":
+                if not (self.gift_funder_db and self.gift_funder_binary and self.lightwalletd_url):
+                    raise ValueError("Gift funding is not configured")
+                amount = Decimal(str(payload["amount"])) * 100_000_000
+                confirmations = payload["confirmations"]
+                if not amount.is_finite() or amount <= 0 or amount != amount.to_integral_value():
+                    raise ValueError("Gift amount must be positive with at most 8 decimal places")
+                if type(confirmations) is not int or confirmations < 1:
+                    raise ValueError("confirmations must be a positive integer")
+                with self.chain_operation_lock:
+                    output = self.run_tool(
+                        [self.gift_funder_binary, "fund", self.gift_funder_db,
+                         self.lightwalletd_url,
+                         str(payload["address"]), str(int(amount))], timeout=600)
+                    txids = json.loads(output)["txids"]
+                    if not isinstance(txids, str) or not txids:
+                        raise ValueError("Gift funder returned no transaction IDs")
+                    self.run_tool(["scripts/nu7-regtest/mine.sh", str(confirmations)], timeout=300)
+                self.respond(200, {"txid": txids})
                 return
             self.respond(404, {"error": "not found"})
         except Exception as exc:

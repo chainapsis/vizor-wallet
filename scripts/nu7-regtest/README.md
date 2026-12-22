@@ -1,8 +1,9 @@
 # NU7 regtest
 
 A local Zebra 7.0.0 and lightwalletd v0.5.4 chain on which both NU6.3
-(Ironwood) and NU7 activate at controlled heights. The Ironwood stack in
-`scripts/ironwood-regtest/` runs zcashd, which cannot activate NU7.
+(Ironwood) and NU7 activate at controlled heights. The [pre-activation E2E
+fixtures](../e2e/README.md#pre-activation-ironwood-scenarios) use this same
+Zebra configuration in private projects with dynamic loopback ports.
 
 ```sh
 scripts/nu7-regtest/reset.sh
@@ -36,14 +37,13 @@ scripts/nu7-regtest/down.sh
 
 Run the Rust scenario with `scripts/nu7-regtest/run-rust-test.sh`.
 
-The iOS full regtest suite runs both mobile migration scenarios on a booted
-simulator. Set `SIMULATOR_UDID` to select a specific simulator.
+Run the two mobile migration scenarios separately on a booted simulator. Set `SIMULATOR_UDID` to select a specific simulator.
 
 - `scripts/e2e/flutter-ios-regtest-mobile-ironwood-migration-nu7.sh` funds
   0.0105 ZEC on Zebra and mines through NU6.3 at 500 and NU7 at 520 while
   the app is open.
 - `scripts/e2e/flutter-ios-regtest-mobile-ironwood-background-restart.sh`
-  checks that iOS can broadcast persisted proofs after relaunch on zcashd.
+  checks that iOS can broadcast persisted proofs after relaunch on Zebra.
 
 The macOS fee regression runs with
 `scripts/e2e/flutter-macos-ironwood-migration-nu7.sh`. It migrates the same

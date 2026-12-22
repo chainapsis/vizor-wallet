@@ -57,7 +57,7 @@ pub fn fund_spendable(address: &str, minimum: u64) -> Vec<String> {
         .collect()
 }
 
-pub fn ensure_regtest_up() {
+fn configure_upgrades() -> u32 {
     let height: u32 = std::env::var("VIZOR_E2E_NU63")
         .expect("launch this test via scripts/e2e/e2e_fast_runner.py")
         .parse()
@@ -82,10 +82,52 @@ pub fn ensure_regtest_up() {
                 .expect("configure regtest NU8/Bonsai");
         }
     }
+    height
+}
+
+pub fn ensure_regtest_up() {
+    let height = configure_upgrades();
     let chain = wallet_api::get_chain_upgrade_status(lightwalletd_url(), REGTEST_NETWORK.into())
         .expect("check isolated chain");
     assert_eq!(chain.nu6_3_activation_height, Some(u64::from(height)));
     assert!(chain.ironwood_active_at_tip);
+}
+
+pub fn prepare_ironwood_chain() -> u32 {
+    assert_eq!(std::env::var("VIZOR_E2E_BACKEND").as_deref(), Ok("zebra"));
+    let activation = configure_upgrades();
+    assert_eq!(
+        current_tip_height(),
+        2,
+        "expected a fresh pre-activation chain"
+    );
+    activation
+}
+
+pub fn fund_orchard(amount: u64, addresses: &[&str]) {
+    let status = Command::new(repo_root().join("scripts/nu7-regtest/fund-orchard.py"))
+        .arg("--funder")
+        .arg(std::env::var("VIZOR_E2E_ORCHARD_FUNDER").expect("missing Orchard signer"))
+        .arg("--amount-zatoshi")
+        .arg(amount.to_string())
+        .args(addresses)
+        .status()
+        .expect("fund pre-activation Orchard notes");
+    assert!(status.success(), "Orchard funding failed");
+}
+
+pub fn activate_ironwood(activation: u32) {
+    let tip = u32::try_from(current_tip_height()).unwrap();
+    assert!(tip < activation);
+    mine_blocks(activation - tip);
+    assert_eq!(current_tip_height(), u64::from(activation));
+}
+
+pub fn reorg_pending_claim(fork: u64, txids: &str) {
+    let height = fork.to_string();
+    let mut args = vec!["reorg-pending", height.as_str()];
+    args.extend(txids.split(','));
+    control(&args);
 }
 
 pub fn mine_blocks(blocks: u32) {

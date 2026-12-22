@@ -142,7 +142,7 @@ class GatewayTests(unittest.TestCase):
                 with urllib.request.urlopen(request) as response:
                     self.assertEqual(json.load(response), {"height": 650})
                 self.assertEqual(mine.call_args.args[0][-1], "20")
-                self.assertTrue(mine.call_args.args[0][0].endswith("ironwood-regtest/mine.sh"))
+                self.assertTrue(mine.call_args.args[0][0].endswith("nu7-regtest/mine.sh"))
                 self.assertEqual(tip.call_args.args[0][-1], "getblockcount")
         finally:
             server.shutdown()

@@ -228,50 +228,78 @@ class DualBackendFunder:
                 raise ValueError("Claim transaction IDs do not match the replaced block")
             raw = {t: rpc(self.port, "getrawtransaction", t, 0) for t in mined}
             self._empty_branch(fork, tip + 1)
-            # A reorg does not necessarily return orphaned transactions to the
-            # mempool. Re-submit the original bytes only when absent.
-            for txid, data in raw.items():
-                if txid not in rpc(self.port, "getrawmempool"):
-                    try:
-                        if rpc(self.port, "sendrawtransaction", data) != txid:
-                            raise RuntimeError("Unexpected resubmitted claim ID")
-                    except RuntimeError:
-                        if txid not in rpc(self.port, "getrawmempool"):
-                            raise
-            wait_for(lambda: set(txids) <= set(rpc(self.port, "getrawmempool")), "pending claims")
+            restore_pending(self.port, raw)
 
     def _empty_branch(self, fork: int, target: int) -> None:
-        """Mine on an isolated node with the same block prefix and no mempool."""
-        if not 0 < target - fork <= 101:
-            raise ValueError("Invalid empty branch length")
-
-        def copy_block(source, destination, height):
-            data = rpc(source, "getblock", str(height), 0)
-            error = rpc(destination, "submitblock", data)
-            if error is not None:
-                raise RuntimeError(f"Block {height} rejected: {error}")
-
-        with tempfile.TemporaryDirectory(dir=ROOT / ".regtest-logs") as directory:
-            with chain(BACKENDS[self.backend], Path(directory),
-                       project=f"vizor-{uuid.uuid4().hex}-1", miner_only=True) as miner:
-                port = miner["VIZOR_E2E_RPC_PORT"]
-                for height in range(1, fork + 1):
-                    copy_block(self.port, port, height)
-                if rpc(port, "getbestblockhash") != rpc(self.port, "getblockhash", fork):
-                    raise RuntimeError("Miner did not reproduce the fork point")
-                hashes = rpc(port, "generate", target - fork)
-                for height in range(fork + 1, target + 1):
-                    if len(rpc(port, "getblock", str(height), 1)["tx"]) != 1:
-                        raise RuntimeError("Expected a coinbase-only block")
-                    copy_block(port, self.port, height)
-                if rpc(self.port, "getbestblockhash") != hashes[-1]:
-                    raise RuntimeError("Node did not adopt the empty branch")
-        wait_synced(self.port, self.lwd_port)
+        mine_empty_branch(BACKENDS[self.backend], self.port, self.lwd_port, fork, target)
 
     def mine(self, blocks: int = 1) -> None:
         with self._lock:
             rpc(self.port, "generate", int(blocks))
             wait_synced(self.port, self.lwd_port)
+
+
+def mine_empty_branch(backend, rpc_port, lwd_port, fork: int, target: int) -> None:
+    """Mine on an isolated node with the same block prefix and no mempool."""
+    if not 0 < target - fork <= 101:
+        raise ValueError("Invalid empty branch length")
+
+    def copy_block(source, destination, height):
+        data = rpc(source, "getblock", str(height), 0)
+        error = rpc(destination, "submitblock", data)
+        if error is not None:
+            raise RuntimeError(f"Block {height} rejected: {error}")
+
+    with tempfile.TemporaryDirectory(dir=ROOT / ".regtest-logs") as directory:
+        with chain(backend, Path(directory),
+                   project=f"vizor-{uuid.uuid4().hex}-1", miner_only=True) as miner:
+            port = miner["VIZOR_E2E_RPC_PORT"]
+            for height in range(1, fork + 1):
+                copy_block(rpc_port, port, height)
+            if rpc(port, "getbestblockhash") != rpc(rpc_port, "getblockhash", fork):
+                raise RuntimeError("Miner did not reproduce the fork point")
+            # A pending claim leaves the old tip empty. A different coinbase
+            # recipient guarantees a distinct block even at the same timestamp.
+            if backend is Zebra:
+                hashes = rpc(port, "generatetoaddress", target - fork, MINER_ADDRESS)
+            else:
+                hashes = rpc(port, "generate", target - fork)
+            for height in range(fork + 1, target + 1):
+                if len(rpc(port, "getblock", str(height), 1)["tx"]) != 1:
+                    raise RuntimeError("Expected a coinbase-only block")
+                copy_block(port, rpc_port, height)
+            if rpc(rpc_port, "getbestblockhash") != hashes[-1]:
+                raise RuntimeError("Node did not adopt the empty branch")
+    wait_synced(rpc_port, lwd_port)
+
+
+def restore_pending(port, raw):
+    # Nodes may drop transactions on reorg. Only replay their original bytes.
+    for txid, data in raw.items():
+        if txid not in rpc(port, "getrawmempool"):
+            try:
+                submitted = rpc(port, "sendrawtransaction", data)
+            except RuntimeError:
+                if txid not in rpc(port, "getrawmempool"):
+                    raise
+            else:
+                if submitted != txid:
+                    raise RuntimeError("Unexpected resubmitted claim ID")
+    wait_for(lambda: set(raw) <= set(rpc(port, "getrawmempool")), "pending claims")
+
+
+def reorg_pending_claim(port, lwd_port, fork, txids):
+    """Replace the empty tip while holding an unmined Rust Gift Card claim."""
+    if fork != rpc(port, "getblockcount") - 1 or not txids:
+        raise ValueError("Expected a one-block fork with a pending claim")
+    if not set(txids) <= set(rpc(port, "getrawmempool")):
+        raise ValueError("Claim is not pending before the reorg")
+    old_hash = rpc(port, "getbestblockhash")
+    raw = {txid: rpc(port, "getrawtransaction", txid, 0) for txid in txids}
+    mine_empty_branch(Zebra, port, lwd_port, fork, fork + 2)
+    if rpc(port, "getblockhash", fork + 1) == old_hash:
+        raise RuntimeError("The previous tip was not replaced")
+    restore_pending(port, raw)
 
 
 def fund_payments(endpoints, funder, payments, *, timings: dict[str, float] | None = None):
@@ -433,7 +461,9 @@ def _require_unused_project(project: str, env: dict[str, str]) -> None:
 
 @contextmanager
 def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None,
-          miner_only: bool = False):
+          miner_only: bool = False, pre_activation: bool = False):
+    if pre_activation and (backend is not Zebra or miner_only):
+        raise ValueError("Pre-activation tests require a full Zebra chain")
     backend.schedule.validate_backend(backend.name)
     env = os.environ.copy()
     t = timings if timings is not None else {}
@@ -484,7 +514,11 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             return
 
         t2 = time.monotonic()
-        backend.bootstrap(compose, port)
+        if pre_activation:
+            # Anchor birthday 2 before the offline signer creates Orchard notes.
+            rpc(port, "generate", 2)
+        else:
+            backend.bootstrap(compose, port)
         t["chain_bootstrap_s"] = round(time.monotonic() - t2, 3)
 
         t3 = time.monotonic()
@@ -524,6 +558,8 @@ if __name__ == "__main__":
         case ["fund", address, amount]:
             for txid in backend.fund(port, address, int(amount)):
                 print(txid)
+        case ["reorg-pending", fork, *txids] if backend is Zebra:
+            reorg_pending_claim(port, os.environ["VIZOR_E2E_LWD_PORT"], int(fork), txids)
         case ["fund-exact", address, amount]:
             driver_port = int(os.environ["VIZOR_E2E_FUNDING_PORT"])
             req = Request(
@@ -536,5 +572,5 @@ if __name__ == "__main__":
         case ["mine", count]:
             rpc(port, "generate", int(count))
         case _:
-            raise SystemExit("expected fund ADDRESS ZATOSHI, fund-exact ADDRESS ZEC or mine COUNT")
+            raise SystemExit("expected fund ADDRESS ZATOSHI, fund-exact ADDRESS ZEC, reorg-pending FORK TXID... or mine COUNT")
     wait_synced(port, os.environ["VIZOR_E2E_LWD_PORT"])
