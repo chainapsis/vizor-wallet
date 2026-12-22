@@ -60,7 +60,6 @@ void main() {
       final account = _container(
         tester,
       ).read(accountProvider).value!.activeAccount!;
-      expect(account.name, 'Gift recipient');
       expect(account.setupPending, isTrue);
       expect(account.giftEducationPending, isTrue);
       final recipientMnemonic = await AppSecureStore.instance
@@ -107,9 +106,8 @@ void main() {
       );
 
       // Settings still permits backup while the Home reminder is snoozed.
-      await tapUntilVisible(
+      await openSettingsTab(
         tester,
-        trigger: find.bySemanticsLabel('Settings'),
         outcome: find.byKey(const ValueKey('mobile_settings_seed_row')),
         description: 'Settings backup entry',
       );
@@ -356,6 +354,7 @@ Future<void> _createGiftWallet(WidgetTester tester) async {
     const ValueKey('gift_claim_create_a_wallet_to_claim'),
   );
 
+  final persona = _container(tester).read(giftClaimFlowProvider)!.setupPersona!;
   await enterPasscode(tester, mobileE2ePasscode);
   await enterPasscode(tester, mobileE2ePasscode);
   await tapWidget(
@@ -364,6 +363,11 @@ Future<void> _createGiftWallet(WidgetTester tester) async {
     timeout: const Duration(minutes: 2),
   );
   await waitForHome(tester);
+  final account = _container(
+    tester,
+  ).read(accountProvider).value!.activeAccount!;
+  expect(account.name, persona.name);
+  expect(account.profilePictureId, persona.profilePictureId);
 }
 
 Future<PaymentLinkReceivedRecord?> _waitForRecord(

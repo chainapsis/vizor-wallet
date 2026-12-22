@@ -9,10 +9,11 @@ use tempfile::TempDir;
 
 const NETWORK: &str = "regtest";
 const FUNDER_MNEMONIC: &str = "winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used";
-const GIFT_ZATOSHI: u64 = 50_000_000;
+// Keep ordinary spending in the four-confirmation tier (at least 10 ZEC).
+const GIFT_ZATOSHI: u64 = 1_000_000_000;
 const CLAIM_FEE_RESERVE_ZATOSHI: u64 = 10_000;
 const CLAIM_CONFIRMATIONS: u32 = 2;
-const ORDINARY_UNTRUSTED_CONFIRMATIONS: u32 = 6;
+const ORDINARY_UNTRUSTED_CONFIRMATIONS: u32 = 4;
 
 static STACK: Mutex<()> = Mutex::new(());
 
@@ -38,7 +39,7 @@ fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
     let second_funder_mnemonic = wallet_api::generate_mnemonic();
     let funder = import("Funder", FUNDER_MNEMONIC, 2);
     let second_funder = import("Second funder", &second_funder_mnemonic, 2);
-    common::fund_orchard(200_000_000, &[&funder.address, &second_funder.address]);
+    common::fund_orchard(2_200_000_000, &[&funder.address, &second_funder.address]);
     common::activate_ironwood(activation_height);
     mine(ORDINARY_UNTRUSTED_CONFIRMATIONS);
     sync(&funder.db);
@@ -76,7 +77,7 @@ fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
     assert!(claimable(&discard_card, &recipient) >= GIFT_ZATOSHI);
     assert!(
         ordinary_claimable(&discard_card, &recipient) < GIFT_ZATOSHI,
-        "the ordinary six-confirmation policy must still refuse this note"
+        "the ordinary four-confirmation policy must still refuse this note"
     );
 
     let claim = sync_api::propose_payment_link_claim(
