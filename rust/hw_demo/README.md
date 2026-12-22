@@ -23,6 +23,16 @@ The first open compiles the key switch authorization statement. Each JoinSplit s
 
 Reject on the Keystone cancels a request. The wallet then sends nothing.
 
+## On an iPhone
+
+```bash
+HW_DEMO_PROFILE=<file.mobileprovision> HW_DEMO_IDENTITY=<certificate SHA-1> HW_DEMO_DEVICE=<UDID> scripts/hw-demo/run-ios.sh
+```
+
+The script makes a release build, signs it with your development profile for the bundle id and installs it as "HW demo", next to any installed Vizor. Over SSH, run it from Terminal in the desktop session, because `codesign` needs the login keychain. A profile from a free Apple team lasts seven days.
+
+The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
+
 ## JoinSplit sizes
 
 A JoinSplit spends N notes and makes N, at 2x2 or 5x5. The wallet uses the smallest one that holds its notes, padding with zero-value notes. So the key switch and an ordinary payment are 2x2.

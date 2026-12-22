@@ -1,6 +1,7 @@
 // l10n-ignore-file: developer-only demo entry point, never shipped.
-// Hardware wallet key switch demo. `scripts/hw-demo/run-macos.sh` builds this
-// target with the `hw-demo` Rust feature; see `rust/hw_demo/README.md`.
+// Hardware wallet key switch demo. `scripts/hw-demo/run-macos.sh` and
+// `run-ios.sh` build this target with the `hw-demo` Rust feature; see
+// `rust/hw_demo/README.md`.
 
 import 'package:desktop_window_bootstrap/desktop_window_bootstrap.dart';
 import 'package:flutter/material.dart';
@@ -15,14 +16,16 @@ import 'src/rust/frb_generated.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
-  await initializeDesktopWindow();
-  await DesktopWindowBootstrap.initialize(
-    visualStyle: DesktopWindowVisualStyle.opaque,
-  );
-  await windowManager.setAspectRatio(0);
-  await windowManager.setMinimumSize(const Size(1280, 800));
-  await windowManager.setSize(const Size(1600, 980));
-  await windowManager.center();
-  await showDesktopWindow();
+  if (kAppFormFactor == AppFormFactor.desktop) {
+    await initializeDesktopWindow();
+    await DesktopWindowBootstrap.initialize(
+      visualStyle: DesktopWindowVisualStyle.opaque,
+    );
+    await windowManager.setAspectRatio(0);
+    await windowManager.setMinimumSize(const Size(1280, 800));
+    await windowManager.setSize(const Size(1600, 980));
+    await windowManager.center();
+    await showDesktopWindow();
+  }
   runApp(const HwDemoApp());
 }

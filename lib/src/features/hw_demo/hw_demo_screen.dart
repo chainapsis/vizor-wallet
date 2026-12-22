@@ -9,14 +9,19 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/formatting/sync_status_label.dart' show withTabularFigures;
 import '../../core/l10n/app_language.dart';
+import '../../core/layout/app_form_factor.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_theme_host.dart';
 import '../../core/theme/legacy_material_theme.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_segmented_control.dart';
 import '../../rust/api/hw_demo.dart';
+import '../../services/native_screen_awake.dart';
 import '../../services/qr_scanner.dart';
 import '../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../keystone/widgets/keystone_signing_qr.dart';
+
+const _isPhone = kAppFormFactor == AppFormFactor.mobile;
 
 /// The demo app: one screen, Vizor's theme, no wallet state of its own.
 class HwDemoApp extends StatelessWidget {
@@ -39,8 +44,9 @@ class HwDemoApp extends StatelessWidget {
   }
 }
 
-/// Phone, Keystone and demo chain side by side, with the step log. Every action
-/// goes to Rust as one string and comes back as a JSON snapshot.
+/// Wallet, Keystone and demo chain side by side, with the step log, or one at a
+/// time on a phone. Every action goes to Rust as one string and comes back as a
+/// JSON snapshot.
 class HwDemoScreen extends StatefulWidget {
   const HwDemoScreen({super.key});
 
@@ -62,10 +68,15 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
   DateTime _bridgeShownAt = DateTime.now();
   String? _bridgeReply;
 
+  /// The panel a phone shows: wallet, Keystone, chain or log.
+  int _panel = 0;
+
   @override
   void initState() {
     super.initState();
     _open();
+    // The Keystone's proof and scanning it back both outlast the auto-lock.
+    if (_isPhone) unawaited(const NativeScreenAwakeBridge().setEnabled(true));
     if (_bridgeDir.isNotEmpty) {
       _bridge = Timer.periodic(
         const Duration(seconds: 1),
@@ -156,7 +167,15 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     });
     try {
       final json = await hwDemoRun(action: action);
-      setState(() => _snapshot = jsonDecode(json) as Map<String, dynamic>);
+      setState(() {
+        final snapshot = jsonDecode(json) as Map<String, dynamic>;
+        _snapshot = snapshot;
+        _panel = snapshot['awaiting'] == 'device'
+            ? 1
+            : action.startsWith('negative:')
+            ? 3
+            : 0;
+      });
     } catch (error) {
       setState(() => _error = '$error');
     } finally {
@@ -194,82 +213,101 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     final qr = snapshot?['keystone']?['kind'] == 'qr';
     return Scaffold(
       backgroundColor: colors.background.window,
-      body: Column(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Header(
+              busy: _busy,
+              error: _error,
+              onParts: snapshot == null ? null : () => _showParts(snapshot),
+              qr: qr,
+              onReset: idle
+                  ? () => _run(qr ? 'reset:qr' : 'reset', 'Starting over')
+                  : null,
+              onSwitch: _busy == null
+                  ? () => _run(qr ? 'reset' : 'reset:qr', 'Starting over')
+                  : null,
+            ),
+            Expanded(
+              child: snapshot == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.sm,
+                        0,
+                        AppSpacing.sm,
+                        AppSpacing.sm,
+                      ),
+                      child: _panels(snapshot, idle: idle, qr: qr),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The four panels side by side, or the selected one on a phone.
+  Widget _panels(
+    Map<String, dynamic> snapshot, {
+    required bool idle,
+    required bool qr,
+  }) {
+    final keystone = snapshot['keystone'] as Map<String, dynamic>;
+    final wallet = _PhonePanel(
+      snapshot: snapshot,
+      onAction: idle ? _run : null,
+    );
+    final device = qr
+        ? _QrKeystonePanel(
+            keystone: keystone,
+            onScan: _busy == null ? _scanReply : null,
+            onCancel: _busy == null
+                ? () => _run('phone_cancel', 'Cancelling the request')
+                : null,
+          )
+        : _KeystonePanel(
+            keystone: keystone,
+            onConfirm: _busy == null ? _confirm : null,
+            onReject: _busy == null ? _reject : null,
+          );
+    final chain = _ChainPanel(chain: snapshot['chain'] as Map<String, dynamic>);
+    final log = _LogPanel(log: snapshot['log'] as List);
+    if (_isPhone) {
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(
-            busy: _busy,
-            error: _error,
-            onParts: snapshot == null ? null : () => _showParts(snapshot),
-            qr: qr,
-            onReset: idle
-                ? () => _run(qr ? 'reset:qr' : 'reset', 'Starting over')
-                : null,
-            onSwitch: _busy == null
-                ? () => _run(qr ? 'reset' : 'reset:qr', 'Starting over')
-                : null,
+          AppSegmentedControl<int>(
+            height: 44,
+            selected: _panel,
+            onChanged: (panel) => setState(() => _panel = panel),
+            segments: [
+              for (final (i, label) in [
+                _walletName,
+                'Keystone',
+                'Chain',
+                'Log',
+              ].indexed)
+                AppSegment(value: i, label: label),
+            ],
           ),
-          Expanded(
-            child: snapshot == null
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.sm,
-                      0,
-                      AppSpacing.sm,
-                      AppSpacing.sm,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          width: 380,
-                          child: _PhonePanel(
-                            snapshot: snapshot,
-                            onAction: idle ? _run : null,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.s),
-                        SizedBox(
-                          width: 340,
-                          child: qr
-                              ? _QrKeystonePanel(
-                                  keystone:
-                                      snapshot['keystone']
-                                          as Map<String, dynamic>,
-                                  onScan: _busy == null ? _scanReply : null,
-                                  onCancel: _busy == null
-                                      ? () => _run(
-                                          'phone_cancel',
-                                          'Cancelling the request',
-                                        )
-                                      : null,
-                                )
-                              : _KeystonePanel(
-                                  keystone:
-                                      snapshot['keystone']
-                                          as Map<String, dynamic>,
-                                  onConfirm: _busy == null ? _confirm : null,
-                                  onReject: _busy == null ? _reject : null,
-                                ),
-                        ),
-                        const SizedBox(width: AppSpacing.s),
-                        Expanded(
-                          child: _ChainPanel(
-                            chain: snapshot['chain'] as Map<String, dynamic>,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.s),
-                        SizedBox(
-                          width: 460,
-                          child: _LogPanel(log: snapshot['log'] as List),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
+          const SizedBox(height: AppSpacing.s),
+          Expanded(child: [wallet, device, chain, log][_panel]),
         ],
-      ),
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: 380, child: wallet),
+        const SizedBox(width: AppSpacing.s),
+        SizedBox(width: 340, child: device),
+        const SizedBox(width: AppSpacing.s),
+        Expanded(child: chain),
+        const SizedBox(width: AppSpacing.s),
+        SizedBox(width: 460, child: log),
+      ],
     );
   }
 
@@ -347,6 +385,74 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Hardware wallet key switch demo',
+          style: AppTypography.headlineSmall.copyWith(
+            color: colors.text.accent,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        Text(
+          error ??
+              busy?.let((label) => '$label…') ??
+              'Real circuits, verifiers, transaction format and note encryption. The chain is a stand-in, and the Keystone is ${qr ? 'a real one over QR' : 'virtual'}.',
+          style: AppTypography.bodySmall.copyWith(
+            color: error != null
+                ? colors.text.destructive
+                : colors.text.secondary,
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (busy != null)
+          const Padding(
+            padding: EdgeInsets.only(right: AppSpacing.xs),
+            child: SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        AppButton(
+          onPressed: onParts,
+          variant: AppButtonVariant.secondary,
+          size: AppButtonSize.small,
+          child: const Text('What’s real'),
+        ),
+        AppButton(
+          onPressed: onSwitch,
+          variant: AppButtonVariant.secondary,
+          size: AppButtonSize.small,
+          child: Text(qr ? 'Use the virtual Keystone' : 'Use a real Keystone'),
+        ),
+        AppButton(
+          onPressed: onReset,
+          variant: AppButtonVariant.ghost,
+          size: AppButtonSize.small,
+          child: const Text('Start over'),
+        ),
+      ],
+    );
+    if (_isPhone) {
+      return Padding(
+        padding: const EdgeInsets.all(AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            title,
+            const SizedBox(height: AppSpacing.s),
+            actions,
+          ],
+        ),
+      );
+    }
     return Padding(
       // Clears the macOS traffic lights over the full-size content view.
       padding: const EdgeInsets.fromLTRB(
@@ -357,60 +463,8 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Hardware wallet key switch demo',
-                  style: AppTypography.headlineSmall.copyWith(
-                    color: colors.text.accent,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  error ??
-                      busy?.let((label) => '$label…') ??
-                      'Real circuits, verifiers, transaction format and note encryption. The chain is a stand-in, and the Keystone is ${qr ? 'a real one over QR' : 'virtual'}.',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: error != null
-                        ? colors.text.destructive
-                        : colors.text.secondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (busy != null)
-            const Padding(
-              padding: EdgeInsets.only(right: AppSpacing.sm),
-              child: SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          AppButton(
-            onPressed: onParts,
-            variant: AppButtonVariant.secondary,
-            size: AppButtonSize.small,
-            child: const Text('What’s real'),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          AppButton(
-            onPressed: onSwitch,
-            variant: AppButtonVariant.secondary,
-            size: AppButtonSize.small,
-            child: Text(
-              qr ? 'Use the virtual Keystone' : 'Use a real Keystone',
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          AppButton(
-            onPressed: onReset,
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            child: const Text('Start over'),
-          ),
+          Expanded(child: title),
+          actions,
         ],
       ),
     );
@@ -1195,7 +1249,7 @@ class _Fact extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 200,
+            width: _isPhone ? 120 : 200,
             child: Text(
               label,
               style: AppTypography.bodyExtraSmall.copyWith(
