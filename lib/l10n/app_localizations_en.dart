@@ -2503,7 +2503,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeTransparentStopIncompatibleServer =>
-      'This private query server is incompatible. Choose another in Settings or update Vizor.';
+      'This private query server couldn\'t be used. Choose another in Settings or update Vizor.';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>

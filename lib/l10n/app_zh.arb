@@ -698,7 +698,7 @@
   "homeTransparentLastKnown": "{amount}（上次记录）",
   "homeTransparentLastKnownStopped": "{amount}（上次记录，恢复已停止）",
   "homeTransparentRecoveryStopped": "恢复已停止",
-  "homeTransparentStopIncompatibleServer": "当前隐私查询服务器与此版本的 Vizor 不兼容。请在设置中选择其他服务器，或更新 Vizor。",
+  "homeTransparentStopIncompatibleServer": "无法使用当前隐私查询服务器。请在设置中选择其他服务器，或更新 Vizor。",
   "homeTransparentStopLegacyDiscrepancy": "之前的公开记录与私密恢复结果不一致。关闭隐私查询会丢弃私密恢复的记录，并公开查询公开资金。",
   "homeTransparentStopOptOutUnfinished": "关闭隐私查询未完成。请在设置中再次关闭，以公开查询公开资金。",
   "homeTransparentStopQuarantined": "私密恢复发现此账户的记录相互冲突。关闭隐私查询会丢弃私密恢复的记录，并公开查询公开资金。",

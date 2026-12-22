@@ -2384,7 +2384,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeTransparentStopIncompatibleServer =>
-      '当前隐私查询服务器与此版本的 Vizor 不兼容。请在设置中选择其他服务器，或更新 Vizor。';
+      '无法使用当前隐私查询服务器。请在设置中选择其他服务器，或更新 Vizor。';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>

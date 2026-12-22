@@ -2474,7 +2474,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get homeTransparentStopIncompatibleServer =>
-      '비‍공‍개 조‍회 서‍버‍가 이 버‍전‍의 Vizor‍와 호‍환‍되‍지 않‍아‍요. 설‍정‍에‍서 다‍른 서‍버‍를 선‍택‍하‍거‍나 Vizor‍를 업‍데‍이‍트‍해 주‍세‍요.';
+      '이 비‍공‍개 조‍회 서‍버‍를 사‍용‍할 수 없‍어‍요. 설‍정‍에‍서 다‍른 서‍버‍를 선‍택‍하‍거‍나 Vizor‍를 업‍데‍이‍트‍해 주‍세‍요.';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>

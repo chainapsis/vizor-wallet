@@ -4325,7 +4325,7 @@ abstract class AppLocalizations {
   /// Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update.
   ///
   /// In en, this message translates to:
-  /// **'This private query server is incompatible. Choose another in Settings or update Vizor.'**
+  /// **'This private query server couldn\'t be used. Choose another in Settings or update Vizor.'**
   String get homeTransparentStopIncompatibleServer;
 
   /// [security] Why private transparent recovery stopped: earlier public records disagree.

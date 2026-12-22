@@ -3306,7 +3306,7 @@
   "@homeTransparentRecoveryStopped": {
     "description": "Transparent balance row when private recovery stopped and no amount is known."
   },
-  "homeTransparentStopIncompatibleServer": "This private query server is incompatible. Choose another in Settings or update Vizor.",
+  "homeTransparentStopIncompatibleServer": "This private query server couldn't be used. Choose another in Settings or update Vizor.",
   "@homeTransparentStopIncompatibleServer": {
     "description": "Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update."
   },
