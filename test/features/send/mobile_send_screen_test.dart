@@ -846,7 +846,7 @@ Widget _sendFlowRouterApp({
   AccountNotifier Function()? accountNotifier,
   SyncNotifier Function()? syncNotifier,
   NoteConsolidationService? consolidationService,
-  Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)? broadcast,
+  Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)? broadcast,
   MobileSendFeeEstimator? estimateFee,
   String? initialMemo,
   bool preserveInitialMemoWhitespace = false,
@@ -981,35 +981,30 @@ Widget _sendFlowRouterApp({
       // that the test decides when — and with what — it pops.
       GoRoute(
         path: '/send/keystone-sign',
+        builder: (context, _) => TextButton(
+          key: const ValueKey('mobile_send_keystone_cancel'),
+          onPressed: () => context.pop(),
+          child: const Text('keystone sign'),
+        ),
+      ),
+      GoRoute(
+        path: '/send/ledger-sign',
         builder: (context, state) => broadcast != null
             ? TextButton(
                 key: const ValueKey('sign_consolidation'),
                 onPressed: () => context.pop(
-                  KeystoneBroadcastArgs(
+                  LedgerBroadcastArgs(
                     reviewArgs: state.extra! as SendReviewArgs,
-                    pcztWithProofs: const [
-                      [1],
-                    ],
-                    pcztWithSignatures: const [
-                      [2],
-                    ],
+                    operationId: 'ledger-consolidation',
                   ),
                 ),
                 child: const Text('Sign'),
               )
             : TextButton(
-                key: const ValueKey('mobile_send_keystone_cancel'),
+                key: const ValueKey('mobile_send_ledger_cancel'),
                 onPressed: () => context.pop(),
-                child: const Text('keystone sign'),
+                child: const Text('ledger sign'),
               ),
-      ),
-      GoRoute(
-        path: '/send/ledger-sign',
-        builder: (context, _) => TextButton(
-          key: const ValueKey('mobile_send_ledger_cancel'),
-          onPressed: () => context.pop(),
-          child: const Text('ledger sign'),
-        ),
       ),
     ],
   );
@@ -1029,7 +1024,7 @@ Widget _sendFlowRouterApp({
             ledger,
             required confirmSaplingParamsDownload,
             shouldAbort,
-          }) => broadcast(keystone!),
+          }) => broadcast(ledger!),
         ),
       if (initialFundingPool == 'quantum_safe_only')
         postQuantumActiveProvider.overrideWithValue(true),
@@ -3175,71 +3170,6 @@ void main() {
       expect(_confirmButton(tester).onPressed, isNull);
     },
   );
-
-  for (final retry in [true, false]) {
-    testWidgets(
-      'Keystone consolidation retains the signed batch until retry=$retry',
-      (tester) async {
-        final attempts = <KeystoneBroadcastArgs>[];
-        final first = Completer<SendBroadcastOutcome>();
-        final proposals = <(int?, int)>[];
-        await tester.pumpWidget(
-          _hardwareConsolidationApp(
-            proposals: proposals,
-            broadcast: (args) async {
-              attempts.add(args);
-              if (attempts.length == 1) return first.future;
-              return const SendBroadcastOutcome(
-                phase: SendBroadcastPhase.succeeded,
-                proposalConsumed: true,
-              );
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(MobileSendScreen)),
-        );
-        bool blocked() => container
-            .read(externalActionGuardProvider)
-            .blocks(ExternalAction.paymentRequest);
-        await _signConsolidation(tester);
-        expect(blocked(), isTrue);
-        first.complete(
-          const SendBroadcastOutcome(
-            phase: SendBroadcastPhase.failed,
-            proposalConsumed: false,
-            canRetryBroadcast: true,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(blocked(), isTrue);
-        expect(_discardCalls, 0);
-        await tester.tap(
-          find.byKey(
-            ValueKey(retry ? 'consolidation_retry' : 'consolidation_abandon'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(blocked(), isFalse);
-        expect(proposals, [(32, 0)]);
-        expect(attempts.length, retry ? 2 : 1);
-        expect(_discardCalls, retry ? 0 : 1);
-        if (retry) {
-          expect(attempts.last.isRecoveryRetry, isTrue);
-          expect(attempts.last.reviewArgs, same(attempts.first.reviewArgs));
-          expect(
-            attempts.last.pcztWithSignatures,
-            same(attempts.first.pcztWithSignatures),
-          );
-          expect(
-            attempts.last.pcztWithProofs,
-            same(attempts.first.pcztWithProofs),
-          );
-        }
-      },
-    );
-  }
 
   testWidgets(
     'consolidation holds incoming payments across the async batch and releases on exit',
@@ -7255,7 +7185,7 @@ Widget _hardwareConsolidationApp({
   bool confirmFirst = false,
   bool changeDuringReservation = false,
   required List<(int?, int)> proposals,
-  required Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)
+  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)
   broadcast,
 }) => _sendFlowRouterApp(
   syncNotifier: () => syncNotifier ?? _FakeSyncNotifier(),
@@ -7272,10 +7202,10 @@ Widget _hardwareConsolidationApp({
     accounts: [
       AccountInfo(
         uuid: 'account-1',
-        name: 'Keystone',
+        name: 'Ledger',
         order: 0,
         isHardware: true,
-        hardwareSignerKind: HardwareSignerKind.keystone,
+        hardwareSignerKind: HardwareSignerKind.ledger,
       ),
     ],
     activeAccountUuid: 'account-1',

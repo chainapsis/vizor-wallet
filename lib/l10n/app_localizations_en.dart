@@ -9407,6 +9407,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendConsolidateDoneForNow => 'Done for now';
+
+  @override
   String sendConsolidateDoneMoreAfterConfirmation(
     int notesCount,
     int txCount,
@@ -9449,6 +9452,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get sendConsolidateDonePendingBroadcastUnknown =>
+      'A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.';
+
+  @override
   String sendConsolidateDoneStoppedEarly(
     int notesCount,
     int txCount,
@@ -9468,6 +9475,14 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return 'Stopped after consolidating $_temp0 in $_temp1. Wait for $confirmations confirmations before sending, or consolidate the remaining notes.';
   }
+
+  @override
+  String get sendConsolidateDoneStorageFailed =>
+      'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.';
+
+  @override
+  String get sendConsolidateDoneStorageUncertain =>
+      'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.';
 
   @override
   String sendConsolidateDoneSuccess(
@@ -9503,6 +9518,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Wallet keys are unavailable. Unlock your wallet and try again.';
 
   @override
+  String get sendConsolidateErrorKeystoneExpired =>
+      'This signing request expired. Start consolidation again.';
+
+  @override
+  String get sendConsolidateErrorKeystoneSignature =>
+      'Couldn\'t verify the Keystone signature. Please try again.';
+
+  @override
   String get sendConsolidateErrorNoEligibleNotes =>
       'No eligible notes are left to consolidate right now.';
 
@@ -9524,6 +9547,75 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendConsolidateIntroTooLargeBody =>
       'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.';
+
+  @override
+  String get sendConsolidateKeystoneFailedSubtitle =>
+      'Unable to complete Keystone signing';
+
+  @override
+  String get sendConsolidateKeystoneGuidance =>
+      'Keystone can sign multiple consolidation transactions in one QR scan.';
+
+  @override
+  String get sendConsolidateKeystoneMobileDescription =>
+      'Scan with Keystone to approve this consolidation batch.';
+
+  @override
+  String get sendConsolidateKeystonePreparingInstruction =>
+      'Preparing QR code for Keystone...';
+
+  @override
+  String get sendConsolidateKeystonePreparingSubtitle =>
+      'Preparing Keystone batch request...';
+
+  @override
+  String get sendConsolidateKeystoneScanSignature => 'Scan signature';
+
+  @override
+  String sendConsolidateKeystoneSignInstruction(int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other:
+          'Scan with Keystone to approve all $txCount transactions in one batch.',
+      one: 'Scan with Keystone to approve 1 consolidation transaction.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    return '$_temp0 · $fee fee';
+  }
+
+  @override
+  String sendConsolidateKeystoneSignTitle(int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: 'Sign $txCount consolidation transactions',
+      one: 'Sign 1 consolidation transaction',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sendConsolidateKeystoneSubmittingInstruction =>
+      'Do not close Vizor while transactions are being submitted.';
+
+  @override
+  String get sendConsolidateKeystoneSubmittingSubtitle =>
+      'Submitting signed consolidation transactions...';
+
+  @override
+  String get sendConsolidateLedgerGuidance =>
+      'Your Ledger signs one transaction at a time.';
 
   @override
   String get sendConsolidateNoEligibleGuidance =>
@@ -9558,6 +9650,23 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendConsolidateProgressBatch(int current, int total) {
     return 'Consolidating batch $current of $total...';
+  }
+
+  @override
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      txCount,
+      locale: localeName,
+      other: '$txCount transactions',
+      one: '1 transaction',
+    );
+    return 'Consolidated $_temp0 in $_temp1 so far.';
   }
 
   @override

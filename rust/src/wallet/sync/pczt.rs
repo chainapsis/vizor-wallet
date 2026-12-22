@@ -485,7 +485,7 @@ fn orchard_proving_key_for_consensus_branch(
 
 /// Builds the Orchard verifying key for the circuit implied by a PCZT's
 /// consensus branch (see [`orchard_circuit_version_for_consensus_branch`]).
-fn orchard_verifying_key_for_consensus_branch(
+pub(super) fn orchard_verifying_key_for_consensus_branch(
     consensus_branch_id: u32,
 ) -> orchard::circuit::VerifyingKey {
     orchard::circuit::VerifyingKey::build(orchard_circuit_version_for_consensus_branch(
@@ -2302,7 +2302,7 @@ impl From<SpendAuthSignatureError> for String {
 /// uses the pre-authorization sighash, and
 /// `Signer::apply_orchard_spend_auth_signature` verifies each signature
 /// against the selected action's `rk` before storing it.
-fn apply_compact_orchard_spend_auth_signatures(
+pub(super) fn apply_compact_orchard_spend_auth_signatures(
     pczt: pczt::Pczt,
     sigs: &[pczt::roles::signer::SpendAuthSignature],
 ) -> Result<pczt::Pczt, SpendAuthSignatureError> {
@@ -2537,7 +2537,7 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 }
 
 /// Why a dispatched PCZT broadcast did not return a send response.
-enum PcztSubmissionError {
+pub(super) enum PcztSubmissionError {
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
     /// The fresh tip could not be read; nothing was sent.
@@ -2559,7 +2559,7 @@ fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool
 /// Check all unmined rounds against one fresh tip as the first request leaves,
 /// and return that tip. The authority and wallet waits before it, and the
 /// cached tip the first check can use, let a block land after that check.
-async fn ensure_pczt_submission_unexpired(
+pub(super) async fn ensure_pczt_submission_unexpired(
     transport: &tonic::transport::Channel,
     lightwalletd_url: &str,
     network: WalletNetwork,

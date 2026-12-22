@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/keystone/widgets/keystone_signing_modal.dart';
 import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/widgets/consolidate_notes_dialog.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 const _consolidatableLimit = TxLimitExceededInfo(
@@ -21,10 +23,10 @@ const _nonConsolidatableLimit = TxLimitExceededInfo(
   consolidatable: false, message: 'This transaction requires 70 shielded actions.',
 );
 
-rust_sync.NoteConsolidationStatus _status({int batchesNeededCount = 2}) =>
+rust_sync.NoteConsolidationStatus _status({int batchesNeededCount = 2, int spendable = 80, int target = 64}) =>
     rust_sync.NoteConsolidationStatus(
-      spendableNoteCount: 80, orchardSpendableNoteCount: 80, ironwoodSpendableNoteCount: 0,
-      txActionsCountMax: 64, targetNotesMax: 64, maxInputsPerBatch: 16,
+      spendableNoteCount: spendable, orchardSpendableNoteCount: spendable, ironwoodSpendableNoteCount: 0,
+      txActionsCountMax: 64, targetNotesMax: target, maxInputsPerBatch: 16,
       batchesNeededCount: batchesNeededCount, notesToConsolidateCount: 32,
       estimatedTotalFeeZatoshi: BigInt.from(160000), canConsolidate: true, poolName: 'orchard',
     );
@@ -56,6 +58,10 @@ NoteConsolidationService _service({
   NoteConsolidationSoftwareBatchExecutor? executeSoftwareBatch,
   NoteConsolidationAddressLoader? loadOwnUnifiedAddress,
   NoteConsolidationProposalDiscarder? discardProposal,
+  NoteConsolidationKeystoneRoundPreparer? prepareKeystoneRound,
+  NoteConsolidationKeystoneRoundProver? proveKeystoneRound,
+  NoteConsolidationKeystoneRoundCompleter? completeKeystoneRound,
+  NoteConsolidationKeystoneRoundDiscarder? discardKeystoneRound,
 }) => NoteConsolidationService(
   loadStatus: loadStatus ?? ({required accountUuid, int? requiredActionReduction}) async => _status(),
   proposeBatch: proposeBatch ??
@@ -68,15 +74,20 @@ NoteConsolidationService _service({
   refreshAfterSend: () async {},
   discardProposal: discardProposal ??
       ({required proposalId, required sendFlowId, required accountUuid, required logContext}) async {},
+  prepareKeystoneRound: prepareKeystoneRound,
+  proveKeystoneRound: proveKeystoneRound,
+  completeKeystoneRound: completeKeystoneRound,
+  discardKeystoneRound: discardKeystoneRound,
 );
 
 Future<void> _pumpDialog(
   WidgetTester tester, {
   Key? key,
   TxLimitExceededInfo limitInfo = _consolidatableLimit,
-  bool isHardware = false,
+  HardwareSignerKind? hardwareSignerKind,
   required NoteConsolidationService service,
   ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch,
+  ConsolidateNotesKeystoneBatchScanner? onScanKeystoneBatchResponse,
   void Function(ConsolidateNotesModalOutcome)? onClose,
 }) => tester.pumpWidget(
   ProviderScope(
@@ -90,11 +101,12 @@ Future<void> _pumpDialog(
               type: MaterialType.transparency,
               child: ConsolidateNotesDialog(
                 key: key,
-                accountUuid: isHardware ? 'acct-hw' : 'acct-1',
+                accountUuid: hardwareSignerKind != null ? 'acct-hw' : 'acct-1',
                 limitInfo: limitInfo,
-                isHardware: isHardware,
+                hardwareSignerKind: hardwareSignerKind,
                 service: service,
                 onStartHardwareBatch: onStartHardwareBatch,
+                onScanKeystoneBatchResponse: onScanKeystoneBatchResponse,
                 onClose: onClose ?? (_) {},
               ),
             ),
@@ -123,6 +135,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Consolidate notes first'), findsOneWidget);
+      expect(
+        find.text(
+          'This payment requires spending more notes at once than one '
+          'transaction allows. Consolidate your notes first, then return to send.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('0.0016 ZEC'), findsOneWidget);
       expect(find.text('Your own wallet'), findsOneWidget);
 
@@ -194,12 +213,12 @@ void main() {
       expect(batchCalls, 1);
     });
 
-    testWidgets('hardware handoff succeeds and early failures guarantee discardProposal', (tester) async {
+    testWidgets('Ledger hardware handoff succeeds and early failures guarantee discardProposal', (tester) async {
       ConsolidateNotesModalOutcome? outcome;
       BigInt? handedId;
       await _pumpDialog(
         tester,
-        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.ledger,
         service: _service(
           proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
               _proposal(42),
@@ -215,6 +234,7 @@ void main() {
         onClose: (v) => outcome = v,
       );
       await tester.pumpAndSettle();
+      expect(find.text('Your Ledger signs one transaction at a time.'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
       await tester.pump();
       await tester.pump();
@@ -226,7 +246,7 @@ void main() {
         await _pumpDialog(
           tester,
           key: ValueKey('hw-fail-$id'),
-          isHardware: true,
+          hardwareSignerKind: HardwareSignerKind.ledger,
           service: _service(
             proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
                 _proposal(id),
@@ -245,6 +265,244 @@ void main() {
         expect(find.text('Consolidation failed'), findsOneWidget);
       }
       expect(discarded, [BigInt.from(77), BigInt.from(88)]);
+    });
+
+    testWidgets(
+      'Keystone stops at the target even with a stale continuation flag',
+      (tester) async {
+        final reductions = <int?>[];
+        final priors = <int>[];
+        await _pumpDialog(
+          tester,
+          hardwareSignerKind: HardwareSignerKind.keystone,
+          limitInfo: const TxLimitExceededInfo(
+            actionsRequired: 149,
+            actionsMax: 32,
+            bytesEstimated: 255300,
+            bytesMax: 240000,
+            consolidatable: true,
+            message: 'Too many notes.',
+          ),
+          service: _service(
+            loadStatus:
+                ({required accountUuid, requiredActionReduction}) async {
+                  reductions.add(requiredActionReduction);
+                  return _status(
+                    spendable: [149, 85, 25][priors.length],
+                    target: 32,
+                  );
+                },
+            prepareKeystoneRound:
+                ({
+                  required accountUuid,
+                  priorPendingOutputsCount = 0,
+                  targetNotesMax,
+                }) async {
+                  priors.add(priorPendingOutputsCount);
+                  return rust_sync.KeystoneConsolidationRoundResult(
+                    requestId: 'round-${priors.length}',
+                    poolName: 'ironwood',
+                    batchCount: 4,
+                    totalInputsCount: 64,
+                    totalOutputZatoshi: BigInt.from(6080000),
+                    totalFeeZatoshi: BigInt.from(320000),
+                    remainingSpendableNoteCount: priors.length == 1 ? 85 : 21,
+                    needsMoreRounds: priors.length == 1,
+                    urParts: const ['UR:ZCASH-SIGN-BATCH/TESTDATA'],
+                    messages: const [],
+                  );
+                },
+            proveKeystoneRound: ({required requestId}) async {},
+            completeKeystoneRound:
+                ({
+                  required accountUuid,
+                  required requestId,
+                  required responseCbor,
+                }) async => rust_sync.KeystoneConsolidationCompleteResult(
+                  txids: List.generate(4, (i) => '$requestId-$i'),
+                  status: 'broadcasted',
+                  broadcastedCount: 4,
+                  totalCount: 4,
+                  inputsConsolidatedCount: 64,
+                  // The first four outputs confirmed during the second scan.
+                  remainingSpendableNoteCount: priors.length == 1 ? 85 : 25,
+                  needsMoreRounds: true,
+                  needsMoreAfterConfirmation: false,
+                ),
+          ),
+          onScanKeystoneBatchResponse: () async => const [0xa1, 0x01],
+        );
+        await tester.pumpAndSettle();
+        for (var round = 0; round < 2; round++) {
+          await tester.tap(
+            find.byKey(const ValueKey('consolidate_confirm_button')),
+          );
+          await tester.pump();
+          await tester.pump();
+          await tester.tap(
+            find.byKey(const ValueKey('keystone_signing_primary_action')),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(priors, [0, 4]);
+        expect(reductions, [117, 57]);
+        expect(find.text('Waiting for confirmation'), findsOneWidget);
+        expect(find.text('Sign next batch'), findsNothing);
+      },
+    );
+
+    testWidgets('Keystone multi-tx batch QR signing runs multi-round and discards on cancel/dispose', (tester) async {
+      final seenPriors = <int>[];
+      final provedIds = <String>[];
+      final discardedIds = <String>[];
+      final prove1 = Completer<void>();
+      final prove2 = Completer<void>();
+      var roundNum = 0;
+      ConsolidateNotesModalOutcome? outcome;
+
+      await _pumpDialog(
+        tester,
+        hardwareSignerKind: HardwareSignerKind.keystone,
+        service: _service(
+          loadStatus: ({required accountUuid, requiredActionReduction}) async =>
+              _status(spendable: roundNum == 0 ? 80 : 49, target: 40),
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
+            seenPriors.add(priorPendingOutputsCount);
+            roundNum += 1;
+            return rust_sync.KeystoneConsolidationRoundResult(
+              requestId: 'req-$roundNum',
+              poolName: 'orchard',
+              batchCount: roundNum == 1 ? 2 : 1,
+              totalInputsCount: roundNum == 1 ? 32 : 16,
+              totalOutputZatoshi: BigInt.from(2000000),
+              totalFeeZatoshi: BigInt.from(roundNum == 1 ? 160000 : 80000),
+              remainingSpendableNoteCount: roundNum == 1 ? 48 : 33,
+              needsMoreRounds: roundNum == 1,
+              urParts: const ['UR:ZCASH-SIGN-BATCH/TESTDATA'],
+              messages: const [],
+            );
+          },
+          proveKeystoneRound: ({required requestId}) {
+            provedIds.add(requestId);
+            return requestId == 'req-1' ? prove1.future : prove2.future;
+          },
+          completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async {
+            expect(responseCbor, const [0xa1, 0x01, 0x02]);
+            if (requestId == 'req-1') {
+              return const rust_sync.KeystoneConsolidationCompleteResult(
+                txids: ['tx-k1', 'tx-k2'],
+                status: 'broadcasted',
+                broadcastedCount: 2,
+                totalCount: 2,
+                inputsConsolidatedCount: 32,
+                remainingSpendableNoteCount: 48,
+                needsMoreRounds: true,
+                needsMoreAfterConfirmation: false,
+              );
+            }
+            return const rust_sync.KeystoneConsolidationCompleteResult(
+              txids: ['tx-k3'],
+              status: 'broadcasted',
+              broadcastedCount: 1,
+              totalCount: 1,
+              inputsConsolidatedCount: 16,
+              remainingSpendableNoteCount: 0,
+              needsMoreRounds: false,
+              needsMoreAfterConfirmation: false,
+            );
+          },
+          discardKeystoneRound: ({required accountUuid, required requestId}) async {
+            expect(accountUuid, 'acct-hw');
+            discardedIds.add(requestId);
+          },
+        ),
+        onScanKeystoneBatchResponse: () async => const [0xa1, 0x01, 0x02],
+        onClose: (v) => outcome = v,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Keystone can sign multiple consolidation transactions in one QR scan.'),
+        findsOneWidget,
+      );
+
+      // Round 1: prepare -> background prove starts -> QR modal shown -> scan -> complete with needsMoreRounds.
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+      expect(find.text('Sign 2 consolidation transactions'), findsOneWidget);
+      expect(find.text('32 notes · 0.0016 ZEC fee'), findsOneWidget);
+      expect(provedIds, ['req-1']);
+
+      prove1.complete();
+      await tester.tap(find.byKey(const ValueKey('keystone_signing_primary_action')));
+      await tester.pumpAndSettle();
+      expect(find.text('Consolidated 32 notes in 2 transactions so far.'), findsOneWidget);
+      expect(find.text('Sign next batch'), findsOneWidget);
+      expect(find.text('Done for now'), findsOneWidget);
+
+      // One of the two earlier outputs has already become spendable.
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Sign 1 consolidation transaction'), findsOneWidget);
+      expect(seenPriors, [0, 1]);
+      expect(provedIds, ['req-1', 'req-2']);
+
+      prove2.complete();
+      await tester.tap(find.byKey(const ValueKey('keystone_signing_primary_action')));
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for confirmation'), findsOneWidget);
+      expect(
+        find.text('Consolidated 48 notes in 3 transactions. Wait for 2 confirmations, then review and send your payment.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
+      await tester.pump();
+      expect(outcome, ConsolidateNotesModalOutcome.completed);
+      expect(discardedIds, isEmpty);
+
+      // Cancel and dispose both discard active requestId.
+      var cleanupRound = 0;
+      await _pumpDialog(
+        tester,
+        key: const ValueKey('keystone-cleanup'),
+        hardwareSignerKind: HardwareSignerKind.keystone,
+        service: _service(
+          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+              rust_sync.KeystoneConsolidationRoundResult(
+                requestId: 'req-clean-${++cleanupRound}',
+                poolName: 'orchard',
+                batchCount: 1,
+                totalInputsCount: 16,
+                totalOutputZatoshi: BigInt.from(1000000),
+                totalFeeZatoshi: BigInt.from(80000),
+                remainingSpendableNoteCount: 64,
+                needsMoreRounds: false,
+                urParts: const ['UR:ZCASH-SIGN-BATCH/CLEAN'],
+                messages: const [],
+              ),
+          proveKeystoneRound: ({required requestId}) => Completer<void>().future,
+          discardKeystoneRound: ({required accountUuid, required requestId}) async {
+            expect(accountUuid, 'acct-hw');
+            discardedIds.add(requestId);
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('keystone_signing_secondary_action')));
+      await tester.pumpAndSettle();
+      expect(discardedIds, ['req-clean-1']);
+
+      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+      await tester.pump();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(discardedIds, ['req-clean-1', 'req-clean-2']);
     });
 
     testWidgets('pauses on rejected broadcasts and distinguishes partial failures', (tester) async {
@@ -300,7 +558,7 @@ void main() {
       await _pumpDialog(
         tester,
         key: const ValueKey('hw-deferred-wave'),
-        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.ledger,
         service: _service(
           proposeBatch: ({required accountUuid, required sendFlowId, priorPendingOutputsCount = 0, targetNotesMax}) async =>
               rust_sync.ConsolidationBatchProposalResult(
@@ -334,5 +592,130 @@ void main() {
         findsOneWidget,
       );
     });
+
+    for (final failFirst in [false, true]) {
+      testWidgets('Keystone releases a stale reservation before requote (retry: $failFirst)', (tester) async {
+        final events = <String>[];
+        final balanceRefresh = Completer<void>();
+        await _pumpDialog(
+          tester,
+          hardwareSignerKind: HardwareSignerKind.keystone,
+          service: _service(
+            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+                rust_sync.KeystoneConsolidationRoundResult(
+                  requestId: 'stale', poolName: 'orchard', batchCount: 1, totalInputsCount: 16,
+                  totalOutputZatoshi: BigInt.from(1000000), totalFeeZatoshi: BigInt.from(80000),
+                  remainingSpendableNoteCount: 65, needsMoreRounds: false,
+                  urParts: const [], messages: const [],
+                ),
+            discardKeystoneRound: ({required accountUuid, required requestId}) async {
+              expect(accountUuid, 'acct-hw');
+              events.add(requestId);
+              if (failFirst && events.length == 1) throw StateError('busy');
+              await balanceRefresh.future;
+            },
+          ),
+          onClose: (outcome) => events.add(outcome.name),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pump();
+        await tester.pump();
+        if (failFirst) {
+          expect(events, ['stale']);
+          expect(find.text('Could not finish cancellation. Try again.'), findsOneWidget);
+          await tester.tap(find.text('Retry'));
+          await tester.pumpAndSettle();
+        }
+        expect(events, ['stale', if (failFirst) 'stale']);
+        balanceRefresh.complete();
+        await tester.pump();
+        expect(events, ['stale', if (failFirst) 'stale', 'requote']);
+      });
+    }
+
+    for (final status in ['broadcasted', 'broadcast_unknown', 'broadcasted_storage_failed', 'partial_storage_failed', 'partial_broadcast']) {
+      testWidgets('Keystone batch stops with appropriate guidance for $status', (tester) async {
+        ConsolidateNotesModalOutcome? outcome;
+        final unknown = status == 'broadcast_unknown';
+        final partial = status.startsWith('partial_');
+        var attempts = 0;
+        await _pumpDialog(
+          tester,
+          key: const ValueKey('ks-deferred-wave'),
+          hardwareSignerKind: HardwareSignerKind.keystone,
+          service: _service(
+            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+                rust_sync.KeystoneConsolidationRoundResult(
+                  requestId: 'req-deferred',
+                  poolName: 'ironwood',
+                  batchCount: 2,
+                  totalInputsCount: 32,
+                  totalOutputZatoshi: BigInt.from(2000000),
+                  totalFeeZatoshi: BigInt.from(160000),
+                  remainingSpendableNoteCount: 48,
+                  needsMoreRounds: false,
+                  urParts: const ['UR:ZCASH-SIGN-BATCH/DEFERRED'],
+                  messages: const [],
+                ),
+            proveKeystoneRound: ({required requestId}) async {},
+            completeKeystoneRound: ({required accountUuid, required requestId, required responseCbor}) async {
+              if (status == 'broadcasted' && ++attempts == 1) {
+                return const rust_sync.KeystoneConsolidationCompleteResult(
+                  txids: [], status: 'retryable', broadcastedCount: 0, totalCount: 2,
+                  inputsConsolidatedCount: 0, remainingSpendableNoteCount: 0,
+                  needsMoreRounds: false, needsMoreAfterConfirmation: false,
+                );
+              }
+              return rust_sync.KeystoneConsolidationCompleteResult(
+                txids: ['tx-d1', if (!partial && !unknown) 'tx-d2'],
+                status: status,
+                broadcastedCount: unknown ? 0 : partial ? 1 : 2,
+                totalCount: 2,
+                inputsConsolidatedCount: unknown ? 0 : partial ? 16 : 32,
+                remainingSpendableNoteCount: 0,
+                needsMoreRounds: status != 'broadcasted',
+                needsMoreAfterConfirmation: status == 'broadcasted',
+              );
+            },
+          ),
+          onClose: (v) => outcome = v,
+          onScanKeystoneBatchResponse: () async => const [0xa1, 0x01],
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('keystone_signing_primary_action')));
+        // The signing modal continues animating behind the retry prompt.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        if (unknown) {
+          expect(find.byKey(const ValueKey('consolidate_done_summary')), findsOneWidget);
+        } else if (status == 'partial_broadcast') {
+          expect(find.textContaining('Stopped after consolidating 16 notes'), findsOneWidget);
+          expect(find.textContaining('retry automatically'), findsNothing);
+        } else if (status.endsWith('storage_failed')) {
+          expect(find.textContaining('Do not send them again'), findsOneWidget);
+        } else {
+          await tester.tap(find.byKey(const ValueKey('consolidation_retry')));
+          await tester.pumpAndSettle();
+          expect(attempts, 2);
+          expect(find.text('More consolidation needed'), findsOneWidget);
+          expect(
+            find.text('Consolidated 32 notes in 2 transactions. Wait for 2 confirmations, then consolidate the remaining notes before sending.'),
+            findsOneWidget,
+          );
+        }
+        await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
+        expect(outcome, switch (status) {
+          'broadcast_unknown' => ConsolidateNotesModalOutcome.pendingBroadcast,
+          'partial_storage_failed' => ConsolidateNotesModalOutcome.partialStorageFailed,
+          'broadcasted_storage_failed' => ConsolidateNotesModalOutcome.storageFailed,
+          _ => ConsolidateNotesModalOutcome.completed,
+        });
+      });
+    }
   });
 }

@@ -1358,9 +1358,10 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     String accountUuid,
   ) async {
     final syncNotifier = ref.read(syncProvider.notifier);
-    final isHardware = ref
+    final hardwareSignerKind = ref
         .read(accountProvider.notifier)
-        .isHardwareAccount(accountUuid);
+        .hardwareSignerKindForAccount(accountUuid);
+    final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
     SendReviewArgs? hardwareReviewArgs;
 
     var outcome = await showConsolidateNotesModal(
@@ -1368,8 +1369,8 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       accountUuid: accountUuid,
       limitInfo: limitInfo,
       progress: _hardwareProgress,
-      isHardware: isHardware,
-      onStartHardwareBatch: isHardware
+      hardwareSignerKind: hardwareSignerKind,
+      onStartHardwareBatch: isLedger
           ? ({
               required proposal,
               required sendFlowId,
@@ -1453,14 +1454,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       }
       return;
     }
-    if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+    final blockingNotice = outcome.blockingNotice(context.l10n);
+    if (blockingNotice != null) {
       setState(() {
         _txLimitExceeded = null;
         _isMaxMode = false;
         _maxQuote = null;
         _isResolvingMax = false;
         _amountError = null;
-        _error = context.l10n.sendConsolidatePendingGuidance;
+        _error = blockingNotice;
       });
       return;
     }

@@ -15396,6 +15396,12 @@ abstract class AppLocalizations {
     int confirmations,
   );
 
+  /// Secondary button in the note consolidation modal when at least one hardware round finished and more remain.
+  ///
+  /// In en, this message translates to:
+  /// **'Done for now'**
+  String get sendConsolidateDoneForNow;
+
   /// Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.
   ///
   /// In en, this message translates to:
@@ -15418,6 +15424,12 @@ abstract class AppLocalizations {
   /// **'Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.'**
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount);
 
+  /// Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused.
+  ///
+  /// In en, this message translates to:
+  /// **'A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.'**
+  String get sendConsolidateDonePendingBroadcastUnknown;
+
   /// Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.
   ///
   /// In en, this message translates to:
@@ -15427,6 +15439,18 @@ abstract class AppLocalizations {
     int txCount,
     int confirmations,
   );
+
+  /// Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageFailed;
+
+  /// Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageUncertain;
 
   /// Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.
   ///
@@ -15455,6 +15479,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Wallet keys are unavailable. Unlock your wallet and try again.'**
   String get sendConsolidateErrorKeysUnavailable;
+
+  /// Error shown when a Keystone consolidation signing round expired before completion.
+  ///
+  /// In en, this message translates to:
+  /// **'This signing request expired. Start consolidation again.'**
+  String get sendConsolidateErrorKeystoneExpired;
+
+  /// Error shown when a scanned Keystone batch signature response cannot be verified.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t verify the Keystone signature. Please try again.'**
+  String get sendConsolidateErrorKeystoneSignature;
 
   /// Error shown when a consolidation attempt finds no eligible notes left to combine.
   ///
@@ -15492,6 +15528,78 @@ abstract class AppLocalizations {
   /// **'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.'**
   String get sendConsolidateIntroTooLargeBody;
 
+  /// Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to complete Keystone signing'**
+  String get sendConsolidateKeystoneFailedSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Keystone hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone can sign multiple consolidation transactions in one QR scan.'**
+  String get sendConsolidateKeystoneGuidance;
+
+  /// Description shown on the mobile Keystone signing screen for a consolidation batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Keystone to approve this consolidation batch.'**
+  String get sendConsolidateKeystoneMobileDescription;
+
+  /// Instruction line in the desktop Keystone consolidation modal while preparing the batch QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing QR code for Keystone...'**
+  String get sendConsolidateKeystonePreparingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while building the batch request.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing Keystone batch request...'**
+  String get sendConsolidateKeystonePreparingSubtitle;
+
+  /// Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signature'**
+  String get sendConsolidateKeystoneScanSignature;
+
+  /// Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}'**
+  String sendConsolidateKeystoneSignInstruction(int txCount);
+
+  /// Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.
+  ///
+  /// In en, this message translates to:
+  /// **'{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee'**
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee);
+
+  /// Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}'**
+  String sendConsolidateKeystoneSignTitle(int txCount);
+
+  /// Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not close Vizor while transactions are being submitted.'**
+  String get sendConsolidateKeystoneSubmittingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitting signed consolidation transactions...'**
+  String get sendConsolidateKeystoneSubmittingSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Ledger hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Ledger signs one transaction at a time.'**
+  String get sendConsolidateLedgerGuidance;
+
   /// Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now.
   ///
   /// In en, this message translates to:
@@ -15521,6 +15629,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Consolidating batch {current} of {total}...'**
   String sendConsolidateProgressBatch(int current, int total);
+
+  /// Progress summary shown in the note consolidation intro modal between hardware signing rounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.'**
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount);
 
   /// Notice shown on Send after a consolidation batch is broadcast and no immediate follow-up batch remains.
   ///

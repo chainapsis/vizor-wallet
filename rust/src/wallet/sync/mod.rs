@@ -80,8 +80,15 @@ pub(crate) use pczt::{
     store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
 };
 pub(crate) use consolidation::{
-    consolidate_one_batch, consolidate_one_batch_with_seed_loader, get_note_consolidation_status,
-    propose_consolidation_batch,
+    complete_keystone_consolidation_round, consolidate_one_batch,
+    consolidate_one_batch_with_seed_loader, discard_keystone_consolidation_round,
+    get_note_consolidation_status, prepare_keystone_consolidation_round,
+    propose_consolidation_batch, prove_keystone_consolidation_round,
+};
+#[allow(unused_imports)]
+pub(crate) use consolidation::{
+    KeystoneConsolidationCompleteResult, KeystoneConsolidationRoundMessage,
+    KeystoneConsolidationRoundResult,
 };
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;
 #[cfg(test)]
