@@ -152,6 +152,32 @@ Automatic retry: `run_sync_inner` wraps `run_sync_impl` with exponential backoff
 
 All sync log messages include `[Xs]` elapsed time from sync start (set once in `run_sync_inner`, consistent across retries). Errors are logged via `log` crate (forwarded to os_log subsystem `frb_user` by FRB `setup_default_user_utils()`). Log level set to `Info` to filter verbose rustls TLS logs. Rust logs are NOT visible in `flutter run` terminal — use `log stream --predicate 'subsystem == "frb_user"' --level info` in a separate terminal.
 
+### Private transparent recovery
+
+The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
+in memory per wallet and account. If PIR preflight detects a known server
+incompatibility, recovery enters a one-hour `IncompatibleServer` hold immediately.
+Other invalid passes (`SourceError::Invalid`) may reflect a temporary mismatch
+between the chain and the recovery target.
+
+- The first invalid pass delays the next attempt by 10 seconds. A second
+  consecutive invalid pass delays it by 30 seconds from that failure. A new
+  block cannot shorten either wait. Once a deadline passes, the tip poll can
+  retry the accounts whose waits expired even at the same height.
+- A third consecutive invalid pass clears the retry deadline and starts the
+  same one-hour hold. A successful pass, even one with work pending, resets
+  the count. Cancellation leaves it unchanged.
+
+During the hold, sync skips private transparent recovery for that account.
+When the hold expires, the account can participate in the next eligible run.
+Expiry alone does not trigger a retry at the same tip.
+
+Changing the selected private query server clears invalid-pass backoff and
+`IncompatibleServer` holds across wallets. Rust also forgets each affected
+wallet's last recovery tip, so the next sync can retry against the new server
+without waiting for another block. Unrelated evidence holds and waits requested
+by the service remain in effect.
+
 ### Post-quantum discovery
 
 Before reporting completion, Rust runs Quantum-Safe (post-quantum, PQ)
@@ -250,6 +276,13 @@ still completes. The rules:
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- Only a live private recovery pass can establish server compatibility.
+  `withCachedBalance` discards a cached `incompatibleServer` stop on restore.
+  When the server changes, `onWalletPirServerChanged` invalidates in-flight
+  balance reads and clears that stop from the current and remembered accounts
+  before sync resumes. In both cases, `_withoutServerStop` marks the transparent
+  balance as `lastKnown` if a prior amount exists or `unavailable` otherwise.
+  Clearing the stop never makes cached funds spendable.
 - For transfers between owned pools, Home, the sidebar and the Vault use
   `SyncState.homeBalances` for display only. If concurrent writes interrupt
   both read attempts, the affected rows keep their last consistent values and
