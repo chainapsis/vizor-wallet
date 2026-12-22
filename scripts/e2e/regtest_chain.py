@@ -223,7 +223,7 @@ def fund_payments(endpoints, funder, payments, *, timings: dict[str, float] | No
 
 class Zakura:
     name = "zakura"
-    compose_file = HERE / "compose.zakura.yml"
+    compose_file = ROOT / "docker/regtest/compose.zakura.yml"
     activation = 2
     lwd_service = "lightwalletd"
 
@@ -248,7 +248,7 @@ class Zakura:
 
 class Zebra:
     name = "zebra"
-    compose_file = ROOT / "docker-compose.zcash-nu7-regtest.yml"
+    compose_file = ROOT / "docker/regtest/compose.zebra.yml"
     activation = 500
     # Allow four successive funding rounds with 100-block coinbase maturity.
     nu7 = 1000

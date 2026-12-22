@@ -56,7 +56,7 @@ class DriverHandler(BaseHTTPRequestHandler):
 
     @classmethod
     def compose_file(cls) -> str:
-        return os.environ.get("IRONWOOD_COMPOSE_FILE", "docker-compose.zcash-ironwood-regtest.yml")
+        return os.environ.get("IRONWOOD_COMPOSE_FILE", "docker/regtest/compose.ironwood.yml")
 
     def do_GET(self) -> None:
         try:

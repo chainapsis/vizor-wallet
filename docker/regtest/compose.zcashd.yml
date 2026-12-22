@@ -13,8 +13,8 @@ services:
       - "18232:18232"
       - "9067:9067"
     volumes:
-      - ./.regtest/zcashd:/var/lib/zcash/.zcash
-      - ./scripts/regtest/zcash.conf:/etc/zcash/zcash.conf:ro
+      - ../../.regtest/zcashd:/var/lib/zcash/.zcash
+      - ../../scripts/regtest/zcash.conf:/etc/zcash/zcash.conf:ro
 
   lightwalletd:
     image: electriccoinco/lightwalletd@sha256:a3dfb04b4054b78ae3107dcc804c3a15a6e38d1f0dfcadeac48da482dd1d3448
@@ -34,6 +34,6 @@ services:
       - zcashd
     network_mode: "service:zcashd"
     volumes:
-      - ./.regtest/zcashd:/var/lib/zcash/.zcash:ro
-      - ./.regtest/lightwalletd:/var/lib/lightwalletd
-      - ./scripts/regtest/lightwalletd-zcash.conf:/etc/zcash/lightwalletd-zcash.conf:ro
+      - ../../.regtest/zcashd:/var/lib/zcash/.zcash:ro
+      - ../../.regtest/lightwalletd:/var/lib/lightwalletd
+      - ../../scripts/regtest/lightwalletd-zcash.conf:/etc/zcash/lightwalletd-zcash.conf:ro

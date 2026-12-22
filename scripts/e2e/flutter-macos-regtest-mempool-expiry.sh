@@ -8,8 +8,8 @@ RESET_REGTEST="${RESET_REGTEST:-1}"
 DRIVER_PORT="${E2E_DRIVER_PORT:-39069}"
 DRIVER_URL="http://127.0.0.1:${DRIVER_PORT}"
 DRIVER_LOG="$ROOT_DIR/.regtest/mempool-expiry-driver.log"
-BASE_COMPOSE="$ROOT_DIR/docker-compose.zcash-regtest.yml"
-EXPIRY_COMPOSE="$ROOT_DIR/docker-compose.zcash-regtest-expiry.yml"
+BASE_COMPOSE="$ROOT_DIR/docker/regtest/compose.zcashd.yml"
+EXPIRY_COMPOSE="$ROOT_DIR/docker/regtest/compose.zcashd-expiry.yml"
 driver_pid=""
 expiry_stack_started=0
 

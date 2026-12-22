@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${REGTEST_COMPOSE_FILE:-$ROOT_DIR/docker-compose.zcash-regtest.yml}"
+COMPOSE_FILE="${REGTEST_COMPOSE_FILE:-$ROOT_DIR/docker/regtest/compose.zcashd.yml}"
 STATE_DIR="$ROOT_DIR/.regtest"
 INITIALIZED_FILE="$STATE_DIR/initialized"
 RUNTIME_FINGERPRINT_FILE="$STATE_DIR/runtime-fingerprint"

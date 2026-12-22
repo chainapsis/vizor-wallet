@@ -45,7 +45,7 @@ cleanup() {
     kill "$driver_pid" >/dev/null 2>&1 || true
     wait "$driver_pid" >/dev/null 2>&1 || true
   fi
-  docker compose -f docker-compose.zcash-nu7-regtest.yml down -v
+  docker compose -f docker/regtest/compose.zebra.yml down -v
   rm -rf -- "$NU7_REGTEST_RUN_DIR"
 }
 trap cleanup EXIT
