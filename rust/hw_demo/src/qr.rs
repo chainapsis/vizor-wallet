@@ -2,6 +2,8 @@
 //! bytes inside `zcash-pczt` URs, which the Keystone's Zcash scanner routes by their
 //! magic, as it does Bonsai's.
 
+use std::time::{Duration, Instant};
+
 use ur_registry::{error::URError, traits::RegistryItem, zcash::zcash_pczt::ZcashPczt};
 
 use crate::wire::HardwareSigner;
@@ -16,6 +18,13 @@ pub struct QrKeystone {
     decoder: Option<Box<ur::Decoder>>,
     progress: u8,
     reply: Option<Vec<u8>>,
+    /// When the request went on screen, and when the first frame of its reply was
+    /// read.
+    shown: Option<Instant>,
+    answered: Option<Instant>,
+    /// How many different frames of the reply have been read, and how many hold it
+    /// when none is missed.
+    frames: (usize, usize),
 }
 
 impl QrKeystone {
@@ -24,9 +33,18 @@ impl QrKeystone {
         &self.parts
     }
 
-    /// How much of the device's reply has been scanned, in percent.
+    /// How much of the device's reply has been scanned, in percent. It waits at 99
+    /// while later frames fill in for missed ones.
     pub fn progress(&self) -> u8 {
         self.progress
+    }
+
+    /// How long the reply's first frame took to arrive after the request was shown,
+    /// how long the reply has been scanning since, and its frames read and needed.
+    pub fn timing(&self) -> (Duration, Duration, (usize, usize)) {
+        let answered = self.answered.unwrap_or_else(Instant::now);
+        let shown = self.shown.unwrap_or(answered);
+        (answered - shown, answered.elapsed(), self.frames)
     }
 
     /// Takes one scanned frame of the device's reply and returns how much of the
@@ -38,16 +56,29 @@ impl QrKeystone {
         }
         let frame = frame.to_lowercase();
         let (kind, cbor) = ur::decode(&frame).map_err(|error| format!("QR frame: {error}"))?;
+        self.answered.get_or_insert_with(Instant::now);
+        self.frames.0 += 1;
         let cbor = match kind {
-            ur::ur::Kind::SinglePart => cbor,
+            ur::ur::Kind::SinglePart => {
+                self.frames.1 = 1;
+                cbor
+            }
             ur::ur::Kind::MultiPart => {
                 let decoder = self.decoder.get_or_insert_with(Box::default);
                 if let Err(error) = decoder.receive(&frame) {
                     self.decoder = None;
                     self.progress = 0;
+                    self.frames = (0, 0);
                     return Err(format!("QR frame: {error}"));
                 }
-                self.progress = decoder.progress();
+                // `ur:<type>/<sequence>-<count>/<data>`. The decoder's own progress
+                // assumes 1.75 times `count` frames, so a clean scan ends at 57%.
+                self.frames.1 = frame
+                    .split('/')
+                    .nth(1)
+                    .and_then(|sequence| sequence.split_once('-')?.1.parse().ok())
+                    .ok_or("QR frame: no count")?;
+                self.progress = (self.frames.0 * 100 / self.frames.1.max(1)).min(99) as u8;
                 match decoder
                     .message()
                     .map_err(|error| format!("QR reply: {error}"))?
@@ -86,6 +117,9 @@ impl HardwareSigner for QrKeystone {
         self.decoder = None;
         self.progress = 0;
         self.reply = None;
+        self.shown = Some(Instant::now());
+        self.answered = None;
+        self.frames = (0, 0);
         Ok(())
     }
 

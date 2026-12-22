@@ -207,6 +207,17 @@ enum Flow {
     },
 }
 
+impl Flow {
+    /// The step it's logged under.
+    fn step(&self) -> &str {
+        match self {
+            Self::Pair => "Setup",
+            Self::KeySwitch(_) => "Key switch",
+            Self::Payment { step, .. } => step,
+        }
+    }
+}
+
 /// The file the demo saves to. Its name changes whenever the format does.
 pub const STATE_FILE: &str = "hw-demo-state-v5.json";
 
@@ -456,7 +467,33 @@ impl Demo {
             return Err("the virtual Keystone answers in the app".into());
         };
         for frame in frames.lines().filter(|frame| !frame.is_empty()) {
-            if device.scan(frame)? == 100 {
+            // The camera's last frames can arrive after the reply is complete.
+            if device.parts().is_empty() {
+                return Ok(());
+            }
+            device.scan(frame)?;
+            if device.parts().is_empty() {
+                let (wait, scan, (read, needed)) = device.timing();
+                let step = self.flow.as_ref().map_or("Setup", Flow::step).to_owned();
+                self.note(
+                    &step,
+                    WALLET,
+                    "Scanned the Keystone's reply",
+                    "info",
+                    vec![
+                        fact(
+                            "Request shown to the reply's first frame",
+                            millis(wait.as_millis() as u64),
+                        ),
+                        fact(
+                            "Scan back",
+                            format!(
+                                "{}, {read} frames read of at least {needed}",
+                                millis(scan.as_millis() as u64)
+                            ),
+                        ),
+                    ],
+                );
                 return self.phone_continue();
             }
         }
@@ -637,13 +674,8 @@ impl Demo {
         let flow = self.flow.take().ok_or("nothing waiting on the wallet")?;
         let response = Response::decode(&bytes)?;
         if matches!(response, Response::Rejected) {
-            let step = match &flow {
-                Flow::Pair => "Setup",
-                Flow::KeySwitch(_) => "Key switch",
-                Flow::Payment { step, .. } => step,
-            };
             self.note(
-                step,
+                flow.step(),
                 WALLET,
                 "The Keystone rejected the request; nothing was sent",
                 "refused",

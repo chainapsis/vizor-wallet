@@ -201,12 +201,12 @@ fn qr_keystone() {
             .send(request(&demo.snapshot()["keystone"]["frames"]))
             .unwrap();
         keystone.confirm(circuits).unwrap();
-        let log = run(
-            &mut demo,
-            &format!("qr:{}", frames(keystone.receive().unwrap())),
-        );
+        let reply = frames(keystone.receive().unwrap());
+        let log = run(&mut demo, &format!("qr:{reply}"));
         assert!(!outcomes(&log, WALLET).contains(&"error"), "{action}");
         assert!(demo.snapshot()["awaiting"].is_null(), "{action}");
+        // The camera can deliver more frames once the reply is complete.
+        assert!(run(&mut demo, &format!("qr:{reply}")).is_empty());
     }
     let wallet = &demo.snapshot()["wallet"];
     assert_eq!(wallet["k"], demo.snapshot()["keystone"]["k"]);
