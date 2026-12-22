@@ -249,6 +249,7 @@ void main() {
         final proved = <String>[];
         ConsolidateNotesModalOutcome? outcome;
         final prepare = Completer<void>();
+        final balanceRefresh = Completer<void>();
         final submitted = <List<int>>[];
         if (action != 'cancelPreparing') prepare.complete();
         final service = NoteConsolidationService(
@@ -296,8 +297,10 @@ void main() {
             );
           },
           proveKeystoneRound: ({required requestId}) async => proved.add(requestId),
-          discardKeystoneRound: ({required requestId}) async {
+          discardKeystoneRound: ({required accountUuid, required requestId}) async {
+            expect(accountUuid, 'acct-ks');
             discarded.add(requestId);
+            if (action == 'cancel') await balanceRefresh.future;
             if (action == 'stale' && discarded.length == 1) {
               throw StateError('busy');
             }
@@ -404,6 +407,15 @@ void main() {
             await tester.binding.handlePopRoute();
           } else if (action == 'cancel') {
             await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 500));
+            expect(find.byType(MobileKeystonePcztSigningFlow), findsNothing);
+            expect(discarded, ['req-mob-1']);
+            final confirm = find.byKey(const ValueKey('consolidate_confirm_button'));
+            expect(confirm, findsNothing);
+            balanceRefresh.complete();
+            await tester.pumpAndSettle();
+            expect(confirm, findsOneWidget);
           } else {
             final element = tester.element(finder);
             final bytes = Uint8List.fromList([1, 2, 3]);

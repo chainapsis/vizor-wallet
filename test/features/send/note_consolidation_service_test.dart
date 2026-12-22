@@ -236,7 +236,7 @@ void main() {
       expect((dust.succeeded, dust.completedBatches, dustCalls, dustRefreshes), (true, 0, 0, 0));
     });
 
-    test('Keystone round helpers refresh after broadcast and discard best-effort', () async {
+    test('Keystone round helpers refresh after broadcast and report discard failures', () async {
       var refreshes = 0;
       final discarded = <String>[];
       final svc = _service(
@@ -258,7 +258,8 @@ void main() {
               needsMoreRounds: false,
               needsMoreAfterConfirmation: false,
             ),
-        discardKeystoneRound: ({required requestId}) async {
+        discardKeystoneRound: ({required accountUuid, required requestId}) async {
+          expect(accountUuid, 'acct-1');
           discarded.add(requestId);
           if (requestId == 'req-throw') throw StateError('cleanup error');
         },
@@ -272,9 +273,11 @@ void main() {
       await svc.completeKeystoneRound(accountUuid: 'acct-1', requestId: 'req-unknown', responseCbor: const [1]);
       expect(refreshes, 2);
 
-      await svc.discardKeystoneRound(requestId: 'req-1');
-      await svc.discardKeystoneRound(requestId: 'req-throw');
-      await svc.discardKeystoneRound(requestId: '   ');
+      Future<bool> discard(String id) =>
+          svc.discardKeystoneRound(accountUuid: 'acct-1', requestId: id);
+      expect(await discard('req-1'), isTrue);
+      expect(await discard('req-throw'), isFalse);
+      expect(await discard('   '), isTrue);
       expect(discarded, ['req-1', 'req-throw']);
     });
   });

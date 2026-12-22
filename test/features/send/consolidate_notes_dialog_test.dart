@@ -327,7 +327,10 @@ void main() {
               needsMoreAfterConfirmation: false,
             );
           },
-          discardKeystoneRound: ({required requestId}) async => discardedIds.add(requestId),
+          discardKeystoneRound: ({required accountUuid, required requestId}) async {
+            expect(accountUuid, 'acct-hw');
+            discardedIds.add(requestId);
+          },
         ),
         onScanKeystoneBatchResponse: () async => const [0xa1, 0x01, 0x02],
         onClose: (v) => outcome = v,
@@ -396,7 +399,10 @@ void main() {
                 messages: const [],
               ),
           proveKeystoneRound: ({required requestId}) => Completer<void>().future,
-          discardKeystoneRound: ({required requestId}) async => discardedIds.add(requestId),
+          discardKeystoneRound: ({required accountUuid, required requestId}) async {
+            expect(accountUuid, 'acct-hw');
+            discardedIds.add(requestId);
+          },
         ),
       );
       await tester.pumpAndSettle();
@@ -506,6 +512,7 @@ void main() {
     for (final failFirst in [false, true]) {
       testWidgets('Keystone releases a stale reservation before requote (retry: $failFirst)', (tester) async {
         final events = <String>[];
+        final balanceRefresh = Completer<void>();
         await _pumpDialog(
           tester,
           hardwareSignerKind: HardwareSignerKind.keystone,
@@ -517,9 +524,11 @@ void main() {
                   remainingSpendableNoteCount: 65, needsMoreRounds: false,
                   urParts: const [], messages: const [],
                 ),
-            discardKeystoneRound: ({required requestId}) async {
+            discardKeystoneRound: ({required accountUuid, required requestId}) async {
+              expect(accountUuid, 'acct-hw');
               events.add(requestId);
               if (failFirst && events.length == 1) throw StateError('busy');
+              await balanceRefresh.future;
             },
           ),
           onClose: (outcome) => events.add(outcome.name),
@@ -534,6 +543,9 @@ void main() {
           await tester.tap(find.text('Retry'));
           await tester.pumpAndSettle();
         }
+        expect(events, ['stale', if (failFirst) 'stale']);
+        balanceRefresh.complete();
+        await tester.pump();
         expect(events, ['stale', if (failFirst) 'stale', 'requote']);
       });
     }

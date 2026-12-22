@@ -226,6 +226,24 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
       _ConsolidateNotesDialogState();
 }
 
+// Keep the owner and service that prepared the round through late cleanup,
+// even if the account changes or the dialog is disposed.
+class _KeystoneReservation {
+  _KeystoneReservation(this.service, this.accountUuid, this.requestId);
+
+  final NoteConsolidationService service;
+  final String accountUuid;
+  final String requestId;
+  Future<bool>? _discard;
+
+  Future<bool> discard() => _discard ??= service
+      .discardKeystoneRound(accountUuid: accountUuid, requestId: requestId)
+      .then((released) {
+        if (!released) _discard = null;
+        return released;
+      });
+}
+
 class _ConsolidateNotesDialogState
     extends ConsumerState<ConsolidateNotesDialog> {
   static const _desktopModalWidth = 380.0;
@@ -252,8 +270,7 @@ class _ConsolidateNotesDialogState
 
   _KeystoneDesktopPhase _keystoneDesktopPhase = _KeystoneDesktopPhase.preparing;
   rust_sync.KeystoneConsolidationRoundResult? _keystoneRound;
-  String? _activeKeystoneRequestId;
-  NoteConsolidationService? _activeKeystoneService;
+  _KeystoneReservation? _keystoneReservation;
   Future<void>? _keystoneProveFuture;
   Future<void>? _preparingKeystoneRound;
   String? _keystoneError;
@@ -304,12 +321,9 @@ class _ConsolidateNotesDialogState
   void dispose() {
     _cancelToken?.cancel();
     _keystoneSessionGen++;
-    final activeRequestId = _activeKeystoneRequestId;
-    final activeService = _activeKeystoneService;
-    _activeKeystoneRequestId = null;
-    if (activeRequestId != null && activeService != null) {
-      unawaited(activeService.discardKeystoneRound(requestId: activeRequestId));
-    }
+    final reservation = _keystoneReservation;
+    _keystoneReservation = null;
+    if (reservation != null) unawaited(reservation.discard());
     super.dispose();
   }
 
@@ -318,23 +332,29 @@ class _ConsolidateNotesDialogState
     int priorPendingOutputsCount,
     int targetNotesMax,
   ) async {
+    final accountUuid = widget.accountUuid;
     final preparation = Completer<void>();
     _preparingKeystoneRound = preparation.future;
     try {
       final round = await service.prepareKeystoneRound(
-        accountUuid: widget.accountUuid,
+        accountUuid: accountUuid,
         priorPendingOutputsCount: priorPendingOutputsCount,
         targetNotesMax: targetNotesMax,
       );
+      final reservation = _KeystoneReservation(
+        service,
+        accountUuid,
+        round.requestId,
+      );
       if (mounted) {
-        _activeKeystoneRequestId = round.requestId;
+        _keystoneReservation = reservation;
         if (round.totalInputsCount + round.remainingSpendableNoteCount !=
             _status?.spendableNoteCount) {
           return null;
         }
         _reservedRemainingSpendable = round.remainingSpendableNoteCount;
       } else {
-        await service.discardKeystoneRound(requestId: round.requestId);
+        await reservation.discard();
       }
       return round;
     } finally {
@@ -349,16 +369,15 @@ class _ConsolidateNotesDialogState
     final preparation = _preparingKeystoneRound;
     if (preparation != null) await preparation;
     if (!mounted) return false;
-    final requestId = _activeKeystoneRequestId;
+    final reservation = _keystoneReservation;
     _keystoneProveFuture = null;
-    final released = requestId == null ||
-        await _activeKeystoneService!.discardKeystoneRound(requestId: requestId);
+    final released = reservation == null || await reservation.discard();
     if (!mounted) return false;
     setState(() {
       _keystoneCancelling = false;
       _requoteAfterCleanup = !released && requote;
       if (released) {
-        _activeKeystoneRequestId = null;
+        _keystoneReservation = null;
       } else {
         _stage = _DialogStage.error;
         _errorMessage = context.l10n.commonCancellationFailed;
@@ -437,7 +456,7 @@ class _ConsolidateNotesDialogState
     }
 
     if (_isKeystone) {
-      if (_activeKeystoneRequestId != null) {
+      if (_keystoneReservation != null) {
         setState(() {
           _stage = _DialogStage.error;
           _errorMessage = context.l10n.sendConsolidateErrorGeneric;
@@ -660,7 +679,6 @@ class _ConsolidateNotesDialogState
     rust_sync.NoteConsolidationStatus status,
   ) async {
     final service = _service;
-    _activeKeystoneService = service;
     final gen = ++_keystoneSessionGen;
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
     final priorPendingOutputsCount = _priorPendingOutputsCount;
@@ -718,15 +736,15 @@ class _ConsolidateNotesDialogState
   ) async {
     while (mounted &&
         signingContext.mounted &&
-        _activeKeystoneRequestId == requestId) {
+        _keystoneReservation?.requestId == requestId) {
       final result = await service.completeKeystoneRound(
         accountUuid: widget.accountUuid,
         requestId: requestId,
         responseCbor: responseCbor,
       );
       if (result.status != 'retryable') {
-        if (_activeKeystoneRequestId == requestId) {
-          _activeKeystoneRequestId = null;
+        if (_keystoneReservation?.requestId == requestId) {
+          _keystoneReservation = null;
         }
         return result;
       }
@@ -791,7 +809,7 @@ class _ConsolidateNotesDialogState
       return;
     }
     final round = _keystoneRound;
-    final service = _activeKeystoneService;
+    final service = _keystoneReservation?.service;
     if (round == null || service == null) return;
     final gen = _keystoneSessionGen;
 
@@ -856,7 +874,6 @@ class _ConsolidateNotesDialogState
     rust_sync.NoteConsolidationStatus status,
   ) async {
     final service = _service;
-    _activeKeystoneService = service;
     final gen = ++_keystoneSessionGen;
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
     final priorPendingOutputsCount = _priorPendingOutputsCount;
@@ -1074,7 +1091,7 @@ class _ConsolidateNotesDialogState
 
   void _handleClose() {
     if (!_canDismiss || _keystoneCancelling) return;
-    if (_activeKeystoneRequestId != null) {
+    if (_keystoneReservation != null) {
       unawaited(_finishKeystoneCancellation(requote: _requoteAfterCleanup));
       return;
     }
@@ -1417,7 +1434,7 @@ class _ConsolidateNotesDialogState
               variant: AppButtonVariant.primary,
               expand: true,
               child: Text(
-                _activeKeystoneRequestId != null ? l10n.commonRetry : l10n.commonDone,
+                _keystoneReservation != null ? l10n.commonRetry : l10n.commonDone,
               ),
             ),
           ],

@@ -358,7 +358,10 @@ typedef NoteConsolidationKeystoneRoundCompleter =
     });
 
 typedef NoteConsolidationKeystoneRoundDiscarder =
-    Future<void> Function({required String requestId});
+    Future<void> Function({
+      required String accountUuid,
+      required String requestId,
+    });
 
 final consolidationBroadcastProvider = Provider((ref) => runSendBroadcast);
 
@@ -394,6 +397,9 @@ class NoteConsolidationService {
        _discardKeystoneRound = discardKeystoneRound;
 
   factory NoteConsolidationService.fromRef(Ref ref) {
+    // A round can finish preparing after its dialog has been disposed.
+    final sync = ref.watch(syncProvider.notifier);
+
     void ensureActiveKeystoneAccount(String accountUuid) {
       final active = ref.read(accountProvider).value?.activeAccount;
       if (active == null || active.uuid != accountUuid || !active.isKeystone) {
@@ -617,8 +623,10 @@ class NoteConsolidationService {
         }
         return result;
       },
-      discardKeystoneRound: ({required String requestId}) =>
-          rust_sync.discardKeystoneConsolidationRound(requestId: requestId),
+      discardKeystoneRound: ({required accountUuid, required requestId}) async {
+        await rust_sync.discardKeystoneConsolidationRound(requestId: requestId);
+        await sync.refreshAfterProposalRelease(accountUuid);
+      },
     );
   }
 
@@ -679,12 +687,15 @@ class NoteConsolidationService {
     return result;
   }
 
-  Future<bool> discardKeystoneRound({required String requestId}) async {
+  Future<bool> discardKeystoneRound({
+    required String accountUuid,
+    required String requestId,
+  }) async {
     if (requestId.trim().isEmpty) return true;
     final discard = _discardKeystoneRound;
-    if (discard == null) return true;
+    if (discard == null) return false;
     try {
-      await discard(requestId: requestId);
+      await discard(accountUuid: accountUuid, requestId: requestId);
       return true;
     } catch (e) {
       log('NoteConsolidation: discardKeystoneRound failed: $e');
