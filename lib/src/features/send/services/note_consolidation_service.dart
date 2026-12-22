@@ -26,7 +26,7 @@ const kNoteConsolidationMaxBatchesCap = 32;
 
 /// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
 /// before they can be spent in a fresh send proposal.
-const kNoteConsolidationConfirmations = 3;
+const kNoteConsolidationConfirmations = 2;
 
 /// Progress for a single blocked mobile payment. Every submitted batch
 /// replaces its inputs with one output, initially excluded by the wallet.

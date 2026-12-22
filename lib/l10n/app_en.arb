@@ -11958,7 +11958,7 @@
   "@sendConsolidateBackToSend": {
     "description": "Primary button in the note consolidation modal to return to the Send screen after finishing."
   },
-  "sendConsolidateConfirmGuidance": "Consolidated funds need {confirmations} confirmations (~4 minutes) before you can send this payment.",
+  "sendConsolidateConfirmGuidance": "Wait for {confirmations} confirmations before spending the consolidated funds.",
   "@sendConsolidateConfirmGuidance": {
     "description": "Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.",
     "placeholders": {

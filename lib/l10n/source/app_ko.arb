@@ -2534,7 +2534,7 @@
   "sendChangeRecipient": "받는 주소 변경",
   "sendConsolidateAction": "노트 통합",
   "sendConsolidateBackToSend": "보내기로 돌아가기",
-  "sendConsolidateConfirmGuidance": "통합된 자금은 이 결제를 보내기 전에 {confirmations}회 확인(약 4분)이 필요해요.",
+  "sendConsolidateConfirmGuidance": "통합한 자금을 사용하려면 {confirmations}회 확인을 기다려 주세요.",
   "sendConsolidateCtaFirst": "먼저 노트 통합",
   "sendConsolidateDestinationLabel": "대상",
   "sendConsolidateDoNotClose": "통합이 진행되는 동안 Vizor를 닫지 마세요.",

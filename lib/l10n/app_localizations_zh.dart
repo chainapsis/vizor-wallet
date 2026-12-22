@@ -8666,7 +8666,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateConfirmGuidance(int confirmations) {
-    return '合并后的资金需要 $confirmations 次确认（约 4 分钟），之后才能发送此笔付款。';
+    return '请等待 $confirmations 次确认后再使用合并的资金。';
   }
 
   @override

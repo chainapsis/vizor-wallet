@@ -1049,8 +1049,10 @@ pub(crate) async fn consolidate_one_batch(
             .into_execute_result();
     let message = broadcast.message.or_else(|| {
         built.needs_more_after_confirmation.then(|| {
-            "More consolidation is needed after 3 confirmations once pending outputs become spendable."
-                .to_string()
+            format!(
+                "More consolidation is needed after {} confirmations once pending outputs become spendable.",
+                crate::wallet::TRUSTED_CONFIRMATIONS
+            )
         })
     });
     Ok(ConsolidationBatchResult {

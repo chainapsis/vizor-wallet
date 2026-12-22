@@ -9368,7 +9368,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String sendConsolidateConfirmGuidance(int confirmations) {
-    return 'Consolidated funds need $confirmations confirmations (~4 minutes) before you can send this payment.';
+    return 'Wait for $confirmations confirmations before spending the consolidated funds.';
   }
 
   @override

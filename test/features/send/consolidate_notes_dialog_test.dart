@@ -107,7 +107,7 @@ Future<void> _pumpDialog(
 
 void main() {
   group('ConsolidateNotesDialog', () {
-    testWidgets('software flow confirms, shows batch progress, and reaches 3-confirmation completion', (tester) async {
+    testWidgets('software flow confirms, shows batch progress, and reaches 2-confirmation completion', (tester) async {
       var calls = 0;
       ConsolidateNotesModalOutcome? outcome;
       final batch1 = Completer<rust_sync.ConsolidationBatchResult>();
@@ -138,7 +138,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Waiting for confirmation'), findsOneWidget);
       expect(
-        find.text('Consolidated 32 notes in 2 transactions. Wait for 3 confirmations, then review and send your payment.'),
+        find.text('Consolidated 32 notes in 2 transactions. Wait for 2 confirmations, then review and send your payment.'),
         findsOneWidget,
       );
 
@@ -326,7 +326,7 @@ void main() {
 
       expect(find.text('More consolidation needed'), findsOneWidget);
       expect(
-        find.text('Consolidated 16 notes in 1 transaction. Wait for 3 confirmations, then consolidate the remaining notes before sending.'),
+        find.text('Consolidated 16 notes in 1 transaction. Wait for 2 confirmations, then consolidate the remaining notes before sending.'),
         findsOneWidget,
       );
     });

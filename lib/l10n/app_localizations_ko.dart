@@ -9237,7 +9237,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String sendConsolidateConfirmGuidance(int confirmations) {
-    return '통‍합‍된 자‍금‍은 이 결‍제‍를 보‍내‍기 전‍에 $confirmations‍회 확‍인(약 4‍분)이 필‍요‍해‍요.';
+    return '통‍합‍한 자‍금‍을 사‍용‍하‍려‍면 $confirmations‍회 확‍인‍을 기‍다‍려 주‍세‍요.';
   }
 
   @override

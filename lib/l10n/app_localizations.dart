@@ -15359,7 +15359,7 @@ abstract class AppLocalizations {
   /// Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.
   ///
   /// In en, this message translates to:
-  /// **'Consolidated funds need {confirmations} confirmations (~4 minutes) before you can send this payment.'**
+  /// **'Wait for {confirmations} confirmations before spending the consolidated funds.'**
   String sendConsolidateConfirmGuidance(int confirmations);
 
   /// Short button label and modal title telling the user to consolidate notes before sending.

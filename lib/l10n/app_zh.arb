@@ -2534,7 +2534,7 @@
   "sendChangeRecipient": "更改收款方",
   "sendConsolidateAction": "合并笔记",
   "sendConsolidateBackToSend": "返回发送",
-  "sendConsolidateConfirmGuidance": "合并后的资金需要 {confirmations} 次确认（约 4 分钟），之后才能发送此笔付款。",
+  "sendConsolidateConfirmGuidance": "请等待 {confirmations} 次确认后再使用合并的资金。",
   "sendConsolidateCtaFirst": "请先合并笔记",
   "sendConsolidateDestinationLabel": "目标",
   "sendConsolidateDoNotClose": "合并进行期间请勿关闭 Vizor。",

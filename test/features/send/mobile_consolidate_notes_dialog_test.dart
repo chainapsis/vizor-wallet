@@ -82,7 +82,7 @@ void main() {
 
       // Mobile guidance text must be >= 16px (AppTypography.bodyMedium).
       final guidanceText = tester.widget<Text>(
-        find.textContaining('3 confirmations (~4 minutes)'),
+        find.textContaining('2 confirmations'),
       );
       expect(guidanceText.style?.fontSize, greaterThanOrEqualTo(16));
 
