@@ -1288,6 +1288,13 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         ShardSpec::first(start, 3_420_499, true, sealed.clone()),
         ShardSpec::first(3_420_500, tip - 1, false, tail.clone()),
     ]);
+    let orphan = ShardService::publish_forked(
+        &[
+            ShardSpec::first(start, 3_420_499, true, sealed.clone()),
+            ShardSpec::first(3_420_500, tip, false, tail.clone()),
+        ],
+        tip,
+    );
     tail.push((script(first(7)), receive(tip, 7)));
     let service = ShardService::publish(&[
         ShardSpec::first(start, 3_420_499, true, sealed),
@@ -1301,7 +1308,10 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
     let gate = import_gate(MAIN, &path, true, private_queries).unwrap();
     assert!(!gate.is_allowed());
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let lwd = runtime.block_on(CapturingLwd::start_at_tip(tip, [0; 32]));
+    let lwd = runtime.block_on(CapturingLwd::start_at_tip(
+        tip,
+        super::main_hash(tip as u32).0,
+    ));
     let discover = || {
         runtime.block_on(discover_used_software_accounts(
             MAIN,
@@ -1327,6 +1337,13 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         .all(|request| request.path == MAP));
     drop(seam);
 
+    let fork_seam = test_transport::set(&path, orphan.observer());
+    assert_eq!(
+        discover().err().as_deref(),
+        Some(crate::api::wallet::SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED),
+        "an orphan at the same height would omit account 7"
+    );
+    drop(fork_seam);
     let seam = test_transport::set(&path, trailing.observer_then(&service));
     let discovered = discover().expect("a complete private discovery");
 

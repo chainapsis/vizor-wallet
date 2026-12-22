@@ -15,9 +15,8 @@
 //!
 //! A discovery runs through [`run_detached`], on a thread and runtime of its
 //! own as a recovery pass does, and stops at [`DISCOVERY_DEADLINE`]. It
-//! succeeds only when every candidate is covered through the chain tip its
-//! caller read from lightwalletd; anything else is a failure the user retries,
-//! never a shorter list. The publication's own end is not enough: a lagging
+//! can exclude an account only after checking through the chain tip the
+//! caller read from lightwalletd. The publication's own end is not enough. A lagging
 //! service would hide an account whose history it has not published yet. The
 //! service usually trails the tip by a block, so discovery first waits for the
 //! public shard map to reach it, before any private query.
@@ -36,6 +35,8 @@ use zakura_pir_client::transparent::{
     discover_active_addresses, Discovery, DiscoveryLimits, FilterSource, Outcome, RecoveryError,
     TransparentPirHttp,
 };
+use zakura_pir_protocol::transparent::filter::BlockHash;
+use zcash_client_backend::proto::service::BlockId;
 
 use super::pir::{
     origin_for, source_origin, MAX_PRIVATE_BYTES, MAX_QUERIES, MAX_RESPONSE_BYTES, MAX_SHARDS,
@@ -126,6 +127,10 @@ impl PrivateAccountDiscovery {
         self.origin.is_some()
     }
 
+    pub(crate) fn revoked(&self) -> bool {
+        self.selection.generation() != self.generation
+    }
+
     /// The indices into `addresses` of those holding a receive or a spend at
     /// or above `floor`, from a publication that covers `tip`.
     pub(crate) async fn active(
@@ -133,14 +138,22 @@ impl PrivateAccountDiscovery {
         floor: u64,
         tip: u64,
         addresses: Vec<TransparentAddress>,
-    ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
+    ) -> Result<(BTreeSet<usize>, BlockId), PrivateDiscoveryFailed> {
         #[cfg(test)]
         if let Some((answer, asked)) = &self.canned {
             asked
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push((floor, addresses));
-            return answer.clone();
+            return answer.clone().map(|found| {
+                (
+                    found,
+                    BlockId {
+                        height: tip,
+                        hash: vec![0; 32],
+                    },
+                )
+            });
         }
         let selection = self.selection;
         let generation = self.generation;
@@ -176,9 +189,13 @@ impl PrivateAccountDiscovery {
                     #[cfg(test)]
                     let exchange = transport.attach(exchange);
                     let mut http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
-                    wait_for_publication(&mut http.split().0, tip, &exit)?;
+                    let (map, anchor) = wait_for_publication(&mut http.split().0, tip, &exit)?;
                     let result = {
-                        let (mut filters, mut shards) = http.split();
+                        let (filters, mut shards) = http.split();
+                        let mut filters = PinnedFilters {
+                            map: Some(map),
+                            filters,
+                        };
                         // The caller chose the candidates; the script limit is
                         // theirs.
                         let limits = DiscoveryLimits {
@@ -195,7 +212,10 @@ impl PrivateAccountDiscovery {
                             &mut shards,
                         )
                     };
-                    Ok(interpret(result, http.outage(), tip))
+                    Ok(
+                        interpret(result, http.outage(), anchor.height, addresses.len())
+                            .map(|found| (found, anchor)),
+                    )
                 })();
                 result.unwrap_or_else(|name: &str| {
                     log::warn!("private account discovery: {name}");
@@ -226,35 +246,71 @@ impl PrivateAccountDiscovery {
     }
 }
 
-/// Waits until the public shard map reaches `tip`. A service that does not
-/// answer the first read fails at once; later failed reads count as polls. The
-/// discovery that follows reads and validates the map itself.
+type MapBytes = (Vec<u8>, u64);
+type FilterError = Box<dyn std::error::Error + Send + Sync>;
+
+/// Give discovery the exact map whose terminal block the caller checks.
+/// A revision conflict requires a fresh discovery with its own anchor.
+struct PinnedFilters<F> {
+    map: Option<MapBytes>,
+    filters: F,
+}
+
+impl<F: FilterSource> FilterSource for PinnedFilters<F> {
+    fn uses_parents(&self) -> bool {
+        self.filters.uses_parents()
+    }
+
+    fn shard_map(&mut self) -> Result<MapBytes, FilterError> {
+        self.map
+            .take()
+            .ok_or_else(|| "discovery map changed".into())
+    }
+
+    fn filter(&mut self, shard_id: u64) -> Result<MapBytes, FilterError> {
+        self.filters.filter(shard_id)
+    }
+}
+
+/// Wait for a publication that covers the fixed tip. The library validates
+/// the pinned bytes against init before issuing private queries.
 fn wait_for_publication(
     filters: &mut impl FilterSource,
     tip: u64,
     exit: &impl Fn() -> bool,
-) -> Result<(), &'static str> {
+) -> Result<(MapBytes, BlockId), &'static str> {
+    let deadline = Instant::now() + Duration::from_secs(120);
     for poll in 0..MAP_POLLS {
         if poll > 0 {
-            std::thread::sleep(MAP_POLL_INTERVAL);
+            std::thread::sleep(
+                MAP_POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())),
+            );
         }
-        if exit() {
+        if exit() || Instant::now() >= deadline {
             return Err("cancelled");
         }
-        match published_end(filters) {
-            Some(end) if end >= tip => return Ok(()),
+        let publication = filters.shard_map().ok().and_then(|map| {
+            let data: serde_json::Value = serde_json::from_slice(&map.0).ok()?;
+            let last = data["shards"].as_array()?.last()?;
+            let height = last["end_height"].as_u64()?;
+            let hash = BlockHash::from_display_hex(last["terminal_block_hash"].as_str()?).ok()?;
+            Some((
+                map,
+                BlockId {
+                    height,
+                    hash: hash.0.to_vec(),
+                },
+            ))
+        });
+        match publication {
+            Some((map, anchor)) if anchor.height >= tip && Instant::now() < deadline => {
+                return Ok((map, anchor))
+            }
             None if poll == 0 => return Err("no usable shard map"),
             _ => {}
         }
     }
     Err("publication behind the chain tip")
-}
-
-/// The last height the shard map lists.
-fn published_end(filters: &mut impl FilterSource) -> Option<u64> {
-    let (map, _) = filters.shard_map().ok()?;
-    let map: serde_json::Value = serde_json::from_slice(&map).ok()?;
-    map["shards"].as_array()?.last()?["end_height"].as_u64()
 }
 
 /// The candidates with history, from a discovery's result. `outage` says a
@@ -263,10 +319,14 @@ pub(crate) fn interpret(
     result: Result<Discovery, RecoveryError>,
     outage: bool,
     tip: u64,
+    candidates: usize,
 ) -> Result<BTreeSet<usize>, PrivateDiscoveryFailed> {
     match result {
         Ok(Discovery { active, progress }) => match progress.outcome {
-            Outcome::Complete if progress.covered_through < tip => {
+            // The library can stop early once it finds every candidate.
+            Outcome::Complete
+                if progress.covered_through < tip && !active.iter().copied().eq(0..candidates) =>
+            {
                 log::warn!("private account discovery: publication behind the chain tip");
                 Err(PrivateDiscoveryFailed)
             }
@@ -311,7 +371,12 @@ mod tests {
     #[test]
     fn only_a_complete_discovery_answers() {
         assert_eq!(
-            interpret(discovery(vec![0, 6], Outcome::Complete), false, 3_500_000),
+            interpret(
+                discovery(vec![0, 6], Outcome::Complete),
+                false,
+                3_500_000,
+                7
+            ),
             Ok(BTreeSet::from([0, 6]))
         );
         for outcome in [
@@ -321,7 +386,7 @@ mod tests {
             Outcome::Stalled,
         ] {
             assert_eq!(
-                interpret(discovery(vec![0], outcome), false, 3_500_000),
+                interpret(discovery(vec![0], outcome), false, 3_500_000, 7),
                 Err(PrivateDiscoveryFailed),
                 "{outcome:?}"
             );
@@ -333,16 +398,34 @@ mod tests {
             (RecoveryError::PublicationChanged, false),
         ] {
             assert_eq!(
-                interpret(Err(error), outage, 3_500_000),
+                interpret(Err(error), outage, 3_500_000, 7),
                 Err(PrivateDiscoveryFailed)
             );
         }
     }
 
     #[test]
-    fn a_pass_that_ends_below_the_tip_is_not_an_answer() {
+    fn a_short_pass_cannot_exclude_a_candidate() {
         assert_eq!(
-            interpret(discovery(vec![0], Outcome::Complete), false, 3_500_001),
+            interpret(
+                discovery(vec![0, 1], Outcome::Complete),
+                false,
+                3_500_001,
+                2
+            ),
+            Ok(BTreeSet::from([0, 1]))
+        );
+        assert_eq!(
+            interpret(
+                discovery(vec![0, 0], Outcome::Complete),
+                false,
+                3_500_001,
+                2
+            ),
+            Err(PrivateDiscoveryFailed)
+        );
+        assert_eq!(
+            interpret(discovery(vec![0], Outcome::Complete), false, 3_500_001, 2),
             Err(PrivateDiscoveryFailed)
         );
     }
@@ -357,7 +440,7 @@ mod tests {
         ) -> Result<(Vec<u8>, u64), Box<dyn std::error::Error + Send + Sync>> {
             let end = self.0.next().flatten().ok_or("unavailable")?;
             Ok((
-                format!(r#"{{"shards":[{{"end_height":1}},{{"end_height":{end}}}]}}"#).into_bytes(),
+                format!(r#"{{"shards":[{{"end_height":1}},{{"end_height":{end},"terminal_block_hash":"{end:064x}"}}]}}"#).into_bytes(),
                 0,
             ))
         }
@@ -437,7 +520,7 @@ mod tests {
                 discovery.active(1, 20, addresses.clone()).await,
                 Err(PrivateDiscoveryFailed)
             );
-            assert_eq!(observer.requests().len(), if revoke { 1 } else { 3 });
+            assert_eq!(observer.requests().len(), if revoke { 1 } else { 2 });
             if revoke {
                 assert_eq!(
                     discovery.active(1, 20, addresses).await,

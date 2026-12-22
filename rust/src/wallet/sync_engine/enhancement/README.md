@@ -914,7 +914,11 @@ trusted, since every commit comes from the configured origin.
   candidate through the library's `discover_active_addresses`, keeping any
   account the public probes already found. It first waits up to two minutes for
   the public shard map to reach the chain tip, which it reads from lightwalletd.
-  It then downloads every filter from the birthday's shard to the
+  Discovery pins that map for the pass. It compares the terminal hash with
+  the tip hash before returning any accounts. If the map ends above the tip
+  or the tip omits its hash, the wallet requests the terminal compact block
+  by its public height. A mismatch or an unavailable block requires a retry.
+  It downloads every filter from the birthday's shard to the
   publication's end and confirms each filter match by private retrieval, so a
   filter false positive never offers an empty account; it stores nothing and
   opens no companion or wallet. The answer keeps the public batch rule (stop
@@ -927,8 +931,8 @@ trusted, since every commit comes from the configured origin.
   has no Settings yet. The
   service learns the birthday's shard and which shards matched any candidate,
   and the recovery of the imported accounts follows at once and can be linked
-  to it. The publication is its own chain view for discovery, which grants no
-  authority: imported accounts recover against the wallet's chain. Off
+  to it. Discovery grants no balance authority. Imported accounts recover
+  against the wallet's chain. Off
   mainnet a withheld discovery still fails as unavailable. The balance preview
   in the account picker stays unavailable under private queries. A
   qualification test serves a real publication from wallet-pir's shard server
