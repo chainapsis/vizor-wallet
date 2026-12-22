@@ -2537,7 +2537,7 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 }
 
 /// Why a dispatched PCZT broadcast did not return a send response.
-enum PcztSubmissionError {
+pub(super) enum PcztSubmissionError {
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
     /// The fresh tip could not be read; nothing was sent.
@@ -2559,7 +2559,7 @@ fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool
 /// Check all unmined rounds against one fresh tip as the first request leaves,
 /// and return that tip. The authority and wallet waits before it, and the
 /// cached tip the first check can use, let a block land after that check.
-async fn ensure_pczt_submission_unexpired(
+pub(super) async fn ensure_pczt_submission_unexpired(
     transport: &tonic::transport::Channel,
     lightwalletd_url: &str,
     network: WalletNetwork,

@@ -61,10 +61,10 @@ use crate::wallet::{
 use super::{
     open_wallet_db, open_wallet_db_for_read,
     send::{
-        broadcast_created_transactions, checked_internal_transfer_expiry, ensure_send_outside_upgrade_edge, lock_and_store_proposal,
+        broadcast_created_transactions, checked_internal_transfer_expiry, lock_and_store_proposal,
         ordinary_send_spend_pools, proposal_has_orchard_payment, proposal_input_refs,
         proposal_selected_orchard_note_versions, proposed_tx_version_for_send,
-        resolve_internal_transfer_network, send_proposal_is_expired, send_expiry_height_for_live_tip,
+        resolve_internal_transfer_network, send_proposal_is_expired,
         should_downgrade_send_to_legacy_v5, ConservativeZip317FeeRule, NoOpOutputProver,
         NoOpSpendProver, ReservedInputSource, RetainAllNotes, WalletFeeRule,
     },
@@ -1426,6 +1426,7 @@ fn build_keystone_candidate_batches(
     spendable: &AuthoritativeSpendableNotes,
     limits: TxLimits,
     live_expiry_height: BlockHeight,
+    runtime_network: &crate::wallet::network::RuntimeNetwork,
     lock_owner: LockOwner,
     planned: Vec<PlannedKeystoneBatch>,
 ) -> Result<Vec<BuiltKeystoneCandidateBatch>, String> {
@@ -1489,7 +1490,7 @@ fn build_keystone_candidate_batches(
 
         let pczt = zcb_create_pczt::<_, _, Infallible, _, Infallible, _>(
             db,
-            &network,
+            runtime_network,
             account_id,
             OvkPolicy::Sender,
             &proposal_for_pczt,
@@ -1676,16 +1677,6 @@ fn discard_keystone_consolidation_rounds_for_account(
     Ok(())
 }
 
-async fn fetch_consolidation_live_tip(
-    lightwalletd_url: &str,
-    network: WalletNetwork,
-) -> Result<u32, String> {
-    let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-        .await
-        .map_err(|e| format!("Read live chain tip before note consolidation: {e}"))?;
-    u32::try_from(tip.height).map_err(|_| "Consolidation chain tip exceeds u32".to_string())
-}
-
 /// Prepares one multi-tx Keystone batch consolidation signing round (`zcash-sign-batch`),
 /// packing as many disjoint consolidation transactions as fit inside Keystone's
 /// firmware 3.1.4+ limits (`32 KiB` compact CBOR, `466 KiB` resolved, `96` sigs,
@@ -1700,12 +1691,15 @@ pub(crate) async fn prepare_keystone_consolidation_round(
     max_fragment_len: usize,
 ) -> Result<KeystoneConsolidationRoundResult, String> {
     super::proposal_locks::require_active_session()?;
-    let live_tip = fetch_consolidation_live_tip(lightwalletd_url, network).await?;
+    let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
+        .await
+        .map_err(|e| format!("Resolve network before Keystone consolidation: {e}"))?;
+    resolved.payment.require_device_support().map_err(|e| e.to_string())?;
     prepare_keystone_consolidation_round_at_live_tip(
         db_path,
         network,
         account_uuid,
-        live_tip,
+        resolved,
         prior_pending_outputs_count,
         target_notes_max,
         max_fragment_len,
@@ -1716,7 +1710,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    live_tip: u32,
+    resolved: sync_engine::ResolvedSendNetwork,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
     max_fragment_len: usize,
@@ -1741,16 +1735,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
             account_id,
         )?;
         let target_height = BlockHeight::from(spendable.target_height);
-        ensure_send_outside_upgrade_edge(&network, target_height)?;
-        let live_expiry_height = send_expiry_height_for_live_tip(&network, target_height, live_tip)
-            .map_err(|e| {
-                if e.contains("expired") {
-                    "Wallet is behind the live chain tip; sync and retry consolidation."
-                        .to_string()
-                } else {
-                    e
-                }
-            })?;
+        let live_expiry_height = checked_internal_transfer_expiry(resolved, target_height)?;
 
         let orchard_candidates = to_candidates(&spendable.orchard)?;
         let ironwood_candidates = to_candidates(&spendable.ironwood)?;
@@ -1808,6 +1793,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
             &spendable,
             limits,
             live_expiry_height,
+            &resolved.network,
             lock_owner,
             planned,
         )?;
@@ -2211,104 +2197,65 @@ pub(crate) async fn complete_keystone_consolidation_round(
         response_cbor,
     )?;
 
+    // A local refusal releases the whole round. Keep the request available
+    // for explicit cleanup if the wallet was temporarily unavailable.
+    let abort = |round: StoredKeystoneConsolidationRound, error: String| {
+        if let Err(cleanup) = release_keystone_round_locks(
+            &round.db_path,
+            round.network,
+            round.lock_owner,
+            &round.all_input_refs,
+        ) {
+            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
+                rounds.insert(request_id.to_string(), round);
+            }
+            return Err(format!("{error}; failed to release consolidation inputs: {cleanup}"));
+        }
+        Err(error)
+    };
+
     let prepared = match finalize_keystone_consolidation_entries(&round.entries, &all_sigs) {
         Ok(prepared) => prepared,
-        Err(error) => {
-            if let Err(cleanup_error) = release_keystone_round_locks(
-                &round.db_path,
-                round.network,
-                round.lock_owner,
-                &round.all_input_refs,
-            ) {
-                if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                    rounds.insert(request_id.to_string(), round);
-                }
-                return Err(format!(
-                    "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
-                ));
-            }
-            return Err(error);
-        }
+        Err(error) => return abort(round, error),
     };
+    let total_count = prepared.len() as u32; // bounded by the Keystone message limit
+    let unmined: Vec<_> = prepared.iter().map(|item| &item.extracted.tx).collect();
 
-    // Promote the round's SQLite lock to restart-safe BEFORE sending any
-    // transaction to the network so a crash or SQLite failure after broadcast
-    // cannot release pending inputs before expiry.
-    if let Err(error) = with_wallet_db_write_lock(
-        "consolidation.mark_keystone_broadcast_started",
-        || super::proposal_locks::mark_retain_until_expiry(db_path, round.lock_owner),
-    ) {
-        if let Err(cleanup_error) = release_keystone_round_locks(
-            &round.db_path,
-            round.network,
-            round.lock_owner,
-            &round.all_input_refs,
-        ) {
-            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                rounds.insert(request_id.to_string(), round);
-            }
-            return Err(format!(
-                "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
-            ));
-        }
-        return Err(error);
-    }
-
-    // Re-check live tip, upgrade edge, and expiry immediately before promoting
-    // the durable lock and broadcasting after a 60–90s QR signing cycle.
-    let live_tip = match fetch_consolidation_live_tip(lightwalletd_url, network).await {
-        Ok(tip) => tip,
-        Err(error) => {
-            if let Err(cleanup_error) = release_keystone_round_locks(
-                &round.db_path,
-                round.network,
-                round.lock_owner,
-                &round.all_input_refs,
-            ) {
-                if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                    rounds.insert(request_id.to_string(), round);
-                }
-                return Err(format!(
-                    "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
-                ));
-            }
-            return Err(error);
-        }
+    // A connection failure before dispatch can reuse the signed response.
+    // Reservations remain process-scoped until this first route is ready.
+    let retry = |round: StoredKeystoneConsolidationRound, error: String| {
+        keystone_consolidation_rounds()
+            .lock()
+            .map_err(|e| format!("Lock Keystone consolidation rounds: {e}"))?
+            .insert(request_id.to_string(), round);
+        Ok(KeystoneConsolidationCompleteResult {
+            txids: vec![],
+            status: "retryable".to_string(),
+            broadcasted_count: 0,
+            total_count,
+            inputs_consolidated_count: 0,
+            remaining_spendable_note_count: 0,
+            needs_more_rounds: false,
+            needs_more_after_confirmation: false,
+            message: Some(error),
+            broadcast_failure_kind: None,
+        })
     };
-    let live_height = BlockHeight::from_u32(live_tip);
-    let pre_broadcast_check = ensure_send_outside_upgrade_edge(&network, live_height).and_then(
-        |()| {
-            for (index, item) in prepared.iter().enumerate() {
-                let expiry = u32::from(item.extracted.tx.expiry_height());
-                if expiry != 0 && live_tip >= expiry {
-                    return Err(format!(
-                        "Consolidation transaction {} of {} expired while waiting for signature; please retry.",
-                        index + 1,
-                        prepared.len()
-                    ));
-                }
-            }
-            Ok(())
-        },
-    );
-    if let Err(error) = pre_broadcast_check {
-        if let Err(cleanup_error) = release_keystone_round_locks(
-            &round.db_path,
-            round.network,
-            round.lock_owner,
-            &round.all_input_refs,
-        ) {
-            if let Ok(mut rounds) = keystone_consolidation_rounds().lock() {
-                rounds.insert(request_id.to_string(), round);
-            }
-            return Err(format!(
-                "{error}; additionally failed to release consolidation inputs: {cleanup_error}"
-            ));
-        }
-        return Err(error);
+    let scope = sync_engine::TipRequestScope::capture();
+    let transport = match sync_engine::open_isolated_lwd_transport(lightwalletd_url).await {
+        Ok(transport) => transport,
+        Err(error) => return retry(round, format!("Open broadcast route: {error}")),
+    };
+    use super::pczt::PcztSubmissionError;
+    match super::pczt::ensure_pczt_submission_unexpired(
+        &transport, lightwalletd_url, network, scope, &unmined,
+    ).await {
+        Ok(_) => {}
+        Err(PcztSubmissionError::Expired(notice)) => return abort(round, notice.sentence()),
+        Err(PcztSubmissionError::TipUnavailable(error)) => return retry(round, error),
+        Err(_) => return abort(round, "Unexpected Keystone preflight failure".to_string()),
     }
-
-    let total_count = to_u32(prepared.len(), "Keystone consolidation total count")?;
+    let mut first_transport = Some(transport);
     let mut broadcasted_count = 0u32;
     let mut persist_prefix_len = 0usize;
     let mut has_ambiguous = false;
@@ -2316,15 +2263,27 @@ pub(crate) async fn complete_keystone_consolidation_round(
     let mut failure_message: Option<String> = None;
 
     for (index, item) in prepared.iter().enumerate() {
-        let mut client = match sync_engine::open_isolated_lwd_channel(lightwalletd_url).await {
-            Ok(client) => client,
-            Err(error) => {
-                failure_kind = Some("unknown".to_string());
-                failure_message = Some(format!(
-                    "Open broadcast route for consolidation transaction {} of {total_count}: {error}",
-                    index + 1
-                ));
-                break;
+        let mut client = if let Some(transport) = first_transport.take() {
+            use zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient;
+            let client = CompactTxStreamerClient::new(transport);
+            if let Err(error) = with_wallet_db_write_lock(
+                "consolidation.mark_keystone_broadcast_started",
+                || super::proposal_locks::mark_retain_until_expiry(db_path, round.lock_owner),
+            ) {
+                return abort(round, error);
+            }
+            client
+        } else {
+            match sync_engine::open_isolated_lwd_channel(lightwalletd_url).await {
+                Ok(client) => client,
+                Err(error) => {
+                    failure_kind = Some("unknown".to_string());
+                    failure_message = Some(format!(
+                        "Open broadcast route for consolidation transaction {} of {total_count}: {error}",
+                        index + 1
+                    ));
+                    break;
+                }
             }
         };
         match sync_engine::send_transaction(&mut client, &item.extracted.raw_tx).await {
@@ -3107,7 +3066,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round_i = prepare_keystone_consolidation_round_at_live_tip(
-            &db_i, net, &acct_i, 15, 0, Some(18), 400,
+            &db_i, net, &acct_i, regtest_network(15), 0, Some(18), 400,
         ).unwrap();
         assert_eq!(
             (
@@ -3155,7 +3114,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round_o = prepare_keystone_consolidation_round_at_live_tip(
-            &db_o, net, &acct_o, 15, 0, Some(21), 400,
+            &db_o, net, &acct_o, regtest_network(15), 0, Some(21), 400,
         ).unwrap();
         assert_eq!(
             (
@@ -3183,7 +3142,7 @@ mod tests {
             Some(crate::wallet::keys::HardwareSignerKind::Keystone),
         );
         let round = prepare_keystone_consolidation_round_at_live_tip(
-            &db_path, net, &acct, 15, 0, Some(5), 400,
+            &db_path, net, &acct, regtest_network(15), 0, Some(5), 400,
         ).unwrap();
         assert_eq!((round.batch_count, round.total_inputs_count), (2, 32));
 
@@ -3267,6 +3226,22 @@ mod tests {
             real_sigs.push(super::super::pczt::extract_compact_sigs_from_pczt(&signed_pczt).unwrap());
         }
         let valid_cbor = encode_test_batch_sig_response(&round.request_id, real_sigs);
+        // A failed route must leave a reusable request and no durable locks.
+        let retry = tokio::runtime::Runtime::new().unwrap().block_on(
+            complete_keystone_consolidation_round(
+                &db_path, "http://127.0.0.1:1", net, &acct, &round.request_id, &valid_cbor,
+            ),
+        ).unwrap();
+        assert_eq!(retry.status, "retryable");
+        assert!(retry.txids.is_empty());
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        let retained: i64 = db.query_row(
+            "SELECT MAX(retain_until_expiry) FROM vizor_send_proposal_locks",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(retained, 0);
+        drop(db);
+
         let (stored_round, verified_sigs) = validate_and_take_keystone_consolidation_round(
             &db_path, net, &acct, &round.request_id, &valid_cbor,
         ).unwrap();
