@@ -3035,6 +3035,52 @@ fn rewind_for_scan_error(
     Ok((actual_rewind_height, post_rewind_ranges))
 }
 
+fn scanned_wallet_activity(
+    summary: &chain::ScanSummary,
+    blocks: &block_source::MemoryBlockSource,
+    reader: &mut WalletDbReader<'_>,
+) -> bool {
+    if summary.received_sapling_note_count() > 0
+        || summary.spent_sapling_note_count() > 0
+        || summary.received_orchard_note_count() > 0
+        || summary.spent_orchard_note_count() > 0
+    {
+        return true;
+    }
+    // ScanSummary has no Ironwood counters. Check only this committed range
+    // using the mined_height and transaction_id indexes, including spends
+    // without change. Unrelated actions must not trigger a history reload.
+    if !blocks.has_ironwood_actions {
+        return false;
+    }
+    let range = summary.scanned_range();
+    const HAS_IRONWOOD_ACTIVITY: &str = "
+        SELECT EXISTS (
+            SELECT 1 FROM transactions t
+            WHERE t.mined_height >= ?1 AND t.mined_height < ?2
+              AND (EXISTS (SELECT 1 FROM ironwood_received_notes
+                           WHERE transaction_id = t.id_tx)
+                OR EXISTS (SELECT 1 FROM ironwood_received_note_spends
+                           WHERE transaction_id = t.id_tx))
+        )";
+    reader
+        .connection()
+        .and_then(|conn| {
+            conn.prepare_cached(HAS_IRONWOOD_ACTIVITY)
+                .and_then(|mut stmt| {
+                    stmt.query_row([u32::from(range.start), u32::from(range.end)], |row| {
+                        row.get(0)
+                    })
+                })
+                .map_err(|e| e.to_string())
+        })
+        .unwrap_or_else(|e| {
+            // A missing refresh hint must not fail a successful scan.
+            log::warn!("sync: could not check Ironwood activity, refreshing history: {e}");
+            true
+        })
+}
+
 type ScanBatch = (block_source::MemoryBlockSource, chain::ChainState);
 
 async fn join_scan_batch_inputs<BlockSourceT, ChainStateT, BlockFuture, StateFuture>(
@@ -6114,10 +6160,7 @@ async fn run_sync_impl(
         }
 
         // Report progress
-        let has_new_tx = scan_summary.received_sapling_note_count() > 0
-            || scan_summary.spent_sapling_note_count() > 0
-            || scan_summary.received_orchard_note_count() > 0
-            || scan_summary.spent_orchard_note_count() > 0;
+        let has_new_tx = scanned_wallet_activity(&scan_summary, &block_source, &mut reader);
         let post_ranges = db
             .suggest_scan_ranges()
             .map_err(|e| SyncError::db(format!("suggest_scan_ranges: {e}")))?;
@@ -6869,6 +6912,111 @@ mod tests {
     use std::time::Duration;
     use tokio::sync::{Barrier, Notify, Semaphore};
     use zcash_client_backend::proto::compact_formats::CompactBlock;
+
+    #[test]
+    fn ironwood_activity_refreshes_on_receipt_and_mined_spend_only() {
+        use zcash_client_backend::data_api::{
+            chain::BlockSource,
+            testing::{
+                orchard::OrchardPoolTester,
+                pool::{dsl::TestDsl, ShieldedPoolTester},
+                AddressType, IronwoodFvk, TestBuilder,
+            },
+        };
+        use zcash_client_sqlite::testing::{db::TestDbFactory, BlockCache};
+        use zcash_protocol::{local_consensus::LocalNetwork, value::Zatoshis};
+
+        fn batch(
+            cache: &impl BlockSource<Error: std::fmt::Debug>,
+            height: BlockHeight,
+        ) -> block_source::MemoryBlockSource {
+            let mut blocks = block_source::MemoryBlockSource::with_capacity(1);
+            cache
+                .with_blocks::<_, ()>(Some(height), Some(1), |block| {
+                    blocks.push(block.clone());
+                    Ok(())
+                })
+                .unwrap();
+            assert!(blocks.has_ironwood_actions);
+            blocks
+        }
+
+        let network = LocalNetwork {
+            nu7: Some(BlockHeight::from_u32(100_000)),
+            nu8: Some(BlockHeight::from_u32(100_002)),
+            ..TestBuilder::DEFAULT_NETWORK
+        };
+        let builder: TestDsl<TestBuilder<_, _>> = TestBuilder::new()
+            .with_network(network)
+            .with_data_store_factory(TestDbFactory::file_backed())
+            .with_block_cache(BlockCache::new())
+            .with_account_from_sapling_activation(BlockHash([0; 32]))
+            .into();
+        let mut st = builder.build::<OrchardPoolTester>();
+        let path = st.wallet().conn().path().unwrap().to_owned();
+        let mut reader = WalletDbReader::new(&path);
+        let recipient = IronwoodFvk(OrchardPoolTester::test_account_fvk(&st));
+        st.generate_and_scan_empty_blocks(2);
+        let (h, _, _) = st.generate_next_block(
+            &recipient,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(1_000_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let received = st.scan_cached_blocks(h, 1);
+        assert_eq!(received.received_orchard_note_count(), 0);
+        assert!(!scanned_wallet_activity(
+            &received,
+            &block_source(&[100_002]),
+            &mut WalletDbReader::new("")
+        ));
+        // A failed optional lookup conservatively requests a refresh.
+        assert!(scanned_wallet_activity(
+            &received,
+            &blocks,
+            &mut WalletDbReader::new("")
+        ));
+        assert!(scanned_wallet_activity(&received, &blocks, &mut reader));
+
+        st.generate_and_scan_empty_blocks(5);
+        let to = OrchardPoolTester::sk_default_address(&OrchardPoolTester::sk(&[7; 32]));
+        let id = st.spend_to(&to, Zatoshis::const_from_u64(990_000));
+        let (h, _) = st.generate_next_block_including(id);
+        let blocks = batch(st.cache(), h);
+        let spent = st.scan_cached_blocks(h, 1);
+        assert_eq!(spent.spent_orchard_note_count(), 0);
+        assert_eq!(spent.received_orchard_note_count(), 0);
+        assert!(scanned_wallet_activity(&spent, &blocks, &mut reader));
+
+        let other = IronwoodFvk(OrchardPoolTester::sk_to_fvk(&OrchardPoolTester::sk(
+            &[8; 32],
+        )));
+        let (h, _, _) = st.generate_next_block(
+            &other,
+            AddressType::DefaultExternal,
+            Zatoshis::const_from_u64(500_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let unrelated = st.scan_cached_blocks(h, 1);
+        assert!(!scanned_wallet_activity(&unrelated, &blocks, &mut reader));
+
+        // The SDK may include a zero-valued change note even for an exact
+        // spend. Model an external spend with both outputs going elsewhere
+        // so only the spent note can identify this wallet.
+        let value = Zatoshis::const_from_u64(500_000);
+        let (h, _, nf) = st.generate_next_block(&recipient, AddressType::DefaultExternal, value);
+        st.scan_cached_blocks(h, 1);
+        let (h, _) = st.generate_next_block_spending(
+            &other,
+            (nf, value),
+            to,
+            Zatoshis::const_from_u64(100_000),
+        );
+        let blocks = batch(st.cache(), h);
+        let spend_only = st.scan_cached_blocks(h, 1);
+        assert_eq!(spend_only.received_orchard_note_count(), 0);
+        assert!(scanned_wallet_activity(&spend_only, &blocks, &mut reader));
+    }
 
     /// The 2022-23 spam window (`zcash-android-wallet-sdk`'s
     /// `SANDBLASTING_RANGE`), where the mobile byte budget comes from.
