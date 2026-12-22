@@ -729,6 +729,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   bool _isConsolidationSheetOpen = false;
   SendReviewArgs? _unreleasedConsolidation;
 
+  // Between signatures the spendable balance can exclude earlier batches'
+  // unconfirmed outputs. Keep the plan until the user changes it or finishes.
+  bool get _preserveConsolidationPlan =>
+      _isConsolidationSheetOpen || _hardwareProgress != null;
+
   bool get _sendBusy =>
       _isConfirmingSend ||
       _isConsolidationSheetOpen ||
@@ -3110,14 +3115,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     ref.listen(waitForFunding(accountUuid, _funding), (previous, next) {
       if (previous == next ||
           _isConfirmingSend ||
-          _isConsolidationSheetOpen ||
+          _preserveConsolidationPlan ||
           _isMaxMode) {
         return;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             _isConfirmingSend ||
-            _isConsolidationSheetOpen ||
+            _preserveConsolidationPlan ||
             _isMaxMode ||
             _amountError == null ||
             _step != _SendStep.amount ||
@@ -3133,7 +3138,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     ) {
       if (previous == next ||
           _isConfirmingSend ||
-          _isConsolidationSheetOpen ||
+          _preserveConsolidationPlan ||
           _pendingCancellation != null) {
         return;
       }
@@ -3143,7 +3148,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             _isConfirmingSend ||
-            _isConsolidationSheetOpen ||
+            _preserveConsolidationPlan ||
             _pendingCancellation != null) {
           return;
         }

@@ -3066,14 +3066,66 @@ void main() {
     },
   );
 
+  for (final freshnessOnly in [false, true]) {
+    testWidgets('mobile Max keeps consolidation progress after a '
+        '${freshnessOnly ? "freshness" : "balance"} update', (tester) async {
+      final balance = _RebuildableSyncNotifier();
+      final freshness = _PendingHistorySyncNotifier(initiallyCarried: false);
+      final proposals = <(int?, int)>[];
+      _sendMaxEstimateBuilder = ({required toAddress, memo}) {
+        if (proposals.length < 2) {
+          throw StateError(_hardwareConsolidationLimit);
+        }
+        // Only 31 inputs are spendable. The other two outputs still need
+        // confirmation and must remain part of the original Max request.
+        return SendMaxEstimateResult(
+          amountZatoshi: BigInt.from(399990000),
+          feeZatoshi: BigInt.from(10000),
+          needsSaplingParams: false,
+        );
+      };
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          syncNotifier: freshnessOnly ? freshness : balance,
+          isMaxMode: true,
+          proposals: proposals,
+          broadcast: (args) async => const SendBroadcastOutcome(
+            phase: SendBroadcastPhase.succeeded,
+            proposalConsumed: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      await _signConsolidation(tester);
+      expect(proposals, [(32, 0), (32, 1)]);
+
+      final calls = _estimateSendMaxCalls;
+      if (freshnessOnly) {
+        freshness.beginRefresh();
+      } else {
+        balance.publishNewBalance();
+      }
+      await tester.pumpAndSettle();
+      expect(_estimateSendMaxCalls, calls);
+      expect(find.text('3.9999 ZEC'), findsNothing);
+      await _signConsolidation(tester);
+      expect(proposals.last, (32, 2));
+      expect(_proposeCalls, 0);
+      expect(_confirmButton(tester).onPressed, isNull);
+    });
+  }
+
   for (final confirmFirst in [false, true]) {
     testWidgets(
       'mobile consolidation preserves the 63-note quote across three signatures (confirmed=$confirmFirst)',
       (tester) async {
         final proposals = <(int?, int)>[];
         var fees = BigInt.zero;
+        final sync = _RebuildableSyncNotifier();
         await tester.pumpWidget(
           _hardwareConsolidationApp(
+            syncNotifier: sync,
             proposals: proposals,
             confirmFirst: confirmFirst,
             broadcast: (args) async {
@@ -3086,9 +3138,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (var i = 0; i < 3; i++) {
-          await _signConsolidation(tester);
+        await _signConsolidation(tester);
+        if (confirmFirst) {
+          sync.publishNewBalance();
+          await tester.pumpAndSettle();
         }
+        await _signConsolidation(tester);
+        await _signConsolidation(tester);
         expect(proposals, [
           (32, 0),
           (32, confirmFirst ? 0 : 1),
@@ -7113,16 +7169,24 @@ Future<void> _signConsolidation(WidgetTester tester) async {
   }
 }
 
+const _hardwareConsolidationLimit =
+    'TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:'
+    'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions';
+
 Widget _hardwareConsolidationApp({
+  SyncNotifier? syncNotifier,
+  bool isMaxMode = false,
   bool confirmFirst = false,
   bool changeDuringReservation = false,
   required List<(int?, int)> proposals,
   required Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)
   broadcast,
 }) => _sendFlowRouterApp(
+  syncNotifier: () => syncNotifier ?? _FakeSyncNotifier(),
   initialLocation: '/send/review',
   initialReviewDraft: MobileSendReviewDraftArgs(
     sendFlowId: 'hardware-consolidation',
+    isMaxMode: isMaxMode,
     recipient: _shieldedAddress,
     addressType: 'unified',
     amountText: '1.5',
@@ -7149,10 +7213,7 @@ Widget _hardwareConsolidationApp({
         required toAddress,
         required amountZatoshi,
         memo,
-      }) async => throw StateError(
-        'TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:'
-        'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions',
-      ),
+      }) async => throw StateError(_hardwareConsolidationLimit),
   broadcast: broadcast,
   consolidationService: NoteConsolidationService(
     loadStatus: ({required accountUuid, int? requiredActionReduction}) async {
