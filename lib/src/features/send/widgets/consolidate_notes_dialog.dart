@@ -258,6 +258,7 @@ class _ConsolidateNotesDialogState
   Future<void>? _preparingKeystoneRound;
   String? _keystoneError;
   bool _keystoneCancelling = false;
+  bool _requoteAfterCleanup = false;
   int _keystoneSessionGen = 0;
 
   bool get _isKeystone =>
@@ -342,19 +343,41 @@ class _ConsolidateNotesDialogState
     }
   }
 
-  Future<void> _discardActiveKeystoneRound() async {
+  Future<bool> _discardActiveKeystoneRound({bool requote = false}) async {
+    if (!mounted || _keystoneCancelling) return false;
+    setState(() => _keystoneCancelling = true);
     final preparation = _preparingKeystoneRound;
     if (preparation != null) await preparation;
+    if (!mounted) return false;
     final requestId = _activeKeystoneRequestId;
-    final service = _activeKeystoneService;
     _keystoneProveFuture = null;
-    if (requestId == null || service == null) {
-      _activeKeystoneRequestId = null;
+    final released = requestId == null ||
+        await _activeKeystoneService!.discardKeystoneRound(requestId: requestId);
+    if (!mounted) return false;
+    setState(() {
+      _keystoneCancelling = false;
+      _requoteAfterCleanup = !released && requote;
+      if (released) {
+        _activeKeystoneRequestId = null;
+      } else {
+        _stage = _DialogStage.error;
+        _errorMessage = context.l10n.commonCancellationFailed;
+      }
+    });
+    return released;
+  }
+
+  Future<void> _finishKeystoneCancellation({bool requote = false}) async {
+    if (!await _discardActiveKeystoneRound(requote: requote) || !mounted) return;
+    if (requote) {
+      _closeStaleQuote();
       return;
     }
-    _activeKeystoneRequestId = null;
-    final released = await service.discardKeystoneRound(requestId: requestId);
-    if (!released && mounted) _activeKeystoneRequestId = requestId;
+    setState(() {
+      _keystoneRound = null;
+      _keystoneError = null;
+      _stage = _DialogStage.intro;
+    });
   }
 
   void _closeStaleQuote() {
@@ -660,8 +683,7 @@ class _ConsolidateNotesDialogState
       );
       if (!mounted || gen != _keystoneSessionGen) return;
       if (round == null) {
-        await _discardActiveKeystoneRound();
-        if (mounted && gen == _keystoneSessionGen) _closeStaleQuote();
+        await _finishKeystoneCancellation(requote: true);
         return;
       }
       final proveFuture = service.proveKeystoneRound(
@@ -677,7 +699,7 @@ class _ConsolidateNotesDialogState
       });
     } catch (error) {
       if (!mounted || gen != _keystoneSessionGen) return;
-      await _discardActiveKeystoneRound();
+      if (!await _discardActiveKeystoneRound()) return;
       if (!mounted || gen != _keystoneSessionGen) return;
       setState(() {
         _keystoneDesktopPhase = _KeystoneDesktopPhase.failed;
@@ -805,15 +827,14 @@ class _ConsolidateNotesDialogState
         responseCbor,
       );
       if (result == null) {
-        await _discardActiveKeystoneRound();
-        if (mounted) setState(() => _stage = _DialogStage.intro);
+        await _finishKeystoneCancellation();
         return;
       }
       _keystoneProveFuture = null;
       if (!mounted || gen != _keystoneSessionGen) return;
       await _handleKeystoneRoundCompleted(result);
     } catch (error) {
-      await _discardActiveKeystoneRound();
+      if (!await _discardActiveKeystoneRound()) return;
       if (!mounted || gen != _keystoneSessionGen) return;
       setState(() {
         _keystoneDesktopPhase = _KeystoneDesktopPhase.failed;
@@ -827,16 +848,8 @@ class _ConsolidateNotesDialogState
         _keystoneDesktopPhase == _KeystoneDesktopPhase.broadcasting) {
       return;
     }
-    setState(() => _keystoneCancelling = true);
     _keystoneSessionGen++;
-    await _discardActiveKeystoneRound();
-    if (!mounted) return;
-    setState(() {
-      _keystoneCancelling = false;
-      _keystoneRound = null;
-      _keystoneError = null;
-      _stage = _DialogStage.intro;
-    });
+    await _finishKeystoneCancellation();
   }
 
   Future<void> _startMobileKeystoneRound(
@@ -922,13 +935,7 @@ class _ConsolidateNotesDialogState
 
     if (result == null) {
       flowCancelled = true;
-      await _discardActiveKeystoneRound();
-      if (!mounted) return;
-      if (staleQuote) {
-        _closeStaleQuote();
-      } else {
-        setState(() => _stage = _DialogStage.intro);
-      }
+      await _finishKeystoneCancellation(requote: staleQuote);
       return;
     }
     if (!mounted || gen != _keystoneSessionGen) return;
@@ -1066,7 +1073,11 @@ class _ConsolidateNotesDialogState
       _stage != _DialogStage.keystoneSigning;
 
   void _handleClose() {
-    if (!_canDismiss) return;
+    if (!_canDismiss || _keystoneCancelling) return;
+    if (_activeKeystoneRequestId != null) {
+      unawaited(_finishKeystoneCancellation(requote: _requoteAfterCleanup));
+      return;
+    }
     final outcome = _hasPendingBroadcast
         ? ConsolidateNotesModalOutcome.pendingBroadcast
         : _completedBatches > 0
@@ -1402,10 +1413,12 @@ class _ConsolidateNotesDialogState
             const SizedBox(height: AppSpacing.md),
             AppButton(
               key: const ValueKey('consolidate_done_button'),
-              onPressed: _handleClose,
+              onPressed: _keystoneCancelling ? null : _handleClose,
               variant: AppButtonVariant.primary,
               expand: true,
-              child: Text(l10n.commonDone),
+              child: Text(
+                _activeKeystoneRequestId != null ? l10n.commonRetry : l10n.commonDone,
+              ),
             ),
           ],
         );

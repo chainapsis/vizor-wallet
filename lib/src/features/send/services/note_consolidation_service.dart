@@ -687,7 +687,7 @@ class NoteConsolidationService {
       await discard(requestId: requestId);
       return true;
     } catch (e) {
-      log('NoteConsolidation: discardKeystoneRound failed (non-critical): $e');
+      log('NoteConsolidation: discardKeystoneRound failed: $e');
       return false;
     }
   }

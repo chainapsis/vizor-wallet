@@ -237,7 +237,7 @@ void main() {
     },
   );
 
-  for (final action in ['cancel', 'back', 'retry', 'abandon', 'cancelPreparing', 'wide']) {
+  for (final action in ['cancel', 'back', 'retry', 'abandon', 'cancelPreparing', 'stale', 'wide']) {
     testWidgets(
       'mobile Keystone batch signing handles $action',
       (tester) async {
@@ -247,6 +247,7 @@ void main() {
         addTearDown(tester.view.reset);
         final discarded = <String>[];
         final proved = <String>[];
+        ConsolidateNotesModalOutcome? outcome;
         final prepare = Completer<void>();
         final submitted = <List<int>>[];
         if (action != 'cancelPreparing') prepare.complete();
@@ -273,7 +274,7 @@ void main() {
                 totalInputsCount: 32,
                 totalOutputZatoshi: BigInt.from(2000000),
                 totalFeeZatoshi: BigInt.from(160000),
-                remainingSpendableNoteCount: 48,
+                remainingSpendableNoteCount: action == 'stale' ? 49 : 48,
                 needsMoreRounds: false,
                 urParts: const ['UR:ZCASH-SIGN-BATCH/MOBILE'],
                 messages: const [],
@@ -295,7 +296,12 @@ void main() {
             );
           },
           proveKeystoneRound: ({required requestId}) async => proved.add(requestId),
-          discardKeystoneRound: ({required requestId}) async => discarded.add(requestId),
+          discardKeystoneRound: ({required requestId}) async {
+            discarded.add(requestId);
+            if (action == 'stale' && discarded.length == 1) {
+              throw StateError('busy');
+            }
+          },
         );
 
         final router = GoRouter(
@@ -308,8 +314,8 @@ void main() {
                     builder: (context) => Center(
                       child: AppButton(
                         key: const ValueKey('open_keystone_sheet'),
-                        onPressed: () {
-                          showConsolidateNotesModal(
+                        onPressed: () async {
+                          outcome = await showConsolidateNotesModal(
                             context: context,
                             accountUuid: 'acct-ks',
                             limitInfo: const TxLimitExceededInfo(
@@ -354,6 +360,18 @@ void main() {
         expect(ksGuidance.style?.fontSize, greaterThanOrEqualTo(16));
 
         await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        if (action == 'stale') {
+          await tester.pumpAndSettle();
+          expect(outcome, isNull);
+          expect(proved, isEmpty);
+          expect(discarded, ['req-mob-1']);
+          expect(find.text('Could not finish cancellation. Try again.'), findsOneWidget);
+          await tester.tap(find.text('Retry'));
+          await tester.pumpAndSettle();
+          expect(discarded, ['req-mob-1', 'req-mob-1']);
+          expect(outcome, ConsolidateNotesModalOutcome.requote);
+          return;
+        }
         if (action == 'cancelPreparing') {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
@@ -364,6 +382,7 @@ void main() {
           expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsNothing);
           prepare.complete();
           await tester.pumpAndSettle();
+          expect(outcome, isNull);
           expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsOneWidget);
           expect(proved, isEmpty);
         } else {

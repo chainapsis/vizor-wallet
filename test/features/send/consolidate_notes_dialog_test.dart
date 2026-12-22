@@ -503,29 +503,40 @@ void main() {
       );
     });
 
-    testWidgets('Keystone releases a stale reservation before requesting a fresh quote', (tester) async {
-      final events = <String>[];
-      await _pumpDialog(
-        tester,
-        hardwareSignerKind: HardwareSignerKind.keystone,
-        service: _service(
-          prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
-              rust_sync.KeystoneConsolidationRoundResult(
-                requestId: 'stale', poolName: 'orchard', batchCount: 1, totalInputsCount: 16,
-                totalOutputZatoshi: BigInt.from(1000000), totalFeeZatoshi: BigInt.from(80000),
-                remainingSpendableNoteCount: 65, needsMoreRounds: false,
-                urParts: const [], messages: const [],
-              ),
-          discardKeystoneRound: ({required requestId}) async => events.add(requestId),
-        ),
-        onClose: (outcome) => events.add(outcome.name),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
-      await tester.pump();
-      await tester.pump();
-      expect(events, ['stale', 'requote']);
-    });
+    for (final failFirst in [false, true]) {
+      testWidgets('Keystone releases a stale reservation before requote (retry: $failFirst)', (tester) async {
+        final events = <String>[];
+        await _pumpDialog(
+          tester,
+          hardwareSignerKind: HardwareSignerKind.keystone,
+          service: _service(
+            prepareKeystoneRound: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async =>
+                rust_sync.KeystoneConsolidationRoundResult(
+                  requestId: 'stale', poolName: 'orchard', batchCount: 1, totalInputsCount: 16,
+                  totalOutputZatoshi: BigInt.from(1000000), totalFeeZatoshi: BigInt.from(80000),
+                  remainingSpendableNoteCount: 65, needsMoreRounds: false,
+                  urParts: const [], messages: const [],
+                ),
+            discardKeystoneRound: ({required requestId}) async {
+              events.add(requestId);
+              if (failFirst && events.length == 1) throw StateError('busy');
+            },
+          ),
+          onClose: (outcome) => events.add(outcome.name),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
+        await tester.pump();
+        await tester.pump();
+        if (failFirst) {
+          expect(events, ['stale']);
+          expect(find.text('Could not finish cancellation. Try again.'), findsOneWidget);
+          await tester.tap(find.text('Retry'));
+          await tester.pumpAndSettle();
+        }
+        expect(events, ['stale', if (failFirst) 'stale', 'requote']);
+      });
+    }
 
     for (final status in ['broadcasted', 'broadcast_unknown', 'broadcasted_storage_failed', 'partial_storage_failed', 'partial_broadcast']) {
       testWidgets('Keystone batch stops with appropriate guidance for $status', (tester) async {
