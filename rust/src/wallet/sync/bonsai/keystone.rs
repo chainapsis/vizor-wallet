@@ -444,17 +444,81 @@ pub(crate) fn sign_request(
     }
     let (seed, account) = keystone(&db, r.account)?;
     let height = target(&db)?;
-    let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    let parse = || {
+        Pczt::parse(&r.envelope, &bonsai_network(), height)
+            .map_err(|e| format!("Invalid proposal: {e:?}"))
+    };
+    let mut pczt = parse()?;
     let internal_change = signing_checks::legacy_change(&db, &r, &pczt)?;
+    // Name the key of each legacy output that pays this account, so the device can show it
+    // as the user's. A payment with no room for that in one QR round goes as reviewed.
+    let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
+    if let Some(p2pkh) = viewing.get(&r.account).and_then(|v| v.p2pkh()) {
+        let mut own: HashMap<_, _> = db
+            .get_transparent_receivers(r.account, true, false)
+            .map_err(error)?
+            .into_iter()
+            .filter_map(|(address, m)| Some((address, (m.scope()?, m.address_index()?))))
+            .collect();
+        if let Some((index, _)) = internal_change {
+            let index = NonHardenedChildIndex::from_index(index).ok_or("Invalid change index")?;
+            let key = p2pkh
+                .derive_address_pubkey(TransparentKeyScope::INTERNAL, index)
+                .map_err(error)?;
+            own.insert(
+                transparent::address::TransparentAddress::from_pubkey(&key),
+                (TransparentKeyScope::INTERNAL, index),
+            );
+        }
+        let paid: Vec<_> = pczt
+            .transparent()
+            .outputs()
+            .iter()
+            .map(|output| {
+                transparent::address::TransparentAddress::from_script_pubkey(output.script_pubkey())
+                    .and_then(|address| own.get(&address).copied())
+            })
+            .collect();
+        let hardened = |i: u32| i | (1 << 31);
+        for (i, (scope, index)) in paid
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, key)| Some((i, key?)))
+        {
+            let scope_index = match scope {
+                TransparentKeyScope::EXTERNAL => 0,
+                TransparentKeyScope::INTERNAL => 1,
+                _ => continue,
+            };
+            let key = p2pkh
+                .derive_address_pubkey(scope, index)
+                .map_err(error)?
+                .serialize();
+            let path = vec![
+                hardened(44),
+                hardened(bonsai_network().coin_type()),
+                hardened(account.into()),
+                scope_index,
+                index.index(),
+            ];
+            let derivation = transparent::pczt::Bip32Derivation::parse(seed.to_bytes(), path)
+                .map_err(|e| format!("Invalid derivation: {e:?}"))?;
+            pczt.update_legacy_output(i, |mut output| {
+                output.set_bip32_derivation(key, derivation);
+                Ok(())
+            })
+            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+        }
+        if !signs(&pczt, false) {
+            pczt = parse()?;
+        }
+    }
     // Reserved transparent-only proposals already have fixed inputs and outputs.
-    let envelope = if pczt.has_shielded_activity() {
+    if pczt.has_shielded_activity() {
         pczt.finalize_io()
             .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-        pczt.serialize()
-    } else {
-        r.envelope
-    };
+    }
+    let envelope = pczt.serialize();
     let legacy_keys = r
         .legacy
         .iter()
