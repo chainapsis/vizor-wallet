@@ -1149,7 +1149,8 @@ up to 30 s (`CATCH_UP_WAIT`) for it, and a busy wallet DB is waited out the
 same way. If it still cannot dispatch, the refusal is retryable and the caller
 keeps the signed transaction rather than releasing it. Under a public policy
 every wallet handle admits a transparent coin only once it was observed unspent
-through the block before the target (`with_public_input_freshness`). Hardware
+through the block before the target (`with_public_input_freshness`). Shield
+tapped before then waits as long before it builds. Hardware
 broadcasts check again at the network tip, with the same `CatchingUp` wait. A
 software shield targets the tip of the wallet's last sync, so a coin spent in a
 block the wallet has not synced still reaches the node, which rejects it. Under

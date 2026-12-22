@@ -78,6 +78,8 @@ pub(crate) use pczt::{
     store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
 };
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;
+#[cfg(test)]
+pub(crate) use send::await_shieldable_coins;
 pub(crate) use send::estimate_send_max;
 pub(crate) use send::{
     abandon_orchard_migration, advance_orchard_migration_preparation_for_run,

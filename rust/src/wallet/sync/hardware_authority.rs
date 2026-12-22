@@ -68,7 +68,7 @@ use crate::wallet::{
 pub(crate) const CATCH_UP_WAIT: Duration = Duration::from_secs(30);
 
 /// How often a waiting broadcast checks again.
-const CATCH_UP_POLL: Duration = Duration::from_millis(500);
+pub(super) const CATCH_UP_POLL: Duration = Duration::from_millis(500);
 
 /// Why a transparent broadcast was withheld.
 #[derive(Debug, Clone, PartialEq, Eq)]

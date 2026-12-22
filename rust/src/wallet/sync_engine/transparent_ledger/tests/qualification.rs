@@ -28,7 +28,9 @@ use super::pir::{
     assert_private, main_wallet, refusing, service, shard_map, MainWallet, BIRTHDAY, INIT, MAP, TOP,
 };
 use super::*;
-use crate::wallet::sync::{get_shield_transparent_status, get_transaction_history};
+use crate::wallet::sync::{
+    await_shieldable_coins, get_shield_transparent_status, get_transaction_history,
+};
 use crate::wallet::sync::{TransactionFeeState, TransparentStopReason};
 use crate::wallet::sync_engine::enhancement::EnhancementSession;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
@@ -1363,13 +1365,27 @@ fn public_shielding_waits_until_the_coin_is_seen_at_the_latest_block() {
         "{}",
         status.reason
     );
+    // The app maps this to its sync-first copy, not to "too small".
+    assert!(status.reason.contains("sync"), "{}", status.reason);
 
-    store_transparent_outputs(
-        &mut wallet.db,
-        &[downloaded(&wallet.uuid, &tx, LEGACY_HEIGHT)],
-        BlockHeight::from_u32(TIP + 1),
-    )
-    .unwrap();
+    // Shield tapped in that gap waits for the refresh instead of failing.
+    let (path, uuid) = (wallet.path.clone(), wallet.uuid.clone());
+    std::thread::scope(|scope| {
+        let tapped = scope.spawn(|| {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(await_shieldable_coins(&path, NETWORK, &uuid))
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!tapped.is_finished(), "the tap waits");
+        store_transparent_outputs(
+            &mut wallet.db,
+            &[downloaded(&wallet.uuid, &tx, LEGACY_HEIGHT)],
+            BlockHeight::from_u32(TIP + 1),
+        )
+        .unwrap();
+        tapped.join().unwrap().unwrap();
+    });
     let (can_shield, reason) = can_shield(&wallet);
     assert!(can_shield, "{reason}");
 }

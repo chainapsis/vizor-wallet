@@ -129,7 +129,9 @@ Future<rust_sync.ShieldTransparentResult> shieldTransparentSoftwareBalance({
     final sync = (ref.read(syncProvider).value ?? SyncState()).scopedToAccount(
       accountUuid,
     );
-    if (!sync.canShieldTransparentBalance) {
+    // Rust waits out coins that only need a check at the latest block.
+    if (!sync.canShieldTransparentBalance &&
+        !sync.shieldTransparentCatchingUp) {
       throw const ShieldPreconditionException(
         ShieldPrecondition.balanceTooSmall,
       );

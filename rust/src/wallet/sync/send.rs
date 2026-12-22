@@ -117,6 +117,7 @@ use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_polic
 
 mod gift_card_input;
 use super::broadcast_notice::BroadcastNotice;
+use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
 use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
@@ -1603,29 +1604,13 @@ pub(crate) fn get_shield_transparent_status(
             reason: String::new(),
             catching_up: false,
         }),
-        Err(reason) => {
-            // Only a public handle reads freshness, so this read-only rebuild
-            // succeeds only when stale coins are all that blocked shielding.
-            let public = sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
-                == TransparentLedgerMode::Public;
-            db.set_public_input_freshness(false);
-            let catching_up = public
-                && build_shielding_proposal(
-                    &mut db,
-                    db_path,
-                    network,
-                    account_id,
-                    shielding_threshold,
-                )
-                .is_ok();
-            Ok(ShieldTransparentStatus {
-                can_shield: false,
-                fee_zatoshi: 0,
-                shielded_zatoshi: 0,
-                reason: reason.message,
-                catching_up,
-            })
-        }
+        Err(reason) => Ok(ShieldTransparentStatus {
+            can_shield: false,
+            fee_zatoshi: 0,
+            shielded_zatoshi: 0,
+            catching_up: reason.message == SHIELD_COINS_UNCHECKED,
+            reason: reason.message,
+        }),
     }
 }
 
@@ -1746,6 +1731,26 @@ fn checked_shielding_expiry(
     Ok(expiry)
 }
 
+/// Waits up to [`CATCH_UP_WAIT`] while [`SHIELD_COINS_UNCHECKED`] is all that
+/// blocks shielding, as when the user taps Shield just after a block lands.
+/// The build reports any other reason. Holds no lock, so a sync can write.
+pub(crate) async fn await_shieldable_coins(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<(), String> {
+    let deadline = Instant::now() + CATCH_UP_WAIT;
+    while get_shield_transparent_status(db_path, network, account_uuid)
+        .is_ok_and(|status| status.catching_up)
+    {
+        if Instant::now() >= deadline {
+            return Err(SHIELD_COINS_UNCHECKED.into());
+        }
+        tokio::time::sleep(CATCH_UP_POLL).await;
+    }
+    Ok(())
+}
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 pub(crate) async fn create_shield_transparent_pczt(
     db_path: &str,
@@ -1754,6 +1759,7 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
+    await_shieldable_coins(db_path, network, account_uuid).await?;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
@@ -1910,6 +1916,7 @@ where
     F: FnOnce() -> Result<SecretVec<u8>, String>,
 {
     let shielding_threshold = shielding_threshold()?;
+    await_shieldable_coins(db_path, network, account_uuid).await?;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
@@ -4458,7 +4465,43 @@ fn shielding_threshold() -> Result<Zatoshis, String> {
         .map_err(|_| "Bad shielding threshold".to_string())
 }
 
+/// Why shielding is unavailable while the coins have not been observed unspent
+/// through the wallet's latest block. The app shows its sync-first copy for
+/// messages that contain "sync".
+const SHIELD_COINS_UNCHECKED: &str =
+    "Wallet must sync before shielding: transparent funds are not checked through the latest block";
+
+/// Builds the account's shielding proposal, reporting
+/// [`SHIELD_COINS_UNCHECKED`] when stale coins are all that blocks it.
 fn build_shielding_proposal(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    shielding_threshold: Zatoshis,
+) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
+    let result =
+        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold);
+    // Only a public handle reads freshness, so there a build without it
+    // succeeds only when stale coins were the whole reason.
+    if result.is_err()
+        && sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
+            == TransparentLedgerMode::Public
+    {
+        db.set_public_input_freshness(false);
+        let coins_unchecked =
+            shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
+                .is_ok();
+        db.set_public_input_freshness(true);
+        if coins_unchecked {
+            return Err(SHIELD_COINS_UNCHECKED.into());
+        }
+    }
+    result
+}
+
+/// Proposes shielding the coins `db`'s transparent authority admits.
+fn shielding_proposal_from_admitted(
     db: &mut WalletDatabase,
     db_path: &str,
     network: WalletNetwork,
@@ -8079,13 +8122,15 @@ mod tip_request_scope_tests {
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("wallet.db");
         // With NU8 scheduled, shielding reads the tip without probing upgrade metadata.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
             let loaded = std::cell::Cell::new(false);
             let result = shield_transparent_balance(
-                "unused-wallet.db",
+                db_path.to_str().unwrap(),
                 &server.url,
                 WalletNetwork::Main,
                 "unused-account",

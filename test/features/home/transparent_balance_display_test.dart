@@ -296,6 +296,21 @@ void main() {
       );
     });
 
+    test('coins not checked at the latest block ask for a sync', () {
+      expect(
+        friendlyShieldBalanceError(
+          testL10n,
+          const rust_sync.ApiWalletError(
+            code: rust_sync.ApiWalletErrorCode.other,
+            message:
+                'Wallet must sync before shielding: transparent funds are '
+                'not checked through the latest block',
+          ),
+        ),
+        testL10n.homeShieldErrorWaitForSync,
+      );
+    });
+
     test('an unfinished opt-out never promises recovery', () {
       final copy = friendlyShieldBalanceError(
         testL10n,
