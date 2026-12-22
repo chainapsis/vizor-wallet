@@ -12,6 +12,7 @@ from decimal import Decimal
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -297,18 +298,38 @@ class Zebra:
 BACKENDS = {backend.name: backend for backend in (Zakura, Zebra)}
 
 
+def _require_unused_project(project: str, env: dict[str, str]) -> None:
+    """Never adopt resources from a different run, including stopped containers."""
+    if not re.fullmatch(r"vizor-[0-9a-f]{32}-[1-9][0-9]*", project):
+        raise ValueError(f"Invalid case project: {project}")
+    label = f"label=com.docker.compose.project={project}"
+    for kind in ("container", "network", "volume"):
+        command = ["docker", kind, "ls", "--quiet", "--filter", label]
+        if kind == "container":
+            command.append("--all")
+        if subprocess.check_output(command, env=env, text=True, timeout=30).strip():
+            raise RuntimeError(f"Compose project {project} already owns {kind} resources")
+
+
 @contextmanager
-def chain(backend, directory, *, timings: dict[str, float] | None = None):
+def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None):
     env = os.environ.copy()
     t = timings if timings is not None else {}
 
+    up_attempted = False
+
     def compose(*args, stdout=subprocess.PIPE):
+        nonlocal up_attempted
+        if args[0] == "up" and not up_attempted:
+            _require_unused_project(project, env)
+            # A failed up can already have created a network, volumes or containers.
+            up_attempted = True
         return subprocess.run(
             [
                 "docker",
                 "compose",
                 "-p",
-                directory.name,
+                project,
                 "-f",
                 backend.compose_file,
                 *args,
@@ -352,13 +373,22 @@ def chain(backend, directory, *, timings: dict[str, float] | None = None):
             VIZOR_E2E_NU63=str(backend.activation),
         )
     finally:
-        t_down = time.monotonic()
-        try:
-            with (directory / "chain.log").open("w") as out:
-                compose("logs", "--no-color", stdout=out)
-        finally:
-            compose("down", "--volumes")
-            t["teardown_s"] = round(time.monotonic() - t_down, 3)
+        if up_attempted:
+            original_error = sys.exc_info()[1]
+            t_down = time.monotonic()
+            try:
+                try:
+                    with (directory / "chain.log").open("w") as out:
+                        compose("logs", "--no-color", stdout=out)
+                finally:
+                    compose("down", "--volumes")
+            except Exception as exc:
+                if original_error is None:
+                    raise
+                # Do not turn an interrupt into a recoverable case failure.
+                print(f"Compose cleanup failed for {project}: {exc}", file=sys.stderr)
+            finally:
+                t["teardown_s"] = round(time.monotonic() - t_down, 3)
 
 
 if __name__ == "__main__":

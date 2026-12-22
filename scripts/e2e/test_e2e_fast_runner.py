@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import e2e_fast_runner as runner
+import regtest_chain
 from e2e_fast_runner import (
     RUST_CASES,
     SCENARIOS,
@@ -237,6 +243,194 @@ class RunnerHelpersTest(unittest.TestCase):
             dart_file.write_text("void main() { print('changed'); }\n")
             fp3 = compute_source_fingerprint(root)
             self.assertNotEqual(fp1, fp3)
+
+
+class SuiteResultTest(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.report = root / "reports" / "result.json"
+        stack.enter_context(redirect_stdout(io.StringIO()))
+        stack.enter_context(redirect_stderr(io.StringIO()))
+
+        def stub(name, **kwargs):
+            return stack.enter_context(patch.object(runner, name, **kwargs))
+
+        stub("ROOT", new=root)
+        stub("FLAVOR_OVERRIDES_PATH", new=root / "FlavorOverrides.xcconfig")
+        stub("ensure_pub_ready", return_value=0)
+        stub("build_funder", return_value=("mock-funder", 0))
+        self.build_rust = stub("build_rust_test_binaries", return_value=(
+            {target: target for target, _ in RUST_CASES.values()}, 0
+        ))
+        self.build_app = stub("build_prebuilt_app", return_value={
+            "app_path": str(root / "Vizor.app"), "build_s": 0,
+            "skipped": True, "relinked_rust": False,
+        })
+        stub("LaneProxy")
+        stub("DualBackendFunder")
+        stub("read_sccache_stats", return_value={})
+        stub("fund_payments")
+        self.chain = stub("chain")
+        self.chain.return_value.__enter__.return_value = {
+            "VIZOR_E2E_NU63": "2", "VIZOR_E2E_LWD_PORT": "1", "VIZOR_E2E_RPC_PORT": "2"
+        }
+        self.command = stub("run_logged_command", return_value=(0.1, "ok"))
+
+    def invoke(self, *args):
+        code = runner.main(["--report-json", str(self.report), *args])
+        return code, json.loads(self.report.read_text())
+
+    def test_continue_runs_next_backend_but_returns_failure_in_every_mode(self):
+        for mode, scenario in (
+            ("prebuilt", "flutter.macos.multi-account-send"),
+            ("legacy", "flutter.macos.multi-account-send"),
+            ("prebuilt", "rust.receive.sync"),
+        ):
+            with self.subTest(mode=mode, scenario=scenario):
+                self.command.side_effect = [RuntimeError("first failed"), (0.1, "ok")]
+                code, report = self.invoke(
+                    "--mode", mode, "--continue-on-error", "--backends", "zakura,zebra", scenario
+                )
+                self.assertEqual(code, 1)
+                first, second = report["cases"]
+                self.assertEqual(first["status"], "failed")
+                self.assertEqual(first["error"], "first failed")
+                self.assertEqual(second["status"], "passed")
+                self.assertNotEqual(first["compose_project"], second["compose_project"])
+
+    def test_continued_rust_failure_survives_passing_flutter_section(self):
+        self.command.side_effect = [subprocess.TimeoutExpired("test", 1), (0.1, "ok")]
+        code, report = self.invoke(
+            "--continue-on-error", "rust.receive.sync", "flutter.macos.multi-account-send"
+        )
+        self.assertEqual(code, 1)
+        rust, flutter = report["suites"]
+        self.assertEqual(rust["cases"][0]["status"], "timed_out")
+        self.assertEqual(flutter["cases"][0]["status"], "passed")
+
+    def test_timeout_preserves_completed_cases_and_stops_by_default(self):
+        self.command.side_effect = [(0.1, "ok"), subprocess.TimeoutExpired("test", 1)]
+        code, report = self.invoke("rust.receive.sync", "rust.send.basic", "rust.send.second-account")
+        self.assertEqual(code, 1)
+        self.assertEqual([c["status"] for c in report["cases"]], ["passed", "timed_out"])
+        self.assertIn("case_total_s", report["cases"][1]["timings"])
+        self.assertEqual(self.chain.return_value.__exit__.call_count, 2)
+
+    def test_interrupt_stops_even_when_continuing_and_preserves_both_sections(self):
+        self.command.side_effect = [(0.1, "ok"), KeyboardInterrupt()]
+        code, report = self.invoke(
+            "--continue-on-error", "rust.receive.sync", "flutter.macos.multi-account-send",
+            "flutter.macos.import-sync",
+        )
+        self.assertEqual(code, 130)
+        rust, flutter = report["suites"]
+        self.assertEqual(rust["cases"][0]["status"], "passed")
+        self.assertEqual(flutter["cases"][0]["status"], "interrupted")
+        self.assertEqual(self.command.call_count, 2)
+
+    def test_build_failure_preserves_previous_suite(self):
+        self.build_app.side_effect = RuntimeError("build failed")
+        code, report = self.invoke("rust.receive.sync", "flutter.macos.multi-account-send")
+        self.assertEqual(code, 1)
+        rust, flutter = report["suites"]
+        self.assertEqual(rust["cases"][0]["status"], "passed")
+        self.assertEqual(flutter["error"], "build failed")
+        self.assertEqual(flutter["cases"], [])
+
+    def test_empty_backends_rejected_before_build(self):
+        for backends in ("", " , "):
+            with self.assertRaises(SystemExit) as caught:
+                self.invoke("--backends", backends, "rust")
+            self.assertEqual(caught.exception.code, 2)
+        self.build_rust.assert_not_called()
+
+    def test_overlapping_groups_keep_first_occurrence_and_project_is_unique_per_run(self):
+        args = ("--backends", "zakura,zakura", "rust.receive.sync", "rust", "rust.multi-account")
+        code, report = self.invoke(*args)
+        self.assertEqual(code, 0)
+        self.assertEqual([c["scenario"] for c in report["cases"]],
+                         list(dict.fromkeys(["rust.receive.sync", *RUST_CASES])))
+        projects = [c["compose_project"] for c in report["cases"]]
+        self.assertEqual(len(set(projects)), len(RUST_CASES))
+        _, other = self.invoke("--lane", "1", "rust.receive.sync")
+        self.assertNotIn(other["cases"][0]["compose_project"], projects)
+        self.assertEqual(self.chain.call_args.kwargs["project"], other["cases"][0]["compose_project"])
+
+
+class ComposeOwnershipTest(unittest.TestCase):
+    project = "vizor-" + "a" * 32 + "-1"
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.inspect = stack.enter_context(patch.object(subprocess, "check_output", return_value=""))
+        self.run_compose = stack.enter_context(patch.object(subprocess, "run"))
+        self.run_compose.return_value.stdout = "127.0.0.1:23456"
+        stack.enter_context(patch.object(regtest_chain, "rpc", return_value=1))
+        stack.enter_context(patch.object(regtest_chain, "wait_synced"))
+
+    def chain(self):
+        return regtest_chain.chain(regtest_chain.Zakura, self.directory, project=self.project)
+
+    def commands(self):
+        commands = [call.args[0] for call in self.run_compose.call_args_list]
+        for cmd in commands:
+            self.assertEqual(cmd[:4], ["docker", "compose", "-p", self.project])
+        return [cmd[6:] for cmd in commands]
+
+    def test_all_compose_operations_use_the_case_project(self):
+        with self.chain():
+            pass
+        self.assertEqual([cmd[0] for cmd in self.commands()],
+                         ["up", "port", "up", "port", "logs", "down"])
+        self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    def test_refuse_existing_resources_without_start_or_cleanup(self):
+        for position in range(3):
+            self.inspect.side_effect = [""] * position + ["foreign-id"]
+            with self.assertRaisesRegex(RuntimeError, "already owns"):
+                with self.chain():
+                    self.fail("must not adopt existing resources")
+            self.run_compose.assert_not_called()
+
+    def test_start_failure_before_up_never_calls_down(self):
+        with patch.object(regtest_chain.Zakura, "start", side_effect=ValueError("bad config")):
+            with self.assertRaisesRegex(ValueError, "bad config"):
+                with self.chain():
+                    self.fail("must not start")
+        self.run_compose.assert_not_called()
+
+    def test_teardown_failure_cannot_hide_interrupt(self):
+        def run(command, **kwargs):
+            if command[6] == "down":
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, stdout="127.0.0.1:23456")
+
+        self.run_compose.side_effect = run
+        with redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(KeyboardInterrupt):
+                with self.chain():
+                    raise KeyboardInterrupt()
+        self.assertIn(self.project, errors.getvalue())
+        with self.assertRaises(subprocess.CalledProcessError):
+            with self.chain():
+                pass
+
+    def test_partial_up_failure_still_cleans_only_this_project(self):
+        self.run_compose.side_effect = [
+            subprocess.CalledProcessError(1, "up"),
+            subprocess.CompletedProcess(["logs"], 0),
+            subprocess.CompletedProcess(["down"], 0),
+        ]
+        with self.assertRaises(subprocess.CalledProcessError):
+            with self.chain():
+                self.fail("must not yield endpoints")
+        self.assertEqual(self.commands(), [
+            ["up", "-d", "zakura"], ["logs", "--no-color"], ["down", "--volumes"]
+        ])
 
 
 if __name__ == "__main__":

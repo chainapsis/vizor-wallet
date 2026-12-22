@@ -26,6 +26,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -622,7 +623,7 @@ def run_logged_command(
     output = log_path.read_text()
     if status != 0 or not all(marker in output for marker in success_markers):
         tail = "\n".join(output.splitlines()[-40:])
-        raise SystemExit(
+        raise RuntimeError(
             f"command failed (exit={status}), see {log_path}\n--- log tail ---\n{tail}"
         )
     return elapsed, output
@@ -851,7 +852,68 @@ def build_prebuilt_app(
     }
 
 
+def _failure_status(error: BaseException) -> str:
+    if isinstance(error, KeyboardInterrupt):
+        return "interrupted"
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timed_out"
+    return "failed"
+
+
+def _error_summary(error: BaseException) -> str:
+    return (str(error).strip() or type(error).__name__).splitlines()[0]
+
+
+class SuiteRun:
+    """Keep the in-progress report available even if setup or teardown fails."""
+
+    def __init__(self, mode: str, *, continue_on_error: bool):
+        self.mode = mode
+        self.run_id = uuid.uuid4().hex
+        self.directory = ROOT / ".regtest-logs" / f"suite-{mode}-{self.run_id}"
+        self.continue_on_error = continue_on_error
+        self.cases: list[dict] = []
+        self.report = {"mode": mode, "run_id": self.run_id, "cases": self.cases}
+
+    @contextmanager
+    def case(self, backend: str, scenario: str, **metadata):
+        directory = self.directory / f"{backend}-{scenario.replace('.', '_')}"
+        project = f"vizor-{self.run_id}-{len(self.cases) + 1}"
+        timings: dict[str, float] = {}
+        entry = {
+            "scenario": scenario,
+            "backend": backend,
+            "log_dir": str(directory),
+            "compose_project": project,
+            "timings": timings,
+            **metadata,
+        }
+        self.cases.append(entry)
+        started = time.monotonic()
+        try:
+            print(f"[{self.mode}] running {scenario} on {backend} ({directory})", flush=True)
+            directory.mkdir(mode=0o700)
+            with chain(BACKENDS[backend], directory, project=project, timings=timings) as endpoints:
+                yield directory, endpoints, entry
+        except (Exception, SystemExit, KeyboardInterrupt) as exc:
+            entry.update(status=_failure_status(exc), error=_error_summary(exc))
+            if isinstance(exc, KeyboardInterrupt) or not self.continue_on_error:
+                raise
+            print(str(exc), file=sys.stderr, flush=True)
+        else:
+            entry["status"] = "passed"
+        finally:
+            timings["case_total_s"] = round(time.monotonic() - started, 3)
+            tag = "PASS" if entry["status"] == "passed" else "FAIL"
+            print(
+                f"[{self.mode}] {tag} {scenario} ({backend}) "
+                + " ".join(f"{key}={value}s" for key, value in timings.items()),
+                flush=True,
+            )
+
+
 def run_prebuilt_suite(
+    suite: SuiteRun,
     *,
     scenarios: list[ScenarioSpec],
     backends: list[str],
@@ -860,23 +922,17 @@ def run_prebuilt_suite(
     force_build: bool,
     skip_build: bool,
     keep_override: bool,
-    continue_on_error: bool = False,
     ios_udid: str | None = None,
-) -> dict[str, object]:
+) -> None:
     for spec in scenarios:
         validate_proxy_eligibility(spec.name, build_profile=spec.build_profile)
 
     ports = LanePorts.for_lane(lane)
     bundle_id = f"com.keplr.vizor.e2e.lane{lane}"
-    session_dir = ROOT / ".regtest-logs" / f"suite-prebuilt-{uuid.uuid4().hex[:10]}"
-    session_dir.mkdir(mode=0o700, parents=True)
-
-    t_suite = time.monotonic()
-    pub_s = ensure_pub_ready(quiet=quiet)
-    funder, funder_build_s = build_funder(quiet=quiet)
-
-    results: list[dict[str, object]] = []
+    suite.report["pub_s"] = ensure_pub_ready(quiet=quiet)
+    funder, suite.report["funder_build_s"] = build_funder(quiet=quiet)
     builds_by_key: dict[str, dict[str, object]] = {}
+    suite.report["builds"] = builds_by_key
     needed_builds = list(
         dict.fromkeys((spec.platform, spec.build_profile) for spec in scenarios)
     )
@@ -911,7 +967,7 @@ def run_prebuilt_suite(
                 quiet=quiet,
                 force_build=force_build,
                 skip_build=skip_build,
-                log_dir=session_dir,
+                log_dir=suite.directory,
             )
             builds_by_key[f"{platform}:{profile}"] = build_info
             print(
@@ -922,26 +978,17 @@ def run_prebuilt_suite(
 
         with _maybe_ios_sim() as active_ios_udid, LaneProxy(ports) as proxy:
             for backend_name in backends:
-                backend = BACKENDS[backend_name]
                 for spec in scenarios:
-                    case_dir = session_dir / f"{backend_name}-{spec.name.replace('.', '_')}"
-                    case_dir.mkdir(mode=0o700, parents=True)
-                    timings: dict[str, float] = {}
-                    t_case = time.monotonic()
                     bkey = f"{spec.platform}:{spec.build_profile}"
                     app_binary = Path(str(builds_by_key[bkey]["app_path"]))
                     device_id = active_ios_udid if spec.platform == "ios" else "macos"
                     steps = spec.steps or (
                         PhaseStep(spec.name, success_markers=spec.success_markers),
                     )
-                    print(
-                        f"[prebuilt:{bkey}] running {spec.name} "
-                        f"({len(steps)} step(s)) on {backend_name} ({case_dir})",
-                        flush=True,
-                    )
-                    status = "passed"
-                    error_msg: str | None = None
-                    with chain(backend, case_dir, timings=timings) as endpoints:
+                    with suite.case(
+                        backend_name, spec.name, platform=spec.platform, build_profile=spec.build_profile
+                    ) as (case_dir, endpoints, entry):
+                        timings = entry["timings"]
                         driver = DualBackendFunder(endpoints, funder)
                         if spec.payments:
                             t_fund = time.monotonic()
@@ -1004,71 +1051,25 @@ def run_prebuilt_suite(
                                 if step.post_mine_blocks > 0:
                                     driver.mine(step.post_mine_blocks)
                             timings["app_run_s"] = round(total_app_run_s, 3)
-                        except SystemExit as exc:
-                            status = "failed"
-                            error_msg = str(exc)
-                            if not continue_on_error:
-                                raise
                         finally:
                             proxy.clear_run()
                             if fallback_forwarder is not None:
                                 fallback_forwarder.stop()
-                    timings["case_total_s"] = round(time.monotonic() - t_case, 3)
-                    tag = "PASS" if status == "passed" else "FAIL"
-                    print(
-                        f"[prebuilt:{bkey}] {tag} {spec.name} ({backend_name}) "
-                        f"app_run={timings.get('app_run_s', 0)}s case_total={timings['case_total_s']}s "
-                        f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
-                        f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
-                        flush=True,
-                    )
-                    entry: dict[str, object] = {
-                        "scenario": spec.name,
-                        "backend": backend_name,
-                        "platform": spec.platform,
-                        "build_profile": spec.build_profile,
-                        "status": status,
-                        "log_dir": str(case_dir),
-                        "timings": timings,
-                    }
-                    if error_msg is not None:
-                        entry["error"] = error_msg.splitlines()[0]
-                    results.append(entry)
-
-    return {
-        "mode": "prebuilt",
-        "pub_s": pub_s,
-        "funder_build_s": funder_build_s,
-        "builds": builds_by_key,
-        "cases": results,
-        "suite_total_s": round(time.monotonic() - t_suite, 3),
-    }
 
 
 def run_legacy_suite(
+    suite: SuiteRun,
     *,
     scenarios: list[ScenarioSpec],
     backends: list[str],
     quiet: bool,
-) -> dict[str, object]:
-    """Runs traditional per-case `fvm flutter test` with ephemeral ports for A/B profiling."""
-    session_dir = ROOT / ".regtest-logs" / f"suite-legacy-{uuid.uuid4().hex[:10]}"
-    session_dir.mkdir(mode=0o700, parents=True)
-
-    t_suite = time.monotonic()
-    funder, funder_build_s = build_funder(quiet=quiet)
-    results: list[dict[str, object]] = []
-
+) -> None:
+    funder, suite.report["funder_build_s"] = build_funder(quiet=quiet)
     for backend_name in backends:
-        backend = BACKENDS[backend_name]
         for spec in scenarios:
-            case_dir = session_dir / f"{backend_name}-{spec.name.replace('.', '_')}"
-            case_dir.mkdir(mode=0o700, parents=True)
-            timings: dict[str, float] = {}
-            t_case = time.monotonic()
-            print(f"[legacy] running {spec.name} on {backend_name} ({case_dir})", flush=True)
-            scc_before = read_sccache_stats()
-            with chain(backend, case_dir, timings=timings) as endpoints:
+            with suite.case(backend_name, spec.name) as (case_dir, endpoints, entry):
+                timings = entry["timings"]
+                scc_before = read_sccache_stats()
                 fund_payments(endpoints, funder, spec.payments, timings=timings)
                 cmd = [
                     *_quiet_prefix(quiet),
@@ -1101,33 +1102,8 @@ def run_legacy_suite(
                         success_markers=spec.success_markers,
                     )
                 timings["wallet_total_s"] = wallet_s
-                relinked = detect_rust_relink(output)
-            scc_after = read_sccache_stats()
-            timings["case_total_s"] = round(time.monotonic() - t_case, 3)
-            print(
-                f"[legacy] PASS {spec.name} ({backend_name}) "
-                f"wallet_total={timings['wallet_total_s']}s case_total={timings['case_total_s']}s "
-                f"chain={round(timings.get('compose_up_s',0)+timings.get('node_ready_s',0)+timings.get('chain_bootstrap_s',0)+timings.get('lwd_sync_s',0), 2)}s "
-                f"funding={timings.get('funding_s',0)}s teardown={timings.get('teardown_s',0)}s",
-                flush=True,
-            )
-            results.append(
-                {
-                    "scenario": spec.name,
-                    "backend": backend_name,
-                    "log_dir": str(case_dir),
-                    "relinked_rust": relinked,
-                    "sccache_delta": diff_sccache_stats(scc_before, scc_after),
-                    "timings": timings,
-                }
-            )
-
-    return {
-        "mode": "legacy",
-        "funder_build_s": funder_build_s,
-        "cases": results,
-        "suite_total_s": round(time.monotonic() - t_suite, 3),
-    }
+                entry["relinked_rust"] = detect_rust_relink(output)
+                entry["sccache_delta"] = diff_sccache_stats(scc_before, read_sccache_stats())
 
 
 def build_rust_test_binaries(targets: set[str], *, quiet: bool) -> tuple[dict[str, str], float]:
@@ -1160,15 +1136,12 @@ def build_rust_test_binaries(targets: set[str], *, quiet: bool) -> tuple[dict[st
 
 
 def run_rust_suite(
+    suite: SuiteRun,
     *,
     case_names: list[str],
     backends: list[str],
     quiet: bool,
-) -> dict[str, object]:
-    session_dir = ROOT / ".regtest-logs" / f"suite-rust-{uuid.uuid4().hex[:10]}"
-    session_dir.mkdir(mode=0o700, parents=True)
-    t_suite = time.monotonic()
-
+) -> None:
     funder: str | None = None
     funder_build_s = 0.0
     if "zakura" in backends:
@@ -1178,17 +1151,11 @@ def run_rust_suite(
     binaries, rust_build_s = build_rust_test_binaries(targets, quiet=quiet)
     print(f"[rust] built {len(binaries)} test bin(s) in {rust_build_s}s", flush=True)
 
-    results: list[dict[str, object]] = []
+    suite.report.update(funder_build_s=funder_build_s, rust_build_s=rust_build_s)
     for backend_name in backends:
-        backend = BACKENDS[backend_name]
         for case_name in case_names:
             target, test_fn = RUST_CASES[case_name]
-            case_dir = session_dir / f"{backend_name}-{case_name.replace('.', '_')}"
-            case_dir.mkdir(mode=0o700, parents=True)
-            timings: dict[str, float] = {}
-            t_case = time.monotonic()
-            print(f"[rust] running {case_name} on {backend_name} ({case_dir})", flush=True)
-            with chain(backend, case_dir, timings=timings) as endpoints:
+            with suite.case(backend_name, case_name) as (case_dir, endpoints, entry):
                 env = _base_env(quiet)
                 env.update(endpoints)
                 if funder is not None:
@@ -1200,29 +1167,18 @@ def run_rust_suite(
                     timeout=600,
                     success_markers=("test result: ok. 1 passed;",),
                 )
-                timings["test_run_s"] = test_s
-            timings["case_total_s"] = round(time.monotonic() - t_case, 3)
-            print(
-                f"[rust] PASS {case_name} ({backend_name}) "
-                f"test_run={timings['test_run_s']}s case_total={timings['case_total_s']}s",
-                flush=True,
-            )
-            results.append(
-                {
-                    "scenario": case_name,
-                    "backend": backend_name,
-                    "log_dir": str(case_dir),
-                    "timings": timings,
-                }
-            )
+                entry["timings"]["test_run_s"] = test_s
 
-    return {
-        "mode": "rust",
-        "funder_build_s": funder_build_s,
-        "rust_build_s": rust_build_s,
-        "cases": results,
-        "suite_total_s": round(time.monotonic() - t_suite, 3),
-    }
+
+def _write_report(path: Path, rendered: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False)
+    try:
+        with tmp:
+            tmp.write(rendered + "\n")
+        Path(tmp.name).replace(path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1253,7 +1209,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force-build", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--keep-override", action="store_true")
-    parser.add_argument("--continue-on-error", action="store_true")
+    parser.add_argument(
+        "--continue-on-error", action="store_true",
+        help="Run the remaining cases after a failure, still exiting with status 1.",
+    )
     parser.add_argument("--ios-udid", default=None, help="Explicit iOS simulator UDID.")
     parser.add_argument("--report-json", type=Path)
     parser.add_argument("--list", action="store_true")
@@ -1268,7 +1227,9 @@ def main(argv: list[str] | None = None) -> int:
         print(*RUST_CASES.keys(), *SCENARIOS.keys(), sep="\n")
         return 0
 
-    backends = [b.strip() for b in args.backends.split(",") if b.strip()]
+    backends = list(dict.fromkeys(b.strip() for b in args.backends.split(",") if b.strip()))
+    if not backends:
+        parser.error("--backends requires at least one backend")
     for b in backends:
         if b not in BACKENDS:
             raise SystemExit(f"unknown backend: {b} (expected one of {', '.join(BACKENDS)})")
@@ -1290,6 +1251,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             expanded.append(name)
 
+    expanded = list(dict.fromkeys(expanded))
     rust_selected = [n for n in expanded if n in RUST_CASES]
     flutter_selected: list[ScenarioSpec] = []
     for name in expanded:
@@ -1301,47 +1263,48 @@ def main(argv: list[str] | None = None) -> int:
             )
         flutter_selected.append(SCENARIOS[name])
 
-    sections: list[dict[str, object]] = []
-    if rust_selected:
-        sections.append(
-            run_rust_suite(
-                case_names=rust_selected,
-                backends=backends,
-                quiet=args.quiet,
-            )
-        )
-    if flutter_selected:
-        if args.mode == "prebuilt":
-            sections.append(
-                run_prebuilt_suite(
-                    scenarios=flutter_selected,
-                    backends=backends,
-                    lane=args.lane,
-                    quiet=args.quiet,
-                    force_build=args.force_build,
-                    skip_build=args.skip_build,
-                    keep_override=args.keep_override,
-                    continue_on_error=args.continue_on_error,
-                    ios_udid=args.ios_udid,
-                )
-            )
-        else:
-            sections.append(
-                run_legacy_suite(
-                    scenarios=flutter_selected,
-                    backends=backends,
-                    quiet=args.quiet,
-                )
-            )
+    sections: list[dict] = []
 
-    report: dict[str, object] = sections[0] if len(sections) == 1 else {"suites": sections}
+    def execute(mode, runner, **kwargs):
+        suite = SuiteRun(mode, continue_on_error=args.continue_on_error)
+        sections.append(suite.report)
+        started = time.monotonic()
+        try:
+            suite.directory.mkdir(mode=0o700, parents=True)
+            runner(suite, backends=backends, quiet=args.quiet, **kwargs)
+        except (Exception, SystemExit, KeyboardInterrupt) as exc:
+            suite.report.update(status=_failure_status(exc), error=_error_summary(exc))
+            raise
+        finally:
+            suite.report["suite_total_s"] = round(time.monotonic() - started, 3)
 
-    rendered = json.dumps(report, indent=2)
-    print(rendered, flush=True)
-    if args.report_json:
-        args.report_json.parent.mkdir(parents=True, exist_ok=True)
-        args.report_json.write_text(rendered + "\n")
-    return 0
+    exit_code = 0
+    try:
+        if rust_selected:
+            execute("rust", run_rust_suite, case_names=rust_selected)
+        if flutter_selected:
+            if args.mode == "prebuilt":
+                execute(
+                    "prebuilt", run_prebuilt_suite, scenarios=flutter_selected,
+                    lane=args.lane, force_build=args.force_build, skip_build=args.skip_build,
+                    keep_override=args.keep_override, ios_udid=args.ios_udid,
+                )
+            else:
+                execute("legacy", run_legacy_suite, scenarios=flutter_selected)
+    except KeyboardInterrupt:
+        exit_code = 130
+    except (Exception, SystemExit) as exc:
+        print(str(exc), file=sys.stderr)
+        exit_code = 1
+    finally:
+        report = sections[0] if len(sections) == 1 else {"suites": sections}
+        rendered = json.dumps(report, indent=2)
+        if args.report_json:
+            _write_report(args.report_json, rendered)
+        print(rendered, flush=True)
+
+    failed = any(case["status"] != "passed" for s in sections for case in s["cases"])
+    return exit_code or int(failed)
 
 
 if __name__ == "__main__":
