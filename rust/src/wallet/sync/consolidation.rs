@@ -1621,14 +1621,24 @@ fn release_keystone_round_locks(
     input_refs: &[OutputRef],
 ) -> Result<(), String> {
     with_wallet_db_write_lock("consolidation.release_keystone_locks", || {
-        let mut db = open_wallet_db(db_path, network)?;
-        for output_ref in input_refs {
-            db.unlock_output(output_ref, lock_owner)
-                .map_err(|e| format!("Unlock Keystone consolidation input: {e}"))?;
-        }
-        super::proposal_locks::release_with_timeout(db_path, lock_owner, READ_DB_BUSY_TIMEOUT)?;
-        Ok(())
+        release_keystone_round_locks_locked(db_path, network, lock_owner, input_refs)
     })
+}
+
+// Caller holds the wallet write lock throughout replacement or cancellation.
+fn release_keystone_round_locks_locked(
+    db_path: &str,
+    network: WalletNetwork,
+    lock_owner: LockOwner,
+    input_refs: &[OutputRef],
+) -> Result<(), String> {
+    let mut db = open_wallet_db(db_path, network)?;
+    for output_ref in input_refs {
+        db.unlock_output(output_ref, lock_owner)
+            .map_err(|e| format!("Unlock Keystone consolidation input: {e}"))?;
+    }
+    super::proposal_locks::release_with_timeout(db_path, lock_owner, READ_DB_BUSY_TIMEOUT)?;
+    Ok(())
 }
 
 fn canonical_account_uuid_str(account_uuid: &str) -> String {
@@ -1637,7 +1647,7 @@ fn canonical_account_uuid_str(account_uuid: &str) -> String {
         .unwrap_or_else(|_| account_uuid.to_string())
 }
 
-fn discard_keystone_consolidation_rounds_for_account(
+fn discard_keystone_consolidation_rounds_for_account_locked(
     db_path: &str,
     account_uuid: &str,
 ) -> Result<(), String> {
@@ -1659,7 +1669,7 @@ fn discard_keystone_consolidation_rounds_for_account(
     };
     let mut iter = stale.into_iter();
     while let Some((request_id, round)) = iter.next() {
-        if let Err(error) = release_keystone_round_locks(
+        if let Err(error) = release_keystone_round_locks_locked(
             &round.db_path,
             round.network,
             round.lock_owner,
@@ -1719,12 +1729,10 @@ fn prepare_keystone_consolidation_round_at_live_tip(
     if max_fragment_len == 0 {
         return Err("Keystone QR max_fragment_len must be positive".to_string());
     }
-    // Release any prior uncompleted Keystone consolidation round for the same
-    // wallet account so its inputs become immediately spendable for this round.
-    discard_keystone_consolidation_rounds_for_account(db_path, account_uuid)?;
-
     with_wallet_db_write_lock("consolidation.prepare_keystone_round", || {
         super::proposal_locks::require_active_session()?;
+        // Serialize replacement with selection, reservation and registration.
+        discard_keystone_consolidation_rounds_for_account_locked(db_path, account_uuid)?;
         let mut db = open_wallet_db(db_path, network)?;
         let account_id = parse_account_uuid(account_uuid)?;
         let limits = tx_limits_for_account(&db, account_id)?;
@@ -3079,6 +3087,38 @@ mod tests {
         assert!(v6_64_cbor <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES);
         assert!(v6_64_res <= crate::wallet::keystone::ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES);
         assert_eq!(v6_64_sigs, 64);
+    }
+
+    #[test]
+    fn concurrent_keystone_preparations_replace_the_entire_previous_reservation() {
+        let net = WalletNetwork::Regtest;
+        let (_dir, path, account, _, _) = seed_regtest_wallet(
+            &[],
+            &[100_000u64; 80],
+            Some(crate::wallet::keys::HardwareSignerKind::Keystone),
+        );
+        let start = std::sync::Barrier::new(2);
+        let prepare = || {
+            // Test network overrides are thread-local.
+            crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
+            start.wait();
+            prepare_keystone_consolidation_round_at_live_tip(
+                &path, net, &account, regtest_network(15), 0, Some(18), 400,
+            ).unwrap()
+        };
+        let requests = std::thread::scope(|scope| {
+            let first = scope.spawn(prepare);
+            [prepare(), first.join().unwrap()]
+        });
+        assert!(requests.iter().all(|round| round.total_inputs_count == 64));
+        let active = {
+            let rounds = keystone_consolidation_rounds().lock().unwrap();
+            requests.iter().filter(|r| rounds.contains_key(&r.request_id)).collect::<Vec<_>>()
+        };
+        assert_eq!(active.len(), 1);
+        discard_keystone_consolidation_round(&active[0].request_id).unwrap();
+        let status = get_note_consolidation_status(&path, net, &account, None).unwrap();
+        assert_eq!(status.spendable_note_count, 80);
     }
 
     #[test]
