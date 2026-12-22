@@ -3042,15 +3042,6 @@
   "@homePayInUsdc": {
     "description": "Screen-reader and tooltip label of the icon-only Pay button on desktop Home."
   },
-  "homeQuantumSafeAvailable": "Available: {amount}",
-  "@homeQuantumSafeAvailable": {
-    "description": "Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.",
-    "placeholders": {
-      "amount": {
-        "type": "String"
-      }
-    }
-  },
   "homeReceive": "Receive",
   "@homeReceive": {
     "description": "Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title."
@@ -11329,6 +11320,18 @@
   "@quantumSafeStorageUnavailable": {
     "description": "Storage page (Settings › Quantum-Safe storage, Bonsai Regtest). Shown when the page opens for an account or build without Quantum-Safe support."
   },
+  "quantumVaultBalanceTooltip": "Available: {available} · Confirming: {confirming}",
+  "@quantumVaultBalanceTooltip": {
+    "description": "Balance tooltip in the post-quantum vault while a deposit is confirming. Both amounts include the currency unit. Hidden in privacy mode.",
+    "placeholders": {
+      "available": {
+        "type": "String"
+      },
+      "confirming": {
+        "type": "String"
+      }
+    }
+  },
   "quantumVaultBeforeWalletsBody": "Some wallets and exchanges may not support post-quantum addresses.",
   "@quantumVaultBeforeWalletsBody": {
     "description": "Move-in \"Before you move\" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets."
@@ -12754,7 +12757,7 @@
   "@sendSpendableInfoLabel": {
     "description": "Accessibility label of the help icon that opens the spendable balance tooltip."
   },
-  "sendSpendableTooltipBody": "Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They'll become available shortly.",
+  "sendSpendableTooltipBody": "Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.",
   "@sendSpendableTooltipBody": {
     "description": "[security] Body of the tooltip next to Use Max explaining confirmation counts before funds are spendable."
   },
@@ -12762,9 +12765,9 @@
   "@sendSpendableTooltipTitle": {
     "description": "[security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total."
   },
-  "sendSpendableVaultTooltipBody": "Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.",
+  "sendSpendableVaultTooltipBody": "Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.",
   "@sendSpendableVaultTooltipBody": {
-    "description": "[security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth."
+    "description": "[security] Desktop Vault Send spendable balance tooltip. Confirmation counts depend on the amount, including for change."
   },
   "sendStatusDonationFailed": "Donation failed",
   "@sendStatusDonationFailed": {
@@ -16078,10 +16081,6 @@
   "votingBallotWaitingChain": "Waiting for chain confirmation",
   "@votingBallotWaitingChain": {
     "description": "Detail under the casting step while waiting for the votes to confirm on chain."
-  },
-  "votingBetaSemantics": "Beta",
-  "@votingBetaSemantics": {
-    "description": "Accessibility label of the Beta badge image next to the Vote title."
   },
   "votingBundleCount": "{count, plural, =1{1 voting bundle} other{{count} voting bundles}}",
   "@votingBundleCount": {

@@ -479,6 +479,10 @@ pub(crate) fn hold_wallet_db_write_lock(at_most: Duration) -> std::sync::mpsc::S
 /// write lock beyond them.
 #[cfg(test)]
 pub(crate) fn isolated_test(module: &str, test: &str) -> bool {
+    // cargo-nextest already runs every test in its own process.
+    if std::env::var_os("NEXTEST_RUN_ID").is_some() {
+        return false;
+    }
     let module = module.split_once("::").unwrap().1;
     let name = format!("{module}::{test}");
     const MARKER: &str = "VIZOR_TEST_PROCESS";

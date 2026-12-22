@@ -450,8 +450,10 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
     return QuantumVaultView(
       amountText: _amount(displayed, hidden),
       balanceTooltip: incoming && !hidden
-          ? '${context.l10n.homeQuantumSafeAvailable(_balance(available, hidden))} · '
-                '${context.l10n.commonConfirming}: ${_balance(confirming, hidden)}'
+          ? context.l10n.quantumVaultBalanceTooltip(
+              _balance(available, hidden),
+              _balance(confirming, hidden),
+            )
           : null,
       fiatText: _fiat(ref, displayed, hidden),
       // shortcut: no per-transaction vault history from the wallet yet; add
@@ -461,10 +463,7 @@ class QuantumVaultStorageRoute extends ConsumerWidget {
       onSend: !canSpend
           ? null
           : () => unawaited(
-              context.push(
-                '/send',
-                extra: vaultSendPrefill(context),
-              ),
+              context.push('/send', extra: vaultSendPrefill(context)),
             ),
       onMoveIn: moveIn,
       onMoveOut: canSpend
