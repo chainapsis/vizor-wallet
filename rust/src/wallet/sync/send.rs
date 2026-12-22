@@ -119,6 +119,7 @@ use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_polic
 
 mod gift_card_input;
 use super::broadcast_notice::BroadcastNotice;
+use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
 use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
@@ -708,6 +709,9 @@ pub(crate) struct ShieldTransparentStatus {
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub reason: String,
+    /// Shielding fails only because the coins have not yet been observed
+    /// unspent through the wallet's latest block. A later sync restores it.
+    pub catching_up: bool,
 }
 
 pub(crate) struct ShieldTransparentPcztResult {
@@ -1600,6 +1604,7 @@ pub(crate) fn get_shield_transparent_status(
             fee_zatoshi: 0,
             shielded_zatoshi: 0,
             reason: "Ledger transparent recovery is incomplete".into(),
+            catching_up: false,
         });
     }
 
@@ -1609,11 +1614,13 @@ pub(crate) fn get_shield_transparent_status(
             fee_zatoshi: proposal_fee_zatoshi(&proposal),
             shielded_zatoshi: proposal_shielded_zatoshi(&proposal),
             reason: String::new(),
+            catching_up: false,
         }),
         Err(reason) => Ok(ShieldTransparentStatus {
             can_shield: false,
             fee_zatoshi: 0,
             shielded_zatoshi: 0,
+            catching_up: reason.message == SHIELD_COINS_UNCHECKED,
             reason: reason.message,
         }),
     }
@@ -1628,17 +1635,24 @@ pub(crate) struct LedgerShieldingProgress {
     pub below_threshold: bool,
 }
 
-pub(crate) fn get_ledger_shielding_progress(
+/// Reads the account's shielding progress after [`await_shieldable_coins`].
+/// Coins that still wait for a check are an error, never none left.
+pub(crate) async fn get_ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
 ) -> Result<LedgerShieldingProgress, String> {
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let id = parse_account_uuid(account_uuid)?;
     if !sync_engine::ledger_discovery::is_ready(db_path, network, id)? {
         return Err("Ledger transparent recovery is incomplete".into());
     }
-    ledger_shielding_progress(&mut db, db_path, network, id)
+    let progress = ledger_shielding_progress(&mut db, db_path, network, id)?;
+    if progress.input_count == 0 && has_unchecked_coins(db_path, network, account_uuid)? {
+        return Err(SHIELD_COINS_UNCHECKED.into());
+    }
+    Ok(progress)
 }
 
 fn ledger_shielding_progress(
@@ -1736,6 +1750,60 @@ fn checked_shielding_expiry(
     resolved.checked_expiry(min_target, expiry)
 }
 
+/// Whether the account holds a mined transparent coin that a shield leaves out
+/// only because it has not been observed unspent through the latest block.
+fn has_unchecked_coins(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) -> Result<bool, String> {
+    if sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
+        != TransparentLedgerMode::Public
+    {
+        return Ok(false);
+    }
+    let mut db = open_wallet_db_for_read(db_path, network)?;
+    let account = parse_account_uuid(account_uuid)?;
+    let Some(tip) = db.chain_height().map_err(|e| e.to_string())? else {
+        return Ok(false);
+    };
+    let addresses: Vec<TransparentAddress> = db
+        .get_transparent_receivers(account, true, true)
+        .map_err(|e| e.to_string())?
+        .into_keys()
+        .collect();
+    let mut mined_coins = |checked_only| {
+        db.set_public_input_freshness(checked_only);
+        db.get_spendable_transparent_outputs_for_addresses(
+            &addresses,
+            (tip + 1).into(),
+            ConfirmationsPolicy::MIN,
+            CoinbaseFilter::AllTransparentOutputs,
+            LockFilter::Policy(&LockedInputPolicy::default()),
+        )
+        .map(|coins| coins.iter().filter(|c| c.mined_height().is_some()).count())
+        .map_err(|e| e.to_string())
+    };
+    Ok(mined_coins(true)? < mined_coins(false)?)
+}
+
+/// Waits up to [`CATCH_UP_WAIT`] for a sync to check every coin, as when the
+/// user taps Shield just after a block lands: building sooner could fail, or
+/// shield less than the amount shown. After that the build uses the coins that
+/// are checked, or reports why it can't. Holds no lock, so a sync can write.
+pub(crate) async fn await_shieldable_coins(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+) {
+    let deadline = Instant::now() + CATCH_UP_WAIT;
+    while Instant::now() < deadline
+        && has_unchecked_coins(db_path, network, account_uuid).unwrap_or(false)
+    {
+        tokio::time::sleep(CATCH_UP_POLL).await;
+    }
+}
+
 /// Create a height-appropriate transparent-shielding PCZT for hardware accounts.
 pub(crate) async fn create_shield_transparent_pczt(
     db_path: &str,
@@ -1744,6 +1812,7 @@ pub(crate) async fn create_shield_transparent_pczt(
     account_uuid: &str,
     send_flow_id: &str,
 ) -> Result<ShieldTransparentPcztResult, WalletFailure> {
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
@@ -1906,6 +1975,7 @@ where
     F: FnOnce() -> Result<SecretVec<u8>, String>,
 {
     let shielding_threshold = shielding_threshold()?;
+    await_shieldable_coins(db_path, network, account_uuid).await;
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding: {e}"))?;
@@ -4459,7 +4529,43 @@ fn shielding_threshold() -> Result<Zatoshis, String> {
         .map_err(|_| "Bad shielding threshold".to_string())
 }
 
+/// Why shielding is unavailable while the coins have not been observed unspent
+/// through the wallet's latest block. The app shows its sync-first copy for
+/// messages that contain "sync".
+const SHIELD_COINS_UNCHECKED: &str =
+    "Wallet must sync before shielding: transparent funds are not checked through the latest block";
+
+/// Builds the account's shielding proposal, reporting
+/// [`SHIELD_COINS_UNCHECKED`] when stale coins are all that blocks it.
 fn build_shielding_proposal(
+    db: &mut WalletDatabase,
+    db_path: &str,
+    network: WalletNetwork,
+    account_id: AccountUuid,
+    shielding_threshold: Zatoshis,
+) -> Result<(Proposal<WalletFeeRule, Infallible>, Zatoshis), WalletFailure> {
+    let result =
+        shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold);
+    // Only a public handle reads freshness, so there a build without it
+    // succeeds only when stale coins were the whole reason.
+    if result.is_err()
+        && sync_engine::enhancement::transparent_ledger_mode_for(db_path, network)
+            == TransparentLedgerMode::Public
+    {
+        db.set_public_input_freshness(false);
+        let coins_unchecked =
+            shielding_proposal_from_admitted(db, db_path, network, account_id, shielding_threshold)
+                .is_ok();
+        db.set_public_input_freshness(true);
+        if coins_unchecked {
+            return Err(SHIELD_COINS_UNCHECKED.into());
+        }
+    }
+    result
+}
+
+/// Proposes shielding the coins `db`'s transparent authority admits.
+fn shielding_proposal_from_admitted(
     db: &mut WalletDatabase,
     db_path: &str,
     network: WalletNetwork,
@@ -8402,13 +8508,15 @@ mod tip_request_scope_tests {
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("wallet.db");
         // A valid tip must be checked against the branch before loading the seed.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
             let loaded = std::cell::Cell::new(false);
             let result = shield_transparent_balance(
-                "unused-wallet.db",
+                db_path.to_str().unwrap(),
                 &server.url,
                 WalletNetwork::Main,
                 "unused-account",

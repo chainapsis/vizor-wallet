@@ -20,6 +20,9 @@
 //! Until private recovery covers a block the wallet has scanned, the refusal
 //! is [`DispatchRefusal::CatchingUp`]: [`await_authority`] waits for it, and
 //! callers keep the signed transaction for a retry rather than releasing it.
+//! Under a public policy the same holds until the spend search has observed
+//! every input unspent through the block before the target, as after a block
+//! lands while a device signs.
 //! A wallet database too busy to reserve is [`DispatchRefusal::Unavailable`],
 //! waited out and kept the same way: a long write, such as a private
 //! recovery settlement, says nothing about the transaction.
@@ -46,7 +49,10 @@ use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::BlockHeight;
 
 use crate::wallet::{
-    db::{open_wallet_raw_conn_with_timeout, WaitingWriter, READ_DB_BUSY_TIMEOUT},
+    db::{
+        open_wallet_db_for_read_with_timeout, open_wallet_raw_conn_with_timeout, WaitingWriter,
+        READ_DB_BUSY_TIMEOUT,
+    },
     network::WalletNetwork,
     sync_engine::{
         enhancement::{private_queries_active, transparent_ledger_mode_for},
@@ -55,21 +61,21 @@ use crate::wallet::{
     },
 };
 
-/// How long a broadcast waits for private recovery to cover the wallet's
-/// latest block before it reports the refusal as retryable. A sync scans a
-/// new block and runs the private pass after it, so this spans the usual
-/// catch-up.
+/// How long a broadcast waits for private recovery, or under a public policy
+/// the spend search, to cover the wallet's latest block before it reports the
+/// refusal as retryable. A sync scans a new block and runs both passes after
+/// it, so this spans the usual catch-up.
 pub(crate) const CATCH_UP_WAIT: Duration = Duration::from_secs(30);
 
-/// How often a broadcast waiting for private recovery checks again.
-const CATCH_UP_POLL: Duration = Duration::from_millis(500);
+/// How often a waiting broadcast checks again.
+pub(super) const CATCH_UP_POLL: Duration = Duration::from_millis(500);
 
 /// Why a transparent broadcast was withheld.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DispatchRefusal {
-    /// Private recovery has not yet covered the wallet's latest block. The
-    /// signed transaction is authorized once it does, so callers keep it for
-    /// a retry.
+    /// Private recovery, or under a public policy the spend search, has not
+    /// yet covered the wallet's latest block. The signed transaction is
+    /// authorized once it does, so callers keep it for a retry.
     CatchingUp(String),
     /// The wallet database could not be opened or reserved in time, as while
     /// another connection holds its write lock. Nothing was decided about the
@@ -257,7 +263,8 @@ fn authorize(
     drop(waiting);
     let reserved = Instant::now();
     let db = WalletDb::from_connection(conn, network, SystemClock, OsRng)
-        .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network));
+        .with_transparent_ledger_mode(transparent_ledger_mode_for(db_path, network))
+        .with_public_input_freshness(true);
     // Read under the reservation, so the durable policy the library resolves
     // the handle under is the one authorized. Reading the mode also rejects
     // an unreadable or incompatible policy.
@@ -272,15 +279,62 @@ fn authorize(
     let target = match mode {
         // Private authority covers exactly the block after the wallet's tip.
         TransparentLedgerMode::PrivateRequired => tip + 1,
-        TransparentLedgerMode::Public => u32::try_from(network_tip)
-            .ok()
-            .and_then(|h| h.checked_add(1))
-            .map(BlockHeight::from_u32)
-            .ok_or_else(|| refused("Transparent broadcast target exceeds u32".into()))?,
+        TransparentLedgerMode::Public => public_target(network_tip)?,
     };
     db.check_transparent_transaction_inputs(tx, earlier, target.into())
         .map_err(|error| refusal(&error, |owner| catching_up(owner, db_path, network, mode)))?;
     Ok((db, reserved))
+}
+
+/// The block after `network_tip`, which a public policy checks inputs against.
+fn public_target(network_tip: u64) -> Result<BlockHeight, DispatchRefusal> {
+    u32::try_from(network_tip)
+        .ok()
+        .and_then(|h| h.checked_add(1))
+        .map(BlockHeight::from_u32)
+        .ok_or_else(|| DispatchRefusal::Refused("Transparent broadcast target exceeds u32".into()))
+}
+
+/// Repeats the public input check for every unmined round of `batch` (each
+/// after its predecessors) against `network_tip`, a tip read after [`dispatch`]
+/// reserved the wallet for the first round. An input spent in a block that
+/// landed since [`authorize`] checked it is then not sent, and no round goes
+/// out unless all can. It reads on its own connection: the reservation holds
+/// off every write, so it reads what was authorized. A private policy targets
+/// the wallet's own tip, which a network block does not move, so it is not
+/// checked again.
+pub(crate) fn confirm_at_network_tip(
+    db_path: &str,
+    network: WalletNetwork,
+    batch: &[&Transaction],
+    mined: &[bool],
+    network_tip: u64,
+) -> Result<(), DispatchRefusal> {
+    let has_inputs = |tx: &Transaction| tx.transparent_bundle().is_some_and(|b| !b.vin.is_empty());
+    if !batch
+        .iter()
+        .zip(mined)
+        .any(|(tx, mined)| !*mined && has_inputs(tx))
+    {
+        return Ok(());
+    }
+    let db = open_wallet_db_for_read_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)
+        .map_err(DispatchRefusal::Unavailable)?;
+    let mode = db.transparent_ledger_mode().map_err(|e| {
+        DispatchRefusal::Refused(format!("Transparent broadcast authority unavailable: {e}"))
+    })?;
+    if mode != TransparentLedgerMode::Public {
+        return Ok(());
+    }
+    let target = public_target(network_tip)?;
+    for (index, tx) in batch.iter().enumerate() {
+        if mined[index] || !has_inputs(tx) {
+            continue;
+        }
+        db.check_transparent_transaction_inputs(tx, &batch[..index], target.into())
+            .map_err(|error| refusal(&error, |owner| catching_up(owner, db_path, network, mode)))?;
+    }
+    Ok(())
 }
 
 /// What a failed input check means for the broadcast: waiting while
@@ -310,22 +364,27 @@ fn is_busy(error: &rusqlite::Error) -> bool {
     )
 }
 
-/// Whether a refusal pending on `accounts` is only private recovery catching
-/// up with the wallet's latest block: private queries are on, so recovery
-/// runs, the policy requires it, and no owning account is held. The
-/// library decides the input and ledger conditions in the read that refused;
-/// a hold lives only in this process.
+/// Whether a refusal pending on `accounts` is only the wallet catching up
+/// with its latest block. Under a public policy that is always the spend
+/// search, which every sync runs. Under a private policy it is private
+/// recovery, which runs only while private queries are on and no owning
+/// account is held. The library decides the input and ledger conditions in
+/// the read that refused; a hold lives only in this process.
 fn catching_up(
     accounts: &[AccountUuid],
     db_path: &str,
     network: WalletNetwork,
     mode: TransparentLedgerMode,
 ) -> bool {
-    mode == TransparentLedgerMode::PrivateRequired
-        && private_queries_active(db_path, network)
-        && accounts
-            .iter()
-            .all(|owner| recovery_hold(db_path, *owner).is_none())
+    match mode {
+        TransparentLedgerMode::Public => true,
+        TransparentLedgerMode::PrivateRequired => {
+            private_queries_active(db_path, network)
+                && accounts
+                    .iter()
+                    .all(|owner| recovery_hold(db_path, *owner).is_none())
+        }
+    }
 }
 
 #[cfg(test)]

@@ -699,6 +699,91 @@ async fn a_transaction_that_expires_while_waiting_to_submit_is_not_sent() {
     handle.abort();
 }
 
+/// A block that lands after the input check but before submission could hold
+/// a spend of the input, so the inputs are checked again at the tip read as
+/// the request leaves. Nothing is sent, the signatures are kept, and they go
+/// out once the spend search has seen the input at that block.
+#[tokio::test]
+async fn an_input_not_yet_seen_at_the_submission_tip_is_not_sent() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let (url, service, handle) = server(206, 0).await;
+    *service.next_tips.lock().unwrap() = vec![205];
+    let Err(error) = wallet.recover(&url).await else {
+        panic!("an input not seen at the submission tip must not be sent");
+    };
+    assert_eq!(error.code, Some(FailureCode::RetryAfterRecovery), "{error}");
+    assert_eq!(*service.calls.lock().unwrap(), ["tip", "tip"]);
+    assert!(service.submitted.lock().unwrap().is_empty());
+
+    open_wallet_raw_conn_with_timeout(&wallet.path, WALLET_DB_BUSY_TIMEOUT)
+        .unwrap()
+        .execute(
+            "UPDATE transparent_received_outputs SET max_observed_unspent_height = 206",
+            [],
+        )
+        .unwrap();
+    wallet.recover(&url).await.unwrap();
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone()]
+    );
+    handle.abort();
+}
+
+/// Nothing was sent, so cancelling instead of retrying frees the input.
+#[tokio::test]
+async fn cancelling_after_an_unsent_refusal_frees_the_input() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let proposal = SignedProposal::new(&wallet);
+    let (url, service, handle) = server(206, 0).await;
+    *service.next_tips.lock().unwrap() = vec![205];
+    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
+        panic!("an input not seen at the submission tip must not be sent");
+    };
+    assert_eq!(error.code, Some(FailureCode::RetryAfterRecovery), "{error}");
+    assert!(service.submitted.lock().unwrap().is_empty());
+    proposal.assert_retained(&wallet, true);
+
+    crate::wallet::sync::discard_proposal(proposal.id, &proposal.flow).unwrap();
+    proposal.assert_retained(&wallet, false);
+    handle.abort();
+}
+
+/// A second submission of a proposal whose first is still running must not
+/// release the inputs the first is spending.
+#[tokio::test]
+async fn a_second_submission_leaves_the_first_ones_inputs_locked() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let proposal = SignedProposal::new(&wallet);
+    // Never answers, so the first submission stays open.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let silent_url = format!("http://{}", silent.local_addr().unwrap());
+    let mut first = Box::pin(proposal.recover_batch(&wallet, &silent_url));
+    let wait = std::time::Duration::from_millis(200);
+    assert!(tokio::time::timeout(wait, &mut first).await.is_err());
+
+    // The transaction has expired at this tip, which releases its inputs.
+    let (url, service, handle) = server(1_000, 0).await;
+    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
+        panic!("only one submission may own the proposal");
+    };
+    assert!(error.message.contains("already in progress"), "{error}");
+    assert!(service.calls.lock().unwrap().is_empty());
+    proposal.assert_retained(&wallet, true);
+
+    drop(first);
+    let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+    assert_eq!(result.status, "expired");
+    proposal.assert_retained(&wallet, false);
+    handle.abort();
+}
+
 #[tokio::test]
 async fn partially_mined_batch_preserves_count_and_mined_row() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
@@ -1610,12 +1695,14 @@ fn funding_spendable_at(
         },
         CoinbaseFilter, InputSource,
     };
+    // This checks the spend's hold on the input, not observation freshness.
     let db = crate::wallet::db::open_wallet_db_with_timeout(
         &wallet.path,
         WalletNetwork::Regtest,
         WALLET_DB_BUSY_TIMEOUT,
     )
-    .unwrap();
+    .unwrap()
+    .with_public_input_freshness(false);
     // The signed transaction pays the same address, so match the outpoint.
     let funding = OutPoint::new([1; 32], 0);
     db.get_spendable_transparent_outputs(
