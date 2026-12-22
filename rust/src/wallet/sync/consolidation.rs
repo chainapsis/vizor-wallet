@@ -1258,9 +1258,38 @@ struct StoredKeystoneConsolidationRound {
     account_uuid: String,
     lock_owner: LockOwner,
     all_input_refs: Vec<OutputRef>,
+    reserved_remaining_spendable: u32,
     prior_pending_outputs_count: u32,
     effective_target_notes_max: u32,
     entries: Vec<StoredKeystoneConsolidationEntry>,
+}
+
+impl StoredKeystoneConsolidationRound {
+    fn projected_note_count(
+        &self,
+        remaining_spendable: u32,
+        persist_prefix_len: usize,
+    ) -> Result<u32, String> {
+        // The reservation excluded every input. Unsent batches release theirs
+        // before the fresh read, so these inputs cannot represent confirmations.
+        let expected_spendable = self.entries[persist_prefix_len..]
+            .iter()
+            .try_fold(self.reserved_remaining_spendable, |count, entry| {
+                count.checked_add(entry.inputs_count)
+            })
+            .ok_or("Remaining spendable note count overflow")?;
+        // As in HardwareConsolidationProgress.pendingFor, a prior output that
+        // became spendable during signing already appears in the fresh count.
+        let newly_spendable = remaining_spendable.saturating_sub(expected_spendable);
+        let still_pending = self
+            .prior_pending_outputs_count
+            .saturating_sub(newly_spendable);
+        let persisted_count = to_u32(persist_prefix_len, "Persisted batch count")?;
+        remaining_spendable
+            .checked_add(still_pending)
+            .and_then(|v| v.checked_add(persisted_count))
+            .ok_or_else(|| "Projected confirmed note count overflow".to_string())
+    }
 }
 
 fn keystone_consolidation_rounds() -> &'static Mutex<HashMap<String, KeystoneRoundSlot>> {
@@ -1935,6 +1964,7 @@ fn prepare_keystone_consolidation_round_at_live_tip(
             account_uuid: account_id.expose_uuid().to_string(),
             lock_owner,
             all_input_refs: all_input_refs.clone(),
+            reserved_remaining_spendable: remaining_spendable_note_count,
             prior_pending_outputs_count,
             effective_target_notes_max,
             entries: stored_entries,
@@ -2473,11 +2503,8 @@ pub(crate) async fn complete_keystone_consolidation_round(
                 marginal_fee_zatoshi,
             )
             .is_some();
-            let persisted_count = to_u32(persist_prefix_len, "Persisted batch count")?;
-            let projected_confirmed = remaining_spendable
-                .checked_add(round.prior_pending_outputs_count)
-                .and_then(|v| v.checked_add(persisted_count))
-                .ok_or("Projected confirmed note count overflow")?;
+            let projected_confirmed =
+                round.projected_note_count(remaining_spendable, persist_prefix_len)?;
             let needs_more =
                 projected_confirmed > round.effective_target_notes_max && has_next_batch;
             let needs_more_after_confirmation =
@@ -3148,6 +3175,53 @@ mod tests {
         assert!(v6_64_cbor <= ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES);
         assert!(v6_64_res <= crate::wallet::keystone::ZCASH_SIGN_BATCH_MAX_RESOLVED_TOTAL_BYTES);
         assert_eq!(v6_64_sigs, 64);
+    }
+
+    #[test]
+    fn keystone_projection_counts_confirmed_prior_outputs_once() {
+        // The first four transactions consume 64 of 149 Ironwood notes.
+        // The second round starts before any of their four outputs confirm.
+        let net = WalletNetwork::Regtest;
+        let (_dir, path, account, _, _) = seed_regtest_wallet(
+            &[],
+            &[100_000; 85],
+            Some(crate::wallet::keys::HardwareSignerKind::Keystone),
+        );
+        let request = prepare_keystone_consolidation_round_at_live_tip(
+            &path,
+            net,
+            &account,
+            regtest_network(15),
+            4,
+            Some(32),
+            400,
+        )
+        .unwrap();
+        assert_eq!(request.batch_count, 4);
+        assert_eq!(request.remaining_spendable_note_count, 21);
+        assert!(!request.needs_more_rounds);
+        let round = keystone_consolidation_rounds()
+            .lock()
+            .unwrap()
+            .get(&request.request_id)
+            .unwrap()
+            .round
+            .clone();
+        discard_keystone_consolidation_round(&request.request_id).unwrap();
+
+        // No, some or all prior outputs can confirm during signing.
+        for confirmed in 0..=4 {
+            let projected = round.projected_note_count(21 + confirmed, 4).unwrap();
+            assert_eq!(projected, 29);
+            assert!(projected <= round.effective_target_notes_max);
+            // A partial broadcast also returns 16 unsubmitted inputs.
+            let partial = round.projected_note_count(37 + confirmed, 3).unwrap();
+            assert_eq!(partial, 44);
+            assert!(partial > round.effective_target_notes_max);
+        }
+        // Only four prior outputs can be removed from the pending count.
+        assert_eq!(round.projected_note_count(30, 4).unwrap(), 34);
+        assert_eq!(round.projected_note_count(85, 0).unwrap(), 89);
     }
 
     #[test]
