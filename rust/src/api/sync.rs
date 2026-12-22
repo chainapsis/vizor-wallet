@@ -3419,8 +3419,12 @@ pub fn get_ledger_shielding_progress(
 ) -> Result<LedgerShieldingProgress, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let progress =
-            wallet_sync::get_ledger_shielding_progress(&db_path, network, &account_uuid)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let progress = rt.block_on(wallet_sync::get_ledger_shielding_progress(
+            &db_path,
+            network,
+            &account_uuid,
+        ))?;
         Ok(LedgerShieldingProgress {
             input_count: progress.input_count,
             input_limit: progress.input_limit,

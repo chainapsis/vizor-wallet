@@ -1623,11 +1623,14 @@ pub(crate) struct LedgerShieldingProgress {
     pub below_threshold: bool,
 }
 
-pub(crate) fn get_ledger_shielding_progress(
+/// Reads the account's shielding progress, once [`await_shieldable_coins`]
+/// lets it: coins that only wait for a check must not read as none left.
+pub(crate) async fn get_ledger_shielding_progress(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
 ) -> Result<LedgerShieldingProgress, String> {
+    await_shieldable_coins(db_path, network, account_uuid).await?;
     let mut db = open_wallet_db_for_read(db_path, network)?;
     let id = parse_account_uuid(account_uuid)?;
     if !sync_engine::ledger_discovery::is_ready(db_path, network, id)? {
