@@ -145,6 +145,9 @@ class _MobileTransactionStatusScreenState
   bool get _isShielding =>
       (receiptTransaction?.txKind ?? widget.args.txKind) == 'shielded';
 
+  bool get _isConsolidation =>
+      (receiptTransaction?.txKind ?? widget.args.txKind) == 'consolidation';
+
   bool get _isMigration =>
       (receiptTransaction?.txKind ?? widget.args.txKind) == 'migration';
 
@@ -191,6 +194,13 @@ class _MobileTransactionStatusScreenState
         _TxPhase.pending => context.l10n.commonShielding,
         _TxPhase.succeeded => context.l10n.activityTitleShielded,
         _TxPhase.failed => context.l10n.activityTitleShieldingFailed,
+      };
+    }
+    if (_isConsolidation) {
+      return switch (_phase) {
+        _TxPhase.pending => context.l10n.sendConsolidateStatusInProgress,
+        _TxPhase.succeeded => context.l10n.activityTitleConsolidated,
+        _TxPhase.failed => context.l10n.sendConsolidateStatusFailed,
       };
     }
     if (_isMigration) {
@@ -597,7 +607,7 @@ class _MobileTransactionStatusScreenState
               text: l10n.activityBalanceIronwood,
             ),
           )
-        : _isShielding
+        : _isShielding || _isConsolidation
         ? _ListRow(
             label: l10n.commonTo,
             value: _ValueWithIcon(
@@ -640,7 +650,11 @@ class _MobileTransactionStatusScreenState
         ? null
         : receivedSpendableWaitFor(
             tx,
-            ref.watch(activeReceivedSpendableWaitsProvider),
+            ref.watch(
+              tx.txKind == 'consolidation'
+                  ? activeConsolidationWaitsProvider
+                  : activeReceivedSpendableWaitsProvider,
+            ),
           );
     final leadingRows = <Widget>[
       // The status heads the card, in the same two columns as its rows.

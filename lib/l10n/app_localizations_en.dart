@@ -608,6 +608,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activitySwapTitle => 'Swap';
 
   @override
+  String get activityTitleConsolidated => 'Notes consolidated';
+
+  @override
+  String get activityTitleConsolidatingVerb => 'Consolidating notes';
+
+  @override
   String get activityTitleMigrated => 'Migrated to Ironwood';
 
   @override
@@ -2474,7 +2480,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
+      'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
 
   @override
   String get homeShieldingBalance => 'Shielding your balance…';
@@ -2483,6 +2489,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return 'Transparent: $balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp =>
+      'Shield is unavailable while Vizor checks that these funds are still unspent.';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -9362,7 +9372,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String sendConsolidateConfirmGuidance(int confirmations) {
-    return 'Consolidated funds need $confirmations confirmations (~4 minutes) before you can send this payment.';
+    return 'Wait for $confirmations confirmations before spending the consolidated funds.';
   }
 
   @override
@@ -9427,18 +9437,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
     String _temp0 = intl.Intl.pluralLogic(
-      notesCount,
-      locale: localeName,
-      other: '$notesCount notes',
-      one: '1 note',
-    );
-    String _temp1 = intl.Intl.pluralLogic(
       txCount,
       locale: localeName,
       other: '$txCount transactions',
       one: '1 transaction',
     );
-    return 'Consolidated $_temp0 in $_temp1, but the latest broadcast could not be confirmed. Consolidation paused so no further transactions are queued.';
+    String _temp1 = intl.Intl.pluralLogic(
+      notesCount,
+      locale: localeName,
+      other: '$notesCount notes',
+      one: '1 note',
+    );
+    return 'Created $_temp0 for $_temp1. Consolidation paused while the last transaction is pending.';
   }
 
   @override
@@ -9510,10 +9520,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sendConsolidateErrorNoEligibleNotes =>
       'No eligible notes are left to consolidate right now.';
-
-  @override
-  String get sendConsolidateErrorRejected =>
-      'A consolidation transaction was rejected by the network. Sync your wallet and try again.';
 
   @override
   String get sendConsolidateGotIt => 'Got it';
@@ -9631,7 +9637,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidatePendingGuidance =>
-      'Check your connection and wait for sync to confirm or retry the pending transaction.';
+      'The wallet will retry automatically. Check Activity before starting another consolidation.';
 
   @override
   String sendConsolidateProgressBatch(int current, int total) {

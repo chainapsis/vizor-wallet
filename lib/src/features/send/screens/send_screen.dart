@@ -20,6 +20,7 @@ import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_desktop_shell.dart';
 import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/app_main_sidebar.dart';
+import '../../../core/navigation/external_action_guard_provider.dart';
 import '../../../core/privacy/privacy_mask.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../core/theme/app_theme.dart';
@@ -247,7 +248,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
   bool _messageExpanded = false;
   bool _contactPickerOpen = false;
   String? _error;
-  TxLimitExceededInfo? _txLimitExceeded;
+  TxLimitExceededInfo? _blockedPayment;
+  HardwareConsolidationProgress? _hardwareProgress;
+
+  TxLimitExceededInfo? get _txLimitExceeded => _blockedPayment;
+  set _txLimitExceeded(TxLimitExceededInfo? value) {
+    _blockedPayment = value;
+    _hardwareProgress = null;
+  }
+
   bool _isConsolidationModalOpen = false;
   String _addressType = '';
   String? _texAddress;
@@ -449,6 +458,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     // balance, so leave it alone, as the mobile screen does.
     if (!_isSending &&
         !_isConsolidationModalOpen &&
+        _hardwareProgress == null &&
         (oldWidget.poolBalances != widget.poolBalances ||
             oldWidget.spendableBalance != widget.spendableBalance ||
             oldWidget.displaySpendableBalance !=
@@ -1334,6 +1344,19 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final accountUuid = widget.activeAccountUuid;
     if (accountUuid == null || !mounted) return;
     _isConsolidationModalOpen = true;
+    final lease = ref.read(externalActionGuardProvider.notifier).acquire();
+    try {
+      await _runConsolidation(limitInfo, accountUuid);
+    } finally {
+      _isConsolidationModalOpen = false;
+      lease.release();
+    }
+  }
+
+  Future<void> _runConsolidation(
+    TxLimitExceededInfo limitInfo,
+    String accountUuid,
+  ) async {
     final syncNotifier = ref.read(syncProvider.notifier);
     final hardwareSignerKind = ref
         .read(accountProvider.notifier)
@@ -1341,45 +1364,42 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     final isLedger = hardwareSignerKind == HardwareSignerKind.ledger;
     SendReviewArgs? hardwareReviewArgs;
 
-    late final ConsolidateNotesModalOutcome outcome;
-    try {
-      outcome = await showConsolidateNotesModal(
-        context: context,
-        accountUuid: accountUuid,
-        limitInfo: limitInfo,
-        hardwareSignerKind: hardwareSignerKind,
-        onStartHardwareBatch: isLedger
-            ? ({
-                required proposal,
-                required sendFlowId,
-                required ownUnifiedAddress,
-                required targetNotesMax,
-                required priorPendingOutputsCount,
-              }) async {
-                hardwareReviewArgs = SendReviewArgs(
-                  proposalId: proposal.proposalId,
-                  sendFlowId: sendFlowId,
-                  proposalAccountUuid: accountUuid,
-                  address: ownUnifiedAddress,
-                  addressType: 'unified',
-                  amountZatoshi: proposal.outputZatoshi,
-                  feeZatoshi: proposal.feeZatoshi,
-                  needsSaplingParams: false,
-                  flowKind: SendFlowKind.consolidation,
-                  consolidationTargetNotesMax: targetNotesMax,
-                  consolidationPriorPendingOutputsCount:
-                      priorPendingOutputsCount,
-                  consolidationNeedsMoreBatches: proposal.needsMoreBatches,
-                  consolidationNeedsMoreAfterConfirmation:
-                      proposal.needsMoreAfterConfirmation,
-                );
-                return const ConsolidateNotesHardwareBatchResult.handedOff();
-              }
-            : null,
-      );
-    } finally {
-      _isConsolidationModalOpen = false;
-    }
+    var outcome = await showConsolidateNotesModal(
+      context: context,
+      accountUuid: accountUuid,
+      limitInfo: limitInfo,
+      progress: _hardwareProgress,
+      hardwareSignerKind: hardwareSignerKind,
+      onStartHardwareBatch: isLedger
+          ? ({
+              required proposal,
+              required sendFlowId,
+              required ownUnifiedAddress,
+              required targetNotesMax,
+              required priorPendingOutputsCount,
+            }) async {
+              hardwareReviewArgs = SendReviewArgs(
+                proposalId: proposal.proposalId,
+                sendFlowId: sendFlowId,
+                proposalAccountUuid: accountUuid,
+                address: ownUnifiedAddress,
+                addressType: 'unified',
+                amountZatoshi: proposal.outputZatoshi,
+                feeZatoshi: proposal.feeZatoshi,
+                needsSaplingParams: false,
+                flowKind: SendFlowKind.consolidation,
+                consolidationTargetNotesMax: targetNotesMax,
+                consolidationRemainingSpendable:
+                    proposal.remainingSpendableNoteCount,
+                consolidationPriorPendingOutputsCount: priorPendingOutputsCount,
+                consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+                consolidationNeedsMoreAfterConfirmation:
+                    proposal.needsMoreAfterConfirmation,
+              );
+              return const ConsolidateNotesHardwareBatchResult.handedOff();
+            }
+          : null,
+    );
 
     if (outcome == ConsolidateNotesModalOutcome.handedOffToHardware &&
         hardwareReviewArgs != null) {
@@ -1395,14 +1415,56 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
         return;
       }
       ref.read(sendStatusRoutePayloadProvider.notifier).retain(reviewArgs);
-      await context.push(
+      final result = await context.push<ConsolidationReviewResult>(
         sendReviewRouteLocation(reviewArgs.sendFlowId),
         extra: reviewArgs,
       );
-      return;
+      if (!mounted || result == null) return;
+      final signed = result.args;
+      if (result.phase == SendBroadcastPhase.pendingBroadcast) {
+        outcome = ConsolidateNotesModalOutcome.pendingBroadcast;
+      } else if (result.phase == SendBroadcastPhase.succeeded) {
+        if (signed.consolidationNeedsMoreBatches) {
+          setState(() {
+            _hardwareProgress = HardwareConsolidationProgress(
+              targetNotesMax: signed.consolidationTargetNotesMax!,
+              remainingSpendable: signed.consolidationRemainingSpendable!,
+              pendingOutputs: signed.consolidationPriorPendingOutputsCount + 1,
+            );
+            _error = context.l10n.sendConsolidateStatusMoreBatchesNotice;
+          });
+          return;
+        }
+        outcome = ConsolidateNotesModalOutcome.completed;
+      } else {
+        return;
+      }
     }
 
     if (!mounted) return;
+    if (outcome == ConsolidateNotesModalOutcome.requote) {
+      setState(() {
+        _txLimitExceeded = null;
+        _error = null;
+      });
+      if (_isMaxMode) {
+        _scheduleMaxEstimate(immediate: true);
+      } else {
+        unawaited(_validateAmount());
+      }
+      return;
+    }
+    if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+      setState(() {
+        _txLimitExceeded = null;
+        _isMaxMode = false;
+        _maxQuote = null;
+        _isResolvingMax = false;
+        _amountError = null;
+        _error = context.l10n.sendConsolidatePendingGuidance;
+      });
+      return;
+    }
     if (outcome == ConsolidateNotesModalOutcome.completed) {
       if (_isMaxMode) {
         // Do not immediately recompute Send Max against the temporarily

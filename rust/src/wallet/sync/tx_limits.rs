@@ -1028,6 +1028,13 @@ mod tests {
         assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=33:actions_max=32:"));
         assert!(validate_proposal_limits(&proposal(net, 40, 32, 0, 0, true), net, mobile).is_ok());
 
+        // Even an eligible pair cannot rescue an oversized Sapling component.
+        for (orchard, ironwood) in [(2, 0), (0, 2)] {
+            let oversized = proposal(net, 100, orchard, ironwood, 31, false);
+            let err = validate_proposal_limits(&oversized, net, mobile).unwrap_err();
+            assert!(err.contains(":consolidatable=false "), "{err}");
+        }
+
         // Sapling-only limit violation (31 spends + 2 padded outputs = 33) is non-consolidatable in v1.
         let err = validate_proposal_limits(&proposal(net, 100, 0, 0, 31, false), net, mobile).unwrap_err();
         assert!(err.starts_with("TX_LIMIT_EXCEEDED:actions_required=33:actions_max=32:") && err.contains(":consolidatable=false "));

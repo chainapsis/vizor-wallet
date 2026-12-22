@@ -335,6 +335,21 @@ pub(super) fn mark_retain_until_expiry(db_path: &str, owner: LockOwner) -> Resul
     Ok(())
 }
 
+/// Undoes [`mark_retain_until_expiry`] for a proposal outside the outbox whose
+/// submission never started, so cancelling releases its inputs again.
+pub(super) fn clear_unsent_broadcast(db_path: &str, owner: LockOwner) -> Result<(), String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    conn.execute(
+        &format!(
+            "UPDATE {TABLE} SET retain_until_expiry = 0, phase = 'session'
+             WHERE owner = ?1 AND phase = 'broadcast'"
+        ),
+        params![owner.as_bytes().as_slice()],
+    )
+    .map_err(|e| format!("Clear unsent broadcast reservation: {e}"))?;
+    Ok(())
+}
+
 /// Caller holds the wallet write lock and the same SQLite transaction that
 /// inserts the signed outbox row. A stale PCZT cannot resurrect a released owner.
 pub(crate) fn checkpoint_owner(

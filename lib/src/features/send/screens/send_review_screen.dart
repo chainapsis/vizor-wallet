@@ -320,7 +320,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       sendStatusRouteLocation(_reviewArgs.sendFlowId),
       extra: _reviewArgs,
     );
-    if (!mounted || result is! LedgerReviewReturn) return;
+    if (!mounted) return;
+    if (result is! LedgerReviewReturn) {
+      if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+        _handoffToHardware = true;
+        _returnConsolidationResult(result);
+      }
+      return;
+    }
     _externalActionLease ??= _externalActionGuard.acquire();
     // Status already discarded this handle and refreshed the locked inputs.
     _discardFuture = Future.value(true);
@@ -765,10 +772,45 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     );
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
     if (!mounted) return;
-    context.go(
-      sendStatusRouteLocation(_reviewArgs.sendFlowId),
-      extra: statusArgs,
-    );
+    await _openHardwareStatus(statusArgs);
+  }
+
+  Future<void> _openHardwareStatus(Object statusArgs) async {
+    final location = sendStatusRouteLocation(_reviewArgs.sendFlowId);
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+      // Preserve the composer below review. Once status owns this proposal,
+      // never return the user to a review that could submit it again.
+      final result = await context.push<Object?>(location, extra: statusArgs);
+      _returnConsolidationResult(result);
+    } else if (widget.vaultReview != null) {
+      unawaited(context.push<void>(location, extra: statusArgs));
+    } else {
+      context.go(location, extra: statusArgs);
+    }
+  }
+
+  void _returnConsolidationResult(Object? result) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (context.canPop()) {
+      context.pop((
+        args: _reviewArgs,
+        phase: result is SendBroadcastPhase
+            ? result
+            : SendBroadcastPhase.failed,
+      ));
+    } else {
+      context.go('/send');
+    }
+  }
+
+  void _returnToSend() {
+    ref.read(sendStatusRoutePayloadProvider.notifier).clear();
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation &&
+        context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/send');
+    }
   }
 
   Future<void> _dismissLedgerSigningModal() async {
@@ -833,12 +875,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       return;
     }
     _ledgerAttemptGeneration++;
-    unawaited(
-      _leaveReview(() {
-        ref.read(sendStatusRoutePayloadProvider.notifier).clear();
-        context.go('/send');
-      }),
-    );
+    unawaited(_leaveReview(_returnToSend));
   }
 
   void _handleLedgerRecoveryAction() {
@@ -882,16 +919,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   void _handleCancel() => unawaited(
     _leaveReview(
-      () => _reviewArgs.fromVault
-          ? returnToQuantumSafeStorage(context)
-          : context.go(switch (_reviewArgs.flowKind) {
-              SendFlowKind.donation => '/donation',
-              SendFlowKind.quantumSafeMoveIn ||
-              SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
-                _reviewArgs.flowKind,
-              ),
-              SendFlowKind.send || SendFlowKind.consolidation => '/send',
-            }),
+      _reviewArgs.flowKind == SendFlowKind.consolidation
+          ? _returnToSend
+          : () => _reviewArgs.fromVault
+                ? returnToQuantumSafeStorage(context)
+                : context.go(switch (_reviewArgs.flowKind) {
+                    SendFlowKind.donation => '/donation',
+                    SendFlowKind.quantumSafeMoveIn ||
+                    SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
+                      _reviewArgs.flowKind,
+                    ),
+                    SendFlowKind.send || SendFlowKind.consolidation => '/send',
+                  }),
     ),
   );
 
@@ -1152,6 +1191,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       return;
     }
+    // A previous batch can confirm while signing. On retry let the composer
+    // reconcile those outputs against a fresh spendable count before reserving.
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation &&
+        _reviewArgs.consolidationPriorPendingOutputsCount > 0 &&
+        context.canPop()) {
+      _returnToSend();
+      return;
+    }
     if (widget.onCancelled case final onCancelled?) {
       // A cancelled Vault move must be recreated by the Vault, never by
       // ordinary Send with a different funding selection.
@@ -1261,6 +1308,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       needsSaplingParams: false,
       flowKind: SendFlowKind.consolidation,
       consolidationTargetNotesMax: previous.consolidationTargetNotesMax,
+      consolidationRemainingSpendable: proposal.remainingSpendableNoteCount,
       consolidationPriorPendingOutputsCount:
           previous.consolidationPriorPendingOutputsCount,
       consolidationNeedsMoreBatches: proposal.needsMoreBatches,
@@ -1372,12 +1420,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       pcztWithSignatures: List<List<int>>.of(_keystoneSignatures),
     );
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
-    final location = sendStatusRouteLocation(_reviewArgs.sendFlowId);
-    if (widget.vaultReview != null) {
-      unawaited(context.push<void>(location, extra: statusArgs));
-    } else {
-      context.go(location, extra: statusArgs);
-    }
+    await _openHardwareStatus(statusArgs);
   }
 
   List<Widget> _keystoneOverlays(KeystoneSigningModalPhase? keystonePhase) => [
@@ -1488,7 +1531,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         : 0;
     final backToVault = _reviewArgs.fromVault && !context.canPop();
     void goBack() {
-      if (backToVault) {
+      if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+        _returnToSend();
+      } else if (backToVault) {
         returnToQuantumSafeStorage(context);
       } else {
         backTarget.navigate(context);

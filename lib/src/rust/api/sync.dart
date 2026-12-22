@@ -3995,11 +3995,16 @@ class ShieldTransparentStatus {
   final BigInt shieldedZatoshi;
   final String reason;
 
+  /// Shielding waits only for the wallet to observe its transparent coins
+  /// unspent through the latest block; a later sync restores it.
+  final bool catchingUp;
+
   const ShieldTransparentStatus({
     required this.canShield,
     required this.feeZatoshi,
     required this.shieldedZatoshi,
     required this.reason,
+    required this.catchingUp,
   });
 
   @override
@@ -4007,7 +4012,8 @@ class ShieldTransparentStatus {
       canShield.hashCode ^
       feeZatoshi.hashCode ^
       shieldedZatoshi.hashCode ^
-      reason.hashCode;
+      reason.hashCode ^
+      catchingUp.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -4017,7 +4023,8 @@ class ShieldTransparentStatus {
           canShield == other.canShield &&
           feeZatoshi == other.feeZatoshi &&
           shieldedZatoshi == other.shieldedZatoshi &&
-          reason == other.reason;
+          reason == other.reason &&
+          catchingUp == other.catchingUp;
 }
 
 class StoreAndBroadcastPcztsResult {

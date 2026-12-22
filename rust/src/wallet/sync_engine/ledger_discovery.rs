@@ -18,7 +18,6 @@ use zcash_keys::keys::{
     transparent::gap_limits::GapLimits, ReceiverRequirement::*, UnifiedAddressRequest,
 };
 use zcash_primitives::block::BlockHash;
-use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::{BlockHeight, BranchId};
 
 use super::enhancement::EnhancementPolicy;
@@ -758,7 +757,7 @@ async fn store_history(
             .ok()
             .filter(|h| *h > 0 && *h <= tip)
             .ok_or_else(|| SyncError::parse("Ledger history returned an invalid mined height"))?;
-        let tx = Transaction::read(
+        let tx = zcash_client_backend::data_api::read_history_transaction(
             &raw.data[..],
             BranchId::for_height(&network, BlockHeight::from_u32(height)),
         )

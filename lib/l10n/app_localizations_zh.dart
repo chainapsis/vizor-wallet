@@ -569,6 +569,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySwapTitle => '兑换';
 
   @override
+  String get activityTitleConsolidated => '笔记已合并';
+
+  @override
+  String get activityTitleConsolidatingVerb => '正在合并笔记';
+
+  @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override
@@ -2356,7 +2362,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      '私密恢复正在同步最新区块。请稍后重试，Keystone 签名已保留。';
+      'Vizor 正在同步最新区块。请稍后重试，Keystone 签名已保留。';
 
   @override
   String get homeShieldingBalance => '正在转为隐私余额…';
@@ -2365,6 +2371,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return '公开：$balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp => 'Vizor 确认这些资金尚未被花费期间，暂时无法转为隐私余额。';
 
   @override
   String homeTransparentLastKnown(String amount) {
@@ -8660,7 +8669,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateConfirmGuidance(int confirmations) {
-    return '合并后的资金需要 $confirmations 次确认（约 4 分钟），之后才能发送此笔付款。';
+    return '请等待 $confirmations 次确认后再使用合并的资金。';
   }
 
   @override
@@ -8698,7 +8707,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记，但最新一笔交易广播未能确认。已暂停合并，以免继续排队发送交易。';
+    return '已为 $notesCount 条笔记创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
   }
 
   @override
@@ -8741,9 +8750,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';
-
-  @override
-  String get sendConsolidateErrorRejected => '网络拒绝了一笔合并交易。请同步钱包后再试。';
 
   @override
   String get sendConsolidateGotIt => '知道了';
@@ -8822,7 +8828,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sendConsolidatePendingGuidance => '请检查网络连接，等待同步确认或重试处理中的交易。';
+  String get sendConsolidatePendingGuidance => '钱包会自动重试。再次合并前，请先查看活动记录。';
 
   @override
   String sendConsolidateProgressBatch(int current, int total) {

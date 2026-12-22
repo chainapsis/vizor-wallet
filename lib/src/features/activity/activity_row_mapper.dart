@@ -70,6 +70,7 @@ ActivityRowData buildTransactionActivityRow({
   final isSent = kind == 'sent';
   final isShielded = kind == 'shielded';
   final isMigration = kind == 'migration';
+  final isConsolidation = kind == 'consolidation';
   final vault = VaultActivity.forTransaction(transaction);
   final isInbound = isReceived || isReceiving;
   final isPayment = isInbound || isSent;
@@ -87,7 +88,7 @@ ActivityRowData buildTransactionActivityRow({
   final replacesPool =
       showPendingEstimate &&
       isPending &&
-      (isInbound || isSent || isShielded || vault != null);
+      (isInbound || isSent || isShielded || isConsolidation || vault != null);
   final subtitle = replacesPool
       ? pendingEta?.label(l10n) ??
             pendingFallbackLabel ??
@@ -111,7 +112,12 @@ ActivityRowData buildTransactionActivityRow({
   // pending variant in the design.
   final isInFlight =
       isPending &&
-      (isInbound || isSent || isMigration || isShielded || vault != null);
+      (isInbound ||
+          isSent ||
+          isMigration ||
+          isShielded ||
+          isConsolidation ||
+          vault != null);
 
   return ActivityRowData(
     stableId: giftCardStableId ?? activityStableTransactionId(transaction),
@@ -125,6 +131,12 @@ ActivityRowData buildTransactionActivityRow({
           )
         : vault != null
         ? vault.title(l10n, failed: isFailed, pending: isPending)
+        : isConsolidation
+        ? isFailed
+              ? l10n.sendConsolidateStatusFailed
+              : isPending
+              ? _pendingTxTitle(l10n.activityTitleConsolidatingVerb)
+              : l10n.activityTitleConsolidated
         : isFailed && (isSent || isMigration)
         ? isMigration
               ? l10n.activityTitleMigrationFailed
@@ -159,7 +171,8 @@ ActivityRowData buildTransactionActivityRow({
         amount: amount,
         signedAmount: signedAmount,
         isFailed: isFailed,
-        isUnsignedAmount: isShielded || isMigration || vault != null,
+        isUnsignedAmount:
+            isShielded || isMigration || isConsolidation || vault != null,
         kind: kind,
         privacyModeEnabled: privacyModeEnabled,
       ),
@@ -339,6 +352,7 @@ String _txIcon(String kind, {required bool isPending}) {
       'received' ||
       'sent' ||
       'migration' ||
+      'consolidation' ||
       'vault_deposit' ||
       'vault_withdrawal' ||
       'shielded' => AppIcons.loader,
@@ -355,6 +369,7 @@ String activityKindIconName(String kind) => switch (kind) {
   'sent' => AppIcons.plane,
   'shielded' => AppIcons.shieldKeyhole,
   'migration' => AppIcons.migrationFast,
+  'consolidation' => AppIcons.coins,
   'vault_deposit' || 'vault_withdrawal' => AppIcons.postQuantum,
   _ => AppIcons.history,
 };

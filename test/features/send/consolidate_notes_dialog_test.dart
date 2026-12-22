@@ -119,7 +119,7 @@ Future<void> _pumpDialog(
 
 void main() {
   group('ConsolidateNotesDialog', () {
-    testWidgets('software flow confirms, shows batch progress, and reaches 3-confirmation completion', (tester) async {
+    testWidgets('software flow confirms, shows batch progress, and reaches 2-confirmation completion', (tester) async {
       var calls = 0;
       ConsolidateNotesModalOutcome? outcome;
       final batch1 = Completer<rust_sync.ConsolidationBatchResult>();
@@ -157,7 +157,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Waiting for confirmation'), findsOneWidget);
       expect(
-        find.text('Consolidated 32 notes in 2 transactions. Wait for 3 confirmations, then review and send your payment.'),
+        find.text('Consolidated 32 notes in 2 transactions. Wait for 2 confirmations, then review and send your payment.'),
         findsOneWidget,
       );
 
@@ -365,7 +365,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Waiting for confirmation'), findsOneWidget);
       expect(
-        find.text('Consolidated 48 notes in 3 transactions. Wait for 3 confirmations, then review and send your payment.'),
+        find.text('Consolidated 48 notes in 3 transactions. Wait for 2 confirmations, then review and send your payment.'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
@@ -413,10 +413,12 @@ void main() {
       expect(discardedIds, ['req-clean-1', 'req-clean-2']);
     });
 
-    testWidgets('surfaces broadcast rejection and partial failure error states', (tester) async {
+    testWidgets('pauses on rejected broadcasts and distinguishes partial failures', (tester) async {
       var rejCalls = 0;
+      ConsolidateNotesModalOutcome? pending;
       await _pumpDialog(
         tester,
+        onClose: (value) => pending = value,
         service: _service(
           loadStatus: ({required accountUuid, int? requiredActionReduction}) async => _status(batchesNeededCount: 3),
           executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
@@ -430,9 +432,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
       await tester.pumpAndSettle();
       expect(rejCalls, 1);
-      expect(find.text('Consolidation failed'), findsOneWidget);
-      expect(find.textContaining('rejected'), findsOneWidget);
-      expect(find.textContaining('will retry automatically'), findsNothing);
+      expect(find.text('Consolidation paused'), findsOneWidget);
+      expect(find.textContaining('will retry automatically'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
+      await tester.pump();
+      expect(pending, ConsolidateNotesModalOutcome.pendingBroadcast);
 
       var partCalls = 0;
       ConsolidateNotesModalOutcome? outcome;
@@ -492,7 +496,7 @@ void main() {
 
       expect(find.text('More consolidation needed'), findsOneWidget);
       expect(
-        find.text('Consolidated 16 notes in 1 transaction. Wait for 3 confirmations, then consolidate the remaining notes before sending.'),
+        find.text('Consolidated 16 notes in 1 transaction. Wait for 2 confirmations, then consolidate the remaining notes before sending.'),
         findsOneWidget,
       );
     });
@@ -540,7 +544,7 @@ void main() {
 
       expect(find.text('More consolidation needed'), findsOneWidget);
       expect(
-        find.text('Consolidated 32 notes in 2 transactions. Wait for 3 confirmations, then consolidate the remaining notes before sending.'),
+        find.text('Consolidated 32 notes in 2 transactions. Wait for 2 confirmations, then consolidate the remaining notes before sending.'),
         findsOneWidget,
       );
     });

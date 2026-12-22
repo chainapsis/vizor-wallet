@@ -1107,6 +1107,18 @@ abstract class AppLocalizations {
   /// **'Swap'**
   String get activitySwapTitle;
 
+  /// Activity row and receipt title for a confirmed note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes consolidated'**
+  String get activityTitleConsolidated;
+
+  /// Activity title while a note consolidation is pending. The row adds an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get activityTitleConsolidatingVerb;
+
   /// Title of an activity row or receipt for funds moved from Orchard to Ironwood.
   ///
   /// In en, this message translates to:
@@ -4280,10 +4292,10 @@ abstract class AppLocalizations {
   /// **'The shield transaction status is uncertain. Check activity before trying again.'**
   String get homeShieldStatusUncertain;
 
-  /// Message when a Keystone shield must wait for private recovery; the signature is kept for the retry.
+  /// Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry.
   ///
   /// In en, this message translates to:
-  /// **'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
+  /// **'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
   String get homeShieldWaitingForPrivateRecovery;
 
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
@@ -4297,6 +4309,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transparent: {balance}'**
   String homeTransparentBalance(String balance);
+
+  /// Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Shield is unavailable while Vizor checks that these funds are still unspent.'**
+  String get homeTransparentCatchingUp;
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///
@@ -15347,7 +15365,7 @@ abstract class AppLocalizations {
   /// Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.
   ///
   /// In en, this message translates to:
-  /// **'Consolidated funds need {confirmations} confirmations (~4 minutes) before you can send this payment.'**
+  /// **'Wait for {confirmations} confirmations before spending the consolidated funds.'**
   String sendConsolidateConfirmGuidance(int confirmations);
 
   /// Short button label and modal title telling the user to consolidate notes before sending.
@@ -15403,7 +15421,7 @@ abstract class AppLocalizations {
   /// Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.
   ///
   /// In en, this message translates to:
-  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, but the latest broadcast could not be confirmed. Consolidation paused so no further transactions are queued.'**
+  /// **'Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.'**
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount);
 
   /// Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused.
@@ -15467,12 +15485,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No eligible notes are left to consolidate right now.'**
   String get sendConsolidateErrorNoEligibleNotes;
-
-  /// Error shown when the network rejects a note consolidation transaction.
-  ///
-  /// In en, this message translates to:
-  /// **'A consolidation transaction was rejected by the network. Sync your wallet and try again.'**
-  String get sendConsolidateErrorRejected;
 
   /// Dismissal button label in the note consolidation modal when no consolidation action is available.
   ///
@@ -15597,7 +15609,7 @@ abstract class AppLocalizations {
   /// Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation.
   ///
   /// In en, this message translates to:
-  /// **'Check your connection and wait for sync to confirm or retry the pending transaction.'**
+  /// **'The wallet will retry automatically. Check Activity before starting another consolidation.'**
   String get sendConsolidatePendingGuidance;
 
   /// Progress label in the note consolidation modal showing which batch is currently running.

@@ -11,12 +11,13 @@ import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../../../rust/api/wallet.dart' as rust_wallet;
 import '../../keystone/services/keystone_qr_config.dart';
-import 'send_flow.dart' show discardSendProposal;
+import 'send_flow.dart' show discardSendProposal, runSendBroadcast;
 
 /// Prefix emitted by Rust when a transaction proposal or serialized tx
 /// exceeds shielded action or byte limits.
@@ -27,7 +28,32 @@ const kNoteConsolidationMaxBatchesCap = 32;
 
 /// Number of confirmations consolidated notes require (`TRUSTED_CONFIRMATIONS`)
 /// before they can be spent in a fresh send proposal.
-const kNoteConsolidationConfirmations = 3;
+const kNoteConsolidationConfirmations = 2;
+
+/// Progress for a single blocked payment. Every submitted batch
+/// replaces its inputs with one output, initially excluded by the wallet.
+class HardwareConsolidationProgress {
+  const HardwareConsolidationProgress({
+    required this.targetNotesMax,
+    required this.remainingSpendable,
+    required this.pendingOutputs,
+  });
+
+  final int targetNotesMax;
+  final int remainingSpendable;
+  final int pendingOutputs;
+
+  int get remainingReduction =>
+      remainingSpendable + pendingOutputs - targetNotesMax;
+
+  /// A prior output can become spendable while the signer is away. Count it
+  /// exactly once. Other changes invalidate the quote and require a new plan.
+  int? pendingFor(int spendable) {
+    final newlySpendable = spendable - remainingSpendable;
+    if (newlySpendable < 0 || newlySpendable > pendingOutputs) return null;
+    return pendingOutputs - newlySpendable;
+  }
+}
 
 /// Parsed fields from a `TX_LIMIT_EXCEEDED:...` error returned by Rust.
 class TxLimitExceededInfo {
@@ -333,6 +359,8 @@ typedef NoteConsolidationKeystoneRoundCompleter =
 typedef NoteConsolidationKeystoneRoundDiscarder =
     Future<void> Function({required String requestId});
 
+final consolidationBroadcastProvider = Provider((ref) => runSendBroadcast);
+
 final noteConsolidationServiceProvider = Provider<NoteConsolidationService>((
   ref,
 ) {
@@ -428,6 +456,9 @@ class NoteConsolidationService {
                 secretGuard.check();
                 final endpoint = ref.read(rpcEndpointFailoverProvider).current;
 
+                final observeBroadcast = ref
+                    .read(pendingActivityEvidenceProvider.notifier)
+                    .broadcastObserver(accountUuid);
                 late final rust_sync.ConsolidationBatchResult result;
                 if (Platform.isMacOS && !secretGuard.enabled) {
                   final password = ref
@@ -473,8 +504,13 @@ class NoteConsolidationService {
                   result = await resultFuture;
                 }
 
-                if (result.status != 'broadcasted' &&
-                    result.broadcastFailureKind != 'rejected' &&
+                if (!ref.mounted ||
+                    ref.read(appSecurityProvider).requiresUnlock) {
+                  return result;
+                }
+                if (result.status == 'broadcasted') {
+                  observeBroadcast(result.txid);
+                } else if (result.broadcastFailureKind != 'rejected' &&
                     result.message != null) {
                   final switched = await ref
                       .read(rpcEndpointFailoverProvider.notifier)
@@ -662,7 +698,7 @@ class NoteConsolidationService {
   Future<String> loadOwnUnifiedAddress({required String accountUuid}) =>
       _loadOwnUnifiedAddress(accountUuid: accountUuid);
 
-  Future<void> discardProposal({
+  Future<bool> discardProposal({
     required BigInt proposalId,
     required String sendFlowId,
     required String accountUuid,
@@ -677,7 +713,7 @@ class NoteConsolidationService {
         accountUuid: accountUuid,
         logContext: logContext,
       );
-      return;
+      return true;
     }
     if (syncNotifier == null) {
       throw StateError(
@@ -685,7 +721,7 @@ class NoteConsolidationService {
         'consolidation proposal.',
       );
     }
-    await discardSendProposal(
+    return discardSendProposal(
       proposalId: proposalId,
       sendFlowId: sendFlowId,
       logContext: logContext,
@@ -770,36 +806,8 @@ class NoteConsolidationService {
         }
 
         if (result.status != 'broadcasted') {
-          if (result.broadcastFailureKind == 'rejected') {
-            await _refreshAfterSend();
-            final rawMessage = result.message ?? '';
-            final txLimit = parseTxLimitExceededError(rawMessage);
-            final errorMessage = txLimit != null
-                ? friendlyTxLimitExceededMessage(l10n, txLimit)
-                : l10n.sendConsolidateErrorRejected;
-            onProgress?.call(
-              NoteConsolidationProgress(
-                phase: NoteConsolidationPhase.failed,
-                completedBatches: completed,
-                totalBatches: batchCap,
-                inputsConsolidated: inputsConsolidated,
-                txids: List<String>.unmodifiable(txids),
-                errorMessage: errorMessage,
-                hasPendingBroadcast: false,
-              ),
-            );
-            return NoteConsolidationRunResult(
-              completedBatches: completed,
-              totalBatches: batchCap,
-              inputsConsolidated: inputsConsolidated,
-              txids: List<String>.unmodifiable(txids),
-              hasPendingBroadcast: false,
-              errorMessage: errorMessage,
-            );
-          }
-
-          // Uncertain / pending broadcast: preserve progress and stop
-          // immediately rather than stacking additional unconfirmed batches.
+          // Like Send, a stored TX survives a server rejection. Sync may
+          // resubmit it, so keep its ID and stop before the next batch.
           completed += 1;
           inputsConsolidated += result.inputsConsolidatedCount;
           final trimmedTxid = result.txid.trim();

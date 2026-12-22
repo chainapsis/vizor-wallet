@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/formatting/sync_status_label.dart' show withTabularFigures;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
@@ -22,6 +23,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
+import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/account_models.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -34,6 +36,8 @@ import '../services/send_flow.dart' show newSendFlowId;
 /// Result returned when the Consolidate notes modal closes.
 enum ConsolidateNotesModalOutcome {
   cancelled,
+  requote,
+  pendingBroadcast,
   completed,
   handedOffToHardware,
 }
@@ -95,6 +99,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
   required String accountUuid,
   required TxLimitExceededInfo limitInfo,
   HardwareSignerKind? hardwareSignerKind,
+  HardwareConsolidationProgress? progress,
   NoteConsolidationService? service,
   ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch,
   ConsolidateNotesKeystoneBatchScanner? onScanKeystoneBatchResponse,
@@ -109,6 +114,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
         accountUuid: accountUuid,
         limitInfo: limitInfo,
         hardwareSignerKind: hardwareSignerKind,
+        progress: progress,
         service: service,
         onStartHardwareBatch: onStartHardwareBatch,
         onScanKeystoneBatchResponse: onScanKeystoneBatchResponse,
@@ -141,6 +147,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
             accountUuid: accountUuid,
             limitInfo: limitInfo,
             hardwareSignerKind: hardwareSignerKind,
+            progress: progress,
             service: service,
             onStartHardwareBatch: onStartHardwareBatch,
             onScanKeystoneBatchResponse: onScanKeystoneBatchResponse,
@@ -184,6 +191,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
     required this.limitInfo,
     required this.onClose,
     this.hardwareSignerKind,
+    this.progress,
     this.service,
     this.onStartHardwareBatch,
     this.onScanKeystoneBatchResponse,
@@ -195,6 +203,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   final String accountUuid;
   final TxLimitExceededInfo limitInfo;
   final HardwareSignerKind? hardwareSignerKind;
+  final HardwareConsolidationProgress? progress;
   final NoteConsolidationService? service;
   final ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch;
   final ConsolidateNotesKeystoneBatchScanner? onScanKeystoneBatchResponse;
@@ -252,6 +261,8 @@ class _ConsolidateNotesDialogState
           : ConsolidateNotesPresentation.desktopDialog);
 
   int? get _remainingRequiredActionReduction {
+    final progress = widget.progress;
+    if (progress != null) return progress.remainingReduction;
     if (!widget.limitInfo.exceedsActionLimit) return null;
     final initialReduction =
         widget.limitInfo.actionsRequired - widget.limitInfo.actionsMax;
@@ -308,9 +319,18 @@ class _ConsolidateNotesDialogState
         requiredActionReduction: _remainingRequiredActionReduction,
       );
       if (!mounted) return;
+      final progress = widget.progress;
+      if (progress != null &&
+          progress.pendingFor(status.spendableNoteCount) == null) {
+        // The spendable set changed outside the active series. Give the
+        // composer a chance to re-quote instead of signing a stale batch.
+        widget.onClose(ConsolidateNotesModalOutcome.requote);
+        return;
+      }
       setState(() {
         _status = status;
-        _initialTargetNotesMax ??= status.targetNotesMax;
+        _initialTargetNotesMax ??=
+            progress?.targetNotesMax ?? status.targetNotesMax;
         _statusLoadError = null;
         if (_completedBatches > 0 &&
             (!status.canConsolidate || status.batchesNeededCount <= 0)) {
@@ -428,7 +448,9 @@ class _ConsolidateNotesDialogState
         ? null
         : ref.read(syncProvider.notifier);
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
-    final priorPendingOutputsCount = _priorPendingOutputsCount;
+    final priorPendingOutputsCount =
+        widget.progress?.pendingFor(status.spendableNoteCount) ??
+        _priorPendingOutputsCount;
 
     setState(() {
       _stage = _DialogStage.inProgress;
@@ -444,6 +466,7 @@ class _ConsolidateNotesDialogState
     final sendFlowId = newSendFlowId();
     rust_sync.ConsolidationBatchProposalResult? proposal;
     var handedOff = false;
+    var requote = false;
 
     try {
       proposal = await service.proposeBatch(
@@ -452,6 +475,14 @@ class _ConsolidateNotesDialogState
         priorPendingOutputsCount: priorPendingOutputsCount,
         targetNotesMax: targetNotesMax,
       );
+      if (!mounted) return;
+      if (widget.progress != null &&
+          proposal.remainingSpendableNoteCount + proposal.inputsCount !=
+              status.spendableNoteCount) {
+        // The wallet changed between quote and reservation. Release first.
+        requote = true;
+        return;
+      }
       final ownAddress = await service.loadOwnUnifiedAddress(
         accountUuid: accountUuid,
       );
@@ -517,13 +548,23 @@ class _ConsolidateNotesDialogState
       });
     } finally {
       if (!handedOff && proposal != null) {
-        await service.discardProposal(
+        final released = await service.discardProposal(
           proposalId: proposal.proposalId,
           sendFlowId: sendFlowId,
           accountUuid: accountUuid,
           syncNotifier: syncNotifier,
           logContext: 'ConsolidateNotesDialog(hardware-cleanup)',
         );
+        if (mounted && requote) {
+          if (released) {
+            widget.onClose(ConsolidateNotesModalOutcome.requote);
+          } else {
+            setState(() {
+              _stage = _DialogStage.error;
+              _errorMessage = l10n.commonCancellationFailed;
+            });
+          }
+        }
       }
     }
   }
@@ -785,7 +826,7 @@ class _ConsolidateNotesDialogState
       final txLimit = parseTxLimitExceededError(rawMessage);
       final errorMessage = txLimit != null
           ? friendlyTxLimitExceededMessage(l10n, txLimit)
-          : l10n.sendConsolidateErrorRejected;
+          : l10n.sendConsolidateErrorGeneric;
       setState(() {
         _keystoneRound = null;
         _keystoneError = null;
@@ -872,7 +913,9 @@ class _ConsolidateNotesDialogState
 
   void _handleClose() {
     if (!_canDismiss) return;
-    final outcome = _completedBatches > 0
+    final outcome = _hasPendingBroadcast
+        ? ConsolidateNotesModalOutcome.pendingBroadcast
+        : _completedBatches > 0
         ? ConsolidateNotesModalOutcome.completed
         : ConsolidateNotesModalOutcome.cancelled;
     widget.onClose(outcome);
@@ -1001,6 +1044,7 @@ class _ConsolidateNotesDialogState
                   const SizedBox(height: AppSpacing.xs),
                 ],
                 _ConsolidationSummaryCard(
+                  isMobile: isMobile,
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
                   destinationText: l10n.sendConsolidateYourOwnWallet,
@@ -1036,7 +1080,8 @@ class _ConsolidateNotesDialogState
             if (canConsolidateNow)
               _buildConfirmActions(
                 isMobile: isMobile,
-                primaryLabel: _completedBatches > 0 && _isHardware
+                primaryLabel: _isHardware &&
+                        (_completedBatches > 0 || widget.progress != null)
                     ? l10n.sendConsolidateSignNextBatch
                     : l10n.sendConsolidateAction,
                 secondaryLabel: _completedBatches > 0
@@ -1331,7 +1376,12 @@ class _ConsolidateNotesDialogState
 
     if (_effectivePresentation == ConsolidateNotesPresentation.mobileSheet) {
       return PopScope<ConsolidateNotesModalOutcome>(
-        canPop: _canDismiss,
+        // A direct system pop returns null, which the composer treats as
+        // cancellation even after a batch was submitted.
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _handleClose();
+        },
         child: MobileModalScaffold(
           title: title,
           leading: _buildHeaderIcon(context),
@@ -1380,11 +1430,13 @@ class _ConsolidateNotesDialogState
 
 class _ConsolidationSummaryCard extends StatelessWidget {
   const _ConsolidationSummaryCard({
+    required this.isMobile,
     required this.transactionsText,
     required this.networkFeeText,
     required this.destinationText,
   });
 
+  final bool isMobile;
   final String transactionsText;
   final String networkFeeText;
   final String destinationText;
@@ -1393,6 +1445,30 @@ class _ConsolidationSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final l10n = context.l10n;
+    final rows = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateTransactionsLabel,
+          value: transactionsText,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.commonNetworkFee,
+          value: networkFeeText,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          isMobile: isMobile,
+          label: l10n.sendConsolidateDestinationLabel,
+          value: destinationText,
+        ),
+      ],
+    );
+    if (isMobile) return MobileSurfaceCard(child: rows);
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s),
       decoration: BoxDecoration(
@@ -1400,56 +1476,46 @@ class _ConsolidationSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.medium),
         border: Border.all(color: colors.border.subtle),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _SummaryRow(
-            label: l10n.sendConsolidateTransactionsLabel,
-            value: transactionsText,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(
-            label: l10n.commonNetworkFee,
-            value: networkFeeText,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(
-            label: l10n.sendConsolidateDestinationLabel,
-            value: destinationText,
-          ),
-        ],
-      ),
+      child: rows,
     );
   }
 }
 
 class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({required this.label, required this.value});
+  const _SummaryRow({
+    required this.isMobile,
+    required this.label,
+    required this.value,
+  });
 
+  final bool isMobile;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = isMobile
+        ? AppTypography.labelLarge
+        : AppTypography.labelMedium;
+    final labelText = Text(
+      label,
+      style: style.copyWith(color: colors.text.secondary),
+    );
+    final valueStyle = style.copyWith(
+      color: colors.text.accent,
+      fontWeight: FontWeight.w600,
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: AppTypography.labelMedium.copyWith(
-            color: colors.text.secondary,
-          ),
-        ),
+        if (isMobile) Flexible(child: labelText) else labelText,
         const SizedBox(width: AppSpacing.xs),
         Flexible(
           child: Text(
             value,
             textAlign: TextAlign.end,
-            style: AppTypography.labelMedium.copyWith(
-              color: colors.text.accent,
-              fontWeight: FontWeight.w600,
-            ),
+            style: isMobile ? withTabularFigures(valueStyle) : valueStyle,
           ),
         ),
       ],

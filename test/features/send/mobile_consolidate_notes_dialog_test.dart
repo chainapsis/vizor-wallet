@@ -10,17 +10,25 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_surface_card.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/widgets/consolidate_notes_dialog.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
+import '../../support/app_test_fonts.dart';
+
 void main() {
+  setUpAll(loadAppTestFonts);
+
   testWidgets(
     'showConsolidateNotesModal renders mobile sheet with mobile tokens and completes consolidation',
     (tester) async {
       expect(kAppFormFactor, AppFormFactor.mobile);
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       ConsolidateNotesModalOutcome? modalOutcome;
 
       final service = NoteConsolidationService(
@@ -87,10 +95,26 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('0.0016 ZEC'), findsOneWidget);
+      final summary = find.ancestor(
+        of: find.text('0.0016 ZEC'),
+        matching: find.byType(MobileSurfaceCard),
+      );
+      expect(summary, findsOneWidget);
+      final summaryTexts = tester.widgetList<Text>(
+        find.descendant(of: summary, matching: find.byType(Text)),
+      );
+      expect(summaryTexts, hasLength(6));
+      for (final text in summaryTexts) {
+        expect(
+          text.style?.fontSize,
+          AppTypography.labelLarge.fontSize,
+          reason: text.data,
+        );
+      }
 
       // Mobile guidance text must be >= 16px (AppTypography.bodyMedium).
       final guidanceText = tester.widget<Text>(
-        find.textContaining('3 confirmations (~4 minutes)'),
+        find.textContaining('2 confirmations'),
       );
       expect(guidanceText.style?.fontSize, greaterThanOrEqualTo(16));
 

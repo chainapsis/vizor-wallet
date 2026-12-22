@@ -157,6 +157,7 @@ class SendReviewArgs {
     this.requiresTransparentInputs = false,
     this.texAddress,
     this.consolidationTargetNotesMax,
+    this.consolidationRemainingSpendable,
     this.consolidationPriorPendingOutputsCount = 0,
     this.consolidationNeedsMoreBatches = false,
     this.consolidationNeedsMoreAfterConfirmation = false,
@@ -192,6 +193,9 @@ class SendReviewArgs {
   /// Effective post-consolidation target note count preserved across hardware
   /// cancel-and-repropose in [SendReviewScreen].
   final int? consolidationTargetNotesMax;
+
+  /// Spendable notes left by the exact proposal presented to the signer.
+  final int? consolidationRemainingSpendable;
 
   /// Count of prior unconfirmed consolidation outputs already broadcast before
   /// this batch in the same run.
@@ -902,6 +906,11 @@ String friendlyBroadcastError(
   }
   return l10n.sendErrorCouldNotBeSent;
 }
+
+typedef ConsolidationReviewResult = ({
+  SendReviewArgs args,
+  SendBroadcastPhase phase,
+});
 
 enum SendBroadcastPhase { succeeded, pendingBroadcast, failed, aborted }
 

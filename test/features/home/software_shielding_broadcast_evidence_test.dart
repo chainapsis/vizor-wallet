@@ -41,63 +41,64 @@ void main() {
     await support.delete(recursive: true);
   });
 
-  for (final status in [
-    'broadcasted',
-    'partial_broadcast',
-    'pending_broadcast',
+  for (final (status, catchingUp) in [
+    ('broadcasted', false),
+    // Rust waits for the coins, so the tap must reach it.
+    ('broadcasted', true),
+    ('partial_broadcast', false),
+    ('pending_broadcast', false),
   ]) {
-    testWidgets(
-      'software shielding records only successful broadcasts: $status',
-      (tester) async {
-        api.status = status;
-        final sync = FakeSyncNotifier(
-          SyncState(
-            accountUuid: 'account-1',
-            hasAccountScopedData: true,
-            canShieldTransparentBalance: true,
+    testWidgets('software shielding records only successful broadcasts: $status'
+        '${catchingUp ? ' while catching up' : ''}', (tester) async {
+      api.status = status;
+      final sync = FakeSyncNotifier(
+        SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          canShieldTransparentBalance: !catchingUp,
+          shieldTransparentCatchingUp: catchingUp,
+        ),
+      );
+      late WidgetRef widgetRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(_bootstrap()),
+            accountProvider.overrideWith(_Accounts.new),
+            appSecurityProvider.overrideWith(_Security.new),
+            syncProvider.overrideWith(() => sync),
+          ],
+          child: Consumer(
+            builder: (_, ref, _) {
+              widgetRef = ref;
+              return const SizedBox.shrink();
+            },
           ),
-        );
-        late WidgetRef widgetRef;
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appBootstrapProvider.overrideWithValue(_bootstrap()),
-              accountProvider.overrideWith(_Accounts.new),
-              appSecurityProvider.overrideWith(_Security.new),
-              syncProvider.overrideWith(() => sync),
-            ],
-            child: Consumer(
-              builder: (_, ref, _) {
-                widgetRef = ref;
-                return const SizedBox.shrink();
-              },
-            ),
-          ),
-        );
-        final container = ProviderScope.containerOf(widgetRef.context);
-        await container.read(accountProvider.future);
-        await container.read(syncProvider.future);
-        final result = await tester.runAsync(
-          () => shieldTransparentSoftwareBalance(
-            ref: widgetRef,
-            accountUuid: 'account-1',
-          ),
-        );
-        expect(result?.status, status);
-        expect(sync.balanceRefreshes, 1);
-        expect(
-          container.read(pendingActivityEvidenceProvider).observedAt.keys,
-          status == 'broadcasted'
-              ? unorderedEquals([
-                  ('account-1', 'first-txid'),
-                  ('account-1', 'second-txid'),
-                ])
-              : isEmpty,
-        );
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump();
-      },
-    );
+        ),
+      );
+      final container = ProviderScope.containerOf(widgetRef.context);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+      final result = await tester.runAsync(
+        () => shieldTransparentSoftwareBalance(
+          ref: widgetRef,
+          accountUuid: 'account-1',
+        ),
+      );
+      expect(result?.status, status);
+      expect(sync.balanceRefreshes, 1);
+      expect(
+        container.read(pendingActivityEvidenceProvider).observedAt.keys,
+        status == 'broadcasted'
+            ? unorderedEquals([
+                ('account-1', 'first-txid'),
+                ('account-1', 'second-txid'),
+              ])
+            : isEmpty,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
   }
 }
 

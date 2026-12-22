@@ -51,6 +51,7 @@ import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
+        ConsolidationReviewResult,
         LedgerReviewReturn,
         ledgerPaymentSessionProvider,
         SendBroadcastOutcome,
@@ -2823,6 +2824,86 @@ void main() {
 
     expect(find.text('status-route'), findsOneWidget);
     expect(statusExtras.single, isA<LedgerBroadcastArgs>());
+  });
+
+  testWidgets('cancelling a later batch returns to recheck pending outputs', (
+    tester,
+  ) async {
+    final args = _reviewArgs(
+      addressType: 'unified',
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: 29,
+      consolidationPriorPendingOutputsCount: 1,
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        bootstrap: _bootstrap(isHardware: true),
+        initialLocation: '/send',
+        productionReviewRoute: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final composer = tester.element(find.text('send-route'));
+    final result = GoRouter.of(composer).push<ConsolidationReviewResult>(
+      sendReviewRouteLocation(args.sendFlowId),
+      extra: args,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm with Keystone'));
+    await _flushRealAsync(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(KeystoneSigningModal),
+        matching: find.text('Cancel'),
+      ),
+    );
+    await _flushRealAsync(tester);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('send-route')), same(composer));
+    expect(await result, isNull);
+    expect(rustApi.discardCalls, [(args.proposalId, args.sendFlowId)]);
+    expect(rustApi.proposedConsolidationCalls, isEmpty);
+  });
+
+  testWidgets('consolidation returns the signed batch to the same composer', (
+    tester,
+  ) async {
+    final args = _reviewArgs(
+      addressType: 'unified',
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: 29,
+      consolidationPriorPendingOutputsCount: 1,
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        bootstrap: _bootstrap(isHardware: true),
+        initialLocation: '/send',
+        productionReviewRoute: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final composer = tester.element(find.text('send-route'));
+    final router = GoRouter.of(composer);
+    final result = router.push<ConsolidationReviewResult>(
+      sendReviewRouteLocation(args.sendFlowId),
+      extra: args,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm with Keystone'));
+    await _flushRealAsync(tester);
+    await tester.tap(find.text('Get signature'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('keystone-scan-route'));
+    await tester.pumpAndSettle();
+    expect(find.text('status-route'), findsOneWidget);
+    router.pop(SendBroadcastPhase.succeeded);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('send-route')), same(composer));
+    expect(await result, (args: args, phase: SendBroadcastPhase.succeeded));
   });
 
   testWidgets('Keystone status survives a router refresh after handoff', (

@@ -71,12 +71,19 @@ fn resubmit_test_transaction(
     prevout_txid: [u8; 32],
     output_value: u64,
 ) -> super::super::transactions::ResubmittableTx {
+    resubmit_test_transaction_for_branch(prevout_txid, output_value, consensus::BranchId::Nu5)
+}
+
+fn resubmit_test_transaction_for_branch(
+    prevout_txid: [u8; 32],
+    output_value: u64,
+    branch: consensus::BranchId,
+) -> super::super::transactions::ResubmittableTx {
     use transparent::{
         address::Script,
         bundle::{Authorized as TransparentAuthorized, Bundle, TxIn, TxOut},
     };
     use zcash_primitives::transaction::{Authorized, TransactionData};
-    use zcash_protocol::consensus::BranchId;
 
     let transparent_bundle = Bundle {
         vin: vec![TxIn::from_parts(
@@ -92,7 +99,7 @@ fn resubmit_test_transaction(
     };
     let transaction = TransactionData::<Authorized>::from_parts(
         TxVersion::V5,
-        BranchId::Nu5,
+        branch,
         0,
         BlockHeight::from_u32(1_000_000),
         Some(transparent_bundle),
@@ -108,6 +115,29 @@ fn resubmit_test_transaction(
         txid_bytes: transaction.txid().as_ref().to_vec(),
         raw_tx,
         expiry_height: 1_000_000,
+    }
+}
+
+#[tokio::test]
+async fn cancellation_during_branch_lookup_stops_resubmission() {
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    for cancel_on in [1, 2] {
+        // This server refuses submission, so the second check guards the retry.
+        let server =
+            sync_engine::test_lwd::CapturingLwd::start_with(vec![], 3_685_010, |_| {}).await;
+        let tx = resubmit_test_transaction_for_branch([7; 32], 20_000, consensus::BranchId::Nu8);
+        let stats = resubmit_transactions(
+            WalletNetwork::Main,
+            &server.url,
+            &mut server.client.clone(),
+            3_685_010,
+            vec![tx],
+            || server.count("/GetLightdInfo") >= cancel_on,
+        )
+        .await;
+        assert_eq!(server.count("/GetLightdInfo"), cancel_on);
+        assert_eq!(server.count("/SendTransaction"), cancel_on - 1);
+        assert_eq!((stats.succeeded, stats.failed), (0, cancel_on - 1));
     }
 }
 
@@ -337,6 +367,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
     let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
     let resolved = sync_engine::ResolvedSendNetwork {
+        payment: consensus::BranchId::Nu7.into(),
         network: crate::wallet::network::RuntimeNetwork::from_base(network),
         tip_height: tip,
         skipped_pending: Some(pending),
@@ -344,7 +375,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     for target in [tip - 1, tip + 1] {
         assert!(send_precedes_upgrade(network, target.into(), pending));
         assert_eq!(
-            checked_shielding_expiry(resolved, target.into()).unwrap(),
+            checked_internal_transfer_expiry(resolved, target.into()).unwrap(),
             (tip + 121).into()
         );
     }
@@ -361,7 +392,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     // A wallet one block ahead cannot extend the shortcut into the upgrade.
     assert!(!send_precedes_upgrade(network, (tip + 2).into(), pending));
     assert_eq!(
-        checked_shielding_expiry(resolved, (tip + 2).into()).unwrap_err(),
+        checked_internal_transfer_expiry(resolved, (tip + 2).into()).unwrap_err(),
         network_upgrade::SEND_HOLD_MESSAGE
     );
     // A stale proposal must use the live target for its expiry.
@@ -4590,8 +4621,8 @@ fn execute_result_distinguishes_rejection_without_asserting_finality() {
     }
 }
 
-#[test]
-fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
+#[tokio::test]
+async fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     use crate::wallet::keys::{self, HardwareSignerKind};
     use transparent::keys::{IncomingViewingKey, NonHardenedChildIndex};
     use zcash_address::unified::{Encoding, Fvk};
@@ -4681,6 +4712,7 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
             .contains("incomplete")
     );
     assert!(get_ledger_shielding_progress(path, network, &uuid)
+        .await
         .unwrap_err()
         .contains("incomplete"));
     let progress = ledger_shielding_progress(&mut db, path, network, id).unwrap();
@@ -4779,6 +4811,52 @@ fn ledger_shielding_limits_inputs_and_preserves_account_scope_paths() {
     let progress = ledger_shielding_progress(&mut db, path, network, id).unwrap();
     assert_eq!(progress.input_count, 1);
     assert!(progress.below_threshold);
+
+    // A block leaves the coins unchecked. The overlay reads 0 inputs as
+    // finished, so the read waits for them instead.
+    let coin = |height| {
+        WalletTransparentOutput::from_parts(
+            OutPoint::new([241; 32], 0),
+            TxOut::new(
+                Zatoshis::const_from_u64(1_000_000),
+                dust_address.script().into(),
+            ),
+            Some(height),
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    conn.execute_batch(
+        "CREATE TABLE ext_vizor_ledger_initial_discovery AS
+         SELECT uuid AS account_uuid, 0 AS key_scope, 2 AS complete FROM accounts
+         UNION ALL SELECT uuid, 1, 2 FROM accounts",
+    )
+    .unwrap();
+    db.put_received_transparent_utxo(&coin(tip)).unwrap();
+    db.update_chain_tip(tip + 1).unwrap();
+    let mut read = std::pin::pin!(get_ledger_shielding_progress(path, network, &uuid));
+    let wait = std::time::Duration::from_millis(700);
+    assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    // One coin checked could fund a shield, but not the amount shown.
+    db.put_received_transparent_utxo(&coin(tip)).unwrap();
+    assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    db.put_received_transparent_utxo(&dust).unwrap();
+    assert_eq!(read.await.unwrap().input_count, 2);
+
+    // A leftover too small to shield still reads as one, not as none.
+    conn.execute(
+        "DELETE FROM transparent_received_outputs WHERE value_zat = 1000000",
+        [],
+    )
+    .unwrap();
+    db.update_chain_tip(tip + 2).unwrap();
+    let mut read = std::pin::pin!(get_ledger_shielding_progress(path, network, &uuid));
+    assert!(tokio::time::timeout(wait, &mut read).await.is_err());
+    db.put_received_transparent_utxo(&dust).unwrap();
+    let progress = read.await.unwrap();
+    assert_eq!((progress.input_count, progress.below_threshold), (1, true));
 }
 #[test]
 fn durable_private_transparent_policy_blocks_shielding_and_survives_startup() {
@@ -5777,7 +5855,9 @@ fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         // 1. Common isolated broadcast path rejects locally with terminal "Broadcast rejected:".
-        let isolated_err = broadcast_raw_transaction_isolated("http://127.0.0.1:1", &oversized_raw)
+        let url = "http://127.0.0.1:1";
+        let network = WalletNetwork::Regtest;
+        let isolated_err = broadcast_raw_transaction_isolated(url, network, &oversized_raw)
             .await
             .unwrap_err();
         assert!(
@@ -5788,9 +5868,11 @@ fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
         // 2. Common gRPC client broadcast path rejects locally before sending over the wire.
         let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
         let mut client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(channel);
-        let direct_err = broadcast_raw_transaction(&mut client, &oversized_raw)
+        let direct_err = CheckedBroadcast::prepare(url, network, &oversized_raw, Some(&client))
             .await
-            .unwrap_err();
+            .err()
+            .expect("oversized bytes must fail before the branch RPC")
+            .to_string();
         assert!(
             direct_err.starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"),
             "unexpected direct error: {direct_err}"
@@ -5799,7 +5881,8 @@ fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
         // 3. `broadcast_created_transactions` surfaces `broadcast_failure_kind == Some("rejected")`.
         let created = broadcast_created_transactions(
             db_path_str,
-            "http://127.0.0.1:1",
+            url,
+            network,
             &[txid],
             "test-oversized",
         )
@@ -5815,8 +5898,9 @@ fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
         // 4. `resubmit_pending_transactions` refuses oversized tx terminally without retrying.
         let exit_checks = Cell::new(0usize);
         let stats = resubmit_pending_transactions(
+            network,
             db_path_str,
-            "http://127.0.0.1:1",
+            url,
             &mut client,
             100,
             &HashSet::new(),
