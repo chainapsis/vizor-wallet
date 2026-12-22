@@ -78,7 +78,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-This build speaks `HWKS` version 5, where `C` commits to the Bonsai public key itself. Firmware up to `cfb5419ee` speaks version 4 and refuses its requests, so flash a newer image first. The device then builds its key record again at the next unlock, and an existing pairing has to be redone.
+This build speaks `HWKS` version 5, where `C` commits to the Bonsai public key itself. The firmware speaks it from commit `3b95bb240` on. Older images up to `cfb5419ee` speak version 4 and refuse its requests, so flash a newer one first. The device then builds its key record again at the next unlock, and an existing pairing has to be redone.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
