@@ -12106,7 +12106,7 @@
   "@sendConsolidateErrorKeystoneExpired": {
     "description": "Error shown when a Keystone consolidation signing round expired before completion."
   },
-  "sendConsolidateErrorKeystoneSignature": "Keystone signature could not be verified. Try scanning again.",
+  "sendConsolidateErrorKeystoneSignature": "Couldn't verify the Keystone signature. Please try again.",
   "@sendConsolidateErrorKeystoneSignature": {
     "description": "Error shown when a scanned Keystone batch signature response cannot be verified."
   },

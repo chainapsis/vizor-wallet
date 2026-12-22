@@ -8754,7 +8754,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateErrorKeystoneExpired => '此签名请求已过期。请重新开始合并。';
 
   @override
-  String get sendConsolidateErrorKeystoneSignature => '无法验证 Keystone 签名。请重新扫描。';
+  String get sendConsolidateErrorKeystoneSignature => '无法验证 Keystone 签名。请重试。';
 
   @override
   String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';

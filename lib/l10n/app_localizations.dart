@@ -15489,7 +15489,7 @@ abstract class AppLocalizations {
   /// Error shown when a scanned Keystone batch signature response cannot be verified.
   ///
   /// In en, this message translates to:
-  /// **'Keystone signature could not be verified. Try scanning again.'**
+  /// **'Couldn\'t verify the Keystone signature. Please try again.'**
   String get sendConsolidateErrorKeystoneSignature;
 
   /// Error shown when a consolidation attempt finds no eligible notes left to combine.

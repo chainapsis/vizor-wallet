@@ -9523,7 +9523,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendConsolidateErrorKeystoneSignature =>
-      'Keystone signature could not be verified. Try scanning again.';
+      'Couldn\'t verify the Keystone signature. Please try again.';
 
   @override
   String get sendConsolidateErrorNoEligibleNotes =>

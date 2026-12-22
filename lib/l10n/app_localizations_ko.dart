@@ -9332,7 +9332,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get sendConsolidateErrorKeystoneSignature =>
-      'Keystone 서‍명‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 스‍캔‍해 주‍세‍요.';
+      'Keystone 서‍명‍을 확‍인‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
   String get sendConsolidateErrorNoEligibleNotes =>

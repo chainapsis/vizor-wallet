@@ -2553,7 +2553,7 @@
   "sendConsolidateErrorHardwareUnavailable": "여기서는 하드웨어 서명을 사용할 수 없어요. 보내기 화면에서 통합 묶음에 서명해 주세요.",
   "sendConsolidateErrorKeysUnavailable": "지갑 키를 사용할 수 없어요. 지갑 잠금을 해제한 뒤 다시 시도해 주세요.",
   "sendConsolidateErrorKeystoneExpired": "서명 요청이 만료되었어요. 통합을 다시 시작해 주세요.",
-  "sendConsolidateErrorKeystoneSignature": "Keystone 서명을 확인하지 못했어요. 다시 스캔해 주세요.",
+  "sendConsolidateErrorKeystoneSignature": "Keystone 서명을 확인하지 못했어요. 다시 시도해 주세요.",
   "sendConsolidateErrorNoEligibleNotes": "지금 통합할 수 있는 노트가 남아 있지 않아요.",
   "sendConsolidateGotIt": "확인",
   "sendConsolidateHardwareGuidance": "하드웨어 지갑은 한 번에 한 거래씩 서명해요.",
