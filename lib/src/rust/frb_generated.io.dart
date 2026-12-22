@@ -571,6 +571,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConfigSwitchKind dco_decode_config_switch_kind(dynamic raw);
 
   @protected
+  ConsolidationBatchProposalResult
+  dco_decode_consolidation_batch_proposal_result(dynamic raw);
+
+  @protected
+  ConsolidationBatchResult dco_decode_consolidation_batch_result(dynamic raw);
+
+  @protected
   DelegationProgressKind dco_decode_delegation_progress_kind(dynamic raw);
 
   @protected
@@ -638,6 +645,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   KeystoneBatchPczt dco_decode_keystone_batch_pczt(dynamic raw);
+
+  @protected
+  KeystoneConsolidationCompleteResult
+  dco_decode_keystone_consolidation_complete_result(dynamic raw);
+
+  @protected
+  KeystoneConsolidationRoundMessage
+  dco_decode_keystone_consolidation_round_message(dynamic raw);
+
+  @protected
+  KeystoneConsolidationRoundResult
+  dco_decode_keystone_consolidation_round_result(dynamic raw);
 
   @protected
   KeystoneMigrationMessage dco_decode_keystone_migration_message(dynamic raw);
@@ -804,6 +823,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KeystoneActionSig> dco_decode_list_keystone_action_sig(dynamic raw);
+
+  @protected
+  List<KeystoneConsolidationRoundMessage>
+  dco_decode_list_keystone_consolidation_round_message(dynamic raw);
 
   @protected
   List<KeystoneMigrationMessage> dco_decode_list_keystone_migration_message(
@@ -1059,6 +1082,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView dco_decode_next_step_view(dynamic raw);
+
+  @protected
+  NoteConsolidationStatus dco_decode_note_consolidation_status(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -2298,6 +2324,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ConfigSwitchKind sse_decode_config_switch_kind(SseDeserializer deserializer);
 
   @protected
+  ConsolidationBatchProposalResult
+  sse_decode_consolidation_batch_proposal_result(SseDeserializer deserializer);
+
+  @protected
+  ConsolidationBatchResult sse_decode_consolidation_batch_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   DelegationProgressKind sse_decode_delegation_progress_kind(
     SseDeserializer deserializer,
   );
@@ -2393,6 +2428,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeystoneBatchPczt sse_decode_keystone_batch_pczt(
     SseDeserializer deserializer,
   );
+
+  @protected
+  KeystoneConsolidationCompleteResult
+  sse_decode_keystone_consolidation_complete_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  KeystoneConsolidationRoundMessage
+  sse_decode_keystone_consolidation_round_message(SseDeserializer deserializer);
+
+  @protected
+  KeystoneConsolidationRoundResult
+  sse_decode_keystone_consolidation_round_result(SseDeserializer deserializer);
 
   @protected
   KeystoneMigrationMessage sse_decode_keystone_migration_message(
@@ -2609,6 +2658,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<KeystoneActionSig> sse_decode_list_keystone_action_sig(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<KeystoneConsolidationRoundMessage>
+  sse_decode_list_keystone_consolidation_round_message(
     SseDeserializer deserializer,
   );
 
@@ -2930,6 +2985,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NextStepView sse_decode_next_step_view(SseDeserializer deserializer);
+
+  @protected
+  NoteConsolidationStatus sse_decode_note_consolidation_status(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -4478,6 +4538,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_consolidation_batch_proposal_result(
+    ConsolidationBatchProposalResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_consolidation_batch_result(
+    ConsolidationBatchResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_delegation_progress_kind(
     DelegationProgressKind self,
     SseSerializer serializer,
@@ -4588,6 +4660,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_keystone_batch_pczt(
     KeystoneBatchPczt self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_complete_result(
+    KeystoneConsolidationCompleteResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_round_message(
+    KeystoneConsolidationRoundMessage self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_keystone_consolidation_round_result(
+    KeystoneConsolidationRoundResult self,
     SseSerializer serializer,
   );
 
@@ -4861,6 +4951,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_keystone_action_sig(
     List<KeystoneActionSig> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_keystone_consolidation_round_message(
+    List<KeystoneConsolidationRoundMessage> self,
     SseSerializer serializer,
   );
 
@@ -5256,6 +5352,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_next_step_view(NextStepView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_note_consolidation_status(
+    NoteConsolidationStatus self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);

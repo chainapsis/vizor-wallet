@@ -798,6 +798,14 @@
   "@activitySwapTitle": {
     "description": "Title of the mobile swap detail screen when the swap is not loaded."
   },
+  "activityTitleConsolidated": "Notes consolidated",
+  "@activityTitleConsolidated": {
+    "description": "Activity row and receipt title for a confirmed note consolidation."
+  },
+  "activityTitleConsolidatingVerb": "Consolidating notes",
+  "@activityTitleConsolidatingVerb": {
+    "description": "Activity title while a note consolidation is pending. The row adds an ellipsis."
+  },
   "activityTitleMigrated": "Migrated to Ironwood",
   "@activityTitleMigrated": {
     "description": "Title of an activity row or receipt for funds moved from Orchard to Ironwood."
@@ -3260,9 +3268,9 @@
   "@homeShieldStatusUncertain": {
     "description": "Warning on the Keystone and Ledger shield dialogs when the outcome of the broadcast is unclear."
   },
-  "homeShieldWaitingForPrivateRecovery": "Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
+  "homeShieldWaitingForPrivateRecovery": "Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.",
   "@homeShieldWaitingForPrivateRecovery": {
-    "description": "Message when a Keystone shield must wait for private recovery; the signature is kept for the retry."
+    "description": "Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry."
   },
   "homeShieldingBalance": "Shielding your balance…",
   "@homeShieldingBalance": {
@@ -3277,6 +3285,10 @@
         "example": "0.5 ZEC"
       }
     }
+  },
+  "homeTransparentCatchingUp": "Shield is unavailable while Vizor checks that these funds are still unspent.",
+  "@homeTransparentCatchingUp": {
+    "description": "Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile."
   },
   "homeTransparentLastKnown": "{amount} (last known)",
   "@homeTransparentLastKnown": {
@@ -4248,7 +4260,9 @@
     "description": "Message asking the user to close and reopen the Zcash app on the Ledger."
   },
   "ledgerFailureMsgReviewRefused": "The transaction was declined or your Ledger could not verify it. Check the message on your Ledger before trying again.",
-  "@ledgerFailureMsgReviewRefused": {"description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."},
+  "@ledgerFailureMsgReviewRefused": {
+    "description": "Signing failure after a review-packet Deny on Ledger Zcash app 3.11.1 or newer; the response cannot distinguish user decline from device verification failure."
+  },
   "ledgerFailureMsgSaplingRecipient": "Your Ledger can’t send to a Sapling address. Create a new request.",
   "@ledgerFailureMsgSaplingRecipient": {
     "description": "Message when a Ledger cannot send to a Sapling address. 'Sapling' is a Zcash pool name."
@@ -11949,6 +11963,410 @@
   "@sendChangeRecipient": {
     "description": "Button on the mobile Send amount screen that returns to recipient entry to edit the address or its transparent-input requirement."
   },
+  "sendConsolidateAction": "Consolidate notes",
+  "@sendConsolidateAction": {
+    "description": "Primary button and review title label for starting shielded note consolidation."
+  },
+  "sendConsolidateBackToSend": "Back to send",
+  "@sendConsolidateBackToSend": {
+    "description": "Primary button in the note consolidation modal to return to the Send screen after finishing."
+  },
+  "sendConsolidateConfirmGuidance": "Wait for {confirmations} confirmations before spending the consolidated funds.",
+  "@sendConsolidateConfirmGuidance": {
+    "description": "Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateCtaFirst": "Consolidate notes first",
+  "@sendConsolidateCtaFirst": {
+    "description": "Short button label and modal title telling the user to consolidate notes before sending."
+  },
+  "sendConsolidateDestinationLabel": "Destination",
+  "@sendConsolidateDestinationLabel": {
+    "description": "Summary row label in the note consolidation modal showing where consolidated funds are sent."
+  },
+  "sendConsolidateDoNotClose": "Do not close Vizor while consolidation is running.",
+  "@sendConsolidateDoNotClose": {
+    "description": "Guidance shown under the progress bar while note consolidation batches are executing."
+  },
+  "sendConsolidateDoneCapReached": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, reaching the per-run limit. Wait for {confirmations} confirmations, then consolidate the remaining notes.",
+  "@sendConsolidateDoneCapReached": {
+    "description": "Completion summary in the note consolidation modal when the per-run batch cap is reached and more consolidation is still needed.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneForNow": "Done for now",
+  "@sendConsolidateDoneForNow": {
+    "description": "Secondary button in the note consolidation modal when at least one hardware round finished and more remain."
+  },
+  "sendConsolidateDoneMoreAfterConfirmation": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then consolidate the remaining notes before sending.",
+  "@sendConsolidateDoneMoreAfterConfirmation": {
+    "description": "Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneNoneNeeded": "No notes needed consolidation. Review and send your payment.",
+  "@sendConsolidateDoneNoneNeeded": {
+    "description": "Completion summary in the note consolidation modal when no batches were needed."
+  },
+  "sendConsolidateDonePendingBroadcast": "Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.",
+  "@sendConsolidateDonePendingBroadcast": {
+    "description": "Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidateDonePendingBroadcastUnknown": "A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.",
+  "@sendConsolidateDonePendingBroadcastUnknown": {
+    "description": "Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused."
+  },
+  "sendConsolidateDoneStoppedEarly": "Stopped after consolidating {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations before sending, or consolidate the remaining notes.",
+  "@sendConsolidateDoneStoppedEarly": {
+    "description": "Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateDoneStorageFailed": "The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.",
+  "@sendConsolidateDoneStorageFailed": {
+    "description": "Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit."
+  },
+  "sendConsolidateDoneStorageUncertain": "This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.",
+  "@sendConsolidateDoneStorageUncertain": {
+    "description": "Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions."
+  },
+  "sendConsolidateDoneSuccess": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then review and send your payment.",
+  "@sendConsolidateDoneSuccess": {
+    "description": "Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      },
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateErrorGeneric": "Note consolidation failed. Try again.",
+  "@sendConsolidateErrorGeneric": {
+    "description": "Generic fallback error message when a note consolidation step fails."
+  },
+  "sendConsolidateErrorHardwareUnavailable": "Hardware signing is unavailable here. Open Send to sign a consolidation batch.",
+  "@sendConsolidateErrorHardwareUnavailable": {
+    "description": "Error shown in the note consolidation modal when hardware signing is not wired for the current surface."
+  },
+  "sendConsolidateErrorKeysUnavailable": "Wallet keys are unavailable. Unlock your wallet and try again.",
+  "@sendConsolidateErrorKeysUnavailable": {
+    "description": "[security] Error shown when note consolidation cannot read wallet signing keys."
+  },
+  "sendConsolidateErrorKeystoneExpired": "This signing request expired. Start consolidation again.",
+  "@sendConsolidateErrorKeystoneExpired": {
+    "description": "Error shown when a Keystone consolidation signing round expired before completion."
+  },
+  "sendConsolidateErrorKeystoneSignature": "Couldn't verify the Keystone signature. Please try again.",
+  "@sendConsolidateErrorKeystoneSignature": {
+    "description": "Error shown when a scanned Keystone batch signature response cannot be verified."
+  },
+  "sendConsolidateErrorNoEligibleNotes": "No eligible notes are left to consolidate right now.",
+  "@sendConsolidateErrorNoEligibleNotes": {
+    "description": "Error shown when a consolidation attempt finds no eligible notes left to combine."
+  },
+  "sendConsolidateGotIt": "Got it",
+  "@sendConsolidateGotIt": {
+    "description": "Dismissal button label in the note consolidation modal when no consolidation action is available."
+  },
+  "sendConsolidateHardwareGuidance": "Your hardware wallet signs one transaction at a time.",
+  "@sendConsolidateHardwareGuidance": {
+    "description": "Guidance note in the note consolidation modal for hardware wallet accounts."
+  },
+  "sendConsolidateHardwarePendingNotice": "Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.",
+  "@sendConsolidateHardwarePendingNotice": {
+    "description": "Notice shown after a hardware-signed consolidation batch has an uncertain/pending broadcast status."
+  },
+  "sendConsolidateIntroBody": "This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.",
+  "@sendConsolidateIntroBody": {
+    "description": "Introductory explanation in the note consolidation modal when notes can be consolidated."
+  },
+  "sendConsolidateIntroTooLargeBody": "This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.",
+  "@sendConsolidateIntroTooLargeBody": {
+    "description": "Introductory explanation in the note consolidation modal when the payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendConsolidateKeystoneFailedSubtitle": "Unable to complete Keystone signing",
+  "@sendConsolidateKeystoneFailedSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails."
+  },
+  "sendConsolidateKeystoneGuidance": "Keystone can sign multiple consolidation transactions in one QR scan.",
+  "@sendConsolidateKeystoneGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Keystone hardware accounts."
+  },
+  "sendConsolidateKeystoneMobileDescription": "Scan with Keystone to approve this consolidation batch.",
+  "@sendConsolidateKeystoneMobileDescription": {
+    "description": "Description shown on the mobile Keystone signing screen for a consolidation batch."
+  },
+  "sendConsolidateKeystonePreparingInstruction": "Preparing QR code for Keystone...",
+  "@sendConsolidateKeystonePreparingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while preparing the batch QR."
+  },
+  "sendConsolidateKeystonePreparingSubtitle": "Preparing Keystone batch request...",
+  "@sendConsolidateKeystonePreparingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while building the batch request."
+  },
+  "sendConsolidateKeystoneScanSignature": "Scan signature",
+  "@sendConsolidateKeystoneScanSignature": {
+    "description": "Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone."
+  },
+  "sendConsolidateKeystoneSignInstruction": "{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}",
+  "@sendConsolidateKeystoneSignInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignSubtitle": "{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee",
+  "@sendConsolidateKeystoneSignSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "fee": {
+        "type": "String",
+        "example": "0.0016 ZEC"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSignTitle": "{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}",
+  "@sendConsolidateKeystoneSignTitle": {
+    "description": "Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.",
+    "placeholders": {
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateKeystoneSubmittingInstruction": "Do not close Vizor while transactions are being submitted.",
+  "@sendConsolidateKeystoneSubmittingInstruction": {
+    "description": "Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateKeystoneSubmittingSubtitle": "Submitting signed consolidation transactions...",
+  "@sendConsolidateKeystoneSubmittingSubtitle": {
+    "description": "Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting."
+  },
+  "sendConsolidateLedgerGuidance": "Your Ledger signs one transaction at a time.",
+  "@sendConsolidateLedgerGuidance": {
+    "description": "Guidance note in the note consolidation intro modal for Ledger hardware accounts."
+  },
+  "sendConsolidateNoEligibleGuidance": "No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.",
+  "@sendConsolidateNoEligibleGuidance": {
+    "description": "Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now."
+  },
+  "sendConsolidatePartialErrorGuidance": "Completed transactions remain valid and need {confirmations} confirmations before spending.",
+  "@sendConsolidatePartialErrorGuidance": {
+    "description": "Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidatePartialErrorSummary": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} before an error occurred.",
+  "@sendConsolidatePartialErrorSummary": {
+    "description": "Summary shown in the note consolidation error state when at least one batch succeeded before a later batch failed.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "16"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "sendConsolidatePendingGuidance": "The wallet will retry automatically. Check Activity before starting another consolidation.",
+  "@sendConsolidatePendingGuidance": {
+    "description": "Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation."
+  },
+  "sendConsolidateProgressBatch": "Consolidating batch {current} of {total}...",
+  "@sendConsolidateProgressBatch": {
+    "description": "Progress label in the note consolidation modal showing which batch is currently running.",
+    "placeholders": {
+      "current": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateRoundProgressSummary": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.",
+  "@sendConsolidateRoundProgressSummary": {
+    "description": "Progress summary shown in the note consolidation intro modal between hardware signing rounds.",
+    "placeholders": {
+      "notesCount": {
+        "type": "int",
+        "example": "32"
+      },
+      "txCount": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sendConsolidateSentWaitConfirmationsNotice": "Consolidation sent. Wait for {confirmations} confirmations before sending your payment.",
+  "@sendConsolidateSentWaitConfirmationsNotice": {
+    "description": "Notice shown on Send after a consolidation batch is broadcast and no immediate follow-up batch remains.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateSentWaitMaxNotice": "Consolidation sent. Wait for {confirmations} confirmations before sending max.",
+  "@sendConsolidateSentWaitMaxNotice": {
+    "description": "Notice shown on Send after consolidation finishes while Send Max was active.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateSignNextBatch": "Sign next batch",
+  "@sendConsolidateSignNextBatch": {
+    "description": "Primary button label in the note consolidation modal for signing a follow-up hardware batch."
+  },
+  "sendConsolidateStatusFailed": "Consolidation failed",
+  "@sendConsolidateStatusFailed": {
+    "description": "Title shown when a note consolidation transaction or modal fails."
+  },
+  "sendConsolidateStatusInProgress": "Consolidating notes...",
+  "@sendConsolidateStatusInProgress": {
+    "description": "Title shown on the send status receipt while a consolidation batch is broadcasting."
+  },
+  "sendConsolidateStatusMoreAfterConfirmationNotice": "Wait for {confirmations} confirmations, then return to Send to consolidate the remaining notes.",
+  "@sendConsolidateStatusMoreAfterConfirmationNotice": {
+    "description": "Notice shown after a consolidation batch succeeds when another consolidation wave is needed after confirmations.",
+    "placeholders": {
+      "confirmations": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sendConsolidateStatusMoreBatchesNotice": "More consolidation batches remain. Return to Send to consolidate the next batch.",
+  "@sendConsolidateStatusMoreBatchesNotice": {
+    "description": "Notice shown after a hardware consolidation batch succeeds when more spendable batches remain immediately."
+  },
+  "sendConsolidateStatusSent": "Consolidation sent",
+  "@sendConsolidateStatusSent": {
+    "description": "Title shown on the send status receipt when a consolidation batch succeeds."
+  },
+  "sendConsolidateStop": "Stop",
+  "@sendConsolidateStop": {
+    "description": "Ghost button label in the note consolidation modal to stop after the current batch."
+  },
+  "sendConsolidateStopping": "Stopping...",
+  "@sendConsolidateStopping": {
+    "description": "Disabled button label in the note consolidation modal after the user taps Stop."
+  },
+  "sendConsolidateStoppingGuidance": "Stopping after the current transaction finishes...",
+  "@sendConsolidateStoppingGuidance": {
+    "description": "Guidance shown under the progress bar after the user requests to stop consolidation."
+  },
+  "sendConsolidateTitleInProgress": "Consolidating notes",
+  "@sendConsolidateTitleInProgress": {
+    "description": "Modal title while note consolidation is in progress."
+  },
+  "sendConsolidateTitleMoreNeeded": "More consolidation needed",
+  "@sendConsolidateTitleMoreNeeded": {
+    "description": "Modal title when consolidation finished the current wave or per-run cap and more consolidation is still needed."
+  },
+  "sendConsolidateTitlePaused": "Consolidation paused",
+  "@sendConsolidateTitlePaused": {
+    "description": "Modal title when consolidation paused due to a pending/uncertain broadcast."
+  },
+  "sendConsolidateTitleStopped": "Consolidation stopped",
+  "@sendConsolidateTitleStopped": {
+    "description": "Modal title when consolidation stopped with an error after completing earlier batches."
+  },
+  "sendConsolidateTitleTooLarge": "Payment too large",
+  "@sendConsolidateTitleTooLarge": {
+    "description": "Modal title when a payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendConsolidateTitleWaitingConfirmation": "Waiting for confirmation",
+  "@sendConsolidateTitleWaitingConfirmation": {
+    "description": "Modal title when consolidation batches succeeded and are awaiting confirmations."
+  },
+  "sendConsolidateTransactionsLabel": "Transactions",
+  "@sendConsolidateTransactionsLabel": {
+    "description": "Summary row label in the note consolidation modal showing the number of transactions."
+  },
+  "sendConsolidateYourOwnWallet": "Your own wallet",
+  "@sendConsolidateYourOwnWallet": {
+    "description": "Destination value shown in note consolidation summary, review, and status receipts."
+  },
   "sendContactPickerEmpty": "No Zcash contacts",
   "@sendContactPickerEmpty": {
     "description": "Empty-state title in the contact picker when the user has no Zcash contacts."
@@ -12345,6 +12763,14 @@
   "sendPaymentRequestCheckNoAmount": "This link doesn't ask for a payable amount — enter one to continue",
   "@sendPaymentRequestCheckNoAmount": {
     "description": "Status line on the payment request card when the link's amount cannot be paid as written."
+  },
+  "sendPaymentRequestCheckTxLimitConsolidatable": "Your balance is split across too many notes for one transaction. Consolidate notes first, then try again",
+  "@sendPaymentRequestCheckTxLimitConsolidatable": {
+    "description": "Payment request pre-check issue shown when the payment exceeds transaction limits and can be resolved by consolidating notes."
+  },
+  "sendPaymentRequestCheckTxLimitTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments",
+  "@sendPaymentRequestCheckTxLimitTooLarge": {
+    "description": "Payment request pre-check issue shown when the payment exceeds transaction limits and cannot be resolved by consolidating notes."
   },
   "sendPaymentRequestCheckUpgradeHold": "Paused for the network upgrade. Try again in a few minutes.",
   "@sendPaymentRequestCheckUpgradeHold": {
@@ -12934,6 +13360,18 @@
   "sendTransparentInputsWithdraw": "Withdraw and send",
   "@sendTransparentInputsWithdraw": {
     "description": "[security] Checkbox label below a validated P2PKH recipient when sending from the post-quantum vault. Withdraw to a temporary transparent address and send from there to the recipient."
+  },
+  "sendTrySmallerAmount": "Try a smaller amount",
+  "@sendTrySmallerAmount": {
+    "description": "Short amount button error label on mobile Send when a payment exceeds transaction limits and cannot be consolidated."
+  },
+  "sendTxLimitExceededConsolidatable": "This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.",
+  "@sendTxLimitExceededConsolidatable": {
+    "description": "Error message shown when a transaction exceeds shielded action or size limits and can be resolved by consolidating notes."
+  },
+  "sendTxLimitExceededTooLarge": "This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.",
+  "@sendTxLimitExceededTooLarge": {
+    "description": "Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes."
   },
   "sendUseMax": "Use Max",
   "@sendUseMax": {

@@ -85,6 +85,75 @@ void main() {
     },
   );
 
+  for (final (outcome, label, recent) in [
+    ('mined', 'Sent', 'changed'),
+    ('mined', 'Sent', 'unavailable'),
+    ('expired', 'Send failed', 'unchanged'),
+    ('pending', 'Waiting for connection', 'unchanged'),
+  ]) {
+    testWidgets(
+      'failed sync reloads the $outcome send once with $recent recent history',
+      (tester) async {
+        rust_sync.TransactionInfo send(
+          String status,
+        ) => rust_sync.TransactionInfo(
+          amountIncludesFee: false,
+          detailsComplete: true,
+          feeState: rust_sync.TransactionFeeState.known,
+          provisional: false,
+          txidHex: 'a' * 64,
+          minedHeight: status == 'mined' ? BigInt.from(3685011) : BigInt.zero,
+          expiredUnmined: status == 'expired',
+          accountBalanceDelta: -110000,
+          fee: BigInt.from(10000),
+          blockTime: status == 'mined' ? BigInt.from(1764150100) : BigInt.zero,
+          isTransparent: false,
+          txKind: 'sent',
+          displayAmount: BigInt.from(100000),
+          displayPool: 'shielded',
+          createdTime: BigInt.from(1764150000),
+        );
+        var row = send('pending');
+        final sync = ActivitySyncNotifier(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            isSyncing: true,
+            recentTransactions: recent == 'changed' ? [row] : const [],
+          ),
+        );
+        var reads = 0;
+        await _pumpActivityScreen(
+          tester,
+          transaction: row,
+          expectSingleRow: false,
+          syncNotifier: sync,
+          historyLoader: (_) async {
+            reads++;
+            return [row];
+          },
+        );
+        expect(find.text('Checking status'), findsOneWidget);
+        final initialReads = reads;
+        if (outcome == 'pending') {
+          sync.failSync(preflight: true);
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(sync.recentReads, 0);
+          expect(reads, initialReads);
+        }
+        row = send(outcome);
+        sync.recent = recent == 'changed' ? [row] : const [];
+        sync.failHistory = recent == 'unavailable';
+        sync.failSync();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(sync.recentReads, 1);
+        expect(reads, initialReads + 1);
+        expect(find.text(label), findsOneWidget);
+      },
+    );
+  }
+
   for (final update in ['completion', 'new block', 'follow-up']) {
     final newBlock = update == 'new block';
     testWidgets('sync $update refreshes older pending rows', (tester) async {

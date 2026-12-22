@@ -113,6 +113,22 @@ final receivedSpendableWaitsProvider = Provider.autoDispose
       );
     });
 
+// Only consolidation receipts use change waits. A payment can contain both
+// an own external receipt and internal change with different depths.
+final activeConsolidationWaitsProvider = Provider.autoDispose((ref) {
+  final uuid = ref.watch(
+    accountProvider.select((value) => value.value?.activeAccountUuid),
+  );
+  final waiting = ref.watch(_waitingProvider(uuid));
+  if (waiting == null) return const <String, ReceivedSpendableWait>{};
+  return receivedSpendableWaits(
+    changeOnly: true,
+    pending: waiting.pending,
+    scannedHeight: waiting.scannedHeight,
+    spacing: waiting.spacing,
+  );
+});
+
 final activeReceivedSpendableWaitsProvider =
     Provider.autoDispose<Map<String, ReceivedSpendableWait>>((ref) {
       final accountUuid = ref.watch(

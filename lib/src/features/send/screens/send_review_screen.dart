@@ -23,6 +23,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_back_link.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
+import '../../../core/widgets/review_info_row.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
@@ -47,6 +48,7 @@ import '../../ledger/services/ledger_device_selection.dart';
 import '../../ledger/services/ledger_signed_operation_service.dart';
 import '../../ledger/widgets/ledger_device_app_prompt.dart';
 import '../../ledger/widgets/ledger_signing_modal.dart';
+import '../services/note_consolidation_service.dart';
 import '../services/sapling_params.dart';
 import '../services/send_flow.dart';
 import 'keystone_send_scan_screen.dart';
@@ -318,7 +320,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       sendStatusRouteLocation(_reviewArgs.sendFlowId),
       extra: _reviewArgs,
     );
-    if (!mounted || result is! LedgerReviewReturn) return;
+    if (!mounted) return;
+    if (result is! LedgerReviewReturn) {
+      if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+        _handoffToHardware = true;
+        _returnConsolidationResult(result);
+      }
+      return;
+    }
     _externalActionLease ??= _externalActionGuard.acquire();
     // Status already discarded this handle and refreshed the locked inputs.
     _discardFuture = Future.value(true);
@@ -763,10 +772,45 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     );
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
     if (!mounted) return;
-    context.go(
-      sendStatusRouteLocation(_reviewArgs.sendFlowId),
-      extra: statusArgs,
-    );
+    await _openHardwareStatus(statusArgs);
+  }
+
+  Future<void> _openHardwareStatus(Object statusArgs) async {
+    final location = sendStatusRouteLocation(_reviewArgs.sendFlowId);
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+      // Preserve the composer below review. Once status owns this proposal,
+      // never return the user to a review that could submit it again.
+      final result = await context.push<Object?>(location, extra: statusArgs);
+      _returnConsolidationResult(result);
+    } else if (widget.vaultReview != null) {
+      unawaited(context.push<void>(location, extra: statusArgs));
+    } else {
+      context.go(location, extra: statusArgs);
+    }
+  }
+
+  void _returnConsolidationResult(Object? result) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (context.canPop()) {
+      context.pop((
+        args: _reviewArgs,
+        phase: result is SendBroadcastPhase
+            ? result
+            : SendBroadcastPhase.failed,
+      ));
+    } else {
+      context.go('/send');
+    }
+  }
+
+  void _returnToSend() {
+    ref.read(sendStatusRoutePayloadProvider.notifier).clear();
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation &&
+        context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/send');
+    }
   }
 
   Future<void> _dismissLedgerSigningModal() async {
@@ -831,12 +875,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       return;
     }
     _ledgerAttemptGeneration++;
-    unawaited(
-      _leaveReview(() {
-        ref.read(sendStatusRoutePayloadProvider.notifier).clear();
-        context.go('/send');
-      }),
-    );
+    unawaited(_leaveReview(_returnToSend));
   }
 
   void _handleLedgerRecoveryAction() {
@@ -880,16 +919,18 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
 
   void _handleCancel() => unawaited(
     _leaveReview(
-      () => _reviewArgs.fromVault
-          ? returnToQuantumSafeStorage(context)
-          : context.go(switch (_reviewArgs.flowKind) {
-              SendFlowKind.donation => '/donation',
-              SendFlowKind.quantumSafeMoveIn ||
-              SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
-                _reviewArgs.flowKind,
-              ),
-              SendFlowKind.send => '/send',
-            }),
+      _reviewArgs.flowKind == SendFlowKind.consolidation
+          ? _returnToSend
+          : () => _reviewArgs.fromVault
+                ? returnToQuantumSafeStorage(context)
+                : context.go(switch (_reviewArgs.flowKind) {
+                    SendFlowKind.donation => '/donation',
+                    SendFlowKind.quantumSafeMoveIn ||
+                    SendFlowKind.quantumSafeMoveOut => sendFlowExitLocation(
+                      _reviewArgs.flowKind,
+                    ),
+                    SendFlowKind.send || SendFlowKind.consolidation => '/send',
+                  }),
     ),
   );
 
@@ -1150,6 +1191,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       return;
     }
+    // A previous batch can confirm while signing. On retry let the composer
+    // reconcile those outputs against a fresh spendable count before reserving.
+    if (_reviewArgs.flowKind == SendFlowKind.consolidation &&
+        _reviewArgs.consolidationPriorPendingOutputsCount > 0 &&
+        context.canPop()) {
+      _returnToSend();
+      return;
+    }
     if (widget.onCancelled case final onCancelled?) {
       // A cancelled Vault move must be recreated by the Vault, never by
       // ordinary Send with a different funding selection.
@@ -1176,23 +1225,25 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     final previous = _reviewArgs;
     try {
       // Rebuilding a cancelled review must not request another Ledger approval.
-      final refreshed = await proposeSendTransfer(
-        prepareHardwareKeys: false,
-        ref: ref,
-        accountUuid: previous.proposalAccountUuid,
-        sendFlowId: previous.sendFlowId,
-        address: previous.address,
-        addressType: previous.addressType,
-        requiresTransparentInputs: previous.requiresTransparentInputs,
-        texAddress: previous.texAddress,
-        amountZatoshi: previous.amountZatoshi,
-        memo: previous.memo,
-        isPaymentRequest: previous.isPaymentRequest,
-        requestedBy: previous.requestedBy,
-        requestedAmountZatoshi: previous.requestedAmountZatoshi,
-        flowKind: previous.flowKind,
-        fundingPool: previous.fundingPool,
-      );
+      final refreshed = previous.flowKind == SendFlowKind.consolidation
+          ? await _reproposeConsolidationBatch(previous)
+          : await proposeSendTransfer(
+              prepareHardwareKeys: false,
+              ref: ref,
+              accountUuid: previous.proposalAccountUuid,
+              sendFlowId: previous.sendFlowId,
+              address: previous.address,
+              addressType: previous.addressType,
+              requiresTransparentInputs: previous.requiresTransparentInputs,
+              texAddress: previous.texAddress,
+              amountZatoshi: previous.amountZatoshi,
+              memo: previous.memo,
+              isPaymentRequest: previous.isPaymentRequest,
+              requestedBy: previous.requestedBy,
+              requestedAmountZatoshi: previous.requestedAmountZatoshi,
+              flowKind: previous.flowKind,
+              fundingPool: previous.fundingPool,
+            );
       if (!mounted) {
         await discardSendProposal(
           proposalId: refreshed.proposalId,
@@ -1220,16 +1271,50 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       });
       showAppToast(
         context,
-        friendlyProposeSendError(
-          context.l10n,
-          error,
-          privacyModeEnabled: ref.read(privacyModeProvider),
-          fromVault: previous.fromVault,
-        ),
+        previous.flowKind == SendFlowKind.consolidation
+            ? friendlyConsolidationError(context.l10n, error)
+            : friendlyProposeSendError(
+                context.l10n,
+                error,
+                privacyModeEnabled: ref.read(privacyModeProvider),
+                fromVault: previous.fromVault,
+              ),
         iconName: AppIcons.warningCircle,
         tone: AppToastTone.destructive,
       );
     }
+  }
+
+  Future<SendReviewArgs> _reproposeConsolidationBatch(
+    SendReviewArgs previous,
+  ) async {
+    final proposal = await ref
+        .read(noteConsolidationServiceProvider)
+        .proposeBatch(
+          accountUuid: previous.proposalAccountUuid,
+          sendFlowId: previous.sendFlowId,
+          priorPendingOutputsCount:
+              previous.consolidationPriorPendingOutputsCount,
+          targetNotesMax: previous.consolidationTargetNotesMax,
+        );
+    return SendReviewArgs(
+      proposalId: proposal.proposalId,
+      sendFlowId: previous.sendFlowId,
+      proposalAccountUuid: previous.proposalAccountUuid,
+      address: previous.address,
+      addressType: previous.addressType,
+      amountZatoshi: proposal.outputZatoshi,
+      feeZatoshi: proposal.feeZatoshi,
+      needsSaplingParams: false,
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: previous.consolidationTargetNotesMax,
+      consolidationRemainingSpendable: proposal.remainingSpendableNoteCount,
+      consolidationPriorPendingOutputsCount:
+          previous.consolidationPriorPendingOutputsCount,
+      consolidationNeedsMoreBatches: proposal.needsMoreBatches,
+      consolidationNeedsMoreAfterConfirmation:
+          proposal.needsMoreAfterConfirmation,
+    );
   }
 
   Future<void> _getKeystoneSignature() async {
@@ -1335,12 +1420,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       pcztWithSignatures: List<List<int>>.of(_keystoneSignatures),
     );
     ref.read(sendStatusRoutePayloadProvider.notifier).retain(statusArgs);
-    final location = sendStatusRouteLocation(_reviewArgs.sendFlowId);
-    if (widget.vaultReview != null) {
-      unawaited(context.push<void>(location, extra: statusArgs));
-    } else {
-      context.go(location, extra: statusArgs);
-    }
+    await _openHardwareStatus(statusArgs);
   }
 
   List<Widget> _keystoneOverlays(KeystoneSigningModalPhase? keystonePhase) => [
@@ -1451,7 +1531,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         : 0;
     final backToVault = _reviewArgs.fromVault && !context.canPop();
     void goBack() {
-      if (backToVault) {
+      if (_reviewArgs.flowKind == SendFlowKind.consolidation) {
+        _returnToSend();
+      } else if (backToVault) {
         returnToQuantumSafeStorage(context);
       } else {
         backTarget.navigate(context);
@@ -1539,6 +1621,24 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                           _reviewArgs.fundingPool,
                         ),
                         isPaymentRequest: _reviewArgs.isPaymentRequest,
+                        titleOverride:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? context.l10n.sendConsolidateAction
+                            : null,
+                        recipientRow:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? ReviewInfoRow(
+                                label: context.l10n.commonTo,
+                                value: context.l10n.sendConsolidateYourOwnWallet,
+                                leading: const ReviewInfoIconCircle(
+                                  iconName: AppIcons.wallet,
+                                ),
+                                bottomLeftIconName: AppIcons.shieldKeyhole,
+                                bottomLeftIconColor:
+                                    context.colors.text.brandCrimson,
+                                bottomLeftText: context.l10n.poolShielded,
+                              )
+                            : null,
                         requestedAmountText: requestedAmountZatoshi == null
                             ? null
                             : _formatAmount(requestedAmountZatoshi),
@@ -1579,8 +1679,10 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                             ? null
                             : () => unawaited(_handleSend()),
                         onCancel: _cancelling ? null : _handleCancel,
-                        onShowFullAddress: () =>
-                            setState(() => _showVerifyAddress = true),
+                        onShowFullAddress:
+                            _reviewArgs.flowKind == SendFlowKind.consolidation
+                            ? null
+                            : () => setState(() => _showVerifyAddress = true),
                         onExpandMemo: _toggleMessageExpanded,
                       ),
               ),

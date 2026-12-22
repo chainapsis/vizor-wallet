@@ -1107,6 +1107,18 @@ abstract class AppLocalizations {
   /// **'Swap'**
   String get activitySwapTitle;
 
+  /// Activity row and receipt title for a confirmed note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes consolidated'**
+  String get activityTitleConsolidated;
+
+  /// Activity title while a note consolidation is pending. The row adds an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get activityTitleConsolidatingVerb;
+
   /// Title of an activity row or receipt for funds moved from Orchard to Ironwood.
   ///
   /// In en, this message translates to:
@@ -4280,10 +4292,10 @@ abstract class AppLocalizations {
   /// **'The shield transaction status is uncertain. Check activity before trying again.'**
   String get homeShieldStatusUncertain;
 
-  /// Message when a Keystone shield must wait for private recovery; the signature is kept for the retry.
+  /// Message when a Keystone shield must wait for the wallet to catch up with the latest block; the signature is kept for the retry.
   ///
   /// In en, this message translates to:
-  /// **'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
+  /// **'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.'**
   String get homeShieldWaitingForPrivateRecovery;
 
   /// Status text on the mobile shield screens while the transparent balance is being shielded.
@@ -4297,6 +4309,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Transparent: {balance}'**
   String homeTransparentBalance(String balance);
+
+  /// Tooltip on Home's transparent balance while Vizor confirms the funds were not spent elsewhere since it last looked; the Shield button is hidden meanwhile.
+  ///
+  /// In en, this message translates to:
+  /// **'Shield is unavailable while Vizor checks that these funds are still unspent.'**
+  String get homeTransparentCatchingUp;
 
   /// Transparent balance row showing the last amount Vizor knew. {amount} is a formatted ZEC amount.
   ///
@@ -15338,6 +15356,406 @@ abstract class AppLocalizations {
   /// **'Change recipient'**
   String get sendChangeRecipient;
 
+  /// Primary button and review title label for starting shielded note consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes'**
+  String get sendConsolidateAction;
+
+  /// Primary button in the note consolidation modal to return to the Send screen after finishing.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to send'**
+  String get sendConsolidateBackToSend;
+
+  /// Guidance note in the note consolidation intro modal explaining the confirmation wait time before spending consolidated funds.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for {confirmations} confirmations before spending the consolidated funds.'**
+  String sendConsolidateConfirmGuidance(int confirmations);
+
+  /// Short button label and modal title telling the user to consolidate notes before sending.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidate notes first'**
+  String get sendConsolidateCtaFirst;
+
+  /// Summary row label in the note consolidation modal showing where consolidated funds are sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get sendConsolidateDestinationLabel;
+
+  /// Guidance shown under the progress bar while note consolidation batches are executing.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not close Vizor while consolidation is running.'**
+  String get sendConsolidateDoNotClose;
+
+  /// Completion summary in the note consolidation modal when the per-run batch cap is reached and more consolidation is still needed.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, reaching the per-run limit. Wait for {confirmations} confirmations, then consolidate the remaining notes.'**
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Secondary button in the note consolidation modal when at least one hardware round finished and more remain.
+  ///
+  /// In en, this message translates to:
+  /// **'Done for now'**
+  String get sendConsolidateDoneForNow;
+
+  /// Completion summary in the note consolidation modal when all currently eligible notes were consolidated, but another wave is required after confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then consolidate the remaining notes before sending.'**
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Completion summary in the note consolidation modal when no batches were needed.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes needed consolidation. Review and send your payment.'**
+  String get sendConsolidateDoneNoneNeeded;
+
+  /// Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.'**
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount);
+
+  /// Completion summary in the note consolidation modal when the first broadcast had an uncertain status and consolidation paused.
+  ///
+  /// In en, this message translates to:
+  /// **'A consolidation broadcast could not be confirmed. Consolidation paused so no further transactions are queued.'**
+  String get sendConsolidateDonePendingBroadcastUnknown;
+
+  /// Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped after consolidating {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations before sending, or consolidate the remaining notes.'**
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Warning after Keystone consolidation was broadcast but could not be saved locally. The user must not resubmit.
+  ///
+  /// In en, this message translates to:
+  /// **'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageFailed;
+
+  /// Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageUncertain;
+
+  /// Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}. Wait for {confirmations} confirmations, then review and send your payment.'**
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  );
+
+  /// Generic fallback error message when a note consolidation step fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Note consolidation failed. Try again.'**
+  String get sendConsolidateErrorGeneric;
+
+  /// Error shown in the note consolidation modal when hardware signing is not wired for the current surface.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware signing is unavailable here. Open Send to sign a consolidation batch.'**
+  String get sendConsolidateErrorHardwareUnavailable;
+
+  /// [security] Error shown when note consolidation cannot read wallet signing keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet keys are unavailable. Unlock your wallet and try again.'**
+  String get sendConsolidateErrorKeysUnavailable;
+
+  /// Error shown when a Keystone consolidation signing round expired before completion.
+  ///
+  /// In en, this message translates to:
+  /// **'This signing request expired. Start consolidation again.'**
+  String get sendConsolidateErrorKeystoneExpired;
+
+  /// Error shown when a scanned Keystone batch signature response cannot be verified.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t verify the Keystone signature. Please try again.'**
+  String get sendConsolidateErrorKeystoneSignature;
+
+  /// Error shown when a consolidation attempt finds no eligible notes left to combine.
+  ///
+  /// In en, this message translates to:
+  /// **'No eligible notes are left to consolidate right now.'**
+  String get sendConsolidateErrorNoEligibleNotes;
+
+  /// Dismissal button label in the note consolidation modal when no consolidation action is available.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get sendConsolidateGotIt;
+
+  /// Guidance note in the note consolidation modal for hardware wallet accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your hardware wallet signs one transaction at a time.'**
+  String get sendConsolidateHardwareGuidance;
+
+  /// Notice shown after a hardware-signed consolidation batch has an uncertain/pending broadcast status.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation transaction sent, but broadcast confirmation is still pending. Check Activity before continuing.'**
+  String get sendConsolidateHardwarePendingNotice;
+
+  /// Introductory explanation in the note consolidation modal when notes can be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment requires spending more notes at once than one transaction allows. Consolidate your notes first, then return to send.'**
+  String get sendConsolidateIntroBody;
+
+  /// Introductory explanation in the note consolidation modal when the payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment cannot fit in one transaction, and there are no notes that can be consolidated first. Send a smaller amount in separate payments instead.'**
+  String get sendConsolidateIntroTooLargeBody;
+
+  /// Subtitle in the desktop Keystone consolidation modal when signing preparation or completion fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to complete Keystone signing'**
+  String get sendConsolidateKeystoneFailedSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Keystone hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Keystone can sign multiple consolidation transactions in one QR scan.'**
+  String get sendConsolidateKeystoneGuidance;
+
+  /// Description shown on the mobile Keystone signing screen for a consolidation batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Keystone to approve this consolidation batch.'**
+  String get sendConsolidateKeystoneMobileDescription;
+
+  /// Instruction line in the desktop Keystone consolidation modal while preparing the batch QR.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing QR code for Keystone...'**
+  String get sendConsolidateKeystonePreparingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while building the batch request.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing Keystone batch request...'**
+  String get sendConsolidateKeystonePreparingSubtitle;
+
+  /// Primary button in the desktop Keystone consolidation modal to scan the signed QR from Keystone.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan signature'**
+  String get sendConsolidateKeystoneScanSignature;
+
+  /// Instruction line in the desktop Keystone consolidation modal telling the user to scan the QR.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Scan with Keystone to approve 1 consolidation transaction.} other{Scan with Keystone to approve all {txCount} transactions in one batch.}}'**
+  String sendConsolidateKeystoneSignInstruction(int txCount);
+
+  /// Subtitle in the desktop Keystone consolidation modal showing how many notes are included and the total network fee.
+  ///
+  /// In en, this message translates to:
+  /// **'{notesCount, plural, =1{1 note} other{{notesCount} notes}} · {fee} fee'**
+  String sendConsolidateKeystoneSignSubtitle(int notesCount, String fee);
+
+  /// Title in the desktop Keystone consolidation modal when the batch QR is ready to scan.
+  ///
+  /// In en, this message translates to:
+  /// **'{txCount, plural, =1{Sign 1 consolidation transaction} other{Sign {txCount} consolidation transactions}}'**
+  String sendConsolidateKeystoneSignTitle(int txCount);
+
+  /// Instruction line in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not close Vizor while transactions are being submitted.'**
+  String get sendConsolidateKeystoneSubmittingInstruction;
+
+  /// Subtitle in the desktop Keystone consolidation modal while signed transactions are broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Submitting signed consolidation transactions...'**
+  String get sendConsolidateKeystoneSubmittingSubtitle;
+
+  /// Guidance note in the note consolidation intro modal for Ledger hardware accounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Ledger signs one transaction at a time.'**
+  String get sendConsolidateLedgerGuidance;
+
+  /// Guidance in the note consolidation modal when status shows zero eligible notes to consolidate right now.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes are eligible to consolidate right now. Try a smaller amount or wait for pending transactions to confirm.'**
+  String get sendConsolidateNoEligibleGuidance;
+
+  /// Guidance under a partial note consolidation error reminding the user that earlier completed batches are still valid.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed transactions remain valid and need {confirmations} confirmations before spending.'**
+  String sendConsolidatePartialErrorGuidance(int confirmations);
+
+  /// Summary shown in the note consolidation error state when at least one batch succeeded before a later batch failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} before an error occurred.'**
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount);
+
+  /// Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'The wallet will retry automatically. Check Activity before starting another consolidation.'**
+  String get sendConsolidatePendingGuidance;
+
+  /// Progress label in the note consolidation modal showing which batch is currently running.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating batch {current} of {total}...'**
+  String sendConsolidateProgressBatch(int current, int total);
+
+  /// Progress summary shown in the note consolidation intro modal between hardware signing rounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}} so far.'**
+  String sendConsolidateRoundProgressSummary(int notesCount, int txCount);
+
+  /// Notice shown on Send after a consolidation batch is broadcast and no immediate follow-up batch remains.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent. Wait for {confirmations} confirmations before sending your payment.'**
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations);
+
+  /// Notice shown on Send after consolidation finishes while Send Max was active.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent. Wait for {confirmations} confirmations before sending max.'**
+  String sendConsolidateSentWaitMaxNotice(int confirmations);
+
+  /// Primary button label in the note consolidation modal for signing a follow-up hardware batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign next batch'**
+  String get sendConsolidateSignNextBatch;
+
+  /// Title shown when a note consolidation transaction or modal fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation failed'**
+  String get sendConsolidateStatusFailed;
+
+  /// Title shown on the send status receipt while a consolidation batch is broadcasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes...'**
+  String get sendConsolidateStatusInProgress;
+
+  /// Notice shown after a consolidation batch succeeds when another consolidation wave is needed after confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for {confirmations} confirmations, then return to Send to consolidate the remaining notes.'**
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations);
+
+  /// Notice shown after a hardware consolidation batch succeeds when more spendable batches remain immediately.
+  ///
+  /// In en, this message translates to:
+  /// **'More consolidation batches remain. Return to Send to consolidate the next batch.'**
+  String get sendConsolidateStatusMoreBatchesNotice;
+
+  /// Title shown on the send status receipt when a consolidation batch succeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation sent'**
+  String get sendConsolidateStatusSent;
+
+  /// Ghost button label in the note consolidation modal to stop after the current batch.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get sendConsolidateStop;
+
+  /// Disabled button label in the note consolidation modal after the user taps Stop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping...'**
+  String get sendConsolidateStopping;
+
+  /// Guidance shown under the progress bar after the user requests to stop consolidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopping after the current transaction finishes...'**
+  String get sendConsolidateStoppingGuidance;
+
+  /// Modal title while note consolidation is in progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidating notes'**
+  String get sendConsolidateTitleInProgress;
+
+  /// Modal title when consolidation finished the current wave or per-run cap and more consolidation is still needed.
+  ///
+  /// In en, this message translates to:
+  /// **'More consolidation needed'**
+  String get sendConsolidateTitleMoreNeeded;
+
+  /// Modal title when consolidation paused due to a pending/uncertain broadcast.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation paused'**
+  String get sendConsolidateTitlePaused;
+
+  /// Modal title when consolidation stopped with an error after completing earlier batches.
+  ///
+  /// In en, this message translates to:
+  /// **'Consolidation stopped'**
+  String get sendConsolidateTitleStopped;
+
+  /// Modal title when a payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment too large'**
+  String get sendConsolidateTitleTooLarge;
+
+  /// Modal title when consolidation batches succeeded and are awaiting confirmations.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for confirmation'**
+  String get sendConsolidateTitleWaitingConfirmation;
+
+  /// Summary row label in the note consolidation modal showing the number of transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Transactions'**
+  String get sendConsolidateTransactionsLabel;
+
+  /// Destination value shown in note consolidation summary, review, and status receipts.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own wallet'**
+  String get sendConsolidateYourOwnWallet;
+
   /// Empty-state title in the contact picker when the user has no Zcash contacts.
   ///
   /// In en, this message translates to:
@@ -15852,6 +16270,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This link doesn\'t ask for a payable amount — enter one to continue'**
   String get sendPaymentRequestCheckNoAmount;
+
+  /// Payment request pre-check issue shown when the payment exceeds transaction limits and can be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance is split across too many notes for one transaction. Consolidate notes first, then try again'**
+  String get sendPaymentRequestCheckTxLimitConsolidatable;
+
+  /// Payment request pre-check issue shown when the payment exceeds transaction limits and cannot be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments'**
+  String get sendPaymentRequestCheckTxLimitTooLarge;
 
   /// Status line on the payment request card while sending is paused just before a network upgrade.
   ///
@@ -16608,6 +17038,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Withdraw and send'**
   String get sendTransparentInputsWithdraw;
+
+  /// Short amount button error label on mobile Send when a payment exceeds transaction limits and cannot be consolidated.
+  ///
+  /// In en, this message translates to:
+  /// **'Try a smaller amount'**
+  String get sendTrySmallerAmount;
+
+  /// Error message shown when a transaction exceeds shielded action or size limits and can be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment requires spending more notes at once than one transaction allows. Consolidate notes first, then try again.'**
+  String get sendTxLimitExceededConsolidatable;
+
+  /// Error message shown when a transaction exceeds shielded action or size limits and cannot be resolved by consolidating notes.
+  ///
+  /// In en, this message translates to:
+  /// **'This payment is too large to send in one transaction. Try sending a smaller amount in separate payments.'**
+  String get sendTxLimitExceededTooLarge;
 
   /// Button label that fills the amount field with the maximum spendable balance.
   ///

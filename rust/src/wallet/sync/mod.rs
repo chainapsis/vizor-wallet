@@ -24,6 +24,7 @@ use crate::wallet::{
 
 mod broadcast;
 pub(crate) mod broadcast_notice;
+pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
@@ -42,6 +43,7 @@ pub(crate) use transactions::has_recovered_status_work;
 pub(crate) use transactions::private_shielding_tests;
 pub(crate) use transactions::resolve_recovered_nonmined_status;
 pub(crate) use transactions::ResubmittableTx;
+pub(crate) mod tx_limits;
 
 // Keep the existing address API path while its implementation lives with address policy.
 pub use crate::wallet::addresses::{
@@ -77,7 +79,20 @@ pub(crate) use pczt::{
     expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
     store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
 };
+pub(crate) use consolidation::{
+    complete_keystone_consolidation_round, consolidate_one_batch,
+    consolidate_one_batch_with_seed_loader, discard_keystone_consolidation_round,
+    get_note_consolidation_status, prepare_keystone_consolidation_round,
+    propose_consolidation_batch, prove_keystone_consolidation_round,
+};
+#[allow(unused_imports)]
+pub(crate) use consolidation::{
+    KeystoneConsolidationCompleteResult, KeystoneConsolidationRoundMessage,
+    KeystoneConsolidationRoundResult,
+};
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;
+#[cfg(test)]
+pub(crate) use send::await_shieldable_coins;
 pub(crate) use send::estimate_send_max;
 pub(crate) use send::{
     abandon_orchard_migration, advance_orchard_migration_preparation_for_run,
@@ -734,6 +749,7 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
         Mutex::new(ProposalStore {
             proposals: HashMap::new(),
             locks: HashMap::new(),
+            broadcasting: Default::default(),
             next_id: 1,
         })
     });
@@ -741,7 +757,42 @@ pub(super) static PROPOSAL_STORE: std::sync::LazyLock<Mutex<ProposalStore>> =
 pub(super) struct ProposalStore {
     pub proposals: HashMap<u64, StoredProposal>,
     pub locks: HashMap<u64, StoredProposalLock>,
+    /// Proposals a [`ProposalBroadcast`] owns.
+    broadcasting: std::collections::HashSet<u64>,
     pub next_id: u64,
+}
+
+/// The right to submit a hardware-signed proposal and settle its inputs, held
+/// until the result is stored. A second submission is refused without cleanup,
+/// since the inputs belong to the first.
+pub(super) struct ProposalBroadcast(u64);
+
+impl ProposalBroadcast {
+    /// Claims `proposal_id` and returns its input lock.
+    pub(super) fn claim(
+        proposal_id: u64,
+        send_flow_id: &str,
+    ) -> Result<(Self, StoredProposalLock), String> {
+        let claimed = PROPOSAL_STORE
+            .lock()
+            .map_err(|e| format!("Lock error: {e}"))?
+            .broadcasting
+            .insert(proposal_id);
+        if !claimed {
+            return Err("Proposal broadcast already in progress".into());
+        }
+        let claim = Self(proposal_id);
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        Ok((claim, lock))
+    }
+}
+
+impl Drop for ProposalBroadcast {
+    fn drop(&mut self) {
+        if let Ok(mut store) = PROPOSAL_STORE.lock() {
+            store.broadcasting.remove(&self.0);
+        }
+    }
 }
 
 pub(super) fn consume_stored_proposal(
@@ -965,14 +1016,35 @@ pub(super) fn retain_stored_proposal_lock_until_expiry(
 
 /// Persist the point of no automatic cancellation before the first RPC. The
 /// write lock orders this transition against shutdown and ordinary discard.
+/// Returns whether this call made the transition; an earlier attempt that did
+/// may have sent the transaction.
 pub(super) fn mark_proposal_broadcast_started(
     proposal_id: u64,
     send_flow_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     with_wallet_db_write_lock("sync.begin_hardware_broadcast", || {
         let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
-        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)
+        let started = proposal_locks::is_durable_with_timeout(
+            &lock.db_path,
+            lock.owner,
+            READ_DB_BUSY_TIMEOUT,
+        )?;
+        proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)?;
+        Ok(!started)
     })
+}
+
+/// Reopens cancellation after [`mark_proposal_broadcast_started`] made the
+/// transition and nothing was sent. On failure the inputs stay locked until
+/// expiry, as they would without this.
+pub(super) fn clear_unsent_proposal_broadcast(proposal_id: u64, send_flow_id: &str) {
+    let cleared = with_wallet_db_write_lock("sync.clear_unsent_hardware_broadcast", || {
+        let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
+        proposal_locks::clear_unsent_broadcast(&lock.db_path, lock.owner)
+    });
+    if let Err(error) = cleared {
+        log::warn!("hardware broadcast: unsent reservation stays locked until expiry: {error}");
+    }
 }
 
 /// Best-effort normal shutdown. Never waits on device approval or network I/O.

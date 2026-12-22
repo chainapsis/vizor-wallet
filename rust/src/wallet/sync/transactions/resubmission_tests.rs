@@ -323,7 +323,7 @@ impl Default for CountingLightwalletd {
             Default::default(),
             std::sync::Arc::new(std::sync::Mutex::new(Ok(
                 zcash_client_backend::proto::service::BlockId {
-                    height: 900_000,
+                    height: 1_900_000,
                     hash: vec![0x11; 32],
                 },
             ))),
@@ -367,6 +367,20 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for CountingLightw
                             .unwrap())
                     }
                 }
+            } else if req.uri().path().ends_with("/GetLightdInfo") {
+                calls.lock().unwrap().push("branch");
+                let height = tip.lock().unwrap().as_ref().unwrap().height;
+                let branch = zcash_protocol::consensus::BranchId::for_height(
+                    &WalletNetwork::Test,
+                    (height as u32).into(),
+                );
+                zcash_client_backend::proto::service::LightdInfo {
+                    chain_name: "test".to_string(),
+                    block_height: height,
+                    consensus_branch_id: format!("{:08x}", u32::from(branch)),
+                    ..Default::default()
+                }
+                .encode_to_vec()
             } else {
                 assert!(req.uri().path().ends_with("/SendTransaction"));
                 calls.lock().unwrap().push("send");
@@ -408,6 +422,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let service = CountingLightwalletd::default();
     let requests = service.0.clone();
+    let calls = service.2.clone();
     let incoming = futures::stream::unfold(listener, |listener| async {
         Some((listener.accept().await.map(|(socket, _)| socket), listener))
     });
@@ -432,7 +447,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
             TxVersion::V5,
             BranchId::Nu5,
             lock_time,
-            BlockHeight::from_u32(1_000_000),
+            BlockHeight::from_u32(2_000_000),
             None,
             None,
             None,
@@ -443,7 +458,7 @@ async fn resubmit_rpc_guard_and_fail_closed() {
         let mut raw = Vec::new();
         tx.write(&mut raw).unwrap();
         let txid = tx.txid().as_ref().to_vec();
-        insert_row(&db, &txid, Some(&raw), None, Some(1_000_000), -1);
+        insert_row(&db, &txid, Some(&raw), None, Some(2_000_000), -1);
         queue_status(&conn, &txid, 0);
         if lock_time == 0 {
             // No received change note: only the durable mined-history record
@@ -466,10 +481,11 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     }
     for exclusions in [HashSet::new(), HashSet::from([fake_txid(0xff).to_vec()])] {
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
-            900_000,
+            1_900_000,
             &exclusions,
             || false,
         )
@@ -490,10 +506,11 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     ] {
         complete_verified_recovery_statuses(path, &ready, relation).unwrap();
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
-            900_000,
+            1_900_000,
             &HashSet::new(),
             || false,
         )
@@ -506,23 +523,26 @@ async fn resubmit_rpc_guard_and_fail_closed() {
     assert!(has_recovered_status_work(&conn, &txids[0]).unwrap());
     complete_verified_recovery_statuses(path, &ready, RefreshedTipRelation::Unchanged).unwrap();
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
-        900_000,
+        1_900_000,
         &HashSet::new(),
         || false,
     )
     .await;
     assert_eq!(stats.succeeded, 1);
     assert_eq!(*requests.lock().unwrap(), vec![raws[0].clone()]);
+    assert_eq!(*calls.lock().unwrap(), vec!["tip", "branch", "send"]);
     conn.execute("DROP TABLE orchard_received_notes", [])
         .unwrap();
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
-        900_000,
+        1_900_000,
         &HashSet::new(),
         || false,
     )
@@ -561,9 +581,10 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
         .await
         .unwrap();
     let mut client = CompactTxStreamerClient::new(channel);
+    // This expiry fixture predates NU5 on Testnet. V4 has no embedded branch ID.
     let tx = TransactionData::<Authorized>::from_parts(
-        TxVersion::V5,
-        BranchId::Nu5,
+        TxVersion::V4,
+        BranchId::Heartwood,
         0,
         BlockHeight::from_u32(1_000_000),
         None,
@@ -661,6 +682,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
     // The next startup pass must still suppress this transaction even though
     // status resolution preceded the unverified tip and no scan ranges remain.
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,
@@ -767,6 +789,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
         assert!(requests.lock().unwrap().is_empty());
         assert_eq!(*calls.lock().unwrap(), vec!["tip"]);
         let stats = crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Test,
             path,
             &url,
             &mut client,
@@ -802,6 +825,7 @@ async fn released_status_resubmission_refreshes_tip_before_expiry_filter() {
     assert_eq!(*calls.lock().unwrap(), vec!["tip"]);
     assert!(requests.lock().unwrap().is_empty());
     let stats = crate::wallet::sync::resubmit_pending_transactions(
+        WalletNetwork::Test,
         path,
         &url,
         &mut client,

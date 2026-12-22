@@ -989,13 +989,21 @@ pub(crate) fn migration_reserves_orchard_inputs(
     Ok(reserved)
 }
 
+fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
+    uuid::Uuid::parse_str(account_uuid).map_or(
+        std::borrow::Cow::Borrowed(account_uuid),
+        |uuid| std::borrow::Cow::Owned(uuid.hyphenated().to_string()),
+    )
+}
+
 fn migration_reserves_orchard_inputs_in_snapshot(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
 ) -> Result<bool, String> {
-    Ok(active_run(conn, account_uuid, network)?.is_some()
-        || latest_idempotent_broadcast_failure(conn, account_uuid, network)?.is_some())
+    let account_uuid = canonical_account_uuid_key(account_uuid);
+    Ok(active_run(conn, &account_uuid, network)?.is_some()
+        || latest_idempotent_broadcast_failure(conn, &account_uuid, network)?.is_some())
 }
 
 fn migration_phase_releases_wallet_locks(phase: &str) -> bool {
@@ -1364,7 +1372,7 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
         ),
         params![
             run_id,
-            account_uuid,
+            canonical_account_uuid_key(account_uuid).as_ref(),
             network_name(network),
             db_path,
             initial_phase,
@@ -1474,7 +1482,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
         ),
         params![
             run_id,
-            account_uuid,
+            canonical_account_uuid_key(account_uuid).as_ref(),
             network_name(network),
             db_path,
             PHASE_AWAITING_PREPARATION,
@@ -6460,6 +6468,7 @@ pub(crate) fn locked_migration_note_refs(
     db_path: &str,
     account_uuid: &str,
 ) -> Result<BTreeSet<(String, u32)>, String> {
+    let account_uuid = canonical_account_uuid_key(account_uuid);
     let conn = open_readonly_conn_with_timeout(db_path, Some(READ_DB_BUSY_TIMEOUT))
         .map_err(|e| format!("Failed to check migration note locks: {e}"))?;
     if !table_exists(&conn, PREPARED_NOTES_TABLE)? {
@@ -6478,7 +6487,9 @@ pub(crate) fn locked_migration_note_refs(
             ))
             .map_err(|e| format!("Prepare migration lock query: {e}"))?;
         let rows = stmt
-            .query_map(params![account_uuid], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map(params![account_uuid.as_ref()], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .map_err(|e| format!("Query migration locks: {e}"))?;
         rows.collect::<Result<BTreeSet<_>, _>>()
             .map_err(|e| format!("Read migration locks: {e}"))?
@@ -6493,7 +6504,7 @@ pub(crate) fn locked_migration_note_refs(
             ))
             .map_err(|e| format!("Prepare staged migration lock query: {e}"))?;
         let rows = stmt
-            .query_map(params![account_uuid], |row| row.get::<_, String>(0))
+            .query_map(params![account_uuid.as_ref()], |row| row.get::<_, String>(0))
             .map_err(|e| format!("Query staged migration locks: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Read staged migration run locks: {e}"))?
@@ -7635,7 +7646,10 @@ fn active_run(
              ORDER BY created_at_ms DESC
              LIMIT 1"
         ),
-        params![account_uuid, network_name(network)],
+        params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
         |row| {
             let target_values_json: String = row.get(2)?;
             let target_values_zatoshi =
@@ -7723,7 +7737,10 @@ fn latest_idempotent_broadcast_failure(
                  ORDER BY created_at_ms DESC
                  LIMIT 1"
             ),
-            params![account_uuid, network_name(network)],
+            params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -7782,7 +7799,10 @@ fn latest_run(
              ORDER BY created_at_ms DESC
              LIMIT 1"
         ),
-        params![account_uuid, network_name(network)],
+        params![
+            canonical_account_uuid_key(account_uuid).as_ref(),
+            network_name(network)
+        ],
         |row| {
             let target_values_json: String = row.get(2)?;
             Ok(ActiveRun {

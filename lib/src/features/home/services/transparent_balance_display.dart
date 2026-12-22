@@ -9,12 +9,11 @@ import '../../activity/transaction_completeness.dart';
 class TransparentBalanceDisplay {
   const TransparentBalanceDisplay._(
     this.amount,
-    this.authority, [
+    this.authority, {
     this.stop,
     this.failed = false,
-  ]);
-
-  final bool failed;
+    this.catchingUp = false,
+  });
 
   factory TransparentBalanceDisplay.of(SyncState sync) {
     // A failure may arrive while the wallet reads a previously current
@@ -31,26 +30,25 @@ class TransparentBalanceDisplay {
         TransparentBalanceDisplay._(
           sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.current,
+          catchingUp: sync.shieldTransparentCatchingUp,
         ),
       rust_sync.TransparentBalanceAuthority.lastKnown =>
         TransparentBalanceDisplay._(
           sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.lastKnown,
-          null,
-          sync.transparentRecoveryFailed,
+          failed: sync.transparentRecoveryFailed,
         ),
       rust_sync.TransparentBalanceAuthority.unavailable =>
         TransparentBalanceDisplay._(
           null,
           rust_sync.TransparentBalanceAuthority.unavailable,
-          null,
-          sync.transparentRecoveryFailed,
+          failed: sync.transparentRecoveryFailed,
         ),
       rust_sync.TransparentBalanceAuthority.stopped =>
         TransparentBalanceDisplay._(
           sync.homeBalances.transparent,
           rust_sync.TransparentBalanceAuthority.stopped,
-          sync.transparentStop,
+          stop: sync.transparentStop,
         ),
     };
   }
@@ -62,6 +60,13 @@ class TransparentBalanceDisplay {
 
   /// Why private recovery stopped, when [authority] is `stopped`.
   final rust_sync.TransparentStopReason? stop;
+
+  /// A failed check keeps even a last-known zero visible.
+  final bool failed;
+
+  /// Whether a `current` amount waits only for Vizor to see it still unspent
+  /// at the latest block before it can be shielded.
+  final bool catchingUp;
 
   /// Whether Home shows the transparent row. An unknown balance or a stopped
   /// recovery is shown so the user sees that transparent funds are
@@ -88,9 +93,11 @@ class TransparentBalanceDisplay {
         },
       };
 
-  /// Keep specific recovery instructions ahead of a generic warning.
+  /// Prefer recovery instructions and failed checks over a Shield wait.
   String? hint(AppLocalizations l10n) => switch (stop) {
     final stop? => transparentStopHint(l10n, stop),
-    null => failed ? l10n.syncTransparentWarning : null,
+    null when failed => l10n.syncTransparentWarning,
+    null when catchingUp => l10n.homeTransparentCatchingUp,
+    null => null,
   };
 }

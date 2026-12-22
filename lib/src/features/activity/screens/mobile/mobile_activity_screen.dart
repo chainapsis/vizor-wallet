@@ -330,7 +330,8 @@ class _MobileActivityScreenState extends ConsumerState<MobileActivityScreen> {
           next.value?.isSyncComplete == true &&
           previous?.value?.isSyncComplete != true;
       if (_recentSignature(previous?.value) != _recentSignature(next.value) ||
-          syncCompleted) {
+          syncCompleted ||
+          next.value?.activityRefreshRequestedSince(previous?.value) == true) {
         _refreshTransactionsAfterSyncChange();
       }
     });

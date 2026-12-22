@@ -51,6 +51,7 @@ import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
+        ConsolidationReviewResult,
         LedgerReviewReturn,
         ledgerPaymentSessionProvider,
         SendBroadcastOutcome,
@@ -74,9 +75,10 @@ import 'package:zcash_wallet/src/rust/api/sync.dart'
     show
         ApiWalletError,
         ApiWalletErrorCode,
+        ConsolidationBatchProposalResult,
         KeystoneBatchPczt,
-        TexPcztPairResult,
-        ProposalResult;
+        ProposalResult,
+        TexPcztPairResult;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/wallet/keystone.dart'
     show ZcashBatchMessageInput;
@@ -334,6 +336,52 @@ void main() {
     expect(find.text('Coinbase Support'), findsNothing);
     expect(find.text('Label from link'), findsNothing);
   });
+
+  testWidgets(
+    'consolidation review re-proposes via proposeConsolidationBatch on hardware cancel',
+    (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(
+            addressType: 'unified',
+            flowKind: SendFlowKind.consolidation,
+            amountZatoshi: BigInt.from(1520000),
+            consolidationTargetNotesMax: 29,
+            consolidationPriorPendingOutputsCount: 1,
+          ),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.keystone,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Consolidate notes'), findsOneWidget);
+      expect(find.text('Your own wallet'), findsOneWidget);
+      expect(find.text('Show full address'), findsNothing);
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      expect(find.byType(KeystoneSigningModal), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(of: find.byType(KeystoneSigningModal), matching: find.text('Cancel')),
+      );
+      await _flushRealAsync(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(KeystoneSigningModal), findsNothing);
+      expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+      expect(rustApi.proposedAccounts, isEmpty);
+      expect(rustApi.proposedConsolidationCalls, [('test-account', 1, 29)]);
+
+      await tester.tap(find.text('Confirm with Keystone'));
+      await _flushRealAsync(tester);
+      expect(rustApi.createdProposalIds, [BigInt.one, BigInt.from(99)]);
+    },
+  );
 
   testWidgets('donation review links back to Support Vizor', (tester) async {
     await _setDesktopViewport(tester);
@@ -2778,6 +2826,86 @@ void main() {
     expect(statusExtras.single, isA<LedgerBroadcastArgs>());
   });
 
+  testWidgets('cancelling a later batch returns to recheck pending outputs', (
+    tester,
+  ) async {
+    final args = _reviewArgs(
+      addressType: 'unified',
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: 29,
+      consolidationPriorPendingOutputsCount: 1,
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        bootstrap: _bootstrap(isHardware: true),
+        initialLocation: '/send',
+        productionReviewRoute: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final composer = tester.element(find.text('send-route'));
+    final result = GoRouter.of(composer).push<ConsolidationReviewResult>(
+      sendReviewRouteLocation(args.sendFlowId),
+      extra: args,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm with Keystone'));
+    await _flushRealAsync(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(KeystoneSigningModal),
+        matching: find.text('Cancel'),
+      ),
+    );
+    await _flushRealAsync(tester);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('send-route')), same(composer));
+    expect(await result, isNull);
+    expect(rustApi.discardCalls, [(args.proposalId, args.sendFlowId)]);
+    expect(rustApi.proposedConsolidationCalls, isEmpty);
+  });
+
+  testWidgets('consolidation returns the signed batch to the same composer', (
+    tester,
+  ) async {
+    final args = _reviewArgs(
+      addressType: 'unified',
+      flowKind: SendFlowKind.consolidation,
+      consolidationTargetNotesMax: 29,
+      consolidationPriorPendingOutputsCount: 1,
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        bootstrap: _bootstrap(isHardware: true),
+        initialLocation: '/send',
+        productionReviewRoute: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final composer = tester.element(find.text('send-route'));
+    final router = GoRouter.of(composer);
+    final result = router.push<ConsolidationReviewResult>(
+      sendReviewRouteLocation(args.sendFlowId),
+      extra: args,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm with Keystone'));
+    await _flushRealAsync(tester);
+    await tester.tap(find.text('Get signature'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('keystone-scan-route'));
+    await tester.pumpAndSettle();
+    expect(find.text('status-route'), findsOneWidget);
+    router.pop(SendBroadcastPhase.succeeded);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('send-route')), same(composer));
+    expect(await result, (args: args, phase: SendBroadcastPhase.succeeded));
+  });
+
   testWidgets('Keystone status survives a router refresh after handoff', (
     tester,
   ) async {
@@ -3597,6 +3725,8 @@ SendReviewArgs _reviewArgs({
   BigInt? requestedAmountZatoshi,
   SendFlowKind flowKind = SendFlowKind.send,
   String? fundingPool,
+  int? consolidationTargetNotesMax,
+  int consolidationPriorPendingOutputsCount = 0,
 }) {
   return SendReviewArgs(
     proposalId: BigInt.one,
@@ -3615,6 +3745,9 @@ SendReviewArgs _reviewArgs({
     requestedAmountZatoshi: requestedAmountZatoshi,
     flowKind: flowKind,
     fundingPool: fundingPool,
+    consolidationTargetNotesMax: consolidationTargetNotesMax,
+    consolidationPriorPendingOutputsCount:
+        consolidationPriorPendingOutputsCount,
   );
 }
 
@@ -3710,6 +3843,7 @@ class _FakeMigrationCoordinator extends IronwoodMigrationCoordinator {
 class _RustApiFake implements RustLibApi {
   final discardCalls = <(BigInt, String)>[];
   final proposedAccounts = <String>[];
+  final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
   int createPcztCalls = 0;
   final createdProposalIds = <BigInt>[];
@@ -3739,6 +3873,7 @@ class _RustApiFake implements RustLibApi {
     texRequests.clear();
     discardCalls.clear();
     proposedAccounts.clear();
+    proposedConsolidationCalls.clear();
     pcztUrls.clear();
     createPcztCalls = 0;
     createdProposalIds.clear();
@@ -3792,6 +3927,33 @@ class _RustApiFake implements RustLibApi {
       proposalId: BigInt.two,
       feeZatoshi: BigInt.from(20000),
       needsSaplingParams: false,
+    );
+  }
+
+  @override
+  Future<ConsolidationBatchProposalResult>
+  crateApiSyncProposeConsolidationBatch({
+    required String dbPath,
+    required String network,
+    required String accountUuid,
+    required String sendFlowId,
+    required int priorPendingOutputsCount,
+    int? targetNotesMax,
+  }) async {
+    proposedConsolidationCalls.add((
+      accountUuid,
+      priorPendingOutputsCount,
+      targetNotesMax,
+    ));
+    return ConsolidationBatchProposalResult(
+      proposalId: BigInt.from(99),
+      poolName: 'ironwood',
+      inputsCount: 16,
+      outputZatoshi: BigInt.from(1440000),
+      feeZatoshi: BigInt.from(80000),
+      remainingSpendableNoteCount: 31,
+      needsMoreBatches: true,
+      needsMoreAfterConfirmation: false,
     );
   }
 

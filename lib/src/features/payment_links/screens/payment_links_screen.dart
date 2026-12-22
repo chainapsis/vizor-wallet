@@ -32,6 +32,7 @@ import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/privacy_mode_provider.dart';
+import '../../send/services/note_consolidation_service.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
@@ -1472,12 +1473,23 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       setState(() {
         _maxFundingQuote = quote;
         _maxFundingQuoteInProgress = false;
+        if (_amountController.text.trim().isEmpty &&
+            _amountSupportingTextIsError) {
+          _amountSupportingText = null;
+          _amountSupportingTextIsError = false;
+        }
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _maxFundingQuoteGeneration) return;
+      final txLimit = parseTxLimitExceededError(error);
       setState(() {
         _maxFundingQuote = null;
         _maxFundingQuoteInProgress = false;
+        if (txLimit != null &&
+            (_amountUsesMax || _amountController.text.trim().isEmpty)) {
+          _amountSupportingText = friendlyTxLimitExceededMessage(context.l10n, txLimit);
+          _amountSupportingTextIsError = true;
+        }
       });
     }
   }
@@ -1682,17 +1694,20 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
             : null;
         _amountSupportingTextIsError = insufficient;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || generation != _fundingQuoteGeneration) return;
+      final txLimit = parseTxLimitExceededError(error);
       final sync = ref.read(syncProvider).value;
       final waitingForSync = !_canEstimateCardFee(sync, sourceAccountUuid);
       setState(() {
         _fundingQuoteInProgress = false;
         _fundingQuote = null;
-        _amountSupportingText = waitingForSync
+        _amountSupportingText = txLimit != null
+            ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
+            : waitingForSync
             ? context.l10n.paymentLinkFeeEstimatedAfterSync
             : context.l10n.paymentLinkFeeEstimateFailed;
-        _amountSupportingTextIsError = !waitingForSync;
+        _amountSupportingTextIsError = txLimit != null || !waitingForSync;
       });
     }
   }
@@ -1958,9 +1973,12 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
       }
     } catch (error) {
       if (mounted) {
+        final txLimit = parseTxLimitExceededError(error);
         _showError(
-          networkUpgradeHoldMessage(context.l10n, error) ??
-              context.l10n.paymentLinkCreationFailed,
+          txLimit != null
+              ? friendlyTxLimitExceededMessage(context.l10n, txLimit)
+              : networkUpgradeHoldMessage(context.l10n, error) ??
+                    context.l10n.paymentLinkCreationFailed,
         );
       }
     } finally {

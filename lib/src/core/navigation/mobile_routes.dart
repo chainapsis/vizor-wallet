@@ -23,6 +23,8 @@ import '../../features/home/screens/mobile/mobile_keystone_shield_screen.dart';
 import '../../features/home/screens/mobile/mobile_ledger_shield_screen.dart';
 import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
+import '../../features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
+import 'external_action_guard_hold.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
 import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
@@ -104,6 +106,18 @@ import 'mobile_shield_page.dart';
 List<RouteBase> buildMobileRoutes({required List<RouteBase> entryRoutes}) {
   return [
     ...entryRoutes,
+    // The consolidation sheet is on the root Navigator above the wallet shell.
+    GoRoute(
+      path: '/send/consolidation/keystone-sign',
+      redirect: (_, state) =>
+          state.extra is MobileKeystonePcztSigningFlow ? null : '/send',
+      pageBuilder: (context, state) => _mobilePage(
+        key: state.pageKey,
+        child: ExternalActionGuardHold(
+          child: state.extra! as MobileKeystonePcztSigningFlow,
+        ),
+      ),
+    ),
     // Root modals cover the full window. The wallet Navigator covers the
     // right pane; each opaque page constrains only its foreground content.
     ShellRoute(

@@ -9,9 +9,6 @@ use zcash_protocol::consensus::{
 /// activation from `GetLightdInfo`.
 pub(crate) const RPC_UPGRADE_ALLOWLIST: &[NetworkUpgrade] = &[NetworkUpgrade::Nu8];
 
-/// ZIP 280. The Common revision required by wallet-libraries predates the
-/// Mainnet schedule. Keep sends, PQ discovery and the iOS outbox in sync.
-const MAINNET_NU8_ACTIVATION_HEIGHT: u32 = 3_685_000;
 const TESTNET_NU8_ACTIVATION_HEIGHT: u32 = 4_726_000;
 
 // Keep ordinary regtest builds Orchard-only unless an Ironwood E2E explicitly
@@ -239,9 +236,6 @@ impl Parameters for WalletNetwork {
 
     fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
         match self {
-            Self::Main if nu == NetworkUpgrade::Nu8 => {
-                Some(BlockHeight::from_u32(MAINNET_NU8_ACTIVATION_HEIGHT))
-            }
             Self::Main => Network::MainNetwork.activation_height(nu),
             // Testnet's NU8 height is final. Building it in keeps paths that
             // use compiled-in heights (Ironwood migrations, the iOS background

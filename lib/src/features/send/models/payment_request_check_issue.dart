@@ -27,7 +27,9 @@ enum PaymentRequestCheckIssue {
   network,
   generic,
   noPayableAmount,
-  noActiveAccount;
+  noActiveAccount,
+  txLimitConsolidatable,
+  txLimitTooLarge;
 
   String text(AppLocalizations l10n) => switch (this) {
     vaultUnsupported => l10n.sendVaultUnsupported,
@@ -41,5 +43,7 @@ enum PaymentRequestCheckIssue {
     generic => l10n.sendPaymentRequestCheckGeneric,
     noPayableAmount => l10n.sendPaymentRequestCheckNoAmount,
     noActiveAccount => l10n.sendPaymentRequestCheckNoAccount,
+    txLimitConsolidatable => l10n.sendPaymentRequestCheckTxLimitConsolidatable,
+    txLimitTooLarge => l10n.sendPaymentRequestCheckTxLimitTooLarge,
   };
 }
