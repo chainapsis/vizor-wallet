@@ -1143,6 +1143,43 @@ mod keystone_payments {
         }
     }
 
+    /// The reply still names the keys of the wallet's legacy outputs, and the wallet sends it:
+    /// deposit change back at the input's address, then a Vault payment to its own t-address.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sends_a_reply_that_names_the_wallets_legacy_outputs() {
+        use zcash_keys::encoding::AddressCodec;
+        for deposit in [true, false] {
+            let f = as_keystone(Fixture::new());
+            let p = if deposit {
+                f.add_legacy(500_000);
+                propose_transparent(f.path(), &f.uuid, &f.address, 100_000, "send").unwrap()
+            } else {
+                let id = keys::parse_account_uuid(&f.uuid).unwrap();
+                let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+                let own = db.get_transparent_receivers(id, false, false).unwrap();
+                let own = own.keys().next().unwrap().encode(&WalletNetwork::Regtest);
+                propose_pq(f.path(), &f.uuid, &own, 100_000, "send").unwrap()
+            };
+            let r = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
+            let server = serve_legacy_funding(&r).await;
+            let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
+                .unwrap()
+                .unwrap();
+            let signed = sign(&request, &f.seed);
+            let reply = Pczt::parse_on_device(&signed, NetworkType::Regtest).unwrap();
+            let [output] = reply.transparent().outputs().as_slice() else {
+                panic!("expected one legacy output");
+            };
+            assert_eq!(output.bip32_derivation().len(), 1);
+            let result =
+                keystone::finish(f.path(), &server.url, p.proposal_id, "send", signed, None)
+                    .await
+                    .unwrap();
+            assert_eq!(result.status, "broadcasted", "{:?}", result.message);
+            assert_eq!(server.count("/SendTransaction"), 1);
+        }
+    }
+
     /// A Vault payment to TEX takes two rounds: the Bonsai request for leg A, then
     /// the ordinary PCZT for leg B, built from the signed leg A.
     #[tokio::test(flavor = "multi_thread")]
