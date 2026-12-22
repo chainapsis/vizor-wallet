@@ -362,10 +362,3 @@ required-features = ["regtest-tests"]
 [[test]]
 name = "regtest_send"
 required-features = ["regtest-tests"]
-
-# Temporary: zcash_voting 5.5.2-rc.7, the first to allow these wallet versions, until it's
-# published.
-[patch.crates-io]
-vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
-vote-commitment-tree-client = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
-zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
