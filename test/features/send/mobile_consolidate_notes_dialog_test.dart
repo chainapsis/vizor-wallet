@@ -92,6 +92,17 @@ void main() {
         matching: find.byType(MobileSurfaceCard),
       );
       expect(summary, findsOneWidget);
+      final summaryTexts = tester.widgetList<Text>(
+        find.descendant(of: summary, matching: find.byType(Text)),
+      );
+      expect(summaryTexts, hasLength(6));
+      for (final text in summaryTexts) {
+        expect(
+          text.style?.fontSize,
+          AppTypography.labelLarge.fontSize,
+          reason: text.data,
+        );
+      }
 
       // Mobile guidance text must be >= 16px (AppTypography.bodyMedium).
       final guidanceText = tester.widget<Text>(

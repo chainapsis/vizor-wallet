@@ -10,6 +10,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/formatting/sync_status_label.dart' show withTabularFigures;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../core/layout/app_form_factor.dart';
@@ -956,16 +957,19 @@ class _ConsolidationSummaryCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _SummaryRow(
+          isMobile: isMobile,
           label: l10n.sendConsolidateTransactionsLabel,
           value: transactionsText,
         ),
         const SizedBox(height: AppSpacing.xs),
         _SummaryRow(
+          isMobile: isMobile,
           label: l10n.commonNetworkFee,
           value: networkFeeText,
         ),
         const SizedBox(height: AppSpacing.xs),
         _SummaryRow(
+          isMobile: isMobile,
           label: l10n.sendConsolidateDestinationLabel,
           value: destinationText,
         ),
@@ -986,32 +990,40 @@ class _ConsolidationSummaryCard extends StatelessWidget {
 }
 
 class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({required this.label, required this.value});
+  const _SummaryRow({
+    required this.isMobile,
+    required this.label,
+    required this.value,
+  });
 
+  final bool isMobile;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final style = isMobile
+        ? AppTypography.labelLarge
+        : AppTypography.labelMedium;
+    final labelText = Text(
+      label,
+      style: style.copyWith(color: colors.text.secondary),
+    );
+    final valueStyle = style.copyWith(
+      color: colors.text.accent,
+      fontWeight: FontWeight.w600,
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: AppTypography.labelMedium.copyWith(
-            color: colors.text.secondary,
-          ),
-        ),
+        if (isMobile) Flexible(child: labelText) else labelText,
         const SizedBox(width: AppSpacing.xs),
         Flexible(
           child: Text(
             value,
             textAlign: TextAlign.end,
-            style: AppTypography.labelMedium.copyWith(
-              color: colors.text.accent,
-              fontWeight: FontWeight.w600,
-            ),
+            style: isMobile ? withTabularFigures(valueStyle) : valueStyle,
           ),
         ),
       ],
