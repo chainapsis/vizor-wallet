@@ -1704,29 +1704,9 @@ private copy:
   Mobile-UI tests:
   `fvm flutter test --tags mobile --run-skipped --dart-define=VIZOR_FORM_FACTOR=mobile`.
   Lane rules in "Design Token Form Factor" above.
-- Integration tests: `fvm flutter test integration_test/` (requires device/simulator)
-- Flutter regtest E2E notes:
-  - Run app tests with `--dart-define=ZCASH_DEFAULT_NETWORK=regtest`; do not use the old `ZCASH_USE_E2E_STORAGE` path. Secure storage and wallet DB names are network-scoped.
-  - Cleanup code should guard on `kZcashDefaultNetworkName == ZcashNetwork.regtest.name`, then delete `getWalletDbName()` plus its `-shm` / `-wal` files.
-  - Use `ZCASH_E2E_LIGHTWALLETD_URL` only as the endpoint override, and keep Rust API calls on the same network as `kZcashDefaultNetworkName`.
-  - Mempool receive E2E should use external Zakura/Zebra funding via the shared driver when testing true inbound tx discovery, not another in-app account.
-  - To prove mempool behavior while sync is active, pre-mine enough regtest blocks and pass the debug-only Rust throttle env vars inline: `ZCASH_E2E_SYNC_BATCH_SIZE` and `ZCASH_E2E_SYNC_BATCH_DELAY_MS`.
-- Mobile (iOS simulator) regtest E2E:
-  - One-shot runner: `./scripts/e2e/flutter-ios-regtest-mobile-full.sh`; per-scenario runners are `scripts/e2e/flutter-ios-regtest-mobile-*.sh`. Same heaviness rule as desktop: do not run unless explicitly asked.
-  - Tests live in `integration_test/regtest_mobile_*_test.dart` and share `integration_test/support/mobile_regtest_flow.dart` (pump/tap helpers, regtest-guarded cleanup, mobile flow primitives). Desktop tests share mining and funding via `support/regtest_rpc_client.dart`.
-  - The fast runner builds iOS with `VIZOR_FORM_FACTOR=mobile`, `ZCASH_DEFAULT_NETWORK=regtest`, the payment-link flag and deeplink URL. The default profile also sets `ZCASH_E2E_LIGHTWALLETD_URL`. The fallback profile leaves it unset.
-  - The fast runner uses a dedicated simulator unless given `SIMULATOR_UDID` or `--ios-udid`. Use only disposable test simulators.
-  - Each `flutter test integration_test` invocation reinstalls the app: the wallet DB dies with the container while the iOS Keychain persists until the reinstalled app's first launch clears it, so in-test `cleanupE2eWalletState()` (deleteAll + db files, regtest-guarded) runs at test start AND teardown. Cross-invocation wallet reuse needs `--no-uninstall`: the Ironwood restart runners pass it to their prepare phase so the resume phase reopens the same install. Gift Card scenarios pair it with `cleanupMobileE2ePaymentLinkClaimWallets()`, the regtest-guarded claim-wallet sweep — claim wallets from every network share one support directory, so the sweep is scoped to regtest names. Scenarios that leave the pasteboard populated clear it in teardown too; the simulator pasteboard outlives the app container.
-  - The simulator shares the host loopback: `127.0.0.1` URLs, the in-test lightwalletd proxy, and the python E2E driver all work unchanged. Android emulators would need `10.0.2.2` and are out of scope.
-  - Desktop scenarios without mobile counterparts (feature gaps, add when the features land): custom-endpoint privacy (no mobile endpoint settings UI), mempool during-sync / expiry variants.
-  - Payment-request round trip and payment-URI locked-send: desktop runners only. The mobile receive pane has its own request sheet, so this is a harness gap rather than a feature gap.
-  - Gift Card restart recovery and reorg retry: desktop runners only. The Gift Card round trip has a mobile counterpart driving the **Redeem a card → Paste card link** path; mobile claiming over a universal link still needs a publicly reachable HTTPS origin — see `scripts/e2e/README.md`. The payment-URI send also has a mobile counterpart, which instead pushes an `onUris` call over the `com.zcash.wallet/payment_uri` MethodChannel to raise the payment-request card.
-- Dual-backend regtest integration tests:
-  - Run only when explicitly requested. See `scripts/e2e/README.md`. Requires Python 3.11+, Docker Compose, grpcurl, Cargo and FVM for Flutter.
-  - `./run-regtest-rust-tests.sh` runs Rust. `scripts/e2e/flutter-macos-regtest-full.sh` and `scripts/e2e/flutter-ios-regtest-mobile-full.sh` run the platform groups. Ironwood-specific suites remain separate.
-  - The wrappers default to Zakura. Set `E2E_BACKENDS=zakura,zebra` for both. For a focused run use `python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra rust.receive.sync`.
-  - Each case gets a private Compose project, dynamic ports, activation heights and a funding driver when needed. Rust integration tests require the runner environment. Logs remain under `.regtest-logs/suite-*/` after teardown.
-  - Mempool expiry and Gift Card reorg tests use a second isolated node to submit a longer coinbase-only branch. Preserve real block, mempool and finality checks.
+- Integration & regtest E2E tests: see `integration_test/AGENTS.md` and `scripts/e2e/README.md`.
+  - Run only when explicitly requested (Zakura + Zebra via `scripts/e2e/e2e_fast_runner.py` and `docker/regtest/`; requires Python 3.11+, Docker Compose, `grpcurl`, Cargo, FVM).
+  - Do not reintroduce legacy `zcashd`/`zero-zcashd` stacks; validate E2E harness changes with `python3 -m unittest discover -s scripts/e2e -p 'test_*.py' -v`.
   - Moving Sapling funds needs a chain that can freeze the pool: `scripts/sapling-regtest/run-rust-test.sh` (Zebra 8, its own ports; see its README).
 - Debug vs Release: Rust crypto is ~5-10x slower in debug (`opt-level=0`). Use `--release` for realistic sync performance.
 
