@@ -319,13 +319,6 @@ pub fn plan_consolidation_summary(
     let mut batches_needed_count = 0u32;
     let mut notes_to_consolidate_count = 0u32;
     let mut total_estimated_fee_zatoshi = 0u64;
-    let mut next_synthetic_index = working
-        .iter()
-        .map(|note| note.index)
-        .max()
-        .unwrap_or(0)
-        .saturating_add(1);
-
     for _ in 0..max_iterations {
         if working.len() <= target_notes_max as usize {
             break;
@@ -338,7 +331,7 @@ pub fn plan_consolidation_summary(
         ) else {
             break;
         };
-        apply_simulated_batch(&mut working, &batch, &mut next_synthetic_index);
+        apply_simulated_batch(&mut working, &batch)?;
         batches_needed_count = batches_needed_count.saturating_add(1);
         let batch_inputs = to_u32(batch.input_indices.len(), "Batch input count")?;
         notes_to_consolidate_count = notes_to_consolidate_count.saturating_add(batch_inputs);
@@ -360,17 +353,25 @@ pub fn plan_consolidation_summary(
 fn apply_simulated_batch(
     working: &mut Vec<ConsolidationCandidate>,
     batch: &SingleBatchPlan,
-    next_synthetic_index: &mut u32,
-) {
+) -> Result<(), String> {
+    // Source indices predate dust filtering, so the count can be a live ID.
+    // Allocate before removing the inputs, independently in each pool.
+    let index = working
+        .iter()
+        .map(|note| note.index)
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or("Consolidation candidate index overflow")?;
     let spent: HashSet<u32> = batch.input_indices.iter().copied().collect();
     let before_len = working.len();
     working.retain(|note| !spent.contains(&note.index));
     assert_eq!(before_len - working.len(), batch.input_indices.len());
     working.push(ConsolidationCandidate {
-        index: *next_synthetic_index,
+        index,
         value_zatoshi: batch.output_value_zatoshi,
     });
-    *next_synthetic_index = next_synthetic_index.saturating_add(1);
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -532,8 +533,6 @@ fn plan_multi_pool_status(
     let mut batches_needed_count = 0u32;
     let mut notes_to_consolidate_count = 0u32;
     let mut estimated_total_fee_zatoshi = 0u64;
-    let mut next_o_idx = orchard_count.saturating_add(1);
-    let mut next_i_idx = ironwood_count.saturating_add(1);
 
     for _ in 0..max_iterations {
         let combined_len = orchard_working
@@ -553,10 +552,10 @@ fn plan_multi_pool_status(
         };
         match selection.pool {
             ShieldedPool::Orchard => {
-                apply_simulated_batch(&mut orchard_working, &batch, &mut next_o_idx);
+                apply_simulated_batch(&mut orchard_working, &batch)?;
             }
             ShieldedPool::Ironwood => {
-                apply_simulated_batch(&mut ironwood_working, &batch, &mut next_i_idx);
+                apply_simulated_batch(&mut ironwood_working, &batch)?;
             }
             ShieldedPool::Sapling => unreachable!("Sapling is excluded from consolidation"),
         }
@@ -1237,6 +1236,31 @@ mod tests {
         near_dust.push(ConsolidationCandidate { index: 47, value_zatoshi: 100_000 });
         let nd_spent: Vec<u32> = (0..15).chain(std::iter::once(47)).collect();
         assert_eq!(remaining_after_batch(&[], &near_dust, ShieldedPool::Ironwood, &nd_spent, true, 32, 0, ZIP317_MARGINAL_FEE_ZATOSHI).unwrap(), (32, false, true));
+    }
+
+    #[test]
+    fn mixed_pool_simulation_keeps_indices_unique_after_dust_filtering() {
+        for dust_indices in [[0, 1], [7, 19], [50, 51]] {
+            let mut large = uniform_candidates(52, 100_000);
+            for idx in dust_indices {
+                large[idx].value_zatoshi = 5_000;
+            }
+            let small = uniform_candidates(2, 100_000);
+            for (orchard, ironwood) in [(&large, &small), (&small, &large)] {
+                let status = plan_multi_pool_status(
+                    orchard, ironwood, false, 16, 5_000, None,
+                ).unwrap();
+                assert_eq!(status.spendable_note_count, 52);
+                assert_eq!(status.batches_needed_count, 3);
+                assert_eq!(status.notes_to_consolidate_count, 48);
+            }
+        }
+
+        let mut notes = uniform_candidates(2, 100_000);
+        notes[1].index = u32::MAX;
+        let batch = plan_single_consolidation_batch(&notes, 16, 5_000, false).unwrap();
+        assert!(apply_simulated_batch(&mut notes, &batch).is_err());
+        assert_eq!(notes.len(), 2);
     }
 
     #[test]
