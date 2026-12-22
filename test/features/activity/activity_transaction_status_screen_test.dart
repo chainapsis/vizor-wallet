@@ -1143,6 +1143,34 @@ void main() {
     },
   );
 
+  for (final hidden in [false, true]) {
+    testWidgets('consolidation has no transparent source, privacy $hidden', (
+      tester,
+    ) async {
+      const kind = 'consolidation';
+      await _pumpScreen(
+        tester,
+        privacyEnabled: hidden,
+        args: ActivityTransactionStatusArgs(
+          txidHex: _txidHex,
+          txKind: kind,
+          initialTransaction: _transaction(
+            txKind: kind,
+            fee: BigInt.from(80000),
+          ),
+          initialDetail: _detail(txKind: kind),
+        ),
+      );
+      expect(find.text('Notes consolidated'), findsOneWidget);
+      expect(find.text('From transparent balance'), findsNothing);
+      final view = tester.widget<ShieldedReceiptView>(
+        find.byType(ShieldedReceiptView),
+      );
+      expect(view.amountText.contains('120'), !hidden);
+      expect(view.feeText!.contains('0.0008'), !hidden);
+    });
+  }
+
   testWidgets('renders the Orchard to Ironwood migration receipt', (
     tester,
   ) async {

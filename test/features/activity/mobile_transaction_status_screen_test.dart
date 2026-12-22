@@ -1727,6 +1727,29 @@ void main() {
     expect(sourceY, lessThan(toY));
   });
 
+  for (final hidden in [false, true]) {
+    testWidgets(
+      'consolidation shows only the internal destination, privacy $hidden',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _tx(kind: 'consolidation'),
+            detail: _detail(kind: 'consolidation'),
+            privacyEnabled: hidden,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Notes consolidated'), findsOneWidget);
+        expect(find.text('From'), findsNothing);
+        expect(find.text('123.12 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.text('0.00015 ZEC'),
+          hidden ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
+
   testWidgets('migration tx shows the Orchard -> Ironwood balance flow', (
     tester,
   ) async {

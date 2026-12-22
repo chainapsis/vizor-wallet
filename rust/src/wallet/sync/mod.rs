@@ -24,6 +24,7 @@ use crate::wallet::{
 
 mod broadcast;
 pub(crate) mod broadcast_notice;
+pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
@@ -42,6 +43,7 @@ pub(crate) use transactions::has_recovered_status_work;
 pub(crate) use transactions::private_shielding_tests;
 pub(crate) use transactions::resolve_recovered_nonmined_status;
 pub(crate) use transactions::ResubmittableTx;
+pub(crate) mod tx_limits;
 
 // Keep the existing address API path while its implementation lives with address policy.
 pub use crate::wallet::addresses::{
@@ -76,6 +78,10 @@ pub use pczt::{
 pub(crate) use pczt::{
     expiry_height_from_io_finalized_pczt, extract_compact_sigs_from_pczt,
     store_and_broadcast_signed_pczts, txid_from_io_finalized_pczt, validate_signed_pczts,
+};
+pub(crate) use consolidation::{
+    consolidate_one_batch, consolidate_one_batch_with_seed_loader, get_note_consolidation_status,
+    propose_consolidation_batch,
 };
 pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send_locks;
 #[cfg(test)]

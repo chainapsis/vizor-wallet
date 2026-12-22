@@ -569,6 +569,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activitySwapTitle => '兑换';
 
   @override
+  String get activityTitleConsolidated => '笔记已合并';
+
+  @override
+  String get activityTitleConsolidatingVerb => '正在合并笔记';
+
+  @override
   String get activityTitleMigrated => '已迁移到 Ironwood';
 
   @override
@@ -8656,6 +8662,186 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendChangeRecipient => '更改收款方';
 
   @override
+  String get sendConsolidateAction => '合并笔记';
+
+  @override
+  String get sendConsolidateBackToSend => '返回发送';
+
+  @override
+  String sendConsolidateConfirmGuidance(int confirmations) {
+    return '请等待 $confirmations 次确认后再使用合并的资金。';
+  }
+
+  @override
+  String get sendConsolidateCtaFirst => '请先合并笔记';
+
+  @override
+  String get sendConsolidateDestinationLabel => '目标';
+
+  @override
+  String get sendConsolidateDoNotClose => '合并进行期间请勿关闭 Vizor。';
+
+  @override
+  String sendConsolidateDoneCapReached(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 条笔记，达到单次运行上限。请等待 $confirmations 次确认后再合并剩余笔记。';
+  }
+
+  @override
+  String sendConsolidateDoneMoreAfterConfirmation(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 条笔记。请等待 $confirmations 次确认后，再合并剩余笔记然后发送。';
+  }
+
+  @override
+  String get sendConsolidateDoneNoneNeeded => '无需合并笔记。请核对并发送付款。';
+
+  @override
+  String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
+    return '已为 $notesCount 条笔记创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
+  }
+
+  @override
+  String sendConsolidateDoneStoppedEarly(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 条笔记后停止。请等待 $confirmations 次确认后再发送，或继续合并剩余笔记。';
+  }
+
+  @override
+  String sendConsolidateDoneSuccess(
+    int notesCount,
+    int txCount,
+    int confirmations,
+  ) {
+    return '已通过 $txCount 笔交易合并 $notesCount 条笔记。请等待 $confirmations 次确认后，再核对并发送付款。';
+  }
+
+  @override
+  String get sendConsolidateErrorGeneric => '笔记合并失败，请重试。';
+
+  @override
+  String get sendConsolidateErrorHardwareUnavailable =>
+      '此处无法使用硬件签名。请前往发送页面签署合并批次。';
+
+  @override
+  String get sendConsolidateErrorKeysUnavailable => '钱包密钥不可用。请解锁钱包后再试。';
+
+  @override
+  String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';
+
+  @override
+  String get sendConsolidateGotIt => '知道了';
+
+  @override
+  String get sendConsolidateHardwareGuidance => '硬件钱包每次只能签署一笔交易。';
+
+  @override
+  String get sendConsolidateHardwarePendingNotice =>
+      '合并交易已发送，但广播确认仍在等待中。继续前请在活动记录中查看状态。';
+
+  @override
+  String get sendConsolidateIntroBody => '此笔付款需要一次花费超过单笔交易上限的笔记。请先合并笔记，再返回发送。';
+
+  @override
+  String get sendConsolidateIntroTooLargeBody =>
+      '此笔付款无法放入单笔交易，且没有可提前合并的笔记。请改为拆分为较小金额分次发送。';
+
+  @override
+  String get sendConsolidateNoEligibleGuidance =>
+      '当前没有符合条件的笔记可供合并。请尝试较小金额，或等待处理中的交易确认。';
+
+  @override
+  String sendConsolidatePartialErrorGuidance(int confirmations) {
+    return '已完成的交易仍然有效，需要 $confirmations 次确认后才能花费。';
+  }
+
+  @override
+  String sendConsolidatePartialErrorSummary(int notesCount, int txCount) {
+    return '发生错误前，已通过 $txCount 笔交易合并 $notesCount 条笔记。';
+  }
+
+  @override
+  String get sendConsolidatePendingGuidance => '钱包会自动重试。再次合并前，请先查看活动记录。';
+
+  @override
+  String sendConsolidateProgressBatch(int current, int total) {
+    return '正在合并第 $current/$total 批次…';
+  }
+
+  @override
+  String sendConsolidateSentWaitConfirmationsNotice(int confirmations) {
+    return '合并交易已发送。请等待 $confirmations 次确认后再发送付款。';
+  }
+
+  @override
+  String sendConsolidateSentWaitMaxNotice(int confirmations) {
+    return '合并交易已发送。请等待 $confirmations 次确认后再发送全部金额。';
+  }
+
+  @override
+  String get sendConsolidateSignNextBatch => '签署下一批次';
+
+  @override
+  String get sendConsolidateStatusFailed => '合并失败';
+
+  @override
+  String get sendConsolidateStatusInProgress => '正在合并笔记…';
+
+  @override
+  String sendConsolidateStatusMoreAfterConfirmationNotice(int confirmations) {
+    return '请等待 $confirmations 次确认，然后返回发送页面合并剩余笔记。';
+  }
+
+  @override
+  String get sendConsolidateStatusMoreBatchesNotice =>
+      '还有更多合并批次。请返回发送页面合并下一批次。';
+
+  @override
+  String get sendConsolidateStatusSent => '合并交易已发送';
+
+  @override
+  String get sendConsolidateStop => '停止';
+
+  @override
+  String get sendConsolidateStopping => '正在停止…';
+
+  @override
+  String get sendConsolidateStoppingGuidance => '将在当前交易完成后停止…';
+
+  @override
+  String get sendConsolidateTitleInProgress => '正在合并笔记';
+
+  @override
+  String get sendConsolidateTitleMoreNeeded => '需要进一步合并';
+
+  @override
+  String get sendConsolidateTitlePaused => '合并已暂停';
+
+  @override
+  String get sendConsolidateTitleStopped => '合并已停止';
+
+  @override
+  String get sendConsolidateTitleTooLarge => '付款金额过大';
+
+  @override
+  String get sendConsolidateTitleWaitingConfirmation => '等待确认';
+
+  @override
+  String get sendConsolidateTransactionsLabel => '交易笔数';
+
+  @override
+  String get sendConsolidateYourOwnWallet => '自己的钱包';
+
+  @override
   String get sendContactPickerEmpty => '没有 Zcash 联系人';
 
   @override
@@ -8934,6 +9120,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendPaymentRequestCheckNoAmount => '此链接未提供可支付的金额——请输入金额后继续';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitConsolidatable =>
+      '余额分散在过多笔记中，超出单笔交易上限。请先合并笔记，然后再试';
+
+  @override
+  String get sendPaymentRequestCheckTxLimitTooLarge =>
+      '此笔付款金额过大，无法通过单笔交易发送。请尝试拆分为较小金额分次发送';
 
   @override
   String get sendPaymentRequestCheckUpgradeHold => '因网络升级已暂停。请几分钟后重试。';
@@ -9347,6 +9541,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendTransparentInputsWithdraw => '提取并发送';
+
+  @override
+  String get sendTrySmallerAmount => '请尝试较小金额';
+
+  @override
+  String get sendTxLimitExceededConsolidatable =>
+      '此笔付款需要一次花费超过单笔交易上限的笔记。请先合并笔记，然后再试。';
+
+  @override
+  String get sendTxLimitExceededTooLarge =>
+      '此笔付款金额过大，无法通过单笔交易发送。请尝试拆分为较小金额分次发送。';
 
   @override
   String get sendUseMax => '最大';
