@@ -167,7 +167,7 @@ class _RetryRecoveryVotingSessionNotifier
   );
 
   @override
-  Future<void> ensureWalletReadyForVoting() {
+  Future<void> ensureWalletReadyForVoting({bool Function()? cancelled}) {
     readinessRequested = true;
     return _readiness.future;
   }

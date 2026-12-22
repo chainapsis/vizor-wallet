@@ -481,11 +481,23 @@ mod tests {
                  raw BLOB,
                  fee INTEGER
              );
-             CREATE TABLE v_transactions (
-                 txid BLOB NOT NULL,
-                 total_spent INTEGER NOT NULL
+             CREATE TABLE sapling_received_notes (id INTEGER PRIMARY KEY, value INTEGER);
+             CREATE TABLE sapling_received_note_spends (
+                 sapling_received_note_id INTEGER, transaction_id INTEGER
+             );
+             CREATE TABLE orchard_received_notes (id INTEGER PRIMARY KEY, value INTEGER);
+             CREATE TABLE orchard_received_note_spends (
+                 orchard_received_note_id INTEGER, transaction_id INTEGER
+             );
+             CREATE TABLE ironwood_received_notes (id INTEGER PRIMARY KEY, value INTEGER);
+             CREATE TABLE ironwood_received_note_spends (
+                 ironwood_received_note_id INTEGER, transaction_id INTEGER
+             );
+             CREATE TABLE transparent_received_output_spends (
+                 transparent_received_output_id INTEGER, transaction_id INTEGER
              );
              CREATE TABLE transparent_received_outputs (
+                 id INTEGER PRIMARY KEY,
                  transaction_id INTEGER NOT NULL,
                  output_index INTEGER NOT NULL,
                  value_zat INTEGER NOT NULL
@@ -499,10 +511,12 @@ mod tests {
         .unwrap();
         if let Some(total_spent) = total_spent {
             conn.execute(
-                "INSERT INTO v_transactions (txid, total_spent) VALUES (?1, ?2)",
-                rusqlite::params![tx.txid().as_ref(), total_spent],
+                "INSERT INTO sapling_received_notes (id, value) VALUES (1, ?1)",
+                [total_spent],
             )
             .unwrap();
+            conn.execute("INSERT INTO sapling_received_note_spends VALUES (1, 1)", [])
+                .unwrap();
         }
         file
     }
@@ -579,6 +593,66 @@ mod tests {
             vec![txid]
         );
         assert_eq!(db.get_transaction(txid).unwrap().unwrap().txid(), txid);
+    }
+
+    #[test]
+    fn fee_backfill_matches_history_for_each_pool_and_ignores_zero_value_inputs() {
+        let (file, _db, tx) =
+            scanned_transaction_missing_fee_test_db(BlockHeight::from_u32(500), true);
+        let db_path = file.path().to_str().unwrap();
+        let conn = rusqlite::Connection::open(db_path).unwrap();
+        let check = |expected: bool| {
+            let from_history: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM v_transactions WHERE txid = ?1 AND total_spent > 0)",
+                [tx.txid().as_ref()],
+                |row| row.get(0),
+            ).unwrap();
+            assert_eq!(from_history, expected);
+            assert_eq!(should_fill_missing_fee(db_path, &tx).unwrap(), expected);
+            let selected = stored_transaction_ids_missing_fee(db_path).unwrap();
+            assert_eq!(selected, if expected { vec![tx.txid()] } else { vec![] });
+        };
+        check(true);
+        conn.execute_batch("UPDATE sapling_received_notes SET value = 0")
+            .unwrap();
+        check(false);
+
+        // Spend outputs from the earlier transaction, leaving the zero-value
+        // inputs in place as each additional pool is checked.
+        for pool in ["orchard", "ironwood"] {
+            conn.execute_batch(&format!(
+                "INSERT INTO {pool}_received_notes
+                    (transaction_id, action_index, account_id, diversifier, value,
+                     rho, rseed, is_change, note_version)
+                 VALUES (2, 0, 1, X'00', 1, X'00', X'00', 0, 2);
+                 INSERT INTO {pool}_received_note_spends ({pool}_received_note_id, transaction_id)
+                 VALUES (1, 1);"
+            ))
+            .unwrap();
+            check(true);
+            conn.execute_batch(&format!("UPDATE {pool}_received_notes SET value = 0"))
+                .unwrap();
+            check(false);
+        }
+        conn.execute_batch(
+            "INSERT INTO addresses (account_id, key_scope, diversifier_index_be, address, receiver_flags)
+             VALUES (1, 0, zeroblob(11), 'test', 0);
+             INSERT INTO transparent_received_outputs
+                (transaction_id, output_index, account_id, address, script, value_zat, address_id)
+             VALUES (2, 0, 1, 'test', X'00', 1, 1);
+             INSERT INTO transparent_received_output_spends (transparent_received_output_id, transaction_id)
+             VALUES (1, 1);"
+        ).unwrap();
+        check(true);
+        // A mixed-pool spend must still produce exactly one candidate.
+        conn.execute_batch("UPDATE orchard_received_notes SET value = 1")
+            .unwrap();
+        check(true);
+        conn.execute_batch("UPDATE orchard_received_notes SET value = 0")
+            .unwrap();
+        conn.execute_batch("UPDATE transparent_received_outputs SET value_zat = 0")
+            .unwrap();
+        check(false);
     }
 
     #[test]

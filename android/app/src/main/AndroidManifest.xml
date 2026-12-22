@@ -62,6 +62,13 @@
                     android:scheme="https"
                     android:host="${vizorDeeplinkHost}" />
             </intent-filter>
+            <!-- The custom scheme is only for the voting page's Open in Vizor action. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="vizor" android:host="voting" android:path="/open"/>
+            </intent-filter>
             <!-- ZIP-321 payment links: zcash:<address>?amount=... open Vizor.
                  Handled in MainActivity (com.zcash.wallet/payment_uri channel),
                  not Flutter's built-in deep linking. -->

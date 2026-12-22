@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +22,7 @@ import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 void main() {
   setUp(resetVotingPollListRecentRefreshForTests);
 
-  testWidgets('header shows the Figma beta badge beside the title', (
+  testWidgets('header centers the vote title above the paste action', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1512, 982));
@@ -29,6 +30,8 @@ void main() {
       await tester.binding.setSurfaceSize(null);
     });
 
+    var clipboardReads = 0;
+    final read = Completer<String>();
     final router = GoRouter(
       initialLocation: '/voting',
       routes: [
@@ -48,6 +51,10 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          votingLinkClipboardProvider.overrideWithValue(() {
+            clipboardReads++;
+            return read.future;
+          }),
           appBootstrapProvider.overrideWithValue(_bootstrap),
           accountProvider.overrideWith(_SoftwareAccountNotifier.new),
           syncProvider.overrideWith(_NoopSyncNotifier.new),
@@ -67,31 +74,36 @@ void main() {
 
     final rowFinder = find.byKey(const ValueKey('voting_header_title_row'));
     final titleFinder = find.byKey(const ValueKey('voting_header_title'));
-    final betaFinder = find.byKey(const ValueKey('voting_header_beta_label'));
     expect(rowFinder, findsOneWidget);
     expect(titleFinder, findsOneWidget);
-    expect(betaFinder, findsOneWidget);
-    expect(tester.getSize(betaFinder), const Size(42, 24));
+    expect(
+      find.descendant(of: rowFinder, matching: find.byType(Image)),
+      findsNothing,
+    );
     expect(
       tester.getCenter(titleFinder).dx,
       closeTo(tester.getCenter(rowFinder).dx, 0.5),
     );
+    final paste = find.byKey(const ValueKey('voting_paste_link'));
+    expect(paste, findsOneWidget);
     expect(
-      tester.getCenter(betaFinder).dx,
-      closeTo(tester.getCenter(titleFinder).dx + 34, 0.5),
+      tester.getCenter(paste).dy,
+      greaterThan(tester.getBottomLeft(rowFinder).dy),
     );
+    expect(clipboardReads, 0);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(clipboardReads, 1);
+    await tester.tap(paste);
     expect(
-      tester.getTopLeft(betaFinder).dy,
-      closeTo(tester.getTopLeft(rowFinder).dy - 10, 0.5),
+      clipboardReads,
+      1,
+      reason: 'Only one clipboard request can be pending.',
     );
-
-    final betaImage = tester.widget<Image>(
-      find.descendant(of: betaFinder, matching: find.byType(Image)),
-    );
-    expect(
-      (betaImage.image as AssetImage).assetName,
-      'assets/illustrations/desktop/voting_beta_label.webp',
-    );
+    await tester.pumpWidget(const SizedBox());
+    read.complete('');
+    await tester.pump();
   });
 
   testWidgets('poll list reloads when screen opens and route returns', (

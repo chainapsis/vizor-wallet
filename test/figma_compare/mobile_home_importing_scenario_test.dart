@@ -14,6 +14,13 @@ void main() {
     'responsive importing capture keeps content safe and background full bleed',
     (tester) async {
       const viewport = Size(430, 932);
+      const insets = FakeViewPadding(top: 55, bottom: 24);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = insets;
+      tester.view.viewPadding = insets;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
       await tester.binding.setSurfaceSize(viewport);
       addTearDown(() => tester.binding.setSurfaceSize(null));
 

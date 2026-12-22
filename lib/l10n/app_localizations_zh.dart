@@ -2193,11 +2193,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homePayInUsdc => '使用 USDC 支付';
 
   @override
-  String homeQuantumSafeAvailable(String amount) {
-    return '可用：$amount';
-  }
-
-  @override
   String get homeReceive => '接收';
 
   @override
@@ -8215,6 +8210,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get quantumSafeStorageUnavailable => '此账户无法使用后量子金库。';
 
   @override
+  String quantumVaultBalanceTooltip(String available, String confirming) {
+    return '可用：$available · 确认中：$confirming';
+  }
+
+  @override
   String get quantumVaultBeforeWalletsBody => '部分钱包和交易所可能不支持后量子地址。';
 
   @override
@@ -9228,13 +9228,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      '资金需要先获得确认才能使用：来自自己钱包的找零需要 3 次确认，收到的他人转账需要 6 次确认。隐私票据还需要完整扫描。它们很快就会可用。';
+      '付款后的找零需要 2 次确认。收到的资金根据金额大小需要 2–6 次确认。隐私资金还需完成扫描后才能使用。';
 
   @override
   String get sendSpendableTooltipTitle => '可用余额可能低于总余额。';
 
   @override
-  String get sendSpendableVaultTooltipBody => '后量子资金需要 6 次确认后才能使用，包括自己付款时的找零。';
+  String get sendSpendableVaultTooltipBody =>
+      '后量子资金根据金额大小需要 2–6 次确认后才能使用。付款后的找零也适用这一规则。';
 
   @override
   String get sendStatusDonationFailed => '捐赠失败';
@@ -11592,9 +11593,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotWaitingChain => '正在等待链上确认';
 
   @override
-  String get votingBetaSemantics => '测试版';
-
-  @override
   String votingBundleCount(int count) {
     return '$count 个投票票据包';
   }
@@ -12262,6 +12260,60 @@ class AppLocalizationsZh extends AppLocalizations {
   String votingRemainingBundles(int count, int total) {
     return '剩余 $total 个票据包中的 $count 个';
   }
+
+  @override
+  String get votingRequestAccount => '选择账户';
+
+  @override
+  String get votingRequestBusy => '完成当前操作后即可打开投票请求。';
+
+  @override
+  String get votingRequestChanged => '投票轮次或账户已更改。请重新打开链接进行核对。';
+
+  @override
+  String get votingRequestChecking => '正在检查链接…';
+
+  @override
+  String get votingRequestConflict => '已有草稿。提交此请求将替换已有草稿。';
+
+  @override
+  String get votingRequestCurrent => '当前账户';
+
+  @override
+  String get votingRequestEligibility => '正在检查投票资格…';
+
+  @override
+  String get votingRequestFailed => '无法验证此投票请求。请重试。';
+
+  @override
+  String get votingRequestIneligible => '此账户无法参加本轮投票。';
+
+  @override
+  String get votingRequestInvalid => '投票链接无效或不受支持。';
+
+  @override
+  String get votingRequestNetwork => '此投票链接属于其他网络。';
+
+  @override
+  String get votingRequestPaste => '粘贴投票链接';
+
+  @override
+  String get votingRequestPending => '此账户有未完成的投票。请打开投票继续操作。';
+
+  @override
+  String get votingRequestSoftware => '软件钱包';
+
+  @override
+  String get votingRequestSync => '正在同步钱包…';
+
+  @override
+  String get votingRequestTimeout => '钱包仍在同步。';
+
+  @override
+  String get votingRequestTitle => '投票请求';
+
+  @override
+  String get votingRequestVoted => '此账户已在本轮投过票。';
 
   @override
   String get votingResultsFallbackTitle => '投票结果';

@@ -2294,11 +2294,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homePayInUsdc => 'Pay in USDC';
 
   @override
-  String homeQuantumSafeAvailable(String amount) {
-    return 'Available: $amount';
-  }
-
-  @override
   String get homeReceive => 'Receive';
 
   @override
@@ -8881,6 +8876,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The post-quantum vault isn\'t available for this account.';
 
   @override
+  String quantumVaultBalanceTooltip(String available, String confirming) {
+    return 'Available: $available · Confirming: $confirming';
+  }
+
+  @override
   String get quantumVaultBeforeWalletsBody =>
       'Some wallets and exchanges may not support post-quantum addresses.';
 
@@ -10016,7 +10016,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendSpendableTooltipBody =>
-      'Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They\'ll become available shortly.';
+      'Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.';
 
   @override
   String get sendSpendableTooltipTitle =>
@@ -10024,7 +10024,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sendSpendableVaultTooltipBody =>
-      'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.';
+      'Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.';
 
   @override
   String get sendStatusDonationFailed => 'Donation failed';
@@ -12565,9 +12565,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingBallotWaitingChain => 'Waiting for chain confirmation';
 
   @override
-  String get votingBetaSemantics => 'Beta';
-
-  @override
   String votingBundleCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -13291,6 +13288,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String votingRemainingBundles(int count, int total) {
     return '$count of $total remaining bundles';
   }
+
+  @override
+  String get votingRequestAccount => 'Choose an account';
+
+  @override
+  String get votingRequestBusy =>
+      'Finish your current task to open the voting request.';
+
+  @override
+  String get votingRequestChanged =>
+      'The voting round or account changed. Open the link again to review it.';
+
+  @override
+  String get votingRequestChecking => 'Checking link…';
+
+  @override
+  String get votingRequestConflict =>
+      'You have a saved draft. Submitting this request will replace it.';
+
+  @override
+  String get votingRequestCurrent => 'Current';
+
+  @override
+  String get votingRequestEligibility => 'Checking voting eligibility…';
+
+  @override
+  String get votingRequestFailed =>
+      'Couldn’t verify this voting request. Please try again.';
+
+  @override
+  String get votingRequestIneligible =>
+      'This account can’t vote in this round.';
+
+  @override
+  String get votingRequestInvalid =>
+      'This voting link is invalid or unsupported.';
+
+  @override
+  String get votingRequestNetwork =>
+      'This voting link is for a different network.';
+
+  @override
+  String get votingRequestPaste => 'Paste voting link';
+
+  @override
+  String get votingRequestPending =>
+      'This account has an unfinished vote. Open the poll to resume it.';
+
+  @override
+  String get votingRequestSoftware => 'Software wallet';
+
+  @override
+  String get votingRequestSync => 'Syncing wallet…';
+
+  @override
+  String get votingRequestTimeout => 'Your wallet is still syncing.';
+
+  @override
+  String get votingRequestTitle => 'Voting request';
+
+  @override
+  String get votingRequestVoted =>
+      'This account has already voted in this round.';
 
   @override
   String get votingResultsFallbackTitle => 'Voting results';

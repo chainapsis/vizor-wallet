@@ -236,7 +236,7 @@ fn read(raw: &[u8]) -> Result<Transaction, String> {
 
 /// Submits proposal `proposal`'s leg B through `client`, then records both legs
 /// unmined in the ordinary wallet, unless it already holds B. Call once the server
-/// has accepted leg A. Returns B's txid and the server's refusal, if any. A refused
+/// has accepted leg A. Returns the server's refusal, if any. A refused
 /// B is still recorded, as for ordinary sends: the wallet resubmits it until it
 /// expires. With no `client`, as past expiry, B is recorded unsent: an earlier
 /// submission may still have mined it, which `reconcile_mined` finds out.
@@ -244,7 +244,7 @@ pub(super) async fn hand_off(
     path: &str,
     client: Option<&mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>>,
     proposal: Uuid,
-) -> Result<(String, Option<String>), String> {
+) -> Result<Option<String>, String> {
     let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
     let (a, b): (Vec<u8>, Vec<u8>) = conn
         .query_row(
@@ -285,7 +285,7 @@ pub(super) async fn hand_off(
         })
         .map_err(error)
     })?;
-    Ok((b.txid().to_string(), refusal))
+    Ok(refusal)
 }
 
 /// Hands off account `id`'s TEX payments whose leg A the server accepted or mined

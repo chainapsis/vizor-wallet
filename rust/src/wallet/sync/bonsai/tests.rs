@@ -371,10 +371,11 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
 }
 
 #[test]
-fn vault_receipts_wait_only_until_the_sixth_confirmation() {
+fn vault_receipts_wait_for_their_amount_tier_confirmation() {
     let f = Fixture::new();
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    for (height, remaining) in [(20, 5), (16, 1), (15, 0)] {
+    // Fixture holds a 0.01 ZEC (< 10 ZEC) PQ transparent receipt at tip 20 => 2 confirmations.
+    for (height, remaining) in [(20, 1), (19, 0)] {
         conn.execute(
             "UPDATE pq_transparent_transactions SET mined_height=?1",
             [height],
@@ -394,7 +395,39 @@ fn vault_receipts_wait_only_until_the_sixth_confirmation() {
             assert!(!entry.is_change);
             assert_eq!(entry.value, 1_000_000);
             assert_eq!(entry.blocks_until_spendable, remaining);
-            assert_eq!(entry.confirmations, 6 - remaining);
+            assert_eq!(entry.confirmations, 2 - remaining);
+        }
+    }
+}
+
+#[test]
+fn vault_countdown_tracks_legacy_receipts_leaving_the_window() {
+    let f = Fixture::new();
+    f.add_legacy(100_000_000_000);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    // At tip 20 the older 1000 ZEC legacy receipt is one block short of
+    // leaving the window. Advance both receipts' ages together.
+    for (legacy, pq) in [(16, 20), (15, 19)] {
+        conn.execute(
+            "UPDATE transactions SET mined_height=?1
+             WHERE id_tx IN (SELECT transaction_id FROM transparent_received_outputs)",
+            [legacy],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE pq_transparent_transactions SET mined_height=?1",
+            [pq],
+        )
+        .unwrap();
+        let b = crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap();
+        if pq == 20 {
+            assert_eq!(b.quantum_safe_spendable, Some(0));
+            assert_eq!(b.pending_spendable.len(), 1);
+            assert_eq!(b.pending_spendable[0].blocks_until_spendable, 1);
+        } else {
+            assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
+            assert!(b.pending_spendable.is_empty());
         }
     }
 }
@@ -445,6 +478,13 @@ fn quotes_do_not_issue_change_or_lock_inputs() {
     );
 }
 
+fn internal_change_index(request: &Request) -> NonHardenedChildIndex {
+    match request.legacy_change {
+        Some(LegacyChange::Internal(index, _)) => index,
+        _ => panic!("expected reserved internal change"),
+    }
+}
+
 #[test]
 fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
     let f = Fixture::new();
@@ -473,15 +513,15 @@ fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
     // The sixth review used to fail after consuming the five internal addresses.
     for _ in 0..25 {
         let r = reserve(100_000, false);
-        assert_eq!(r.legacy_change.unwrap().0.index(), 0);
+        assert_eq!(internal_change_index(&r).index(), 0);
         assert_eq!(exposed(), before);
     }
     let first = reserve(100_000, true);
     let second = reserve(100_000, false);
     assert_eq!(exposed(), before + 1);
     assert_ne!(
-        first.legacy_change.unwrap().0,
-        second.legacy_change.unwrap().0
+        internal_change_index(&first),
+        internal_change_index(&second)
     );
     let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
     let pczt = Pczt::parse(&first.envelope, &bonsai_network(), 21.into()).unwrap();
@@ -493,7 +533,7 @@ fn legacy_deposit_repeated_cancellation_only_consumes_exported_change() {
 
 #[cfg(feature = "bonsai-hardware")]
 #[tokio::test(flavor = "multi_thread")]
-async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
+async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal_change() {
     for keystone in [false, true] {
         let f = Fixture::ledger();
         f.add_legacy(500_000);
@@ -514,6 +554,32 @@ async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
         };
         let (id, r) = review();
         if keystone {
+            let db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), 21.into()).unwrap();
+            let [output] = pczt.transparent().outputs().as_slice() else {
+                panic!("expected one transparent change output");
+            };
+            let input = &pczt.transparent().inputs()[0];
+            let input_address = transparent::address::TransparentAddress::from_script_from_chain(
+                input.script_pubkey(),
+            )
+            .unwrap();
+            assert_eq!(
+                transparent::address::TransparentAddress::from_script_pubkey(
+                    output.script_pubkey()
+                ),
+                Some(input_address)
+            );
+            assert_eq!(
+                output.value().into_u64() + pczt.fee().unwrap().into_u64(),
+                400_000
+            );
+            let mut wrong = r.clone();
+            wrong.legacy_change = Some(LegacyChange::KeystoneInput(Zatoshis::ZERO));
+            assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
+            wrong.legacy_change = r.legacy_change;
+            wrong.legacy[0].0 = TransparentKeyScope::INTERNAL;
+            assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
             let qr = || {
                 keystone::sign_request(f.path(), id, "deposit", None)
                     .unwrap()
@@ -539,7 +605,16 @@ async fn legacy_deposit_hardware_handoff_protects_change_even_after_discard() {
         }
         super::super::pczt::discard_proposal(id, "deposit").unwrap();
         let (next, other) = review();
-        assert_ne!(r.legacy_change.unwrap().0, other.legacy_change.unwrap().0);
+        if keystone {
+            for request in [&r, &other] {
+                assert!(matches!(
+                    request.legacy_change,
+                    Some(LegacyChange::KeystoneInput(_))
+                ));
+            }
+        } else {
+            assert_ne!(internal_change_index(&r), internal_change_index(&other));
+        }
         super::super::pczt::discard_proposal(next, "deposit").unwrap();
     }
 }
@@ -559,7 +634,7 @@ fn abandoned_legacy_reviews_recover_only_unexported_change() {
         recover_unsigned(f.path(), &mut db, r.account).unwrap();
         assert!(db.expose_pq_transparent_change(r.durable_id).is_err());
         super::super::pczt::discard_proposal(p.proposal_id, "deposit").unwrap();
-        r.legacy_change.unwrap().0
+        internal_change_index(&r)
     };
     let first = abandon(false);
     assert_eq!(abandon(true), first);
@@ -1478,7 +1553,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
         .unwrap();
         assert_eq!(result.status, "broadcasted", "{:?}", result.message);
         let conn = open_readonly_conn(f.path()).unwrap();
-        if let Some((index, _)) = r.legacy_change {
+        if let Some(LegacyChange::Internal(index, _)) = r.legacy_change {
             let exposed: bool = conn
                 .query_row(
                     "SELECT exposed_at_height IS NOT NULL FROM addresses
@@ -1563,6 +1638,37 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             assert_eq!(row.tx_kind, "vault_deposit");
             assert_eq!(row.display_amount, amount);
             assert_eq!(row.account_balance_delta, -(p.fee_zatoshi as i64));
+            // Activity reads must recognize change stored as a Mainnet address.
+            let change = tx.transparent_bundle().unwrap().vout[0]
+                .recipient_address()
+                .unwrap();
+            let encode = |network: WalletNetwork| {
+                zcash_keys::encoding::encode_transparent_address_p(&network, &change)
+            };
+            let write =
+                open_wallet_raw_conn_with_timeout(restored.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+            let rename = |from: WalletNetwork, to: WalletNetwork| {
+                let changed = write
+                    .execute(
+                        "UPDATE addresses SET cached_transparent_receiver_address=?2
+                         WHERE cached_transparent_receiver_address=?1",
+                        params![encode(from), encode(to)],
+                    )
+                    .unwrap();
+                assert_eq!(changed, 1);
+            };
+            rename(WalletNetwork::Regtest, WalletNetwork::Main);
+            let rows = super::super::transactions::get_transaction_history(
+                restored.path(),
+                WalletNetwork::Main,
+                None,
+                &restored.uuid,
+            )
+            .unwrap();
+            rename(WalletNetwork::Main, WalletNetwork::Regtest);
+            let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
+            assert_eq!(row.tx_kind, "vault_deposit");
+            assert_eq!(row.display_amount, amount);
             let (remaining, fee) =
                 quote_transparent(restored.path(), &restored.uuid, &restored.address, None)
                     .unwrap();
@@ -1578,7 +1684,7 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             let request = REQUESTS.lock().unwrap()[&next.proposal_id].clone();
             assert_eq!(
                 request.legacy,
-                [(TransparentKeyScope::INTERNAL, r.legacy_change.unwrap().0)]
+                [(TransparentKeyScope::INTERNAL, internal_change_index(&r))]
             );
             let server = serve_legacy_funding(&request).await;
             let result = execute(
@@ -2647,6 +2753,19 @@ pub(super) fn tex_address() -> String {
         .to_string()
 }
 
+fn signed_tex_pair(conn: &rusqlite::Connection) -> (Transaction, Transaction) {
+    let (a, b): (Vec<u8>, Vec<u8>) = conn
+        .query_row(
+            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let read =
+        |raw: &[u8]| Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).unwrap();
+    (read(&a), read(&b))
+}
+
 /// A Vault payment to TEX funds an ephemeral address (leg A) that pays the TEX
 /// (leg B). After A is accepted the ordinary wallet holds both legs and resubmits B,
 /// and Activity shows the pair as one Vault payment.
@@ -2683,16 +2802,7 @@ async fn software_vault_payment_to_tex_hops_through_an_ephemeral_address() {
     assert_eq!(server.count("/SendTransaction"), 2);
 
     let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    let (a, b): (Vec<u8>, Vec<u8>) = conn
-        .query_row(
-            "SELECT p.signed_tx,m.payment_tx FROM pq_transparent_proposals p JOIN ext_vizor_bonsai_payments m ON m.proposal_id=p.id",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    let read =
-        |raw: &[u8]| Transaction::read(raw, zcash_protocol::consensus::BranchId::Nu8).unwrap();
-    let (a, b) = (read(&a), read(&b));
+    let (a, b) = signed_tex_pair(&conn);
     assert_eq!(result.txids, format!("{},{}", a.txid(), b.txid()));
     let funding = &a.transparent_bundle().unwrap().vout;
     assert_eq!(funding.len(), 1);
@@ -2810,6 +2920,94 @@ fn cancelled_tex_review_returns_its_ephemeral_address() {
     }
 }
 
+/// A result names both signed transactions even if neither has reached the server.
+async fn queued_tex_payment(
+    server: &crate::wallet::sync_engine::test_lwd::CapturingLwd,
+    inject: &str,
+    accepted: u32,
+) -> Fixture {
+    let f = Fixture::new();
+    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    conn.execute_batch(inject).unwrap();
+    let result = execute(
+        f.path(),
+        &server.url,
+        p.proposal_id,
+        "tex",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    )
+    .await
+    .unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    assert_eq!(result.txids, format!("{},{}", a.txid(), b.txid()));
+    assert_eq!(
+        (result.broadcasted_count, result.total_count),
+        (accepted, 2)
+    );
+    let status = if accepted == 0 {
+        "pending_broadcast"
+    } else {
+        "partial_broadcast"
+    };
+    assert_eq!(result.status, status, "{:?}", result.message);
+    f
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_a_failed_broadcast_check() {
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    // Make the proposal expire between signing and the SDK's broadcast check.
+    queued_tex_payment(
+        &server,
+        "CREATE TRIGGER expire_signed AFTER UPDATE OF txid ON ext_vizor_bonsai_payments
+         BEGIN UPDATE pq_transparent_proposals SET expiry_height=1 WHERE id=NEW.proposal_id; END",
+        0,
+    )
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_rejection_of_either_leg() {
+    use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+    let first = CapturingLwd::start_for_bonsai_rejecting_at_tip(20, [0; 32]).await;
+    queued_tex_payment(&first, "", 0).await;
+    assert_eq!(first.count("/SendTransaction"), 1);
+
+    let second = CapturingLwd::start_for_bonsai_rejecting_payment(20).await;
+    let f = queued_tex_payment(&second, "", 1).await;
+    assert_eq!(second.count("/SendTransaction"), 2);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (_, b) = signed_tex_pair(&conn);
+    assert!(
+        crate::wallet::sync::transactions::get_resubmittable_txs(f.path(), 21)
+            .unwrap()
+            .iter()
+            .any(|t| t.txid_bytes == b.txid().as_ref())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tex_receipt_survives_failed_hand_off_and_recovery() {
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let f = queued_tex_payment(
+        &server,
+        "CREATE TRIGGER reject_hand_off BEFORE INSERT ON transactions
+         BEGIN SELECT RAISE(ABORT,'injected hand-off failure'); END",
+        1,
+    )
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 2);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    let (a, b) = signed_tex_pair(&conn);
+    conn.execute_batch("DROP TRIGGER reject_hand_off").unwrap();
+    rebroadcast_against(&f, &server.url).await;
+    for tx in [a, b] {
+        assert_eq!(leg_status(&f, tx.txid()).0, None);
+    }
+}
+
 /// When leg A's first broadcast doesn't go through, its rebroadcast also submits
 /// leg B and hands both to the ordinary wallet.
 #[tokio::test(flavor = "multi_thread")]
@@ -2840,21 +3038,16 @@ async fn unsent_tex_payment(
     crate::wallet::sync_engine::test_lwd::CapturingLwd,
     zcash_protocol::TxId,
 ) {
-    let f = Fixture::new();
-    let p = propose_pq(f.path(), &f.uuid, &tex_address(), 100_000, "tex").unwrap();
-    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
-    // Keep the signed payment unsent, as in `awaiting_rebroadcast_tracks_an_unsent_payment`.
-    conn.execute_batch("CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END").unwrap();
     let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
-    execute(
-        f.path(),
-        &server.url,
-        p.proposal_id,
-        "tex",
-        SecretVec::new(f.seed.expose_secret().to_vec()),
+    let f = queued_tex_payment(
+        &server,
+        "CREATE TRIGGER reject_receipt BEFORE UPDATE OF txid ON ext_vizor_bonsai_payments
+         BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END",
+        0,
     )
-    .await
-    .unwrap();
+    .await;
+    assert_eq!(server.count("/SendTransaction"), 0);
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute_batch("DROP TRIGGER reject_receipt").unwrap();
     let raw: Vec<u8> = conn
         .query_row("SELECT signed_tx FROM pq_transparent_proposals", [], |r| {

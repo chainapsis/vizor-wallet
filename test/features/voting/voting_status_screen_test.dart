@@ -1,5 +1,10 @@
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_progress.dart';
 import 'dart:async';
+import 'package:zcash_wallet/src/services/voting/voting_participation_client.dart';
+import 'package:zcash_wallet/src/services/voting/voting_file_cache.dart';
+import 'package:zcash_wallet/src/core/navigation/vizor_deep_link.dart';
+import 'package:zcash_wallet/src/features/voting/voting_request_flow.dart';
+import 'package:zcash_wallet/src/features/voting/voting_request_link.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -28,6 +33,7 @@ import 'package:zcash_wallet/src/features/voting/screens/voting_proposal_detail_
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_polls_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_review_screen.dart';
+import 'package:zcash_wallet/src/features/voting/screens/voting_request_modal.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_results_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_status_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_submission_confirmation_screen.dart';
@@ -279,6 +285,245 @@ void main() {
   });
 
   tearDownAll(RustLib.dispose);
+
+  test(
+    'voting request switches only on Continue and preserves a conflicting draft until approval',
+    () async {
+      final accounts = _RequestAccounts();
+      final persistence = _MemoryVotingDraftPersistence();
+      const key = VotingSessionKey(roundId: _roundId, accountUuid: 'account-2');
+      await persistence.save(key, const VotingDraftState(choices: {1: 1}));
+      final recovery = _MutableVotingRecoveryApi();
+      final container = _statusContainer(
+        accountOverride: () => accounts,
+        activeAccountUuid: () async => accounts.active,
+        rust: _VotingStatusRustApi(recovery),
+        recoveryApi: recovery,
+        draftPersistence: persistence,
+        overrides: [
+          votingParticipationSourceSupportedProvider.overrideWithValue(
+            (_, _) => false,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final link = _requestLink();
+      final flow = VotingRequestFlow(container, link);
+      addTearDown(flow.dispose);
+      await flow.run();
+      expect(flow.step, RequestStep.choose);
+      expect(flow.selected?.uuid, 'account-1');
+      flow.select(flow.accounts.accounts.last);
+      expect(accounts.active, 'account-1');
+      await flow.run(choose: false);
+      expect(accounts.active, 'account-2');
+      expect(flow.step, RequestStep.conflict);
+      flow.acceptConflict();
+      expect(flow.step, RequestStep.ready);
+      expect(flow.ballot?.key, key);
+      expect(flow.ballot?.draft.choices, {1: 0});
+      expect((await persistence.load(key)).choices, {1: 1});
+      expect(
+        container.read(votingSubmissionJobProvider(key)).hasVisibleJob,
+        isFalse,
+      );
+      final verify = VotingRequestFlow(container, link, reviewed: flow.ballot);
+      addTearDown(verify.dispose);
+      await verify.run();
+      expect(verify.step, RequestStep.ready);
+      verify.cancel();
+      expect(accounts.active, 'account-2');
+      expect((await persistence.load(key)).choices, {1: 1});
+    },
+  );
+
+  test(
+    'voting request rejects a changed roster before switching accounts',
+    () async {
+      final accounts = _RequestAccounts();
+      final http = FakeVotingHttpClient(responses: _votingHttpResponses());
+      final container = _statusContainer(
+        accountOverride: () => accounts,
+        http: http,
+      );
+      addTearDown(container.dispose);
+      final flow = VotingRequestFlow(container, _requestLink());
+      addTearDown(flow.dispose);
+      await flow.run();
+      expect(flow.step, RequestStep.choose);
+      flow.select(flow.accounts.accounts.last);
+      http.responses['/shielded-vote/v1/round/$_roundId'] = {
+        'round': {
+          ..._roundStatusJson(),
+          'proposals': [
+            _proposalJson(1, 'First proposal', ['No', 'Yes']),
+          ],
+        },
+      };
+      await flow.run(choose: false);
+      expect(flow.step, RequestStep.changed);
+      expect(accounts.active, 'account-1');
+      expect(flow.ballot, isNull);
+    },
+  );
+
+  test(
+    'voting request cannot reuse a cached participation success after RPC failure',
+    () async {
+      final recovery = _MutableVotingRecoveryApi();
+      final client = FakeVotingParticipationClient()
+        ..result = const VotingParticipationResult(
+          fingerprint: 'one',
+          usedCount: 0,
+          noteCount: 1,
+          remainingEligible: true,
+          localState: false,
+        );
+      final container = _statusContainer(
+        accountOverride: _MnemonicAccountNotifier.new,
+        rust: _VotingStatusRustApi(recovery),
+        recoveryApi: recovery,
+        participationClient: client,
+        overrides: [
+          votingFileCacheProvider.overrideWithValue(_RequestCache()),
+          votingParticipationSourceSupportedProvider.overrideWithValue(
+            (_, _) => true,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final flow = VotingRequestFlow(container, _requestLink());
+      addTearDown(flow.dispose);
+      await flow.run();
+      expect(client.calls, 1);
+      expect(flow.step, RequestStep.ready);
+      client.result = null;
+      final verify = VotingRequestFlow(
+        container,
+        _requestLink(),
+        reviewed: flow.ballot,
+      );
+      addTearDown(verify.dispose);
+      await verify.run();
+      expect(client.calls, 2);
+      expect(verify.step, RequestStep.failed);
+      expect(verify.ballot, isNull);
+    },
+  );
+
+  test('cancelling a voting request releases the wallet sync wait', () async {
+    final recovery = _MutableVotingRecoveryApi();
+    final container = _statusContainer(
+      accountOverride: _MnemonicAccountNotifier.new,
+      rust: _VotingStatusRustApi(recovery),
+      recoveryApi: recovery,
+      syncChecker: _BehindWallet(),
+    );
+    addTearDown(container.dispose);
+    final flow = VotingRequestFlow(container, _requestLink());
+    addTearDown(flow.dispose);
+    flow.addListener(() {
+      if (flow.step == RequestStep.sync) flow.cancel();
+    });
+    await flow.run();
+    expect(flow.step, RequestStep.cancelled);
+    expect(flow.ballot, isNull);
+    expect(
+      container.read(votingSessionProvider(_roundId)).requireValue.phase,
+      isNot(VotingSessionPhase.waitingForWalletSync),
+    );
+    expect(
+      container.read(votingSubmissionJobProvider(_draftKey)).hasVisibleJob,
+      isFalse,
+    );
+  });
+
+  testWidgets(
+    'voting request Review identifies the poll and only submits the confirmed selection',
+    (tester) async {
+      final recovery = _MutableVotingRecoveryApi();
+      final rust = _VotingStatusRustApi(recovery);
+      final container = _statusContainer(
+        participationClient: FakeVotingParticipationClient()
+          ..result = const VotingParticipationResult(
+            fingerprint: 'one',
+            usedCount: 0,
+            noteCount: 1,
+            remainingEligible: true,
+            localState: false,
+          ),
+        overrides: [votingFileCacheProvider.overrideWithValue(_RequestCache())],
+        accountOverride: _MnemonicAccountNotifier.new,
+        recoveryApi: recovery,
+        rust: rust,
+        hotkeyStore: const _FakeVotingHotkeyStore([9, 9, 9]),
+      );
+      addTearDown(container.dispose);
+      final router = GoRouter(
+        initialLocation: '/voting',
+        routes: [
+          GoRoute(
+            path: '/voting',
+            builder: (_, _) => const Scaffold(body: Text('Vote')),
+          ),
+          GoRoute(
+            path: '/voting/poll/:roundId/review',
+            builder: (_, state) => Scaffold(
+              body: VotingReviewView(
+                roundId: _roundId,
+                showDesktopToolbar: true,
+                request: state.extra! as VerifiedVotingRequest,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/voting/poll/:roundId/status',
+            builder: (_, _) => const Scaffold(body: Text('Submitting')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _mobileProposalApp(router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pending = openVotingRequest(
+        tester.element(find.text('Vote')),
+        _requestLink().encode(),
+      );
+      await _pumpUntilFound(tester, find.byType(VotingProposalCard));
+      await pending;
+      await tester.pumpAndSettle();
+      expect(find.text('Poll'), findsOneWidget);
+      expect(find.text('Account 1'), findsOneWidget);
+      expect(
+        tester
+            .widget<VotingProposalCard>(find.byType(VotingProposalCard))
+            .selectedChoice,
+        0,
+      );
+      expect(rust.sessionBallotIntents, isEmpty);
+      expect(
+        container.read(votingSubmissionJobProvider(_draftKey)).hasVisibleJob,
+        isFalse,
+      );
+      expect(container.read(votingDraftProvider(_draftKey)).isEmpty, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey('voting_confirm_submit_button')),
+      );
+      await _pumpUntilCondition(
+        tester,
+        () => rust.sessionBallotIntents.isNotEmpty,
+      );
+      expect(rust.sessionBallotIntents.toSet(), {'1:false:0'});
+      await _pumpUntilFound(tester, find.text('Submitting'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 
   testWidgets('authority ring follows the delegation proof, then the chain', (
     tester,
@@ -5246,6 +5491,8 @@ AppButton _reviewAnswersButton(WidgetTester tester) {
 }
 
 ProviderContainer _statusContainer({
+  FakeVotingParticipationClient? participationClient,
+  VotingWalletSyncReadinessChecker? syncChecker,
   FakeVotingHttpClient? http,
   AccountNotifier Function()? accountOverride,
   Future<String?> Function()? activeAccountUuid,
@@ -5273,7 +5520,7 @@ ProviderContainer _statusContainer({
         MemoryVotingHomeCacheStore(),
       ),
       votingParticipationClientProvider.overrideWithValue(
-        FakeVotingParticipationClient(),
+        participationClient ?? FakeVotingParticipationClient(),
       ),
       appBootstrapProvider.overrideWithValue(_bootstrap),
       syncProvider.overrideWith(_NoopSyncNotifier.new),
@@ -5336,7 +5583,7 @@ ProviderContainer _statusContainer({
                     authenticatedRounds: [
                       rust_config.AuthenticatedRound(
                         roundId: _roundId,
-                        eaPk: Uint8List.fromList([1, 2, 3]),
+                        eaPk: base64Decode(_bytes1x32Base64),
                       ),
                     ],
                     skippedRoundIds: [],
@@ -5376,7 +5623,7 @@ ProviderContainer _statusContainer({
       ),
       votingRustApiProvider.overrideWithValue(rust ?? _NoopVotingRustApi()),
       votingWalletSyncReadinessCheckerProvider.overrideWithValue(
-        _FakeVotingWalletSyncReadinessChecker(),
+        syncChecker ?? _FakeVotingWalletSyncReadinessChecker(),
       ),
       votingWalletSyncStarterProvider.overrideWithValue(() {}),
       votingWalletSyncPollIntervalProvider.overrideWithValue(Duration.zero),
@@ -5844,6 +6091,43 @@ class _NoMnemonicAccountNotifier extends AccountNotifier {
   Future<SoftwareWalletSecret?> getSoftwareWalletSecretForAccount(
     String uuid,
   ) async => null;
+}
+
+VotingRequestLink _requestLink() {
+  final data = base64Url
+      .encode(
+        utf8.encode(
+          '{"network":"main","roundId":"$_roundId","choices":[[1,0]]}',
+        ),
+      )
+      .replaceAll('=', '');
+  final link = VotingRequestLink.parse(
+    '${VizorDeepLink.baseUrl}/voting/open#v1=$data',
+  )!;
+  return link;
+}
+
+class _RequestCache extends VotingFileCache {
+  @override
+  Future<String> snapshotRevision(int snapshot) async => '0';
+}
+
+class _RequestAccounts extends _MnemonicAccountNotifier {
+  String active = 'account-1';
+  @override
+  AccountState build() => AccountState(
+    accounts: const [
+      AccountInfo(uuid: 'account-1', name: 'Personal', order: 0),
+      AccountInfo(uuid: 'account-2', name: 'Savings', order: 1),
+    ],
+    activeAccountUuid: active,
+  );
+
+  @override
+  Future<void> switchAccount(String uuid) async {
+    active = uuid;
+    state = AsyncData(build());
+  }
 }
 
 class _MnemonicAccountNotifier extends AccountNotifier {
@@ -6337,6 +6621,9 @@ class _IneligibleVotingRustApi extends _VotingStatusRustApi {
 
 class _NoopSyncNotifier extends SyncNotifier {
   @override
+  Future<void> refreshAfterAccountSwitch() async {}
+
+  @override
   Future<SyncState> build() async {
     return SyncState();
   }
@@ -6409,6 +6696,19 @@ class _MemoryVotingDraftPersistence implements VotingDraftPersistence {
     _deletedAccountUuids.add(accountUuid);
     _drafts.removeWhere((key, _) => key.accountUuid == accountUuid);
   }
+}
+
+class _BehindWallet implements VotingWalletSyncReadinessChecker {
+  @override
+  Future<VotingWalletSyncReadiness> check({
+    required String dbPath,
+    required String network,
+    required int snapshotHeight,
+  }) async => VotingWalletSyncReadiness(
+    scannedHeight: snapshotHeight - 1,
+    snapshotHeight: snapshotHeight,
+    chainTipHeight: snapshotHeight,
+  );
 }
 
 class _FakeVotingWalletSyncReadinessChecker

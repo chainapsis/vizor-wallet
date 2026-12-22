@@ -3962,12 +3962,6 @@ abstract class AppLocalizations {
   /// **'Pay in USDC'**
   String get homePayInUsdc;
 
-  /// Detail line of the Quantum-Safe row in the Home balance breakdown: available funds. The amount is privacy-masked when balances are hidden.
-  ///
-  /// In en, this message translates to:
-  /// **'Available: {amount}'**
-  String homeQuantumSafeAvailable(String amount);
-
   /// Home action button for receiving. On desktop it opens the receive screen; on mobile it opens a sheet of ways to receive, and is also that sheet's title.
   ///
   /// In en, this message translates to:
@@ -14552,6 +14546,12 @@ abstract class AppLocalizations {
   /// **'The post-quantum vault isn\'t available for this account.'**
   String get quantumSafeStorageUnavailable;
 
+  /// Balance tooltip in the post-quantum vault while a deposit is confirming. Both amounts include the currency unit. Hidden in privacy mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Available: {available} · Confirming: {confirming}'**
+  String quantumVaultBalanceTooltip(String available, String confirming);
+
   /// Move-in "Before you move" page of the quantum vault (Bonsai Regtest). Body of the trade-off about other wallets.
   ///
   /// In en, this message translates to:
@@ -16390,7 +16390,7 @@ abstract class AppLocalizations {
   /// [security] Body of the tooltip next to Use Max explaining confirmation counts before funds are spendable.
   ///
   /// In en, this message translates to:
-  /// **'Funds need confirmations before they can be spent: 3 for change from your own wallet, 6 for funds received from others. Shielded notes also need to be fully scanned. They\'ll become available shortly.'**
+  /// **'Change from your own payments requires 2 confirmations. Received funds require 2–6 confirmations depending on the amount. Shielded funds also need to be fully scanned.'**
   String get sendSpendableTooltipBody;
 
   /// [security] Bold first line of the tooltip next to Use Max explaining why spendable balance can be lower than total.
@@ -16399,10 +16399,10 @@ abstract class AppLocalizations {
   /// **'Your spendable balance may be lower than your total balance.'**
   String get sendSpendableTooltipTitle;
 
-  /// [security] Desktop Vault Send spendable balance tooltip. All Post-quantum outputs need the same confirmation depth.
+  /// [security] Desktop Vault Send spendable balance tooltip. Confirmation counts depend on the amount, including for change.
   ///
   /// In en, this message translates to:
-  /// **'Post-quantum funds need 6 confirmations before you can spend them, including change from your own payments.'**
+  /// **'Post-quantum funds require 2–6 confirmations before you can spend them, depending on the amount. This includes change from your own payments.'**
   String get sendSpendableVaultTooltipBody;
 
   /// Title on the status screen when a donation failed.
@@ -20590,12 +20590,6 @@ abstract class AppLocalizations {
   /// **'Waiting for chain confirmation'**
   String get votingBallotWaitingChain;
 
-  /// Accessibility label of the Beta badge image next to the Vote title.
-  ///
-  /// In en, this message translates to:
-  /// **'Beta'**
-  String get votingBetaSemantics;
-
   /// Number of voting bundles one Keystone request signs.
   ///
   /// In en, this message translates to:
@@ -21709,6 +21703,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} of {total} remaining bundles'**
   String votingRemainingBundles(int count, int total);
+
+  /// Coinholder voting request account label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an account'**
+  String get votingRequestAccount;
+
+  /// Coinholder voting request busy label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish your current task to open the voting request.'**
+  String get votingRequestBusy;
+
+  /// Coinholder voting request changed label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'The voting round or account changed. Open the link again to review it.'**
+  String get votingRequestChanged;
+
+  /// Coinholder voting request checking label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking link…'**
+  String get votingRequestChecking;
+
+  /// Coinholder voting request conflict label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a saved draft. Submitting this request will replace it.'**
+  String get votingRequestConflict;
+
+  /// Coinholder voting request current label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get votingRequestCurrent;
+
+  /// Coinholder voting request eligibility label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking voting eligibility…'**
+  String get votingRequestEligibility;
+
+  /// Coinholder voting request failed label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t verify this voting request. Please try again.'**
+  String get votingRequestFailed;
+
+  /// Coinholder voting request ineligible label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account can’t vote in this round.'**
+  String get votingRequestIneligible;
+
+  /// Coinholder voting request invalid label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This voting link is invalid or unsupported.'**
+  String get votingRequestInvalid;
+
+  /// Coinholder voting request network label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This voting link is for a different network.'**
+  String get votingRequestNetwork;
+
+  /// Coinholder voting request paste label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste voting link'**
+  String get votingRequestPaste;
+
+  /// Coinholder voting request pending label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has an unfinished vote. Open the poll to resume it.'**
+  String get votingRequestPending;
+
+  /// Coinholder voting request software label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Software wallet'**
+  String get votingRequestSoftware;
+
+  /// Coinholder voting request sync label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing wallet…'**
+  String get votingRequestSync;
+
+  /// Coinholder voting request timeout label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallet is still syncing.'**
+  String get votingRequestTimeout;
+
+  /// Coinholder voting request title label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting request'**
+  String get votingRequestTitle;
+
+  /// Coinholder voting request voted label or message on the vote list, account picker or verification modal.
+  ///
+  /// In en, this message translates to:
+  /// **'This account has already voted in this round.'**
+  String get votingRequestVoted;
 
   /// Title of the voting results screen when the round has no title.
   ///

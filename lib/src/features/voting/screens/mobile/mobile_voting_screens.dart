@@ -20,6 +20,7 @@ import '../voting_polls_screen.dart';
 import '../voting_proposal_detail_screen.dart';
 import '../voting_results_screen.dart';
 import '../voting_review_screen.dart';
+import '../voting_request_modal.dart';
 import '../../voting_flow_models.dart';
 import '../voting_status_screen.dart';
 import '../voting_submission_confirmation_screen.dart';
@@ -148,7 +149,12 @@ class _MobileVotingProposalDetailScreenState
 }
 
 class MobileVotingReviewScreen extends ConsumerWidget {
-  const MobileVotingReviewScreen({super.key, required this.roundId});
+  const MobileVotingReviewScreen({
+    super.key,
+    required this.roundId,
+    this.request,
+  });
+  final VerifiedVotingRequest? request;
 
   final String roundId;
 
@@ -156,6 +162,7 @@ class MobileVotingReviewScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return MobileSidebarExitScope(
       onExit: () async {
+        if (request != null) return true;
         final accountUuid = ref.read(accountProvider).value?.activeAccountUuid;
         if (accountUuid != null && accountUuid.isNotEmpty) {
           await ref
@@ -170,7 +177,12 @@ class MobileVotingReviewScreen extends ConsumerWidget {
       },
       child: MobileVotingScaffold(
         title: context.l10n.votingReviewTitle,
-        child: VotingReviewView(roundId: roundId, showDesktopToolbar: false),
+        onBack: request == null ? null : () => Navigator.of(context).maybePop(),
+        child: VotingReviewView(
+          roundId: roundId,
+          showDesktopToolbar: false,
+          request: request,
+        ),
       ),
     );
   }

@@ -27,6 +27,7 @@ class MobileRadioCard extends StatelessWidget {
     this.details = const [],
     this.description,
     this.iconName,
+    this.leading,
     this.titleTrailing,
     this.actions = const [],
     this.enabled = true,
@@ -34,7 +35,7 @@ class MobileRadioCard extends StatelessWidget {
     this.titleLocale,
     this.semanticsLabel,
     super.key,
-  });
+  }) : assert(iconName == null || leading == null);
 
   final String title;
 
@@ -52,6 +53,9 @@ class MobileRadioCard extends StatelessWidget {
 
   /// An [AppIcons] name, drawn before the text.
   final String? iconName;
+
+  /// A non-interactive visual such as an account avatar in place of [iconName].
+  final Widget? leading;
 
   /// Shown beside the title, such as a "Recommended" badge.
   final Widget? titleTrailing;
@@ -106,15 +110,7 @@ class MobileRadioCard extends StatelessWidget {
             onTap();
           };
 
-    // The card grows with its text: a long title wraps, unless a trailing
-    // widget shares its line.
-    final titleText = Text(
-      title,
-      locale: titleLocale,
-      maxLines: titleTrailing == null ? null : 1,
-      overflow: titleTrailing == null ? null : TextOverflow.ellipsis,
-      style: titleStyle,
-    );
+    final titleText = Text(title, locale: titleLocale, style: titleStyle);
     final text = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,14 +118,12 @@ class MobileRadioCard extends StatelessWidget {
         if (titleTrailing == null)
           titleText
         else
-          Row(
-            children: [
-              // The title keeps its width; the trailing widget takes what is
-              // left and ellipsizes in a narrow card.
-              titleText,
-              const SizedBox(width: AppSpacing.xs),
-              Flexible(child: titleTrailing),
-            ],
+          // Keep both the name and badge visible on narrow screens.
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [titleText, titleTrailing],
           ),
         for (final detail in details) ...[
           const SizedBox(height: 2),
@@ -189,7 +183,10 @@ class MobileRadioCard extends StatelessWidget {
                       ? CrossAxisAlignment.start
                       : CrossAxisAlignment.center,
                   children: [
-                    if (iconName != null) ...[
+                    if (leading case final visual?) ...[
+                      ExcludeSemantics(child: visual),
+                      const SizedBox(width: AppSpacing.s),
+                    ] else if (iconName != null) ...[
                       ExcludeSemantics(
                         child: SizedBox.square(
                           dimension: 32,

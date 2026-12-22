@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,7 @@ import 'package:zcash_wallet/src/providers/sync_provider.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
 import '../../fakes/recording_sensitive_privacy_controller.dart';
+import '../../support/app_test_fonts.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/clipboard/sensitive_clipboard.dart';
@@ -73,10 +75,12 @@ class _FakeAccountNotifier extends AccountNotifier {
   _FakeAccountNotifier([
     this.initialState = _accountState,
     this.bip39Passphrase = _bip39Passphrase,
+    this.mnemonic = _mnemonic,
   ]);
 
   final AccountState initialState;
   final String bip39Passphrase;
+  final String mnemonic;
   final requestedMnemonicUuids = <String>[];
   final backedUpUuids = <String>[];
   final snoozedUuids = <String>[];
@@ -134,7 +138,7 @@ class _FakeAccountNotifier extends AccountNotifier {
   ) async {
     requestedMnemonicUuids.add(uuid);
     return SoftwareWalletSecret(
-      mnemonic: _mnemonic,
+      mnemonic: mnemonic,
       bip39Passphrase: bip39Passphrase,
     );
   }
@@ -572,6 +576,104 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final layout in [
+    (width: 393.0, scale: 1.0, columns: 3),
+    (width: 393.0, scale: 1.3, columns: 3),
+    (width: 393.0, scale: 2.0, columns: 2),
+    (width: 320.0, scale: 2.0, columns: 1),
+  ]) {
+    testWidgets(
+      'recovery shows all 24 words at ${layout.width} and ${layout.scale}x',
+      (tester) async {
+        await loadAppTestFonts();
+        const phrase =
+            '$_mnemonic account accuse achieve acid acoustic acquire across act action actor actress actual';
+        tester.view.physicalSize = Size(layout.width, 852);
+        await tester.pumpWidget(
+          _app(
+            textScaler: TextScaler.linear(layout.scale),
+            accountNotifier: () =>
+                _FakeAccountNotifier(_accountState, '', phrase),
+          ),
+        );
+        await _revealSecret(tester);
+        await tester.pumpAndSettle();
+
+        final words = phrase.split(' ');
+        final first = tester.getRect(find.text('01'));
+        final copy = tester.getRect(
+          find.byKey(const ValueKey('mobile_seed_copy')),
+        );
+        expect(copy.bottom, lessThan(first.top));
+        final header = find.descendant(
+          of: find.byType(Wrap),
+          matching: find.text('Secret Passphrase'),
+        );
+        expect(tester.getRect(header).overlaps(copy), isFalse);
+        for (final (index, word) in words.indexed) {
+          final finder = find.text(word);
+          final paragraph = tester.renderObject<RenderParagraph>(finder);
+          expect(paragraph.didExceedMaxLines, isFalse);
+          expect(
+            paragraph.size.width,
+            greaterThanOrEqualTo(
+              paragraph.getMaxIntrinsicWidth(double.infinity),
+            ),
+          );
+          final number = tester.getRect(
+            find.text((index + 1).toString().padLeft(2, '0')),
+          );
+          final value = tester.getRect(finder);
+          expect(number.right, lessThan(value.left));
+          expect(number.center.dy, closeTo(value.center.dy, 0.01));
+          final startOfRow = index - index % layout.columns;
+          expect(
+            value.center.dy,
+            tester.getCenter(find.text(words[startOfRow])).dy,
+          );
+          if (index > 0 && startOfRow == index) {
+            expect(
+              value.top,
+              greaterThan(tester.getBottomLeft(find.text(words[index - 1])).dy),
+            );
+          }
+        }
+        if (layout.scale == 1) {
+          expect(tester.getTopLeft(find.text('02')).dx - first.left, 94);
+          expect(tester.getTopLeft(find.text('04')).dy - first.top, 36);
+        }
+        await tester.ensureVisible(find.text(words.last));
+        await tester.pumpAndSettle();
+        expect(find.text(words.last).hitTestable(), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('a long unbroken BIP39 passphrase wraps at default size', (
+    tester,
+  ) async {
+    await loadAppTestFonts();
+    const passphrase =
+        '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpWidget(
+      _app(
+        accountNotifier: () => _FakeAccountNotifier(_accountState, passphrase),
+      ),
+    );
+    await _revealSecret(tester);
+    final value = tester.renderObject<RenderParagraph>(find.text(passphrase));
+    expect(value.didExceedMaxLines, isFalse);
+    expect(
+      value.getMaxIntrinsicWidth(double.infinity),
+      greaterThan(value.size.width),
+    );
+    expect(
+      value.size.height,
+      greaterThan(value.getMinIntrinsicHeight(double.infinity)),
+    );
+  });
+
   testWidgets('large text keeps a long BIP39 value and copy control usable', (
     tester,
   ) async {
@@ -608,7 +710,12 @@ void main() {
     final value = find.byKey(const ValueKey('mobile_bip39_passphrase_value'));
     await tester.ensureVisible(value);
     await tester.pumpAndSettle();
-    expect(tester.getSize(value).width, greaterThan(0));
+    final paragraph = tester.renderObject<RenderParagraph>(value);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(
+      paragraph.size.height,
+      greaterThan(paragraph.getMinIntrinsicHeight(double.infinity)),
+    );
     expect(
       find.bySemanticsLabel('Copy BIP39 passphrase').hitTestable(),
       findsOneWidget,

@@ -24,7 +24,7 @@ status=0
 for scenario in "${scenarios[@]}"; do
   "$ROOT_DIR/scripts/nu7-regtest/reset.sh"
   (cd "$ROOT_DIR/rust" &&
-    cargo test --test nu7_regtest_upgrade -- --ignored --nocapture --test-threads=1 \
+    cargo test --features regtest-tests --test nu7_regtest_upgrade -- --ignored --nocapture --test-threads=1 \
       --exact "$scenario") || status=$?
 done
 if [[ "$keep" == false ]]; then

@@ -22,7 +22,13 @@ import '../src/features/voting/screens/voting_proposal_detail_screen.dart';
 import '../src/features/voting/screens/voting_results_screen.dart';
 import '../src/features/voting/screens/voting_status_screen.dart';
 import '../src/features/voting/screens/voting_review_screen.dart';
+import '../src/features/voting/screens/voting_request_modal.dart';
+import '../src/features/voting/voting_request_flow.dart';
+import '../src/providers/account_models.dart';
 import '../src/features/voting/screens/keystone_voting_scan_screen.dart';
+import '../src/providers/voting/voting_service_providers.dart';
+import '../src/providers/voting/voting_pir_warmup_provider.dart';
+import '../src/providers/voting/voting_tree_sync_provider.dart';
 import '../src/providers/voting/voting_session_provider.dart';
 import '../src/providers/voting/voting_snapshot_warmup_provider.dart';
 import '../src/features/voting/voting_flow_models.dart';
@@ -125,9 +131,17 @@ Widget buildDesktopVotingVotedUseCase(BuildContext context) {
   );
 }
 
-Widget buildMobileVotingPollsUseCase(BuildContext context) {
+Widget buildMobileVotingPollsUseCase(BuildContext context) =>
+    buildVotingPollsPreviewScope(child: const MobileVotingPollsScreen());
+
+Widget buildVotingPollsPreviewScope({required Widget child}) {
   return ProviderScope(
     overrides: [
+      // Bind both services to this scope so they skip wallet work even
+      // when the surrounding desktop preview has an active account.
+      votingPirWarmupProvider.overrideWith(VotingPirWarmupCoordinator.new),
+      votingTreePreSyncProvider.overrideWith(VotingTreePreSyncService.new),
+      votingActiveAccountUuidProvider.overrideWithValue(() async => null),
       votingParticipationUnavailableProvider.overrideWith(
         (ref, roundId) => false,
       ),
@@ -143,7 +157,7 @@ Widget buildMobileVotingPollsUseCase(BuildContext context) {
         _PreviewShowTestVotingRoundsNotifier.new,
       ),
     ],
-    child: const MobileVotingPollsScreen(),
+    child: child,
   );
 }
 
@@ -1159,3 +1173,60 @@ Widget buildMobileVotingPreviouslyUsedDetailUseCase(BuildContext context) =>
       eligible: false,
       previouslyUsed: true,
     );
+
+Widget buildVotingRequestPicker(BuildContext context) =>
+    _requestPreview(context, RequestStep.choose);
+
+Widget buildVotingRequestProgress(BuildContext context) =>
+    _requestPreview(context, RequestStep.sync);
+
+Widget _requestPreview(BuildContext context, RequestStep step) {
+  const accounts = AccountState(
+    activeAccountUuid: 'main',
+    accounts: [
+      AccountInfo(uuid: 'main', name: 'Personal', order: 0),
+      AccountInfo(
+        uuid: 'cold',
+        name: 'Savings',
+        order: 1,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.keystone,
+      ),
+    ],
+  );
+  var selected = accounts.activeAccount!;
+  return ColoredBox(
+    color: context.colors.background.ground,
+    child: Stack(
+      children: [
+        const ModalBarrier(color: Colors.black38, dismissible: false),
+        StatefulBuilder(
+          builder: (context, setState) {
+            final panel = VotingRequestPanel(
+              step: step,
+              accounts: accounts,
+              selected: selected,
+              roundTitle: 'Community grants · Q3 2026',
+              onSelect: (a) => setState(() => selected = a),
+              onCancel: () {},
+              onContinue: () {},
+              onChooseAgain: null,
+              onOpenPoll: () {},
+            );
+            if (kAppFormFactor == AppFormFactor.desktop) return panel;
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: Material(
+                color: context.colors.background.ground,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(AppRadii.large),
+                ),
+                child: panel,
+              ),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}

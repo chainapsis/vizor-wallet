@@ -43,7 +43,7 @@ constexpr LRESULT kSingleInstanceActivationAcknowledged = 0x56495A4F;
 // Retry schedule and per-window timeout used when looking for the primary
 // window. The primary takes the instance lock before it creates its window, so
 // a secondary that loses the race has to keep looking for a while. Payment-URI
-// forwarding reuses the same schedule so a zcash: link is not dropped during
+// forwarding reuses the same schedule so a URI link is not dropped during
 // that window.
 constexpr DWORD kSingleInstanceActivationRetryWindowMs = 2000;
 constexpr DWORD kSingleInstanceActivationRetryDelayMs = 50;

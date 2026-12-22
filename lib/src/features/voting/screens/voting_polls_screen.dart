@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter/services.dart';
+import 'voting_request_modal.dart';
+import '../../../core/widgets/app_toast.dart';
 
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/voting/voting_participation_provider.dart';
@@ -31,13 +34,12 @@ import '../widgets/voting_metadata_widgets.dart';
 import '../widgets/voting_pane_scroll_area.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 
-const _votingBetaLabelAsset =
-    'assets/illustrations/desktop/voting_beta_label.webp';
-const _votingBetaLabelWidth = 42.0;
-const _votingBetaLabelHeight = 24.0;
-const _votingBetaLabelCenterDx = 34.0;
-const _votingBetaLabelTopOffset = -10.0;
 const _votingHeaderTitleHeight = 33.0;
+
+final votingLinkClipboardProvider = Provider<Future<String> Function()>(
+  (ref) =>
+      () async => (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '',
+);
 
 class VotingPollsScreen extends StatelessWidget {
   const VotingPollsScreen({super.key});
@@ -66,6 +68,31 @@ class VotingPollsView extends ConsumerStatefulWidget {
 }
 
 class _VotingPollsViewState extends ConsumerState<VotingPollsView> {
+  bool _pasteBusy = false;
+
+  Future<void> _pasteVotingLink() async {
+    if (!mounted ||
+        _showSettings ||
+        _pasteBusy ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    _pasteBusy = true;
+    try {
+      final raw = await ref.read(votingLinkClipboardProvider)();
+      if (!mounted ||
+          _showSettings ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await openVotingRequest(context, raw);
+    } on PlatformException {
+      if (mounted) showAppToast(context, context.l10n.votingRequestInvalid);
+    } finally {
+      _pasteBusy = false;
+    }
+  }
+
   bool _showSettings = false;
   bool _entryRefreshInFlight = true;
   bool _pollListRefreshInFlight = false;
@@ -99,14 +126,17 @@ class _VotingPollsViewState extends ConsumerState<VotingPollsView> {
       _handleExternalRefreshRequest();
     });
     final rounds = ref.watch(votingRoundsProvider);
-    return Stack(
+    final content = Stack(
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (widget.showDesktopChrome) ...[
               const AppPaneToolbar(backLinkMinWidth: 60),
-              _VotingHeader(onSettings: _openSettings),
+              _VotingHeader(
+                onSettings: _openSettings,
+                onPaste: _pasteVotingLink,
+              ),
             ],
             Expanded(
               child: _entryRefreshInFlight && !rounds.hasValue
@@ -142,6 +172,16 @@ class _VotingPollsViewState extends ConsumerState<VotingPollsView> {
             ),
           ),
       ],
+    );
+    if (!widget.showDesktopChrome || _showSettings) return content;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+            _pasteVotingLink,
+        const SingleActivator(LogicalKeyboardKey.keyV, control: true):
+            _pasteVotingLink,
+      },
+      child: Focus(autofocus: true, child: content),
     );
   }
 
@@ -307,7 +347,8 @@ class _VotingPollsViewState extends ConsumerState<VotingPollsView> {
 }
 
 class _VotingHeader extends StatelessWidget {
-  const _VotingHeader({required this.onSettings});
+  const _VotingHeader({required this.onSettings, required this.onPaste});
+  final VoidCallback onPaste;
 
   final VoidCallback onSettings;
 
@@ -317,11 +358,7 @@ class _VotingHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Redesign header: a centered "Vote" title with a filters row beneath it.
-    // The settings gear sits at the trailing edge of that row (moved out of the
-    // pane toolbar, which now carries only the back link). The Basic/New/Active
-    // status tabs and the search affordance are deferred until the redesign
-    // finalizes their semantics, so the tab slot is intentionally empty.
+    // Keep the title centered independently of the paste and settings actions.
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
@@ -338,26 +375,16 @@ class _VotingHeader extends StatelessWidget {
               SizedBox(
                 key: const ValueKey('voting_header_title_row'),
                 height: _votingHeaderTitleHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
+                child: Align(
                   alignment: Alignment.topCenter,
-                  children: [
-                    Text(
-                      context.l10n.navVote,
-                      key: const ValueKey('voting_header_title'),
-                      style: AppTypography.headlineLarge.copyWith(
-                        color: context.colors.text.accent,
-                      ),
-                      textAlign: TextAlign.center,
+                  child: Text(
+                    context.l10n.navVote,
+                    key: const ValueKey('voting_header_title'),
+                    style: AppTypography.headlineLarge.copyWith(
+                      color: context.colors.text.accent,
                     ),
-                    Positioned(
-                      top: _votingBetaLabelTopOffset,
-                      child: Transform.translate(
-                        offset: const Offset(_votingBetaLabelCenterDx, 0),
-                        child: const _VotingBetaLabel(),
-                      ),
-                    ),
-                  ],
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -365,7 +392,22 @@ class _VotingHeader extends StatelessWidget {
                 height: 24,
                 child: Row(
                   children: [
-                    const Spacer(),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: AppButton(
+                            variant: AppButtonVariant.ghost,
+                            size: AppButtonSize.small,
+                            key: const ValueKey('voting_paste_link'),
+                            leading: const AppIcon(AppIcons.paste),
+                            onPressed: onPaste,
+                            child: Text(context.l10n.votingRequestPaste),
+                          ),
+                        ),
+                      ),
+                    ),
                     AppIconHoverButton(
                       icon: AppIcons.cog,
                       tooltip: context.l10n.votingConfigTooltip,
@@ -382,24 +424,6 @@ class _VotingHeader extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _VotingBetaLabel extends StatelessWidget {
-  const _VotingBetaLabel();
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      key: const ValueKey('voting_header_beta_label'),
-      width: _votingBetaLabelWidth,
-      height: _votingBetaLabelHeight,
-      child: Image(
-        image: AssetImage(_votingBetaLabelAsset),
-        fit: BoxFit.contain,
-        semanticLabel: context.l10n.votingBetaSemantics,
       ),
     );
   }
