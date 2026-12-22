@@ -22,7 +22,8 @@ use crate::{
 
 /// The roots of both trees after a block. A transaction names only the note root,
 /// and the node looks up the key switch root that goes with it. The pair is unique
-/// because every block adds notes, a key switch's included. Letting the wallet pick
+/// because every block adds notes, a key switch's included, and this chain never
+/// reorganizes. Letting the wallet pick
 /// the key switch root would let an old one narrow down which wallet is paying.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Anchor {
@@ -97,14 +98,13 @@ pub struct Rejection {
 pub struct Chain {
     /// The note commitment tree's leaves, `H_note(cmx || rho)`, in position order.
     pub leaves: Vec<H32>,
-    /// The key switch tree's leaves, `H_reg(C)`, in position order.
+    /// The key switch tree's leaves, `H_reg(C)`, in position order. A repeated `C`
+    /// adds another leaf.
     pub key_switches: Vec<H32>,
     /// Every revealed nullifier.
     pub nullifiers: BTreeSet<H32>,
     /// The roots after each block: the anchors a transaction may use.
     pub anchors: Vec<Anchor>,
-    /// Every registered key commitment, as hex.
-    pub registered: BTreeSet<String>,
     /// The blocks.
     pub blocks: Vec<Block>,
     /// Every output, in tree order.
@@ -178,7 +178,6 @@ impl Chain {
             }
         }
         let key_switch = tx.kind.commitment().map(|commitment| {
-            self.registered.insert(hex::encode(commitment));
             let digest = registration_leaf(&KeyCommitment::from_bytes(*commitment));
             append(&mut self.key_switches, digest)
         });
@@ -261,9 +260,6 @@ impl Chain {
             auth_proof,
         } = &tx.kind
         {
-            check("C is not registered yet".into(), &mut || {
-                !self.registered.contains(&hex::encode(commitment))
-            });
             check("authorization proof verifies for C".into(), &mut || {
                 circuits.auth.verify(
                     &KeyCommitment::from_bytes(*commitment),

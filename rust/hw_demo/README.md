@@ -38,9 +38,9 @@ Every transaction pays the same fee whatever its size, because how ZIP 317 count
 
 ## Key switch tree
 
-Each key switch goes into a tree of its own, not the note commitment tree. A software wallet never needs the key switch tree, while a second kind of leaf in the note tree would shift note positions for every wallet. Both trees are 32 levels deep. A shallower key switch tree would make payments a little cheaper to prove, but also cheap for someone to fill, which would lock out new hardware wallets.
+Each key switch goes into a tree of its own, not the note commitment tree. A software wallet never needs the key switch tree, while a second kind of leaf in the note tree would shift note positions for every wallet. Both trees are 32 levels deep. A key switch adds at least two notes, so the note tree always fills first. A shallower key switch tree would make payments a little cheaper to prove, but someone could fill it cheaply and lock out new hardware wallets.
 
-A payment proves against the roots of both trees. The transaction names only the note root, as its anchor. The node takes the key switch root from the same block, so a wallet can't pick an old one that fewer wallets are under. That lookup always has one answer, because a key switch adds notes too, so the key switch root never changes without the note root changing.
+A payment proves against the roots of both trees. The transaction names only the note root, as its anchor. The node takes the key switch root from the same block, so a wallet can't pick an old one that fewer wallets are under. On one chain that lookup has one answer, because a key switch adds notes too, so the key switch root never changes without the note root changing. The demo chain never reorganizes. A real node has to roll back both trees together.
 
 ## Real Keystone
 
