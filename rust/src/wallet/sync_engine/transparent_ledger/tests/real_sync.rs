@@ -644,3 +644,55 @@ fn a_declared_re_cut_of_sealed_history_keeps_the_wallet_current() {
     assert_eq!(disclosing(&lwd), Vec::<String>::new());
     assert_eq!(disclosing(&later), Vec::<String>::new());
 }
+
+#[test]
+fn private_wallet_follows_v12_to_v13_at_the_same_origin() {
+    if crate::wallet::db::isolated_test(
+        module_path!(),
+        "private_wallet_follows_v12_to_v13_at_the_same_origin",
+    ) {
+        return;
+    }
+    let (wallet, lwd, runtime) = private_wallet();
+    let check = |service: &ShardService, server: &CapturingLwd, receipts: &[u64]| {
+        let seam = test_transport::set(&wallet.path, service.observer());
+        syncs(&wallet.path, server).unwrap();
+        let balance = get_wallet_balance(&wallet.path, MAIN, &wallet.uuid).unwrap();
+        assert_eq!(
+            balance.transparent_authority,
+            TransparentBalanceAuthority::Current,
+            "{balance:?}"
+        );
+        // The tail spends the first receive on both publications.
+        assert_eq!(balance.transparent, RECEIVED * (receipts.len() as u64 - 1));
+        let history = get_transaction_history(&wallet.path, MAIN, None, &wallet.uuid).unwrap();
+        let mut received: Vec<_> = history
+            .into_iter()
+            .filter(|row| row.tx_kind == "received")
+            .map(|row| row.txid_hex)
+            .collect();
+        received.sort();
+        let expected: Vec<_> = receipts
+            .iter()
+            .map(|&tag| hex::encode(super::shard_service::tagged(tag).0))
+            .collect();
+        assert_eq!(received, expected);
+        let requests = seam.seam.observer.requests();
+        assert!(requests.iter().any(|request| request.method == "POST"));
+        assert_private(&requests, &[secret(&wallet.address)]);
+        assert!(disclosing(server).is_empty());
+    };
+
+    let original = publication(wallet.address, u64::from(TOP), 0, String::new());
+    check(&ShardService::publish_v12(&original), &lwd, &[1, 2]);
+
+    // Keep the wallet and companion on disk while the service switches to v13.
+    let tip = TOP + 3;
+    scan(&wallet.path, BIRTHDAY, TOP + 1, tip, 0);
+    let later = runtime.block_on(CapturingLwd::start_at_tip(u64::from(tip), main_hash(tip).0));
+    let mut updated = publication(wallet.address, u64::from(tip), 0, String::new());
+    updated[2]
+        .events
+        .push((script(wallet.address), receive(u64::from(tip), 4)));
+    check(&ShardService::publish(&updated), &later, &[1, 2, 4]);
+}

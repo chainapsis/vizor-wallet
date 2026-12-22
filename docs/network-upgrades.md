@@ -8,12 +8,43 @@ changes the block spacing, which only NU7 code handles.
 
 ## NU8 on mainnet
 
-The pinned Common revision predates the [ZIP 280](https://zips.z.cash/zip-0280)
-mainnet schedule. `WalletNetwork::Main` supplies the missing height. Once the
-pinned SDK includes it, verify the height matches and remove the mainnet
-override. Keep the activation boundary tests. The wallet reads the live tip
-directly for scheduled upgrades and reserves RPC agreement for unscheduled
-upgrades on the allowlist.
+Common supplies the [ZIP 280](https://zips.z.cash/zip-0280) mainnet activation
+height of 3,685,000. Even when the schedule is complete, Vizor checks
+the selected server's `GetLightdInfo` against the tip before signing. A cached
+tip is only a hint. If the heights differ, the wallet reads both again on the
+same connection. The lightwalletd block cache can trail its node after a
+new block. The wallet adds up to three seconds of delay between retries
+while the heights disagree. A conflicting network, branch or
+activation stops the send.
+
+After NU8, software sends and shielding can use an unfamiliar branch ID under
+the installed NU8 rules. Built-in public mainnet endpoints require agreement
+on that ID from two reviewed operators. Custom endpoints, testnet and regtest
+use the selected server alone. RPC metadata cannot prove rule compatibility.
+The selected ID stays local to the payment and its announced next upgrade
+bounds expiry. The three-block relay margin counts from the later of the
+wallet's target and the server's next block. Hardware requires a known ID.
+A reviewed Quantum-Safe request must still match the live branch and fit
+its expiry window.
+
+Before submitting or retrying a stored payment, Vizor checks the signed NU8
+or unfamiliar ID on the connection that will send it. A mismatch leaves the
+original bytes pending for retry. Vizor never rewrites a signed transaction
+to follow a new ID.
+
+For scheduled migration parts and denomination stages, the foreground wallet
+records a broadcast attempt only after the route and branch checks succeed.
+A failed check leaves any earlier attempt intact. A lagging server can still
+report the previous branch, so the wallet checks the mismatch again before
+retiring a schedule. It keeps the signed parts if the server is behind,
+the mismatch clears, or the check fails. A confirmed change stops the run
+for the upgrade or requires a fresh schedule. Stopping migration or
+resubmission during these checks prevents the next submission, including a
+retry. Once an attempt is recorded, an uncertain network response still
+requires reconciliation before its inputs can be released.
+
+Immediate migration (software and Keystone) and the iOS background migration
+outbox use compiled activation heights and skip the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery

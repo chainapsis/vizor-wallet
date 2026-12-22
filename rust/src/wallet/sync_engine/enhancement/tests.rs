@@ -747,6 +747,40 @@ mod tests {
     }
 
     #[test]
+    fn enhancement_accepts_an_unfamiliar_branch_only_for_the_expected_transaction() {
+        use zcash_primitives::transaction::{
+            Authorized, TransactionBranch, TransactionData, TxVersion,
+        };
+        let tx = TransactionData::<Authorized>::from_parts(
+            TxVersion::V5,
+            BranchId::Nu8,
+            0,
+            3_685_100.into(),
+            None,
+            None,
+            None,
+            None,
+        )
+        .freeze()
+        .unwrap();
+        let mut data = Vec::new();
+        tx.write(&mut data).unwrap();
+        data[8..12].copy_from_slice(&0x12345678u32.to_le_bytes());
+        let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+        let expected = Transaction::read_for_branch(&data[..], branch)
+            .unwrap()
+            .txid();
+        let raw = RawTransaction {
+            data,
+            height: 3_685_010,
+        };
+        let (decoded, height) = decode_enhancement_payload(&raw, expected).unwrap();
+        assert_eq!(decoded.txid(), expected);
+        assert_eq!(height, Some(3_685_010.into()));
+        assert!(decode_enhancement_payload(&raw, tx.txid()).is_err());
+    }
+
+    #[test]
     fn raw_height_out_of_u32_range_is_parse_error() {
         assert!(matches!(
             mined_height_from_raw_height(u32::MAX as u64 + 1),

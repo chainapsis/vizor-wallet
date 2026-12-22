@@ -1,4 +1,4 @@
-//! Stateless send-time resolution of allowlisted unscheduled network upgrades.
+//! Resolve payment branches on the selected lightwallet connection.
 //!
 //! ## Trust model and scope boundaries
 //!
@@ -6,9 +6,9 @@
 //!   no runtime upgrade heights are persisted. Each send, shielding, or PCZT
 //!   creation/broadcast resolves a stack-scoped [`RuntimeNetwork`] from fresh
 //!   `GetLightdInfo` metadata.
-//! - **Dormant when empty:** When [`RPC_UPGRADE_ALLOWLIST`] has no unscheduled
-//!   upgrades for the network, callers delegate straight to the existing tip
-//!   helpers with zero extra RPCs.
+//! - Fetch a fresh tip and branch together even with a complete schedule.
+//!   Unfamiliar IDs require NU8 rules and the same public agreement as an
+//!   active allowlisted upgrade. Devices require a recognized ID.
 //! - **Public 2-of-3 quorum on advertised upgrades:** Built-in mainnet catalog
 //!   URLs (`https` + exact catalog host/port for `Stardust`, `Zec Rocks`,
 //!   `Zcash Labs`, and built-in community presets) require agreement from at
@@ -17,9 +17,7 @@
 //!   pending upgrade. A transaction confined to the current branch and
 //!   expiring strictly before a pending activation can use the base schedule
 //!   without accepting the announcement or contacting other operators.
-//!   When the selected server advertises no allowlisted
-//!   upgrade, no peer probes are issued (a lagging server is handled by normal
-//!   endpoint failover / manual switching).
+//!   Known scheduled IDs need no peer probes.
 //! - **Custom / Testnet / Regtest:** Non-catalog URLs (including alternate
 //!   ports), testnet, and regtest trust the pinned server directly with zero
 //!   third-party probes.
@@ -40,16 +38,15 @@ use tonic::transport::Channel;
 use zcash_client_backend::proto::service::{
     compact_tx_streamer_client::CompactTxStreamerClient, LightdInfo,
 };
-use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
+use zcash_client_backend::proto::{BranchError, BranchFetchError, PaymentBranch};
+use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkType, NetworkUpgrade, Parameters};
 
 use crate::wallet::network::{
     highest_known_activation_before, RuntimeNetwork, WalletNetwork, RPC_UPGRADE_ALLOWLIST,
 };
 
 use super::{
-    get_latest_block_recorded, get_lightd_info, get_lightd_info_with_timeout,
-    latest_block_for_transaction, latest_block_for_transaction_with_client, open_lwd_channel,
-    SyncError, TipRequestScope,
+    get_lightd_info, get_lightd_info_with_timeout, open_lwd_channel, SyncError, TipRequestScope,
 };
 
 const MIN_PUBLIC_OPERATOR_AGREEMENT: usize = 2;
@@ -66,9 +63,149 @@ const ZCASH_LABS_PROBE_URLS: &[&str] = &["https://rpc.fastz.cash:443", "https://
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ResolvedSendNetwork {
     pub network: RuntimeNetwork,
+    pub payment: PaymentBranch,
     pub tip_height: u32,
     // Shielding builds its proposal after resolution and must recheck its actual expiry.
     pub skipped_pending: Option<PendingUpgrade>,
+}
+
+impl ResolvedSendNetwork {
+    /// Caps `requested` at the branch's last block and requires the relay
+    /// margin after `target`, the height the transaction is built for. Nodes
+    /// refuse a transaction that expires within three blocks of the next block
+    /// they would mine. The wallet's target can be ahead of this server's, so
+    /// the margin counts from the later of the two.
+    pub(crate) fn checked_expiry(
+        self,
+        target: BlockHeight,
+        requested: BlockHeight,
+    ) -> Result<BlockHeight, String> {
+        let server_target = BlockHeight::from(self.tip_height.saturating_add(1));
+        self.payment
+            .checked_expiry(target.max(server_target), requested)
+            .map_err(|_| crate::wallet::network_upgrade::SEND_HOLD_MESSAGE.to_string())
+    }
+}
+
+/// lightwalletd answers `GetLatestBlock` from a block cache that its ingestor
+/// refreshes every two seconds once it has caught up, and `GetLightdInfo` from
+/// the node. For about two seconds after each block the two heights differ,
+/// and the library's immediate retry of the pair usually lands in the same
+/// window. These waits outlast it; a server whose heights still differ after
+/// them fails the payment.
+const STALE_TIP_RETRY_DELAYS: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_millis(1_000),
+    Duration::from_millis(1_500),
+];
+
+fn is_stale_tip(error: &BranchFetchError) -> bool {
+    matches!(error, BranchFetchError::Branch(BranchError::StaleTip))
+}
+
+// Zebra reports its local Regtest chain as "test". Only retry a network-name
+// mismatch for an explicitly configured Regtest wallet. Keep its own schedule
+// (including private activations) for every branch and expiry check.
+#[derive(Clone)]
+struct ZebraRegtest<'a, P>(&'a P);
+
+impl<P: Parameters> Parameters for ZebraRegtest<'_, P> {
+    fn network_type(&self) -> NetworkType {
+        NetworkType::Test
+    }
+
+    fn activation_height(&self, nu: NetworkUpgrade) -> Option<BlockHeight> {
+        self.0.activation_height(nu)
+    }
+}
+
+fn try_zebra_name<T>(network: &impl Parameters, result: &Result<T, BranchFetchError>) -> bool {
+    network.network_type() == NetworkType::Regtest
+        && matches!(
+            result,
+            Err(BranchFetchError::Branch(BranchError::WrongNetwork))
+        )
+}
+
+/// Reads the tip and payment branch, waiting while the server's two heights differ.
+async fn settled_payment_target(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: &impl Parameters,
+) -> Result<zcash_client_backend::proto::PaymentTarget, BranchFetchError> {
+    let mut delays = STALE_TIP_RETRY_DELAYS.iter();
+    loop {
+        let mut result = client.fetch_payment_branch(network).await;
+        if try_zebra_name(network, &result) {
+            result = client.fetch_payment_branch(&ZebraRegtest(network)).await;
+        }
+        match result {
+            Err(e) if is_stale_tip(&e) => match delays.next() {
+                Some(delay) => tokio::time::sleep(*delay).await,
+                None => return Err(e),
+            },
+            result => return result,
+        }
+    }
+}
+
+/// Compares the signed branch with the server's, waiting while the server's
+/// two heights differ.
+async fn settled_transaction_branch(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: &impl Parameters,
+    raw: &[u8],
+) -> Result<(), BranchFetchError> {
+    let mut delays = STALE_TIP_RETRY_DELAYS.iter();
+    loop {
+        let mut result = client.check_transaction_branch(network, raw).await;
+        if try_zebra_name(network, &result) {
+            result = client
+                .check_transaction_branch(&ZebraRegtest(network), raw)
+                .await;
+        }
+        match result {
+            Err(e) if is_stale_tip(&e) => match delays.next() {
+                Some(delay) => tokio::time::sleep(*delay).await,
+                None => return Err(e),
+            },
+            result => return result,
+        }
+    }
+}
+
+/// Why a signed transaction was not sent.
+#[derive(Debug)]
+pub(crate) enum BroadcastCheckError {
+    /// The server's next block is on a different branch from the signed one,
+    /// so it will not accept these bytes.
+    BranchChanged(String),
+    /// Every other failure, including transport errors and bytes that do not
+    /// decode. The same bytes may still be accepted later.
+    Other(String),
+}
+
+impl fmt::Display for BroadcastCheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BranchChanged(message) | Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl BroadcastCheckError {
+    /// Prefixes the message and keeps the kind.
+    pub(crate) fn context(self, prefix: &str) -> Self {
+        match self {
+            Self::BranchChanged(message) => Self::BranchChanged(format!("{prefix}: {message}")),
+            Self::Other(message) => Self::Other(format!("{prefix}: {message}")),
+        }
+    }
+}
+
+impl From<BroadcastCheckError> for String {
+    fn from(error: BroadcastCheckError) -> Self {
+        error.to_string()
+    }
 }
 
 /// Only constructed when the selected server agrees with the compiled branch at the tip.
@@ -132,6 +269,7 @@ enum EndpointTrust {
 enum UpgradeClaim {
     None,
     Active(NetworkUpgrade),
+    Compatible(u32),
     Pending {
         upgrade: NetworkUpgrade,
         activation_height: u32,
@@ -142,6 +280,7 @@ impl fmt::Display for UpgradeClaim {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::None => write!(f, "none"),
+            Self::Compatible(_) => write!(f, "unfamiliar branch"),
             Self::Active(nu) => write!(f, "active {nu}"),
             Self::Pending {
                 upgrade,
@@ -158,14 +297,78 @@ struct ParsedObservation {
     claim: UpgradeClaim,
 }
 
-fn base_resolved(network: WalletNetwork, height: u64) -> Result<ResolvedSendNetwork, SyncError> {
-    let tip_height =
-        u32::try_from(height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
+fn resolved_payment(
+    network: RuntimeNetwork,
+    tip_height: u32,
+    payment: PaymentBranch,
+) -> Result<ResolvedSendNetwork, SyncError> {
+    if tip_height == 0 || tip_height == u32::MAX {
+        return Err(SyncError::parse("Invalid payment tip"));
+    }
     Ok(ResolvedSendNetwork {
-        network: RuntimeNetwork::from_base(network),
+        network,
+        payment,
         tip_height,
         skipped_pending: None,
     })
+}
+
+/// Resolve an allowlisted private activation on the same connection the
+/// SDK will use for its fresh payment check. Public schedules are compiled.
+async fn broadcast_network(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
+) -> Result<RuntimeNetwork, SyncError> {
+    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
+    if network != WalletNetwork::Regtest || eligible.is_empty() {
+        return Ok(RuntimeNetwork::from_base(network));
+    }
+    let info = get_lightd_info(client).await?;
+    let selected = parse_observation(network, &eligible, &info)?;
+    apply_claim(network, selected.claim)
+}
+
+pub(crate) async fn fresh_payment_target(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
+) -> Result<zcash_client_backend::proto::PaymentTarget, SyncError> {
+    let scope = TipRequestScope::capture();
+    scope.ensure_current(|| false)?;
+    let runtime = broadcast_network(client, network).await?;
+    scope.ensure_current(|| false)?;
+    let target = settled_payment_target(client, &runtime)
+        .await
+        .map_err(|e| SyncError::net(format!("Read payment branch: {e}")))?;
+    scope.ensure_current(|| false)?;
+    resolved_payment(
+        runtime,
+        u32::from(target.target_height()) - 1,
+        target.selection(),
+    )?;
+    Ok(target)
+}
+
+/// Check the already signed transaction on the channel that will submit it.
+pub(crate) async fn check_broadcast_branch(
+    client: &mut CompactTxStreamerClient<Channel>,
+    network: WalletNetwork,
+    raw: &[u8],
+) -> Result<(), BroadcastCheckError> {
+    let other = |e: &dyn fmt::Display| BroadcastCheckError::Other(e.to_string());
+    let scope = TipRequestScope::capture();
+    let runtime = broadcast_network(client, network)
+        .await
+        .map_err(|e| other(&e))?;
+    scope.ensure_current(|| false).map_err(|e| other(&e))?;
+    settled_transaction_branch(client, &runtime, raw)
+        .await
+        .map_err(|e| match e {
+            BranchFetchError::Branch(BranchError::BranchChanged) => {
+                BroadcastCheckError::BranchChanged(e.to_string())
+            }
+            e => other(&e),
+        })?;
+    scope.ensure_current(|| false).map_err(|e| other(&e))
 }
 
 pub(crate) async fn resolve_send_network(
@@ -173,22 +376,15 @@ pub(crate) async fn resolve_send_network(
     network: WalletNetwork,
     before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
 ) -> Result<ResolvedSendNetwork, SyncError> {
-    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
-    if eligible.is_empty() {
-        let tip = latest_block_for_transaction(lightwalletd_url, network).await?;
-        return base_resolved(network, tip.height);
-    }
     let scope = TipRequestScope::capture();
     scope.ensure_current(|| false)?;
     let mut client = open_lwd_channel(lightwalletd_url).await?;
-    resolve_with_policy(
+    resolve_send_network_with_client(
         &mut client,
         lightwalletd_url,
         network,
         scope,
-        &eligible,
         before_upgrade,
-        None,
     )
     .await
 }
@@ -201,37 +397,6 @@ pub(crate) async fn resolve_send_network_with_client(
     before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
-    if eligible.is_empty() {
-        let tip =
-            latest_block_for_transaction_with_client(client, lightwalletd_url, network, scope)
-                .await?;
-        return base_resolved(network, tip.height);
-    }
-    resolve_with_policy(
-        client,
-        lightwalletd_url,
-        network,
-        scope,
-        &eligible,
-        before_upgrade,
-        None,
-    )
-    .await
-}
-
-pub(crate) async fn resolve_fresh_send_network_with_client(
-    client: &mut CompactTxStreamerClient<Channel>,
-    lightwalletd_url: &str,
-    network: WalletNetwork,
-    scope: TipRequestScope,
-    before_upgrade: impl FnOnce(PendingUpgrade) -> bool,
-) -> Result<ResolvedSendNetwork, SyncError> {
-    let eligible = unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST);
-    if eligible.is_empty() {
-        let tip =
-            get_latest_block_recorded(client, lightwalletd_url, network, scope, || false).await?;
-        return base_resolved(network, tip.height);
-    }
     resolve_with_policy(
         client,
         lightwalletd_url,
@@ -254,13 +419,69 @@ async fn resolve_with_policy(
     peer_override: Option<(EndpointTrust, Vec<Vec<String>>)>,
 ) -> Result<ResolvedSendNetwork, SyncError> {
     scope.ensure_current(|| false)?;
-    let info = get_lightd_info(client).await?;
-    scope.ensure_current(|| false)?;
-
-    let selected = parse_observation(network, eligible, &info)?;
-    if matches!(selected.claim, UpgradeClaim::None) {
-        return base_resolved(network, info.block_height);
-    }
+    let (selected, resolved) = if eligible.is_empty() {
+        // A recent tip is only a hint. GetLightdInfo must confirm its height
+        // on this connection, otherwise retry with a fresh pair of reads.
+        let tip = super::latest_block_for_transaction_with_client(
+            client,
+            lightwalletd_url,
+            network,
+            scope,
+        )
+        .await?;
+        let height =
+            u32::try_from(tip.height).map_err(|_| SyncError::parse("chain tip exceeds u32"))?;
+        let mut result = client
+            .fetch_payment_branch_at_tip(&network, height.into())
+            .await;
+        if try_zebra_name(&network, &result) {
+            result = client
+                .fetch_payment_branch_at_tip(&ZebraRegtest(&network), height.into())
+                .await;
+        }
+        let (tip_height, payment) = match result {
+            Ok(payment) => (height, payment),
+            Err(BranchFetchError::Branch(BranchError::StaleTip)) => {
+                scope.ensure_current(|| false)?;
+                let fresh = settled_payment_target(client, &network)
+                    .await
+                    .map_err(|e| SyncError::net(format!("Refresh payment branch: {e}")))?;
+                (u32::from(fresh.target_height()) - 1, fresh.selection())
+            }
+            Err(e) => return Err(SyncError::net(format!("Read payment branch: {e}"))),
+        };
+        scope.ensure_current(|| false)?;
+        let resolved = resolved_payment(RuntimeNetwork::from_base(network), tip_height, payment)?;
+        if BranchId::try_from(payment.branch().raw()).is_ok() {
+            return Ok(resolved);
+        }
+        (
+            ParsedObservation {
+                tip_height,
+                branch: None,
+                claim: UpgradeClaim::Compatible(payment.branch().raw()),
+            },
+            resolved,
+        )
+    } else {
+        // Some private networks still need the allowlisted activation height
+        // before the SDK can validate the advertised ID against their schedule.
+        let mut info = get_lightd_info(client).await?;
+        scope.ensure_current(|| false)?;
+        let selected = parse_observation(network, eligible, &info)?;
+        if network == WalletNetwork::Regtest && info.chain_name == "test" {
+            info.chain_name = "regtest".into();
+        }
+        let runtime = apply_claim(network, selected.claim)?;
+        let payment = info
+            .payment_branch(&runtime, selected.tip_height.into())
+            .map_err(|e| SyncError::parse(format!("Invalid payment branch: {e}")))?;
+        let resolved = resolved_payment(runtime, selected.tip_height, payment)?;
+        if selected.claim == UpgradeClaim::None {
+            return Ok(resolved);
+        }
+        (selected, resolved)
+    };
 
     let (trust, peer_groups) = peer_override.unwrap_or_else(|| {
         let trust = classify_endpoint(network, lightwalletd_url);
@@ -285,6 +506,7 @@ async fn resolve_with_policy(
                 return Ok(ResolvedSendNetwork {
                     network: RuntimeNetwork::from_base(network),
                     tip_height,
+                    payment: resolved.payment,
                     skipped_pending: Some(pending),
                 });
             }
@@ -301,11 +523,8 @@ async fn resolve_with_policy(
         .await?;
     }
 
-    Ok(ResolvedSendNetwork {
-        network: apply_claim(network, selected.claim)?,
-        tip_height: selected.tip_height,
-        skipped_pending: None,
-    })
+    scope.ensure_current(|| false)?;
+    Ok(resolved)
 }
 
 async fn verify_public_quorum(
@@ -361,6 +580,18 @@ async fn probe_operator_group(
         let Ok(Ok(info)) = fetched else {
             continue;
         };
+        if let UpgradeClaim::Compatible(raw) = selected.claim {
+            if let Ok(tip) = u32::try_from(info.block_height) {
+                if tip.abs_diff(selected.tip_height) <= MAX_QUORUM_TIP_DRIFT_BLOCKS
+                    && info
+                        .payment_branch(&network, tip.into())
+                        .is_ok_and(|p| p.branch().raw() == raw)
+                {
+                    return Ok(true);
+                }
+            }
+            continue;
+        }
         let Ok(peer) = parse_observation(network, eligible, &info) else {
             continue;
         };
@@ -556,7 +787,7 @@ fn match_allowlisted_upgrade_name(
 
 fn apply_claim(network: WalletNetwork, claim: UpgradeClaim) -> Result<RuntimeNetwork, SyncError> {
     match claim {
-        UpgradeClaim::None => Ok(RuntimeNetwork::from_base(network)),
+        UpgradeClaim::None | UpgradeClaim::Compatible(_) => Ok(RuntimeNetwork::from_base(network)),
         UpgradeClaim::Active(upgrade) => {
             let synthetic_height = require_floor(network, upgrade)?
                 .checked_add(1)
@@ -593,6 +824,7 @@ mod tests {
     use super::*;
     use crate::network_privacy;
     use crate::wallet::network_upgrade;
+    use crate::wallet::sync_engine::test_lwd::v5_payment;
 
     struct MockInfoServer {
         url: String,
@@ -609,6 +841,14 @@ mod tests {
 
     impl MockInfoServer {
         async fn start(info: LightdInfo) -> Self {
+            Self::start_lagging(info, Duration::ZERO).await
+        }
+
+        /// Like lightwalletd just after a block: for `lag` after the server
+        /// starts, `GetLatestBlock` reads a block cache that still ends one
+        /// block before the node's tip, which `GetLightdInfo` reports.
+        async fn start_lagging(info: LightdInfo, lag: Duration) -> Self {
+            let cache_current_at = std::time::Instant::now() + lag;
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let calls = Arc::new(AtomicUsize::new(0));
@@ -617,12 +857,22 @@ mod tests {
                 while let Ok((stream, _)) = listener.accept().await {
                     let (info, calls) = (info.clone(), calls_srv.clone());
                     tokio::spawn(async move {
-                        let svc = service_fn(move |_| {
+                        let svc = service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
                             let (info, calls) = (info.clone(), calls.clone());
                             async move {
-                                calls.fetch_add(1, Ordering::SeqCst);
                                 let mut payload = Vec::new();
-                                info.encode(&mut payload).unwrap();
+                                if req.uri().path().ends_with("/GetLatestBlock") {
+                                    let cached = std::time::Instant::now() >= cache_current_at;
+                                    zcash_client_backend::proto::service::BlockId {
+                                        height: info.block_height - u64::from(!cached),
+                                        hash: vec![],
+                                    }
+                                    .encode(&mut payload)
+                                    .unwrap();
+                                } else {
+                                    calls.fetch_add(1, Ordering::SeqCst);
+                                    info.encode(&mut payload).unwrap();
+                                }
                                 let mut framed = Vec::with_capacity(5 + payload.len());
                                 framed.push(0);
                                 framed.extend_from_slice(&(payload.len() as u32).to_be_bytes());
@@ -668,6 +918,206 @@ mod tests {
             upgrade_height,
             ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn scheduled_network_checks_rpc_branch_and_expiry() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_685_010;
+        let mut selected = MockInfoServer::start(LightdInfo {
+            consensus_branch_id: "12345678".into(),
+            ..info(tip, BranchId::Nu8, "", tip + 10)
+        })
+        .await;
+        let resolve = |url: String| async move {
+            resolve_send_network(&url, WalletNetwork::Main, |_| false).await
+        };
+        let result = resolve(selected.url.clone()).await.unwrap();
+        assert_eq!(result.payment.branch().raw(), 0x12345678);
+        assert_eq!(result.payment.branch().rules(), BranchId::Nu8);
+        assert!(result.payment.require_device_support().is_err());
+        check_broadcast_branch(
+            &mut selected.client,
+            WalletNetwork::Main,
+            &v5_payment(0x12345678),
+        )
+        .await
+        .unwrap();
+        let server_target = BlockHeight::from(tip as u32 + 1);
+        assert_eq!(
+            result
+                .checked_expiry(server_target, 3_685_100.into())
+                .unwrap(),
+            3_685_019.into()
+        );
+        assert!(result
+            .checked_expiry(server_target, 3_685_013.into())
+            .is_err());
+        // The wallet can target a later block than this server's tip. Nodes
+        // count the relay margin from the next block they mine, so the later
+        // target sets the margin, and an earlier one cannot widen it.
+        assert_eq!(
+            result
+                .checked_expiry(server_target, 3_685_014.into())
+                .unwrap(),
+            3_685_014.into()
+        );
+        assert!(result
+            .checked_expiry(server_target + 1, 3_685_014.into())
+            .is_err());
+        assert!(result
+            .checked_expiry(3_685_017.into(), 3_685_100.into())
+            .is_err());
+        assert!(result.checked_expiry(1.into(), 3_685_013.into()).is_err());
+
+        for raw in ["12345678", "87654321"] {
+            let peer = MockInfoServer::start(LightdInfo {
+                consensus_branch_id: raw.into(),
+                ..info(tip, BranchId::Nu8, "", 0)
+            })
+            .await;
+            let agreement = resolve_with_policy(
+                &mut selected.client,
+                &selected.url,
+                WalletNetwork::Main,
+                TipRequestScope::capture(),
+                &[],
+                |_| false,
+                Some((
+                    EndpointTrust::ReviewedPublic(PublicOperator::Stardust),
+                    vec![vec![peer.url.clone()]],
+                )),
+            )
+            .await;
+            assert_eq!(agreement.is_ok(), raw == "12345678");
+            assert_eq!(peer.calls.load(Ordering::SeqCst), 1);
+        }
+
+        let mut conflicting =
+            MockInfoServer::start(info(3_684_999, BranchId::Nu7, "", 3_685_100)).await;
+        assert!(resolve(conflicting.url.clone()).await.is_err());
+        let raw = v5_payment(BranchId::Nu8.into());
+        assert!(
+            check_broadcast_branch(&mut conflicting.client, WalletNetwork::Main, &raw)
+                .await
+                .is_err()
+        );
+        let activation = MockInfoServer::start(info(3_684_999, BranchId::Nu7, "", 3_685_000)).await;
+        assert_eq!(
+            resolve(activation.url.clone())
+                .await
+                .unwrap()
+                .payment
+                .branch(),
+            BranchId::Nu8.into()
+        );
+    }
+
+    /// lightwalletd's block cache trails its node for about two seconds
+    /// after each block. Every branch read waits that out on its connection.
+    #[tokio::test]
+    async fn branch_reads_wait_for_the_block_cache() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let tip = 3_685_010;
+        let lagging = || {
+            MockInfoServer::start_lagging(
+                info(tip, BranchId::Nu8, "", 0),
+                Duration::from_millis(1_200),
+            )
+        };
+
+        let mut server = lagging().await;
+        let target = fresh_payment_target(&mut server.client, WalletNetwork::Main)
+            .await
+            .unwrap();
+        assert_eq!(target.target_height(), (tip as u32 + 1).into());
+
+        let mut server = lagging().await;
+        check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap();
+
+        let server = lagging().await;
+        let resolved = resolve_send_network(&server.url, WalletNetwork::Main, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(resolved.tip_height, tip as u32);
+    }
+
+    /// A server whose heights never agree fails after the bounded waits.
+    #[tokio::test]
+    async fn branch_reads_stop_waiting_for_a_stale_cache() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let mut server = MockInfoServer::start_lagging(
+            info(3_685_010, BranchId::Nu8, "", 0),
+            Duration::from_secs(3_600),
+        )
+        .await;
+        let started = std::time::Instant::now();
+        let error = check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, BroadcastCheckError::Other(_)), "{error}");
+        assert!(error.to_string().contains("Refresh wallet sync"), "{error}");
+        let waited: Duration = STALE_TIP_RETRY_DELAYS.iter().sum();
+        assert!(started.elapsed() >= waited);
+        // Two reads of the pair per library call, one call per wait and one more.
+        assert_eq!(
+            server.calls.load(Ordering::SeqCst),
+            2 * (STALE_TIP_RETRY_DELAYS.len() + 1)
+        );
+    }
+
+    /// Keep a mismatch distinct from invalid bytes and a wrong network.
+    /// A lagging server can report an older branch until it catches up.
+    #[tokio::test]
+    async fn broadcast_check_separates_branch_changes_from_other_failures() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let mut server = MockInfoServer::start(info(3_685_010, BranchId::Nu8, "", 0)).await;
+        let changed = check_broadcast_branch(
+            &mut server.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu7.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(changed, BroadcastCheckError::BranchChanged(_)),
+            "{changed}"
+        );
+        let mut truncated = v5_payment(BranchId::Nu8.into());
+        truncated.truncate(12);
+        let invalid = check_broadcast_branch(&mut server.client, WalletNetwork::Main, &truncated)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(invalid, BroadcastCheckError::Other(_)),
+            "{invalid}"
+        );
+        let mut testnet = MockInfoServer::start(LightdInfo {
+            chain_name: "test".into(),
+            ..info(3_685_010, BranchId::Nu8, "", 0)
+        })
+        .await;
+        let wrong_network = check_broadcast_branch(
+            &mut testnet.client,
+            WalletNetwork::Main,
+            &v5_payment(BranchId::Nu8.into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(wrong_network, BroadcastCheckError::Other(_)),
+            "{wrong_network}"
+        );
     }
 
     #[test]
@@ -996,7 +1446,12 @@ mod tests {
             (WalletNetwork::Test, 4_726_000),
         ] {
             assert!(unscheduled_allowlist(network, RPC_UPGRADE_ALLOWLIST).is_empty());
-            let resolved = base_resolved(network, u64::from(height - 1u32)).unwrap();
+            let resolved = resolved_payment(
+                RuntimeNetwork::from_base(network),
+                height - 1u32,
+                BranchId::Nu8.into(),
+            )
+            .unwrap();
             assert_eq!(
                 BranchId::for_height(&resolved.network, (height - 1).into()),
                 BranchId::Nu7
@@ -1013,8 +1468,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unscheduled_network_statelessly_activates_allowlisted_nu8() {
+    #[tokio::test]
+    async fn unscheduled_network_statelessly_activates_allowlisted_nu8() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
         use crate::wallet::network::{
             configure_regtest_nu6_3_activation_height, configure_regtest_nu7_activation_height,
         };
@@ -1031,6 +1487,32 @@ mod tests {
 
         let nu7 = u32::from(network.activation_height(NetworkUpgrade::Nu7).unwrap());
         let nu8 = nu7 + 50_000;
+        let mut server = MockInfoServer::start(info(nu8.into(), BranchId::Nu8, "", 0)).await;
+        let resolved = resolve_send_network(&server.url, network, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(resolved.payment.branch().rules(), BranchId::Nu8);
+        let raw = v5_payment(resolved.payment.branch().raw());
+        check_broadcast_branch(&mut server.client, network, &raw)
+            .await
+            .unwrap();
+
+        let mut zebra = MockInfoServer::start(LightdInfo {
+            chain_name: "test".into(),
+            ..info(nu8.into(), BranchId::Nu8, "", 0)
+        })
+        .await;
+        let selected = resolve_send_network(&zebra.url, network, |_| false)
+            .await
+            .unwrap();
+        assert_eq!(selected.payment.branch(), resolved.payment.branch());
+        let target = fresh_payment_target(&mut zebra.client, network)
+            .await
+            .unwrap();
+        assert_eq!(target.branch(), selected.payment.branch());
+        check_broadcast_branch(&mut zebra.client, network, &raw)
+            .await
+            .unwrap();
 
         // Pre-activation announcement via upgradeName + upgradeHeight.
         let pending = parse_observation(

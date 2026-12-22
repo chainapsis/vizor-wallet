@@ -71,12 +71,19 @@ fn resubmit_test_transaction(
     prevout_txid: [u8; 32],
     output_value: u64,
 ) -> super::super::transactions::ResubmittableTx {
+    resubmit_test_transaction_for_branch(prevout_txid, output_value, consensus::BranchId::Nu5)
+}
+
+fn resubmit_test_transaction_for_branch(
+    prevout_txid: [u8; 32],
+    output_value: u64,
+    branch: consensus::BranchId,
+) -> super::super::transactions::ResubmittableTx {
     use transparent::{
         address::Script,
         bundle::{Authorized as TransparentAuthorized, Bundle, TxIn, TxOut},
     };
     use zcash_primitives::transaction::{Authorized, TransactionData};
-    use zcash_protocol::consensus::BranchId;
 
     let transparent_bundle = Bundle {
         vin: vec![TxIn::from_parts(
@@ -92,7 +99,7 @@ fn resubmit_test_transaction(
     };
     let transaction = TransactionData::<Authorized>::from_parts(
         TxVersion::V5,
-        BranchId::Nu5,
+        branch,
         0,
         BlockHeight::from_u32(1_000_000),
         Some(transparent_bundle),
@@ -108,6 +115,29 @@ fn resubmit_test_transaction(
         txid_bytes: transaction.txid().as_ref().to_vec(),
         raw_tx,
         expiry_height: 1_000_000,
+    }
+}
+
+#[tokio::test]
+async fn cancellation_during_branch_lookup_stops_resubmission() {
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    for cancel_on in [1, 2] {
+        // This server refuses submission, so the second check guards the retry.
+        let server =
+            sync_engine::test_lwd::CapturingLwd::start_with(vec![], 3_685_010, |_| {}).await;
+        let tx = resubmit_test_transaction_for_branch([7; 32], 20_000, consensus::BranchId::Nu8);
+        let stats = resubmit_transactions(
+            WalletNetwork::Main,
+            &server.url,
+            &mut server.client.clone(),
+            3_685_010,
+            vec![tx],
+            || server.count("/GetLightdInfo") >= cancel_on,
+        )
+        .await;
+        assert_eq!(server.count("/GetLightdInfo"), cancel_on);
+        assert_eq!(server.count("/SendTransaction"), cancel_on - 1);
+        assert_eq!((stats.succeeded, stats.failed), (0, cancel_on - 1));
     }
 }
 
@@ -337,6 +367,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     // At tip + 1, a NU7 transaction expires on the last pre-upgrade block.
     let pending = sync_engine::PendingUpgrade::for_test(network, tip, tip + 122);
     let resolved = sync_engine::ResolvedSendNetwork {
+        payment: consensus::BranchId::Nu7.into(),
         network: crate::wallet::network::RuntimeNetwork::from_base(network),
         tip_height: tip,
         skipped_pending: Some(pending),

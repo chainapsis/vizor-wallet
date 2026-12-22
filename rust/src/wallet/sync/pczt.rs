@@ -551,7 +551,9 @@ pub async fn create_pczt_from_proposal(
         };
     }
     let live_send =
-        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true)
+            .await
+        {
             Ok(live_send) => live_send,
             Err(error) => {
                 return match finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true)
@@ -666,7 +668,9 @@ pub async fn create_tex_pczts_from_proposal(
         return Err("Proposal belongs to a different wallet database or network".to_string());
     }
     let live_send =
-        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal).await {
+        match super::send::live_send_context(lightwalletd_url, network, &stored.proposal, true)
+            .await
+        {
             Ok(live_send) => live_send,
             Err(error) => {
                 let _ = finish_stored_proposal(stored.proposal_id, &stored.send_flow_id, true);
@@ -1875,6 +1879,9 @@ async fn store_and_broadcast_pczts_inner(
             ));
         }
     };
+    if let Err(error) = resolved.payment.require_device_support() {
+        return rpc_failure(error.to_string());
+    }
     let latest_height = u64::from(resolved.tip_height);
     // Ends a batch whose unsent rounds nodes would reject as expiring soon.
     let refuse_expired = |notice: BroadcastNotice| {
@@ -2510,7 +2517,7 @@ async fn ensure_pczt_submission_unexpired(
     tip_scope: TipRequestScope,
     unmined: &[&Transaction],
 ) -> Result<(), PcztSubmissionError> {
-    let resolved = crate::wallet::sync_engine::resolve_fresh_send_network_with_client(
+    let resolved = crate::wallet::sync_engine::resolve_send_network_with_client(
         &mut CompactTxStreamerClient::new(transport.clone()),
         lightwalletd_url,
         network,
@@ -2523,8 +2530,23 @@ async fn ensure_pczt_submission_unexpired(
             "Failed to read the chain tip before broadcast: {error}"
         ))
     })?;
+    resolved
+        .payment
+        .require_device_support()
+        .map_err(|error| PcztSubmissionError::TipUnavailable(error.to_string()))?;
     let height = u64::from(resolved.tip_height);
     for tx in unmined {
+        let capped = resolved.payment.cap_expiry(tx.expiry_height());
+        if capped != tx.expiry_height() {
+            if let Some(error) = pczt_broadcast_expiry_error(
+                &resolved.network,
+                &tx.txid(),
+                u32::from(capped),
+                height,
+            ) {
+                return Err(PcztSubmissionError::Expired(error));
+            }
+        }
         if let Some(error) =
             pczt_fresh_submission_future_branch_error(&resolved.network, tx, height)
         {
