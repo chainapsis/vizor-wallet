@@ -224,7 +224,8 @@ String friendlyConsolidationError(AppLocalizations l10n, Object error) {
       lower.contains('dust')) {
     return l10n.sendConsolidateErrorNoEligibleNotes;
   }
-  if (lower.contains('round not found')) {
+  if (lower.contains('round not found') ||
+      lower.contains('signing request expired before broadcast')) {
     return l10n.sendConsolidateErrorKeystoneExpired;
   }
   if (lower.contains('signature') ||

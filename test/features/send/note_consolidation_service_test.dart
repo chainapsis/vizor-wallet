@@ -54,6 +54,13 @@ NoteConsolidationService _service({
 );
 
 void main() {
+  test('expired Keystone signing requests tell the user to start over', () {
+    expect(
+      friendlyConsolidationError(testL10n, 'Hardware signing request expired before broadcast: txid=abc'),
+      testL10n.sendConsolidateErrorKeystoneExpired,
+    );
+  });
+
   group('TX_LIMIT_EXCEEDED parsing and copy', () {
     test('parseTxLimitExceededError handles valid, FRB-wrapped, and malformed strings', () {
       final ok = parseTxLimitExceededError(
