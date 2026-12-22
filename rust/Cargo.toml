@@ -18,7 +18,7 @@ zakura-pq-keys = { version = "=0.2.0-rc.11", optional = true }
 zakura-pir-protocol = { version = "=0.2.0-rc.7", default-features = false, features = ["http-endpoint"] }
 zakura-pir-config = { version = "=0.2.0-rc.7" }
 zakura-service-config = { version = "=0.1.0" }
-zakura-pir-client = { version = "=0.2.0-rc.12", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
+zakura-pir-client = { version = "=0.2.0-rc.14", default-features = false, features = ["enhance", "status", "transparent", "wallet", "sqlite", "lightwalletd", "receiver-wallet"] }
 zakura-one-time-ivk = { version = "=0.2.0-rc.7" }
 zakura-near-intents = { version = "=0.2.0-rc.7" }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=7.0.1-rc.3" }
@@ -146,7 +146,7 @@ version = "=7.0.1-rc.3"
 
 [dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.12"
+version = "=0.2.0-rc.14"
 features = [
     "orchard",
     "transparent-inputs",
@@ -159,11 +159,11 @@ features = [
 
 [dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.12"
+version = "=0.2.0-rc.14"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.5.2-rc.5"
+version = "=5.5.2-rc.7"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -178,7 +178,7 @@ features = ["local-prover"]
 
 [dependencies.pczt]
 package = "zakura-pczt"
-version = "=0.2.0-rc.8"
+version = "=0.2.0-rc.9"
 features = [
     "orchard",
     "io-finalizer",
@@ -238,23 +238,23 @@ regex = "1"
 # Builds wallets through real private recovery for the history mapping tests.
 [dev-dependencies.zcash_client_sqlite]
 package = "zakura-client-sqlite"
-version = "=0.2.0-rc.12"
+version = "=0.2.0-rc.14"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_client_backend]
 package = "zakura-client-backend"
-version = "=0.2.0-rc.12"
+version = "=0.2.0-rc.14"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.5.2-rc.5"
+version = "=5.5.2-rc.7"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
 # display publication the loop-4 tests serve, and a real shard service in
 # process. Keep the version aligned with the runtime dependency above.
 [dev-dependencies.zakura-pir-client]
-version = "=0.2.0-rc.12"
+version = "=0.2.0-rc.14"
 default-features = false
 features = ["testing"]
 
@@ -363,20 +363,9 @@ required-features = ["regtest-tests"]
 name = "regtest_send"
 required-features = ["regtest-tests"]
 
-# Temporary: wallet-libraries with `Pczt::update_legacy_output`, until a release has it.
+# Temporary: zcash_voting 5.5.2-rc.7, the first to allow these wallet versions, until it's
+# published.
 [patch.crates-io]
-zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+vote-commitment-tree = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
+vote-commitment-tree-client = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
+zcash_voting = { git = "https://github.com/valargroup/zcash_voting", rev = "9f3cbf44fc0b9ebd18cce1a927474e1670275397" }
