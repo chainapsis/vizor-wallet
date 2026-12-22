@@ -34,20 +34,36 @@ class BuildGradle {
         ArtifactProvider(environment: environment, userOptions: userOptions);
     final artifacts = await provider.getArtifacts(targets);
 
-    for (final target in targets) {
-      final libs = artifacts[target]!;
-      final outputDir = path.join(Environment.outputDir, target.android!);
+    syncJniLibs(
+      artifacts: artifacts,
+      jniLibsDir: Environment.outputDir,
+      targetTempDir: environment.targetTempDir,
+    );
+  }
+
+  static void syncJniLibs({
+    required Map<Target, List<Artifact>> artifacts,
+    required String jniLibsDir,
+    required String targetTempDir,
+  }) {
+    final activeAbis = <String>{};
+    final libraryNames = <String>{};
+    for (final entry in artifacts.entries) {
+      final abi = entry.key.android!;
+      activeAbis.add(abi);
+      final outputDir = path.join(jniLibsDir, abi);
       Directory(outputDir).createSync(recursive: true);
 
-      for (final lib in libs) {
+      for (final lib in entry.value) {
         if (lib.type == AritifactType.dylib) {
+          libraryNames.add(lib.finalFileName);
           final srcFile = File(lib.path);
           final dstPath = path.join(outputDir, lib.finalFileName);
           final dstFile = File(dstPath);
           final stampFile = File(
             path.join(
-              environment.targetTempDir,
-              'gradle_stamp_${target.android}_${lib.finalFileName}',
+              targetTempDir,
+              'gradle_stamp_${abi}_${lib.finalFileName}',
             ),
           );
           final srcStat = srcFile.statSync();
@@ -63,6 +79,19 @@ class BuildGradle {
           stampFile.parent.createSync(recursive: true);
           stampFile.writeAsStringSync(expectedStamp);
         }
+      }
+    }
+
+    // Gradle packages every ABI in this variant's jniLibs, including files
+    // from earlier builds. Keep other libraries and Cargo's compiled outputs.
+    for (final target in Target.androidTargets()) {
+      final abi = target.android!;
+      if (activeAbis.contains(abi)) continue;
+      final dir = path.join(jniLibsDir, abi);
+      if (FileSystemEntity.isLinkSync(dir)) continue;
+      for (final name in libraryNames) {
+        final stale = File(path.join(dir, name));
+        if (stale.existsSync()) stale.deleteSync();
       }
     }
   }
