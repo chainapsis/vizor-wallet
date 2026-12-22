@@ -1011,7 +1011,11 @@ pub(super) fn mark_proposal_broadcast_started(
 ) -> Result<bool, String> {
     with_wallet_db_write_lock("sync.begin_hardware_broadcast", || {
         let lock = stored_proposal_lock(proposal_id, send_flow_id)?;
-        let started = proposal_locks::is_durable(&lock.db_path, lock.owner)?;
+        let started = proposal_locks::is_durable_with_timeout(
+            &lock.db_path,
+            lock.owner,
+            READ_DB_BUSY_TIMEOUT,
+        )?;
         proposal_locks::mark_retain_until_expiry(&lock.db_path, lock.owner)?;
         Ok(!started)
     })
