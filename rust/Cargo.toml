@@ -5,6 +5,9 @@ edition = "2021"
 
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
+# There are no executable rustdoc examples in this crate; skip scanning 200+
+# files with rustdoc on every `cargo test`.
+doctest = false
 
 [dependencies]
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
@@ -288,35 +291,92 @@ items_after_test_module = "allow"
 assertions_on_constants = "allow"
 
 # Flutter debug builds use Cargokit + Cargo's dev profile (`cargo build`
-# without `--release`). Rust crypto and voting flows are slow under the default
-# debug opt-level=0, so keep debug assertions and symbols while making local
-# Flutter/debug voting builds usable. Release builds are unaffected by this
-# profile.
+# without `--release`). Keep external crypto/voting/PIR/SQLite crates at
+# opt-level=3 (with debug=0 to avoid ~1.5 GiB of dependency DWARF in staticlib
+# archives), while compiling the workspace crate at opt-level=1 with
+# line-tables-only so async stack frames stay compact on mobile worker threads
+# and logs/backtraces retain file and line numbers. Release builds are
+# unaffected by this profile.
 [profile.dev]
-opt-level = 3
+opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = 0
+
+# Test builds inherit `profile.dev.package."*"` (sharing compiled dependencies
+# with `cargo build`), while lowering the workspace crate and test harnesses to
+# opt-level=0 for fast incremental test builds. `.cargo/config.toml` at the
+# repository root raises `RUST_MIN_STACK` to 8 MiB so large unoptimized async
+# test futures (e.g. `run_sync_inner`) do not overflow the 2 MiB default test
+# thread stack from either repo-root or `rust/` Cargo invocations.
+[profile.test]
+opt-level = 0
+debug = "line-tables-only"
 
 [features]
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
+# Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
+# `cargo test` / `cargo nextest` skips compiling and linking 10 unused binaries.
+regtest-tests = []
+
+[[test]]
+name = "bonsai_withdraw_regtest"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_confirmation_timing"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_gift_card_claim"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "ironwood_regtest_migration"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "nu7_regtest_upgrade"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_gift_card_tracking"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_multi_account"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_payment_link_competition"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_receive_sync"
+required-features = ["regtest-tests"]
+
+[[test]]
+name = "regtest_send"
+required-features = ["regtest-tests"]
 
 # Temporary: wallet-libraries with `Pczt::update_legacy_output`, until a release has it.
 [patch.crates-io]
-zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
-zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries", rev = "581b98b09497901839daecca4fd4a19a9e0e6aa6" }
+zakura-client-backend = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-client-sqlite = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-filters = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-near-intents = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-one-time-ivk = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pczt = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-client = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-protocol = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-publisher = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-query-server = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pir-server-core = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-pq-keys = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-service-config = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }
+zakura-wallet-lib = { git = "https://github.com/zakura-core/wallet-libraries", rev = "20e70bd838a2769ba3ff47aaecdb737329854e0e" }

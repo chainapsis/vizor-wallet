@@ -450,8 +450,8 @@ pub(crate) fn sign_request(
     };
     let mut pczt = parse()?;
     let internal_change = signing_checks::legacy_change(&db, &r, &pczt)?;
-    // Name the key of each legacy output that pays this account, so the device can show
-    // it as change. A payment with no room for that in one QR round goes as reviewed.
+    // Name the key of each legacy output that pays this account, so the device can show it
+    // as the user's. A payment with no room for that in one QR round goes as reviewed.
     let viewing = db.get_unified_full_viewing_keys().map_err(error)?;
     if let Some(p2pkh) = viewing.get(&r.account).and_then(|v| v.p2pkh()) {
         let mut own: HashMap<_, _> = db

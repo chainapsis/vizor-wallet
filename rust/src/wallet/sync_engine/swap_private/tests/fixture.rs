@@ -4,8 +4,8 @@ use super::super::*;
 use orchard::keys::{FullViewingKey, Scope};
 use secrecy::SecretVec;
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{mpsc, Arc, Mutex},
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::{mpsc, Arc, LazyLock, Mutex, OnceLock},
 };
 use zakura_one_time_ivk::{KeyId, Purpose};
 use zakura_pir_client::receiver::{
@@ -16,7 +16,8 @@ use zakura_pir_client::receiver::{
     Companion, Coverage as SegmentCoverage, Directory, Publication, RawRecord, Tree,
 };
 use zakura_pir_publisher::receiver::{
-    build, query_rows, witness::payloads, Paid, Projection, OPEN_SEED_ATTEMPTS,
+    build, native::MAGIC, query_rows, session::HEADER_BYTES, witness::payloads, CompanionTable,
+    DirectoryTable, Entry, Paid, Projection, Session, Table, OPEN_SEED_ATTEMPTS,
 };
 use zakura_pir_query_server::receiver::server::Server;
 use zcash_client_backend::{
@@ -356,13 +357,175 @@ impl Held {
     }
 }
 
+/// SHA-256 of an empty (all-zero) 2048-row receiver PIR table (`2048 * ROW_BYTES`).
+const EMPTY_2048_DATA_SHA256: [u8; 32] = [
+    0x2d, 0xae, 0xb1, 0xf3, 0x60, 0x95, 0xb4, 0x4b, 0x31, 0x84, 0x10, 0xb3, 0xf4, 0xe8, 0xb5, 0xd9,
+    0x89, 0xdc, 0xc7, 0xbb, 0x02, 0x3d, 0x14, 0x26, 0xc4, 0x92, 0xda, 0xb0, 0xa3, 0x05, 0x3e, 0x74,
+];
+
+/// Deterministic `Session::public_digest` of an empty (all-zero) 2048-row P8
+/// directory or companion table. Verified by
+/// `empty_pir_table_digests_match_prepared_servers`.
+const EMPTY_2048_PUBLIC_DIGEST: [u8; 32] = [
+    0x3b, 0x7b, 0x2d, 0x6a, 0x62, 0x1d, 0x51, 0xbc, 0xbc, 0xab, 0x08, 0x97, 0x0d, 0x28, 0x73, 0xf9,
+    0x67, 0xe1, 0x79, 0xb5, 0xa0, 0x17, 0xb6, 0x14, 0x01, 0x88, 0x3c, 0xb3, 0xaf, 0x45, 0x83, 0x49,
+];
+
+type PreparedCacheKey = (u32, u32, [u8; 32]);
+
+static DIRECTORY_CACHE: LazyLock<Mutex<HashMap<PreparedCacheKey, Server<Directory>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static COMPANION_CACHE: LazyLock<Mutex<HashMap<PreparedCacheKey, Server<Companion>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Real `Server<M>` backed by an in-process cache keyed by `(rows, query_rows, data_sha256)`.
+///
+/// `Server::prepare` depends only on `(M::KIND, rows, query_rows, data)` and is independent of
+/// manifest height/hash metadata; `Server::respond` checks `body[4..36] == id` and echoes the
+/// header unchanged. Reusing a prepared `Server<M>` with identical table contents while rewriting
+/// the 32-byte session ID preserves bit-for-bit identical sessions, public setups, and encrypted
+/// PIR responses while avoiding redundant P8 preprocessing on repeated/unchanged/empty shards.
+struct PreparedServer<M: Table> {
+    session: Session<M>,
+    id: [u8; 32],
+    server: OnceLock<Server<M>>,
+    lazy_init: Mutex<Option<Box<dyn FnOnce() -> Server<M> + Send>>>,
+}
+
+impl<M: Table> PreparedServer<M> {
+    fn ready(manifest: M, backing: Server<M>) -> Self {
+        let session = Session {
+            manifest,
+            public_digest: backing.session().public_digest,
+        };
+        let id = session.id().unwrap();
+        let server = OnceLock::new();
+        let _ = server.set(backing);
+        Self {
+            session,
+            id,
+            server,
+            lazy_init: Mutex::new(None),
+        }
+    }
+
+    fn lazy(
+        manifest: M,
+        public_digest: [u8; 32],
+        init: impl FnOnce() -> Server<M> + Send + 'static,
+    ) -> Self {
+        let session = Session {
+            manifest,
+            public_digest,
+        };
+        let id = session.id().unwrap();
+        Self {
+            session,
+            id,
+            server: OnceLock::new(),
+            lazy_init: Mutex::new(Some(Box::new(init))),
+        }
+    }
+
+    fn server(&self) -> &Server<M> {
+        self.server.get_or_init(|| {
+            let init = self
+                .lazy_init
+                .lock()
+                .unwrap()
+                .take()
+                .expect("lazy server initializer already consumed");
+            init()
+        })
+    }
+
+    fn session(&self) -> &Session<M> {
+        &self.session
+    }
+
+    fn id(&self) -> [u8; 32] {
+        self.id
+    }
+
+    fn public(&self) -> &[u8] {
+        self.server().public()
+    }
+
+    fn respond(&self, body: &[u8]) -> Result<Vec<u8>, session::Error> {
+        if body.len() < HEADER_BYTES || &body[..4] != MAGIC {
+            return Err(session::Error::Malformed);
+        }
+        if body[4..36] != self.id {
+            return Err(session::Error::Revision);
+        }
+        let server = self.server();
+        let backing_id = server.id();
+        if self.id == backing_id {
+            return server.respond(body);
+        }
+        let mut forwarded = body.to_vec();
+        forwarded[4..36].copy_from_slice(&backing_id);
+        let mut response = server.respond(&forwarded)?;
+        response[4..36].copy_from_slice(&self.id);
+        Ok(response)
+    }
+}
+
+fn prepare_directory(table: DirectoryTable) -> (PreparedServer<Directory>, Vec<Entry>) {
+    let entries = table.validate().unwrap();
+    let manifest = table.manifest.clone();
+    let key = (manifest.rows(), manifest.query_rows(), manifest.data_sha256);
+    if let Some(cached) = DIRECTORY_CACHE.lock().unwrap().get(&key).cloned() {
+        return (PreparedServer::ready(manifest, cached), entries);
+    }
+    // Prepare eagerly outside any worker round budget, then cache by
+    // `(rows, query_rows, data_sha256)` so repeated publications, empty shards,
+    // and unchanged sealed shards reuse the prepared server in O(1).
+    let (server, _) = Server::directory(table).unwrap();
+    DIRECTORY_CACHE.lock().unwrap().insert(key, server.clone());
+    (PreparedServer::ready(manifest, server), entries)
+}
+
+fn prepare_companion(
+    table: CompanionTable,
+    directory: &Directory,
+    entries: &[Entry],
+) -> PreparedServer<Companion> {
+    table.validate(directory, entries).unwrap();
+    let manifest = table.manifest.clone();
+    let key = (manifest.rows(), manifest.query_rows(), manifest.data_sha256);
+    if let Some(cached) = COMPANION_CACHE.lock().unwrap().get(&key).cloned() {
+        return PreparedServer::ready(manifest, cached);
+    }
+    if manifest.rows() == 2048 && manifest.data_sha256 == EMPTY_2048_DATA_SHA256 {
+        let directory = directory.clone();
+        let entries = entries.to_vec();
+        return PreparedServer::lazy(manifest, EMPTY_2048_PUBLIC_DIGEST, move || {
+            if let Some(cached) = COMPANION_CACHE.lock().unwrap().get(&key).cloned() {
+                return cached;
+            }
+            let server = Server::companion(table, &directory, &entries).unwrap();
+            debug_assert_eq!(server.session().public_digest, EMPTY_2048_PUBLIC_DIGEST);
+            COMPANION_CACHE
+                .lock()
+                .unwrap()
+                .entry(key)
+                .or_insert_with(|| server.clone());
+            server
+        });
+    }
+    let server = Server::companion(table, directory, entries).unwrap();
+    COMPANION_CACHE.lock().unwrap().insert(key, server.clone());
+    PreparedServer::ready(manifest, server)
+}
+
 /// One immutable publication: an inventory of shards with real encrypted PIR over each
 /// segment's directory and companion, its choice objects, sealed shards' filters and a
 /// rolling block filter suffix. Counts every request and response body.
 pub(super) struct Service {
     inventory: Inventory,
-    directories: Vec<Server<Directory>>,
-    companions: Vec<Server<Companion>>,
+    directories: Vec<PreparedServer<Directory>>,
+    companions: Vec<PreparedServer<Companion>>,
     choices: Vec<([u8; 32], Vec<u8>)>,
     shard_filters: Vec<([u8; 32], Vec<u8>)>,
     head: Head,
@@ -491,8 +654,8 @@ impl Service {
             .unwrap();
             let manifest = segment.directory.manifest.clone();
             choices.push((manifest.choice.digest, segment.directory.choice.clone()));
-            let (directory, entries) = Server::directory(segment.directory).unwrap();
-            let companion = Server::companion(segment.companion, &manifest, &entries).unwrap();
+            let (directory, entries) = prepare_directory(segment.directory);
+            let companion = prepare_companion(segment.companion, &manifest, &entries);
             let filter = is_sealed.then(|| {
                 let filter = ShardFilter::build(
                     MAINNET_GENESIS,
@@ -595,6 +758,11 @@ impl Service {
     /// The published inventory.
     pub(super) fn inventory(&self) -> &Inventory {
         &self.inventory
+    }
+
+    /// Whether any request holds are registered on this service.
+    pub(super) fn has_holds(&self) -> bool {
+        !self.holds.lock().unwrap().is_empty()
     }
 
     /// Holds the `nth` (zero-based) request of `class` until released.
@@ -1282,7 +1450,14 @@ impl Wallet {
         budget: Duration,
     ) -> Result<Round, RecoveryError> {
         self.mark_used();
-        run_worker(&self.path, service, manual, None, budget)
+        run_worker_with_clock(
+            &self.path,
+            service,
+            manual,
+            None,
+            budget,
+            !service.has_holds(),
+        )
     }
 
     /// Starts a worker round on its own thread, as the app schedules it beside sync.
@@ -1306,7 +1481,14 @@ impl Wallet {
         budget: Duration,
     ) -> Result<Round, RecoveryError> {
         self.mark_used();
-        run_worker(&self.path, service, false, Some(active.id), budget)
+        run_worker_with_clock(
+            &self.path,
+            service,
+            false,
+            Some(active.id),
+            budget,
+            !service.has_holds(),
+        )
     }
 
     /// Runs one filter step against `service`, as `filter_step` does.
@@ -1314,6 +1496,7 @@ impl Wallet {
         self.mark_used();
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
+            .start_paused(!service.has_holds())
             .build()
             .unwrap()
             .block_on(step_with_transport(
@@ -1555,8 +1738,20 @@ pub(super) fn run_worker<T: Transport>(
     active: Option<AccountUuid>,
     budget: Duration,
 ) -> Result<Round, RecoveryError> {
+    run_worker_with_clock(path, transport, manual, active, budget, false)
+}
+
+fn run_worker_with_clock<T: Transport>(
+    path: &str,
+    transport: &T,
+    manual: bool,
+    active: Option<AccountUuid>,
+    budget: Duration,
+    pause_time: bool,
+) -> Result<Round, RecoveryError> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
+        .start_paused(pause_time)
         .build()
         .unwrap()
         .block_on(async {
@@ -1575,4 +1770,47 @@ pub(super) fn run_worker<T: Transport>(
             )
             .await
         })
+}
+
+/// Keeps the lazy empty-table constants in sync with `zakura-pir-query-server`.
+#[test]
+fn empty_pir_table_digests_match_prepared_servers() {
+    let chain = Chain::new();
+    let end = chain.tip();
+    let parent = chain.hash(activation() - 1);
+    let projection = Projection::new(initial_salt(&parent, 0));
+    let tree_size = chain.state(end).final_ironwood_tree().tree_size();
+    let segment = build(
+        &projection,
+        SegmentCoverage {
+            genesis: MAINNET_GENESIS,
+            history_revision: 0,
+            start_height: activation(),
+            start_parent: parent,
+            start_position: 0,
+            end_height: end,
+            end_hash: chain.hash(end),
+            end_position: tree_size,
+        },
+        &chain.hash(end),
+        OPEN_SEED_ATTEMPTS,
+        query_rows(0),
+        Tree {
+            height: end,
+            hash: chain.hash(end),
+            size: tree_size,
+        },
+        &[],
+    )
+    .unwrap();
+    let manifest = segment.directory.manifest.clone();
+    assert_eq!(manifest.data_sha256, EMPTY_2048_DATA_SHA256);
+    assert_eq!(
+        segment.companion.manifest.data_sha256,
+        EMPTY_2048_DATA_SHA256
+    );
+    let (directory, entries) = Server::directory(segment.directory).unwrap();
+    let companion = Server::companion(segment.companion, &manifest, &entries).unwrap();
+    assert_eq!(directory.session().public_digest, EMPTY_2048_PUBLIC_DIGEST);
+    assert_eq!(companion.session().public_digest, EMPTY_2048_PUBLIC_DIGEST);
 }
