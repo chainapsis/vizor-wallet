@@ -1,27 +1,27 @@
 # End-to-end tests
 
-## Fast dual-backend regtest runner (`e2e_fast_runner.py`)
+## Dual-backend regtest runner (`e2e_runner.py`)
 
-`scripts/e2e/e2e_fast_runner.py` runs the Rust (19 cases), macOS Flutter (22 cases),
+`scripts/e2e/e2e_runner.py` runs the Rust (19 cases), macOS Flutter (22 cases),
 and iOS Simulator Mobile Flutter (9 cases) regtest suites against both **Zakura**
 and **Zebra**. It requires Python 3.11+ for TOML parsing and reuses prebuilt test
 binaries via `flutter drive --no-pub --use-application-binary`.
 
 ```bash
 # List all registered scenarios (50 total: 19 Rust + 22 macOS + 9 iOS)
-python3 scripts/e2e/e2e_fast_runner.py --list
+python3 scripts/e2e/e2e_runner.py --list
 
 # Run a single group or specific scenarios against both backends
-python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra rust
-python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra flutter.macos
-python3 scripts/e2e/e2e_fast_runner.py --backends zakura,zebra flutter.ios
+python3 scripts/e2e/e2e_runner.py --backends zakura,zebra rust
+python3 scripts/e2e/e2e_runner.py --backends zakura,zebra flutter.macos
+python3 scripts/e2e/e2e_runner.py --backends zakura,zebra flutter.ios
 
 # Run everything quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
-python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra all
+python3 scripts/e2e/e2e_runner.py --quiet --backends zakura,zebra all
 
 # Legacy mode only supports single-stage macOS cases using the default profile
 # without driver, pre-mining, or extra runtime settings.
-python3 scripts/e2e/e2e_fast_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
+python3 scripts/e2e/e2e_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
 ```
 
 The catalog shell commands and both `*-full.sh` wrappers forward arguments
@@ -127,7 +127,7 @@ The companion Rust scenario verifies the skipped block interval directly with
 real shielded notes and a changed tree frontier, then imports an older card:
 
 ```bash
-python3 scripts/e2e/e2e_fast_runner.py rust.gift-card.tracking rust.gift-card.empty-db
+python3 scripts/e2e/e2e_runner.py rust.gift-card.tracking rust.gift-card.empty-db
 ```
 
 The macOS Gift Card wrappers fund the sender with the shared Rust funder.

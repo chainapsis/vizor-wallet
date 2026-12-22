@@ -7,9 +7,9 @@ See also [scripts/e2e/README.md](../scripts/e2e/README.md) for runner details an
 
 - **Zakura + Zebra only**: Regtest chains live exclusively under `docker/regtest/` (`compose.zakura.yml`, `compose.zebra.yml`, `zakura.toml`). Do not reintroduce legacy `zcashd` or `zero-zcashd` stacks.
 - **Run only when explicitly requested**: Regtest E2E builds and drives live Docker chains (Python 3.11+, Docker Compose, `grpcurl`, Cargo, FVM).
-- **Primary runner**: `scripts/e2e/e2e_fast_runner.py` (prebuilt binary reuse via `flutter drive --no-pub --use-application-binary` + fixed loopback lane proxy in `scripts/e2e/e2e_lane_proxy.py`).
-  - List all 50 scenarios: `python3 scripts/e2e/e2e_fast_runner.py --list`
-  - Focused dual-backend run: `python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra <scenario>`
+- **Primary runner**: `scripts/e2e/e2e_runner.py` (prebuilt binary reuse via `flutter drive --no-pub --use-application-binary` + fixed loopback lane proxy in `scripts/e2e/e2e_lane_proxy.py`).
+  - List all 50 scenarios: `python3 scripts/e2e/e2e_runner.py --list`
+  - Focused dual-backend run: `python3 scripts/e2e/e2e_runner.py --quiet --backends zakura,zebra <scenario>`
   - Platform wrappers: `./run-regtest-rust-tests.sh`, `scripts/e2e/flutter-macos-regtest-full.sh`, `scripts/e2e/flutter-ios-regtest-mobile-full.sh`, and per-scenario `scripts/e2e/flutter-*.sh` (default `E2E_BACKENDS=zakura`; set `E2E_BACKENDS=zakura,zebra` for both).
   - Unless visual verification is requested, keep macOS windows hidden (default; override with `VIZOR_E2E_HIDDEN_WINDOW=false`).
   - Each case gets a private Compose project (`vizor-<uuid>-<index>`), dynamic ports, backend activation heights, and teardown cleanup. Logs remain under `.regtest-logs/suite-*/`.
@@ -20,7 +20,7 @@ See also [scripts/e2e/README.md](../scripts/e2e/README.md) for runner details an
 2. **Register in BOTH Dart and Python**:
    - Dispatch the scenario in `integration_test/regtest_suite_runner_test.dart` (macOS) or `integration_test/regtest_mobile_suite_runner_test.dart` (iOS).
    - Register the matching `ScenarioSpec` in `scripts/e2e/e2e_scenarios.py`.
-   - `test_flutter_dispatch_exactly_matches_phases` in `scripts/e2e/test_e2e_fast_runner.py` enforces exact parity between Python specs and Dart dispatch cases.
+   - `test_flutter_dispatch_exactly_matches_phases` in `scripts/e2e/test_e2e_runner.py` enforces exact parity between Python specs and Dart dispatch cases.
 3. **Choose the right build profile**:
    - `default`: compiles with `ZCASH_E2E_LIGHTWALLETD_URL` pointing to the lane proxy.
    - `no_lwd_override`: omits `ZCASH_E2E_LIGHTWALLETD_URL` — **required** for any preset, fallback, custom-endpoint, or startup-stall scenario so genuine endpoint selection is tested.

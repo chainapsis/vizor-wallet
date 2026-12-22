@@ -22,9 +22,9 @@ from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import e2e_build_cache as cache
-import e2e_fast_runner as runner
+import e2e_runner as runner
 import regtest_chain
-from e2e_fast_runner import (
+from e2e_runner import (
     RUST_CASES,
     SCENARIOS,
     _cached_profile_app,
@@ -343,7 +343,7 @@ class BackendContractTest(unittest.TestCase):
                     wrapper = scripts / f"{prefix}{name}.sh"
                     result = subprocess.check_output([wrapper, "--quiet"], env=env, text=True)
                     self.assertEqual(result.splitlines(), [
-                        "scripts/e2e/e2e_fast_runner.py", "--backends", "zakura", *keys, "--quiet",
+                        "scripts/e2e/e2e_runner.py", "--backends", "zakura", *keys, "--quiet",
                     ])
             env["E2E_BACKENDS"] = "zebra,zakura"
             rust = subprocess.check_output([runner.ROOT / "run-regtest-rust-tests.sh"], env=env, text=True)

@@ -33,7 +33,7 @@ pub fn exclusive_regtest() -> MutexGuard<'static, ()> {
 
 pub fn lightwalletd_url() -> String {
     let port: u16 = std::env::var("VIZOR_E2E_LWD_PORT")
-        .expect("launch this test via scripts/e2e/e2e_fast_runner.py")
+        .expect("launch this test via scripts/e2e/e2e_runner.py")
         .parse()
         .unwrap();
     format!("http://127.0.0.1:{port}")
@@ -59,7 +59,7 @@ pub fn fund_spendable(address: &str, minimum: u64) -> Vec<String> {
 
 fn configure_upgrades() -> u32 {
     let height: u32 = std::env::var("VIZOR_E2E_NU63")
-        .expect("launch this test via scripts/e2e/e2e_fast_runner.py")
+        .expect("launch this test via scripts/e2e/e2e_runner.py")
         .parse()
         .unwrap();
     rust_lib_zcash_wallet::api::simple::configure_regtest_ironwood_activation_height(height)

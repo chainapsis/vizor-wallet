@@ -15,7 +15,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from e2e_fast_runner import build_funder, dedicated_ios_simulator, _quiet_prefix, _base_env
+from e2e_runner import build_funder, dedicated_ios_simulator, _quiet_prefix, _base_env
 from e2e_scenarios import FIRST_ACCOUNT_UA
 from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain
 

@@ -10,4 +10,4 @@ case "$1" in
   ironwood) shift; exec python3 scripts/e2e/zebra_ironwood.py "$@" ;;
   screenshot-tour|send-screenshots) exec python3 scripts/e2e/screenshot-driver.py "$@" ;;
 esac
-exec python3 scripts/e2e/e2e_fast_runner.py --backends "${E2E_BACKENDS:-zakura}" "$@"
+exec python3 scripts/e2e/e2e_runner.py --backends "${E2E_BACKENDS:-zakura}" "$@"

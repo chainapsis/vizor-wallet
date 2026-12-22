@@ -1705,7 +1705,7 @@ private copy:
   `fvm flutter test --tags mobile --run-skipped --dart-define=VIZOR_FORM_FACTOR=mobile`.
   Lane rules in "Design Token Form Factor" above.
 - Integration & regtest E2E tests: see `integration_test/AGENTS.md` and `scripts/e2e/README.md`.
-  - Run only when explicitly requested (Zakura + Zebra via `scripts/e2e/e2e_fast_runner.py` and `docker/regtest/`; requires Python 3.11+, Docker Compose, `grpcurl`, Cargo, FVM).
+  - Run only when explicitly requested (Zakura + Zebra via `scripts/e2e/e2e_runner.py` and `docker/regtest/`; requires Python 3.11+, Docker Compose, `grpcurl`, Cargo, FVM).
   - Do not reintroduce legacy `zcashd`/`zero-zcashd` stacks; validate E2E harness changes with `python3 -m unittest discover -s scripts/e2e -p 'test_*.py' -v`.
   - Moving Sapling funds needs a chain that can freeze the pool: `scripts/sapling-regtest/run-rust-test.sh` (Zebra 8, its own ports; see its README).
 - Debug vs Release: Rust crypto is ~5-10x slower in debug (`opt-level=0`). Use `--release` for realistic sync performance.
