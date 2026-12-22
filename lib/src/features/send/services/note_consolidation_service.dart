@@ -596,6 +596,7 @@ class NoteConsolidationService {
         );
         if (result.status != 'broadcasted' &&
             result.status != 'broadcasted_storage_failed' &&
+            result.status != 'partial_storage_failed' &&
             result.broadcastFailureKind != 'rejected' &&
             result.message != null) {
           try {

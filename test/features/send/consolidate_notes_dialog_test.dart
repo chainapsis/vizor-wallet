@@ -527,10 +527,11 @@ void main() {
       expect(events, ['stale', 'requote']);
     });
 
-    for (final status in ['broadcasted', 'broadcast_unknown', 'broadcasted_storage_failed']) {
+    for (final status in ['broadcasted', 'broadcast_unknown', 'broadcasted_storage_failed', 'partial_storage_failed', 'partial_broadcast']) {
       testWidgets('Keystone batch stops with appropriate guidance for $status', (tester) async {
         ConsolidateNotesModalOutcome? outcome;
         final unknown = status == 'broadcast_unknown';
+        final partial = status.startsWith('partial_');
         var attempts = 0;
         await _pumpDialog(
           tester,
@@ -560,11 +561,11 @@ void main() {
                 );
               }
               return rust_sync.KeystoneConsolidationCompleteResult(
-                txids: ['tx-d1', 'tx-d2'],
+                txids: ['tx-d1', if (!partial && !unknown) 'tx-d2'],
                 status: status,
-                broadcastedCount: unknown ? 0 : 2,
+                broadcastedCount: unknown ? 0 : partial ? 1 : 2,
                 totalCount: 2,
-                inputsConsolidatedCount: unknown ? 0 : 32,
+                inputsConsolidatedCount: unknown ? 0 : partial ? 16 : 32,
                 remainingSpendableNoteCount: 0,
                 needsMoreRounds: status != 'broadcasted',
                 needsMoreAfterConfirmation: status == 'broadcasted',
@@ -585,7 +586,10 @@ void main() {
 
         if (unknown) {
           expect(find.byKey(const ValueKey('consolidate_done_summary')), findsOneWidget);
-        } else if (status == 'broadcasted_storage_failed') {
+        } else if (status == 'partial_broadcast') {
+          expect(find.textContaining('Stopped after consolidating 16 notes'), findsOneWidget);
+          expect(find.textContaining('retry automatically'), findsNothing);
+        } else if (status.endsWith('storage_failed')) {
           expect(find.textContaining('Do not send them again'), findsOneWidget);
         } else {
           await tester.tap(find.byKey(const ValueKey('consolidation_retry')));
@@ -598,7 +602,12 @@ void main() {
           );
         }
         await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
-        expect(outcome, unknown ? ConsolidateNotesModalOutcome.pendingBroadcast : ConsolidateNotesModalOutcome.completed);
+        expect(outcome, switch (status) {
+          'broadcast_unknown' => ConsolidateNotesModalOutcome.pendingBroadcast,
+          'partial_storage_failed' => ConsolidateNotesModalOutcome.partialStorageFailed,
+          'broadcasted_storage_failed' => ConsolidateNotesModalOutcome.storageFailed,
+          _ => ConsolidateNotesModalOutcome.completed,
+        });
       });
     }
   });

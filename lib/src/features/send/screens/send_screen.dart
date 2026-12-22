@@ -1454,14 +1454,15 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
       }
       return;
     }
-    if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+    final blockingNotice = outcome.blockingNotice(context.l10n);
+    if (blockingNotice != null) {
       setState(() {
         _txLimitExceeded = null;
         _isMaxMode = false;
         _maxQuote = null;
         _isResolvingMax = false;
         _amountError = null;
-        _error = context.l10n.sendConsolidatePendingGuidance;
+        _error = blockingNotice;
       });
       return;
     }

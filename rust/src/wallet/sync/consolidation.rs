@@ -2175,6 +2175,27 @@ fn store_keystone_consolidation_prefix(
     Ok(())
 }
 
+fn keystone_completion_status(
+    acknowledged: u32,
+    total: u32,
+    ambiguous: bool,
+    storage_failed: bool,
+) -> &'static str {
+    if acknowledged == total {
+        if storage_failed { "broadcasted_storage_failed" } else { "broadcasted" }
+    } else if storage_failed && (acknowledged > 0 || ambiguous) {
+        "partial_storage_failed"
+    } else if ambiguous {
+        "broadcast_unknown"
+    } else if acknowledged > 0 {
+        // Only the acknowledged prefix was submitted. Nothing is queued for
+        // the remainder when opening its independent route failed.
+        "partial_broadcast"
+    } else {
+        "pending_broadcast"
+    }
+}
+
 /// Completes a signed Keystone multi-tx consolidation round: verifies all
 /// signatures, proves any unproved entries, extracts and validates every
 /// serialized transaction before touching network/SQLite, broadcasts each
@@ -2442,17 +2463,12 @@ pub(crate) async fn complete_keystone_consolidation_round(
         .take(broadcasted_count as usize)
         .fold(0u32, |acc, item| acc.saturating_add(item.inputs_count));
 
-    let status = if storage_error.is_some() && broadcasted_count == total_count {
-        "broadcasted_storage_failed"
-    } else if broadcasted_count == total_count {
-        "broadcasted"
-    } else if broadcasted_count > 0 {
-        "partial_broadcast"
-    } else if has_ambiguous {
-        "broadcast_unknown"
-    } else {
-        "pending_broadcast"
-    }
+    let status = keystone_completion_status(
+        broadcasted_count,
+        total_count,
+        has_ambiguous,
+        storage_error.is_some(),
+    )
     .to_string();
 
     let message = match (failure_message, storage_error) {
@@ -2513,6 +2529,21 @@ mod tests {
         (0..count)
             .map(|index| ConsolidationCandidate { index, value_zatoshi })
             .collect()
+    }
+
+    #[test]
+    fn keystone_completion_distinguishes_unsent_unknown_and_unstored_transactions() {
+        for (acknowledged, ambiguous, failed, expected) in [
+            (2, false, false, "broadcasted"),
+            (2, false, true, "broadcasted_storage_failed"),
+            (1, false, false, "partial_broadcast"),
+            (1, true, false, "broadcast_unknown"),
+            (0, true, false, "broadcast_unknown"),
+            (0, true, true, "partial_storage_failed"),
+            (1, false, true, "partial_storage_failed"),
+        ] {
+            assert_eq!(keystone_completion_status(acknowledged, 2, ambiguous, failed), expected);
+        }
     }
 
     #[test]

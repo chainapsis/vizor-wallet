@@ -2205,7 +2205,8 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         }
         return;
       }
-      if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+      final blockingNotice = outcome.blockingNotice(l10n);
+      if (blockingNotice != null) {
         setState(() {
           _txLimitExceeded = null;
           _isMaxMode = false;
@@ -2214,7 +2215,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
           _amountError = null;
           _reviewFeeQuote = null;
           _feeZatoshi = null;
-          _reviewFeeNotice = l10n.sendConsolidatePendingGuidance;
+          _reviewFeeNotice = blockingNotice;
           _error = null;
         });
         return;

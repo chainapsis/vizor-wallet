@@ -15446,6 +15446,12 @@ abstract class AppLocalizations {
   /// **'The consolidation transactions were sent, but this wallet couldn’t save them. Do not send them again. Wait for your wallet to sync.'**
   String get sendConsolidateDoneStorageFailed;
 
+  /// Warning when broadcast stopped partway through a Keystone round and this wallet could not store the submitted transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'This wallet couldn’t save all consolidation transactions. Some may already be on the network. Do not send them again. Wait for your wallet to sync.'**
+  String get sendConsolidateDoneStorageUncertain;
+
   /// Completion summary in the note consolidation modal when all required consolidation batches finished cleanly.
   ///
   /// In en, this message translates to:

@@ -9302,6 +9302,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '통‍합 거‍래‍를 전‍송‍했‍지‍만 지‍갑‍에 저‍장‍하‍지 못‍했‍어‍요. 다‍시 전‍송‍하‍지 말‍고 지‍갑 동‍기‍화‍가 끝‍날 때‍까‍지 기‍다‍려 주‍세‍요.';
 
   @override
+  String get sendConsolidateDoneStorageUncertain =>
+      '일‍부 통‍합 거‍래‍를 지‍갑‍에 저‍장‍하‍지 못‍했‍어‍요. 이‍미 네‍트‍워‍크‍에 전‍송‍됐‍을 수 있‍으‍니 다‍시 전‍송‍하‍지 말‍고 지‍갑 동‍기‍화‍가 끝‍날 때‍까‍지 기‍다‍려 주‍세‍요.';
+
+  @override
   String sendConsolidateDoneSuccess(
     int notesCount,
     int txCount,

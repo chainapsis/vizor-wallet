@@ -39,8 +39,18 @@ enum ConsolidateNotesModalOutcome {
   cancelled,
   requote,
   pendingBroadcast,
+  storageFailed,
+  partialStorageFailed,
   completed,
-  handedOffToHardware,
+  handedOffToHardware;
+
+  // These outcomes must clear the old quote and prevent an immediate re-quote.
+  String? blockingNotice(AppLocalizations l10n) => switch (this) {
+    pendingBroadcast => l10n.sendConsolidatePendingGuidance,
+    storageFailed => l10n.sendConsolidateDoneStorageFailed,
+    partialStorageFailed => l10n.sendConsolidateDoneStorageUncertain,
+    _ => null,
+  };
 }
 
 /// Outcome of a single hardware-signed consolidation batch handoff.
@@ -238,7 +248,7 @@ class _ConsolidateNotesDialogState
   bool _capReached = false;
   bool _needsMoreAfterConfirmation = false;
   bool _hasPendingBroadcast = false;
-  bool _storageFailed = false;
+  ConsolidateNotesModalOutcome? _storageFailure;
   String? _errorMessage;
 
   _KeystoneDesktopPhase _keystoneDesktopPhase = _KeystoneDesktopPhase.preparing;
@@ -962,6 +972,27 @@ class _ConsolidateNotesDialogState
     _inputsConsolidated += result.inputsConsolidatedCount;
     _priorPendingOutputsCount += result.broadcastedCount;
 
+    if (result.status == 'broadcasted_storage_failed' ||
+        result.status == 'partial_storage_failed') {
+      setState(() {
+        _keystoneRound = null;
+        _storageFailure = result.status == 'broadcasted_storage_failed'
+            ? ConsolidateNotesModalOutcome.storageFailed
+            : ConsolidateNotesModalOutcome.partialStorageFailed;
+        _stage = _DialogStage.done;
+      });
+      return;
+    }
+
+    if (result.status == 'partial_broadcast') {
+      setState(() {
+        _keystoneRound = null;
+        _stoppedEarly = true;
+        _stage = _DialogStage.done;
+      });
+      return;
+    }
+
     if (result.broadcastFailureKind == 'rejected') {
       final rawMessage = result.message ?? '';
       final txLimit = parseTxLimitExceededError(rawMessage);
@@ -973,15 +1004,6 @@ class _ConsolidateNotesDialogState
         _keystoneError = null;
         _stage = _DialogStage.error;
         _errorMessage = errorMessage;
-      });
-      return;
-    }
-
-    if (result.status == 'broadcasted_storage_failed') {
-      setState(() {
-        _keystoneRound = null;
-        _storageFailed = true;
-        _stage = _DialogStage.done;
       });
       return;
     }
@@ -1050,7 +1072,11 @@ class _ConsolidateNotesDialogState
             : l10n.sendConsolidateTitleTooLarge,
       _DialogStage.inProgress => l10n.sendConsolidateTitleInProgress,
       _DialogStage.keystoneSigning => l10n.sendConsolidateAction,
-      _DialogStage.done when _storageFailed => l10n.sendConsolidateStatusSent,
+      _DialogStage.done
+          when _storageFailure == ConsolidateNotesModalOutcome.storageFailed =>
+        l10n.sendConsolidateStatusSent,
+      _DialogStage.done when _storageFailure != null =>
+        l10n.sendConsolidateTitlePaused,
       _DialogStage.done =>
         _capReached || _needsMoreAfterConfirmation
             ? l10n.sendConsolidateTitleMoreNeeded
@@ -1075,7 +1101,7 @@ class _ConsolidateNotesDialogState
         : _completedBatches > 0
         ? ConsolidateNotesModalOutcome.completed
         : ConsolidateNotesModalOutcome.cancelled;
-    widget.onClose(outcome);
+    widget.onClose(_storageFailure ?? outcome);
   }
 
   String _introBodyText(AppLocalizations l10n) {
@@ -1090,7 +1116,7 @@ class _ConsolidateNotesDialogState
     final colors = context.colors;
     final (String icon, Color iconColor) = switch (_stage) {
       _DialogStage.done
-          when _storageFailed ||
+          when _storageFailure != null ||
               _capReached ||
               _needsMoreAfterConfirmation ||
               _hasPendingBroadcast =>
@@ -1308,40 +1334,40 @@ class _ConsolidateNotesDialogState
         return const Center(child: CircularProgressIndicator());
 
       case _DialogStage.done:
-        final summaryText = _storageFailed
-            ? l10n.sendConsolidateDoneStorageFailed
-            : _hasPendingBroadcast
-            ? _completedBatches > 0
-                  ? l10n.sendConsolidateDonePendingBroadcast(
-                      _inputsConsolidated,
-                      _completedBatches,
-                    )
-                  : l10n.sendConsolidateDonePendingBroadcastUnknown
-            : _completedBatches == 0
-            ? l10n.sendConsolidateDoneNoneNeeded
-            : _capReached
-            ? l10n.sendConsolidateDoneCapReached(
-                _inputsConsolidated,
-                _completedBatches,
-                kNoteConsolidationConfirmations,
-              )
-            : _stoppedEarly
-            ? l10n.sendConsolidateDoneStoppedEarly(
-                _inputsConsolidated,
-                _completedBatches,
-                kNoteConsolidationConfirmations,
-              )
-            : _needsMoreAfterConfirmation
-            ? l10n.sendConsolidateDoneMoreAfterConfirmation(
-                _inputsConsolidated,
-                _completedBatches,
-                kNoteConsolidationConfirmations,
-              )
-            : l10n.sendConsolidateDoneSuccess(
-                _inputsConsolidated,
-                _completedBatches,
-                kNoteConsolidationConfirmations,
-              );
+        final summaryText =
+            _storageFailure?.blockingNotice(l10n) ??
+            (_hasPendingBroadcast
+                ? _completedBatches > 0
+                      ? l10n.sendConsolidateDonePendingBroadcast(
+                          _inputsConsolidated,
+                          _completedBatches,
+                        )
+                      : l10n.sendConsolidateDonePendingBroadcastUnknown
+                : _completedBatches == 0
+                ? l10n.sendConsolidateDoneNoneNeeded
+                : _capReached
+                ? l10n.sendConsolidateDoneCapReached(
+                    _inputsConsolidated,
+                    _completedBatches,
+                    kNoteConsolidationConfirmations,
+                  )
+                : _stoppedEarly
+                ? l10n.sendConsolidateDoneStoppedEarly(
+                    _inputsConsolidated,
+                    _completedBatches,
+                    kNoteConsolidationConfirmations,
+                  )
+                : _needsMoreAfterConfirmation
+                ? l10n.sendConsolidateDoneMoreAfterConfirmation(
+                    _inputsConsolidated,
+                    _completedBatches,
+                    kNoteConsolidationConfirmations,
+                  )
+                : l10n.sendConsolidateDoneSuccess(
+                    _inputsConsolidated,
+                    _completedBatches,
+                    kNoteConsolidationConfirmations,
+                  ));
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
