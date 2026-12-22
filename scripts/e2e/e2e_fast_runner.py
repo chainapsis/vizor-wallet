@@ -414,8 +414,7 @@ class SuiteRun:
         self.cases: list[dict] = []
         self.report = {"mode": mode, "run_id": self.run_id, "cases": self.cases}
 
-    @contextmanager
-    def case(self, backend: str, scenario: str, **metadata):
+    def run_case(self, backend: str, scenario: str, action, **metadata) -> None:
         directory = self.directory / f"{backend}-{scenario.replace('.', '_')}"
         project = f"vizor-{self.run_id}-{len(self.cases) + 1}"
         timings: dict[str, float] = {}
@@ -433,7 +432,7 @@ class SuiteRun:
             print(f"[{self.mode}] running {scenario} on {backend} ({directory})", flush=True)
             directory.mkdir(mode=0o700)
             with chain(BACKENDS[backend], directory, project=project, timings=timings) as endpoints:
-                yield directory, endpoints, entry
+                action(directory, endpoints, entry)
         except (Exception, SystemExit, KeyboardInterrupt) as exc:
             entry.update(status=_failure_status(exc), error=_error_summary(exc))
             if isinstance(exc, KeyboardInterrupt) or not self.continue_on_error:
@@ -443,7 +442,7 @@ class SuiteRun:
             entry["status"] = "passed"
         finally:
             timings["case_total_s"] = round(time.monotonic() - started, 3)
-            tag = "PASS" if entry["status"] == "passed" else "FAIL"
+            tag = "PASS" if entry.get("status") == "passed" else "FAIL"
             print(
                 f"[{self.mode}] {tag} {scenario} ({backend}) "
                 + " ".join(f"{key}={value}s" for key, value in timings.items()),
@@ -541,9 +540,7 @@ def run_prebuilt_suite(
                     steps = spec.steps or (
                         PhaseStep(spec.name, success_markers=spec.success_markers),
                     )
-                    with suite.case(
-                        backend_name, spec.name, platform=spec.platform, build_profile=spec.build_profile
-                    ) as (case_dir, endpoints, entry):
+                    def _run_prebuilt_case(case_dir, endpoints, entry):
                         timings = entry["timings"]
                         driver = DualBackendFunder(endpoints, funder)
                         if spec.payments:
@@ -614,6 +611,14 @@ def run_prebuilt_suite(
                             if fallback_forwarder is not None:
                                 fallback_forwarder.stop()
 
+                    suite.run_case(
+                        backend_name,
+                        spec.name,
+                        _run_prebuilt_case,
+                        platform=spec.platform,
+                        build_profile=spec.build_profile,
+                    )
+
 
 def run_legacy_suite(
     suite: SuiteRun,
@@ -625,7 +630,7 @@ def run_legacy_suite(
     funder, suite.report["funder_build_s"] = build_funder(quiet=quiet)
     for backend_name in backends:
         for spec in scenarios:
-            with suite.case(backend_name, spec.name) as (case_dir, endpoints, entry):
+            def _run_legacy_case(case_dir, endpoints, entry):
                 timings = entry["timings"]
                 scc_before = read_sccache_stats()
                 fund_payments(endpoints, funder, spec.payments, timings=timings)
@@ -663,6 +668,8 @@ def run_legacy_suite(
                 timings["wallet_total_s"] = wallet_s
                 entry["relinked_rust"] = detect_rust_relink(output)
                 entry["sccache_delta"] = diff_sccache_stats(scc_before, read_sccache_stats())
+
+            suite.run_case(backend_name, spec.name, _run_legacy_case)
 
 
 def build_rust_test_binaries(targets: set[str], *, quiet: bool) -> tuple[dict[str, str], float]:
@@ -714,22 +721,25 @@ def run_rust_suite(
     for backend_name in backends:
         for case_name in case_names:
             target, test_fn = RUST_CASES[case_name]
-            with suite.case(backend_name, case_name) as (case_dir, endpoints, entry), ExitStack() as stack:
-                env = _base_env(quiet)
-                env.update(endpoints)
-                if funder is not None:
-                    env["VIZOR_E2E_FUNDER"] = funder
-                if case_name in EXACT_PAYMENT_CASES:
-                    driver = DualBackendFunder(endpoints, funder)
-                    env["VIZOR_E2E_FUNDING_PORT"] = str(stack.enter_context(funding_server(driver)))
-                test_s, _ = run_logged_command(
-                    [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
-                    case_dir / "wallet.log",
-                    env=env,
-                    timeout=600,
-                    success_markers=("test result: ok. 1 passed;",),
-                )
-                entry["timings"]["test_run_s"] = test_s
+            def _run_rust_case(case_dir, endpoints, entry):
+                with ExitStack() as stack:
+                    env = _base_env(quiet)
+                    env.update(endpoints)
+                    if funder is not None:
+                        env["VIZOR_E2E_FUNDER"] = funder
+                    if case_name in EXACT_PAYMENT_CASES:
+                        driver = DualBackendFunder(endpoints, funder)
+                        env["VIZOR_E2E_FUNDING_PORT"] = str(stack.enter_context(funding_server(driver)))
+                    test_s, _ = run_logged_command(
+                        [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
+                        case_dir / "wallet.log",
+                        env=env,
+                        timeout=600,
+                        success_markers=("test result: ok. 1 passed;",),
+                    )
+                    entry["timings"]["test_run_s"] = test_s
+
+            suite.run_case(backend_name, case_name, _run_rust_case)
 
 
 def _write_report(path: Path, rendered: str) -> None:

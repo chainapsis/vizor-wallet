@@ -516,6 +516,32 @@ class SuiteResultTest(unittest.TestCase):
                 self.assertEqual(second["status"], "passed")
                 self.assertNotEqual(first["compose_project"], second["compose_project"])
 
+    def test_continue_on_error_recovers_from_chain_setup_timeout(self):
+        endpoints = {
+            **regtest_chain.Zakura.schedule.environment(),
+            "VIZOR_E2E_LWD_PORT": "1",
+            "VIZOR_E2E_RPC_PORT": "2",
+        }
+        for mode, scenario in (
+            ("prebuilt", "flutter.macos.multi-account-send"),
+            ("legacy", "flutter.macos.multi-account-send"),
+            ("prebuilt", "rust.receive.sync"),
+        ):
+            with self.subTest(mode=mode, scenario=scenario):
+                self.chain.return_value.__enter__.side_effect = [
+                    TimeoutError("node readiness timeout"),
+                    endpoints,
+                ]
+                code, report = self.invoke(
+                    "--mode", mode, "--continue-on-error", "--backends", "zakura,zebra", scenario
+                )
+                self.assertEqual(code, 1)
+                first, second = report["cases"]
+                self.assertEqual(first["status"], "timed_out")
+                self.assertEqual(first["error"], "node readiness timeout")
+                self.assertEqual(second["status"], "passed")
+                self.assertNotEqual(first["compose_project"], second["compose_project"])
+
     def test_continued_rust_failure_survives_passing_flutter_section(self):
         self.command.side_effect = [subprocess.TimeoutExpired("test", 1), (0.1, "ok")]
         code, report = self.invoke(
