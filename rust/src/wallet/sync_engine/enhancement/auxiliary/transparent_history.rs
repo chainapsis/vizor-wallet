@@ -184,8 +184,9 @@ pub(in crate::wallet::sync_engine) fn store_address_transaction(
     raw_height: u64,
 ) -> Result<Transaction, SyncError> {
     let mined_height = mined_height_from_raw_height(raw_height)?;
-    let transaction = Transaction::read(bytes, BranchId::Sapling)
-        .map_err(|error| SyncError::parse(format!("Transaction::read (addr): {error}")))?;
+    let transaction =
+        zcash_client_backend::data_api::read_history_transaction(bytes, BranchId::Sapling)
+            .map_err(|error| SyncError::parse(format!("Transaction::read (addr): {error}")))?;
     with_wallet_db_write_lock("sync_engine.enhance.decrypt_and_store_transaction", || {
         decrypt_and_store_transaction(network, db, &transaction, mined_height)
     })

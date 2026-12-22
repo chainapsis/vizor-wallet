@@ -51,6 +51,8 @@ use shardtree::{
     store::ShardStore,
 };
 use transparent::{address::TransparentAddress, bundle::OutPoint, keys::TransparentKeyScope};
+#[cfg(test)]
+use zcash_client_backend::data_api::wallet::create_proposed_transactions;
 use zcash_client_backend::data_api::wallet::input_selection::{
     GreedyInputSelector, InputSelector, InputSelectorError, LockFilter, LockedInputPolicy,
     NoteSelection, ShieldingSelector, SpendPolicy,
@@ -60,8 +62,8 @@ use zcash_client_backend::{
         error::Error as WalletError,
         transparent_ledger::{TransparentAuthority, TransparentLedgerMode, TransparentLedgerRead},
         wallet::{
-            self, create_proposed_transactions, propose_send_max_transfer, propose_shielding,
-            ConfirmationsPolicy, TargetHeight,
+            self, create_proposed_transactions_on_branch, propose_send_max_transfer,
+            propose_shielding, ConfirmationsPolicy, TargetHeight,
         },
         Account as _, AccountMeta, Balance, CoinbaseFilter, ConsolidationNotes, InputSource,
         MaxSpendMode, NoteFilter, NoteRetention, OutputLockStore, ReceivedNotes, TargetValue,
@@ -207,6 +209,7 @@ fn send_proposal_is_expired<P: Parameters>(
 }
 
 pub(super) struct LiveSendContext {
+    payment: zcash_client_backend::proto::PaymentBranch,
     pub(super) network: crate::wallet::network::RuntimeNetwork,
     pub(super) expiry_height: BlockHeight,
 }
@@ -228,6 +231,7 @@ pub(super) async fn live_send_context(
     lightwalletd_url: &str,
     network: WalletNetwork,
     proposal: &Proposal<WalletFeeRule, ReceivedNoteId>,
+    hardware: bool,
 ) -> Result<LiveSendContext, WalletFailure> {
     let min_target_height = BlockHeight::from(proposal.min_target_height());
     let resolved = sync_engine::resolve_send_network(lightwalletd_url, network, |pending| {
@@ -235,10 +239,18 @@ pub(super) async fn live_send_context(
     })
     .await
     .map_err(|e| format!("Read live chain tip before transaction construction: {e}"))?;
+    if hardware {
+        resolved
+            .payment
+            .require_device_support()
+            .map_err(|e| e.to_string())?;
+    }
     refuse_sapling_deposit_after_nu8(&resolved.network, proposal)?;
     let expiry_height =
         send_expiry_height_for_live_tip(&resolved.network, min_target_height, resolved.tip_height)?;
+    let expiry_height = resolved.checked_expiry(min_target_height, expiry_height)?;
     Ok(LiveSendContext {
+        payment: resolved.payment,
         network: resolved.network,
         expiry_height,
     })
@@ -1731,7 +1743,7 @@ fn checked_shielding_expiry(
             return Err(network_upgrade::SEND_HOLD_MESSAGE.to_string());
         }
     }
-    Ok(expiry)
+    resolved.checked_expiry(min_target, expiry)
 }
 
 /// Waits up to [`CATCH_UP_WAIT`] while [`SHIELD_COINS_UNCHECKED`] is all that
@@ -1766,6 +1778,10 @@ pub(crate) async fn create_shield_transparent_pczt(
     let resolved = resolve_shielding_network(db_path, lightwalletd_url, network)
         .await
         .map_err(|e| format!("Read live chain tip before shielding PCZT: {e}"))?;
+    resolved
+        .payment
+        .require_device_support()
+        .map_err(|e| e.to_string())?;
     create_shield_transparent_pczt_for_live_context(
         db_path,
         network,
@@ -1789,6 +1805,8 @@ fn create_shield_transparent_pczt_for_live_tip(
         account_uuid,
         send_flow_id,
         live_tip.map(|tip_height| sync_engine::ResolvedSendNetwork {
+            payment: consensus::BranchId::for_height(&network, tip_height.saturating_add(1).into())
+                .into(),
             network: crate::wallet::network::RuntimeNetwork::from_base(network),
             tip_height,
             skipped_pending: None,
@@ -1963,17 +1981,19 @@ where
             let spend_prover = NoOpSpendProver;
             let output_prover = NoOpOutputProver;
 
-            let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
-                &mut db,
-                &runtime_network,
-                &spend_prover,
-                &output_prover,
-                &wallet::SpendingKeys::from_unified_spending_key(usk),
-                OvkPolicy::Sender,
-                &proposal,
-                Some(expiry_height),
-            )
-            .map_err(|e| format!("Create shielding TX failed: {e}"))?;
+            let txids =
+                create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
+                    &mut db,
+                    &runtime_network,
+                    resolved.payment,
+                    &spend_prover,
+                    &output_prover,
+                    &wallet::SpendingKeys::from_unified_spending_key(usk),
+                    OvkPolicy::Sender,
+                    &proposal,
+                    Some(expiry_height),
+                )
+                .map_err(|e| format!("Create shielding TX failed: {e}"))?;
 
             Ok::<_, String>((txids, fee_zatoshi, shielded_zatoshi))
         },
@@ -1981,7 +2001,7 @@ where
 
     let txids: Vec<TxId> = txids.iter().cloned().collect();
     Ok(
-        broadcast_created_transactions(db_path, lightwalletd_url, &txids, "shield")
+        broadcast_created_transactions(db_path, lightwalletd_url, network, &txids, "shield")
             .await
             .into_shield_transparent_result(fee_zatoshi, shielded_zatoshi),
     )
@@ -2068,20 +2088,21 @@ where
     }
 
     let min_target_height = BlockHeight::from(stored.proposal.min_target_height());
-    let live_send = match live_send_context(lightwalletd_url, network, &stored.proposal).await {
-        Ok(live_send) => live_send,
-        Err(error) => {
-            return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
-                Ok(()) => Err(error),
-                Err(cleanup_error) => Err(WalletFailure {
-                    message: format!(
+    let live_send =
+        match live_send_context(lightwalletd_url, network, &stored.proposal, false).await {
+            Ok(live_send) => live_send,
+            Err(error) => {
+                return match finish_stored_proposal(proposal_id, &send_flow_id, true) {
+                    Ok(()) => Err(error),
+                    Err(cleanup_error) => Err(WalletFailure {
+                        message: format!(
                         "{error}; additionally failed to release proposal inputs: {cleanup_error}"
                     ),
-                    ..error
-                }),
-            };
-        }
-    };
+                        ..error
+                    }),
+                };
+            }
+        };
     let runtime_network = live_send.network;
     let live_expiry_height = live_send.expiry_height;
 
@@ -2173,9 +2194,10 @@ where
                 (Some(sp), Some(op)) if !sp.is_empty() && !op.is_empty() => {
                     let prover =
                         LocalTxProver::new(std::path::Path::new(sp), std::path::Path::new(op));
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &runtime_network,
+                        live_send.payment,
                         &prover,
                         &prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -2188,9 +2210,10 @@ where
                 _ => {
                     let spend_prover = NoOpSpendProver;
                     let output_prover = NoOpOutputProver;
-                    create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+                    create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
                         &mut db,
                         &runtime_network,
+                        live_send.payment,
                         &spend_prover,
                         &output_prover,
                         &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -2227,7 +2250,7 @@ where
 
     let txids: Vec<TxId> = txids.iter().cloned().collect();
     Ok(
-        broadcast_created_transactions(db_path, lightwalletd_url, &txids, "send")
+        broadcast_created_transactions(db_path, lightwalletd_url, network, &txids, "send")
             .await
             .into_execute_result(),
     )
@@ -6603,22 +6626,33 @@ async fn broadcast_pending_denomination_stages(
         };
     for stage in due.into_iter().take(broadcast_limit) {
         let stage_was_overdue = stage.effective_broadcast_height() < chain_tip_height;
-        if policy.is_cancelled() {
-            break;
-        }
-        super::migration::mark_denomination_broadcast_attempted(
-            db_path,
-            run_id,
-            &stage.expected_txid_hex,
-        )?;
-        if let Err(e) = broadcast_raw_transaction_isolated(lightwalletd_url, &stage.raw_tx).await {
-            if migration_broadcast_failure_requires_rebuild(&e) {
-                super::migration::clear_denomination_broadcast_attempted(
+        let result =
+            submit_migration_transaction(lightwalletd_url, network, &stage.raw_tx, policy, || {
+                super::migration::mark_denomination_broadcast_attempted(
                     db_path,
                     run_id,
                     &stage.expected_txid_hex,
-                )?;
+                )
+            })
+            .await?;
+        let failure = match result {
+            MigrationSubmission::Cancelled => break,
+            MigrationSubmission::Accepted => None,
+            // Nothing was sent, but an earlier attempt may have been, so
+            // its marker stays until that attempt is reconciled.
+            MigrationSubmission::BranchChanged(e) => Some(e),
+            MigrationSubmission::Failed(e) => {
+                if migration_broadcast_failure_requires_rebuild(&e) {
+                    super::migration::clear_denomination_broadcast_attempted(
+                        db_path,
+                        run_id,
+                        &stage.expected_txid_hex,
+                    )?;
+                }
+                Some(e)
             }
+        };
+        if let Some(e) = failure {
             return Ok(Some(CreatedBroadcastResult {
                 broadcast_failure_kind: None,
                 txids,
@@ -6874,7 +6908,7 @@ async fn broadcast_due_scheduled_migration_txs(
             migration_result_from_pending_totals(
                 totals_before,
                 super::migration::PHASE_BROADCAST_SCHEDULED,
-                Some("Background migration stopped before the next broadcast.".to_string()),
+                Some(MIGRATION_BROADCAST_STOPPED.to_string()),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
             ),
@@ -6883,21 +6917,51 @@ async fn broadcast_due_scheduled_migration_txs(
 
     super::migration::mark_run_phase(db_path, run_id, super::migration::PHASE_BROADCASTING, None)?;
     let mut accepted_txids = Vec::new();
+    let mut cancelled = false;
     for pending in due.into_iter().take(policy.limit(usize::MAX)) {
-        if policy.is_cancelled() {
+        let result = submit_migration_transaction(
+            lightwalletd_url,
+            network,
+            &pending.raw_tx,
+            policy,
+            || {
+                super::migration::mark_pending_broadcast_attempted(
+                    db_path,
+                    run_id,
+                    &pending.txid_hex,
+                )
+            },
+        )
+        .await?;
+        if matches!(result, MigrationSubmission::Cancelled) {
             super::migration::mark_run_phase(
                 db_path,
                 run_id,
                 super::migration::PHASE_BROADCAST_SCHEDULED,
-                Some("Background migration stopped before the next broadcast."),
+                Some(MIGRATION_BROADCAST_STOPPED),
             )?;
+            cancelled = true;
             break;
         }
-        super::migration::mark_pending_broadcast_attempted(db_path, run_id, &pending.txid_hex)?;
-        if let Err(e) = broadcast_raw_transaction_isolated(lightwalletd_url, &pending.raw_tx).await
-        {
+        let rebuild_tip = match &result {
+            MigrationSubmission::BranchChanged(_) => {
+                confirmed_migration_branch_change(
+                    lightwalletd_url,
+                    network,
+                    chain_tip_height,
+                    &pending.raw_tx,
+                )
+                .await
+            }
+            MigrationSubmission::Failed(e) if migration_broadcast_failure_requires_rebuild(e) => {
+                Some(live_chain_tip_height(lightwalletd_url).await?)
+            }
+            _ => None,
+        };
+        let branch_changed = matches!(result, MigrationSubmission::BranchChanged(_));
+        if let MigrationSubmission::Failed(e) | MigrationSubmission::BranchChanged(e) = result {
             log::error!(
-                "migration: broadcast rejected for {}: {}",
+                "migration: broadcast failed for {}: {}",
                 pending.txid_hex,
                 e,
             );
@@ -6905,15 +6969,10 @@ async fn broadcast_due_scheduled_migration_txs(
                 "Migration broadcast failed for {}. Error: {e}",
                 pending.txid_hex
             );
-            if migration_broadcast_failure_requires_rebuild(&e) {
-                if network_upgrade_stopped_run_after_rejection(
-                    db_path,
-                    lightwalletd_url,
-                    network,
-                    run_id,
-                )
-                .await?
-                {
+            if let Some(live_tip) = rebuild_tip {
+                if super::migration::stop_run_if_network_upgrade_invalidated(
+                    db_path, network, run_id, live_tip,
+                )? {
                     let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
                     return Ok(MigrationBroadcastAdvance::without_acceptance(
                         migration_result_from_pending_totals(
@@ -6925,8 +6984,13 @@ async fn broadcast_due_scheduled_migration_txs(
                         ),
                     ));
                 }
+                let reason = if branch_changed {
+                    "was signed for a different network branch"
+                } else {
+                    "was rejected by the network"
+                };
                 let rebuild_message = format!(
-                    "Migration transaction {} was rejected by the network. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
+                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
                     pending.txid_hex
                 );
                 super::migration::retire_run_for_rebuild(
@@ -7058,23 +7122,38 @@ async fn broadcast_due_scheduled_migration_txs(
         }
         Err(error) => return Err(error),
     };
-    let message = if scheduled_remaining > 0 {
-        "Due migration transactions were submitted. More are scheduled.".to_string()
-    } else if status == super::migration::PHASE_BROADCAST_SCHEDULED {
-        "Due migration transactions were submitted. More proofs remain to prepare.".to_string()
-    } else {
-        "Migration transactions were broadcast on the saved schedule.".to_string()
-    };
+    let message = scheduled_broadcast_message(cancelled, scheduled_remaining > 0, &status);
     Ok(MigrationBroadcastAdvance {
         result: migration_result_from_pending_totals(
             totals,
             &status,
-            Some(message),
+            Some(message.to_string()),
             fallback_total_count,
             fallback_migrated_zatoshi,
         ),
         accepted_txids,
     })
+}
+
+const MIGRATION_BROADCAST_STOPPED: &str = "Background migration stopped before the next broadcast.";
+
+/// The summary after a pass over the due transactions. A cancelled pass
+/// reports the stop even when some transactions were submitted before it:
+/// their IDs are returned separately.
+fn scheduled_broadcast_message(
+    cancelled: bool,
+    more_scheduled: bool,
+    status: &str,
+) -> &'static str {
+    if cancelled {
+        MIGRATION_BROADCAST_STOPPED
+    } else if more_scheduled {
+        "Due migration transactions were submitted. More are scheduled."
+    } else if status == super::migration::PHASE_BROADCAST_SCHEDULED {
+        "Due migration transactions were submitted. More proofs remain to prepare."
+    } else {
+        "Migration transactions were broadcast on the saved schedule."
+    }
 }
 
 fn migration_broadcast_failure_requires_rebuild(error: &str) -> bool {
@@ -7114,17 +7193,31 @@ async fn live_chain_tip_height(lightwalletd_url: &str) -> Result<u32, String> {
     u32::try_from(tip.height).map_err(|_| "Live migration chain tip exceeds u32".to_string())
 }
 
-/// Whether a rejected part shows the upgrade ended its run, judged at the
-/// later of the wallet's and the server's tip. While neither can be read the
-/// run stays as it is, rather than failing for a rejection the upgrade caused.
-async fn network_upgrade_stopped_run_after_rejection(
-    db_path: &str,
+/// A preflight mismatch can mean the server is behind. Before retiring a
+/// signed schedule, confirm the mismatch at a tip at least as recent as the
+/// wallet's. If the server catches up or the check fails, keep the schedule.
+async fn confirmed_migration_branch_change(
     lightwalletd_url: &str,
     network: WalletNetwork,
-    run_id: &str,
-) -> Result<bool, String> {
-    let live_tip = live_chain_tip_height(lightwalletd_url).await?;
-    super::migration::stop_run_if_network_upgrade_invalidated(db_path, network, run_id, live_tip)
+    wallet_tip: u32,
+    raw: &[u8],
+) -> Option<u32> {
+    let signed =
+        zcash_client_backend::data_api::read_history_transaction(raw, consensus::BranchId::Sprout)
+            .ok()?
+            .transaction_branch();
+    let mut client = sync_engine::open_lwd_channel(lightwalletd_url).await.ok()?;
+    let target = sync_engine::fresh_payment_target(&mut client, network)
+        .await
+        .ok()?;
+    let tip = u32::try_from(target.tip().height).ok()?;
+    if tip < wallet_tip
+        || target.branch() == signed
+        || crate::wallet::network::branch_precedes(target.branch().rules(), signed.rules())
+    {
+        return None;
+    }
+    Some(tip)
 }
 
 fn decrypt_and_store_migration_tx(
@@ -7492,6 +7585,7 @@ impl CreatedBroadcastResult {
 async fn broadcast_created_transactions(
     db_path: &str,
     lightwalletd_url: &str,
+    network: WalletNetwork,
     txids: &[TxId],
     log_label: &str,
 ) -> CreatedBroadcastResult {
@@ -7546,7 +7640,7 @@ async fn broadcast_created_transactions(
             }
         };
 
-        match broadcast_raw_transaction_isolated(lightwalletd_url, &raw_tx).await {
+        match broadcast_raw_transaction_isolated(lightwalletd_url, network, &raw_tx).await {
             Ok(()) => {
                 broadcast_ok.push(format!("{txid}"));
                 log::info!("{log_label}: broadcast {txid} ({} bytes)", raw_tx.len());
@@ -7592,34 +7686,101 @@ async fn broadcast_created_transactions(
     }
 }
 
-/// Broadcast a raw transaction using an existing gRPC client.
-async fn broadcast_raw_transaction(
-    client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
-    raw_tx: &[u8],
-) -> Result<(), String> {
-    let resp = crate::wallet::sync_engine::send_transaction(client, raw_tx)
-        .await
-        .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
+type BroadcastClient =
+    zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<
+        tonic::transport::Channel,
+    >;
 
-    if let Some(error) = super::broadcast::send_response_rejection_error(&resp) {
-        return Err(error);
-    }
-
-    Ok(())
+/// Keep the checked bytes and the connection that checked them together.
+/// The caller can still cancel or record a durable attempt before sending.
+struct CheckedBroadcast<'a> {
+    client: BroadcastClient,
+    raw_tx: &'a [u8],
 }
 
-/// Broadcasts one transaction over a fresh isolated Tor handle when Tor is
-/// enabled. Reusing the base Tor client here would allow independent wallet or
-/// Ironwood transactions to share a circuit and become linkable by transport
-/// metadata.
+impl<'a> CheckedBroadcast<'a> {
+    async fn prepare(
+        url: &str,
+        network: WalletNetwork,
+        raw_tx: &'a [u8],
+        direct: Option<&BroadcastClient>,
+    ) -> Result<Self, sync_engine::BroadcastCheckError> {
+        // Never share a Tor circuit across independent payments, including retries.
+        let mut client = match direct {
+            Some(client) if !crate::network_privacy::is_tor_desired() => client.clone(),
+            _ => sync_engine::open_isolated_lwd_channel(url)
+                .await
+                .map_err(|e| {
+                    sync_engine::BroadcastCheckError::Other(format!(
+                        "Open isolated broadcast route: {e}"
+                    ))
+                })?,
+        };
+        sync_engine::check_broadcast_branch(&mut client, network, raw_tx)
+            .await
+            .map_err(|e| e.context("Check branch before broadcast"))?;
+        Ok(Self { client, raw_tx })
+    }
+
+    async fn send(mut self) -> Result<(), String> {
+        let resp = sync_engine::send_transaction(&mut self.client, self.raw_tx)
+            .await
+            .map_err(|e| format!("SendTransaction gRPC failed: {e}"))?;
+        if let Some(error) = super::broadcast::send_response_rejection_error(&resp) {
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+enum MigrationSubmission {
+    Cancelled,
+    /// The server's next block is on a different branch from the signed
+    /// bytes. Nothing was sent.
+    BranchChanged(String),
+    Failed(String),
+    Accepted,
+}
+
+/// A failed route or branch check is safe to abandon. Once the attempt is
+/// recorded, a lost response must keep the inputs reserved until reconciled.
+async fn submit_migration_transaction(
+    url: &str,
+    network: WalletNetwork,
+    raw_tx: &[u8],
+    policy: MigrationBroadcastPolicy<'_>,
+    record_attempt: impl FnOnce() -> Result<(), String>,
+) -> Result<MigrationSubmission, String> {
+    if policy.is_cancelled() {
+        return Ok(MigrationSubmission::Cancelled);
+    }
+    let checked = CheckedBroadcast::prepare(url, network, raw_tx, None).await;
+    if policy.is_cancelled() {
+        return Ok(MigrationSubmission::Cancelled);
+    }
+    let tx = match checked {
+        Ok(tx) => tx,
+        Err(sync_engine::BroadcastCheckError::BranchChanged(e)) => {
+            return Ok(MigrationSubmission::BranchChanged(e));
+        }
+        Err(e) => return Ok(MigrationSubmission::Failed(e.into())),
+    };
+    record_attempt()?;
+    Ok(match tx.send().await {
+        Ok(()) => MigrationSubmission::Accepted,
+        Err(e) => MigrationSubmission::Failed(e),
+    })
+}
+
 async fn broadcast_raw_transaction_isolated(
     lightwalletd_url: &str,
+    network: WalletNetwork,
     raw_tx: &[u8],
 ) -> Result<(), String> {
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
+    CheckedBroadcast::prepare(lightwalletd_url, network, raw_tx, None)
+        .await?
+        .send()
         .await
-        .map_err(|e| format!("Open isolated broadcast route: {e}"))?;
-    broadcast_raw_transaction(&mut client, raw_tx).await
 }
 
 // ======================== Auto-Resubmit ========================
@@ -7692,6 +7853,7 @@ pub(crate) struct ResubmitStats {
 /// can grep the live-stream log for `resubmit:` and see what the
 /// wallet is doing without enabling DEBUG everywhere.
 pub(crate) async fn resubmit_pending_transactions<ShouldExit>(
+    network: WalletNetwork,
     db_path: &str,
     lightwalletd_url: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
@@ -7721,6 +7883,7 @@ where
         }
     };
     resubmit_transactions(
+        network,
         lightwalletd_url,
         client,
         current_height,
@@ -7733,6 +7896,7 @@ where
 /// Relay an already validated candidate set. Gift Card inspection supplies its
 /// own chain-authoritative candidates; ordinary sync keeps its existing query.
 pub(crate) async fn resubmit_transactions<ShouldExit>(
+    network: WalletNetwork,
     lightwalletd_url: &str,
     client: &mut zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient<tonic::transport::Channel>,
     current_height: u32,
@@ -7762,11 +7926,8 @@ where
     let mut succeeded_txids = HashSet::<Vec<u8>>::new();
     for candidate in &candidates {
         let tx = &candidate.tx;
-        // Cancel-check at the top of every iteration: this is
-        // the tightest window we can afford between "user pressed
-        // cancel" and "we stop sending more transactions". The
-        // pass so far is already committed to the wire, but we
-        // at least stop initiating new ones.
+        // Avoid opening another route after cancellation. Check again after
+        // branch discovery on both attempts, just before submission.
         if should_exit() {
             log::info!(
                 "resubmit: cancel observed mid-pass, stopping at {}/{} attempted",
@@ -7785,10 +7946,20 @@ where
         }
 
         let txid_hex = hex::encode(&tx.txid_bytes);
-        let first_attempt = if crate::network_privacy::is_tor_desired() {
-            broadcast_raw_transaction_isolated(lightwalletd_url, &tx.raw_tx).await
-        } else {
-            broadcast_raw_transaction(client, &tx.raw_tx).await
+        let submit = async || {
+            let checked =
+                CheckedBroadcast::prepare(lightwalletd_url, network, &tx.raw_tx, Some(client))
+                    .await;
+            if should_exit() {
+                return None;
+            }
+            Some(match checked {
+                Ok(tx) => tx.send().await,
+                Err(e) => Err(e.into()),
+            })
+        };
+        let Some(first_attempt) = submit().await else {
+            break;
         };
         match first_attempt {
             Ok(()) => {
@@ -7816,10 +7987,9 @@ where
                     stats.failed += 1;
                     break;
                 }
-                let retry = if crate::network_privacy::is_tor_desired() {
-                    broadcast_raw_transaction_isolated(lightwalletd_url, &tx.raw_tx).await
-                } else {
-                    broadcast_raw_transaction(client, &tx.raw_tx).await
+                let Some(retry) = submit().await else {
+                    stats.failed += 1;
+                    break;
                 };
                 match retry {
                     Ok(()) => {
@@ -7883,7 +8053,7 @@ fn order_resubmittable_transactions(
         } else {
             by_txid.insert(candidate.txid_bytes.clone(), index);
         }
-        let transaction = match zcash_primitives::transaction::Transaction::read(
+        let transaction = match zcash_client_backend::data_api::read_history_transaction(
             candidate.raw_tx.as_slice(),
             BranchId::Sapling,
         ) {
@@ -8122,12 +8292,187 @@ mod tip_request_scope_tests {
     use super::*;
     use crate::network_privacy;
 
+    use crate::wallet::sync_engine::test_lwd::v5_payment;
+
+    #[tokio::test]
+    async fn unsupported_transaction_formats_never_reach_submission() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        let valid = v5_payment(consensus::BranchId::Nu8.into());
+        let mut future = valid.clone();
+        future[0] = 8;
+        let mut wrong_group = valid.clone();
+        wrong_group[4] ^= 1;
+        let mut trailing = valid.clone();
+        trailing.push(0);
+        for raw in [future, wrong_group, valid[..12].to_vec(), trailing] {
+            assert!(
+                broadcast_raw_transaction_isolated(&server.url, WalletNetwork::Main, &raw)
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(server.count("/GetLightdInfo"), 0);
+        assert_eq!(server.count("/SendTransaction"), 0);
+        broadcast_raw_transaction_isolated(&server.url, WalletNetwork::Main, &valid)
+            .await
+            .unwrap();
+        assert_eq!(server.count("/SendTransaction"), 1);
+    }
+
+    #[tokio::test]
+    async fn branch_change_stops_submission_on_the_broadcast_route() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        let raw = v5_payment(0x12345678);
+        assert!(
+            broadcast_raw_transaction_isolated(&server.url, WalletNetwork::Main, &raw)
+                .await
+                .is_err()
+        );
+        assert_eq!(server.count("/GetLightdInfo"), 1);
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
+    #[tokio::test]
+    async fn migration_records_only_after_branch_check_and_before_submission() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let server = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        let raw = v5_payment(0x12345678);
+        let policy = MigrationBroadcastPolicy::FOREGROUND;
+        let submit = |bytes, mark: fn() -> Result<(), String>| {
+            submit_migration_transaction(&server.url, WalletNetwork::Main, bytes, policy, mark)
+        };
+        let failed = submit(&raw, || panic!("recorded an unsubmitted transaction"))
+            .await
+            .unwrap();
+        assert!(
+            matches!(failed, MigrationSubmission::BranchChanged(ref e) if e.contains("Check branch"))
+        );
+        let valid = v5_payment(consensus::BranchId::Nu8.into());
+        let blocked = submit(&valid, || Err("cannot record attempt".into())).await;
+        assert_eq!(blocked.err().as_deref(), Some("cannot record attempt"));
+        assert_eq!(server.count("/SendTransaction"), 0);
+        let result =
+            submit_migration_transaction(&server.url, WalletNetwork::Main, &valid, policy, || {
+                assert_eq!(server.count("/GetLightdInfo"), 3);
+                assert_eq!(server.count("/SendTransaction"), 0);
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(matches!(result, MigrationSubmission::Accepted));
+        assert_eq!(server.count("/SendTransaction"), 1);
+    }
+
+    /// A route that cannot be reached says nothing about the signed bytes,
+    /// so the run retries them.
+    #[tokio::test]
+    async fn migration_route_failure_keeps_the_signed_bytes() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+        let raw = v5_payment(consensus::BranchId::Nu8.into());
+        let result = submit_migration_transaction(
+            &url,
+            WalletNetwork::Main,
+            &raw,
+            MigrationBroadcastPolicy::FOREGROUND,
+            || panic!("recorded an unsubmitted transaction"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::Failed(_)));
+    }
+
+    #[tokio::test]
+    async fn migration_keeps_the_schedule_when_the_server_is_behind_or_catches_up() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let network = WalletNetwork::Main;
+        let signed = v5_payment(consensus::BranchId::Nu8.into());
+        let lagging = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_684_990).await;
+        let result = submit_migration_transaction(
+            &lagging.url,
+            network,
+            &signed,
+            MigrationBroadcastPolicy::FOREGROUND,
+            || panic!("recorded an attempt on the wrong branch"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::BranchChanged(_)));
+        assert_eq!(
+            confirmed_migration_branch_change(&lagging.url, network, 3_685_010, &signed).await,
+            None
+        );
+        assert_eq!(lagging.count("/SendTransaction"), 0);
+
+        let current = sync_engine::test_lwd::CapturingLwd::start_for_broadcast(3_685_010).await;
+        assert_eq!(
+            confirmed_migration_branch_change(&current.url, network, 3_685_010, &signed).await,
+            None
+        );
+        let old = v5_payment(consensus::BranchId::Nu7.into());
+        assert_eq!(
+            confirmed_migration_branch_change(&current.url, network, 3_684_990, &old).await,
+            Some(3_685_010)
+        );
+        assert_eq!(current.count("/SendTransaction"), 0);
+    }
+
+    #[test]
+    fn cancelled_scheduled_broadcast_reports_the_stop() {
+        let scheduled = super::super::migration::PHASE_BROADCAST_SCHEDULED;
+        for more_scheduled in [false, true] {
+            assert_eq!(
+                scheduled_broadcast_message(true, more_scheduled, scheduled),
+                MIGRATION_BROADCAST_STOPPED
+            );
+        }
+        assert_eq!(
+            scheduled_broadcast_message(false, true, scheduled),
+            "Due migration transactions were submitted. More are scheduled."
+        );
+        assert_eq!(
+            scheduled_broadcast_message(false, false, scheduled),
+            "Due migration transactions were submitted. More proofs remain to prepare."
+        );
+    }
+
+    #[tokio::test]
+    async fn migration_cancellation_during_branch_lookup_skips_attempt_and_submission() {
+        let _route = network_privacy::test_route_policy::lock_route_policy();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let server =
+            sync_engine::test_lwd::CapturingLwd::start_with(vec![], 3_685_010, move |rpc| {
+                if rpc.ends_with("/GetLightdInfo") {
+                    flag.store(true, Ordering::SeqCst);
+                }
+            })
+            .await;
+        let raw = v5_payment(consensus::BranchId::Nu8.into());
+        let result = submit_migration_transaction(
+            &server.url,
+            WalletNetwork::Main,
+            &raw,
+            MigrationBroadcastPolicy::background_preparation(&stop),
+            || panic!("attempt after cancellation"),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(result, MigrationSubmission::Cancelled));
+        assert_eq!(server.count("/GetLightdInfo"), 1);
+        assert_eq!(server.count("/SendTransaction"), 0);
+    }
+
     #[tokio::test]
     async fn shielding_seed_loading_follows_tip_and_skips_invalid_tip() {
         let _route = network_privacy::test_route_policy::lock_route_policy();
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("wallet.db");
-        // With NU8 scheduled, shielding reads the tip without probing upgrade metadata.
+        // A valid tip must be checked against the branch before loading the seed.
         for tip in [3_000_000, u64::from(u32::MAX) + 1] {
             let server =
                 sync_engine::test_lwd::CapturingLwd::start_with(Vec::new(), tip, |_| {}).await;
@@ -8147,7 +8492,7 @@ mod tip_request_scope_tests {
             assert!(result.is_err());
             assert_eq!(loaded.get(), tip <= u64::from(u32::MAX));
             assert_eq!(server.count("/GetLatestBlock"), 1);
-            assert_eq!(server.count("/GetLightdInfo"), 0);
+            assert_eq!(server.count("/GetLightdInfo"), usize::from(loaded.get()));
             assert_eq!(server.count("/SendTransaction"), 0);
         }
     }
