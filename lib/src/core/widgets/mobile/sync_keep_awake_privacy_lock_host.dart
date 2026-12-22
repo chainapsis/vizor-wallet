@@ -430,13 +430,8 @@ class _SyncKeepAwakeStatusScreen extends ConsumerWidget {
         body: l10n.syncPaymentWarning,
         success: false,
       ),
-      SyncKeepAwakePrivacyLockMode.checking => _SyncKeepAwakeStatusLockup(
-        iconName: AppIcons.shieldKeyhole,
-        iconKey: const ValueKey('sync_keep_awake_privacy_checking'),
-        title: l10n.syncCheckingBalance,
-        body: l10n.lockUnlockToContinue,
-        success: false,
-      ),
+      SyncKeepAwakePrivacyLockMode.checking =>
+        const _SyncKeepAwakeBalanceCheck(),
       SyncKeepAwakePrivacyLockMode.interrupted => _SyncKeepAwakeStatusLockup(
         iconName: AppIcons.warning,
         iconKey: const ValueKey('sync_keep_awake_privacy_interrupted_warning'),
@@ -597,7 +592,6 @@ class _SyncKeepAwakeLayoutSpec {
   factory _SyncKeepAwakeLayoutSpec.forMode(SyncKeepAwakePrivacyLockMode mode) {
     if (mode == SyncKeepAwakePrivacyLockMode.done ||
         mode == SyncKeepAwakePrivacyLockMode.partial ||
-        mode == SyncKeepAwakePrivacyLockMode.checking ||
         mode == SyncKeepAwakePrivacyLockMode.interrupted) {
       return const _SyncKeepAwakeLayoutSpec(
         logoToMainGap: SyncKeepAwakePrivacyLockScreen._logoToDoneStatusGap,
@@ -932,6 +926,90 @@ class _SyncKeepAwakeStatusLockup extends StatelessWidget {
   }
 }
 
+/// Payment discovery has no percentage. Rotate just the painted ticks so
+/// the label stays still and the scan's layout survives the transition.
+class _SyncKeepAwakeBalanceCheck extends StatefulWidget {
+  const _SyncKeepAwakeBalanceCheck();
+
+  @override
+  State<_SyncKeepAwakeBalanceCheck> createState() =>
+      _SyncKeepAwakeBalanceCheckState();
+}
+
+class _SyncKeepAwakeBalanceCheckState extends State<_SyncKeepAwakeBalanceCheck>
+    with SingleTickerProviderStateMixin {
+  late final _turns = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2100),
+    value: 1 / 6,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _turns.stop();
+    } else if (!_turns.isAnimating) {
+      _turns.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _turns.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = AppTypography.displayLarge.copyWith(
+      color: colors.text.accent,
+    );
+    final em = MediaQuery.textScalerOf(context).scale(style.fontSize!);
+    return SizedBox.square(
+      dimension: SyncKeepAwakePrivacyLockScreen._ringSize,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: RotationTransition(
+              key: const ValueKey('sync_keep_awake_privacy_checking'),
+              turns: _turns,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: _SyncKeepAwakeSegmentedRingPainter(
+                    progress: null,
+                    trackColor: colors.background.raised,
+                    progressColor: colors.sync.lightSuccess,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Keep the same line breaks as text scales. The corners of this
+          // box stay inside the longest ticks (inner radius ~121).
+          SizedBox(
+            width: 206,
+            height: 108,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 4.5 * em),
+                child: Text(
+                  context.l10n.syncCheckingBalance,
+                  textAlign: TextAlign.center,
+                  style: style,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SyncKeepAwakeProgressLockup extends StatelessWidget {
   const _SyncKeepAwakeProgressLockup({required this.progress, this.slowdown});
 
@@ -1073,7 +1151,8 @@ class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
     required this.progressColor,
   });
 
-  final double progress;
+  /// A null progress paints a fixed fading arc for the rotating balance check.
+  final double? progress;
   final Color trackColor;
   final Color progressColor;
 
@@ -1083,11 +1162,13 @@ class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
     const progressTickLength = 28.0;
     const trackTickLength = 16.0;
     const strokeWidth = 2.5;
-    final clampedProgress = progress.clamp(0.0, 1.0).toDouble();
+    final clampedProgress = progress?.clamp(0.0, 1.0).toDouble();
     final center = Offset(size.width / 2, size.height / 2);
     final tickCenterRadius =
         (size.shortestSide / 2) - (progressTickLength / 2) - 1;
-    final scaledProgress = segmentCount * clampedProgress;
+    final scaledProgress = clampedProgress == null
+        ? null
+        : segmentCount * clampedProgress;
     final trackPaint = Paint()
       ..color = trackColor
       ..strokeWidth = strokeWidth
@@ -1096,7 +1177,9 @@ class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
     for (var index = 0; index < segmentCount; index++) {
       final angle = (-math.pi / 2) + (math.pi * 2 * index / segmentCount);
       final direction = Offset(math.cos(angle), math.sin(angle));
-      final segmentFill = (scaledProgress - index).clamp(0.0, 1.0).toDouble();
+      final segmentFill = scaledProgress == null
+          ? _sweepFill((segmentCount - index) % segmentCount)
+          : (scaledProgress - index).clamp(0.0, 1.0).toDouble();
       final tickLength =
           trackTickLength +
           ((progressTickLength - trackTickLength) * segmentFill);
@@ -1108,6 +1191,13 @@ class _SyncKeepAwakeSegmentedRingPainter extends CustomPainter {
 
       canvas.drawLine(inner, outer, paint);
     }
+  }
+
+  // The brightest tick sits at 12 o'clock with a fading trail behind it.
+  static double _sweepFill(int distance) {
+    const trailTicks = 38;
+    if (distance >= trailTicks) return 0;
+    return math.pow(1 - distance / trailTicks, 1.25).toDouble();
   }
 
   @override

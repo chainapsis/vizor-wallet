@@ -32,8 +32,11 @@ import 'package:zcash_wallet/src/providers/sync_scan_slowdown_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_short_catch_up_provider.dart';
 import 'package:zcash_wallet/src/services/biometric_unlock.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
+import 'package:zcash_wallet/src/core/l10n/locale_typography.dart';
 
 import '../../fakes/fake_sync_notifier.dart';
+import '../../support/app_test_fonts.dart';
 
 class _FakeSecurityNotifier extends AppSecurityNotifier {
   _FakeSecurityNotifier({this.confirmResult = true});
@@ -330,13 +333,118 @@ void main() {
     },
   );
 
-  setUpAll(() async {
-    final loader = FontLoader('Geist')
-      ..addFont(rootBundle.load('assets/fonts/Geist-Regular.ttf'))
-      ..addFont(rootBundle.load('assets/fonts/Geist-Medium.ttf'))
-      ..addFont(rootBundle.load('assets/fonts/Geist-SemiBold.ttf'));
-    await loader.load();
+  setUpAll(loadAppTestFonts);
+
+  testWidgets('balance checks keep the scan ring until the result arrives', (
+    tester,
+  ) async {
+    _setMobileViewport(tester);
+    final notifier = FakeSyncNotifier(
+      _sync(lastSyncStartedAt: DateTime.utc(2026, 10, 12)),
+    );
+    await tester.pumpWidget(_app(syncNotifier: notifier));
+    await _settleInitialSync(tester);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    final ring = _ringRect(tester);
+    final unlock = find.byKey(
+      const ValueKey('sync_keep_awake_privacy_unlock_button'),
+    );
+    final button = tester.getRect(unlock);
+    expect(find.text('25%'), findsOneWidget);
+
+    SyncState atTip(rust_sync.PaymentCheck? check) => SyncState(
+      percentage: 1,
+      isSyncComplete: true,
+      scannedHeight: 200,
+      chainTipHeight: 200,
+      swapCheck: check,
+    );
+
+    notifier.emit(atTip(rust_sync.PaymentCheck.checking));
+    await tester.pump();
+    // Compare the unrotated bounds, not the painter's transformed corners.
+    expect(tester.getRect(_checkingRing), ring);
+    expect(tester.getRect(unlock), button);
+    expect(tester.getCenter(find.text('Checking balance…')), ring.center);
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.text('Unlock to continue'), findsNothing);
+    expect(_findAppIcon(AppIcons.shieldKeyhole), findsNothing);
+    expect(find.text('Unlock Vizor'), findsOneWidget);
+
+    notifier.emit(atTip(rust_sync.PaymentCheck.failed));
+    await tester.pumpAndSettle();
+    expect(find.text('Partially synced'), findsOneWidget);
+    expect(find.text('Checking balance…'), findsNothing);
+    notifier.emit(atTip(null));
+    await tester.pumpAndSettle();
+    expect(find.text('Sync Complete'), findsOneWidget);
   });
+
+  testWidgets('balance check rotation follows Reduce Motion while locked', (
+    tester,
+  ) async {
+    _setMobileViewport(tester);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      _privacyScreenApp(mode: SyncKeepAwakePrivacyLockMode.checking),
+    );
+    await _settleInitialSync(tester);
+    final turns = tester.widget<RotationTransition>(_checkingRing).turns;
+    final start = turns.value;
+    await tester.pump(const Duration(milliseconds: 525));
+    expect(turns.value, closeTo(start + 0.25, 0.001));
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pump();
+    final frozen = turns.value;
+    await tester.pump(const Duration(milliseconds: 525));
+    expect(turns.value, frozen);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 525));
+    expect(turns.value, isNot(frozen));
+    await tester.tap(find.text('Unlock Vizor'));
+    await tester.pumpAndSettle();
+    expect(find.text('Checking balance…'), findsOneWidget);
+    expect(find.text('Unlock to continue'), findsOneWidget);
+  });
+
+  testWidgets(
+    'large translated balance labels fit inside the compact lock ring',
+    (tester) async {
+      _setMobileViewport(tester, size: const Size(320, 568));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final locale in appSupportedLocales()) {
+        await tester.pumpWidget(
+          _privacyScreenApp(
+            mode: SyncKeepAwakePrivacyLockMode.checking,
+            locale: locale,
+          ),
+        );
+        await _settleInitialSync(tester);
+        final context = tester.element(_checkingRing);
+        expect(Localizations.localeOf(context), locale);
+        final rect = tester.getRect(
+          find.text(context.l10n.syncCheckingBalance),
+        );
+        final ring = tester.getRect(_checkingRing);
+        expect((rect.center - ring.center).distance, lessThan(0.1));
+        expect((rect.topLeft - ring.center).distance, lessThan(120));
+        expect(
+          tester
+              .getBottomRight(
+                find.byKey(
+                  const ValueKey('sync_keep_awake_privacy_unlock_button'),
+                ),
+              )
+              .dy,
+          lessThanOrEqualTo(568),
+        );
+      }
+    },
+  );
 
   testWidgets('the privacy lock reports partial sync without naming payments', (
     tester,
@@ -1848,6 +1956,7 @@ Widget _app({required FakeSyncNotifier syncNotifier, Widget? child}) {
 }
 
 Widget _privacyScreenApp({
+  Locale? locale,
   SyncKeepAwakePrivacyLockMode mode = SyncKeepAwakePrivacyLockMode.syncing,
   BiometricUnlockNotifier Function()? biometricNotifier,
 }) {
@@ -1867,7 +1976,11 @@ Widget _privacyScreenApp({
     ],
     child: MaterialApp(
       localizationsDelegates: appLocalizationsDelegates,
-      builder: (_, child) => AppTheme(data: AppThemeData.light, child: child!),
+      locale: locale,
+      supportedLocales: appSupportedLocales(),
+      builder: (_, child) => LocaleTypography(
+        child: AppTheme(data: AppThemeData.light, child: child!),
+      ),
       home: SyncKeepAwakePrivacyLockScreen(mode: mode),
     ),
   );
@@ -2018,6 +2131,9 @@ SyncState _sync({
     lastSyncStartedAt: lastSyncStartedAt,
   );
 }
+
+Finder get _checkingRing =>
+    find.byKey(const ValueKey('sync_keep_awake_privacy_checking'));
 
 Rect _ringRect(WidgetTester tester) => tester.getRect(
   find.byWidgetPredicate(
