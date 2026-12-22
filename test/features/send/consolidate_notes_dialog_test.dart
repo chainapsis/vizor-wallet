@@ -247,10 +247,12 @@ void main() {
       expect(discarded, [BigInt.from(77), BigInt.from(88)]);
     });
 
-    testWidgets('surfaces broadcast rejection and partial failure error states', (tester) async {
+    testWidgets('pauses on rejected broadcasts and distinguishes partial failures', (tester) async {
       var rejCalls = 0;
+      ConsolidateNotesModalOutcome? pending;
       await _pumpDialog(
         tester,
+        onClose: (value) => pending = value,
         service: _service(
           loadStatus: ({required accountUuid, int? requiredActionReduction}) async => _status(batchesNeededCount: 3),
           executeSoftwareBatch: ({required accountUuid, priorPendingOutputsCount = 0, targetNotesMax}) async {
@@ -264,9 +266,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('consolidate_confirm_button')));
       await tester.pumpAndSettle();
       expect(rejCalls, 1);
-      expect(find.text('Consolidation failed'), findsOneWidget);
-      expect(find.textContaining('rejected'), findsOneWidget);
-      expect(find.textContaining('will retry automatically'), findsNothing);
+      expect(find.text('Consolidation paused'), findsOneWidget);
+      expect(find.textContaining('will retry automatically'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('consolidate_back_to_send_button')));
+      await tester.pump();
+      expect(pending, ConsolidateNotesModalOutcome.pendingBroadcast);
 
       var partCalls = 0;
       ConsolidateNotesModalOutcome? outcome;

@@ -15409,7 +15409,7 @@ abstract class AppLocalizations {
   /// Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.
   ///
   /// In en, this message translates to:
-  /// **'Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, but the latest broadcast could not be confirmed. Consolidation paused so no further transactions are queued.'**
+  /// **'Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.'**
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount);
 
   /// Completion summary in the note consolidation modal when the user stopped consolidation early after completing at least one batch.
@@ -15455,12 +15455,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No eligible notes are left to consolidate right now.'**
   String get sendConsolidateErrorNoEligibleNotes;
-
-  /// Error shown when the network rejects a note consolidation transaction.
-  ///
-  /// In en, this message translates to:
-  /// **'A consolidation transaction was rejected by the network. Sync your wallet and try again.'**
-  String get sendConsolidateErrorRejected;
 
   /// Dismissal button label in the note consolidation modal when no consolidation action is available.
   ///
@@ -15513,7 +15507,7 @@ abstract class AppLocalizations {
   /// Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation.
   ///
   /// In en, this message translates to:
-  /// **'Check your connection and wait for sync to confirm or retry the pending transaction.'**
+  /// **'The wallet will retry automatically. Check Activity before starting another consolidation.'**
   String get sendConsolidatePendingGuidance;
 
   /// Progress label in the note consolidation modal showing which batch is currently running.

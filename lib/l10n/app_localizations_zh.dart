@@ -8701,7 +8701,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sendConsolidateDonePendingBroadcast(int notesCount, int txCount) {
-    return '已通过 $txCount 笔交易合并 $notesCount 条笔记，但最新一笔交易广播未能确认。已暂停合并，以免继续排队发送交易。';
+    return '已为 $notesCount 条笔记创建 $txCount 笔交易。最后一笔交易仍在等待处理，合并已暂停。';
   }
 
   @override
@@ -8736,9 +8736,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendConsolidateErrorNoEligibleNotes => '当前没有可合并的笔记。';
 
   @override
-  String get sendConsolidateErrorRejected => '网络拒绝了一笔合并交易。请同步钱包后再试。';
-
-  @override
   String get sendConsolidateGotIt => '知道了';
 
   @override
@@ -8770,7 +8767,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sendConsolidatePendingGuidance => '请检查网络连接，等待同步确认或重试处理中的交易。';
+  String get sendConsolidatePendingGuidance => '钱包会自动重试。再次合并前，请先查看活动记录。';
 
   @override
   String sendConsolidateProgressBatch(int current, int total) {

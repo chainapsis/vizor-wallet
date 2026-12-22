@@ -12020,7 +12020,7 @@
   "@sendConsolidateDoneNoneNeeded": {
     "description": "Completion summary in the note consolidation modal when no batches were needed."
   },
-  "sendConsolidateDonePendingBroadcast": "Consolidated {notesCount, plural, =1{1 note} other{{notesCount} notes}} in {txCount, plural, =1{1 transaction} other{{txCount} transactions}}, but the latest broadcast could not be confirmed. Consolidation paused so no further transactions are queued.",
+  "sendConsolidateDonePendingBroadcast": "Created {txCount, plural, =1{1 transaction} other{{txCount} transactions}} for {notesCount, plural, =1{1 note} other{{notesCount} notes}}. Consolidation paused while the last transaction is pending.",
   "@sendConsolidateDonePendingBroadcast": {
     "description": "Completion summary in the note consolidation modal when the latest batch broadcast had an uncertain status and consolidation paused.",
     "placeholders": {
@@ -12086,10 +12086,6 @@
   "@sendConsolidateErrorNoEligibleNotes": {
     "description": "Error shown when a consolidation attempt finds no eligible notes left to combine."
   },
-  "sendConsolidateErrorRejected": "A consolidation transaction was rejected by the network. Sync your wallet and try again.",
-  "@sendConsolidateErrorRejected": {
-    "description": "Error shown when the network rejects a note consolidation transaction."
-  },
   "sendConsolidateGotIt": "Got it",
   "@sendConsolidateGotIt": {
     "description": "Dismissal button label in the note consolidation modal when no consolidation action is available."
@@ -12138,7 +12134,7 @@
       }
     }
   },
-  "sendConsolidatePendingGuidance": "Check your connection and wait for sync to confirm or retry the pending transaction.",
+  "sendConsolidatePendingGuidance": "The wallet will retry automatically. Check Activity before starting another consolidation.",
   "@sendConsolidatePendingGuidance": {
     "description": "Secondary guidance in the note consolidation modal when a batch broadcast is pending confirmation."
   },

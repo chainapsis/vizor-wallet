@@ -1402,6 +1402,17 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
     }
 
     if (!mounted) return;
+    if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+      setState(() {
+        _txLimitExceeded = null;
+        _isMaxMode = false;
+        _maxQuote = null;
+        _isResolvingMax = false;
+        _amountError = null;
+        _error = context.l10n.sendConsolidatePendingGuidance;
+      });
+      return;
+    }
     if (outcome == ConsolidateNotesModalOutcome.completed) {
       if (_isMaxMode) {
         // Do not immediately recompute Send Max against the temporarily

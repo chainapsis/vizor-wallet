@@ -160,7 +160,7 @@ void main() {
       expect((batchCalls, res.succeeded, res.stoppedEarly, res.completedBatches, refreshCalls), (1, true, true, 1, 1));
     });
 
-    test('halts immediately on broadcast rejection without auto-retry and stops on uncertain broadcast', () async {
+    test('retains the signed batch and pauses after rejection or uncertain broadcast', () async {
       var rejCalls = 0;
       final rejPhases = <NoteConsolidationPhase>[];
       final rej = await _service(
@@ -171,9 +171,9 @@ void main() {
         },
       ).runSoftwareConsolidation(l10n: testL10n, accountUuid: 'acct-1', onProgress: (p) => rejPhases.add(p.phase));
       expect((rejCalls, rej.succeeded, rej.completedBatches, rej.hasPendingBroadcast, rejPhases.last),
-          (1, false, 0, false, NoteConsolidationPhase.failed));
-      expect(rej.errorMessage, contains('rejected'));
-      expect(rej.errorMessage!.toLowerCase(), isNot(contains('retry automatically')));
+          (1, true, 1, true, NoteConsolidationPhase.stopped));
+      expect(rej.txids, ['tx-rej']);
+      expect(rej.errorMessage, isNull);
 
       var unkCalls = 0;
       final unkPhases = <NoteConsolidationPhase>[];

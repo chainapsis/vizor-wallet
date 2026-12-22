@@ -110,12 +110,25 @@ class PendingActivityEvidenceController
     extends Notifier<PendingActivityEvidence> {
   Timer? _timer;
   late DateTime Function() _clock;
+  int _session = 0;
 
   @override
   PendingActivityEvidence build() {
+    _session++;
     _clock = ref.watch(activityEtaClockProvider);
     ref.onDispose(() => _timer?.cancel());
     return PendingActivityEvidence(now: _clock());
+  }
+
+  /// Capture before submitting. A response that arrives after lock or
+  /// account removal cannot restore the discarded session's transaction IDs.
+  void Function(String) broadcastObserver(String accountUuid) {
+    final session = _session;
+    return (txid) {
+      if (session == _session && ref.mounted) {
+        observe(accountUuid: accountUuid, txids: [txid]);
+      }
+    };
   }
 
   void observe({required String accountUuid, required Iterable<String> txids}) {
@@ -195,6 +208,7 @@ class PendingActivityEvidenceController
   }
 
   void clear() {
+    _session++;
     _timer?.cancel();
     _timer = null;
     state = PendingActivityEvidence(

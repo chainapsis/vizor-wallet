@@ -26,6 +26,20 @@ class _Accounts extends AccountNotifier {
 void main() {
   final started = DateTime.utc(2026, 10, 6);
 
+  test('late broadcast cannot restore cleared Activity evidence', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final evidence = container.read(pendingActivityEvidenceProvider.notifier);
+    final lateResponse = evidence.broadcastObserver('a');
+    evidence.clear();
+    evidence.broadcastObserver('a')('current');
+    lateResponse('old');
+    expect(
+      container.read(pendingActivityEvidenceProvider).observedAt.keys,
+      [('a', 'current')],
+    );
+  });
+
   test('resume and repeated focus retain original freshness deadline', () {
     var now = started;
     final container = ProviderContainer(

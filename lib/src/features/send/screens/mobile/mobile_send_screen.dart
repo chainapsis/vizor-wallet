@@ -2268,6 +2268,20 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         }
         return;
       }
+      if (outcome == ConsolidateNotesModalOutcome.pendingBroadcast) {
+        setState(() {
+          _txLimitExceeded = null;
+          _isMaxMode = false;
+          _maxQuote = null;
+          _isResolvingMax = false;
+          _amountError = null;
+          _reviewFeeQuote = null;
+          _feeZatoshi = null;
+          _reviewFeeNotice = l10n.sendConsolidatePendingGuidance;
+          _error = null;
+        });
+        return;
+      }
       if (outcome == ConsolidateNotesModalOutcome.completed) {
         if (_isMaxMode) {
           // Do not immediately recompute Send Max against the temporarily

@@ -11,6 +11,7 @@ import '../../../core/storage/linux_secret_operation_guard.dart';
 import '../../../core/storage/wallet_paths.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -28,7 +29,7 @@ const kNoteConsolidationMaxBatchesCap = 32;
 /// before they can be spent in a fresh send proposal.
 const kNoteConsolidationConfirmations = 2;
 
-/// Progress for a single blocked mobile payment. Every submitted batch
+/// Progress for a single blocked payment. Every submitted batch
 /// replaces its inputs with one output, initially excluded by the wallet.
 class HardwareConsolidationProgress {
   const HardwareConsolidationProgress({
@@ -418,6 +419,9 @@ class NoteConsolidationService {
                 secretGuard.check();
                 final endpoint = ref.read(rpcEndpointFailoverProvider).current;
 
+                final observeBroadcast = ref
+                    .read(pendingActivityEvidenceProvider.notifier)
+                    .broadcastObserver(accountUuid);
                 late final rust_sync.ConsolidationBatchResult result;
                 if (Platform.isMacOS && !secretGuard.enabled) {
                   final password = ref
@@ -463,8 +467,13 @@ class NoteConsolidationService {
                   result = await resultFuture;
                 }
 
-                if (result.status != 'broadcasted' &&
-                    result.broadcastFailureKind != 'rejected' &&
+                if (!ref.mounted ||
+                    ref.read(appSecurityProvider).requiresUnlock) {
+                  return result;
+                }
+                if (result.status == 'broadcasted') {
+                  observeBroadcast(result.txid);
+                } else if (result.broadcastFailureKind != 'rejected' &&
                     result.message != null) {
                   final switched = await ref
                       .read(rpcEndpointFailoverProvider.notifier)
@@ -640,36 +649,8 @@ class NoteConsolidationService {
         }
 
         if (result.status != 'broadcasted') {
-          if (result.broadcastFailureKind == 'rejected') {
-            await _refreshAfterSend();
-            final rawMessage = result.message ?? '';
-            final txLimit = parseTxLimitExceededError(rawMessage);
-            final errorMessage = txLimit != null
-                ? friendlyTxLimitExceededMessage(l10n, txLimit)
-                : l10n.sendConsolidateErrorRejected;
-            onProgress?.call(
-              NoteConsolidationProgress(
-                phase: NoteConsolidationPhase.failed,
-                completedBatches: completed,
-                totalBatches: batchCap,
-                inputsConsolidated: inputsConsolidated,
-                txids: List<String>.unmodifiable(txids),
-                errorMessage: errorMessage,
-                hasPendingBroadcast: false,
-              ),
-            );
-            return NoteConsolidationRunResult(
-              completedBatches: completed,
-              totalBatches: batchCap,
-              inputsConsolidated: inputsConsolidated,
-              txids: List<String>.unmodifiable(txids),
-              hasPendingBroadcast: false,
-              errorMessage: errorMessage,
-            );
-          }
-
-          // Uncertain / pending broadcast: preserve progress and stop
-          // immediately rather than stacking additional unconfirmed batches.
+          // Like Send, a stored TX survives a server rejection. Sync may
+          // resubmit it, so keep its ID and stop before the next batch.
           completed += 1;
           inputsConsolidated += result.inputsConsolidatedCount;
           final trimmedTxid = result.txid.trim();

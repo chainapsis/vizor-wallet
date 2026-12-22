@@ -27,6 +27,7 @@ import '../services/send_flow.dart' show newSendFlowId;
 enum ConsolidateNotesModalOutcome {
   cancelled,
   requote,
+  pendingBroadcast,
   completed,
   handedOffToHardware,
 }
@@ -522,7 +523,9 @@ class _ConsolidateNotesDialogState
 
   void _handleClose() {
     if (!_canDismiss) return;
-    final outcome = _completedBatches > 0
+    final outcome = _hasPendingBroadcast
+        ? ConsolidateNotesModalOutcome.pendingBroadcast
+        : _completedBatches > 0
         ? ConsolidateNotesModalOutcome.completed
         : ConsolidateNotesModalOutcome.cancelled;
     widget.onClose(outcome);
