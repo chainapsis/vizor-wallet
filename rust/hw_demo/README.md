@@ -33,16 +33,16 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The whole flow with a ForgeBox ran on an iPhone on 2026-12-21: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio, because the prover gains nothing past 4 to 8 threads and the Mac's many cores don't help. These are release builds, with one run on the phone and one of the headless test on the idle Mac at each thread count (`RAYON_NUM_THREADS`):
+The whole flow with a ForgeBox ran on an iPhone on 2026-12-21: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is 17 to 36% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
-| Step | iPhone | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
-| --- | --- | --- | --- | --- |
-| Key switch validity proof, 2x2: prove, verify | 157 ms, 27 ms | 278 ms, 39 ms | 164 ms, 29 ms | 276 ms, 35 ms |
-| Payment proof, 2x2: prove, verify | 787 ms, 190 ms | 1.05 s, 310 ms | 828 ms, 189 ms | 915 ms, 174 ms |
-| Alice's proof, 5x5: prove, verify | 323 ms, 56 ms | 680 ms, 97 ms | 415 ms, 70 ms | 493 ms, 75 ms |
-| Payment proof, 5x5: prove, verify | 935 ms, 230 ms | 1.30 s, 362 ms | 882 ms, 225 ms | 1.05 s, 233 ms |
+| Step | iPhone, 1 thread | iPhone, all cores | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
+| --- | --- | --- | --- | --- | --- |
+| Key switch validity proof, 2x2 | 204 ms, 29 ms | 157 ms, 27 ms | 278 ms, 39 ms | 164 ms, 29 ms | 276 ms, 35 ms |
+| Payment proof, 2x2 | 833 ms, 231 ms | 787 ms, 190 ms | 1.05 s, 310 ms | 828 ms, 189 ms | 915 ms, 174 ms |
+| Payment proof, 5x5 | 1.01 s, 269 ms | 935 ms, 230 ms | 1.30 s, 362 ms | 882 ms, 225 ms | 1.05 s, 233 ms |
+| Alice's proof, 5x5 | 580 ms, 72 ms | 343 ms, 56 ms | 680 ms, 97 ms | 415 ms, 70 ms | 493 ms, 75 ms |
 
-The app uses every core, so on the Mac it runs at the last column. One iPhone core is also a little faster: Alice's 5x5 proof took it 604 ms on one thread, against 680 to 770 ms on the Mac. The build isn't the reason, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
+These are release builds. The phone's times are single runs, except Alice's, which are medians of two and four. The Mac's are one run of the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan with the frames it read. The first includes the time to pick up the phone and open the scanner.
 
