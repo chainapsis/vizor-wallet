@@ -12,8 +12,8 @@ import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
-import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_rpc_client.dart';
 
 // End-to-end regtest coverage for the ZIP-321 payment-URI feature: opening a
 // `zcash:<address>?amount=...` link must raise the payment-request card over
@@ -24,20 +24,11 @@ import 'support/desktop_onboarding_flow.dart';
 // implement), so this exercises the Dart consumer + ZIP-321 parser + send flow
 // against the live regtest network with funds actually moving.
 
+const _rpc = RegtestRpcClient(log: _log);
 const _network = String.fromEnvironment(
   'ZCASH_E2E_NETWORK',
   defaultValue: 'regtest',
 );
-const _lightwalletdUrl = String.fromEnvironment(
-  'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
-);
-const _zcashdRpcUrl = String.fromEnvironment(
-  'ZCASH_E2E_ZCASHD_RPC_URL',
-  defaultValue: 'http://127.0.0.1:18232',
-);
-const _zcashdRpcUser = 'zcash';
-const _zcashdRpcPassword = 'zcash';
 const _accountsKey = 'zcash_accounts';
 const _paymentUriChannel = 'com.zcash.wallet/payment_uri';
 const _firstMnemonic =
@@ -114,7 +105,7 @@ Future<void> runRegtestPaymentUriSendTest(
   );
   _log('second account observed the incoming payment-URI transaction');
 
-  await _mineRegtestBlocks(10);
+  await _rpc.mine(10);
 
   await _openWallet(tester);
   await _waitForBalance(
@@ -285,70 +276,6 @@ Future<String> _copyActiveShieldedAddress(WidgetTester tester) async {
     fail('Shielded address was not copied to the clipboard.');
   }
   return address;
-}
-
-Future<void> _mineRegtestBlocks(int blocks) async {
-  _log('mining $blocks regtest blocks');
-
-  final before = await _zcashdRpc<int>('getblockcount');
-  await _zcashdRpc<List<Object?>>('generate', [blocks]);
-  final targetHeight = before + blocks;
-  final deadline = DateTime.now().add(const Duration(seconds: 30));
-
-  while (DateTime.now().isBefore(deadline)) {
-    final lightwalletdHeight = await rust_wallet.getLatestBlockHeight(
-      network: 'regtest',
-      lightwalletdUrl: _lightwalletdUrl,
-    );
-    if (lightwalletdHeight.toInt() >= targetHeight) {
-      _log('lightwalletd reached mined height $targetHeight');
-      return;
-    }
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
-
-  throw StateError('Timed out waiting for lightwalletd height $targetHeight.');
-}
-
-Future<T> _zcashdRpc<T>(
-  String method, [
-  List<Object?> params = const [],
-]) async {
-  final client = HttpClient();
-  try {
-    final request = await client.postUrl(Uri.parse(_zcashdRpcUrl));
-    final credentials = base64Encode(
-      utf8.encode('$_zcashdRpcUser:$_zcashdRpcPassword'),
-    );
-    request.headers
-      ..set(HttpHeaders.authorizationHeader, 'Basic $credentials')
-      ..contentType = ContentType.json;
-    request.write(
-      jsonEncode({
-        'jsonrpc': '1.0',
-        'id': 'regtest-e2e',
-        'method': method,
-        'params': params,
-      }),
-    );
-
-    final response = await request.close();
-    final body = await utf8.decoder.bind(response).join();
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'zcashd RPC $method failed: HTTP ${response.statusCode}',
-      );
-    }
-
-    final decoded = jsonDecode(body) as Map<String, Object?>;
-    final error = decoded['error'];
-    if (error != null) {
-      throw StateError('zcashd RPC $method failed: $error');
-    }
-    return decoded['result'] as T;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<void> _openWallet(WidgetTester tester) async {

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -15,8 +14,10 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_activity_flow.dart';
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_rpc_client.dart';
 
 final _network = kZcashDefaultNetworkName;
+const _rpc = RegtestRpcClient(log: _log, driverUrl: _driverUrl);
 const _driverUrl = String.fromEnvironment(
   'ZCASH_E2E_DRIVER_URL',
   defaultValue: 'http://127.0.0.1:39067',
@@ -223,7 +224,7 @@ Future<void> runRegtestMempoolReceiveHistorySteadyTest(
     timeout: const Duration(minutes: 4),
   );
 
-  await _mineRegtestBlocks(10);
+  await _rpc.mineViaDriver(10);
   await _expectActivityRow(
     tester,
     const ValueKey('home_desktop_activity_row_0'),
@@ -313,7 +314,7 @@ Future<void> runRegtestMempoolDuringSyncTest(
     timeout: const Duration(minutes: 1),
   );
 
-  await _mineRegtestBlocks(10);
+  await _rpc.mineViaDriver(10);
   await _expectActivityRow(
     tester,
     const ValueKey('home_desktop_activity_row_0'),
@@ -395,7 +396,7 @@ Future<String> _fundPreparedUnmined(String address, String amount) async {
   _log(
     'requesting prepared external unmined funding of $amount $_currencyTicker to $address',
   );
-  final response = await _postDriver('/fund-unmined-prepared', {
+  final response = await _rpc.postDriver('/fund-unmined-prepared', {
     'address': address,
     'amount': amount,
   }, timeout: const Duration(minutes: 2));
@@ -411,7 +412,7 @@ Future<_ExpiringFunding> _fundExpiringUnmined(
   _log(
     'requesting expiring external unmined funding of $amount $_currencyTicker to $address',
   );
-  final response = await _postDriver('/fund-unmined-expiring', {
+  final response = await _rpc.postDriver('/fund-unmined-expiring', {
     'address': address,
     'amount': amount,
   }, timeout: const Duration(minutes: 2));
@@ -422,47 +423,12 @@ Future<_ExpiringFunding> _fundExpiringUnmined(
   return _ExpiringFunding(txid: txid, expiryHeight: expiryHeight);
 }
 
-Future<void> _mineRegtestBlocks(int blocks) async {
-  _log('requesting external mining of $blocks regtest blocks');
-  await _postDriver('/mine', {'blocks': blocks});
-}
-
 Future<void> _mineToExpiry(String txid, int expiryHeight) async {
   _log('requesting external mining to expiry height $expiryHeight for $txid');
-  await _postDriver('/mine-to-expiry', {
+  await _rpc.postDriver('/mine-to-expiry', {
     'txid': txid,
     'expiryHeight': expiryHeight,
   }, timeout: const Duration(minutes: 5));
-}
-
-Future<Map<String, Object?>> _postDriver(
-  String path,
-  Map<String, Object?> payload, {
-  Duration timeout = const Duration(minutes: 2),
-}) async {
-  final client = HttpClient();
-  try {
-    final request = await client
-        .postUrl(Uri.parse('$_driverUrl$path'))
-        .timeout(timeout);
-    final bodyBytes = utf8.encode(jsonEncode(payload));
-    request.headers.contentType = ContentType.json;
-    request.contentLength = bodyBytes.length;
-    request.add(bodyBytes);
-
-    final response = await request.close().timeout(timeout);
-    final body = await utf8.decoder.bind(response).join().timeout(timeout);
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'E2E driver $path failed: HTTP '
-        '${response.statusCode}\n$body',
-      );
-    }
-    final decoded = jsonDecode(body) as Map<String, Object?>;
-    return decoded;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<void> _openWallet(WidgetTester tester) async {

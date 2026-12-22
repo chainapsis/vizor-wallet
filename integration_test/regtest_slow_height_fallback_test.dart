@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -15,7 +14,9 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_onboarding_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
+import 'support/regtest_rpc_client.dart';
 
+const _rpc = RegtestRpcClient(driverUrl: _driverUrl);
 const _mnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
     'roast miracle ethics found child scare curve congress renew salute pig '
@@ -132,10 +133,7 @@ void main() {
 
 Future<void> _importWallet(WidgetTester tester) async {
   _log('opening import flow');
-  await _tapButton(
-    tester,
-    const ValueKey('welcome_import_wallet_button'),
-  );
+  await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
   await _tapButton(
     tester,
     const ValueKey('desktop_import_secret_passphrase_card'),
@@ -166,7 +164,6 @@ Future<void> _importWallet(WidgetTester tester) async {
     _password,
   );
   await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
 }
 
 Future<void> _configureSlowPresetPrimary() async {
@@ -180,37 +177,11 @@ Future<void> _configureSlowPresetPrimary() async {
 
 Future<void> _fundWallet(String amountZec) async {
   _log('funding $_unifiedAddress with $amountZec $_currencyTicker');
-  await _postDriver('/fund-unmined-prepared', {
+  await _rpc.postDriver('/fund-unmined-prepared', {
     'address': _unifiedAddress,
     'amount': amountZec,
   });
-  await _postDriver('/mine', {'blocks': 3});
-}
-
-Future<Map<String, dynamic>> _postDriver(
-  String path,
-  Map<String, Object> payload,
-) async {
-  final client = HttpClient();
-  try {
-    final bodyBytes = utf8.encode(jsonEncode(payload));
-    final request = await client.postUrl(Uri.parse('$_driverUrl$path'));
-    request.headers.contentType = ContentType.json;
-    request.contentLength = bodyBytes.length;
-    request.add(bodyBytes);
-    final response = await request.close();
-    final body = await utf8.decodeStream(response);
-    final decoded = jsonDecode(body) as Map<String, dynamic>;
-    if (response.statusCode != HttpStatus.ok) {
-      fail(
-        'E2E driver $path failed with status ${response.statusCode}: '
-        '${decoded['error'] ?? body}',
-      );
-    }
-    return decoded;
-  } finally {
-    client.close(force: true);
-  }
+  await _rpc.postDriver('/mine', {'blocks': 3});
 }
 
 Future<void> _cleanupE2eWalletState() async {
@@ -257,15 +228,11 @@ Future<void> _stopRustWorkForCleanup() async {
 
 Future<void> _tapButton(WidgetTester tester, Key key) async {
   final finder = find.byKey(key);
-  await _pumpUntil(
-    tester,
-    () {
-      if (!tester.any(finder)) return false;
-      final widget = tester.widget(finder);
-      return widget is! AppButton || widget.onPressed != null;
-    },
-    description: '$key button to be enabled',
-  );
+  await _pumpUntil(tester, () {
+    if (!tester.any(finder)) return false;
+    final widget = tester.widget(finder);
+    return widget is! AppButton || widget.onPressed != null;
+  }, description: '$key button to be enabled');
   await tester.ensureVisible(finder);
   await tester.pump(const Duration(milliseconds: 50));
   await tester.tap(finder);
