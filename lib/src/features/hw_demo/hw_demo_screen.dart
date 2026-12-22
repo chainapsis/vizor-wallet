@@ -68,6 +68,10 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
   DateTime _bridgeShownAt = DateTime.now();
   String? _bridgeReply;
 
+  /// How much of the Keystone's reply has been scanned, in percent. The scanner
+  /// covers the panel that shows it, and doesn't rebuild with this screen.
+  final _scanned = ValueNotifier(0);
+
   /// The panel a phone shows: wallet, Keystone, chain or log.
   int _panel = 0;
 
@@ -88,6 +92,7 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
   @override
   void dispose() {
     _bridge?.cancel();
+    _scanned.dispose();
     super.dispose();
   }
 
@@ -117,31 +122,49 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
   /// Opens the camera to scan the Keystone's reply, until the phone has all of it.
   Future<void> _scanReply() async {
     final seen = <String>{};
+    _scanned.value = _snapshot?['keystone']?['progress'] as int? ?? 0;
     await showDialog<void>(
       context: context,
       builder: (dialog) => Dialog(
-        child: SizedBox.square(
-          dimension: 480,
-          child: MobileScanner(
-            controller: MobileScannerController(
-              formats: QrScanner.formats,
-              detectionSpeed: QrScanner.detectionSpeed,
-            ),
-            onDetect: (capture) async {
-              for (final barcode in capture.barcodes) {
-                final frame = barcode.rawValue;
-                if (frame == null || !seen.add(frame)) continue;
-                if (_snapshot?['awaiting'] != 'device') break;
-                await _run('qr:$frame', 'Reading the Keystone reply');
-              }
-              // Captures overlap, so the first to finish has closed the scanner
-              // by the time the rest get here.
-              if (_snapshot?['awaiting'] != 'device' &&
-                  dialog.mounted &&
-                  (ModalRoute.of(dialog)?.isCurrent ?? false)) {
-                Navigator.of(dialog).pop();
-              }
-            },
+        insetPadding: const EdgeInsets.all(AppSpacing.sm),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: MobileScanner(
+                  controller: MobileScannerController(
+                    formats: QrScanner.formats,
+                    detectionSpeed: QrScanner.detectionSpeed,
+                  ),
+                  onDetect: (capture) async {
+                    for (final barcode in capture.barcodes) {
+                      final frame = barcode.rawValue;
+                      if (frame == null || !seen.add(frame)) continue;
+                      if (_snapshot?['awaiting'] != 'device') break;
+                      await _run('qr:$frame', 'Reading the Keystone reply');
+                      if (!mounted) return;
+                      _scanned.value =
+                          _snapshot?['keystone']?['progress'] as int? ?? 0;
+                    }
+                    // Captures overlap, so the first to finish has closed the scanner
+                    // by the time the rest get here.
+                    if (_snapshot?['awaiting'] != 'device' &&
+                        dialog.mounted &&
+                        (ModalRoute.of(dialog)?.isCurrent ?? false)) {
+                      Navigator.of(dialog).pop();
+                    }
+                  },
+                ),
+              ),
+              ValueListenableBuilder(
+                valueListenable: _scanned,
+                builder: (_, percent, _) => _ScanProgress(percent: percent),
+              ),
+            ],
           ),
         ),
       ),
@@ -991,6 +1014,41 @@ class _QrKeystonePanel extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How much of the Keystone's reply the camera has read, under its picture.
+class _ScanProgress extends StatelessWidget {
+  const _ScanProgress({required this.percent});
+
+  final int percent;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '$percent% scanned',
+            style: withTabularFigures(
+              AppTypography.headlineSmall,
+            ).copyWith(color: colors.text.accent),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          LinearProgressIndicator(value: percent / 100, minHeight: 6),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Keep the Keystone in view. This closes by itself when it has the whole reply.',
+            style: AppTypography.bodySmall.copyWith(
+              color: colors.text.secondary,
+            ),
           ),
         ],
       ),
