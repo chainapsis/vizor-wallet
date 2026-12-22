@@ -62,7 +62,7 @@ fn public_bip39_vector_derives_current_and_legacy_address_goldens() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires the dual-backend E2E runner"]
 fn bip39_passphrase_import_recovers_funds_sent_to_independently_derived_address() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -208,7 +208,7 @@ fn import_wallet_with_future_birthday_does_not_rescan_old_receive() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires the dual-backend E2E runner"]
 fn import_wallet_then_receive_new_funds_after_sync_updates_correctly() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -255,7 +255,7 @@ fn import_wallet_then_receive_new_funds_after_sync_updates_correctly() {
 }
 
 #[test]
-#[ignore = "requires Dockerized zcashd/lightwalletd regtest services"]
+#[ignore = "requires the dual-backend E2E runner"]
 fn same_mnemonic_imported_into_fresh_db_matches_original_ua_and_balance() {
     let _guard = exclusive_regtest();
     ensure_regtest_up();
@@ -264,8 +264,11 @@ fn same_mnemonic_imported_into_fresh_db_matches_original_ua_and_balance() {
     fund_wallet(&source_wallet.unified_address, "1.3");
     mine_blocks(12);
 
-    let (imported_dir, imported_wallet) =
-        import_wallet_with_birthday(&source_wallet.mnemonic, "Deterministic Import", Some(1));
+    let (imported_dir, imported_wallet) = import_wallet_with_birthday(
+        &source_wallet.mnemonic,
+        "Deterministic Import",
+        Some(common::default_birthday()),
+    );
     let imported_db = imported_dir.path().join("zcash_wallet.db");
     sync_wallet(&imported_db);
 

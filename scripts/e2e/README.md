@@ -2,13 +2,13 @@
 
 ## Fast dual-backend regtest runner (`e2e_fast_runner.py`)
 
-`scripts/e2e/e2e_fast_runner.py` runs the Rust (13 cases), macOS Flutter (17 cases),
-and iOS Simulator Mobile Flutter (8 cases) regtest suites against both **Zakura**
+`scripts/e2e/e2e_fast_runner.py` runs the Rust (19 cases), macOS Flutter (22 cases),
+and iOS Simulator Mobile Flutter (9 cases) regtest suites against both **Zakura**
 and **Zebra**. It requires Python 3.11+ for TOML parsing and reuses prebuilt test
 binaries via `flutter drive --no-pub --use-application-binary`.
 
 ```bash
-# List all registered scenarios (38 total: 13 Rust + 17 macOS + 8 iOS)
+# List all registered scenarios (50 total: 19 Rust + 22 macOS + 9 iOS)
 python3 scripts/e2e/e2e_fast_runner.py --list
 
 # Run a single group or specific scenarios against both backends
@@ -24,7 +24,27 @@ python3 scripts/e2e/e2e_fast_runner.py --quiet --backends zakura,zebra all
 python3 scripts/e2e/e2e_fast_runner.py --mode legacy --backends zakura flutter.macos.multi-account-send
 ```
 
-How it avoids redundant rebuilds while keeping isolation:
+The individual shell commands and both `*-full.sh` wrappers forward arguments
+to the fast runner. They default to Zakura. Set `E2E_BACKENDS=zebra` or
+`E2E_BACKENDS=zakura,zebra` to change the selection. `./run-regtest-rust-tests.sh`
+runs the Rust group. Choose individual Rust tests by scenario name via the
+Python entrypoint. Each case owns a disposable Compose project and writes
+logs to `.regtest-logs/suite-*/`. Cleanup runs even on failure. The former
+shared-stack settings `RESET_REGTEST` and `--keep` no longer apply. For Rust
+tests that require Sapling parameters, provide the files under `~/.zcash-params`
+or set `SAPLING_PARAMS_DIR` when using the root wrapper.
+
+The full wrappers run the macOS or iOS group from the catalog. The separate
+Ironwood migration, background restart, voting and Gift onboarding runners
+have their own fixtures and are invoked separately.
+
+The iOS `screenshot-tour` and `send-screenshots` shell commands are tools
+outside the suite. They start the same private chain, fund the first wallet
+and capture to `.regtest-logs/screens` or `.regtest-logs/send-screens`.
+Set `E2E_SCREENSHOT_DIR` or `E2E_SCREENSHOT_PORT` to override the defaults.
+A two-backend run creates a subdirectory per backend.
+
+### Isolation and build reuse
 
 - **Fixed lane proxy (`scripts/e2e/e2e_lane_proxy.py`)**: Each lane binds fixed
   loopback ports (`19101` lightwalletd, `19102` RPC, `19103` runtime config,
@@ -55,13 +75,13 @@ Sender usage tracking and empty observer DB reuse:
 scripts/e2e/flutter-macos-regtest-gift-card-tracking.sh
 ```
 
-This runner resets the disposable regtest chain by default, imports the funded
+This runner starts a private regtest chain, imports the funded
 sender, drives creation and receipt in the UI, and checks `Unused`, `Use detected`
 at one confirmation, and `Used` plus automatic observer deletion at six. It then
 restarts the process after 200 mined blocks, checks persisted usage and the same
 empty DB path, and repeats the lifecycle for a new card. It uses the production
-tracking timer rather than forcing refreshes. Logs and app-content PNG captures
-are written to `.regtest-logs/gift-card-tracking/`. The window stays hidden by
+tracking timer rather than forcing refreshes. App-content PNG captures are
+written to `.regtest-logs/gift-card-tracking/`. The window stays hidden by
 default. Run prepare/resume together: resume requires prepare's retained wallet
 and manifest.
 
@@ -69,18 +89,11 @@ The companion Rust scenario verifies the skipped block interval directly with
 real shielded notes and a changed tree frontier, then imports an older card:
 
 ```bash
-cargo test --manifest-path rust/Cargo.toml --features regtest-tests --test regtest_gift_card_tracking -- --ignored --nocapture --test-threads=1
+python3 scripts/e2e/e2e_fast_runner.py rust.gift-card.tracking rust.gift-card.empty-db
 ```
 
-Start a healthy regtest stack first. Do not run this command concurrently with
-an app E2E: both mine on the same chain. It uses temporary wallet DBs and does not
-inject scan queue rows. The test is excluded from ordinary Rust test runs.
-
-
-The macOS regtest runners cover the Gift Card (payment-link) flows. They
-share `scripts/e2e/lib-payment-link.sh`, which starts the regtest stack, funds
-the sender account, and passes the regtest + payment-link defines every phase
-needs:
+The macOS Gift Card wrappers fund the sender with the shared Rust funder.
+Each prepare/resume pair keeps the same private chain and app identity.
 
 ```bash
 # Create, open, and claim a card between two accounts.
@@ -107,12 +120,13 @@ settled failures.
 Automatic claim recovery is gated only during the manual-check measurement,
 then released to execute the production recovery path.
 
-Run this suite serially: it uses the shared Docker regtest chain and resets it
-between the competition/removal and response-loss scenarios by default. The
-fault proxy and node are pinned to local ports 19068 and 18232. macOS windows
-remain hidden by default. Logs are saved to `.regtest-logs/gift-card-outcomes.log`;
-the chain remains available for inspection afterward. As with the other runners,
-run it only when regtest execution is intended.
+Competition/removal and response loss each use their own chain. Run these
+scenarios serially because the in-app fault proxy listens on port 19068.
+The recovery case replaces five confirmations with a longer branch of empty
+blocks, checks the orphaned claims in the mempool, then mines to finality.
+The mempool-expiry case uses the same isolated miner to advance beyond the
+transaction expiry height without confirming it. The miner copies the common
+prefix via `submitblock` and never receives the pending transactions.
 
 The runners default `VIZOR_DEEPLINK_BASE_URL` to
 `https://link-dev.vizor.cash`. Override it explicitly when testing another
@@ -134,18 +148,15 @@ scripts/e2e/flutter-ios-regtest-mobile-payment-link-round-trip.sh
 scripts/e2e/flutter-ios-regtest-mobile-gift-onboarding.sh
 ```
 
-It is part of `scripts/e2e/flutter-ios-regtest-mobile-full.sh` and follows
-the mobile lane rules: `run_mobile_e2e` injects `VIZOR_FORM_FACTOR=mobile`,
-`ZCASH_DEFAULT_NETWORK=regtest`, and `ZCASH_E2E_LIGHTWALLETD_URL`, and the
-runner passes `VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true` — without which
-payment links stay gated off — plus `VIZOR_DEEPLINK_BASE_URL`. Set
-`SIMULATOR_UDID` when more than one simulator is booted.
+The round trip is part of `flutter-ios-regtest-mobile-full.sh`. The suite
+sets the mobile form factor, regtest network, lane endpoint, payment-link
+flag and deeplink URL. It uses a dedicated simulator unless `SIMULATOR_UDID`
+or `--ios-udid` selects a specific test simulator.
 
 The onboarding runner uses the Ironwood regtest stack. It prepares three
 independent faucet notes before activation, then funds fresh external Gift
 addresses through the Rust wallet's transaction builder, driven by
-`ironwood-regtest-driver.py`. Ironwood shares the Orchard receiver; the
-ordinary `zcashd z_sendmany` faucet cannot fund these cards after NU6.3.
+`ironwood-regtest-driver.py`. Ironwood shares the Orchard receiver.
 The runner supplies the same activation height to the node and app, defaults
 to lightwalletd port 19067 and node RPC port 19232, and accepts
 `IRONWOOD_LIGHTWALLETD_PORT`, `IRONWOOD_ZCASHD_RPC_PORT`,
@@ -224,6 +235,4 @@ The mobile scenario delivers the URI by pushing an `onUris` call over the
 `com.zcash.wallet/payment_uri` MethodChannel — the same contract the
 macOS/Windows/Linux/Android/iOS runners implement — so the payment-request
 card is raised the way a real deep link raises it. It then answers the card
-through Review and broadcasts a real regtest transaction. It needs only the
-three defines `run_mobile_e2e` already injects; no payment-link or deeplink
-define applies.
+through Review and broadcasts a real regtest transaction.

@@ -23,7 +23,10 @@ import 'desktop_regtest_flow.dart';
 const paymentLinkRegtestNetwork = 'regtest';
 const paymentLinkRegtestLightwalletdUrl = String.fromEnvironment(
   'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
+  // In the suite, the no-override Gift Card phases start the fault proxy.
+  defaultValue: bool.hasEnvironment('ZCASH_E2E_CONTROL_URL')
+      ? paymentLinkRegtestProxyUrl
+      : 'http://127.0.0.1:9067',
 );
 const paymentLinkRegtestZcashdRpcUrl = String.fromEnvironment(
   'ZCASH_E2E_ZCASHD_RPC_URL',
@@ -393,8 +396,7 @@ var _regtestChainVerified = false;
 const _regtestGenesisHash =
     '029f11d80ef9765602235e1bc9727e3eb6ba20839319f761fee920d63401e327';
 
-/// Fails before any destructive RPC (`generate`, `invalidateblock`,
-/// `prioritisetransaction`) when the node on the RPC port is not regtest.
+/// Reject destructive RPCs when the node on the RPC port is not regtest.
 Future<void> ensurePaymentLinkRegtestChain() async {
   if (_regtestChainVerified) return;
   final rpcUri = Uri.parse(paymentLinkRegtestZcashdRpcUrl);

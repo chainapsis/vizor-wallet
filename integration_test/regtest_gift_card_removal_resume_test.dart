@@ -11,45 +11,51 @@ import 'support/regtest_lightwalletd_proxy.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeZcashWalletRuntime);
-  testWidgets('removes a losing card after process restart', (tester) async {
-    final proxy = RegtestLightwalletdProxy(log: e2eLog);
-    await proxy.start();
-    addTearDown(() async {
-      await proxy.stop();
-      await cleanupGiftOutcomes();
-    });
-    final manifest = await readPaymentLinkRestartManifest();
-    await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-    await unlockDesktopRegtestWallet(tester);
-    final before = await outcomeRecord(tester);
-    expect(before.address, manifest.claims.single.address);
-    expect(before.archived, isFalse);
-    expect(before.availability, PaymentLinkAvailability.claimedElsewhere);
-    expect(before.claimLink, isNotNull);
-    final directory = await paymentLinkClaimWalletDirectoryByName(
-      manifest.claims.single.directoryName,
-    );
-    expect(await directory.exists(), isTrue);
-    await openPaymentLinksFromSettings(tester);
-    await openReceivedTab(tester);
-    await expectOutcomeText(tester, 'Claimed elsewhere');
-    expect(find.text('View card'), findsNothing);
-    await tapPaymentLinkText(tester, 'Remove');
-    // Removal is confirmed before anything is deleted.
-    await tapPaymentLinkText(tester, 'Remove card');
-    await pumpUntil(
+  testWidgets(
+    'removes a losing card after process restart',
+    runRegtestGiftCardRemovalResumeTest,
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
+}
+
+Future<void> runRegtestGiftCardRemovalResumeTest(WidgetTester tester) async {
+  final proxy = RegtestLightwalletdProxy(log: e2eLog);
+  await proxy.start();
+  addTearDown(() async {
+    await proxy.stop();
+    await cleanupGiftOutcomes();
+  });
+  final manifest = await readPaymentLinkRestartManifest();
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  await unlockDesktopRegtestWallet(tester);
+  final before = await outcomeRecord(tester);
+  expect(before.address, manifest.claims.single.address);
+  expect(before.archived, isFalse);
+  expect(before.availability, PaymentLinkAvailability.claimedElsewhere);
+  expect(before.claimLink, isNotNull);
+  final directory = await paymentLinkClaimWalletDirectoryByName(
+    manifest.claims.single.directoryName,
+  );
+  expect(await directory.exists(), isTrue);
+  await openPaymentLinksFromSettings(tester);
+  await openReceivedTab(tester);
+  await expectOutcomeText(tester, 'Claimed elsewhere');
+  expect(find.text('View card'), findsNothing);
+  await tapPaymentLinkText(tester, 'Remove');
+  // Removal is confirmed before anything is deleted.
+  await tapPaymentLinkText(tester, 'Remove card');
+  await pumpUntil(
+    tester,
+    () => !tester.any(find.text('Claimed elsewhere')),
+    description: 'removed card to leave the Received list',
+  );
+  expect(
+    await giftOutcomeContainer(
       tester,
-      () => !tester.any(find.text('Claimed elsewhere')),
-      description: 'removed card to leave the Received list',
-    );
-    expect(
-      await giftOutcomeContainer(
-        tester,
-      ).read(paymentLinkReceivedStoreProvider).load(),
-      isEmpty,
-    );
-    expect(await directory.exists(), isFalse);
-    expect(proxy.sendTransactionCount, 0);
-    e2eLog('SCENARIO 3 PASS: losing card removed after process restart');
-  }, timeout: const Timeout(Duration(minutes: 6)));
+    ).read(paymentLinkReceivedStoreProvider).load(),
+    isEmpty,
+  );
+  expect(await directory.exists(), isFalse);
+  expect(proxy.sendTransactionCount, 0);
+  e2eLog('SCENARIO 3 PASS: losing card removed after process restart');
 }

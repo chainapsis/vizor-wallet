@@ -5,6 +5,8 @@ import 'package:zcash_wallet/app.dart';
 
 import 'regtest_custom_endpoint_no_fallback_test.dart';
 import 'regtest_fallback_endpoint_test.dart';
+import 'regtest_gift_card_removal_resume_test.dart';
+import 'regtest_gift_card_response_resume_test.dart';
 import 'regtest_gift_card_tracking_prepare_test.dart';
 import 'regtest_gift_card_tracking_resume_test.dart';
 import 'regtest_import_sync_test.dart';
@@ -12,6 +14,8 @@ import 'regtest_mempool_receive_history_test.dart';
 import 'regtest_multi_account_send_test.dart';
 import 'regtest_payment_link_batch_restart_prepare_test.dart';
 import 'regtest_payment_link_batch_restart_resume_test.dart';
+import 'regtest_payment_link_failure_prepare_test.dart';
+import 'regtest_payment_link_failure_reorg_resume_test.dart';
 import 'regtest_payment_link_restart_prepare_test.dart';
 import 'regtest_payment_link_restart_resume_test.dart';
 import 'regtest_payment_link_round_trip_test.dart';
@@ -25,6 +29,7 @@ import 'regtest_sync_startup_stall_recovery_test.dart';
 import 'regtest_tex_send_test.dart';
 import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_runtime_config.dart';
+import 'support/gift_card_outcomes_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
 
 /// Fixed macOS E2E entrypoint for prebuilt binary reuse (`flutter build macos`
@@ -73,6 +78,23 @@ void main() {
       addTearDown(fallbackProxy.stop);
     }
     switch (config.scenario) {
+      case 'flutter.macos.payment-link-recovery.prepare':
+        await runRegtestPaymentLinkFailurePrepareTest(tester);
+      case 'flutter.macos.payment-link-recovery.resume':
+        await runRegtestPaymentLinkFailureReorgResumeTest(tester);
+      case 'flutter.macos.gift-card-competition.prepare':
+        await prepareGiftOutcome(tester, competition: true);
+      case 'flutter.macos.gift-card-competition.resume':
+        await runRegtestGiftCardRemovalResumeTest(tester);
+      case 'flutter.macos.gift-card-response-loss.prepare':
+        await prepareGiftOutcome(tester, competition: false);
+      case 'flutter.macos.gift-card-response-loss.resume':
+        await runRegtestGiftCardResponseResumeTest(tester);
+      case 'flutter.macos.mempool-expiry':
+        await runRegtestMempoolExpiryTest(
+          tester,
+          birthdayHeight: config.birthdayHeight,
+        );
       case 'flutter.macos.multi-account-send':
         await runRegtestMultiAccountSendTest(
           tester,

@@ -84,104 +84,109 @@ void main() {
   if (_testMode == 'expiry') {
     testWidgets(
       'removes expired shielded mempool receives from pending balance',
-      (tester) async {
-        addTearDown(() async {
-          await _cleanupE2eWalletState();
-        });
-
-        await _cleanupE2eWalletState();
-
-        _log('pumping app');
-        await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-        await _importFirstWallet(tester);
-        await _waitForMempoolObserver();
-
-        _log('copying first account shielded address');
-        final firstAddress = await _copyActiveShieldedAddress(tester);
-        expect(firstAddress, startsWith('uregtest1'));
-        final firstAccountUuid = await _accountUuidAtOrder(0);
-        await _openWallet(tester);
-
-        final before = await _shieldedBalance(firstAccountUuid);
-        final funding = await _fundExpiringUnmined(firstAddress, '0.25');
-        _log(
-          'external expiring unmined funding txid=${funding.txid} '
-          'expiry=${funding.expiryHeight}',
-        );
-
-        await _waitForHistoryTx(
-          tester,
-          accountUuid: firstAccountUuid,
-          txidHex: funding.txid,
-          txKind: 'receiving',
-          displayAmount: _receiveAmountZatoshi,
-        );
-        await _waitForShieldedBalance(
-          tester,
-          accountUuid: firstAccountUuid,
-          pending: before.pending + _receiveAmountZatoshi,
-          spendable: before.spendable,
-        );
-        await _expectActivityRow(
-          tester,
-          const ValueKey('home_desktop_activity_row_0'),
-          title: 'Receiving',
-          amount: '+0.25 $_currencyTicker',
-          status: 'In progress',
-          timeout: const Duration(minutes: 4),
-        );
-
-        await _mineToExpiry(funding.txid, funding.expiryHeight);
-        await _waitForExpiredHistoryTx(
-          tester,
-          accountUuid: firstAccountUuid,
-          txidHex: funding.txid,
-          displayAmount: _receiveAmountZatoshi,
-        );
-        await _waitForShieldedBalance(
-          tester,
-          accountUuid: firstAccountUuid,
-          pending: before.pending,
-          spendable: before.spendable,
-          timeout: const Duration(minutes: 4),
-        );
-        await _expectAnyActivityRow(
-          tester,
-          rowKeyPrefix: 'home_desktop_activity',
-          title: 'Received',
-          amount: '0.25 $_currencyTicker',
-          status: 'Failed',
-          timeout: const Duration(minutes: 4),
-        );
-        _expectNoActivityRow(
-          tester,
-          rowKeyPrefix: 'home_desktop_activity',
-          title: 'Receiving',
-          amount: '+0.25 $_currencyTicker',
-          status: 'In progress',
-        );
-
-        await _openActivity(tester);
-        await _expectAnyActivityRow(
-          tester,
-          rowKeyPrefix: 'activity_screen',
-          title: 'Received',
-          amount: '0.25 $_currencyTicker',
-          status: 'Refunded',
-          timeout: const Duration(minutes: 2),
-        );
-        _expectNoActivityRow(
-          tester,
-          rowKeyPrefix: 'activity_screen',
-          title: 'Receiving',
-          amount: '+0.25 $_currencyTicker',
-          status: 'In progress',
-        );
-      },
+      (tester) => runRegtestMempoolExpiryTest(tester),
       timeout: const Timeout(Duration(minutes: 12)),
     );
   }
+}
+
+Future<void> runRegtestMempoolExpiryTest(
+  WidgetTester tester, {
+  int birthdayHeight = _defaultBirthdayHeight,
+}) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _waitForMempoolObserver();
+
+  _log('copying first account shielded address');
+  final firstAddress = await _copyActiveShieldedAddress(tester);
+  expect(firstAddress, startsWith('uregtest1'));
+  final firstAccountUuid = await _accountUuidAtOrder(0);
+  await _openWallet(tester);
+
+  final before = await _shieldedBalance(firstAccountUuid);
+  final funding = await _fundExpiringUnmined(firstAddress, '0.25');
+  _log(
+    'external expiring unmined funding txid=${funding.txid} '
+    'expiry=${funding.expiryHeight}',
+  );
+
+  await _waitForHistoryTx(
+    tester,
+    accountUuid: firstAccountUuid,
+    txidHex: funding.txid,
+    txKind: 'receiving',
+    displayAmount: _receiveAmountZatoshi,
+  );
+  await _waitForShieldedBalance(
+    tester,
+    accountUuid: firstAccountUuid,
+    pending: before.pending + _receiveAmountZatoshi,
+    spendable: before.spendable,
+  );
+  await _expectActivityRow(
+    tester,
+    const ValueKey('home_desktop_activity_row_0'),
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+    timeout: const Duration(minutes: 4),
+  );
+
+  await _mineToExpiry(funding.txid, funding.expiryHeight);
+  await _waitForExpiredHistoryTx(
+    tester,
+    accountUuid: firstAccountUuid,
+    txidHex: funding.txid,
+    displayAmount: _receiveAmountZatoshi,
+  );
+  await _waitForShieldedBalance(
+    tester,
+    accountUuid: firstAccountUuid,
+    pending: before.pending,
+    spendable: before.spendable,
+    timeout: const Duration(minutes: 4),
+  );
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Received',
+    amount: '0.25 $_currencyTicker',
+    status: 'Failed',
+    timeout: const Duration(minutes: 4),
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
+
+  await _openActivity(tester);
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Received',
+    amount: '0.25 $_currencyTicker',
+    status: 'Refunded',
+    timeout: const Duration(minutes: 2),
+  );
+  _expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Receiving',
+    amount: '+0.25 $_currencyTicker',
+    status: 'In progress',
+  );
 }
 
 Future<void> runRegtestMempoolReceiveHistorySteadyTest(
@@ -676,8 +681,11 @@ Future<_ShieldedBalanceSnapshot> _shieldedBalance(String accountUuid) async {
     accountUuid: accountUuid,
   );
   return _ShieldedBalanceSnapshot(
-    pending: balance.saplingPending + balance.orchardPending,
-    spendable: balance.sapling + balance.orchard,
+    pending:
+        balance.saplingPending +
+        balance.orchardPending +
+        balance.ironwoodPending,
+    spendable: balance.sapling + balance.orchard + balance.ironwood,
   );
 }
 

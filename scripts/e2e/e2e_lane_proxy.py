@@ -12,6 +12,7 @@ without recompiling or invalidating Flutter/Xcode build caches.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -226,9 +227,17 @@ class _ControlHttpServer(ThreadingHTTPServer):
 
 
 class _DriverHttpServer(ThreadingHTTPServer):
-    """Dual-backend (Zakura + Zebra) E2E HTTP driver replacing zcashd shell scripts."""
+    """Dual-backend (Zakura + Zebra) E2E HTTP driver."""
 
+    # Join in-flight handlers on shutdown so a fork miner always exits its
+    # Compose context, even when flutter drive is interrupted.
+    daemon_threads = False
     allow_reuse_address = True
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(30)
+        return sock, address
 
     def __init__(self, port: int) -> None:
         self._lock = threading.Lock()
@@ -285,6 +294,18 @@ class _DriverHttpServer(ThreadingHTTPServer):
                         )
                         self._send(200, {"txid": txid})
                         return
+                    if self.path == "/fund-unmined-expiring":
+                        txid, expiry = driver.fund_expiring(str(body["address"]), str(body["amount"]))
+                        self._send(200, {"txid": txid, "expiryHeight": expiry})
+                        return
+                    if self.path == "/mine-to-expiry":
+                        driver.mine_to_expiry(str(body["txid"]), int(body["expiryHeight"]))
+                        self._send(200, {"ok": True})
+                        return
+                    if self.path == "/replace-claim-branch":
+                        driver.replace_claim_branch(int(body["forkHeight"]), body["txids"])
+                        self._send(200, {"ok": True})
+                        return
                     if self.path == "/mine":
                         driver.mine(int(body.get("blocks", 1)))
                         self._send(200, {"ok": True})
@@ -297,6 +318,20 @@ class _DriverHttpServer(ThreadingHTTPServer):
                 return
 
         return Handler
+
+
+@contextmanager
+def funding_server(driver):
+    """Retain mature coinbase allocation across Rust test helper invocations."""
+    with _DriverHttpServer(0) as server:
+        server.set_driver(driver)
+        thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
+        thread.start()
+        try:
+            yield server.server_port
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 class LaneProxy:

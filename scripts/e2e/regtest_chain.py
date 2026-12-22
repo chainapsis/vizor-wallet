@@ -16,7 +16,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import threading
+import uuid
 import time
 import tomllib
 from urllib.request import Request, urlopen
@@ -129,6 +131,7 @@ class DualBackendFunder:
         self._available_sources: list[int] = []
         self._spent_sources: set[int] = set()
         self._next_zakura_scan = 2
+        self._expiry: tuple[str, int] | None = None
 
     def _next_mature_source(self) -> int:
         height = rpc(self.port, "getblockcount")
@@ -186,13 +189,84 @@ class DualBackendFunder:
             address, zec_to_zatoshi(amount_zec), confirmations=confirmations
         )
 
+    def _submit_unmined(self, address: str, amount_zec: str) -> str:
+        source = self._next_mature_source()
+        raw = build_raw_funding_tx(self.port, self.funder, source, address, zec_to_zatoshi(amount_zec))
+        return rpc(self.port, "sendrawtransaction", raw)
+
     def fund_unmined(self, address: str, amount_zec: str) -> str:
         with self._lock:
-            zatoshi = zec_to_zatoshi(amount_zec)
-            source = self._next_mature_source()
-            raw = build_raw_funding_tx(self.port, self.funder, source, address, zatoshi)
-            txid = rpc(self.port, "sendrawtransaction", raw)
-            return txid
+            return self._submit_unmined(address, amount_zec)
+
+    def fund_expiring(self, address: str, amount_zec: str) -> tuple[str, int]:
+        with self._lock:
+            txid = self._submit_unmined(address, amount_zec)
+            expiry = int(rpc(self.port, "getrawtransaction", txid, 1)["expiryheight"])
+            if not 0 < expiry - rpc(self.port, "getblockcount") <= 100:
+                raise ValueError("Expected a short-lived regtest funding transaction")
+            self._expiry = (txid, expiry)
+            return self._expiry
+
+    def mine_to_expiry(self, txid: str, expiry: int) -> None:
+        with self._lock:
+            if self._expiry != (txid, expiry) or txid not in rpc(self.port, "getrawmempool"):
+                raise ValueError("Expected the pending transaction issued by this driver")
+            tip = rpc(self.port, "getblockcount")
+            self._empty_branch(tip, expiry + 1)
+            wait_for(lambda: txid not in rpc(self.port, "getrawmempool"), "mempool expiry")
+            self._expiry = None
+
+    def replace_claim_branch(self, fork: int, txids: list[str]) -> None:
+        with self._lock:
+            tip = rpc(self.port, "getblockcount")
+            if tip - fork != 5 or not txids or not all(
+                re.fullmatch("[0-9a-fA-F]{64}", txid) for txid in txids
+            ):
+                raise ValueError("Expected claims at five confirmations")
+            mined = rpc(self.port, "getblock", str(fork + 1), 1)["tx"][1:]
+            if set(txids) != set(mined):
+                raise ValueError("Claim transaction IDs do not match the replaced block")
+            raw = {t: rpc(self.port, "getrawtransaction", t, 0) for t in mined}
+            self._empty_branch(fork, tip + 1)
+            # A reorg does not necessarily return orphaned transactions to the
+            # mempool. Re-submit the original bytes only when absent.
+            for txid, data in raw.items():
+                if txid not in rpc(self.port, "getrawmempool"):
+                    try:
+                        if rpc(self.port, "sendrawtransaction", data) != txid:
+                            raise RuntimeError("Unexpected resubmitted claim ID")
+                    except RuntimeError:
+                        if txid not in rpc(self.port, "getrawmempool"):
+                            raise
+            wait_for(lambda: set(txids) <= set(rpc(self.port, "getrawmempool")), "pending claims")
+
+    def _empty_branch(self, fork: int, target: int) -> None:
+        """Mine on an isolated node with the same block prefix and no mempool."""
+        if not 0 < target - fork <= 101:
+            raise ValueError("Invalid empty branch length")
+
+        def copy_block(source, destination, height):
+            data = rpc(source, "getblock", str(height), 0)
+            error = rpc(destination, "submitblock", data)
+            if error is not None:
+                raise RuntimeError(f"Block {height} rejected: {error}")
+
+        with tempfile.TemporaryDirectory(dir=ROOT / ".regtest-logs") as directory:
+            with chain(BACKENDS[self.backend], Path(directory),
+                       project=f"vizor-{uuid.uuid4().hex}-1", miner_only=True) as miner:
+                port = miner["VIZOR_E2E_RPC_PORT"]
+                for height in range(1, fork + 1):
+                    copy_block(self.port, port, height)
+                if rpc(port, "getbestblockhash") != rpc(self.port, "getblockhash", fork):
+                    raise RuntimeError("Miner did not reproduce the fork point")
+                hashes = rpc(port, "generate", target - fork)
+                for height in range(fork + 1, target + 1):
+                    if len(rpc(port, "getblock", str(height), 1)["tx"]) != 1:
+                        raise RuntimeError("Expected a coinbase-only block")
+                    copy_block(port, self.port, height)
+                if rpc(self.port, "getbestblockhash") != hashes[-1]:
+                    raise RuntimeError("Node did not adopt the empty branch")
+        wait_synced(self.port, self.lwd_port)
 
     def mine(self, blocks: int = 1) -> None:
         with self._lock:
@@ -273,7 +347,7 @@ class Zakura:
     lwd_service = "lightwalletd"
 
     @staticmethod
-    def start(compose, env, directory):
+    def start(compose, env, directory, *, miner_only=False):
         compose("up", "-d", "zakura")
 
     @staticmethod
@@ -299,7 +373,7 @@ class Zebra:
     lwd_service = "zebra"
 
     @staticmethod
-    def start(compose, env, directory):
+    def start(compose, env, directory, *, miner_only=False):
         env.update(
             NU7_REGTEST_RUN_DIR=str(directory),
             NU7_REGTEST_ZEBRA_CONFIG=str(directory / "zebrad.toml"),
@@ -321,7 +395,8 @@ class Zebra:
         )
         if ActivationSchedule.from_node(directory / "zebrad.toml") != Zebra.schedule:
             raise ValueError("Generated Zebra activation heights differ from the requested schedule")
-        compose("up", "-d", "zebra", "lightwalletd")
+        services = ["zebra"] if miner_only else ["zebra", "lightwalletd"]
+        compose("up", "-d", *services)
 
     @staticmethod
     def bootstrap(compose, port):
@@ -357,7 +432,8 @@ def _require_unused_project(project: str, env: dict[str, str]) -> None:
 
 
 @contextmanager
-def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None):
+def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None,
+          miner_only: bool = False):
     backend.schedule.validate_backend(backend.name)
     env = os.environ.copy()
     t = timings if timings is not None else {}
@@ -395,13 +471,17 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
 
     try:
         t0 = time.monotonic()
-        backend.start(compose, env, directory)
+        backend.start(compose, env, directory, miner_only=miner_only)
         t["compose_up_s"] = round(time.monotonic() - t0, 3)
 
         t1 = time.monotonic()
         port = published(backend.name, 18232)
         wait_for(lambda: rpc(port, "getblockcount") is not None, backend.name)
         t["node_ready_s"] = round(time.monotonic() - t1, 3)
+
+        if miner_only:
+            yield {"VIZOR_E2E_RPC_PORT": port}
+            return
 
         t2 = time.monotonic()
         backend.bootstrap(compose, port)
@@ -444,8 +524,17 @@ if __name__ == "__main__":
         case ["fund", address, amount]:
             for txid in backend.fund(port, address, int(amount)):
                 print(txid)
+        case ["fund-exact", address, amount]:
+            driver_port = int(os.environ["VIZOR_E2E_FUNDING_PORT"])
+            req = Request(
+                f"http://127.0.0.1:{driver_port}/fund-confirmed",
+                json.dumps({"address": address, "amount": amount}).encode(),
+                {"Content-Type": "application/json"},
+            )
+            with urlopen(req, timeout=180) as response:
+                print(json.load(response)["txid"])
         case ["mine", count]:
             rpc(port, "generate", int(count))
         case _:
-            raise SystemExit("expected fund ADDRESS ZATOSHI or mine COUNT")
+            raise SystemExit("expected fund ADDRESS ZATOSHI, fund-exact ADDRESS ZEC or mine COUNT")
     wait_synced(port, os.environ["VIZOR_E2E_LWD_PORT"])

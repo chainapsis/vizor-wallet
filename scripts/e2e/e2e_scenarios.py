@@ -123,6 +123,49 @@ SCENARIOS: dict[str, ScenarioSpec] = {
         extra_config=(("tex_address", SECOND_ACCOUNT_TEX),),
         extra_env=(("ZCASH_E2E_EPHEMERAL_CHECKS_DUE_NOW", "1"),),
     ),
+    "flutter.macos.mempool-expiry": ScenarioSpec(
+        name="flutter.macos.mempool-expiry",
+        legacy_test_file="integration_test/regtest_mempool_receive_history_test.dart",
+        payments=(),
+        success_markers=("history matched expired receive tx", "All tests passed"),
+        uses_driver=True,
+    ),
+    "flutter.macos.payment-link-recovery": ScenarioSpec(
+        name="flutter.macos.payment-link-recovery",
+        legacy_test_file="integration_test/regtest_payment_link_failure_prepare_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("both Gift Card claims survived retry and reorg finality", "All tests passed"),
+        build_profile="no_lwd_override",
+        uses_driver=True,
+        steps=(
+            PhaseStep("flutter.macos.payment-link-recovery.prepare", ("uncertain and accepted Gift Card claims prepared for restart", "All tests passed"), 5),
+            PhaseStep("flutter.macos.payment-link-recovery.resume", ("both Gift Card claims survived retry and reorg finality", "All tests passed")),
+        ),
+    ),
+    "flutter.macos.gift-card-competition": ScenarioSpec(
+        name="flutter.macos.gift-card-competition",
+        legacy_test_file="integration_test/regtest_gift_card_competition_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("SCENARIO 3 PASS", "All tests passed"),
+        build_profile="no_lwd_override",
+        uses_driver=False,
+        steps=(
+            PhaseStep("flutter.macos.gift-card-competition.prepare", ("SCENARIO 1 PASS", "All tests passed"), 0),
+            PhaseStep("flutter.macos.gift-card-competition.resume", ("SCENARIO 3 PASS", "All tests passed")),
+        ),
+    ),
+    "flutter.macos.gift-card-response-loss": ScenarioSpec(
+        name="flutter.macos.gift-card-response-loss",
+        legacy_test_file="integration_test/regtest_gift_card_response_prepare_test.dart",
+        payments=((FIRST_ACCOUNT_UA, 125_000_000),),
+        success_markers=("SCENARIO 2 PASS", "All tests passed"),
+        build_profile="no_lwd_override",
+        uses_driver=False,
+        steps=(
+            PhaseStep("flutter.macos.gift-card-response-loss.prepare", ("SCENARIO 2 PREPARED", "All tests passed"), 0),
+            PhaseStep("flutter.macos.gift-card-response-loss.resume", ("SCENARIO 2 PASS", "All tests passed")),
+        ),
+    ),
     "flutter.macos.payment-link-restart": ScenarioSpec(
         name="flutter.macos.payment-link-restart",
         legacy_test_file="integration_test/regtest_payment_link_restart_prepare_test.dart",
@@ -309,7 +352,36 @@ SCENARIOS: dict[str, ScenarioSpec] = {
     ),
 }
 
+# These tests assert a single payment of an exact amount on both nodes.
+EXACT_PAYMENT_CASES = {
+    "rust.import.passphrase": (
+        "regtest_import",
+        "bip39_passphrase_import_recovers_funds_sent_to_independently_derived_address",
+    ),
+    "rust.import.incremental": (
+        "regtest_import",
+        "import_wallet_then_receive_new_funds_after_sync_updates_correctly",
+    ),
+    "rust.import.fresh-db": (
+        "regtest_import",
+        "same_mnemonic_imported_into_fresh_db_matches_original_ua_and_balance",
+    ),
+    "rust.gift-card.tracking": (
+        "regtest_gift_card_tracking",
+        "observer_scans_multiple_view_only_accounts_and_retires_only_used_card",
+    ),
+    "rust.gift-card.empty-db": (
+        "regtest_gift_card_tracking",
+        "observer_reuses_empty_db_without_scanning_idle_gap",
+    ),
+    "rust.gift-card.competition": (
+        "regtest_payment_link_competition",
+        "one_card_two_claimants_preserve_and_resolve_losing_transaction",
+    ),
+}
+
 RUST_CASES: dict[str, tuple[str, str]] = {
+    **EXACT_PAYMENT_CASES,
     "rust.send.basic": ("regtest_send", "funded_wallet_can_send_to_second_wallet"),
     "rust.send.second-account": ("regtest_send", "imported_second_account_can_send_using_its_own_seed"),
     "rust.receive.sync": ("regtest_receive_sync", "create_wallet_receives_funds_and_syncs_balance"),

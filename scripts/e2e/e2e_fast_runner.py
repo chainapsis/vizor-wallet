@@ -16,11 +16,12 @@ Design:
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -37,10 +38,10 @@ from e2e_build_cache import (
     write_build_stamp,
 )
 from e2e_scenarios import (
-    PhaseStep, RUST_CASES, SCENARIOS, ScenarioSpec,
+    EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SCENARIOS, ScenarioSpec,
     validate_legacy_eligibility, validate_proxy_eligibility,
 )
-from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy
+from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy, funding_server
 from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
@@ -56,7 +57,7 @@ def _quiet_prefix(quiet: bool) -> list[str]:
 
 def _base_env(quiet: bool) -> dict[str, str]:
     env = os.environ.copy()
-    for name in ("NU63", "NU7", "NU8", "PQ", "FUNDER"):
+    for name in ("NU63", "NU7", "NU8", "PQ", "FUNDER", "FUNDING_PORT"):
         env.pop(f"VIZOR_E2E_{name}", None)
     if quiet:
         env.setdefault("CARGO_BUILD_JOBS", "2")
@@ -289,13 +290,14 @@ def build_prebuilt_app(
     force_build: bool,
     skip_build: bool,
     log_dir: Path,
+    gift_amount: str | None = None,
 ) -> dict[str, object]:
     target = IOS_SUITE_TARGET if platform == "ios" else SUITE_TARGET
     built_app = IOS_PREBUILT_APP if platform == "ios" else PREBUILT_APP
     defines = [
         "ZCASH_DEFAULT_NETWORK=regtest",
         "VIZOR_PAYMENT_LINK_REGTEST_ENABLED=true",
-        "VIZOR_DEEPLINK_BASE_URL=https://link-dev.vizor.cash",
+        "VIZOR_DEEPLINK_BASE_URL=" + os.getenv("VIZOR_DEEPLINK_BASE_URL", "https://link-dev.vizor.cash"),
         f"ZCASH_E2E_ZCASHD_RPC_URL={ports.rpc_url}",
         f"ZCASH_E2E_CONTROL_URL={ports.control_url}",
         f"ZCASH_E2E_DRIVER_URL={ports.driver_url}",
@@ -303,9 +305,11 @@ def build_prebuilt_app(
     if platform == "ios":
         defines.append("VIZOR_FORM_FACTOR=mobile")
     else:
-        defines.append("VIZOR_E2E_HIDDEN_WINDOW=true")
+        defines.append("VIZOR_E2E_HIDDEN_WINDOW=" + os.getenv("VIZOR_E2E_HIDDEN_WINDOW", "true"))
         defines.append("ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true")
 
+    if gift_amount:
+        defines.append(gift_amount)
     if build_profile == "default":
         defines.append(f"ZCASH_E2E_LIGHTWALLETD_URL={ports.lwd_url}")
     elif build_profile != "no_lwd_override":
@@ -447,6 +451,21 @@ class SuiteRun:
             )
 
 
+def _collect_tracking_images(output: str, backend: str | None) -> None:
+    dest = ROOT / ".regtest-logs" / "gift-card-tracking"
+    if backend:
+        dest /= backend
+    marker = "[gift-card-tracking-screenshot] "
+    for line in output.splitlines():
+        if marker not in line:
+            continue
+        image = Path(line.partition(marker)[2].strip())
+        if (image.parent.name == "gift_card_tracking_e2e_screenshots"
+                and image.suffix == ".png" and image.is_file()):
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(image, dest / image.name)
+
+
 def run_prebuilt_suite(
     suite: SuiteRun,
     *,
@@ -458,6 +477,7 @@ def run_prebuilt_suite(
     skip_build: bool,
     keep_override: bool,
     ios_udid: str | None = None,
+    gift_amount: str | None = None,
 ) -> None:
     for spec in scenarios:
         validate_proxy_eligibility(spec.name, build_profile=spec.build_profile)
@@ -503,6 +523,7 @@ def run_prebuilt_suite(
                 force_build=force_build,
                 skip_build=skip_build,
                 log_dir=suite.directory,
+                gift_amount=gift_amount,
             )
             builds_by_key[f"{platform}:{profile}"] = build_info
             print(
@@ -575,13 +596,15 @@ def run_prebuilt_suite(
                                     if len(steps) == 1
                                     else f"wallet-step{idx + 1}.log"
                                 )
-                                step_s, _ = run_logged_command(
+                                step_s, output = run_logged_command(
                                     drive_cmd,
                                     case_dir / log_name,
                                     env=drive_env,
                                     timeout=1200,
                                     success_markers=step.success_markers,
                                 )
+                                if spec.name == "flutter.macos.gift-card-tracking":
+                                    _collect_tracking_images(output, backend_name if len(backends) > 1 else None)
                                 total_app_run_s += step_s
                                 if step.post_mine_blocks > 0:
                                     driver.mine(step.post_mine_blocks)
@@ -680,7 +703,7 @@ def run_rust_suite(
 ) -> None:
     funder: str | None = None
     funder_build_s = 0.0
-    if "zakura" in backends:
+    if "zakura" in backends or any(name in EXACT_PAYMENT_CASES for name in case_names):
         funder, funder_build_s = build_funder(quiet=quiet)
 
     targets = {RUST_CASES[name][0] for name in case_names}
@@ -691,11 +714,14 @@ def run_rust_suite(
     for backend_name in backends:
         for case_name in case_names:
             target, test_fn = RUST_CASES[case_name]
-            with suite.case(backend_name, case_name) as (case_dir, endpoints, entry):
+            with suite.case(backend_name, case_name) as (case_dir, endpoints, entry), ExitStack() as stack:
                 env = _base_env(quiet)
                 env.update(endpoints)
                 if funder is not None:
                     env["VIZOR_E2E_FUNDER"] = funder
+                if case_name in EXACT_PAYMENT_CASES:
+                    driver = DualBackendFunder(endpoints, funder)
+                    env["VIZOR_E2E_FUNDING_PORT"] = str(stack.enter_context(funding_server(driver)))
                 test_s, _ = run_logged_command(
                     [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
                     case_dir / "wallet.log",
@@ -750,7 +776,10 @@ def main(argv: list[str] | None = None) -> int:
         "--continue-on-error", action="store_true",
         help="Run the remaining cases after a failure, still exiting with status 1.",
     )
-    parser.add_argument("--ios-udid", default=None, help="Explicit iOS simulator UDID.")
+    parser.add_argument("--ios-udid", default=os.getenv("SIMULATOR_UDID") or None, help="Explicit iOS simulator UDID.")
+    parser.add_argument("--dart-define", dest="gift_amount", choices=[
+        "GIFT_CARD_E2E_AMOUNT_MODE=" + mode for mode in ("zec", "usd", "usd-max")
+    ])
     parser.add_argument("--report-json", type=Path)
     parser.add_argument("--list", action="store_true")
     parser.add_argument(
@@ -806,6 +835,9 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(str(exc))
         flutter_selected.append(spec)
 
+    if args.gift_amount and args.mode != "prebuilt":
+        parser.error("Gift amount modes require --mode prebuilt")
+
     sections: list[dict] = []
 
     def execute(mode, runner, **kwargs):
@@ -831,6 +863,7 @@ def main(argv: list[str] | None = None) -> int:
                     "prebuilt", run_prebuilt_suite, scenarios=flutter_selected,
                     lane=args.lane, force_build=args.force_build, skip_build=args.skip_build,
                     keep_override=args.keep_override, ios_udid=args.ios_udid,
+                    gift_amount=args.gift_amount,
                 )
             else:
                 execute("legacy", run_legacy_suite, scenarios=flutter_selected)

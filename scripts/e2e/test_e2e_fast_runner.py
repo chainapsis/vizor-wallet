@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 from pathlib import Path
 import socket
@@ -15,7 +16,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -215,8 +216,8 @@ class RunnerHelpersTest(unittest.TestCase):
     def test_scenario_registry_covers_rust_macos_and_ios(self) -> None:
         macos = [k for k in SCENARIOS if k.startswith("flutter.macos.")]
         ios = [k for k in SCENARIOS if k.startswith("flutter.ios.")]
-        self.assertEqual(len(RUST_CASES), 13)
-        self.assertEqual(len(macos), 18)
+        self.assertEqual(len(RUST_CASES), 19)
+        self.assertEqual(len(macos), 22)
         self.assertEqual(len(ios), 9)
         for name, spec in SCENARIOS.items():
             expected_platform = "ios" if name.startswith("flutter.ios.") else "macos"
@@ -317,6 +318,91 @@ class RunnerHelpersTest(unittest.TestCase):
 
 
 class BackendContractTest(unittest.TestCase):
+    def test_wrapper_selection_and_backend_override(self):
+        scripts = runner.ROOT / "scripts/e2e"
+        with tempfile.TemporaryDirectory() as tmp:
+            interpreter = Path(tmp) / "python3"
+            interpreter.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            interpreter.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}")
+            env.pop("E2E_BACKENDS", None)
+            for platform, prefix in (("macos", "flutter-macos-regtest-"),
+                                     ("ios", "flutter-ios-regtest-mobile-")):
+                expected = {}
+                for key in SCENARIOS:
+                    if not key.startswith(f"flutter.{platform}."):
+                        continue
+                    name = key.split(".")[-1]
+                    if name == "payment-link-restart":
+                        name = "payment-link"
+                    elif name in ("gift-card-competition", "gift-card-response-loss"):
+                        name = "gift-card-outcomes"
+                    expected.setdefault(name, []).append(key)
+                expected["full"] = [f"flutter.{platform}"]
+                for name, keys in expected.items():
+                    wrapper = scripts / f"{prefix}{name}.sh"
+                    result = subprocess.check_output([wrapper, "--quiet"], env=env, text=True)
+                    self.assertEqual(result.splitlines(), [
+                        "scripts/e2e/e2e_fast_runner.py", "--backends", "zakura", *keys, "--quiet",
+                    ])
+            env["E2E_BACKENDS"] = "zebra,zakura"
+            rust = subprocess.check_output([runner.ROOT / "run-regtest-rust-tests.sh"], env=env, text=True)
+            self.assertEqual(rust.splitlines()[-2:], ["zebra,zakura", "rust"])
+
+    def test_screenshot_tools_fund_private_chain_and_pass_mobile_defines(self):
+        entry = runpy.run_path(str(runner.ROOT / "scripts/e2e/screenshot-driver.py"))["main"]
+        for tour, filename in (("screenshot-tour", "screenshot_tour"),
+                               ("send-screenshots", "send_screenshot")):
+            with ExitStack() as stack:
+                root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                stack.enter_context(patch.object(sys, "argv", [
+                    "screenshot-driver.py", tour, "--backends", "zebra", "--port", "0",
+                    "--udid", "test-sim", "--quiet",
+                ]))
+                stack.enter_context(patch.dict(os.environ, E2E_SCREENSHOT_DIR=str(root),
+                                              E2E_CONFIRMING_BLOCKS="10"))
+                command = stack.enter_context(patch.object(subprocess, "run"))
+                chain = MagicMock()
+                chain.return_value.__enter__.return_value = regtest_chain.Zebra.schedule.environment()
+                driver = MagicMock()
+                driver.return_value.lwd_port = "23456"
+                stack.enter_context(patch.dict(entry.__globals__, {
+                    "ROOT": root, "chain": chain, "DualBackendFunder": driver,
+                    "build_funder": lambda **kwargs: ("mock-funder", 0),
+                }))
+                entry()
+                self.assertIs(chain.call_args.args[0], regtest_chain.Zebra)
+                chain.return_value.__exit__.assert_called_once()
+                driver.return_value.fund_confirmed_zatoshi.assert_called_once_with(
+                    runner.SCENARIOS["flutter.ios.payment-link-round-trip"].payments[0][0],
+                    125_000_000, 10,
+                )
+                args = command.call_args.args[0]
+                self.assertIn(f"integration_test/regtest_mobile_{filename}_test.dart", args)
+                for define in ("VIZOR_FORM_FACTOR=mobile", "ZCASH_DEFAULT_NETWORK=regtest",
+                               "ZCASH_E2E_LIGHTWALLETD_URL=http://127.0.0.1:23456",
+                               "ZCASH_REGTEST_IRONWOOD_ACTIVATION_HEIGHT=500",
+                               "ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=1000"):
+                    self.assertIn(f"--dart-define={define}", args)
+
+    def test_all_ignored_rust_cases_registered(self):
+        for target in {target for target, _ in RUST_CASES.values()}:
+            source = (runner.ROOT / "rust/tests" / f"{target}.rs").read_text()
+            tests = re.findall(r"#\[ignore[^\n]*\]\s*fn (\w+)\(", source)
+            self.assertCountEqual(tests, [name for t, name in RUST_CASES.values() if t == target])
+
+    def test_reject_unrelated_expiry_and_reorg(self):
+        driver = regtest_chain.DualBackendFunder({
+            "VIZOR_E2E_BACKEND": "zakura", "VIZOR_E2E_RPC_PORT": "1", "VIZOR_E2E_LWD_PORT": "2",
+        }, "funder")
+        with patch.object(driver, "_empty_branch") as mine:
+            with self.assertRaises(ValueError):
+                driver.mine_to_expiry("wrong", 125)
+            with patch.object(regtest_chain, "rpc", side_effect=[105, {"tx": ["miner", "a" * 64]}]):
+                with self.assertRaisesRegex(ValueError, "do not match"):
+                    driver.replace_claim_branch(100, ["b" * 64])
+            mine.assert_not_called()
+
     def test_activation_validation(self):
         schedule = regtest_chain.ActivationSchedule
         for args in ((500, 499), (500, 1000, 999, 1200), (500, 1000, 1100, 1099),
@@ -346,16 +432,12 @@ class BackendContractTest(unittest.TestCase):
         root = runner.ROOT
         configs = root / "docker/regtest"
         for name, service, sources in (
-            ("zcashd", "zcashd", [".regtest/zcashd", "scripts/regtest/zcash.conf"]),
-            ("zcashd-expiry", "zcashd", ["scripts/regtest/zcash-expiry.conf"]),
             ("ironwood", "zcashd", [".ironwood-regtest/zcashd", "scripts/ironwood-regtest/zcash.conf"]),
             ("zebra", "zebra", [".nu7-regtest/zebrad.toml", "scripts/nu7-regtest/lightwalletd-zcash.conf"]),
             ("zakura", "zakura", ["docker/regtest/zakura.toml"]),
         ):
             with self.subTest(name=name):
                 cmd = ["docker", "compose"]
-                if name == "zcashd-expiry":
-                    cmd.extend(["-f", configs / "compose.zcashd.yml"])
                 cmd.extend(["-f", configs / f"compose.{name}.yml", "config", "--format", "json"])
                 env = os.environ.copy()
                 env.pop("NU7_REGTEST_ZEBRA_CONFIG", None)
@@ -365,8 +447,6 @@ class BackendContractTest(unittest.TestCase):
                           for v in svc.get("volumes", []) if v["type"] == "bind"}
                 for source in sources:
                     self.assertIn(root / source, mounts)
-                if name == "zcashd-expiry":
-                    self.assertIn("-conf=/etc/zcash/zcash-expiry.conf", services[service]["command"])
 
 
 class SuiteResultTest(unittest.TestCase):
@@ -463,6 +543,16 @@ class SuiteResultTest(unittest.TestCase):
         self.assertEqual(flutter["error"], "build failed")
         self.assertEqual(flutter["cases"], [])
 
+    def test_gift_options_reach_prebuilt_app_and_custom_simulator(self):
+        with patch.dict(os.environ, SIMULATOR_UDID="test-udid"), patch.object(
+            runner, "dedicated_ios_simulator"
+        ) as simulator:
+            code, _ = self.invoke("flutter.ios.payment-link-round-trip",
+                                  "--dart-define=GIFT_CARD_E2E_AMOUNT_MODE=usd-max")
+        self.assertEqual(code, 0)
+        simulator.assert_called_once_with(lane=0, explicit_udid="test-udid")
+        self.assertEqual(self.build_app.call_args.kwargs["gift_amount"], "GIFT_CARD_E2E_AMOUNT_MODE=usd-max")
+
     def test_legacy_rejects_unsupported_cases_before_any_build(self):
         for case in ("flutter.ios.create-sync", "flutter.macos.payment-link-restart",
                      "flutter.macos.fallback-endpoint", "flutter.macos.shield-transparent"):
@@ -532,6 +622,17 @@ class ComposeOwnershipTest(unittest.TestCase):
         self.assertEqual([cmd[0] for cmd in self.commands()],
                          ["up", "port", "up", "port", "logs", "down"])
         self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    def test_empty_branch_miner_never_bootstraps_or_starts_lightwalletd(self):
+        with self.assertRaisesRegex(RuntimeError, "interrupted copy"):
+            with regtest_chain.chain(regtest_chain.Zakura, self.directory,
+                                     project=self.project, miner_only=True) as endpoints:
+                self.assertEqual(endpoints, {"VIZOR_E2E_RPC_PORT": "23456"})
+                raise RuntimeError("interrupted copy")
+        self.assertEqual(self.commands(), [
+            ["up", "-d", "zakura"], ["port", "zakura", "18232"],
+            ["logs", "--no-color"], ["down", "--volumes"],
+        ])
 
     def test_refuse_existing_resources_without_start_or_cleanup(self):
         for position in range(3):
