@@ -16,7 +16,7 @@ use zcash_keys::encoding::AddressCodec as _;
 use zcash_primitives::{block::BlockHash, transaction::TxId};
 use zcash_protocol::{consensus::BlockHeight, value::Zatoshis};
 
-use zakura_pir_client::transparent::Outcome;
+use zakura_pir_client::transparent::{Outcome, PassError};
 
 use super::fixture::{FixtureSource, Observed, FIXTURE_SOURCE};
 use super::*;
@@ -1665,6 +1665,127 @@ async fn a_lagging_source_is_asked_again_only_after_its_delay() {
         TransparentBalanceAuthority::Current
     );
     assert_eq!(current.transparent, VALUE);
+}
+
+#[tokio::test]
+async fn parent_filter_preflight_holds_on_the_first_pass() {
+    use zakura_pir_client::transparent::{
+        discover_active_addresses, BoxError, DiscoveryLimits, FilterSource, HttpExchange,
+        HttpFailure, HttpReply, HttpRequest, RecoveryError, TransparentPirHttp,
+    };
+
+    // pass() builds non-parent HTTP filters internally. Discovery exposes
+    // the same preflight with a caller-supplied filter source.
+    struct Parents;
+    impl FilterSource for Parents {
+        fn uses_parents(&self) -> bool {
+            true
+        }
+        fn shard_map(&mut self) -> Result<(Vec<u8>, u64), BoxError> {
+            panic!("preflight must reject parents before fetching the map")
+        }
+        fn filter(&mut self, _: u64) -> Result<(Vec<u8>, u64), BoxError> {
+            panic!("preflight must reject parents before fetching filters")
+        }
+    }
+    impl HttpExchange for Parents {
+        fn send(&self, _: &HttpRequest) -> Result<HttpReply, HttpFailure> {
+            panic!("preflight must reject parents before contacting the server")
+        }
+    }
+    let mut http = TransparentPirHttp::new(Parents, 1024);
+    let (_, mut shards) = http.split();
+    let result = discover_active_addresses(
+        &[TransparentAddress::PublicKeyHash([1; 20])],
+        0,
+        &DiscoveryLimits {
+            scripts: 1,
+            shards: 1,
+            queries: 1,
+            private_bytes: 1,
+        },
+        &mut Parents,
+        &mut shards,
+    );
+    let Err(RecoveryError::Invalid(message)) = result else {
+        panic!("expected parent filter rejection");
+    };
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    source.fail(Some(PassError::Invalid(message).into()));
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 1);
+    assert_eq!(
+        recovery_hold(&wallet.path, wallet.account),
+        Some(HoldCause::IncompatibleServer)
+    );
+    assert!(!waiting_at(&wallet.path, wallet.account, now()));
+}
+
+#[tokio::test]
+async fn invalid_passes_back_off_and_only_hold_after_three_consecutive_failures() {
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    let invalid = SourceError::from(PassError::Invalid("unrecognized future schema".into()));
+    assert_eq!(invalid, SourceError::Invalid);
+    tokio::time::pause();
+
+    for attempt in 0..2 {
+        source.fail(Some(invalid.clone()));
+        for seconds in [10, 30] {
+            let calls = source.calls();
+            let RunOutcome::Finished(stats) = run_required_once(&mut wallet, &source).await else {
+                panic!("recovery finishes");
+            };
+            assert_eq!((stats.accounts, stats.promoted), (1, 0));
+            assert_eq!(source.calls(), calls + 1);
+            assert_eq!(recovery_hold(&wallet.path, wallet.account), None);
+
+            tokio::time::advance(Duration::from_secs(seconds - 1)).await;
+            let RunOutcome::Finished(stats) = run_required_once(&mut wallet, &source).await else {
+                panic!("recovery finishes");
+            };
+            assert_eq!((stats.waiting, stats.held), (1, 0));
+            assert_eq!(source.calls(), calls + 1);
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        if attempt == 0 {
+            // Even a pending report is a successful pass and breaks the streak.
+            source.fail(None).pending(Some(Outcome::Stalled));
+            run_required_once(&mut wallet, &source).await;
+            assert_eq!(source.calls(), 3);
+        }
+    }
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 6);
+    assert_eq!(
+        recovery_hold(&wallet.path, wallet.account),
+        Some(HoldCause::IncompatibleServer)
+    );
+    let hold = holds()[&(wallet.path.clone(), wallet.account)];
+    assert_eq!((hold.invalid_failures, hold.not_before), (0, None));
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 6);
+}
+
+#[tokio::test]
+async fn forgetting_the_ledger_clears_pending_invalid_retries_for_that_wallet_only() {
+    let mut wallet = private_wallet();
+    let source = FixtureSource::new(main_hash);
+    source.fail(Some(SourceError::Invalid));
+    run_required_once(&mut wallet, &source).await;
+    recovery_ran(&wallet.path, TIP.into());
+    record_invalid("other-wallet", wallet.account, now());
+    clear_holds(&wallet.path);
+    assert!(recovery_due(&wallet.path, TIP.into()));
+    assert!(waiting_at("other-wallet", wallet.account, now()));
+    run_required_once(&mut wallet, &source).await;
+    assert_eq!(source.calls(), 2);
+    assert_eq!(
+        holds()[&(wallet.path.clone(), wallet.account)].invalid_failures,
+        1
+    );
+    clear_holds("other-wallet");
 }
 
 /// A failed selected entry cannot remove a public service wait, even when

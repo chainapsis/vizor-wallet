@@ -422,7 +422,7 @@ fn a_shard_map_of_another_chain_recovers_nothing() {
             }
         },
         &TAMPERED,
-        Some(TransparentStopReason::IncompatibleServer),
+        None,
     );
 }
 
@@ -441,7 +441,7 @@ fn a_service_on_another_schema_recovers_nothing() {
                 replace(
                     body,
                     shard::manifest::SCHEMA.as_bytes(),
-                    b"transparent-shard-v99",
+                    b"transparent-shard-v14",
                     &TAMPERED,
                 );
             }
@@ -497,12 +497,31 @@ fn switching_servers_retries_incompatible_history_at_the_same_tip() {
         Some(HoldCause::IncompatibleServer)
     );
     assert!(!recovery_due(path, u64::from(TOP)));
-    set_hold("other", account, HoldCause::FailedEntries, Instant::now());
+    let now = Instant::now();
+    record_invalid("pending", account, now);
+    recovery_ran("pending", u64::from(TOP));
+    assert!(!recovery_due("pending", u64::from(TOP)));
+    let unrelated = [
+        ("failed", HoldCause::FailedEntries),
+        ("legacy", HoldCause::LegacyDiscrepancy),
+        (
+            "withdrawn",
+            HoldCause::Withdrawn(WithdrawnCause::Regression),
+        ),
+    ];
+    for (other, cause) in unrelated {
+        set_hold(other, account, cause, now);
+        set_not_before(other, account, now, Duration::from_secs(30));
+        recovery_ran(other, u64::from(TOP));
+    }
     assert!(apply_wallet_pir_server(Some("https://127.0.0.1:2".into())).unwrap());
-    assert_eq!(
-        recovery_hold("other", account),
-        Some(HoldCause::FailedEntries)
-    );
+    assert!(recovery_due("pending", u64::from(TOP)));
+    assert!(!holds().contains_key(&("pending".to_owned(), account)));
+    for (other, cause) in unrelated {
+        assert_eq!(recovery_hold(other, account), Some(cause));
+        assert!(waiting_at(other, account, now));
+        assert!(!recovery_due(other, u64::from(TOP)));
+    }
     assert_eq!(balance().transparent_stop, None);
     assert!(recovery_due(path, u64::from(TOP)));
 
