@@ -6,7 +6,6 @@ import 'package:flutter/material.dart'
         CircularProgressIndicator,
         LinearProgressIndicator,
         Material,
-        MaterialPageRoute,
         MaterialType,
         showDialog;
 import 'package:flutter/widgets.dart';
@@ -849,103 +848,75 @@ class _ConsolidateNotesDialogState
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
     final priorPendingOutputsCount = _priorPendingOutputsCount;
     final l10n = context.l10n;
-    final appTheme = context.appTheme;
-    ProviderContainer? providerContainer;
-    try {
-      providerContainer = ProviderScope.containerOf(context, listen: false);
-    } on StateError {
-      providerContainer = null;
-    }
-    final rootNavigator = Navigator.of(context, rootNavigator: true);
-
     setState(() => _stage = _DialogStage.keystoneSigning);
     var flowCancelled = false;
     var staleQuote = false;
     Future<void>? proveFuture;
     String? roundRequestId;
 
-    final result = await rootNavigator
+    final result = await context
         .push<rust_sync.KeystoneConsolidationCompleteResult>(
-          MaterialPageRoute<rust_sync.KeystoneConsolidationCompleteResult>(
-            fullscreenDialog: true,
-            builder: (flowContext) {
-              Widget page = ExternalActionGuardHold(
-                child: MobileKeystonePcztSigningFlow(
-                  title: l10n.sendConsolidateAction,
-                  description: l10n.sendConsolidateKeystoneMobileDescription,
-                  keyPrefix: 'consolidate_keystone_sign',
-                  logTag: 'ConsolidateNotesKeystoneMobile',
-                  expectedSignedUrType: 'zcash-batch-sig-result',
-                  scannerBuilder: widget.keystoneMobileScannerBuilder,
-                  signedPcztDecoder: (cbor) async => Uint8List.fromList(cbor),
-                  preparePczt: (_, _) async {
-                    final round = await _reserveKeystoneRound(
-                      service,
-                      priorPendingOutputsCount,
-                      targetNotesMax,
-                    );
-                    if (flowCancelled ||
-                        !mounted ||
-                        gen != _keystoneSessionGen) {
-                      throw const MobileKeystonePcztSigningAborted();
-                    }
-                    if (round == null) {
-                      staleQuote = true;
-                      throw const MobileKeystonePcztSigningAborted();
-                    }
-                    roundRequestId = round.requestId;
-                    final proving = service.proveKeystoneRound(
-                      requestId: round.requestId,
-                    );
-                    unawaited(proving.catchError((Object _) {}));
-                    proveFuture = proving;
-                    return MobileKeystonePcztSigningPayload(
-                      urParts: round.urParts,
-                      pcztWithProofs: proving.then((_) => const <int>[]),
-                    );
-                  },
-                  onSigned: (signedContext, _, _, signedCbor) async {
-                    final reqId = roundRequestId;
-                    if (reqId == null) {
-                      throw StateError(
-                        'Keystone consolidation round not found.',
-                      );
-                    }
-                    final proving = proveFuture;
-                    if (proving != null) {
-                      await proving;
-                    }
-                    if (!signedContext.mounted || flowCancelled) return;
-                    final completeResult = await _submitKeystoneRound(
-                      signedContext,
-                      service,
-                      reqId,
-                      signedCbor,
-                    );
-                    if (signedContext.mounted) {
-                      Navigator.of(signedContext).pop(completeResult);
-                    }
-                  },
-                  friendlyError: (error) =>
-                      friendlyConsolidationError(l10n, error),
-                  onCancel: () {
-                    if (flowCancelled) return;
-                    flowCancelled = true;
-                    if (flowContext.mounted) {
-                      Navigator.of(flowContext).pop(null);
-                    }
-                  },
-                ),
+          '/send/consolidation/keystone-sign',
+          extra: MobileKeystonePcztSigningFlow(
+            title: l10n.sendConsolidateAction,
+            description: l10n.sendConsolidateKeystoneMobileDescription,
+            keyPrefix: 'consolidate_keystone_sign',
+            logTag: 'ConsolidateNotesKeystoneMobile',
+            expectedSignedUrType: 'zcash-batch-sig-result',
+            scannerBuilder: widget.keystoneMobileScannerBuilder,
+            signedPcztDecoder: (cbor) async => Uint8List.fromList(cbor),
+            preparePczt: (_, _) async {
+              final round = await _reserveKeystoneRound(
+                service,
+                priorPendingOutputsCount,
+                targetNotesMax,
               );
-              page = AppTheme(data: appTheme, child: page);
-              if (providerContainer != null) {
-                page = UncontrolledProviderScope(
-                  container: providerContainer,
-                  child: page,
-                );
+              if (flowCancelled || !mounted || gen != _keystoneSessionGen) {
+                throw const MobileKeystonePcztSigningAborted();
               }
-              return page;
+              if (round == null) {
+                staleQuote = true;
+                throw const MobileKeystonePcztSigningAborted();
+              }
+              roundRequestId = round.requestId;
+              final proving = service.proveKeystoneRound(
+                requestId: round.requestId,
+              );
+              unawaited(proving.catchError((Object _) {}));
+              proveFuture = proving;
+              return MobileKeystonePcztSigningPayload(
+                urParts: round.urParts,
+                pcztWithProofs: proving.then((_) => const <int>[]),
+              );
             },
+            onSigned: (signedContext, _, _, signedCbor) async {
+              final reqId = roundRequestId;
+              if (reqId == null) {
+                throw StateError('Keystone consolidation round not found.');
+              }
+              final proving = proveFuture;
+              if (proving != null) {
+                await proving;
+              }
+              if (!signedContext.mounted || flowCancelled) return;
+              final completeResult = await _submitKeystoneRound(
+                signedContext,
+                service,
+                reqId,
+                signedCbor,
+              );
+              if (signedContext.mounted) {
+                signedContext.pop(completeResult);
+              }
+            },
+            // A late preparation can abort while the page is sliding out.
+            // Never let its dismissal pop the sheet underneath.
+            onCancel: () {
+              if (flowCancelled || !mounted || gen != _keystoneSessionGen) return;
+              flowCancelled = true;
+              context.pop();
+            },
+            friendlyError: (error) => friendlyConsolidationError(l10n, error),
           ),
         );
 

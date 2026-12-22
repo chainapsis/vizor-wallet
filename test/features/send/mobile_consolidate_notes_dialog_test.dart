@@ -8,6 +8,9 @@ import 'package:flutter/material.dart' show MaterialApp, Scaffold;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
+import 'package:zcash_wallet/src/core/navigation/mobile_routes.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
@@ -234,7 +237,7 @@ void main() {
     },
   );
 
-  for (final action in ['cancel', 'retry', 'abandon', 'cancelPreparing']) {
+  for (final action in ['cancel', 'back', 'retry', 'abandon', 'cancelPreparing', 'wide']) {
     testWidgets(
       'mobile Keystone batch signing handles $action',
       (tester) async {
@@ -295,13 +298,12 @@ void main() {
           discardKeystoneRound: ({required requestId}) async => discarded.add(requestId),
         );
 
-        await tester.pumpWidget(
-          ProviderScope(
-            child: AppTheme(
-              data: AppThemeData.dark,
-              child: MaterialApp(
-                localizationsDelegates: appLocalizationsDelegates,
-                home: Scaffold(
+        final router = GoRouter(
+          routes: buildMobileRoutes(
+            entryRoutes: [
+              GoRoute(
+                path: '/',
+                builder: (context, state) => Scaffold(
                   body: Builder(
                     builder: (context) => Center(
                       child: AppButton(
@@ -311,8 +313,12 @@ void main() {
                             context: context,
                             accountUuid: 'acct-ks',
                             limitInfo: const TxLimitExceededInfo(
-                              actionsRequired: 80, actionsMax: 32, bytesEstimated: 255300, bytesMax: 240000,
-                              consolidatable: true, message: 'Too many notes.',
+                              actionsRequired: 80,
+                              actionsMax: 32,
+                              bytesEstimated: 255300,
+                              bytesMax: 240000,
+                              consolidatable: true,
+                              message: 'Too many notes.',
                             ),
                             hardwareSignerKind: HardwareSignerKind.keystone,
                             service: service,
@@ -323,6 +329,18 @@ void main() {
                     ),
                   ),
                 ),
+              ),
+            ],
+          ),
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: AppTheme(
+              data: AppThemeData.dark,
+              child: MaterialApp.router(
+                localizationsDelegates: appLocalizationsDelegates,
+                routerConfig: router,
               ),
             ),
           ),
@@ -341,10 +359,12 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
           await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
+          // Preparation finishes while the signing page is still animating out.
+          await tester.pump(const Duration(milliseconds: 80));
           expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsNothing);
           prepare.complete();
           await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('consolidate_confirm_button')), findsOneWidget);
           expect(proved, isEmpty);
         } else {
           await tester.pumpAndSettle();
@@ -352,7 +372,18 @@ void main() {
           final flow = tester.widget<MobileKeystonePcztSigningFlow>(finder);
           expect(flow.expectedSignedUrType, 'zcash-batch-sig-result');
           expect(proved, ['req-mob-1']);
-          if (action == 'cancel') {
+          final route = ModalRoute.of(tester.element(finder))!;
+          expect(route, isA<MobilePageRoute>());
+          expect(route.isCurrent, isTrue);
+          if (action == 'wide') {
+            tester.view.physicalSize = const Size(1100, 780);
+            await tester.pumpAndSettle();
+            expect(tester.getSize(finder).width, 440);
+            expect(proved, ['req-mob-1']);
+            await tester.binding.handlePopRoute();
+          } else if (action == 'back') {
+            await tester.binding.handlePopRoute();
+          } else if (action == 'cancel') {
             await tester.tap(find.byKey(const ValueKey('consolidate_keystone_sign_cancel')));
           } else {
             final element = tester.element(finder);
