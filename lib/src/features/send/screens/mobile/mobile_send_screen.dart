@@ -713,7 +713,19 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
 
   // Failure state.
   String? _error;
-  TxLimitExceededInfo? _txLimitExceeded;
+  TxLimitExceededInfo? _blockedPayment;
+  HardwareConsolidationProgress? _hardwareProgress;
+  String? _blockedAccount;
+
+  TxLimitExceededInfo? get _txLimitExceeded => _blockedPayment;
+  set _txLimitExceeded(TxLimitExceededInfo? value) {
+    // A fresh quote (including a new recipient, amount or Max selection)
+    // supersedes the earlier batch plan.
+    _blockedPayment = value;
+    _blockedAccount = value == null ? null : _activeAccountUuid;
+    _hardwareProgress = null;
+  }
+
   bool _isConsolidationSheetOpen = false;
   SendReviewArgs? _unreleasedConsolidation;
 
@@ -2059,9 +2071,11 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
   }
 
   Future<void> _openConsolidateNotesSheet(TxLimitExceededInfo limitInfo) async {
-    if (_isConsolidationSheetOpen) return;
+    if (!mounted || _isConsolidationSheetOpen) return;
     final accountUuid = _activeAccountUuid;
-    if (accountUuid == null || !mounted) return;
+    if (accountUuid == null || accountUuid != _blockedAccount) {
+      return;
+    }
     final l10n = context.l10n;
     // Confirmation can launch this sheet without awaiting it. Own a distinct
     // hold through signing, broadcast and any asynchronous proposal cleanup.
@@ -2087,6 +2101,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         accountUuid: accountUuid,
         limitInfo: limitInfo,
         isHardware: isHardware,
+        progress: _hardwareProgress,
         onStartHardwareBatch: isHardware
             ? ({
                 required proposal,
@@ -2197,7 +2212,14 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                       kNoteConsolidationConfirmations,
                     );
               setState(() {
-                if (!proposal.needsMoreBatches) {
+                if (proposal.needsMoreBatches && !isPending) {
+                  _hardwareProgress = HardwareConsolidationProgress(
+                    targetNotesMax: reviewArgs.consolidationTargetNotesMax!,
+                    remainingSpendable: proposal.remainingSpendableNoteCount,
+                    pendingOutputs:
+                        reviewArgs.consolidationPriorPendingOutputsCount + 1,
+                  );
+                } else {
                   _txLimitExceeded = null;
                   if (_isMaxMode) {
                     _isMaxMode = false;
@@ -2236,7 +2258,16 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || _activeAccountUuid != accountUuid) return;
+      if (outcome == ConsolidateNotesModalOutcome.requote) {
+        setState(_invalidateReviewFeeQuote);
+        if (_isMaxMode || _step == _SendStep.review) {
+          await _refreshReviewQuote();
+        } else {
+          await _validateAmount();
+        }
+        return;
+      }
       if (outcome == ConsolidateNotesModalOutcome.completed) {
         if (_isMaxMode) {
           // Do not immediately recompute Send Max against the temporarily
@@ -3063,10 +3094,16 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     // spendable balance means, without changing that balance.
     // An amount that already fits is unaffected, and is not re-quoted.
     ref.listen(waitForFunding(accountUuid, _funding), (previous, next) {
-      if (previous == next || _isConfirmingSend || _isMaxMode) return;
+      if (previous == next ||
+          _isConfirmingSend ||
+          _isConsolidationSheetOpen ||
+          _isMaxMode) {
+        return;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             _isConfirmingSend ||
+            _isConsolidationSheetOpen ||
             _isMaxMode ||
             _amountError == null ||
             _step != _SendStep.amount ||

@@ -3020,6 +3020,106 @@ void main() {
     expect(_proposeCalls, 0);
   });
 
+  testWidgets(
+    'stale consolidation reservation is released before a new quote',
+    (tester) async {
+      final proposals = <(int?, int)>[];
+      var submissions = 0;
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          proposals: proposals,
+          changeDuringReservation: true,
+          broadcast: (args) async {
+            submissions++;
+            return const SendBroadcastOutcome(
+              phase: SendBroadcastPhase.succeeded,
+              proposalConsumed: true,
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      _discardGate = Completer<void>();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_confirm_button')),
+      );
+      await tester.pump();
+      expect(_discardCalls, 1);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileSendScreen)),
+      );
+      expect(
+        container
+            .read(externalActionGuardProvider)
+            .blocks(ExternalAction.paymentRequest),
+        isTrue,
+      );
+      _discardGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sign_consolidation')), findsNothing);
+      expect(container.read(externalActionGuardProvider).activeHoldCount, 0);
+      expect(submissions, 1);
+      expect(proposals, [(32, 0), (32, 1)]);
+    },
+  );
+
+  for (final confirmFirst in [false, true]) {
+    testWidgets(
+      'mobile consolidation preserves the 63-note quote across three signatures (confirmed=$confirmFirst)',
+      (tester) async {
+        final proposals = <(int?, int)>[];
+        var fees = BigInt.zero;
+        await tester.pumpWidget(
+          _hardwareConsolidationApp(
+            proposals: proposals,
+            confirmFirst: confirmFirst,
+            broadcast: (args) async {
+              fees += args.reviewArgs.feeZatoshi;
+              return const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.succeeded,
+                proposalConsumed: true,
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 3; i++) {
+          await _signConsolidation(tester);
+        }
+        expect(proposals, [
+          (32, 0),
+          (32, confirmFirst ? 0 : 1),
+          (32, confirmFirst ? 1 : 2),
+        ]);
+        expect(fees, BigInt.from(240000));
+        expect(_confirmButton(tester).onPressed, isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'pending consolidation broadcast suspends further hardware batches',
+    (tester) async {
+      final proposals = <(int?, int)>[];
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          proposals: proposals,
+          broadcast: (args) async => const SendBroadcastOutcome(
+            phase: SendBroadcastPhase.pendingBroadcast,
+            proposalConsumed: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      expect(proposals, [(32, 0)]);
+      expect(_confirmButton(tester).onPressed, isNull);
+    },
+  );
+
   for (final retry in [true, false]) {
     testWidgets(
       'Keystone consolidation retains the signed batch until retry=$retry',
@@ -7014,6 +7114,8 @@ Future<void> _signConsolidation(WidgetTester tester) async {
 }
 
 Widget _hardwareConsolidationApp({
+  bool confirmFirst = false,
+  bool changeDuringReservation = false,
   required List<(int?, int)> proposals,
   required Future<SendBroadcastOutcome> Function(KeystoneBroadcastArgs)
   broadcast,
@@ -7054,7 +7156,10 @@ Widget _hardwareConsolidationApp({
   broadcast: broadcast,
   consolidationService: NoteConsolidationService(
     loadStatus: ({required accountUuid, int? requiredActionReduction}) async {
-      final count = 63 - 16 * proposals.length;
+      final count =
+          63 -
+          16 * proposals.length +
+          (confirmFirst && proposals.isNotEmpty ? 1 : 0);
       final target = (count - (requiredActionReduction ?? 0)).clamp(1, 32);
       final batches = ((count - target) / 15).ceil();
       return NoteConsolidationStatus(
@@ -7079,7 +7184,12 @@ Widget _hardwareConsolidationApp({
           int? targetNotesMax,
         }) async {
           proposals.add((targetNotesMax, priorPendingOutputsCount));
-          final remaining = 63 - 16 * proposals.length;
+          final remaining =
+              63 -
+              16 * proposals.length +
+              ((confirmFirst || changeDuringReservation) && proposals.length > 1
+                  ? 1
+                  : 0);
           return ConsolidationBatchProposalResult(
             proposalId: BigInt.from(proposals.length),
             poolName: 'ironwood',

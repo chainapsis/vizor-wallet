@@ -26,6 +26,7 @@ import '../services/send_flow.dart' show newSendFlowId;
 /// Result returned when the Consolidate notes modal closes.
 enum ConsolidateNotesModalOutcome {
   cancelled,
+  requote,
   completed,
   handedOffToHardware,
 }
@@ -85,6 +86,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
   required String accountUuid,
   required TxLimitExceededInfo limitInfo,
   bool isHardware = false,
+  HardwareConsolidationProgress? progress,
   NoteConsolidationService? service,
   ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch,
 }) async {
@@ -97,6 +99,7 @@ Future<ConsolidateNotesModalOutcome> showConsolidateNotesModal({
         accountUuid: accountUuid,
         limitInfo: limitInfo,
         isHardware: isHardware,
+        progress: progress,
         service: service,
         onStartHardwareBatch: onStartHardwareBatch,
         presentation: ConsolidateNotesPresentation.mobileSheet,
@@ -165,6 +168,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
     required this.limitInfo,
     required this.onClose,
     this.isHardware = false,
+    this.progress,
     this.service,
     this.onStartHardwareBatch,
     this.presentation,
@@ -174,6 +178,7 @@ class ConsolidateNotesDialog extends ConsumerStatefulWidget {
   final String accountUuid;
   final TxLimitExceededInfo limitInfo;
   final bool isHardware;
+  final HardwareConsolidationProgress? progress;
   final NoteConsolidationService? service;
   final ConsolidateNotesHardwareBatchHandler? onStartHardwareBatch;
   final ValueChanged<ConsolidateNotesModalOutcome> onClose;
@@ -214,6 +219,8 @@ class _ConsolidateNotesDialogState
           : ConsolidateNotesPresentation.desktopDialog);
 
   int? get _remainingRequiredActionReduction {
+    final progress = widget.progress;
+    if (progress != null) return progress.remainingReduction;
     if (!widget.limitInfo.exceedsActionLimit) return null;
     final initialReduction =
         widget.limitInfo.actionsRequired - widget.limitInfo.actionsMax;
@@ -249,9 +256,18 @@ class _ConsolidateNotesDialogState
         requiredActionReduction: _remainingRequiredActionReduction,
       );
       if (!mounted) return;
+      final progress = widget.progress;
+      if (progress != null &&
+          progress.pendingFor(status.spendableNoteCount) == null) {
+        // The spendable set changed outside the active series. Give the
+        // composer a chance to re-quote instead of signing a stale batch.
+        widget.onClose(ConsolidateNotesModalOutcome.requote);
+        return;
+      }
       setState(() {
         _status = status;
-        _initialTargetNotesMax ??= status.targetNotesMax;
+        _initialTargetNotesMax ??=
+            progress?.targetNotesMax ?? status.targetNotesMax;
         _statusLoadError = null;
         _stage = _DialogStage.intro;
       });
@@ -355,7 +371,9 @@ class _ConsolidateNotesDialogState
         ? null
         : ref.read(syncProvider.notifier);
     final targetNotesMax = _initialTargetNotesMax ?? status.targetNotesMax;
-    final priorPendingOutputsCount = _completedBatches;
+    final priorPendingOutputsCount =
+        widget.progress?.pendingFor(status.spendableNoteCount) ??
+        _completedBatches;
 
     setState(() {
       _stage = _DialogStage.inProgress;
@@ -371,6 +389,7 @@ class _ConsolidateNotesDialogState
     final sendFlowId = newSendFlowId();
     rust_sync.ConsolidationBatchProposalResult? proposal;
     var handedOff = false;
+    var requote = false;
 
     try {
       proposal = await service.proposeBatch(
@@ -379,6 +398,14 @@ class _ConsolidateNotesDialogState
         priorPendingOutputsCount: priorPendingOutputsCount,
         targetNotesMax: targetNotesMax,
       );
+      if (!mounted) return;
+      if (widget.progress != null &&
+          proposal.remainingSpendableNoteCount + proposal.inputsCount !=
+              status.spendableNoteCount) {
+        // The wallet changed between quote and reservation. Release first.
+        requote = true;
+        return;
+      }
       final ownAddress = await service.loadOwnUnifiedAddress(
         accountUuid: accountUuid,
       );
@@ -443,13 +470,23 @@ class _ConsolidateNotesDialogState
       });
     } finally {
       if (!handedOff && proposal != null) {
-        await service.discardProposal(
+        final released = await service.discardProposal(
           proposalId: proposal.proposalId,
           sendFlowId: sendFlowId,
           accountUuid: accountUuid,
           syncNotifier: syncNotifier,
           logContext: 'ConsolidateNotesDialog(hardware-cleanup)',
         );
+        if (mounted && requote) {
+          if (released) {
+            widget.onClose(ConsolidateNotesModalOutcome.requote);
+          } else {
+            setState(() {
+              _stage = _DialogStage.error;
+              _errorMessage = l10n.commonCancellationFailed;
+            });
+          }
+        }
       }
     }
   }
@@ -630,7 +667,8 @@ class _ConsolidateNotesDialogState
               _buildConfirmActions(
                 l10n: l10n,
                 isMobile: isMobile,
-                primaryLabel: _completedBatches > 0 && widget.isHardware
+                primaryLabel: widget.isHardware &&
+                        (_completedBatches > 0 || widget.progress != null)
                     ? l10n.sendConsolidateSignNextBatch
                     : l10n.sendConsolidateAction,
               )

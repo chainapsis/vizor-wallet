@@ -28,6 +28,31 @@ const kNoteConsolidationMaxBatchesCap = 32;
 /// before they can be spent in a fresh send proposal.
 const kNoteConsolidationConfirmations = 3;
 
+/// Progress for a single blocked mobile payment. Every submitted batch
+/// replaces its inputs with one output, initially excluded by the wallet.
+class HardwareConsolidationProgress {
+  const HardwareConsolidationProgress({
+    required this.targetNotesMax,
+    required this.remainingSpendable,
+    required this.pendingOutputs,
+  });
+
+  final int targetNotesMax;
+  final int remainingSpendable;
+  final int pendingOutputs;
+
+  int get remainingReduction =>
+      remainingSpendable + pendingOutputs - targetNotesMax;
+
+  /// A prior output can become spendable while the signer is away. Count it
+  /// exactly once. Other changes invalidate the quote and require a new plan.
+  int? pendingFor(int spendable) {
+    final newlySpendable = spendable - remainingSpendable;
+    if (newlySpendable < 0 || newlySpendable > pendingOutputs) return null;
+    return pendingOutputs - newlySpendable;
+  }
+}
+
 /// Parsed fields from a `TX_LIMIT_EXCEEDED:...` error returned by Rust.
 class TxLimitExceededInfo {
   const TxLimitExceededInfo({
@@ -507,7 +532,7 @@ class NoteConsolidationService {
   Future<String> loadOwnUnifiedAddress({required String accountUuid}) =>
       _loadOwnUnifiedAddress(accountUuid: accountUuid);
 
-  Future<void> discardProposal({
+  Future<bool> discardProposal({
     required BigInt proposalId,
     required String sendFlowId,
     required String accountUuid,
@@ -522,7 +547,7 @@ class NoteConsolidationService {
         accountUuid: accountUuid,
         logContext: logContext,
       );
-      return;
+      return true;
     }
     if (syncNotifier == null) {
       throw StateError(
@@ -530,7 +555,7 @@ class NoteConsolidationService {
         'consolidation proposal.',
       );
     }
-    await discardSendProposal(
+    return discardSendProposal(
       proposalId: proposalId,
       sendFlowId: sendFlowId,
       logContext: logContext,
