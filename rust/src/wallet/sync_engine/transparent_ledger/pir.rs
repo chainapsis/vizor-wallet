@@ -341,14 +341,14 @@ impl WriteGate for SettlementGate<'_> {
     }
 }
 
-/// Logs a failed pass by variant and reports it: an outage of the service,
-/// which no other account's pass would avoid, as unavailable, anything else
-/// as failed.
+/// Classify by variant only. Invalid history includes both older and newer
+/// unsupported schemas. Adapter details may contain private wallet data.
 fn fail(failure: Option<PassFailure>) -> SourceError {
     let name = failure.as_ref().map_or("unknown", PassFailure::name);
     log::warn!("transparent PIR: pass failed ({name})");
     match failure {
         Some(PassFailure::Pass(PassError::Outage)) => SourceError::Unavailable,
+        Some(PassFailure::Pass(PassError::Invalid(_))) => SourceError::IncompatibleServer,
         _ => SourceError::Failed,
     }
 }
@@ -623,7 +623,11 @@ pub(crate) mod test_transport {
         set_origin(db_path, None, observer)
     }
 
-    fn set_origin(db_path: &str, origin: Option<String>, observer: RequestObserver) -> SeamGuard {
+    pub(in crate::wallet::sync_engine::transparent_ledger) fn set_origin(
+        db_path: &str,
+        origin: Option<String>,
+        observer: RequestObserver,
+    ) -> SeamGuard {
         let seam = Seam {
             observer,
             origin,

@@ -123,6 +123,8 @@ pub(crate) struct SourceRequest<'a> {
 pub(crate) enum SourceError {
     /// No private source is configured or reachable. Nothing was sent.
     Unavailable,
+    /// The adapter rejected this server's history for the account.
+    IncompatibleServer,
     /// The call failed. Earlier commits stay durable; the account is retried
     /// in a later run. It carries no detail: a private source's errors can
     /// name addresses, outpoints, or pages, and must not reach logs.
@@ -205,10 +207,8 @@ pub(crate) enum RunOutcome {
 
 /// Why an account is held out of recovery for [`HOLD`].
 ///
-/// Holds live in memory only, so a restart retries a held account once. Only
-/// the library's own decisions and promotion hold an account: a run that
-/// stalls, however often, is asked again at the next block, so a reply that
-/// failed never changes when the account is asked next.
+/// Holds live in memory only, so a restart retries a held account once.
+/// Transient failures and stalls still retry at the next block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HoldCause {
     /// The source withdrew a publication it had answered from.
@@ -222,6 +222,8 @@ pub(crate) enum HoldCause {
     /// A directory entry of the account failed on content three times, so the
     /// library no longer asks for it and the account cannot be covered.
     FailedEntries,
+    /// The adapter rejected the pass. A different server may be compatible.
+    IncompatibleServer,
 }
 
 /// The cause of `account`'s hold in the wallet at `db_path`, while it lasts.
@@ -292,6 +294,19 @@ fn waiting_at(db_path: &str, account: AccountUuid, now: Instant) -> bool {
 pub(crate) fn clear_holds(db_path: &str) {
     holds().retain(|(path, _), _| path != db_path);
     clear_recovery_tip(db_path);
+}
+
+/// The server selection is process-wide. Let affected wallets retry at the
+/// same tip, preserving unrelated evidence holds and service waits.
+pub(crate) fn clear_incompatible_server_holds() {
+    let mut tips = recovery_tips();
+    holds().retain(|(path, _), hold| {
+        if matches!(hold.held, Some((HoldCause::IncompatibleServer, _))) {
+            tips.remove(path);
+            return false;
+        }
+        true
+    });
 }
 
 /// The chain tip of each wallet's last recovery run in this process.
@@ -567,6 +582,15 @@ impl<S: RecoverySource> Run<'_, S> {
                 Ok(Ok(report)) => report,
                 Ok(Err(SourceError::Unavailable)) => {
                     return Ok(AccountOutcome::Stop(RunOutcome::SourceUnavailable));
+                }
+                Ok(Err(SourceError::IncompatibleServer)) => {
+                    set_hold(
+                        self.db_path,
+                        account,
+                        HoldCause::IncompatibleServer,
+                        clock(),
+                    );
+                    return Ok(AccountOutcome::Skipped);
                 }
                 Ok(Err(SourceError::Failed)) => {
                     log::warn!("transparent ledger: source call failed");

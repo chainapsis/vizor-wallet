@@ -11,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/receipt_loading_skeleton.dart';
+import '../../../rust/api/sync.dart' as rust_sync;
 import 'activity_skeleton_row.dart';
 import '../transaction_completeness.dart';
 import 'private_check_notice.dart';
@@ -77,15 +78,17 @@ const _activityRowHorizontalPadding = kAppFormFactor == AppFormFactor.mobile
 const _activityRowHeight = kAppFormFactor == AppFormFactor.mobile ? 56.0 : 44.0;
 
 /// About how tall [notice] stands with its spacing; the scroll anchor only
-/// needs the change. It takes two lines on mobile; on desktop checking and a
-/// stop the user clears take one, a stop Vizor retries two. A stop the user
-/// clears adds its button.
+/// needs the change. Allow two lines on mobile and for longer desktop hints.
 double _privateCheckNoticeHeight(PrivateCheckNoticeState? notice) {
   if (notice == null) return 0;
   const mobile = kAppFormFactor == AppFormFactor.mobile;
   final stop = notice.stop;
   final needsSettings = stop != null && transparentStopNeedsSettings(stop);
-  final lines = mobile || (stop != null && !needsSettings) ? 2 : 1;
+  final longHint =
+      stop != null &&
+      (!needsSettings ||
+          stop == rust_sync.TransparentStopReason.incompatibleServer);
+  final lines = mobile || longHint ? 2 : 1;
   return lines * (mobile ? 24.0 : 20.0) +
       (mobile ? AppSpacing.md : AppSpacing.sm) +
       (needsSettings ? PrivateCheckNotice.settingsHeight : 0);

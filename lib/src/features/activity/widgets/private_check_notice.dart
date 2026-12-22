@@ -13,7 +13,7 @@ import '../transaction_completeness.dart';
 /// A short notice above a list of activity about the private check of its
 /// rows, in place of a label on each (see `privateCheckNotice`): still
 /// checking, or stopped and why, with a way to the Private queries setting
-/// when only the user can clear the stop.
+/// when the user can act on the stop.
 class PrivateCheckNotice extends StatelessWidget {
   const PrivateCheckNotice({required this.state, super.key});
 
@@ -45,6 +45,7 @@ class PrivateCheckNotice extends StatelessWidget {
         l10n.activityPrivateCheckStopLegacyDiscrepancy,
       rust_sync.TransparentStopReason.optOutUnfinished =>
         l10n.activityPrivateCheckStopOptOutUnfinished,
+      rust_sync.TransparentStopReason.incompatibleServer ||
       rust_sync.TransparentStopReason.withdrawn ||
       rust_sync.TransparentStopReason.stalled => transparentStopHint(
         l10n,

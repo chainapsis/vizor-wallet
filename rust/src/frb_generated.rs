@@ -18117,6 +18117,7 @@ impl SseDecode for crate::api::sync::TransparentStopReason {
             2 => crate::api::sync::TransparentStopReason::Withdrawn,
             3 => crate::api::sync::TransparentStopReason::Stalled,
             4 => crate::api::sync::TransparentStopReason::OptOutUnfinished,
+            5 => crate::api::sync::TransparentStopReason::IncompatibleServer,
             _ => unreachable!("Invalid variant for TransparentStopReason: {}", inner),
         };
     }
@@ -24014,6 +24015,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::TransparentStopReason {
             Self::Withdrawn => 2.into_dart(),
             Self::Stalled => 3.into_dart(),
             Self::OptOutUnfinished => 4.into_dart(),
+            Self::IncompatibleServer => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -28621,6 +28623,7 @@ impl SseEncode for crate::api::sync::TransparentStopReason {
                 crate::api::sync::TransparentStopReason::Withdrawn => 2,
                 crate::api::sync::TransparentStopReason::Stalled => 3,
                 crate::api::sync::TransparentStopReason::OptOutUnfinished => 4,
+                crate::api::sync::TransparentStopReason::IncompatibleServer => 5,
                 _ => {
                     unimplemented!("");
                 }

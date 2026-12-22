@@ -79,13 +79,14 @@ void main() {
     );
   });
 
-  test('only the stops the user clears point to Settings', () {
+  test('stops with an action in Settings point to it', () {
     expect(
       [
         for (final stop in rust_sync.TransparentStopReason.values)
           if (transparentStopNeedsSettings(stop)) stop,
       ],
       unorderedEquals([
+        rust_sync.TransparentStopReason.incompatibleServer,
         rust_sync.TransparentStopReason.quarantined,
         rust_sync.TransparentStopReason.legacyDiscrepancy,
         rust_sync.TransparentStopReason.optOutUnfinished,

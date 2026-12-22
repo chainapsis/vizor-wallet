@@ -1365,7 +1365,11 @@ void main() {
 
   group('the private check notice speaks only for the rows Home shows', () {
     // Seven receives, newest last; Home shows the newest five.
-    Future<void> pumpWith(WidgetTester tester, Set<int> waiting) async {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<int> waiting, {
+      rust_sync.TransparentStopReason? stop,
+    }) async {
       await tester.pumpWidget(
         _appHarness(
           '/home',
@@ -1374,6 +1378,10 @@ void main() {
           syncState: SyncState(
             accountUuid: 'account-1',
             hasAccountScopedData: true,
+            transparentAuthority: stop == null
+                ? rust_sync.TransparentBalanceAuthority.current
+                : rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: stop,
             recentTransactions: [
               for (var i = 0; i < 7; i++)
                 _receivedZecTx(
@@ -1388,6 +1396,27 @@ void main() {
       );
       await _pumpUntilPresent(tester, find.text('Received'));
     }
+
+    testWidgets(
+      'an incompatible server replaces checking with recovery guidance',
+      (tester) async {
+        await pumpWith(tester, {
+          5,
+          6,
+        }, stop: rust_sync.TransparentStopReason.incompatibleServer);
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(find.text('Transparent: Recovery stopped'), findsOneWidget);
+        final hint = tester.widget<AppTooltip>(
+          find.byKey(const ValueKey('home_transparent_balance_hint')),
+        );
+        expect(hint.message, testL10n.homeTransparentStopIncompatibleServer);
+      },
+    );
 
     testWidgets('waiting rows below the cut show no notice', (tester) async {
       await pumpWith(tester, {0, 1});

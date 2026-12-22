@@ -131,6 +131,8 @@ String transparentStopHint(
   AppLocalizations l10n,
   rust_sync.TransparentStopReason stop,
 ) => switch (stop) {
+  rust_sync.TransparentStopReason.incompatibleServer =>
+    l10n.homeTransparentStopIncompatibleServer,
   rust_sync.TransparentStopReason.quarantined =>
     l10n.homeTransparentStopQuarantined,
   rust_sync.TransparentStopReason.legacyDiscrepancy =>
@@ -142,10 +144,10 @@ String transparentStopHint(
     l10n.homeTransparentStopOptOutUnfinished,
 };
 
-/// Whether only the user clears [stop], in Settings, by turning Private
-/// queries off; Vizor retries the others itself.
+/// Whether Settings offers an action for [stop], including changing servers.
 bool transparentStopNeedsSettings(rust_sync.TransparentStopReason stop) =>
     switch (stop) {
+      rust_sync.TransparentStopReason.incompatibleServer ||
       rust_sync.TransparentStopReason.quarantined ||
       rust_sync.TransparentStopReason.legacyDiscrepancy ||
       rust_sync.TransparentStopReason.optOutUnfinished => true,

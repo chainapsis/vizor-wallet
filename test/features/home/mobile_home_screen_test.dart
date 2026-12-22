@@ -3609,12 +3609,20 @@ void main() {
 
   group('the private check notice speaks only for the rows Home shows', () {
     // Twelve receives, newest first; Home shows the newest ten.
-    Future<void> pumpWith(WidgetTester tester, Set<int> waiting) async {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<int> waiting, {
+      rust_sync.TransparentStopReason? stop,
+    }) async {
       await tester.binding.setSurfaceSize(const Size(800, 1400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         _app(
           _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+            transparentAuthority: stop == null
+                ? rust_sync.TransparentBalanceAuthority.current
+                : rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: stop,
             recentTransactions: [
               for (var i = 1; i <= 12; i++)
                 _tx(i, provisional: waiting.contains(i)),
@@ -3627,6 +3635,27 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
     }
+
+    testWidgets(
+      'an incompatible server replaces checking with recovery guidance',
+      (tester) async {
+        await pumpWith(tester, {
+          11,
+          12,
+        }, stop: rust_sync.TransparentStopReason.incompatibleServer);
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(find.text('Transparent: Recovery stopped'), findsOneWidget);
+        final hint = tester.widget<AppTooltip>(
+          find.byKey(const ValueKey('mobile_home_transparent_balance_hint')),
+        );
+        expect(hint.message, testL10n.homeTransparentStopIncompatibleServer);
+      },
+    );
 
     testWidgets('waiting rows below the cut show no notice', (tester) async {
       await pumpWith(tester, {1, 2});

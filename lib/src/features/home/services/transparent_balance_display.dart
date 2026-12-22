@@ -1,3 +1,4 @@
+import '../../../core/config/network_config.dart';
 import '../../../core/l10n/l10n.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
@@ -77,6 +78,12 @@ class TransparentBalanceDisplay {
           null => l10n.homeTransparentRecoveryStopped,
         },
       };
+
+  /// Only a known amount takes the currency ticker. A status stands alone.
+  String textWithTicker(AppLocalizations l10n, String Function(BigInt) format) {
+    final label = text(l10n, format);
+    return amount == null ? label : '$label $kZcashDefaultCurrencyTicker';
+  }
 
   /// Why recovery stopped and what the user can do about it, why Shield is
   /// waiting, or null when neither applies.
