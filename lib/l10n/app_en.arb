@@ -5191,6 +5191,15 @@
   "@lockBodySynced": {
     "description": "[security] Body of the passcode entry screen after sync has finished."
   },
+  "lockCheckingBalance": "Checking{lineBreak}balance…",
+  "@lockCheckingBalance": {
+    "description": "[security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.",
+    "placeholders": {
+      "lineBreak": {
+        "type": "String"
+      }
+    }
+  },
   "lockCheckingPasscode": "Checking passcode...",
   "@lockCheckingPasscode": {
     "description": "[security] Body of the passcode entry screen while the entered passcode is verified."
@@ -16274,6 +16283,10 @@
   "@syncCatchingUpSemantics": {
     "description": "Screen-reader sync status while an already synced wallet catches up to a few new blocks."
   },
+  "syncCheckingBalance": "Checking balance…",
+  "@syncCheckingBalance": {
+    "description": "Short sync status while the wallet checks for payments after scanning blocks."
+  },
   "syncCheckingPercentSemantics": "{percent}% checking",
   "@syncCheckingPercentSemantics": {
     "description": "Screen-reader sync status while Vizor re-checks the wallet.",
@@ -16390,6 +16403,18 @@
   "@syncFailureUnknown": {
     "description": "Sync failure notice on Home: sync failed for an unknown reason."
   },
+  "syncPartiallySynced": "Partially synced",
+  "@syncPartiallySynced": {
+    "description": "Short sync status when a failed payment check may leave balances out of date."
+  },
+  "syncPaymentWarning": "Some payments may be missing.",
+  "@syncPaymentWarning": {
+    "description": "Generic warning about an incomplete balance, also shown on the privacy lock."
+  },
+  "syncSwapWarning": "A swap payment or refund may be missing.",
+  "@syncSwapWarning": {
+    "description": "Warning beside the shielded balance when private swap recovery failed."
+  },
   "syncSynced": "Synced",
   "@syncSynced": {
     "description": "Sync status when the wallet is up to date."
@@ -16431,6 +16456,10 @@
   "syncTorFailedSemantics": "Tor couldn't connect",
   "@syncTorFailedSemantics": {
     "description": "Screen-reader sync status, and sync failure reason, when the Tor connection failed."
+  },
+  "syncTransparentWarning": "Transparent payments may be missing.",
+  "@syncTransparentWarning": {
+    "description": "Tooltip on the transparent balance after a private payment check failed."
   },
   "syncVizorSynced": "Vizor is synced",
   "@syncVizorSynced": {

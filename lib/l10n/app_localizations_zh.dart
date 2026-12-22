@@ -3785,6 +3785,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lockBodySynced => '同步成功。解锁 Vizor 以继续。';
 
   @override
+  String lockCheckingBalance(String lineBreak) {
+    return '正在检查$lineBreak余额…';
+  }
+
+  @override
   String get lockCheckingPasscode => '正在验证数字密码...';
 
   @override
@@ -11706,6 +11711,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncCatchingUpSemantics => '同步中';
 
   @override
+  String get syncCheckingBalance => '正在检查余额…';
+
+  @override
   String syncCheckingPercentSemantics(String percent) {
     return '检查中，$percent%';
   }
@@ -11784,6 +11792,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get syncFailureUnknown => '同步失败。请重试同步以继续。';
 
   @override
+  String get syncPartiallySynced => '部分已同步';
+
+  @override
+  String get syncPaymentWarning => '部分款项可能尚未显示。';
+
+  @override
+  String get syncSwapWarning => '兑换到账或退款可能尚未显示。';
+
+  @override
   String get syncSynced => '已同步';
 
   @override
@@ -11806,6 +11823,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncTorFailedSemantics => 'Tor 无法连接';
+
+  @override
+  String get syncTransparentWarning => '公开地址的收款可能尚未显示。';
 
   @override
   String get syncVizorSynced => 'Vizor 已同步';

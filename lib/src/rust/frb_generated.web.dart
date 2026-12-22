@@ -410,6 +410,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_orchard_migration_private_plan(dynamic raw);
 
   @protected
+  PaymentCheck dco_decode_box_autoadd_payment_check(dynamic raw);
+
+  @protected
   PirLayout dco_decode_box_autoadd_pir_layout(dynamic raw);
 
   @protected
@@ -1201,6 +1204,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_orchard_migration_private_plan(dynamic raw);
 
   @protected
+  PaymentCheck? dco_decode_opt_box_autoadd_payment_check(dynamic raw);
+
+  @protected
   ReceiveDeposit? dco_decode_opt_box_autoadd_receive_deposit(dynamic raw);
 
   @protected
@@ -1316,6 +1322,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   OrchardMigrationPrivatePlan dco_decode_orchard_migration_private_plan(
     dynamic raw,
   );
+
+  @protected
+  PaymentCheck dco_decode_payment_check(dynamic raw);
 
   @protected
   PaymentLinkSpendEvidence dco_decode_payment_link_spend_evidence(dynamic raw);
@@ -2110,6 +2119,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   OrchardMigrationPrivatePlan
   sse_decode_box_autoadd_orchard_migration_private_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PaymentCheck sse_decode_box_autoadd_payment_check(
     SseDeserializer deserializer,
   );
 
@@ -3123,6 +3137,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PaymentCheck? sse_decode_opt_box_autoadd_payment_check(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ReceiveDeposit? sse_decode_opt_box_autoadd_receive_deposit(
     SseDeserializer deserializer,
   );
@@ -3266,6 +3285,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   OrchardMigrationPrivatePlan sse_decode_orchard_migration_private_plan(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PaymentCheck sse_decode_payment_check(SseDeserializer deserializer);
 
   @protected
   PaymentLinkSpendEvidence sse_decode_payment_link_spend_evidence(
@@ -4265,6 +4287,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_orchard_migration_private_plan(
     OrchardMigrationPrivatePlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_payment_check(
+    PaymentCheck self,
     SseSerializer serializer,
   );
 
@@ -5490,6 +5518,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_payment_check(
+    PaymentCheck? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_receive_deposit(
     ReceiveDeposit? self,
     SseSerializer serializer,
@@ -5653,6 +5687,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     OrchardMigrationPrivatePlan self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_payment_check(PaymentCheck self, SseSerializer serializer);
 
   @protected
   void sse_encode_payment_link_spend_evidence(

@@ -16866,6 +16866,17 @@ impl SseDecode for Option<crate::api::sync::OrchardMigrationPrivatePlan> {
     }
 }
 
+impl SseDecode for Option<crate::api::sync::PaymentCheck> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::sync::PaymentCheck>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::one_time_ivk::ReceiveDeposit> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -17260,6 +17271,18 @@ impl SseDecode for crate::api::sync::OrchardMigrationPrivatePlan {
             proof_readiness_delay_blocks: var_proofReadinessDelayBlocks,
             estimated_proof_ready_height: var_estimatedProofReadyHeight,
             scheduled_transfers: var_scheduledTransfers,
+        };
+    }
+}
+
+impl SseDecode for crate::api::sync::PaymentCheck {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::sync::PaymentCheck::Checking,
+            1 => crate::api::sync::PaymentCheck::Failed,
+            _ => unreachable!("Invalid variant for PaymentCheck: {}", inner),
         };
     }
 }
@@ -18878,6 +18901,9 @@ impl SseDecode for zcash_voting::wire::VotingRoundParams {
 impl SseDecode for crate::api::sync::WalletBalance {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_transparentCheck =
+            <Option<crate::api::sync::PaymentCheck>>::sse_decode(deserializer);
+        let mut var_swapCheck = <Option<crate::api::sync::PaymentCheck>>::sse_decode(deserializer);
         let mut var_vaultHome =
             <Option<crate::api::sync::VaultHomeBalance>>::sse_decode(deserializer);
         let mut var_availability =
@@ -18912,6 +18938,8 @@ impl SseDecode for crate::api::sync::WalletBalance {
             <Vec<crate::api::sync::PendingSpendableEntry>>::sse_decode(deserializer);
         let mut var_pendingSpendableTipHeight = <u32>::sse_decode(deserializer);
         return crate::api::sync::WalletBalance {
+            transparent_check: var_transparentCheck,
+            swap_check: var_swapCheck,
             vault_home: var_vaultHome,
             availability: var_availability,
             transparent_authority: var_transparentAuthority,
@@ -22933,6 +22961,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::OrchardMigrationPrivate
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::sync::PaymentCheck {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Checking => 0.into_dart(),
+            Self::Failed => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::sync::PaymentCheck
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::sync::PaymentCheck>
+    for crate::api::sync::PaymentCheck
+{
+    fn into_into_dart(self) -> crate::api::sync::PaymentCheck {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::sync::PaymentLinkSpendEvidence {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -25012,6 +25061,8 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::VotingRoun
 impl flutter_rust_bridge::IntoDart for crate::api::sync::WalletBalance {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.transparent_check.into_into_dart().into_dart(),
+            self.swap_check.into_into_dart().into_dart(),
             self.vault_home.into_into_dart().into_dart(),
             self.availability.into_into_dart().into_dart(),
             self.transparent_authority.into_into_dart().into_dart(),
@@ -28096,6 +28147,16 @@ impl SseEncode for Option<crate::api::sync::OrchardMigrationPrivatePlan> {
     }
 }
 
+impl SseEncode for Option<crate::api::sync::PaymentCheck> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::sync::PaymentCheck>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::one_time_ivk::ReceiveDeposit> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -28398,6 +28459,22 @@ impl SseEncode for crate::api::sync::OrchardMigrationPrivatePlan {
         <Option<u32>>::sse_encode(self.estimated_proof_ready_height, serializer);
         <Vec<crate::api::sync::MigrationScheduledTransfer>>::sse_encode(
             self.scheduled_transfers,
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::sync::PaymentCheck {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::sync::PaymentCheck::Checking => 0,
+                crate::api::sync::PaymentCheck::Failed => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
             serializer,
         );
     }
@@ -29645,6 +29722,8 @@ impl SseEncode for zcash_voting::wire::VotingRoundParams {
 impl SseEncode for crate::api::sync::WalletBalance {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::sync::PaymentCheck>>::sse_encode(self.transparent_check, serializer);
+        <Option<crate::api::sync::PaymentCheck>>::sse_encode(self.swap_check, serializer);
         <Option<crate::api::sync::VaultHomeBalance>>::sse_encode(self.vault_home, serializer);
         <crate::api::sync::WalletBalanceAvailability>::sse_encode(self.availability, serializer);
         <crate::api::sync::TransparentBalanceAuthority>::sse_encode(

@@ -943,7 +943,17 @@ pub struct VaultHomeBalance {
     pub quantum_safe_confirming: Option<u64>,
 }
 
+/// Outstanding payment discovery for this balance. A normal check can
+/// finish after the block scan. Only a failed check warrants a warning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentCheck {
+    Checking,
+    Failed,
+}
+
 pub struct WalletBalance {
+    pub transparent_check: Option<PaymentCheck>,
+    pub swap_check: Option<PaymentCheck>,
     pub vault_home: Option<VaultHomeBalance>,
     pub availability: WalletBalanceAvailability,
     pub transparent_authority: TransparentBalanceAuthority,
@@ -1298,6 +1308,24 @@ pub fn get_balance(
         let pending =
             b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
+            transparent_check: if b.transparent_stop.is_some()
+                || pending_spendable.transparent_failed
+            {
+                Some(PaymentCheck::Failed)
+            } else if b.transparent_private
+                && !matches!(transparent_authority, TransparentBalanceAuthority::Current)
+            {
+                Some(PaymentCheck::Checking)
+            } else {
+                None
+            },
+            swap_check: if pending_spendable.swap_failed {
+                Some(PaymentCheck::Failed)
+            } else if pending_spendable.swap_checking {
+                Some(PaymentCheck::Checking)
+            } else {
+                None
+            },
             vault_home,
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
             quantum_safe_spendable: quantum.map(|v: (u64, u64)| v.1),

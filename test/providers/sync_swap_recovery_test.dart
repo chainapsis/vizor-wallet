@@ -156,6 +156,9 @@ class _Api extends RustLibApi {
   final statusReads = <Completer<rust_swap.SwapRecoveryStatus>>[];
   final events = <String>[];
   final balanceReads = <String>[];
+  rust_sync.PaymentCheck? swapCheck;
+  rust_sync.PaymentCheck? transparentCheck;
+  bool unavailable = false;
   final readinessReads = <String>[];
   final activeAccounts = <String?>[];
   final appliedServers = <String?>[];
@@ -371,9 +374,15 @@ class _Api extends RustLibApi {
   }) async {
     balanceReads.add(accountUuid);
     return rust_sync.WalletBalance(
-      availability: rust_sync.WalletBalanceAvailability.available,
-      transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
-      transparentPrivate: false,
+      availability: unavailable
+          ? rust_sync.WalletBalanceAvailability.summaryUnavailable
+          : rust_sync.WalletBalanceAvailability.available,
+      transparentCheck: transparentCheck,
+      swapCheck: swapCheck,
+      transparentAuthority: transparentCheck != null
+          ? rust_sync.TransparentBalanceAuthority.lastKnown
+          : rust_sync.TransparentBalanceAuthority.current,
+      transparentPrivate: transparentCheck != null,
       transparent: BigInt.zero,
       sapling: BigInt.zero,
       orchard: BigInt.zero,
@@ -388,7 +397,7 @@ class _Api extends RustLibApi {
       ironwoodPending: BigInt.zero,
       changePendingConfirmation: BigInt.zero,
       pendingSpendable: const [],
-      pendingSpendableTipHeight: 0,
+      pendingSpendableTipHeight: 101,
       valuePendingSpendability: BigInt.zero,
       uneconomicValue: BigInt.zero,
       spendable: BigInt.one,
@@ -558,6 +567,9 @@ void main() {
     api.heldCancel = null;
     api.cancelFailure = null;
     api.events.clear();
+    api.swapCheck = null;
+    api.transparentCheck = null;
+    api.unavailable = false;
     api.balanceReads.clear();
     api.readinessReads.clear();
     api.activeAccounts.clear();
@@ -1860,6 +1872,41 @@ void main() {
       expect(api.balanceReads.length, greaterThan(reads));
       expect(api.syncs, hasLength(3), reason: 'no new sync was needed');
       expect(api.manual, isEmpty, reason: 'no manual action was needed');
+      await settle(sync);
+    },
+  );
+
+  test(
+    'one recovery cannot clear another and an unchanged retry can finish',
+    () async {
+      final sync = await atTip(privacy: true);
+      api.transparentCheck = rust_sync.PaymentCheck.failed;
+      api.swapCheck = rust_sync.PaymentCheck.failed;
+      sync.continueSwapRecovery();
+      await pumpEventQueue();
+      await failRound();
+      expect(sync.state.requireValue.partiallySynced, isTrue);
+      expect(sync.state.requireValue.swapRecoveryFailed, isTrue);
+      expect(sync.state.requireValue.transparentRecoveryFailed, isTrue);
+
+      api.swapCheck = null;
+      api.unavailable = true;
+      sync.continueSwapRecovery();
+      await pumpEventQueue();
+      await releaseRound(_quiet);
+      expect(sync.state.requireValue.swapRecoveryFailed, isTrue);
+
+      api.unavailable = false;
+      sync.continueSwapRecovery();
+      await pumpEventQueue();
+      await releaseRound(_quiet);
+      expect(sync.state.requireValue.swapRecoveryFailed, isFalse);
+      expect(sync.state.requireValue.transparentRecoveryFailed, isTrue);
+
+      api.transparentCheck = null;
+      sync.refreshHomeInBackground();
+      await pumpEventQueue();
+      expect(sync.state.requireValue.partiallySynced, isFalse);
       await settle(sync);
     },
   );

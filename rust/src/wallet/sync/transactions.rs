@@ -52,6 +52,7 @@ use crate::wallet::db::{wallet_db_on, with_wallet_db_write_lock, WalletDatabase}
 use crate::wallet::keys::parse_account_uuid;
 use crate::wallet::network::WalletNetwork;
 use crate::wallet::sync_engine::enhancement::private_queries_active;
+use crate::wallet::sync_engine::payment_checks::{BalanceRead, Payment};
 use crate::wallet::sync_engine::transparent_ledger::{recovery_hold, HoldCause};
 
 use super::{open_readonly_conn, open_wallet_db, open_wallet_db_for_read};
@@ -267,6 +268,27 @@ pub(crate) struct PendingSpendable {
 pub(crate) struct PendingSpendableRead {
     pub tip_height: u32,
     pub entries: Vec<PendingSpendable>,
+    pub transparent_failed: bool,
+    pub swap_failed: bool,
+    pub swap_checking: bool,
+}
+
+impl PendingSpendableRead {
+    /// Merge failures after reading both payment paths. Coverage can clear
+    /// failures that predate this snapshot, never one recorded during it.
+    fn apply_payment_failures(
+        &mut self,
+        read: &BalanceRead,
+        path: &str,
+        account: AccountUuid,
+        transparent_covered: bool,
+    ) {
+        self.transparent_failed =
+            read.unresolved(path, account, Payment::Transparent, transparent_covered);
+        let swap_covered = !self.swap_checking && !self.swap_failed;
+        self.swap_failed |= read.unresolved(path, account, Payment::Swap, swap_covered);
+        self.swap_checking &= !self.swap_failed;
+    }
 }
 
 /// [`get_wallet_balance`] with the account's [`PendingSpendable`] entries,
@@ -342,6 +364,8 @@ fn read_wallet_balances_with_pending(
     target_ids: &[AccountUuid],
     with_pending: bool,
 ) -> Result<Vec<(WalletBalance, PendingSpendableRead)>, String> {
+    use crate::wallet::one_time_ivk;
+    let read = BalanceRead::start();
     // Read durable policy, summary, and authority from one snapshot. The
     // library resolves this handle under a policy another connection applied
     // since `db` was opened, so a private-policy summary's suppressed zero is
@@ -421,13 +445,44 @@ fn read_wallet_balances_with_pending(
                 } else {
                     Vec::new()
                 };
-                Ok((
-                    balance,
-                    PendingSpendableRead {
-                        tip_height,
-                        entries,
-                    },
-                ))
+                let mut pending = PendingSpendableRead {
+                    tip_height,
+                    entries,
+                    ..Default::default()
+                };
+                if with_pending {
+                    if one_time_ivk::supported(network) {
+                        // The same snapshot must cover both the lookup queue and
+                        // the money it credited. A retry delay still counts.
+                        let now = one_time_ivk::now().unwrap_or_default();
+                        let state =
+                            db.one_time_recovery(*target_id, now, Some(tip_height.into()))?;
+                        let watched = one_time_ivk::in_set(&state)
+                            && (state.enabled
+                                || db
+                                    .get_account(*target_id)?
+                                    .as_ref()
+                                    .is_some_and(one_time_ivk::can_recover));
+                        let behind = state
+                            .filter_frontier
+                            .is_none_or(|point| u32::from(point.height) < tip_height);
+                        let work = state.awaiting_admission > 0
+                            || (watched
+                                && (!state.enabled
+                                    || !state.restore_complete
+                                    || !state.lookups.is_empty()
+                                    || state.waits_for_retry
+                                    || state.waits_for_publication
+                                    || behind));
+                        pending.swap_failed =
+                            work && (state.waits_for_retry || state.upgrade_required);
+                        pending.swap_checking = work && !pending.swap_failed;
+                    }
+                    let transparent_covered = !private
+                        || balance.transparent_authority == TransparentBalanceAuthority::Current;
+                    pending.apply_payment_failures(&read, db_path, *target_id, transparent_covered);
+                }
+                Ok((balance, pending))
             })
             .collect::<Result<Vec<_>, zcash_client_sqlite::error::SqliteClientError>>()
     })
@@ -3271,6 +3326,34 @@ mod tests {
     //! first.
     use super::*;
     use tempfile::NamedTempFile;
+
+    #[test]
+    fn a_covered_snapshot_reports_newer_payment_failures() {
+        let path = "covered-snapshot";
+        let account = AccountUuid::from_uuid(uuid::Uuid::from_u128(1));
+        let server = crate::wallet::pir_config::process_selection().generation();
+        let snapshot = |read: &BalanceRead| {
+            let mut pending = PendingSpendableRead::default();
+            pending.apply_payment_failures(read, path, account, true);
+            (
+                pending.transparent_failed,
+                pending.swap_failed,
+                pending.swap_checking,
+            )
+        };
+
+        // Both snapshots show full coverage at the same tip. Only the second
+        // started after the failure and can certify that the gap is closed.
+        for (payment, expected) in [
+            (Payment::Transparent, (true, false, false)),
+            (Payment::Swap, (false, true, false)),
+        ] {
+            let earlier = BalanceRead::start();
+            payment.failed(path, account, server);
+            assert_eq!(snapshot(&earlier), expected);
+            assert_eq!(snapshot(&BalanceRead::start()), (false, false, false));
+        }
+    }
 
     #[test]
     fn unavailable_wallet_balance_is_zero_but_not_available() {

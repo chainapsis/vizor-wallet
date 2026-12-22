@@ -290,7 +290,8 @@ class _MobileAdaptiveFrameState extends ConsumerState<MobileAdaptiveFrame>
                         ),
                         status: SyncStatusLabel.from(
                           context.l10n,
-                          ref.watch(syncProvider).value ?? SyncState(),
+                          (ref.watch(syncProvider).value ?? SyncState())
+                              .scopedToAccount(account?.uuid),
                           displayWholePercentage: ref.watch(
                             syncDisplayWholePercentageProvider,
                           ),

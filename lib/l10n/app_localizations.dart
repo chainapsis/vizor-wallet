@@ -6872,6 +6872,12 @@ abstract class AppLocalizations {
   /// **'Synced successfully. Unlock Vizor to continue.'**
   String get lockBodySynced;
 
+  /// [security] Balance check inside the mobile privacy lock ring. Place {lineBreak} once between the two lines.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking{lineBreak}balance…'**
+  String lockCheckingBalance(String lineBreak);
+
   /// [security] Body of the passcode entry screen while the entered passcode is verified.
   ///
   /// In en, this message translates to:
@@ -20738,6 +20744,12 @@ abstract class AppLocalizations {
   /// **'Syncing'**
   String get syncCatchingUpSemantics;
 
+  /// Short sync status while the wallet checks for payments after scanning blocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking balance…'**
+  String get syncCheckingBalance;
+
   /// Screen-reader sync status while Vizor re-checks the wallet.
   ///
   /// In en, this message translates to:
@@ -20876,6 +20888,24 @@ abstract class AppLocalizations {
   /// **'Sync failed. Retry sync to continue.'**
   String get syncFailureUnknown;
 
+  /// Short sync status when a failed payment check may leave balances out of date.
+  ///
+  /// In en, this message translates to:
+  /// **'Partially synced'**
+  String get syncPartiallySynced;
+
+  /// Generic warning about an incomplete balance, also shown on the privacy lock.
+  ///
+  /// In en, this message translates to:
+  /// **'Some payments may be missing.'**
+  String get syncPaymentWarning;
+
+  /// Warning beside the shielded balance when private swap recovery failed.
+  ///
+  /// In en, this message translates to:
+  /// **'A swap payment or refund may be missing.'**
+  String get syncSwapWarning;
+
   /// Sync status when the wallet is up to date.
   ///
   /// In en, this message translates to:
@@ -20911,6 +20941,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tor couldn\'t connect'**
   String get syncTorFailedSemantics;
+
+  /// Tooltip on the transparent balance after a private payment check failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Transparent payments may be missing.'**
+  String get syncTransparentWarning;
 
   /// Sync status, and screen-reader label, when the wallet is up to date. Shared by: lock, sync.
   ///

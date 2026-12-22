@@ -556,6 +556,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                             activeAccount?.profilePictureId ??
                             kDefaultProfilePictureId,
                         balanceLabel: balanceLabel,
+                        swapWarning: accountSync.swapRecoveryFailed,
                         hardwareSignerKind: activeAccount?.hardwareSignerKind,
                         privacyModeEnabled: privacyModeEnabled,
                         onTogglePrivacyMode: () =>
@@ -690,7 +691,7 @@ class _AppMainSidebarState extends ConsumerState<AppMainSidebar> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: _SidebarSyncStatus(
-                        sync: sync,
+                        sync: accountSync,
                         networkPrivacy: networkPrivacy,
                         shortCatchUp: ref.watch(syncShortCatchUpProvider),
                       ),
@@ -1047,6 +1048,7 @@ class _SidebarAccountHeader extends StatelessWidget {
     required this.accountName,
     required this.profilePictureId,
     required this.balanceLabel,
+    required this.swapWarning,
     required this.hardwareSignerKind,
     required this.privacyModeEnabled,
     required this.onTogglePrivacyMode,
@@ -1058,6 +1060,7 @@ class _SidebarAccountHeader extends StatelessWidget {
   final String accountName;
   final String profilePictureId;
   final String balanceLabel;
+  final bool swapWarning;
   final HardwareSignerKind? hardwareSignerKind;
   final bool privacyModeEnabled;
   final VoidCallback onTogglePrivacyMode;
@@ -1117,6 +1120,15 @@ class _SidebarAccountHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xxs),
+                      if (swapWarning)
+                        AppTooltip(
+                          message: context.l10n.syncSwapWarning,
+                          child: AppIcon(
+                            AppIcons.warning,
+                            size: 16,
+                            color: colors.text.warning,
+                          ),
+                        ),
                       _SidebarHideBalanceButton(
                         enabled: true,
                         privacyModeEnabled: privacyModeEnabled,
@@ -1704,7 +1716,10 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
     final showsHeight = switch (status.kind) {
       SyncStatusKind.synced => widget.sync.isSyncComplete,
       SyncStatusKind.catchingUp => true,
-      SyncStatusKind.syncing || SyncStatusKind.failed => false,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance ||
+      SyncStatusKind.partial ||
+      SyncStatusKind.failed => false,
     };
     final syncedHeight = showsHeight && widget.sync.scannedHeight > 0
         ? widget.sync.scannedHeight
@@ -1724,12 +1739,16 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
           : context.l10n.syncSyncedAtBlock(height);
     }
     final textColor = switch (status.kind) {
-      SyncStatusKind.syncing => colors.sync.textSyncing,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance => colors.sync.textSyncing,
+      SyncStatusKind.partial => colors.text.warning,
       SyncStatusKind.failed => colors.sync.textError,
       SyncStatusKind.synced || SyncStatusKind.catchingUp => colors.sync.text,
     };
     final indicatorColor = switch (status.kind) {
-      SyncStatusKind.syncing => colors.text.muted,
+      SyncStatusKind.syncing ||
+      SyncStatusKind.checkingBalance => colors.text.muted,
+      SyncStatusKind.partial => colors.text.warning,
       SyncStatusKind.failed => colors.sync.lightError,
       SyncStatusKind.synced ||
       SyncStatusKind.catchingUp => colors.sync.lightSuccess,
@@ -1761,7 +1780,9 @@ class _SidebarSyncStatusState extends ConsumerState<_SidebarSyncStatus>
             text: _SidebarSyncStaticLabel(
               label: label,
               tooltipMessage: status.semanticsLabel,
-              showTooltipOnOverflow: status.kind == SyncStatusKind.failed,
+              showTooltipOnOverflow:
+                  status.kind == SyncStatusKind.failed ||
+                  status.kind == SyncStatusKind.partial,
               style: withTabularFigures(
                 AppTypography.labelLarge,
               ).copyWith(color: textColor),

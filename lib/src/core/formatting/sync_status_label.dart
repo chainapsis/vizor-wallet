@@ -9,7 +9,10 @@ import '../../providers/sync_provider.dart';
 /// status row and the mobile top nav sync widget.
 enum SyncStatusKind {
   syncing,
+  // Payment checks can wait for publication while the scanner is idle.
+  checkingBalance,
   failed,
+  partial,
   synced,
 
   /// A synced wallet's short catch-up (`syncShortCatchUpProvider`): the
@@ -93,6 +96,25 @@ class SyncStatusLabel {
         label: l10n.commonCheckingEllipsis,
         semanticsLabel: l10n.commonCheckingEllipsis,
       );
+    }
+    // A completed block scan can still be missing payments. The green
+    // short catch-up style would hide that distinction.
+    if (!sync.isSyncing || shortCatchUp || sync.isSyncComplete) {
+      if (sync.partiallySynced) {
+        return SyncStatusLabel(
+          kind: SyncStatusKind.partial,
+          label: l10n.syncPartiallySynced,
+          semanticsLabel:
+              '${l10n.syncPartiallySynced}. ${l10n.syncPaymentWarning}',
+        );
+      }
+      if (sync.checkingPayments && !sync.isChecking) {
+        return SyncStatusLabel(
+          kind: SyncStatusKind.checkingBalance,
+          label: l10n.syncCheckingBalance,
+          semanticsLabel: l10n.syncCheckingBalance,
+        );
+      }
     }
     if (shortCatchUp && !sync.isChecking) {
       return SyncStatusLabel(

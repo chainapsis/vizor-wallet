@@ -1595,6 +1595,39 @@ void main() {
     expect(find.text('Shield'), findsOneWidget);
   });
 
+  testWidgets('private payment warnings survive hiding both amounts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        privacyModeEnabled: true,
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          percentage: 1,
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.lastKnown,
+          transparentLastKnownBalance: BigInt.from(242000000),
+          transparentPrivate: true,
+          transparentCheck: rust_sync.PaymentCheck.failed,
+          swapCheck: rust_sync.PaymentCheck.failed,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Partially synced'), findsOneWidget);
+    expect(
+      find.text('A swap payment or refund may be missing.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_transparent_balance_hint')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('2.42'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('2[.]42')), findsNothing);
+  });
+
   testWidgets('home desktop shows a stopped recovery with its reason', (
     tester,
   ) async {
