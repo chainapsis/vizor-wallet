@@ -43,6 +43,7 @@ import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_scan_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart';
+import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
@@ -777,6 +778,7 @@ Widget _amountStepWithPriceLoadingApp({
 Widget _reviewApp({
   required SyncNotifier syncNotifier,
   required MobileSendFeeEstimator estimateFee,
+  NoteConsolidationService? consolidationService,
   bool initialMaxMode = false,
   bool refreshReviewFeeOnInit = true,
   String initialAmount = '1.5',
@@ -788,6 +790,10 @@ Widget _reviewApp({
 }) {
   return ProviderScope(
     overrides: [
+      if (consolidationService != null)
+        noteConsolidationServiceProvider.overrideWithValue(
+          consolidationService,
+        ),
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       sendProvingKeyWarmupProvider.overrideWithValue(() {}),
       syncProvider.overrideWith(() => syncNotifier),
@@ -2979,6 +2985,101 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(_proposeCalls, 0);
   });
+
+  testWidgets(
+    'consolidation holds incoming payments across the async batch and releases on exit',
+    (tester) async {
+      final batch = Completer<ConsolidationBatchResult>();
+      final service = NoteConsolidationService(
+        loadStatus:
+            ({required accountUuid, int? requiredActionReduction}) async =>
+                NoteConsolidationStatus(
+                  spendableNoteCount: 40,
+                  orchardSpendableNoteCount: 0,
+                  ironwoodSpendableNoteCount: 40,
+                  txActionsCountMax: 32,
+                  targetNotesMax: 32,
+                  maxInputsPerBatch: 16,
+                  batchesNeededCount: 1,
+                  notesToConsolidateCount: 16,
+                  estimatedTotalFeeZatoshi: BigInt.from(80000),
+                  canConsolidate: true,
+                  poolName: 'ironwood',
+                ),
+        proposeBatch:
+            ({
+              required accountUuid,
+              required sendFlowId,
+              int priorPendingOutputsCount = 0,
+              int? targetNotesMax,
+            }) => throw UnimplementedError(),
+        executeSoftwareBatch:
+            ({
+              required accountUuid,
+              int priorPendingOutputsCount = 0,
+              int? targetNotesMax,
+            }) => batch.future,
+        loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+        refreshAfterSend: () async {},
+      );
+      await tester.pumpWidget(
+        _reviewApp(
+          syncNotifier: _FakeSyncNotifier(),
+          consolidationService: service,
+          estimateFee:
+              ({
+                required dbPath,
+                required network,
+                required accountUuid,
+                required toAddress,
+                required amountZatoshi,
+                memo,
+              }) async => throw StateError(
+                'TX_LIMIT_EXCEEDED:actions_required=40:actions_max=32:'
+                'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions',
+              ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileSendScreen)),
+      );
+      bool blocked() => container
+          .read(externalActionGuardProvider)
+          .blocks(ExternalAction.paymentRequest);
+      final open = find.byKey(const ValueKey('mobile_send_confirm'));
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(blocked(), isTrue);
+      await tester.tap(find.byKey(const ValueKey('consolidate_cancel_button')));
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_confirm_button')),
+      );
+      await tester.pump();
+      expect(blocked(), isTrue);
+      batch.complete(
+        ConsolidationBatchResult(
+          txid: 'tx',
+          status: 'broadcasted',
+          inputsConsolidatedCount: 16,
+          outputZatoshi: BigInt.from(1000000),
+          feeZatoshi: BigInt.from(80000),
+          remainingSpendableNoteCount: 24,
+          needsMoreBatches: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_back_to_send_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+    },
+  );
 
   testWidgets('failed review fee estimate exposes a working retry action', (
     tester,

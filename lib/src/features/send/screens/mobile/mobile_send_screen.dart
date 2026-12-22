@@ -1997,6 +1997,9 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
     final accountUuid = _activeAccountUuid;
     if (accountUuid == null || !mounted) return;
     final l10n = context.l10n;
+    // Confirmation can launch this sheet without awaiting it. Own a distinct
+    // hold through signing, broadcast and any asynchronous proposal cleanup.
+    final lease = _externalActionGuard.acquire();
     _isConsolidationSheetOpen = true;
     final hardwareSignerKind = _activeHardwareSignerKind;
     final isHardware = hardwareSignerKind != null;
@@ -2190,6 +2193,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       }
     } finally {
       _isConsolidationSheetOpen = false;
+      lease.release();
     }
   }
 
