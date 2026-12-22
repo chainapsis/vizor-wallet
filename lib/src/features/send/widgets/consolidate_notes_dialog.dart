@@ -18,6 +18,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/app_modal_card.dart';
+import '../../../core/widgets/mobile/mobile_surface_card.dart';
 import '../../../providers/sync_provider.dart';
 import '../../../rust/api/sync.dart' as rust_sync;
 import '../services/note_consolidation_service.dart';
@@ -641,6 +642,7 @@ class _ConsolidateNotesDialogState
               const SizedBox(height: AppSpacing.sm),
               if (canConsolidateNow) ...[
                 _ConsolidationSummaryCard(
+                  isMobile: isMobile,
                   transactionsText: '${status.batchesNeededCount}',
                   networkFeeText: feeText,
                   destinationText: l10n.sendConsolidateYourOwnWallet,
@@ -935,11 +937,13 @@ class _ConsolidateNotesDialogState
 
 class _ConsolidationSummaryCard extends StatelessWidget {
   const _ConsolidationSummaryCard({
+    required this.isMobile,
     required this.transactionsText,
     required this.networkFeeText,
     required this.destinationText,
   });
 
+  final bool isMobile;
   final String transactionsText;
   final String networkFeeText;
   final String destinationText;
@@ -948,6 +952,27 @@ class _ConsolidationSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final l10n = context.l10n;
+    final rows = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SummaryRow(
+          label: l10n.sendConsolidateTransactionsLabel,
+          value: transactionsText,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          label: l10n.commonNetworkFee,
+          value: networkFeeText,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        _SummaryRow(
+          label: l10n.sendConsolidateDestinationLabel,
+          value: destinationText,
+        ),
+      ],
+    );
+    if (isMobile) return MobileSurfaceCard(child: rows);
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.s),
       decoration: BoxDecoration(
@@ -955,25 +980,7 @@ class _ConsolidationSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.medium),
         border: Border.all(color: colors.border.subtle),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _SummaryRow(
-            label: l10n.sendConsolidateTransactionsLabel,
-            value: transactionsText,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(
-            label: l10n.commonNetworkFee,
-            value: networkFeeText,
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          _SummaryRow(
-            label: l10n.sendConsolidateDestinationLabel,
-            value: destinationText,
-          ),
-        ],
-      ),
+      child: rows,
     );
   }
 }

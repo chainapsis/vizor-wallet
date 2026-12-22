@@ -10,15 +10,23 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/app_mobile_sheet.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_surface_card.dart';
 import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/widgets/consolidate_notes_dialog.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
+import '../../support/app_test_fonts.dart';
+
 void main() {
+  setUpAll(loadAppTestFonts);
+
   testWidgets(
     'showConsolidateNotesModal renders mobile sheet with mobile tokens and completes consolidation',
     (tester) async {
       expect(kAppFormFactor, AppFormFactor.mobile);
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       ConsolidateNotesModalOutcome? modalOutcome;
 
       final service = NoteConsolidationService(
@@ -79,6 +87,11 @@ void main() {
       expect(find.text('Consolidate notes first'), findsOneWidget);
       expect(find.textContaining('Consolidate your notes'), findsOneWidget);
       expect(find.text('0.0016 ZEC'), findsOneWidget);
+      final summary = find.ancestor(
+        of: find.text('0.0016 ZEC'),
+        matching: find.byType(MobileSurfaceCard),
+      );
+      expect(summary, findsOneWidget);
 
       // Mobile guidance text must be >= 16px (AppTypography.bodyMedium).
       final guidanceText = tester.widget<Text>(
