@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 mod negative;
 
 use crate::{
-    chain::{self, Chain, LeafKind, Receipt, Rejection},
+    chain::{self, Chain, Receipt, Rejection},
     config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, ZATOSHIS},
     device::VirtualKeystone,
     phone::{self, Notes, Phone, Prepared, Proven},
@@ -208,7 +208,7 @@ enum Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v4.json";
+pub const STATE_FILE: &str = "hw-demo-state-v5.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -662,12 +662,7 @@ impl Demo {
                     .prove_key_switch(&prepared, auth_proof, self.circuits)?;
                 self.log_proven("Key switch", WALLET, "validity", &proven);
                 if let Ok(receipt) = self.submit("Key switch", proven.tx) {
-                    let position = receipt
-                        .positions
-                        .iter()
-                        .find(|(_, kind)| *kind == LeafKind::Registration)
-                        .map(|(position, _)| *position);
-                    self.phone.registration = position;
+                    self.phone.registration = receipt.key_switch;
                     self.phone.switch_height = Some(receipt.height);
                 }
                 Ok(())
@@ -691,10 +686,7 @@ impl Demo {
                 if let Some(attack) = attack {
                     return negative::finish(self, attack, &step, prepared, authorization);
                 }
-                let registration = prepared
-                    .registration
-                    .clone()
-                    .ok_or("no registration path")?;
+                let registration = prepared.registration.clone().ok_or("no key switch path")?;
                 let proven = self.phone.prove_payment(
                     &prepared,
                     &authorization,
@@ -823,18 +815,11 @@ impl Demo {
             Ok(receipt) => {
                 let mut facts = checks(&receipt.checks);
                 facts.push(fact("Height", receipt.height.to_string()));
-                facts.push(fact(
-                    "Positions",
-                    receipt
-                        .positions
-                        .iter()
-                        .map(|(position, kind)| match kind {
-                            LeafKind::Note => format!("{position} note"),
-                            LeafKind::Registration => format!("{position} key switch"),
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ));
+                let positions: Vec<_> = receipt.positions.iter().map(u32::to_string).collect();
+                facts.push(fact("Note tree positions", positions.join(", ")));
+                if let Some(position) = receipt.key_switch {
+                    facts.push(fact("Key switch tree position", position.to_string()));
+                }
                 facts.extend(on_chain);
                 self.note(step, "Node", "Accepted: every proof verified", "ok", facts);
             }
@@ -959,21 +944,17 @@ impl Demo {
                 })
             })
             .collect();
-        let leaves: Vec<Value> = self
-            .chain
-            .leaves
-            .iter()
-            .enumerate()
-            .map(|(position, leaf)| {
+        let leaves = |leaves: &[H32], owner: &dyn Fn(u32) -> &'static str| {
+            let rows = (0..).zip(leaves).map(|(position, leaf)| {
                 json!({
                     "position": position,
-                    "kind": match leaf.kind { LeafKind::Note => "note", LeafKind::Registration => "registration" },
-                    "digest": leaf.digest.short(),
-                    "height": leaf.height,
-                    "owner": self.owner(position as u32, leaf.kind),
+                    "digest": leaf.short(),
+                    "owner": owner(position),
                 })
-            })
-            .collect();
+            });
+            rows.collect::<Vec<_>>()
+        };
+        let anchor = self.chain.anchor();
         let blocks: Vec<Value> = self
             .chain
             .blocks
@@ -1029,9 +1010,13 @@ impl Demo {
             },
             "chain": {
                 "height": self.chain.height(),
-                "root": short(&self.chain.root()),
+                "root": anchor.notes.short(),
+                "key_switch_root": anchor.key_switches.short(),
                 "nullifiers": self.chain.nullifiers.len(),
-                "leaves": leaves,
+                "leaves": leaves(&self.chain.leaves, &|position| self.note_owner(position)),
+                "key_switches": leaves(&self.chain.key_switches, &|position| {
+                    self.key_switch_owner(position)
+                }),
                 "blocks": blocks,
             },
             "circuits": circuits.list(),
@@ -1052,30 +1037,30 @@ impl Demo {
         })
     }
 
-    /// Who a leaf belongs to, for the tree view.
-    fn owner(&self, position: u32, kind: LeafKind) -> &'static str {
-        let ours = |phone: &Phone| match kind {
-            LeafKind::Registration => phone.registration == Some(position),
-            LeafKind::Note => phone
-                .notes
-                .found
-                .iter()
-                .any(|owned| owned.position == position),
-        };
-        if ours(&self.phone) {
+    /// Who the note at `position` belongs to, for the note tree view.
+    fn note_owner(&self, position: u32) -> &'static str {
+        let holds = |notes: &Notes| notes.found.iter().any(|owned| owned.position == position);
+        if holds(&self.phone.notes) {
             "this wallet"
-        } else if kind == LeafKind::Note
-            && self
-                .alice
-                .found
-                .iter()
-                .any(|owned| owned.position == position)
-        {
+        } else if holds(&self.alice) {
             "Alice"
-        } else if self.carol.as_ref().is_some_and(|carol| ours(&carol.phone)) {
+        } else if self
+            .carol
+            .as_ref()
+            .is_some_and(|carol| holds(&carol.phone.notes))
+        {
             "Carol"
         } else {
             ""
+        }
+    }
+
+    /// Whose key switch is at `position`, for the key switch tree view.
+    fn key_switch_owner(&self, position: u32) -> &'static str {
+        if self.phone.registration == Some(position) {
+            "this wallet"
+        } else {
+            "Carol"
         }
     }
 }

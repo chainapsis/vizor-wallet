@@ -16,7 +16,6 @@ use zpq_blake2_160::{v2::SigningKey, KeyMode};
 
 use super::{bob, fact, mallory, millis, new_note, pair, Carol, Demo, WALLET};
 use crate::{
-    chain::LeafKind,
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
     device::VirtualKeystone,
     phone::{self, Phone, Prepared, Proven},
@@ -29,7 +28,7 @@ use crate::{
 pub(crate) enum Attack {
     /// The phone changes the transaction after the device signed it.
     Tamper,
-    /// The phone points the registration path at a note leaf.
+    /// The phone passes a note in the note tree off as its key switch.
     NoteLeaf,
 }
 
@@ -59,8 +58,8 @@ pub(crate) const CASES: &[Case] = &[
     },
     Case {
         id: 4,
-        title: "Another wallet's registration leaf",
-        detail: "Carol's registered key signs a spend of this wallet's notes, against Carol's registration leaf.",
+        title: "Another wallet's key switch",
+        detail: "Carol's registered key signs a spend of this wallet's notes, against Carol's key switch.",
     },
     Case {
         id: 5,
@@ -69,8 +68,8 @@ pub(crate) const CASES: &[Case] = &[
     },
     Case {
         id: 6,
-        title: "Note leaf passed off as a registration leaf",
-        detail: "You confirm a payment on the Keystone. The wallet points the registration path at a note leaf.",
+        title: "Note passed off as a key switch",
+        detail: "You confirm a payment on the Keystone. The wallet uses a note's path in the note tree as its path in the key switch tree.",
     },
 ];
 
@@ -180,7 +179,7 @@ fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
     attempt(
         demo,
         step,
-        "C' from k' has no registration leaf",
+        "C' from k' isn't in the key switch tree",
         start,
         result,
     );
@@ -258,7 +257,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Case 4: Carol's registration leaf and Carol's signature, over this wallet's notes.
+/// Case 4: Carol's key switch and Carol's signature, over this wallet's notes.
 fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
     let carol = carol(demo, step)?;
     let carol_device = VirtualKeystone::from_seed("Carol's Keystone", &carol.seed)?;
@@ -268,7 +267,7 @@ fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
     demo.note(
         step,
         "Attacker",
-        "Carol's device signs a spend of this wallet's notes; the wallet points at Carol's registration leaf",
+        "Carol's device signs a spend of this wallet's notes; the wallet points at Carol's key switch",
         "info",
         vec![
             fact("Carol's H_reg(C) position", position.to_string()),
@@ -276,7 +275,7 @@ fn borrowed_registration(demo: &mut Demo, step: &str) -> Result<(), String> {
         ],
     );
     let start = Instant::now();
-    let path = demo.chain.path(position);
+    let path = demo.chain.key_switch_path(position);
     let result = prove(demo, &prepared, &authorization, path);
     attempt(
         demo,
@@ -311,11 +310,7 @@ fn carol(demo: &mut Demo, step: &str) -> Result<Carol, String> {
         .chain
         .submit("Carol's key switch", proven.tx, demo.circuits)
         .map_err(|rejection| format!("Carol's key switch: {}", rejection.reason))?;
-    phone.registration = receipt
-        .positions
-        .iter()
-        .find(|(_, kind)| *kind == LeafKind::Registration)
-        .map(|(position, _)| *position);
+    phone.registration = receipt.key_switch;
     phone.switch_height = Some(receipt.height);
     phone.scan(&demo.chain);
     demo.phone.scan(&demo.chain);
@@ -387,8 +382,8 @@ fn tampered(
     Ok(())
 }
 
-/// Case 6: the user confirmed a payment; the phone points the registration path at
-/// a note leaf.
+/// Case 6: the user confirmed a payment; the phone uses a note's path in the note
+/// tree as its path in the key switch tree.
 fn note_leaf(
     demo: &mut Demo,
     step: &str,
@@ -400,19 +395,19 @@ fn note_leaf(
     let mut bytes = [0; 64];
     bytes[..32].copy_from_slice(&ExtractedNoteCommitment::from(note.commitment()).to_bytes());
     bytes[32..].copy_from_slice(&note.rho().to_bytes());
-    let leaf = demo.chain.leaves[target.position as usize].digest;
+    let leaf = demo.chain.leaves[target.position as usize];
     let as_note = note_leaf_of_bytes(&bytes);
     let as_registration = registration_leaf(&KeyCommitment::from_bytes(bytes));
     demo.note(
         step,
         "Attacker",
         &format!(
-            "Points the registration path at note leaf {} instead of H_reg(C)",
+            "Uses note {}'s path in the note tree as its key switch path",
             target.position
         ),
         "info",
         vec![
-            fact("Leaf in the tree", leaf.short()),
+            fact("Leaf in the note tree", leaf.short()),
             fact("Native recomputation: H_note(cmx || rho)", short(&as_note)),
             fact(
                 "Native recomputation: H_reg(same 64 bytes)",
@@ -435,21 +430,21 @@ fn note_leaf(
     attempt(
         demo,
         step,
-        "the leaf at that position isn't H_reg(C)",
+        "that path doesn't lead from H_reg(C) to the key switch root",
         start,
         result,
     );
     Ok(())
 }
 
-/// Proves a payment with `authorization` against the registration leaf at `path`.
+/// Proves a payment with `authorization`, with `path` in the key switch tree.
 fn prove(
     demo: &Demo,
     prepared: &Prepared,
     authorization: &PaymentAuthorization,
     path: Option<orchard::hardware_wallet::TreePath>,
 ) -> Result<Proven, String> {
-    let path = path.ok_or("no registration path")?;
+    let path = path.ok_or("no key switch path")?;
     demo.phone
         .prove_payment(prepared, authorization, &path, demo.circuits)
 }

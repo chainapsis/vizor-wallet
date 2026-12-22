@@ -447,7 +447,7 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Key switch',
-        'Device proves it holds sk. $walletName proves the JoinSplit opens C. Node adds the key switch leaf.',
+        'Device proves it holds sk. $walletName proves the JoinSplit opens C. Node adds the key switch to its own tree.',
         'key_switch',
         '$walletName is building the key switch',
         paired && !switched,
@@ -495,7 +495,7 @@ class _PhonePanel extends StatelessWidget {
           _Fact('Bonsai key k', wallet['k'] as String? ?? '-'),
           _Fact('Key commitment C', wallet['c'] as String? ?? '-'),
           _Fact(
-            'Key switch leaf',
+            'Key switch tree',
             switched ? 'position ${wallet['registration']}' : 'not registered',
           ),
           _Fact("Alice's balance", wallet['alice_balance'] as String? ?? '-'),
@@ -948,7 +948,9 @@ class _ChainPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final leaves = (chain['leaves'] as List).reversed.toList();
+    final hint = AppTypography.bodyExtraSmall.copyWith(
+      color: colors.text.secondary,
+    );
     final blocks = (chain['blocks'] as List).reversed.toList();
     return _Panel(
       title: 'Demo chain',
@@ -956,20 +958,23 @@ class _ChainPanel extends StatelessWidget {
       child: ListView(
         children: [
           _Fact('Height', '${chain['height']}'),
-          _Fact('Root', chain['root'] as String),
           _Fact('Nullifier set', '${chain['nullifiers']} nullifiers'),
           const SizedBox(height: AppSpacing.sm),
-          _Title('Note commitment tree'),
+          _Title('Key switch tree'),
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.xs),
             child: Text(
-              "Leaves are notes and key switch registrations. A registration, H_reg(C), holds no value. Payments prove it's in the tree.",
-              style: AppTypography.bodyExtraSmall.copyWith(
-                color: colors.text.secondary,
-              ),
+              "One leaf per key switch: H_reg(C), the hash of its key commitment. A hardware wallet's payments prove theirs is here. Software wallets ignore this tree.",
+              style: hint,
             ),
           ),
-          for (final leaf in leaves)
+          _Fact('Root', chain['key_switch_root'] as String),
+          for (final leaf in (chain['key_switches'] as List).reversed)
+            _LeafRow(leaf: leaf as Map<String, dynamic>),
+          const SizedBox(height: AppSpacing.sm),
+          _Title('Note commitment tree'),
+          _Fact('Root', chain['root'] as String),
+          for (final leaf in (chain['leaves'] as List).reversed)
             _LeafRow(leaf: leaf as Map<String, dynamic>),
           const SizedBox(height: AppSpacing.sm),
           _Title('Blocks'),
@@ -988,9 +993,7 @@ class _ChainPanel extends StatelessWidget {
                   if (block['on_chain'] == null)
                     Text(
                       'Minted. Positions ${(block['positions'] as List).join(', ')}',
-                      style: AppTypography.bodyExtraSmall.copyWith(
-                        color: colors.text.secondary,
-                      ),
+                      style: hint,
                     )
                   else
                     for (final fact in block['on_chain'] as List)
@@ -1018,38 +1021,12 @@ class _LeafRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final registration = leaf['kind'] == 'registration';
     final style = AppTypography.codeSmall.copyWith(color: colors.text.primary);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
       child: Row(
         children: [
           SizedBox(width: 36, child: Text('${leaf['position']}', style: style)),
-          Tooltip(
-            message: registration
-                ? 'H_reg(C), the hash of a key commitment C'
-                : '',
-            child: Container(
-              width: 84,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
-              decoration: BoxDecoration(
-                color: registration
-                    ? colors.background.brandCrimsonSubtle
-                    : colors.background.overlay,
-                borderRadius: BorderRadius.circular(AppRadii.xSmall),
-              ),
-              child: Text(
-                registration ? 'key switch' : 'note',
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyExtraSmall.copyWith(
-                  color: registration
-                      ? colors.text.brandCrimson
-                      : colors.text.secondary,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
           Expanded(child: Text(leaf['digest'] as String, style: style)),
           Text(
             leaf['owner'] as String,

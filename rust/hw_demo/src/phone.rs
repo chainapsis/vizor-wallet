@@ -144,8 +144,10 @@ pub struct Prepared {
     pub tx: Transaction,
     /// Its SigHash, which the device computes too.
     pub sighash: [u8; 32],
-    /// The path of the registration leaf at the anchor, for a payment.
+    /// The path of this wallet's key switch in the key switch tree, for a payment.
     pub registration: Option<TreePath>,
+    /// The key switch tree's root at the anchor's block, which the node looks up.
+    pub key_switch_root: [u8; 32],
     /// The notes it spends.
     pub inputs: Vec<OwnedNote>,
 }
@@ -164,12 +166,13 @@ impl Prepared {
         for witness in &witnesses {
             joinsplits.push(JoinSplit::new(&witness.public()?, &witness.output_notes()));
         }
+        let anchor = chain.anchor();
         let tx = Transaction {
             expiry_height: chain.height() + EXPIRY_DELTA,
             fee: FEE,
             kind,
             joinsplits,
-            anchor: H32(chain.root()),
+            anchor: anchor.notes,
             proofs: Vec::new(),
         };
         Ok(Self {
@@ -177,6 +180,7 @@ impl Prepared {
             witnesses,
             tx,
             registration,
+            key_switch_root: anchor.key_switches.0,
             inputs,
         })
     }
@@ -260,7 +264,7 @@ pub struct Phone {
     pub keys: Option<Keys>,
     /// The notes it found.
     pub notes: Notes,
-    /// The tree position of this wallet's registration leaf, once switched.
+    /// This wallet's position in the key switch tree, once switched.
     pub registration: Option<u32>,
     /// The block height of the key switch.
     pub switch_height: Option<u32>,
@@ -387,7 +391,9 @@ impl Phone {
             outputs.push((change, rest));
         }
         let witness = build(&fvk, chain, &inputs, &outputs)?;
-        let registration = chain.path(position).ok_or("no registration leaf")?;
+        let registration = chain
+            .key_switch_path(position)
+            .ok_or("no key switch at this position")?;
         Prepared::new(
             chain,
             vec![witness],
@@ -414,7 +420,7 @@ impl Phone {
     }
 
     /// Proves each JoinSplit of a payment with the payment statement, under
-    /// `authorization`, against the registration leaf at `registration`.
+    /// `authorization`, with `registration` as the path in the key switch tree.
     pub fn prove_payment(
         &self,
         prepared: &Prepared,
@@ -430,6 +436,7 @@ impl Phone {
                 key.prove(
                     witness,
                     &trapdoor,
+                    prepared.key_switch_root,
                     registration,
                     &prepared.sighash,
                     authorization,
@@ -480,7 +487,7 @@ pub fn build(
     for _ in 0..8 {
         match JoinSplitWitness::new(
             fvk.clone(),
-            chain.root(),
+            chain.anchor().notes.0,
             spent.clone(),
             made.iter()
                 .map(|&(address, value)| (address, value, random()))

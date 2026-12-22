@@ -10,12 +10,12 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v4.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v5.json` and survives restarts. Start over (top right) deletes it.
 
 The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
-2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and appends the key switch leaf, `H_reg(C)`.
+2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `H_reg(C)` to the key switch tree.
 3. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The wallet proves the payment, and the block shows nothing about the signature on chain.
 4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet with her own spending-key proof, and the wallet finds the note by trial decryption.
 5. **Pay Bob 4 ZEC.** It spends Alice's late note with no second key switch.
@@ -35,6 +35,12 @@ The JoinSplit sizes section runs each size once the wallet has paired:
 The step log shows each proof's size, bytes and time, and the block shows the same on chain. The What's real dialog lists each compiled statement with its compile time.
 
 Every transaction pays the same fee whatever its size, because how ZIP 317 counts a JoinSplit's actions isn't decided.
+
+## Key switch tree
+
+Each key switch goes into a tree of its own, not the note commitment tree. A software wallet never needs the key switch tree, while a second kind of leaf in the note tree would shift note positions for every wallet. Both trees are 32 levels deep. A shallower key switch tree would make payments a little cheaper to prove, but also cheap for someone to fill, which would lock out new hardware wallets.
+
+A payment proves against the roots of both trees. The transaction names only the note root, as its anchor. The node takes the key switch root from the same block, so a wallet can't pick an old one that fewer wallets are under. That lookup always has one answer, because a key switch adds notes too, so the key switch root never changes without the note root changing.
 
 ## Real Keystone
 
@@ -94,7 +100,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | --- | --- | --- |
 | Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common's key switch stack at its pinned digest. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
 | Key switch validity ZKP | Real | `ValidityKey`: the Recovery JoinSplit with the viewing key in place of `sk`, opening the public `C` |
-| Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)` membership, all in circuit |
+| Payment JoinSplit ZKP | Real | `PaymentKey`: note ownership, the Bonsai signature over SigHash, the `C` opening and `H_reg(C)`'s path in the key switch tree, all in circuit |
 | Hinoki prover and verifier | Real | `zakura-halo2-proofs` and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
@@ -103,7 +109,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
 | Alice's late note | Real | A software wallet's spending-key JoinSplit (`SoftwareKey` in orchard), verified by the node |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
-| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, whose leaves are notes and key switch registrations, the nullifier set, the anchors and the outputs, and runs the real verifiers |
+| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, a separate tree of key switches, the nullifier set, the anchors and the outputs, and runs the real verifiers |
 | Request format | Stand-in | A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and `rseed`, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided |
 | Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |
 
