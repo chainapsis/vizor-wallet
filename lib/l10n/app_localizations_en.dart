@@ -2480,7 +2480,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeShieldWaitingForPrivateRecovery =>
-      'Private recovery is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
+      'Vizor is catching up with the latest block. Try again in a moment; your Keystone signature is kept.';
 
   @override
   String get homeShieldingBalance => 'Shielding your balance…';
@@ -2489,6 +2489,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String homeTransparentBalance(String balance) {
     return 'Transparent: $balance';
   }
+
+  @override
+  String get homeTransparentCatchingUp =>
+      'Shield is unavailable while Vizor checks that these funds are still unspent.';
 
   @override
   String homeTransparentLastKnown(String amount) {

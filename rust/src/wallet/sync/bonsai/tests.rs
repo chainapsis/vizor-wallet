@@ -586,6 +586,42 @@ async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal
                     .unwrap()
             };
             assert_eq!(qr(), qr());
+            // The change pays the input's key, so the request names it for the device.
+            let request = qr();
+            let (envelope, _) = postcard::take_from_bytes::<Vec<u8>>(&request[5..]).unwrap();
+            let sent = Pczt::parse(&envelope, &bonsai_network(), 21.into()).unwrap();
+            let derivations = sent.transparent().outputs()[0].bip32_derivation();
+            let (key, derivation) = derivations.iter().next().expect("the change names its key");
+            let account = db.get_account(r.account).unwrap().unwrap();
+            let origin = account.source().key_derivation().unwrap();
+            let (scope, index) = r.legacy[0];
+            let viewing = db.get_unified_full_viewing_keys().unwrap();
+            let expected = viewing[&r.account]
+                .p2pkh()
+                .unwrap()
+                .derive_address_pubkey(scope, index)
+                .unwrap();
+            assert_eq!(derivations.len(), 1);
+            assert_eq!(*key, expected.serialize());
+            assert_eq!(
+                derivation.seed_fingerprint(),
+                &origin.seed_fingerprint().to_bytes()
+            );
+            let hardened = |i: u32| i | (1 << 31);
+            assert_eq!(
+                derivation
+                    .derivation_path()
+                    .iter()
+                    .map(|&n| u32::from(n))
+                    .collect::<Vec<_>>(),
+                [
+                    hardened(44),
+                    hardened(bonsai_network().coin_type()),
+                    hardened(origin.account_index().into()),
+                    u32::from(scope == TransparentKeyScope::INTERNAL),
+                    index.index(),
+                ]
+            );
         } else {
             ledger::tests::refuse_review(&f);
             let server = serve_legacy_funding(&r).await;
@@ -1142,15 +1178,40 @@ fn a_max_payment_to_ironwood_spends_coinbase_coins() {
         let address = shielded::fvk(&db, id)
             .unwrap()
             .address_at(0u32, orchard::keys::Scope::External);
-        zcash_keys::address::UnifiedAddress::from_receivers(Some(address), None, None, None, None)
-            .unwrap()
-            .to_zcash_address(bonsai_network().network_type())
-            .to_string()
+        // A second receiver distinguishes the entered address from an Ironwood-only encoding.
+        zcash_keys::address::UnifiedAddress::from_receivers(
+            Some(address),
+            None,
+            Some(transparent::address::TransparentAddress::PublicKeyHash(
+                [7; 20],
+            )),
+            None,
+            None,
+        )
+        .unwrap()
+        .to_zcash_address(bonsai_network().network_type())
+        .to_string()
     };
     // The fixture's PQ coin and the coinbase coin.
     let (max, fee) = quote(f.path(), &f.uuid, &ironwood, None).unwrap();
     assert_eq!((max, fee), (2_987_000, 13_000));
-    propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
+    let proposal = propose(f.path(), &f.uuid, &ironwood, max, "max").unwrap();
+    let request = REQUESTS
+        .lock()
+        .unwrap()
+        .get(&proposal.proposal_id)
+        .cloned()
+        .unwrap();
+    let mut envelope = Pczt::parse(&request.envelope, &WalletNetwork::Regtest, 21.into()).unwrap();
+    envelope.finalize_io().unwrap();
+    let review = envelope.review_shielded().unwrap();
+    let shown: Vec<_> = review
+        .ironwood
+        .iter()
+        .filter_map(|action| action.user_address)
+        .collect();
+    assert_eq!(shown, [ironwood.as_str()]);
+    super::super::pczt::discard_proposal(proposal.proposal_id, "max").unwrap();
 }
 
 #[test]
@@ -1644,6 +1705,13 @@ async fn legacy_funding_and_mixed_funding_use_the_ordinary_software_signer() {
             let row = rows.iter().find(|r| r.txid_hex == txid).unwrap();
             assert_eq!(row.tx_kind, "vault_deposit");
             assert_eq!(row.display_amount, amount);
+            // A sync's spend search would see the restored change unspent through the tip.
+            write
+                .execute(
+                    "UPDATE transparent_received_outputs SET max_observed_unspent_height = 20",
+                    [],
+                )
+                .unwrap();
             let (remaining, fee) =
                 quote_transparent(restored.path(), &restored.uuid, &restored.address, None)
                     .unwrap();

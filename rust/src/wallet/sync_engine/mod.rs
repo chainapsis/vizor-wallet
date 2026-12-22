@@ -98,15 +98,14 @@ use lwd::{
 };
 use progress_work::{JobProgress, WorkModel};
 pub(crate) use rpc_upgrades::{
-    resolve_fresh_send_network_with_client, resolve_send_network, resolve_send_network_with_client,
-    PendingUpgrade, ResolvedSendNetwork,
+    check_broadcast_branch, fresh_payment_target, resolve_send_network,
+    resolve_send_network_with_client, BroadcastCheckError, PendingUpgrade, ResolvedSendNetwork,
+};
+pub(crate) use tip_cache::{
+    get_latest_block_recorded, latest_block_for_transaction_with_client, TipRequestScope,
 };
 #[cfg(test)]
-pub(crate) use tip_cache::record_latest_block;
-pub(crate) use tip_cache::{
-    get_latest_block_recorded, latest_block_for_transaction,
-    latest_block_for_transaction_with_client, TipRequestScope,
-};
+pub(crate) use tip_cache::{latest_block_for_transaction, record_latest_block};
 
 /// What a [`SyncProgressEvent`] reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -670,6 +669,7 @@ pub(crate) async fn resubmit_released_transactions(
     // that could have mined the transaction; it supplies the expiry boundary.
     let exclusions = recovery_resubmit_exclusions(db_path, ranges)?;
     crate::wallet::sync::resubmit_pending_transactions(
+        *db.params(),
         db_path,
         lightwalletd_url,
         client,
@@ -2255,7 +2255,7 @@ async fn refresh_utxos(
             store_then_mark_transparent_refreshes(
                 downloaded,
                 |downloaded| {
-                    store_transparent_outputs(db, downloaded)?;
+                    store_transparent_outputs(db, downloaded, tip_height)?;
                     // Outputs already received are stored, but a group answered
                     // after a transition does not advance refresh metadata, so
                     // a later pass under the new policy re-covers it.
@@ -2488,9 +2488,45 @@ fn store_then_mark_transparent_refreshes<T, E>(
     Ok(())
 }
 
+/// Queues the spend search for each unspent coin that nothing watches. Builds
+/// before public input freshness could store one that way, and a refresh stops
+/// returning a coin past its lookback, so it would never be spendable again.
+/// `2` is the library's ephemeral key scope, which has its own checks.
+fn watch_unwatched_coins(db_path: &str) -> Result<(), SyncError> {
+    with_wallet_db_write_lock("sync_engine.watch_unwatched_coins", || {
+        open_wallet_raw_conn_with_timeout(db_path, SYNC_DB_BUSY_TIMEOUT)?
+            .execute(
+                "INSERT INTO transparent_spend_search_queue
+                     (address, transaction_id, output_index)
+                 SELECT o.address, o.transaction_id, o.output_index
+                 FROM transparent_received_outputs o
+                 JOIN addresses a ON a.id = o.address_id
+                 WHERE a.key_scope != 2
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_spend_search_queue q
+                     WHERE q.transaction_id = o.transaction_id
+                     AND q.output_index = o.output_index
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM transparent_received_output_spends s
+                     JOIN transactions t ON t.id_tx = s.transaction_id
+                     WHERE s.transparent_received_output_id = o.id
+                     AND t.mined_height IS NOT NULL
+                 )",
+                [],
+            )
+            .map_err(|e| e.to_string())
+    })
+    .map(|_| ())
+    .map_err(|e| SyncError::db(format!("watch unwatched coins: {e}")))
+}
+
+/// Stores the outputs a UTXO refresh returned, each as observed unspent
+/// through `checked_at`, the tip the refresh was asked against.
 fn store_transparent_outputs(
     db: &mut WalletDatabase,
     downloaded: &[DownloadedTransparentRefresh],
+    checked_at: BlockHeight,
 ) -> Result<(), SyncError> {
     if downloaded.iter().all(|batch| batch.outputs.is_empty()) {
         return Ok(());
@@ -2500,7 +2536,7 @@ fn store_transparent_outputs(
         db.transactionally(|tx_db| -> Result<(), SqliteClientError> {
             for batch in downloaded {
                 for output in &batch.outputs {
-                    tx_db.put_received_transparent_utxo(output)?;
+                    tx_db.put_received_transparent_utxo_checked_at(output, checked_at)?;
                     // The UTXO RPC does not provide full transaction data. Fetch it
                     // once through enhancement so the backend registers spend
                     // detection (and recognizes coinbase outputs) before we rely
@@ -3888,6 +3924,7 @@ async fn run_payment_link_claim_sync_once(
                             crate::wallet::sync::payment_link_resubmit_exclusions(db_data_path)
                                 .map_err(SyncError::db)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,
@@ -4234,6 +4271,14 @@ async fn run_sync_impl(
     // A new block lets work that failed on content count, and be asked, again.
     enhancement::content_failures::at_tip(db_data_path, current_tip_height);
 
+    if enhancement
+        .policy()
+        .public_transparent_lookups(&db)?
+        .is_allowed()
+    {
+        watch_unwatched_coins(db_data_path)?;
+    }
+
     // Retained send-lock expiry requires a usable target height.
     crate::wallet::sync::recover_orphaned_send_locks(db_data_path, network)
         .map_err(SyncError::db)?;
@@ -4392,6 +4437,7 @@ async fn run_sync_impl(
         let startup_resubmit_exclusions =
             recovery_resubmit_exclusions(db_data_path, &startup_ranges)?;
         let _ = crate::wallet::sync::resubmit_pending_transactions(
+            network,
             db_data_path,
             lightwalletd_url,
             &mut client,
@@ -6023,6 +6069,7 @@ async fn run_sync_impl(
                     if allow_resubmit {
                         complete_verified_recovery_statuses(db_data_path, &ready, relation)?;
                         let _ = crate::wallet::sync::resubmit_pending_transactions(
+                            network,
                             db_data_path,
                             lightwalletd_url,
                             &mut client,

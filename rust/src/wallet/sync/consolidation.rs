@@ -15,7 +15,7 @@ use secrecy::{ExposeSecret, SecretVec};
 use zcash_client_backend::{
     data_api::{
         wallet::{
-            self, create_proposed_transactions,
+            self, create_proposed_transactions_on_branch,
             input_selection::{LockFilter, LockedInputPolicy},
             TargetHeight,
         },
@@ -50,12 +50,12 @@ use crate::wallet::{
 use super::{
     open_wallet_db, open_wallet_db_for_read,
     send::{
-        broadcast_created_transactions, lock_and_store_proposal, ordinary_send_spend_pools,
-        proposal_has_orchard_payment, proposal_selected_orchard_note_versions,
-        proposed_tx_version_for_send, send_expiry_height_for_live_tip,
-        should_downgrade_send_to_legacy_v5,
-        ConservativeZip317FeeRule, NoOpOutputProver, NoOpSpendProver, ReservedInputSource,
-        RetainAllNotes, WalletFeeRule,
+        broadcast_created_transactions, checked_internal_transfer_expiry, lock_and_store_proposal,
+        ordinary_send_spend_pools, proposal_has_orchard_payment,
+        proposal_selected_orchard_note_versions, proposed_tx_version_for_send,
+        resolve_internal_transfer_network, send_proposal_is_expired,
+        should_downgrade_send_to_legacy_v5, ConservativeZip317FeeRule, NoOpOutputProver,
+        NoOpSpendProver, ReservedInputSource, RetainAllNotes, WalletFeeRule,
     },
     tx_limits::{
         tx_limits_for_account, validate_proposal_limits, TxLimits,
@@ -1032,19 +1032,21 @@ pub(crate) async fn consolidate_one_batch(
     target_notes_max: Option<u32>,
 ) -> Result<ConsolidationBatchResult, String> {
     super::proposal_locks::require_active_session()?;
-    let live_tip = fetch_consolidation_live_tip(lightwalletd_url, network).await?;
+    let resolved = resolve_internal_transfer_network(db_path, lightwalletd_url, network)
+        .await
+        .map_err(|e| format!("Resolve network before note consolidation: {e}"))?;
     let (txid, built) = create_and_store_consolidation_tx(
         db_path,
         network,
         account_uuid,
         seed,
-        live_tip,
+        resolved,
         prior_pending_outputs_count,
         target_notes_max,
     )?;
 
     let broadcast =
-        broadcast_created_transactions(db_path, lightwalletd_url, &[txid], "consolidate")
+        broadcast_created_transactions(db_path, lightwalletd_url, network, &[txid], "consolidate")
             .await
             .into_execute_result();
     let message = broadcast.message.or_else(|| {
@@ -1097,22 +1099,12 @@ where
     .await
 }
 
-async fn fetch_consolidation_live_tip(
-    lightwalletd_url: &str,
-    network: WalletNetwork,
-) -> Result<u32, String> {
-    let tip = sync_engine::latest_block_for_transaction(lightwalletd_url, network)
-        .await
-        .map_err(|e| format!("Read live chain tip before note consolidation: {e}"))?;
-    u32::try_from(tip.height).map_err(|_| "Consolidation chain tip exceeds u32".to_string())
-}
-
 fn create_and_store_consolidation_tx(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
     seed: SecretVec<u8>,
-    live_tip: u32,
+    resolved: sync_engine::ResolvedSendNetwork,
     prior_pending_outputs_count: u32,
     target_notes_max: Option<u32>,
 ) -> Result<(TxId, BuiltConsolidationBatch), String> {
@@ -1149,22 +1141,24 @@ fn create_and_store_consolidation_tx(
             .clone()
             .with_proposed_version(built.proposed_tx_version)
             .with_tx_limits(Some(limits.backend));
-        // Reject stale wallet tips using the exact same live-tip expiry guard
-        // as `send.rs`, preventing construction against an obsolete branch.
-        let expiry_height = send_expiry_height_for_live_tip(
-            &network,
-            BlockHeight::from(proposal.min_target_height()),
-            live_tip,
-        )
-        .map_err(|_| {
-            "Wallet is behind the live chain tip; sync and retry consolidation.".to_string()
-        })?;
+        let target = BlockHeight::from(proposal.min_target_height());
+        let live_target = resolved
+            .tip_height
+            .checked_add(1)
+            .ok_or("Consolidation chain tip overflow")?;
+        if send_proposal_is_expired(&resolved.network, target, live_target.into()) {
+            return Err("Wallet is behind the live chain tip; sync and retry consolidation.".into());
+        }
+        // The wallet may have advanced while the RPC was in flight. Check
+        // the actual proposal against the branch and any pending activation.
+        let expiry_height = checked_internal_transfer_expiry(resolved, target)?;
 
         let spend_prover = NoOpSpendProver;
         let output_prover = NoOpOutputProver;
-        let txids = create_proposed_transactions::<_, _, Infallible, _, Infallible, _>(
+        let txids = create_proposed_transactions_on_branch::<_, _, Infallible, _, Infallible, _>(
             &mut db,
-            &network,
+            &resolved.network,
+            resolved.payment,
             &spend_prover,
             &output_prover,
             &wallet::SpendingKeys::from_unified_spending_key(usk),
@@ -1448,6 +1442,16 @@ mod tests {
         (dir, db_path, account_id.expose_uuid().to_string(), SecretVec::new(seed_bytes), taddr)
     }
 
+    fn regtest_network(tip_height: u32) -> sync_engine::ResolvedSendNetwork {
+        let network = WalletNetwork::Regtest;
+        sync_engine::ResolvedSendNetwork {
+            network: crate::wallet::network::RuntimeNetwork::from_base(network),
+            payment: BranchId::for_height(&network, (tip_height + 1).into()).into(),
+            tip_height,
+            skipped_pending: None,
+        }
+    }
+
     fn assert_batch_history(
         path: &str,
         account: &str,
@@ -1486,6 +1490,26 @@ mod tests {
     }
 
     #[test]
+    fn consolidation_rechecks_pending_upgrade_before_storing_a_batch() {
+        let (_dir, path, account, seed, _) = seed_regtest_wallet(&[], &[100_000; 16], false);
+        let network = WalletNetwork::Regtest;
+        // At tip 14 the next block's 40-block expiry fits before height 56.
+        // The wallet advanced to tip 15, so its actual proposal no longer fits.
+        let resolved = sync_engine::ResolvedSendNetwork {
+            skipped_pending: Some(sync_engine::PendingUpgrade::for_test(network, 14, 56)),
+            ..regtest_network(14)
+        };
+        let error = create_and_store_consolidation_tx(
+            &path, network, &account, seed, resolved, 0, Some(1),
+        )
+        .err()
+        .expect("must not sign across the pending branch change");
+        assert_eq!(error, crate::wallet::network_upgrade::SEND_HOLD_MESSAGE);
+        let status = get_note_consolidation_status(&path, network, &account, None).unwrap();
+        assert_eq!(status.spendable_note_count, 16);
+    }
+
+    #[test]
     fn e2e_ironwood_limits_single_batch_stale_tip_and_ledger_cap() {
         let net = WalletNetwork::Regtest;
         let mut values = vec![100_000u64; 66];
@@ -1506,11 +1530,11 @@ mod tests {
         let prop = propose_consolidation_batch(&db_path, net, &acct, "flow-hw-1", 0, Some(status.target_notes_max)).unwrap();
         assert_eq!((prop.inputs_count, prop.fee_zatoshi, prop.output_zatoshi, prop.remaining_spendable_note_count, prop.needs_more_batches, prop.needs_more_after_confirmation), (16, 80_000, 1_520_000, 50, false, false));
         super::super::pczt::discard_proposal(prop.proposal_id, "flow-hw-1").unwrap();
-        assert!(create_and_store_consolidation_tx(&db_path, net, &acct, SecretVec::new(vec![0x5Au8; 32]), 60, 0, Some(status.target_notes_max))
+        assert!(create_and_store_consolidation_tx(&db_path, net, &acct, SecretVec::new(vec![0x5Au8; 32]), regtest_network(60), 0, Some(status.target_notes_max))
             .err().unwrap().contains("behind the live chain tip"));
 
         // Software batch proves, verifies wire size <= estimate <= 240 KB, and stores V6 tx (66 -> 50 notes).
-        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, 15, 0, Some(status.target_notes_max)).unwrap();
+        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, Some(status.target_notes_max)).unwrap();
         assert_eq!((built.inputs_count, built.fee_zatoshi, built.output_zatoshi), (16, 80_000, 1_520_000));
         assert_eq!(get_note_consolidation_status(&db_path, net, &acct, None).unwrap().spendable_note_count, 50);
         let tx = open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(txid).unwrap().unwrap();
@@ -1540,7 +1564,7 @@ mod tests {
         assert_eq!((status.orchard_spendable_note_count, status.max_inputs_per_batch, status.can_consolidate), (17, 15, true));
         assert_eq!(status.pool_name, "orchard");
 
-        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, 15, 0, None).unwrap();
+        let (txid, built) = create_and_store_consolidation_tx(&db_path, net, &acct, seed, regtest_network(15), 0, None).unwrap();
         assert_eq!((built.inputs_count, built.fee_zatoshi, built.output_zatoshi, built.proposed_tx_version), (15, 80_000, 1_420_000, Some(TxVersion::V5)));
 
         let tx = open_wallet_db_for_read(&db_path, net).unwrap().get_transaction(txid).unwrap().unwrap();

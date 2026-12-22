@@ -1753,6 +1753,9 @@ pub struct ShieldTransparentStatus {
     pub fee_zatoshi: u64,
     pub shielded_zatoshi: u64,
     pub reason: String,
+    /// Shielding waits only for the wallet to observe its transparent coins
+    /// unspent through the latest block; a later sync restores it.
+    pub catching_up: bool,
 }
 
 pub struct ShieldTransparentPcztResult {
@@ -3585,6 +3588,7 @@ pub fn get_shield_transparent_status(
             fee_zatoshi: r.fee_zatoshi,
             shielded_zatoshi: r.shielded_zatoshi,
             reason: r.reason,
+            catching_up: r.catching_up,
         })
     })
 }
@@ -3603,8 +3607,12 @@ pub fn get_ledger_shielding_progress(
 ) -> Result<LedgerShieldingProgress, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let progress =
-            wallet_sync::get_ledger_shielding_progress(&db_path, network, &account_uuid)?;
+        let rt = tokio::runtime::Runtime::new().map_err(|e| format!("tokio: {e}"))?;
+        let progress = rt.block_on(wallet_sync::get_ledger_shielding_progress(
+            &db_path,
+            network,
+            &account_uuid,
+        ))?;
         Ok(LedgerShieldingProgress {
             input_count: progress.input_count,
             input_limit: progress.input_limit,

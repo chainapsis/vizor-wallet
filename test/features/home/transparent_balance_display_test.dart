@@ -45,6 +45,23 @@ void main() {
       expect(TransparentBalanceDisplay.of(demoted).amount, BigInt.from(11));
     });
 
+    test('says why Shield waits while coins are checked at the tip', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentBalance: BigInt.from(5),
+          shieldTransparentCatchingUp: true,
+        ),
+      );
+      expect(display.text(testL10n, _format), '5zat');
+      expect(display.hint(testL10n), testL10n.homeTransparentCatchingUp);
+      expect(
+        TransparentBalanceDisplay.of(
+          SyncState(transparentBalance: BigInt.from(5)),
+        ).hint(testL10n),
+        isNull,
+      );
+    });
+
     test('hides a current zero balance', () {
       expect(TransparentBalanceDisplay.of(SyncState()).visible, isFalse);
     });
@@ -276,6 +293,21 @@ void main() {
       expect(
         friendlyShieldBalanceError(testL10n, Exception(libraryRefusal)),
         transparentRecoveryIncompleteMessage(testL10n),
+      );
+    });
+
+    test('coins not checked at the latest block ask for a sync', () {
+      expect(
+        friendlyShieldBalanceError(
+          testL10n,
+          const rust_sync.ApiWalletError(
+            code: rust_sync.ApiWalletErrorCode.other,
+            message:
+                'Wallet must sync before shielding: transparent funds are '
+                'not checked through the latest block',
+          ),
+        ),
+        testL10n.homeShieldErrorWaitForSync,
       );
     });
 

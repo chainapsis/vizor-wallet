@@ -41,6 +41,28 @@ void main() {
     });
   });
 
+  test(
+    'an uncertain Keystone shield still reports a local storage failure',
+    () {
+      expect(
+        shieldPcztBroadcastStatusMessage(
+          testL10n,
+          const rust_sync.ExtractAndBroadcastPcztResult(
+            txid: 'txid',
+            status: 'broadcast_unknown',
+            notices: [
+              rust_sync.BroadcastNotice(
+                kind: 'storage_failed',
+                detail: 'disk full',
+              ),
+            ],
+          ),
+        ),
+        testL10n.broadcastNoticeStorageFailed('disk full'),
+      );
+    },
+  );
+
   test('a Keystone shield the upgrade expired shows the hold copy', () {
     expect(
       shieldPcztBroadcastStatusMessage(
