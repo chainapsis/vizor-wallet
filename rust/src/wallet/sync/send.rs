@@ -6100,6 +6100,8 @@ async fn broadcast_due_scheduled_migration_txs(
         ));
     }
 
+    // Read before anything is sent: retiring a rejected part must not depend on it.
+    let source = super::migration::run_crossing(db_path, run_id)?.source_name();
     let chain_tip_height =
         u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
             .map_err(|_| "Migration chain tip exceeds u32".to_string())?;
@@ -6313,7 +6315,6 @@ async fn broadcast_due_scheduled_migration_txs(
                 } else {
                     "was rejected by the network"
                 };
-                let source = super::migration::run_crossing(db_path, run_id)?.source_name();
                 let rebuild_message = format!(
                     "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining {source} balance. Error: {e}",
                     pending.txid_hex
