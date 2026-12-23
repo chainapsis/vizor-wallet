@@ -7,9 +7,10 @@
 //! the source pool is public. The scheduled, private migration of Orchard
 //! funds lives in `migration` and does not use this module.
 //!
-//! A [`PoolCrossing`] says which pools. To add one, give it a source pool, a
-//! destination pool and a batch size, and teach [`select_source_notes`] and
-//! [`batch_fee`] its source pool.
+//! A [`PoolCrossing`] says which pools. To give one a one-step move, accept it
+//! in [`PoolCrossing::parse`], set its batch size, and teach
+//! [`select_source_notes`], [`batch_fee`] and [`build_batch_proposal`] its
+//! source pool.
 
 use std::collections::BTreeMap;
 
@@ -31,7 +32,6 @@ use zcash_primitives::transaction::fees::{transparent::InputSize, FeeRule};
 use zcash_protocol::{
     consensus::{BlockHeight, NetworkUpgrade, Parameters},
     value::Zatoshis,
-    ShieldedPool,
 };
 
 use crate::wallet::{
@@ -49,44 +49,37 @@ use super::{
     StoredOvkPolicy, WalletDatabase,
 };
 
+pub(crate) use super::pool_crossing::PoolCrossing;
+
 /// Returned when the notes a batch would spend are no longer the ones the
 /// user reviewed. Dart matches this text to show the new amounts.
 pub(crate) const PLAN_CHANGED: &str =
     "POOL_MIGRATION_PLAN_CHANGED: The balance changed since this move was reviewed.";
 
-/// A source pool and the pool its funds move to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PoolCrossing {
-    SaplingToIronwood,
-}
-
 impl PoolCrossing {
+    /// The crossing of a one-step move this module can make.
     pub(crate) fn parse(name: &str) -> Result<Self, String> {
-        match name {
-            "sapling_to_ironwood" => Ok(Self::SaplingToIronwood),
-            _ => Err(format!("Unsupported pool migration: {name}")),
+        match Self::from_stored(name) {
+            Ok(crossing @ Self::SaplingToIronwood) => Ok(crossing),
+            Ok(Self::OrchardToIronwood) | Err(_) => {
+                Err(format!("Unsupported pool migration: {name}"))
+            }
         }
     }
 
-    fn source(self) -> ShieldedPool {
-        match self {
-            Self::SaplingToIronwood => ShieldedPool::Sapling,
-        }
-    }
-
-    fn destination(self) -> ShieldedPool {
-        match self {
-            Self::SaplingToIronwood => ShieldedPool::Ironwood,
-        }
+    /// Orchard's one-step move still has its own path in `send`.
+    fn no_one_step_move(self) -> String {
+        format!("Unsupported pool migration: {}", self.as_str())
     }
 
     /// The most notes one transaction spends. Proving runs under the wallet
     /// write lock, so this bounds how long a batch can hold up sync, well
     /// inside the size limits [`validate_proposal_limits`] enforces.
-    fn notes_per_batch(self) -> usize {
+    fn notes_per_batch(self) -> Result<usize, String> {
         match self {
-            Self::SaplingToIronwood if cfg!(any(target_os = "ios", target_os = "android")) => 8,
-            Self::SaplingToIronwood => 24,
+            Self::SaplingToIronwood if cfg!(any(target_os = "ios", target_os = "android")) => Ok(8),
+            Self::SaplingToIronwood => Ok(24),
+            Self::OrchardToIronwood => Err(self.no_one_step_move()),
         }
     }
 }
@@ -207,7 +200,7 @@ fn plan_move(
     let target = BlockHeight::from(source.target_height);
     plan_batches(
         &values,
-        crossing.notes_per_batch(),
+        crossing.notes_per_batch()?,
         crate::wallet::fees::marginal_fee(&network, target),
         |note_count| batch_fee(network, crossing, target, note_count),
     )
@@ -275,6 +268,7 @@ fn select_source_notes(
         .map_err(|e| format!("Select notes for pool migration: {e}"))?;
     let mut notes = match crossing {
         PoolCrossing::SaplingToIronwood => received.sapling().to_vec(),
+        PoolCrossing::OrchardToIronwood => return Err(crossing.no_one_step_move()),
     };
     // Ties break on the note's position in the wallet, so the plan the user
     // reviewed and the one a batch is built from order notes the same way.
@@ -304,6 +298,7 @@ fn batch_fee(
                 .num_outputs(note_count, 0)
                 .map_err(|e| format!("Count Sapling outputs: {e}"))?,
         ),
+        PoolCrossing::OrchardToIronwood => return Err(crossing.no_one_step_move()),
     };
     // One real output, padded to the bundle's two-action minimum.
     let ironwood_actions = 2;
@@ -333,6 +328,7 @@ fn build_batch_proposal(
     let notes = source.notes[..batch.note_count as usize].to_vec();
     let received = match crossing {
         PoolCrossing::SaplingToIronwood => ReceivedNotes::new(notes, vec![], vec![]),
+        PoolCrossing::OrchardToIronwood => return Err(crossing.no_one_step_move()),
     };
     let inputs = nonempty::NonEmpty::from_vec(received.into_vec(&RetainAllNotes))
         .map(ShieldedInputs::from_parts)
