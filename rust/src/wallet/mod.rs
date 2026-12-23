@@ -12,6 +12,8 @@ pub(crate) mod endpoint_selection;
 pub mod failure;
 pub(crate) mod fees;
 pub(crate) mod gift_card_tracking;
+#[cfg(feature = "regtest-mlkem")]
+pub(crate) mod hybrid;
 pub mod keys;
 pub mod keystone;
 pub mod ledger;

@@ -633,6 +633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GiftCardUsageEvidence dco_decode_gift_card_usage_evidence(dynamic raw);
 
   @protected
+  HybridWalletResult dco_decode_hybrid_wallet_result(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -2428,6 +2431,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   GiftCardUsageEvidence sse_decode_gift_card_usage_evidence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  HybridWalletResult sse_decode_hybrid_wallet_result(
     SseDeserializer deserializer,
   );
 
@@ -4692,6 +4700,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_gift_card_usage_evidence(
     GiftCardUsageEvidence self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_hybrid_wallet_result(
+    HybridWalletResult self,
     SseSerializer serializer,
   );
 

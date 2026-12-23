@@ -12,14 +12,21 @@ pub fn seed_from_macos_stored_mnemonic(
     password: Zeroizing<Vec<u8>>,
 ) -> Result<SecretVec<u8>, String> {
     let account_key = account_mnemonic_key(account_uuid);
-    let salt_raw = macos_read_secure_store_value(
-        &secure_store_service_for_network(network),
-        SECURE_STORE_SALT_KEY,
-    )?
-    .ok_or_else(|| "Secure storage salt not found".to_string())?;
-    let payload_raw =
-        macos_read_secure_store_value(&mnemonic_store_service_for_network(network), &account_key)?
-            .ok_or_else(|| "Mnemonic not found for account".to_string())?;
+    let service = secure_store_service_for_network(network);
+    let mnemonic_service = mnemonic_store_service_for_network(network);
+    // Each temporary integration wallet owns independent Keychain records.
+    #[cfg(all(feature = "regtest-mlkem-e2e", debug_assertions))]
+    let (service, mnemonic_service) = if network == WalletNetwork::Regtest {
+        let service = format!("{service}.hybrid-test.{account_uuid}");
+        let mnemonic = format!("{service}.mnemonic");
+        (service, mnemonic)
+    } else {
+        (service, mnemonic_service)
+    };
+    let salt_raw = macos_read_secure_store_value(&service, SECURE_STORE_SALT_KEY)?
+        .ok_or_else(|| "Secure storage salt not found".to_string())?;
+    let payload_raw = macos_read_secure_store_value(&mnemonic_service, &account_key)?
+        .ok_or_else(|| "Mnemonic not found for account".to_string())?;
 
     let salt = secret_payload::decode_base64(salt_raw.as_slice(), "secure storage salt")?;
     drop(salt_raw);

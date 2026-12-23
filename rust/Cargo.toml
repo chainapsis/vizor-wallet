@@ -10,6 +10,12 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 doctest = false
 
 [dependencies]
+# The local profile has an independent NU9 dependency graph. The voting SDK
+# and existing wallets keep their released protocol types.
+hybrid_wallet = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "82e87eda282d031e1fe9596f7c01497337af9707", optional = true, features = ["regtest-mlkem"] }
+hybrid_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true, features = ["local-consensus"] }
+hybrid_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true }
+hybrid_orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
@@ -316,6 +322,8 @@ opt-level = 0
 debug = "line-tables-only"
 
 [features]
+regtest-mlkem-e2e = ["regtest-mlkem"]
+regtest-mlkem = ["dep:hybrid_primitives", "dep:hybrid_wallet", "dep:hybrid_protocol", "dep:hybrid_orchard"]
 default = ["bonsai-hardware"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
