@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_activity_flow.dart';
 import 'support/regtest_rpc_client.dart';
+import 'support/transparent_deposit_flow.dart';
 
 final _network = kZcashDefaultNetworkName;
 const _rpc = RegtestRpcClient(log: _log);
@@ -332,17 +333,12 @@ Future<void> _waitForBalance(
     _log('shielded balance matched: $shielded');
   }
   if (transparent != null) {
-    await _pumpUntil(
+    await waitForConfirmedTransparentBalance(
       tester,
-      () => _keyedTextEquals(
-        tester,
-        const ValueKey('home_transparent_balance_text'),
-        transparent,
-      ),
-      description: 'transparent balance to show $transparent',
+      rpc: _rpc,
+      expected: transparent,
       timeout: timeout,
     );
-    _log('transparent balance matched: $transparent');
   }
 }
 

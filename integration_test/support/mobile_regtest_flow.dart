@@ -27,6 +27,8 @@ import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
+import 'regtest_progress.dart';
+
 const mobileE2ePasscode = '111111';
 const mobileIronwoodE2eMnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -96,7 +98,7 @@ Future<void> pumpUntil(
     } catch (e) {
       lastError = e;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 25 == 0) {
@@ -1225,7 +1227,7 @@ Future<void> waitForHistoryEntry(
 
   while (DateTime.now().isBefore(deadline)) {
     try {
-      final history = await rust_sync.getTransactionHistory(
+      final history = await readRegtestHistory(
         dbPath: dbPath,
         network: mobileE2eNetwork,
         limit: 20,
@@ -1252,7 +1254,7 @@ Future<void> waitForHistoryEntry(
       lastError = e;
     }
 
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 
@@ -1425,7 +1427,7 @@ Future<void> waitForHistoryTx(
 
   while (DateTime.now().isBefore(deadline)) {
     try {
-      final history = await rust_sync.getTransactionHistory(
+      final history = await readRegtestHistory(
         dbPath: dbPath,
         network: mobileE2eNetwork,
         limit: 20,
@@ -1448,7 +1450,7 @@ Future<void> waitForHistoryTx(
       lastError = e;
     }
 
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 

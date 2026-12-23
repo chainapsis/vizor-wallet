@@ -276,11 +276,7 @@ Future<void> runRegtestMempoolDuringSyncTest(
   _log('pumping app');
   await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
 
-  await _importFirstWallet(
-    tester,
-    waitForHomeBalance: false,
-    birthdayHeight: birthdayHeight,
-  );
+  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
   final firstAccountUuid = await _accountUuidAtOrder(0);
   final firstAddress = await _unifiedAddressForAccount(firstAccountUuid);
   expect(firstAddress, startsWith('uregtest1'));
@@ -339,7 +335,6 @@ Future<void> runRegtestMempoolDuringSyncTest(
 
 Future<void> _importFirstWallet(
   WidgetTester tester, {
-  bool waitForHomeBalance = true,
   int birthdayHeight = _defaultBirthdayHeight,
 }) async {
   _log('importing first wallet');
@@ -368,7 +363,9 @@ Future<void> _importFirstWallet(
   );
   await _tapAppButton(tester, const ValueKey('set_password_submit_button'));
 
-  if (waitForHomeBalance) await _waitForHome(tester);
+  // Home renders after import, while the initial scan can still be running.
+  // An earlier listAccounts call can race the import's database setup.
+  await _waitForHome(tester);
   _log('first wallet imported');
 }
 

@@ -14,6 +14,7 @@ import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_onboarding_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
+import 'support/regtest_progress.dart';
 import 'support/regtest_rpc_client.dart';
 
 const _mnemonic =
@@ -305,7 +306,7 @@ bool _keyedTextIn(WidgetTester tester, Key key, Set<String> expected) {
 Future<void> _pumpFor(WidgetTester tester, Duration duration) async {
   final end = DateTime.now().add(duration);
   while (DateTime.now().isBefore(end)) {
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
@@ -325,7 +326,7 @@ Future<void> _pumpUntil(
     } catch (e) {
       lastError = e;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 25 == 0) {

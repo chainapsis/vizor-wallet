@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'desktop_onboarding_flow.dart';
+import 'regtest_progress.dart';
 
 const desktopRegtestMnemonic =
     'winter shiver fetch refuse absurd mail pistol eight market lounge manual '
@@ -581,12 +582,58 @@ Future<void> enterAppText(WidgetTester tester, Key key, String text) async {
     description: '$key editable text field',
   );
   await tester.tap(editable, pointer: _takeE2ePointer());
-  await tester.enterText(editable, text);
-  await tester.pump(const Duration(milliseconds: 100));
-  final editableText = tester.widget<EditableText>(editable);
-  final actualText = editableText.controller.text;
+  // Split WidgetTester.enterText at the keyboard handoff. A live integration
+  // binding uses the native keyboard, so the stub's client count is unavailable.
+  await tester.showKeyboard(editable);
+  final input = tester.testTextInput;
+  final field = tester.state<EditableTextState>(editable);
+  bool ready() =>
+      field.mounted &&
+      !field.widget.readOnly &&
+      field.widget.focusNode.hasPrimaryFocus &&
+      identical(tester.binding.focusedEditable, field) &&
+      (!input.isRegistered || input.hasAnyClients);
+  String diagnostics() {
+    final focused = field.mounted && field.widget.focusNode.hasPrimaryFocus;
+    final target = identical(tester.binding.focusedEditable, field);
+    final client = input.isRegistered ? input.hasAnyClients : 'native';
+    final writable = field.mounted && !field.widget.readOnly;
+    return 'focused=$focused target=$target writable=$writable testClient=$client';
+  }
+
+  final wait = tester.binding.clock.stopwatch()..start();
+  while (!ready()) {
+    if (!field.mounted || wait.elapsed >= const Duration(seconds: 2)) {
+      fail('$key was not ready for input. ${diagnostics()}');
+    }
+    await pumpRegtestFrame(tester);
+  }
+
+  // Record only whether text reached the target, never its contents or length.
+  final controller = field.widget.controller;
+  var received = false;
+  void observe() {
+    if (controller.text.isNotEmpty) received = true;
+  }
+
+  controller.addListener(observe);
+  try {
+    input.enterText(text);
+    await tester.idle();
+    await tester.pump(const Duration(milliseconds: 100));
+  } finally {
+    controller.removeListener(observe);
+  }
+  if (!field.mounted || !identical(field.widget.controller, controller)) {
+    fail('$key was replaced during input. received=$received ${diagnostics()}');
+  }
+  final editableText = field.widget;
+  final actualText = controller.text;
   if (actualText.isEmpty) {
-    fail('$key did not receive text input.');
+    final reason = received
+        ? 'lost text after delivery'
+        : 'did not receive text input';
+    fail('$key $reason. ${diagnostics()}');
   }
   // Pasted mnemonics distribute across multiple controllers, so notify with
   // the value retained by this field rather than the original input string.
@@ -626,7 +673,7 @@ Future<void> pumpUntil(
     } catch (error) {
       lastError = error;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 50 == 0) e2eLog('still waiting for $description');

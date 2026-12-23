@@ -1,7 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
+
+/// History stores the bytes in protocol order. Node RPC uses display order.
+String walletTxidToRpcOrder(String txidHex) {
+  if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(txidHex)) {
+    throw const FormatException('Invalid wallet transaction ID.');
+  }
+  return [
+    for (var end = txidHex.length; end > 0; end -= 2)
+      txidHex.substring(end - 2, end),
+  ].join().toLowerCase();
+}
 
 /// Direct node mining waits for lightwalletd. The host driver performs that
 /// wait itself and can also control prepared funding and expiry.
@@ -31,6 +43,37 @@ class RegtestRpcClient {
   final String driverUrl;
   final String requestId;
   final void Function(String)? log;
+
+  /// A pending wallet row can exist before the node accepts the transaction.
+  Future<void> mineAfterMempool(
+    int blocks, {
+    required String walletTxidHex,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final expected = walletTxidToRpcOrder(walletTxidHex);
+    final clock = Stopwatch()..start();
+    const interval = Duration(milliseconds: 100);
+    while (clock.elapsed < timeout) {
+      final entries = await rpc<List<Object?>>('getrawmempool').timeout(
+        timeout - clock.elapsed,
+        onTimeout: () =>
+            throw TimeoutException('getrawmempool did not respond', timeout),
+      );
+      if (entries.whereType<String>().any(
+        (id) => id.toLowerCase() == expected,
+      )) {
+        log?.call('pending wallet transaction found in node mempool');
+        return mine(blocks);
+      }
+      final remaining = timeout - clock.elapsed;
+      if (remaining <= Duration.zero) break;
+      await Future<void>.delayed(remaining < interval ? remaining : interval);
+    }
+    throw TimeoutException(
+      'Pending wallet transaction missing from node mempool',
+      timeout,
+    );
+  }
 
   Future<void> mine(int blocks) async {
     log?.call('mining $blocks regtest blocks');

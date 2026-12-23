@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,7 +15,9 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_activity_flow.dart';
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_progress.dart';
 import 'support/regtest_rpc_client.dart';
+import 'support/transparent_deposit_flow.dart';
 
 const _rpc = RegtestRpcClient(log: _log, requestId: 'regtest-tex-e2e');
 const _network = String.fromEnvironment(
@@ -110,7 +113,7 @@ Future<void> runRegtestTexSendTest(
   );
 
   await _sendToAddress(tester, texAddress, _sendAmount);
-  await _waitForHistoryEntry(
+  final paymentTxid = await _waitForHistoryEntry(
     tester,
     accountUuid: senderAccountUuid,
     txKind: 'sent',
@@ -118,7 +121,7 @@ Future<void> runRegtestTexSendTest(
     pending: true,
     expectedFee: expectedSenderFee,
   );
-  await _rpc.mine(10);
+  await _rpc.mineAfterMempool(10, walletTxidHex: paymentTxid);
 
   await _openWallet(tester);
   await _switchAccount(tester, 1);
@@ -131,6 +134,7 @@ Future<void> runRegtestTexSendTest(
     tester,
     accountUuid: receiverAccountUuid,
     txKind: 'received',
+    expectedTxid: paymentTxid,
     displayAmount: _sendZatoshi,
     pending: false,
     timeout: const Duration(minutes: 5),
@@ -154,7 +158,7 @@ Future<void> runRegtestTexSendTest(
 
   // ZIP 320: the recipient may return funds to the pair's ephemeral
   // source, and the sender must recognize and be able to spend them.
-  final ephemeral = await _texEphemeralSource(receiverAccountUuid);
+  final ephemeral = await _texEphemeralSource(paymentTxid);
   _log('TEX ephemeral source $ephemeral');
   final returned = await _rpc.postDriver('/fund-confirmed', {
     'address': ephemeral,
@@ -167,21 +171,27 @@ Future<void> runRegtestTexSendTest(
 
   await _openWallet(tester);
   await _switchAccount(tester, 0);
-  await _waitForReturnedFunds(senderAccountUuid);
+  final dbPath = await getWalletDbPath();
+  Future<rust_sync.ShieldTransparentStatus> readShieldStatus() =>
+      rust_sync.getShieldTransparentStatus(
+        dbPath: dbPath,
+        network: _network,
+        accountUuid: senderAccountUuid,
+      );
+  await waitForTexReturnedFunds(
+    tester,
+    rpc: _rpc,
+    canShield: () async => (await readShieldStatus()).canShield,
+  );
   await _waitForShieldBalanceUi(tester);
 
-  final dbPath = await getWalletDbPath();
-  final shieldStatus = await rust_sync.getShieldTransparentStatus(
-    dbPath: dbPath,
-    network: _network,
-    accountUuid: senderAccountUuid,
-  );
+  final shieldStatus = await readShieldStatus();
   expect(shieldStatus.canShield, isTrue);
   final expectedShielded = shieldStatus.shieldedZatoshi;
   expect(expectedShielded, greaterThan(BigInt.zero));
   expect(expectedShielded, lessThanOrEqualTo(_returnZatoshi));
   await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
-  await _waitForHistoryEntry(
+  final shieldTxid = await _waitForHistoryEntry(
     tester,
     accountUuid: senderAccountUuid,
     txKind: 'shielded',
@@ -189,12 +199,13 @@ Future<void> runRegtestTexSendTest(
     pending: true,
     timeout: const Duration(minutes: 4),
   );
-  await _rpc.mine(10);
+  await _rpc.mineAfterMempool(10, walletTxidHex: shieldTxid);
   await _waitForHistoryEntry(
     tester,
     accountUuid: senderAccountUuid,
     txKind: 'shielded',
     displayAmount: expectedShielded,
+    expectedTxid: shieldTxid,
     pending: false,
     timeout: const Duration(minutes: 4),
   );
@@ -315,19 +326,9 @@ Future<BigInt> _estimateSendFee({
 }
 
 /// The ephemeral address that funded the TEX pair's second transaction.
-Future<String> _texEphemeralSource(String receiverAccountUuid) async {
-  final history = await rust_sync.getTransactionHistory(
-    dbPath: await getWalletDbPath(),
-    network: _network,
-    limit: 20,
-    accountUuid: receiverAccountUuid,
-  );
-  final secondLeg = history.firstWhere(
-    (tx) => tx.txKind == 'received' && tx.displayAmount == _sendZatoshi,
-  );
-  // Wallet txids are in internal byte order; zcashd RPC expects display order.
+Future<String> _texEphemeralSource(String paymentTxid) async {
   final tx = await _rpc.rpc<Map<String, Object?>>('getrawtransaction', [
-    _reverseTxidHex(secondLeg.txidHex),
+    walletTxidToRpcOrder(paymentTxid),
     1,
   ]);
   final input = (tx['vin']! as List<Object?>).single! as Map<String, Object?>;
@@ -340,33 +341,6 @@ Future<String> _texEphemeralSource(String receiverAccountUuid) async {
           as Map<String, Object?>;
   final script = output['scriptPubKey']! as Map<String, Object?>;
   return (script['addresses']! as List<Object?>).single! as String;
-}
-
-String _reverseTxidHex(String txidHex) {
-  final pairs = <String>[];
-  for (var i = 0; i + 1 < txidHex.length; i += 2) {
-    pairs.add(txidHex.substring(i, i + 2));
-  }
-  return pairs.reversed.join();
-}
-
-/// Mines one block at a time so each sync pass can run its due check.
-Future<void> _waitForReturnedFunds(String accountUuid) async {
-  final dbPath = await getWalletDbPath();
-  for (var attempt = 0; attempt < 12; attempt++) {
-    final status = await rust_sync.getShieldTransparentStatus(
-      dbPath: dbPath,
-      network: _network,
-      accountUuid: accountUuid,
-    );
-    if (status.canShield) {
-      _log('returned funds visible after $attempt extra block(s)');
-      return;
-    }
-    await _rpc.mine(1);
-    await Future<void>.delayed(const Duration(seconds: 12));
-  }
-  fail('Returned TEX funds were not detected.');
 }
 
 Future<void> _waitForShieldBalanceUi(WidgetTester tester) async {
@@ -455,27 +429,33 @@ Future<String> _accountUuidAtOrder(int order) async {
   return accounts[order].uuid;
 }
 
-Future<void> _waitForHistoryEntry(
+Future<String> _waitForHistoryEntry(
   WidgetTester tester, {
   required String accountUuid,
   required String txKind,
   required BigInt displayAmount,
   required bool pending,
+  String? expectedTxid,
   BigInt? expectedFee,
   Duration timeout = const Duration(minutes: 2),
 }) async {
-  final dbPath = await getWalletDbPath();
-  final deadline = DateTime.now().add(timeout);
+  final clock = tester.binding.clock.stopwatch()..start();
+  final dbPath = await observeRegtestStep(
+    'getWalletDbPath',
+    getWalletDbPath(),
+    timeout: timeout,
+  );
   Object? lastError;
   var lastHistorySummary = '<not read>';
 
-  while (DateTime.now().isBefore(deadline)) {
+  while (clock.elapsed < timeout) {
     try {
-      final history = await rust_sync.getTransactionHistory(
+      final history = await readRegtestHistory(
         dbPath: dbPath,
         network: _network,
         limit: 20,
         accountUuid: accountUuid,
+        timeout: timeout - clock.elapsed,
       );
       lastHistorySummary = history
           .map(
@@ -485,23 +465,30 @@ Future<void> _waitForHistoryEntry(
                 'expired=${tx.expiredUnmined}',
           )
           .join(', ');
-      if (history.any(
-        (tx) =>
-            tx.txKind == txKind &&
-            tx.displayAmount == displayAmount &&
-            (expectedFee == null || tx.fee == expectedFee) &&
-            (tx.minedHeight == BigInt.zero) == pending &&
-            !tx.expiredUnmined,
-      )) {
+      final match = history
+          .where(
+            (tx) =>
+                tx.txKind == txKind &&
+                (expectedTxid == null || tx.txidHex == expectedTxid) &&
+                tx.displayAmount == displayAmount &&
+                (expectedFee == null || tx.fee == expectedFee) &&
+                (tx.minedHeight == BigInt.zero) == pending &&
+                !tx.expiredUnmined,
+          )
+          .firstOrNull;
+      if (match != null) {
         final feeText = expectedFee == null ? '' : ' fee=$expectedFee';
         _log('history matched $txKind tx amount=$displayAmount$feeText');
-        return;
+        return match.txidHex;
       }
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
       lastError = e;
     }
 
-    await tester.pump(const Duration(milliseconds: 100));
+    if (clock.elapsed >= timeout) break;
+    await pumpRegtestFrame(tester, timeout: timeout - clock.elapsed);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 
@@ -533,17 +520,12 @@ Future<void> _waitForBalance(
     _log('shielded balance matched: $shielded');
   }
   if (transparent != null) {
-    await _pumpUntil(
+    await waitForConfirmedTransparentBalance(
       tester,
-      () => _keyedTextEquals(
-        tester,
-        const ValueKey('home_transparent_balance_text'),
-        transparent,
-      ),
-      description: 'transparent balance to show $transparent',
+      rpc: _rpc,
+      expected: transparent,
       timeout: timeout,
     );
-    _log('transparent balance matched: $transparent');
   }
 }
 
@@ -721,7 +703,7 @@ Future<void> _pumpUntil(
     } catch (e) {
       lastError = e;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 25 == 0) {

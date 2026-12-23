@@ -107,23 +107,9 @@ Future<void> runRegtestPaymentLinkRoundTripTest(WidgetTester tester) async {
     tester,
     const ValueKey('payment_link_confirm_create_button'),
   );
-  await pumpUntil(
-    tester,
-    () =>
-        tester.any(find.byKey(const ValueKey('payment_link_copy_link_button'))),
-    description: 'payment-link copy action after broadcast acceptance',
-    timeout: const Duration(minutes: 2),
-  );
-  expect(
-    find.byKey(const ValueKey('payment_link_copy_link_button')),
-    findsOneWidget,
-  );
-
-  await tapAppButton(tester, const ValueKey('payment_link_copy_link_button'));
-
-  final rawLink = await payment_link_flow.readPaymentLinkFromClipboard();
-  var link = VizorPaymentLink.parse(rawLink);
-  expect(Uri.parse(rawLink).fragment, startsWith('v3='));
+  final copied = await payment_link_flow.copyPaymentLinkForRegtest(tester);
+  var link = copied.link;
+  expect(copied.isV3, isTrue);
   expect(link.mnemonic.split(' ').length, 12);
   expect(link.network, _network);
   expect(link.amountZatoshi, giftAmountZatoshi);
