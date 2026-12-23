@@ -908,3 +908,127 @@ fn a_run_an_older_build_started_goes_to_completion() {
         Ok(PoolCrossing::OrchardToIronwood)
     );
 }
+
+/// Output 0 of each pool of the funding transaction is a different note, and a
+/// run holds only the one in the pool it empties.
+#[test]
+fn a_run_holds_only_notes_of_its_source_pool() {
+    const POOLS: [ShieldedPool; 3] = [
+        ShieldedPool::Sapling,
+        ShieldedPool::Orchard,
+        ShieldedPool::Ironwood,
+    ];
+    let value = 100_000 + CHILD_FEE;
+    for crossing in PoolCrossing::ALL {
+        let wallet = wallet(Funds {
+            sapling: &[value],
+            orchard: &[value],
+            ironwood: &[value],
+        });
+        let run_id = migration::create_run(
+            crossing,
+            &wallet.db_path,
+            &wallet.account,
+            NET,
+            &migration::DenominationPlan {
+                migration_outputs: vec![100_000],
+                orchard_change: None,
+                split_fee_zatoshi: 0,
+                migration_fee_zatoshi: CHILD_FEE,
+                total_input_zatoshi: value,
+                total_migratable_zatoshi: 100_000,
+            },
+            &[migration::PreparedOrchardNoteRef {
+                txid_hex: funding_txid_hex(),
+                output_index: 0,
+                value_zatoshi: value,
+                note_version: 2,
+                nullifier_hex: None,
+            }],
+            Vec::new(),
+            Vec::new(),
+            None,
+            migration::PreparationTimingPolicy::Immediate,
+            PASSWORD,
+            SALT,
+        )
+        .unwrap();
+
+        let held = |pool: ShieldedPool| pool == crossing.source();
+        for pool in POOLS {
+            assert_eq!(
+                wallet.locks(pool).len(),
+                usize::from(held(pool)),
+                "{pool:?}"
+            );
+        }
+        let locks = migration::locked_migration_note_refs(&wallet.db_path, &wallet.account);
+        let locks = locks.unwrap();
+        assert_eq!(
+            locks,
+            BTreeSet::from([OutputRef::new(
+                TxId::from_bytes(FUNDING_TXID),
+                PoolType::Shielded(crossing.source()),
+                0
+            )])
+        );
+
+        // Ignoring the wallet's own locks leaves the migration's to be checked.
+        let db = open_wallet_db_for_read(&wallet.db_path, NET).unwrap();
+        let account = parse_account_uuid(&wallet.account).unwrap();
+        let target = wallet_target_height(&db).unwrap().unwrap();
+        let source = ReservedInputSource {
+            inner: &db,
+            reserved: &BTreeSet::new(),
+            migration_locks: &locks,
+            transparent_allowlist: None,
+        };
+        let spendable = source
+            .select_spendable_notes(
+                account,
+                TargetValue::AllFunds(MaxSpendMode::MaxSpendable),
+                &POOLS,
+                target,
+                ConfirmationsPolicy::MIN,
+                &[],
+                LockFilter::Unfiltered,
+            )
+            .unwrap();
+        let unspent = source
+            .select_unspent_notes(account, &POOLS, target, &[], LockFilter::Unfiltered)
+            .unwrap();
+        for notes in [spendable, unspent] {
+            for (pool, count) in [
+                (ShieldedPool::Sapling, notes.sapling().len()),
+                (ShieldedPool::Orchard, notes.orchard().len()),
+                (ShieldedPool::Ironwood, notes.ironwood().len()),
+            ] {
+                assert_eq!(count, usize::from(!held(pool)), "{pool:?}");
+            }
+        }
+        for pool in POOLS {
+            let note = source
+                .get_spendable_note(
+                    &TxId::from_bytes(FUNDING_TXID),
+                    pool,
+                    0,
+                    target,
+                    LockFilter::Unfiltered,
+                )
+                .unwrap();
+            assert_eq!(note.is_none(), held(pool), "{pool:?}");
+        }
+
+        migration::mark_run_phase(&wallet.db_path, &run_id, migration::PHASE_ABANDONED, None)
+            .unwrap();
+        migration::reconcile_wallet_locks_for_run(&wallet.db_path, NET, &run_id).unwrap();
+        for pool in POOLS {
+            assert_eq!(wallet.locks(pool), [], "{pool:?}");
+        }
+        assert!(
+            migration::locked_migration_note_refs(&wallet.db_path, &wallet.account)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

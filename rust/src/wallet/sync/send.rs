@@ -4970,7 +4970,7 @@ fn propose_send_with_reserved_notes(
     account_id: AccountUuid,
     request: TransactionRequest,
     reserved: &BTreeSet<ReceivedNoteId>,
-    migration_locks: &BTreeSet<(String, u32)>,
+    migration_locks: &BTreeSet<OutputRef>,
     spend_policy: &SpendPolicy,
     proposed_tx_version: Option<TxVersion>,
     confirmations_policy: ConfirmationsPolicy,
@@ -5040,7 +5040,7 @@ fn select_send_proposal(
     account_id: AccountUuid,
     request: TransactionRequest,
     reserved: &BTreeSet<ReceivedNoteId>,
-    migration_locks: &BTreeSet<(String, u32)>,
+    migration_locks: &BTreeSet<OutputRef>,
     spend_policy: &SpendPolicy,
     proposed_tx_version: Option<TxVersion>,
     confirmations_policy: ConfirmationsPolicy,
@@ -5267,7 +5267,7 @@ where
 pub(super) struct ReservedInputSource<'a, I: InputSource> {
     pub(super) inner: &'a I,
     pub(super) reserved: &'a BTreeSet<I::NoteRef>,
-    pub(super) migration_locks: &'a BTreeSet<(String, u32)>,
+    pub(super) migration_locks: &'a BTreeSet<OutputRef>,
     pub(super) transparent_allowlist: Option<&'a HashSet<OutPoint>>,
 }
 
@@ -5280,32 +5280,64 @@ impl<I: InputSource> ReservedInputSource<'_, I> {
         merged
     }
 
-    fn note_is_locked<N>(&self, note: &ReceivedNote<I::NoteRef, N>) -> bool {
-        let key = (
-            format!("{}", note.txid()).to_lowercase(),
-            note.output_index() as u32,
-        );
-        self.migration_locks.contains(&key)
+    fn note_is_locked<N>(&self, pool: ShieldedPool, note: &ReceivedNote<I::NoteRef, N>) -> bool {
+        self.migration_locks.contains(&OutputRef::new(
+            *note.txid(),
+            PoolType::Shielded(pool),
+            u32::from(note.output_index()),
+        ))
     }
 
     fn append_migration_locked_note_ids<N>(
         &self,
+        pool: ShieldedPool,
         notes: &[ReceivedNote<I::NoteRef, N>],
         locked: &mut Vec<I::NoteRef>,
     ) {
         locked.extend(
             notes
                 .iter()
-                .filter(|note| self.note_is_locked(note))
+                .filter(|note| self.note_is_locked(pool, note))
                 .map(|note| *note.internal_note_id()),
         );
     }
 
     fn migration_locked_note_ids(&self, notes: &ReceivedNotes<I::NoteRef>) -> Vec<I::NoteRef> {
         let mut locked = vec![];
-        self.append_migration_locked_note_ids(notes.orchard(), &mut locked);
-        self.append_migration_locked_note_ids(notes.ironwood(), &mut locked);
+        self.append_migration_locked_note_ids(ShieldedPool::Sapling, notes.sapling(), &mut locked);
+        self.append_migration_locked_note_ids(ShieldedPool::Orchard, notes.orchard(), &mut locked);
+        self.append_migration_locked_note_ids(
+            ShieldedPool::Ironwood,
+            notes.ironwood(),
+            &mut locked,
+        );
         locked
+    }
+
+    fn without_migration_locked(
+        &self,
+        notes: ReceivedNotes<I::NoteRef>,
+    ) -> ReceivedNotes<I::NoteRef> {
+        ReceivedNotes::new(
+            notes
+                .sapling()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Sapling, note))
+                .cloned()
+                .collect(),
+            notes
+                .orchard()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Orchard, note))
+                .cloned()
+                .collect(),
+            notes
+                .ironwood()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Ironwood, note))
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -5332,7 +5364,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             .inner
             .get_spendable_note(txid, protocol, index, target_height, lock_filter)?
             .filter(|note| !self.reserved.contains(note.internal_note_id()))
-            .filter(|note| !self.note_is_locked(note)))
+            .filter(|note| !self.note_is_locked(protocol, note)))
     }
 
     fn select_spendable_notes(
@@ -5354,21 +5386,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             &self.merged_excludes(exclude),
             lock_filter,
         )?;
-        Ok(ReceivedNotes::new(
-            selected.sapling().to_vec(),
-            selected
-                .orchard()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-            selected
-                .ironwood()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-        ))
+        Ok(self.without_migration_locked(selected))
     }
 
     fn select_spendable_notes_for_consolidation(
@@ -5422,21 +5440,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             &self.merged_excludes(exclude),
             lock_filter,
         )?;
-        Ok(ReceivedNotes::new(
-            selected.sapling().to_vec(),
-            selected
-                .orchard()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-            selected
-                .ironwood()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-        ))
+        Ok(self.without_migration_locked(selected))
     }
 
     fn get_account_metadata(
