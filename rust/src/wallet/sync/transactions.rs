@@ -112,6 +112,8 @@ pub(crate) enum TransparentStopReason {
     /// off: turning them off did not finish. Turning them off again lowers the
     /// policy and restores public lookups.
     OptOutUnfinished,
+    /// The selected private query server could not provide compatible history.
+    IncompatibleServer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -546,6 +548,7 @@ fn transparent_stop_reason(
             // A directory entry that failed three times shows as a stall:
             // recovery cannot finish until something changes.
             HoldCause::FailedEntries => TransparentStopReason::Stalled,
+            HoldCause::IncompatibleServer => TransparentStopReason::IncompatibleServer,
         });
     }
     opt_out_unfinished.then_some(TransparentStopReason::OptOutUnfinished)

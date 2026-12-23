@@ -931,6 +931,8 @@ pub enum TransparentStopReason {
     /// turning them off did not finish. Turning them off again restores public
     /// lookups.
     OptOutUnfinished,
+    /// The selected private query server could not provide compatible history.
+    IncompatibleServer,
 }
 
 /// Display-only totals from one validated ordinary and PQ read. Empty amounts
@@ -1298,6 +1300,9 @@ pub fn get_balance(
             }
             wallet_sync::TransparentStopReason::Withdrawn => TransparentStopReason::Withdrawn,
             wallet_sync::TransparentStopReason::Stalled => TransparentStopReason::Stalled,
+            wallet_sync::TransparentStopReason::IncompatibleServer => {
+                TransparentStopReason::IncompatibleServer
+            }
             wallet_sync::TransparentStopReason::OptOutUnfinished => {
                 TransparentStopReason::OptOutUnfinished
             }

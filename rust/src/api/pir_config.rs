@@ -269,6 +269,7 @@ pub fn apply_wallet_pir_server(base_url: Option<String>) -> Result<bool, String>
     let _applying = APPLY.lock().unwrap_or_else(PoisonError::into_inner);
     apply_server(process_selection(), base_url.as_deref(), || {
         retain_service_for(None);
+        crate::wallet::sync_engine::transparent_ledger::clear_incompatible_server_holds();
         Ok(())
     })
 }

@@ -4602,6 +4602,9 @@ enum TransparentStopReason {
   /// turning them off did not finish. Turning them off again restores public
   /// lookups.
   optOutUnfinished,
+
+  /// The selected private query server could not provide compatible history.
+  incompatibleServer,
 }
 
 class TxDataRequest {

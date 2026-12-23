@@ -2389,6 +2389,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get homeTransparentRecoveryStopped => '恢复已停止';
 
   @override
+  String get homeTransparentStopIncompatibleServer =>
+      '无法使用当前隐私查询服务器。请在设置中选择其他服务器，或更新 Vizor。';
+
+  @override
   String get homeTransparentStopLegacyDiscrepancy =>
       '之前的公开记录与私密恢复结果不一致。关闭隐私查询会丢弃私密恢复的记录，并公开查询公开资金。';
 

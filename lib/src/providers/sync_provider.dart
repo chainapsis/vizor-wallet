@@ -533,6 +533,20 @@ class SyncState {
           : balance.transparentLastKnown,
       transparentStop: balance.transparentStop,
       transparentPrivate: balance.transparentPrivate,
+    )._withoutServerStop();
+  }
+
+  /// Server compatibility belongs to a live pass. A new selection or app
+  /// version must recheck it without restoring spendability from the cache.
+  SyncState _withoutServerStop() {
+    if (transparentStop != rust_sync.TransparentStopReason.incompatibleServer) {
+      return this;
+    }
+    return copyWith(
+      transparentAuthority: transparentLastKnownBalance == null
+          ? rust_sync.TransparentBalanceAuthority.unavailable
+          : rust_sync.TransparentBalanceAuthority.lastKnown,
+      transparentLastKnownBalance: transparentLastKnownBalance,
     );
   }
 
@@ -1356,7 +1370,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _appliedTransparentPolicy = applied;
     final private =
         applied.mode == rust_sync.ApiTransparentLedgerMode.privateRequired;
-    _adoptTransparentPrivacy(private);
+    _updateCarriedAccounts(
+      (value) => value.underTransparentPolicy(private: private),
+    );
     ref.read(walletTransparentPrivateProvider.notifier).update(private);
     if (previous != null && previous.generation == applied.generation) return;
     _demoteCarriedTransparentAuthority();
@@ -1368,15 +1384,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     startSync();
   }
 
-  void _adoptTransparentPrivacy(bool private) {
-    for (final entry in _lastKnownByAccount.entries.toList()) {
-      _lastKnownByAccount[entry.key] = entry.value.underTransparentPolicy(
-        private: private,
-      );
-    }
+  /// Called while sync is paused, after Rust has switched servers.
+  void onWalletPirServerChanged() {
+    ++_balanceReadVersion;
+    _updateCarriedAccounts((value) => value._withoutServerStop());
+  }
+
+  void _updateCarriedAccounts(SyncState Function(SyncState) update) {
+    _lastKnownByAccount.updateAll((_, value) => update(value));
     final current = state.value;
     if (current == null) return;
-    final adopted = current.underTransparentPolicy(private: private);
+    final adopted = update(current);
     if (!identical(adopted, current)) state = AsyncData(adopted);
   }
 

@@ -2508,6 +2508,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeTransparentRecoveryStopped => 'Recovery stopped';
 
   @override
+  String get homeTransparentStopIncompatibleServer =>
+      'This private query server couldn\'t be used. Choose another in Settings or update Vizor.';
+
+  @override
   String get homeTransparentStopLegacyDiscrepancy =>
       'Earlier public records don\'t match private recovery. Turning off Private queries discards privately recovered records and looks up transparent funds publicly.';
 

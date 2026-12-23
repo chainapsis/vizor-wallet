@@ -127,6 +127,31 @@ void main() {
   });
 
   group('persisted balance snapshot', () {
+    test(
+      'a restart rechecks server compatibility without restoring authority',
+      () {
+        final saved = CachedWalletBalance(
+          _balance(
+            orchard: BigInt.zero,
+            ironwood: BigInt.zero,
+            spendable: BigInt.zero,
+            total: BigInt.zero,
+            stop: rust_sync.TransparentStopReason.incompatibleServer,
+          ),
+          DateTime.utc(2026),
+        );
+        final state = SyncState().withCachedBalance(
+          CachedWalletBalance.decode(saved.encode())!,
+        );
+        expect(state.transparentStop, isNull);
+        expect(
+          state.transparentAuthority,
+          rust_sync.TransparentBalanceAuthority.unavailable,
+        );
+        expect(state.transparentPrivate, isTrue);
+      },
+    );
+
     SyncState restoreSnapshot() {
       final saved = CachedWalletBalance(
         _balance(
@@ -909,12 +934,16 @@ rust_sync.WalletBalance _balance({
   required BigInt total,
   BigInt? pqTotal,
   BigInt? pqSpendable,
+  rust_sync.TransparentStopReason? stop,
   int tip = 0,
 }) {
   return rust_sync.WalletBalance(
     availability: rust_sync.WalletBalanceAvailability.available,
-    transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
-    transparentPrivate: false,
+    transparentAuthority: stop == null
+        ? rust_sync.TransparentBalanceAuthority.current
+        : rust_sync.TransparentBalanceAuthority.stopped,
+    transparentStop: stop,
+    transparentPrivate: stop != null,
     transparent: BigInt.zero,
     sapling: BigInt.zero,
     orchard: orchard,

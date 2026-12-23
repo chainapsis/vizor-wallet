@@ -1206,7 +1206,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ).compactBalance.amountText,
               fiatBalanceText: shieldedFiatBalanceText,
               priceChange24hPct: priceChange24hPct,
-              transparentBalanceText: transparentBalance.text(
+              transparentBalanceText: transparentBalance.textWithTicker(
                 context.l10n,
                 (amount) =>
                     ZecAmount.fromZatoshi(amount).compactBalance.amountText,
@@ -2365,7 +2365,7 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
     final colors = context.colors;
     final hint = balanceHint;
     final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
+      balanceText,
       privacyModeEnabled: privacyModeEnabled,
     );
     final balanceLabel = Text(

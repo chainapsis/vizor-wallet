@@ -786,6 +786,45 @@ void main() {
       );
     });
 
+    testWidgets(
+      'an incompatible server replaces the loader and offers Settings',
+      (tester) async {
+        final initial = SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+        );
+        final sync = FakeSyncNotifier(initial);
+        await tester.pumpWidget(
+          _app(
+            (_) async => history(3),
+            privateQueriesEnabled: true,
+            syncNotifier: sync,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsOneWidget);
+
+        sync.emit(
+          initial.copyWith(
+            transparentAuthority: rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: rust_sync.TransparentStopReason.incompatibleServer,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('private_check_notice_settings')),
+          findsOneWidget,
+        );
+      },
+    );
+
     for (final waiting in [1, 3]) {
       testWidgets('a stopped recovery says why over $waiting waiting', (
         tester,

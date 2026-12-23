@@ -674,11 +674,14 @@ void main() {
   });
 
   group('with the production build', () {
-    ProviderContainer containerFor({required bool privateQueries}) {
+    ProviderContainer containerFor({
+      required bool privateQueries,
+      AppSyncSnapshot? snapshot,
+    }) {
       final container = ProviderContainer(
         overrides: [
           appBootstrapProvider.overrideWithValue(
-            _bootstrapWith(_publicSnapshot()),
+            _bootstrapWith(snapshot ?? _publicSnapshot()),
           ),
           accountProvider.overrideWith(_Accounts.new),
           enhancePirProvider.overrideWith(() => _EnhancePir(privateQueries)),
@@ -690,6 +693,49 @@ void main() {
       addTearDown(pumpEventQueue);
       container.listen(syncProvider, (_, _) {});
       return container;
+    }
+
+    for (final cached in [false, true]) {
+      test(
+        'switching servers clears only server stops (cached: $cached)',
+        () async {
+          for (final reason in [
+            rust_sync.TransparentStopReason.incompatibleServer,
+            rust_sync.TransparentStopReason.quarantined,
+          ]) {
+            final container = containerFor(
+              privateQueries: true,
+              snapshot: _stoppedSnapshot(reason),
+            );
+            expect(
+              (await container.read(syncProvider.future)).transparentStop,
+              reason,
+            );
+            final accounts =
+                container.read(accountProvider.notifier) as _Accounts;
+            if (cached) accounts.activate(_otherAccountUuid);
+            container.read(syncProvider.notifier).onWalletPirServerChanged();
+            if (cached) accounts.activate(_accountUuid);
+            final current = container.read(syncProvider).requireValue;
+            expect(current.accountUuid, _accountUuid);
+            expect(current.transparentPrivate, isTrue);
+            expect(current.transparentLastKnownBalance, BigInt.from(7));
+            if (reason == rust_sync.TransparentStopReason.incompatibleServer) {
+              expect(current.transparentStop, isNull);
+              expect(
+                current.transparentAuthority,
+                rust_sync.TransparentBalanceAuthority.lastKnown,
+              );
+            } else {
+              expect(current.transparentStop, reason);
+              expect(
+                current.transparentAuthority,
+                rust_sync.TransparentBalanceAuthority.stopped,
+              );
+            }
+          }
+        },
+      );
     }
 
     test(

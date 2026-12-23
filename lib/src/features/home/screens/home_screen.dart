@@ -301,7 +301,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 migratingBalanceText: formatZecAmount(migratingBalance),
                 waitingForMigrationConfirmation:
                     waitingForMigrationConfirmation,
-                transparentBalanceText: transparentBalance.text(
+                transparentBalanceText: transparentBalance.textWithTicker(
                   context.l10n,
                   _formatZec,
                 ),
@@ -865,7 +865,7 @@ class _HomeTransparentBalanceStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
+      balanceText,
       privacyModeEnabled: privacyModeEnabled,
     );
     final canHoverShieldBalance = canShieldBalance && !isShieldingBalance;

@@ -170,6 +170,20 @@ void main() {
       expect(hints, hasLength(rust_sync.TransparentStopReason.values.length));
     });
 
+    test('an incompatible server offers private recovery options', () {
+      final display = TransparentBalanceDisplay.of(
+        SyncState(
+          transparentAuthority: rust_sync.TransparentBalanceAuthority.stopped,
+          transparentStop: rust_sync.TransparentStopReason.incompatibleServer,
+        ),
+      );
+      expect(display.textWithTicker(testL10n, _format), 'Recovery stopped');
+      expect(
+        display.hint(testL10n),
+        contains('Choose another in Settings or update Vizor'),
+      );
+    });
+
     test('an unfinished opt-out says to turn Private queries off again', () {
       final display = TransparentBalanceDisplay.of(
         SyncState(
