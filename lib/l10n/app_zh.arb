@@ -77,6 +77,7 @@
   "activityBalanceFromVault": "来自后量子金库",
   "activityBalanceIronwood": "Ironwood 余额",
   "activityBalanceOrchard": "Orchard 余额",
+  "activityBalanceSapling": "Sapling 余额",
   "activityBalanceTransparent": "公开余额",
   "activityDetailsGaveUp": "隐私查询未能查到",
   "activityDetailsLoadFailed": "失败，请重试",

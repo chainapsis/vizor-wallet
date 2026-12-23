@@ -53,6 +53,7 @@ import '../../activity_row_mapper.dart'
         activityKindIconName,
         formatActivityTimestamp,
         giftCardActivityTitle,
+        migrationSourceBalance,
         transactionActivityPool,
         transactionShowsZeroAmount;
 import '../../gift_card_activity_index.dart';
@@ -640,7 +641,7 @@ class _MobileTransactionStatusScreenState
             value: _ValueWithIcon(
               leadingIconName: AppIcons.migrationSplit,
               leadingIconColor: colors.icon.regular,
-              text: l10n.activityBalanceOrchard,
+              text: migrationSourceBalance(l10n, tx),
             ),
           )
         : null;

@@ -86,12 +86,13 @@ fn usk() -> UnifiedSpendingKey {
     UnifiedSpendingKey::from_seed(&NET, &SEED, zip32::AccountId::ZERO).unwrap()
 }
 
-/// NU6.3 at 2, NU7 at 3 and NU8 at 4: a synced wallet whose Sapling notes
-/// were mined at height 10, the first `external.len()` of them paid to its
-/// external address and the rest to its change address.
+/// NU6.3 at 2, NU7 at 3 and, in builds that know it, NU8 at 4: a synced wallet
+/// whose Sapling notes were mined at height 10, the first `external.len()` of
+/// them paid to its external address and the rest to its change address.
 fn wallet(external: &[u64], internal: &[u64], keystone: bool) -> Wallet {
     crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
     crate::wallet::network::configure_regtest_nu7_activation_height(3).unwrap();
+    #[cfg(feature = "bonsai-regtest")]
     crate::wallet::network::configure_bonsai(4, 4).unwrap();
 
     let dir = tempfile::tempdir().unwrap();

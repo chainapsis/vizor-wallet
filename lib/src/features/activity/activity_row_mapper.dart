@@ -96,7 +96,9 @@ ActivityRowData buildTransactionActivityRow({
       : vault != null
       ? vault.direction(l10n)
       : isMigration
-      ? 'Orchard → Ironwood' // l10n-ignore: product names only
+      ? transaction.migrationSourcePool == 'sapling'
+            ? 'Sapling → Ironwood' // l10n-ignore: product names only
+            : 'Orchard → Ironwood' // l10n-ignore: product names only
       : isNetChange
       ? null
       : isInbound || isSent
@@ -267,6 +269,14 @@ String transactionActivityPool(rust_sync.TransactionInfo transaction) {
   final pool = transaction.activityPool ?? transaction.displayPool;
   return normalizeActivityPool(pool);
 }
+
+/// The balance a migration moved funds out of, on its receipt.
+String migrationSourceBalance(
+  AppLocalizations l10n,
+  rust_sync.TransactionInfo? transaction,
+) => transaction?.migrationSourcePool == 'sapling'
+    ? l10n.activityBalanceSapling
+    : l10n.activityBalanceOrchard;
 
 String normalizeActivityPool(String pool) =>
     pool == 'ironwood' ? 'shielded' : pool;

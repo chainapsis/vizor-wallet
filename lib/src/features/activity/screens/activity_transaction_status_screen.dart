@@ -36,7 +36,8 @@ import '../../send/widgets/send_recipient_resolver.dart';
 import '../../send/widgets/send_status_content_view.dart';
 import '../../send/widgets/send_verify_address_overlay.dart';
 import '../../swap/models/swap_fiat_value_formatting.dart';
-import '../activity_row_mapper.dart' show transactionShowsZeroAmount;
+import '../activity_row_mapper.dart'
+    show migrationSourceBalance, transactionShowsZeroAmount;
 import '../gift_card_activity_index.dart';
 import '../transaction_completeness.dart';
 import '../vault_activity.dart';
@@ -694,7 +695,7 @@ class _ActivityTransactionStatusScreenState
               if (isMigration) ...[
                 ReviewListRow(
                   label: context.l10n.activityReceiptFrom,
-                  value: context.l10n.activityBalanceOrchard,
+                  value: migrationSourceBalance(context.l10n, tx),
                   leadingIconName: AppIcons.migrationSplit,
                 ),
                 ReviewListRow(

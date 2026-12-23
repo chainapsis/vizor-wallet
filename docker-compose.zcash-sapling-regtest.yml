@@ -30,4 +30,4 @@ services:
     depends_on:
       - zebra
     volumes:
-      - ./scripts/nu7-regtest/lightwalletd-zcash.conf:/etc/zcash/zcash.conf:ro
+      - ./scripts/sapling-regtest/lightwalletd-zcash.conf:/etc/zcash/zcash.conf:ro

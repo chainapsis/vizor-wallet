@@ -94,6 +94,7 @@ rust_sync.TransactionInfo _tx({
   BigInt? fee,
   String displayPool = 'shielded',
   String? activityPool,
+  String? migrationSourcePool,
   BigInt? blockTime,
   BigInt? createdTime,
   rust_sync.TransactionFeeState feeState = rust_sync.TransactionFeeState.known,
@@ -121,6 +122,7 @@ rust_sync.TransactionInfo _tx({
     displayAmount: displayAmount ?? BigInt.from(12312000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: createdTime ?? BigInt.from(1750000000),
   );
 }
@@ -1807,30 +1809,39 @@ void main() {
     );
   }
 
-  testWidgets('migration tx shows the Orchard -> Ironwood balance flow', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        _tx(kind: 'migration', displayPool: 'ironwood'),
-        detail: _detail(kind: 'migration'),
-      ),
-    );
-    await tester.pumpAndSettle();
+  for (final (source, balance) in [
+    ('orchard', 'Orchard balance'),
+    ('sapling', 'Sapling balance'),
+  ]) {
+    testWidgets('migration tx shows the $source -> Ironwood balance flow', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _app(
+          _tx(
+            kind: 'migration',
+            displayPool: 'ironwood',
+            migrationSourcePool: source,
+          ),
+          detail: _detail(kind: 'migration'),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Migrated to Ironwood'), findsOneWidget);
-    expect(find.text('Orchard balance'), findsOneWidget);
-    expect(find.text('To'), findsOneWidget);
-    expect(find.text('Ironwood balance'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is AppIcon && w.semanticLabel == 'Ironwood',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text(_address), findsNothing);
-  });
+      expect(find.text('Migrated to Ironwood'), findsOneWidget);
+      expect(find.text(balance), findsOneWidget);
+      expect(find.text('To'), findsOneWidget);
+      expect(find.text('Ironwood balance'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is AppIcon && w.semanticLabel == 'Ironwood',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text(_address), findsNothing);
+    });
+  }
 
   for (final privacyEnabled in [false, true]) {
     testWidgets('hero amount and fee follow privacy mode: $privacyEnabled', (
