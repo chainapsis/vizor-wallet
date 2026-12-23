@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -104,13 +105,30 @@ void main() {
       final sender = (await alice(offline: true)).receiver;
       final recipient = (await bob(offline: true)).receiver;
       expect(sender != recipient, isTrue);
+      await expectLater(
+        alice(offline: true, to: recipient.substring(0, recipient.length - 1)),
+        throwsA(anything),
+      );
+      await expectLater(
+        regtestHybridWallet(
+          dbPath: b,
+          network: 'regtest',
+          accountUuid: second.accountUuid,
+          accountIndex: 0,
+          password: _random(),
+          receiverOnly: true,
+          amountZats: BigInt.zero,
+          memo: '',
+        ),
+        throwsA(anything),
+      );
       final raw = base64Url.decode(sender.split('.').last);
       expect(raw.length, 1620);
       final file = await File(
         '${root.path}/receiver.bin',
       ).writeAsBytes(raw.sublist(0, 1612), flush: true);
       // The node needs only this public receiver to fund the disposable wallet.
-      stdout.writeln('HYBRID_RECEIVER_FILE=${file.path}');
+      debugPrint('HYBRID_RECEIVER_FILE=${file.path}');
       await _mined(alice, 200000000);
       expect(
         (await alice(to: recipient, amount: 100000000, memo: 'hello bob')).txid,
