@@ -760,7 +760,7 @@ void main() {
       },
     );
 
-    test('rapid switches replace the 300 ms deadline', () async {
+    test('rapid switches restart the two-second delay', () async {
       final sync = await atTip();
       fakeAsync((time) {
         void select(String id) {
@@ -772,7 +772,7 @@ void main() {
         select(_second);
         time.elapse(const Duration(milliseconds: 200));
         select(_first);
-        time.elapse(const Duration(milliseconds: 299));
+        time.elapse(const Duration(milliseconds: 1999));
         expect(label(sync), SyncStatusKind.synced);
         time.elapse(const Duration(milliseconds: 1));
         expect(label(sync), SyncStatusKind.checkingBalance);

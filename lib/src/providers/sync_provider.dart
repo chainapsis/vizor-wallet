@@ -2593,7 +2593,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final wait =
         defer && !incoming.partiallySynced && !incoming._paymentCheckPending;
     if (wait) {
-      _switchLabelTimer = Timer(const Duration(milliseconds: 300), () {
+      _switchLabelTimer = Timer(const Duration(seconds: 2), () {
         if (!ref.mounted) return;
         final current = state.value;
         if (current != null &&
