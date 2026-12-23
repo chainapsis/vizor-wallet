@@ -1797,7 +1797,7 @@ fn reserved_input_source_preserves_consolidation_selection_and_exclusions() {
     };
     let reserved = BTreeSet::from([6]);
     let migration_locks =
-        BTreeSet::from([(format!("{}", TxId::from_bytes([7; 32])).to_lowercase(), 0)]);
+        BTreeSet::from([OutputRef::new(TxId::from_bytes([7; 32]), PoolType::ORCHARD, 0)]);
     let source = ReservedInputSource {
         transparent_allowlist: None,
         inner: &inner,
@@ -1850,7 +1850,7 @@ fn reserved_input_source_does_not_apply_orchard_migration_locks_to_sapling() {
     };
     let reserved = BTreeSet::new();
     let migration_locks =
-        BTreeSet::from([(format!("{}", TxId::from_bytes([7; 32])).to_lowercase(), 0)]);
+        BTreeSet::from([OutputRef::new(TxId::from_bytes([7; 32]), PoolType::ORCHARD, 0)]);
     let source = ReservedInputSource {
         transparent_allowlist: None,
         inner: &inner,

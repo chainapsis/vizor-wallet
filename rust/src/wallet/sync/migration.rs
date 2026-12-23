@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use zcash_client_backend::data_api::{
     anchor_retention::AnchorRetentionInterval, wallet::ConfirmationsPolicy,
 };
+use zcash_client_backend::wallet::OutputRef;
 use zeroize::Zeroizing;
 
 use crate::wallet::db::{
@@ -21,6 +22,7 @@ use crate::wallet::secret_payload;
 use zcash_primitives::transaction::{Transaction, TxVersion};
 use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
 use zcash_protocol::zip318::{AnchorBucketInterval, AnchorGrid, BlockSpacing};
+use zcash_protocol::ShieldedPool;
 
 use super::pool_crossing::PoolCrossing;
 use super::READ_DB_BUSY_TIMEOUT;
@@ -1085,10 +1087,17 @@ fn wallet_lock_reconciliation_is_stable(applied_release: bool, current_release: 
     applied_release == current_release
 }
 
+/// What a run's wallet locks should be: held or released, on which notes.
+struct WalletLockSnapshot {
+    release: bool,
+    pool: ShieldedPool,
+    candidates: Vec<(String, u32)>,
+}
+
 fn wallet_lock_reconciliation_snapshot(
     db_path: &str,
     run_id: &str,
-) -> Result<Option<(bool, Vec<(String, u32)>)>, String> {
+) -> Result<Option<WalletLockSnapshot>, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
     #[cfg(test)]
@@ -1109,10 +1118,11 @@ fn wallet_lock_reconciliation_snapshot(
         .map_err(|e| format!("Read migration phase for wallet-lock reconciliation: {e}"))?;
     phase
         .map(|phase| {
-            Ok((
-                migration_phase_releases_wallet_locks(&phase),
-                wallet_lock_candidates_with_conn(&conn, run_id)?,
-            ))
+            Ok(WalletLockSnapshot {
+                release: migration_phase_releases_wallet_locks(&phase),
+                pool: run_crossing_with_conn(&conn, run_id)?.source(),
+                candidates: wallet_lock_candidates_with_conn(&conn, run_id)?,
+            })
         })
         .transpose()
 }
@@ -1192,42 +1202,46 @@ fn reconcile_wallet_locks_for_run_inner(
     // The phase-changing paths also call this function, so a transition that
     // begins after the final check supplies the matching final reconciliation.
     for _ in 0..8 {
-        let Some((release_locks, candidates)) =
-            wallet_lock_reconciliation_snapshot(db_path, run_id)?
+        let Some(WalletLockSnapshot {
+            release: release_locks,
+            pool,
+            candidates,
+        }) = wallet_lock_reconciliation_snapshot(db_path, run_id)?
         else {
             return Ok(true);
         };
         let completed = if release_locks {
-            super::migration_wallet_ops::unlock_orchard_migration_outputs(
+            super::migration_wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
+                pool,
                 &candidates,
             )?;
             true
         } else {
-            super::migration_wallet_ops::ensure_orchard_migration_locks(
+            super::migration_wallet_ops::ensure_migration_locks(
                 db_path,
                 network,
                 run_id,
+                pool,
                 &candidates,
             )?
         };
 
-        let Some((current_release_locks, _)) =
-            wallet_lock_reconciliation_snapshot(db_path, run_id)?
-        else {
+        let Some(current) = wallet_lock_reconciliation_snapshot(db_path, run_id)? else {
             // If the run was deleted concurrently, remove any owner-scoped
             // locks that this pass may just have created.
-            super::migration_wallet_ops::unlock_orchard_migration_outputs(
+            super::migration_wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
+                pool,
                 &candidates,
             )?;
             return Ok(true);
         };
-        if wallet_lock_reconciliation_is_stable(release_locks, current_release_locks) {
+        if wallet_lock_reconciliation_is_stable(release_locks, current.release) {
             return Ok(completed);
         }
     }
@@ -1572,10 +1586,11 @@ pub(crate) fn create_run(
         return Err(cleanup_failed_created_run(
             error,
             || {
-                super::migration_wallet_ops::unlock_orchard_migration_outputs(
+                super::migration_wallet_ops::unlock_migration_outputs(
                     db_path,
                     network,
                     &run_id,
+                    crossing.source(),
                     &initial_wallet_lock_candidates,
                 )
             },
@@ -6630,10 +6645,11 @@ fn scheduled_broadcasts_for_run(
         .map_err(|e| format!("Read migration schedule: {e}"))
 }
 
+/// The notes the account's runs keep from every other spend.
 pub(crate) fn locked_migration_note_refs(
     db_path: &str,
     account_uuid: &str,
-) -> Result<BTreeSet<(String, u32)>, String> {
+) -> Result<BTreeSet<OutputRef>, String> {
     let account_uuid = canonical_account_uuid_key(account_uuid);
     let conn = open_readonly_conn_with_timeout(db_path, Some(READ_DB_BUSY_TIMEOUT))
         .map_err(|e| format!("Failed to check migration note locks: {e}"))?;
@@ -6641,10 +6657,15 @@ pub(crate) fn locked_migration_note_refs(
         return Ok(BTreeSet::new());
     }
 
+    let crossing = crossing_sql(&conn)?;
+    let lock_ref = |crossing: &str, txid_hex: &str, output_index: u32| {
+        let pool = PoolCrossing::from_stored(crossing)?.source();
+        super::migration_wallet_ops::migration_output_ref(pool, txid_hex, output_index)
+    };
     let mut locks = {
         let mut stmt = conn
             .prepare_cached(&format!(
-                "SELECT lower(pn.txid_hex), pn.output_index
+                "SELECT pn.txid_hex, pn.output_index, {crossing}
                  FROM {PREPARED_NOTES_TABLE} pn
                  INNER JOIN {RUNS_TABLE} r ON r.run_id = pn.run_id
                  WHERE r.account_uuid = ?1
@@ -6654,29 +6675,41 @@ pub(crate) fn locked_migration_note_refs(
             .map_err(|e| format!("Prepare migration lock query: {e}"))?;
         let rows = stmt
             .query_map(params![account_uuid.as_ref()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })
             .map_err(|e| format!("Query migration locks: {e}"))?;
-        rows.collect::<Result<BTreeSet<_>, _>>()
-            .map_err(|e| format!("Read migration locks: {e}"))?
+        rows.map(|row| {
+            let (txid_hex, output_index, crossing) =
+                row.map_err(|e| format!("Read migration locks: {e}"))?;
+            lock_ref(&crossing, &txid_hex, output_index)
+        })
+        .collect::<Result<BTreeSet<_>, String>>()?
     };
 
-    let active_run_ids = {
+    let active_runs = {
         let mut stmt = conn
             .prepare_cached(&format!(
-                "SELECT run_id FROM {RUNS_TABLE}
+                "SELECT run_id, {crossing} FROM {RUNS_TABLE}
                  WHERE account_uuid = ?1
                    AND phase NOT IN ({TERMINAL_PHASES_SQL})"
             ))
             .map_err(|e| format!("Prepare staged migration lock query: {e}"))?;
         let rows = stmt
-            .query_map(params![account_uuid.as_ref()], |row| row.get::<_, String>(0))
+            .query_map(params![account_uuid.as_ref()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| format!("Query staged migration locks: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Read staged migration run locks: {e}"))?
     };
-    for run_id in active_run_ids {
-        locks.extend(locked_denomination_stage_input_outpoints(&conn, &run_id)?);
+    for (run_id, crossing) in active_runs {
+        for (txid_hex, output_index) in locked_denomination_stage_input_outpoints(&conn, &run_id)? {
+            locks.insert(lock_ref(&crossing, &txid_hex, output_index)?);
+        }
     }
     Ok(locks)
 }
