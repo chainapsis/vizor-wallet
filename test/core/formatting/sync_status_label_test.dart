@@ -33,6 +33,40 @@ void main() {
     expect(missed.isSyncComplete, isTrue);
   });
 
+  test(
+    'a healthy filter lag uses the existing synced label only in isolation',
+    () {
+      SyncStatusLabel label({
+        rust_sync.PaymentCheck? transparent,
+        rust_sync.PaymentCheck swap = rust_sync.PaymentCheck.filterLag,
+      }) => SyncStatusLabel.from(
+        testL10n,
+        SyncState(
+          isSyncComplete: true,
+          percentage: 1,
+          hasBalanceData: true,
+          swapCheck: swap,
+          transparentCheck: transparent,
+        ),
+      );
+
+      expect(label().kind, SyncStatusKind.synced);
+      expect(label().label, testL10n.syncVizorSynced);
+      expect(
+        label(transparent: rust_sync.PaymentCheck.failed).kind,
+        SyncStatusKind.partial,
+      );
+      expect(
+        label(transparent: rust_sync.PaymentCheck.checking).kind,
+        SyncStatusKind.checkingBalance,
+      );
+      expect(
+        label(swap: rust_sync.PaymentCheck.filterRefresh).kind,
+        SyncStatusKind.checkingBalance,
+      );
+    },
+  );
+
   test('ordinary payment checks have no warning or success label', () {
     final state = SyncState(
       isSyncComplete: true,

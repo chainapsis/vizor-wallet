@@ -951,6 +951,12 @@ pub struct VaultHomeBalance {
 pub enum PaymentCheck {
     Checking,
     Failed,
+    /// Swap filters are current with a slightly trailing publication.
+    /// Keep refreshing the balance without showing a payment check.
+    FilterLag,
+    /// The last successful filter check covered the preceding scan.
+    /// A new check is needed before settling this block.
+    FilterRefresh,
 }
 
 pub struct WalletBalance {
@@ -1329,7 +1335,11 @@ pub fn get_balance(
             } else if pending_spendable.swap_checking {
                 Some(PaymentCheck::Checking)
             } else {
-                None
+                use crate::wallet::sync_engine::payment_checks::FilterStatus;
+                pending_spendable.swap_filter.map(|status| match status {
+                    FilterStatus::Trailing => PaymentCheck::FilterLag,
+                    FilterStatus::Refreshing => PaymentCheck::FilterRefresh,
+                })
             },
             vault_home,
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),

@@ -108,7 +108,7 @@ class SyncStatusLabel {
               '${l10n.syncPartiallySynced}. ${l10n.syncPaymentWarning}',
         );
       }
-      if (sync.checkingPayments && !sync.isChecking) {
+      if (sync.showCheckingPayments && !sync.isChecking) {
         return SyncStatusLabel(
           kind: SyncStatusKind.checkingBalance,
           label: l10n.syncCheckingBalance,

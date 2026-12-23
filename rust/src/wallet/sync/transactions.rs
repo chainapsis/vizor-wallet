@@ -52,7 +52,7 @@ use crate::wallet::db::{wallet_db_on, with_wallet_db_write_lock, WalletDatabase}
 use crate::wallet::keys::parse_account_uuid;
 use crate::wallet::network::WalletNetwork;
 use crate::wallet::sync_engine::enhancement::private_queries_active;
-use crate::wallet::sync_engine::payment_checks::{BalanceRead, Payment};
+use crate::wallet::sync_engine::payment_checks::{BalanceRead, FilterStatus, Payment};
 use crate::wallet::sync_engine::transparent_ledger::{recovery_hold, HoldCause};
 
 use super::{open_readonly_conn, open_wallet_db, open_wallet_db_for_read};
@@ -273,6 +273,9 @@ pub(crate) struct PendingSpendableRead {
     pub transparent_failed: bool,
     pub swap_failed: bool,
     pub swap_checking: bool,
+    pub swap_filter: Option<FilterStatus>,
+    /// Only populated for a clean queue with a confirmed, trailing marker.
+    swap_through: Option<u32>,
 }
 
 impl PendingSpendableRead {
@@ -287,8 +290,14 @@ impl PendingSpendableRead {
     ) {
         self.transparent_failed =
             read.unresolved(path, account, Payment::Transparent, transparent_covered);
-        let swap_covered = !self.swap_checking && !self.swap_failed;
-        self.swap_failed |= read.unresolved(path, account, Payment::Swap, swap_covered);
+        let swap_covered = !self.swap_checking && !self.swap_failed && self.swap_filter.is_none();
+        self.swap_failed |= read.unresolved_through(
+            path,
+            account,
+            Payment::Swap,
+            swap_covered,
+            self.swap_through,
+        );
         self.swap_checking &= !self.swap_failed;
     }
 }
@@ -465,20 +474,31 @@ fn read_wallet_balances_with_pending(
                                     .get_account(*target_id)?
                                     .as_ref()
                                     .is_some_and(one_time_ivk::can_recover));
-                        let behind = state
-                            .filter_frontier
-                            .is_none_or(|point| u32::from(point.height) < tip_height);
-                        let work = state.awaiting_admission > 0
+                        let marker = state.filter_frontier;
+                        let behind =
+                            marker.is_none_or(|point| u32::from(point.height) < tip_height);
+                        let queued = state.awaiting_admission > 0
                             || (watched
                                 && (!state.enabled
                                     || !state.restore_complete
                                     || !state.lookups.is_empty()
                                     || state.waits_for_retry
-                                    || state.waits_for_publication
-                                    || behind));
+                                    || state.waits_for_publication));
+                        let work = queued || (watched && behind);
                         pending.swap_failed =
                             work && (state.waits_for_retry || state.upgrade_required);
-                        pending.swap_checking = work && !pending.swap_failed;
+                        if watched && behind && !queued && !pending.swap_failed {
+                            if let Some(point) = marker {
+                                if let Some(last) =
+                                    read.filter_read(db_path, *target_id, state.token, point)
+                                {
+                                    pending.swap_filter = last.status(tip_height);
+                                    pending.swap_through = last.confirmed_through(tip_height);
+                                }
+                            }
+                        }
+                        pending.swap_checking =
+                            work && !pending.swap_failed && pending.swap_filter.is_none();
                     }
                     let transparent_covered = !private
                         || balance.transparent_authority == TransparentBalanceAuthority::Current;
