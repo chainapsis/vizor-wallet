@@ -833,8 +833,11 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
         inner: transport,
         deadline,
     };
-    let mut accounts = wallet(path, network, generation, |db| {
-        one_time_ivk::enable_recovery(db, manual)
+    let server = process_selection().generation();
+    let (mut accounts, tip) = wallet(path, network, generation, |db| {
+        let accounts = one_time_ivk::enable_recovery(db, manual)?;
+        let tip = db.chain_height().ok().flatten().map(u32::from);
+        Ok((accounts, tip))
     })?;
     if accounts.is_empty() {
         return with_admission(path, network, generation, Round::default());
@@ -845,10 +848,9 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
     let skipped = SKIPPED.lock().unwrap().clone();
     accounts.sort_by_key(|a| skipped.iter().position(|s| s == a).unwrap_or(usize::MAX));
     let mut round = Round::default();
-    let server = process_selection().generation();
     let failed = |account| {
         if CANCEL.load(Ordering::SeqCst) == generation {
-            super::payment_checks::Payment::Swap.failed(path, account, server);
+            super::payment_checks::Payment::Swap.failed_at(path, account, server, tip);
         }
     };
     let inventory = match capture(path, network, generation, origin, gated, store).await {
@@ -936,6 +938,7 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
             origin,
             gated,
             Some(&filter_budget),
+            server,
             head.as_ref(),
             scanned,
             &accounts,
@@ -1003,7 +1006,7 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
         )
         .await;
         if drained.is_err() && CANCEL.load(Ordering::SeqCst) == generation {
-            super::payment_checks::Payment::Swap.failed(path, *account, server);
+            super::payment_checks::Payment::Swap.failed_at(path, *account, server, tip);
         }
         failed.push((*account, tried));
         match drained {
@@ -1247,11 +1250,26 @@ async fn read_filters<T: Transport>(
     origin: &str,
     transport: &T,
     budget: Option<&FilterBudget>,
+    server: u64,
     head: Option<&Head>,
     scanned: u32,
     accounts: &[FilterAccount],
 ) -> Result<Vec<Coverage>, String> {
+    let record = |account: &FilterAccount, marker| {
+        super::payment_checks::record_filter(
+            path,
+            account.id,
+            server,
+            generation,
+            account.token,
+            scanned,
+            marker,
+        );
+    };
     let Some(head) = head else {
+        for account in accounts {
+            record(account, None);
+        }
         return Ok(vec![Coverage::Complete; accounts.len()]);
     };
     let to = head.tip.height.min(scanned);
@@ -1263,6 +1281,21 @@ async fn read_filters<T: Transport>(
     let mut coverage: Vec<_> = starts
         .iter()
         .map(|start| start.map_or(Coverage::Complete, |_| filters(false, false)))
+        .collect();
+    // A successful head with no new range also confirms the marker,
+    // but only on the same chain. Never infer success from needs_round:
+    // a stale or uncheckable range can leave no immediately runnable work.
+    let mut confirmed: Vec<_> = accounts
+        .iter()
+        .zip(&starts)
+        .map(|(account, start)| {
+            account.state.filter_frontier.filter(|point| {
+                start.is_some()
+                    && u32::from(point.height) == head.tip.height
+                    && head.tip.height <= scanned
+                    && point.hash.0 == head.tip.hash
+            })
+        })
         .collect();
     let froms: std::collections::BTreeSet<_> =
         starts.iter().flatten().filter(|s| **s <= to).collect();
@@ -1290,7 +1323,12 @@ async fn read_filters<T: Transport>(
                     .map_err(|e| e.to_string())
             })? {
                 // A short range leaves the rest for the next round.
-                FilterOutcome::Committed => filters(range.end().height < to, false),
+                FilterOutcome::Committed => {
+                    if range.end().height == to {
+                        confirmed[i] = Some(span.end);
+                    }
+                    filters(range.end().height < to, false)
+                }
                 // The wallet can't check the range's end yet. A round after more sync
                 // commits it.
                 FilterOutcome::Wait => filters(false, true),
@@ -1302,6 +1340,9 @@ async fn read_filters<T: Transport>(
                 FilterOutcome::Restart | FilterOutcome::Mismatch => Coverage::Complete,
             };
         }
+    }
+    for (account, marker) in accounts.iter().zip(confirmed) {
+        record(account, marker);
     }
     Ok(coverage)
 }
@@ -1373,6 +1414,7 @@ async fn step_with_transport<T: Transport>(
     transport: &T,
     generation: u64,
 ) -> Result<Step, String> {
+    let server = process_selection().generation();
     let (accounts, scanned) = wallet(path, network, generation, |db| {
         let accounts = one_time_ivk::enable_recovery(db, false)?;
         filter_accounts(db, &accounts)
@@ -1391,6 +1433,7 @@ async fn step_with_transport<T: Transport>(
         origin,
         transport,
         None,
+        server,
         head.as_ref(),
         scanned,
         &accounts,

@@ -17282,6 +17282,8 @@ impl SseDecode for crate::api::sync::PaymentCheck {
         return match inner {
             0 => crate::api::sync::PaymentCheck::Checking,
             1 => crate::api::sync::PaymentCheck::Failed,
+            2 => crate::api::sync::PaymentCheck::FilterLag,
+            3 => crate::api::sync::PaymentCheck::FilterRefresh,
             _ => unreachable!("Invalid variant for PaymentCheck: {}", inner),
         };
     }
@@ -22967,6 +22969,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::PaymentCheck {
         match self {
             Self::Checking => 0.into_dart(),
             Self::Failed => 1.into_dart(),
+            Self::FilterLag => 2.into_dart(),
+            Self::FilterRefresh => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -28473,6 +28477,8 @@ impl SseEncode for crate::api::sync::PaymentCheck {
             match self {
                 crate::api::sync::PaymentCheck::Checking => 0,
                 crate::api::sync::PaymentCheck::Failed => 1,
+                crate::api::sync::PaymentCheck::FilterLag => 2,
+                crate::api::sync::PaymentCheck::FilterRefresh => 3,
                 _ => {
                     unimplemented!("");
                 }

@@ -156,6 +156,7 @@ class _Api extends RustLibApi {
   final statusReads = <Completer<rust_swap.SwapRecoveryStatus>>[];
   final events = <String>[];
   final balanceReads = <String>[];
+  int balanceTip = 101;
   rust_sync.PaymentCheck? swapCheck;
   rust_sync.PaymentCheck? transparentCheck;
   bool unavailable = false;
@@ -397,7 +398,7 @@ class _Api extends RustLibApi {
       ironwoodPending: BigInt.zero,
       changePendingConfirmation: BigInt.zero,
       pendingSpendable: const [],
-      pendingSpendableTipHeight: 101,
+      pendingSpendableTipHeight: balanceTip,
       valuePendingSpendability: BigInt.zero,
       uneconomicValue: BigInt.zero,
       spendable: BigInt.one,
@@ -567,6 +568,7 @@ void main() {
     api.heldCancel = null;
     api.cancelFailure = null;
     api.events.clear();
+    api.balanceTip = 101;
     api.swapCheck = null;
     api.transparentCheck = null;
     api.unavailable = false;
@@ -1575,6 +1577,52 @@ void main() {
       expect(api.steps, hasLength(1));
       return sync;
     }
+
+    test(
+      'a short filter lag stays quiet and still refreshes when a step ends',
+      () async {
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        final sync = await atTip();
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(api.steps, hasLength(1));
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        final reads = api.balanceReads.length;
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        await releaseStep();
+        expect(api.balanceReads.length, greaterThan(reads));
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+
+        api.balanceTip = 103;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.swapCheck = rust_sync.PaymentCheck.checking;
+        await releaseStep();
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        await settle(sync);
+      },
+    );
+
+    test(
+      'an unavailable post-step balance cannot confirm a filter refresh',
+      () async {
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        final sync = await atTip();
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.unavailable = true;
+        await releaseStep();
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        await settle(sync);
+      },
+    );
 
     test('one follows a completed sync that moved the scanned tip, only when '
         'no round is owed or running', () async {

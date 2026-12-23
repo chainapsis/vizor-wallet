@@ -402,6 +402,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Partially synced'), findsOneWidget);
     expect(find.text('Checking\nbalance…'), findsNothing);
+    notifier.emit(atTip(rust_sync.PaymentCheck.filterLag));
+    await tester.pumpAndSettle();
+    expect(find.text('Sync Complete'), findsOneWidget);
+    expect(find.text('Checking\nbalance…'), findsNothing);
     notifier.emit(atTip(null));
     await tester.pumpAndSettle();
     expect(find.text('Sync Complete'), findsOneWidget);

@@ -294,6 +294,10 @@ class SyncState {
   final rust_sync.PaymentCheck? transparentCheck;
   final rust_sync.PaymentCheck? swapCheck;
 
+  /// Only the step for this just-completed scan can defer the checking
+  /// label. Keep the unconfirmed value until the follow-up read arrives.
+  final bool awaitingSwapFilter;
+
   bool get transparentRecoveryFailed =>
       transparentCheck == rust_sync.PaymentCheck.failed ||
       transparentAuthority == rust_sync.TransparentBalanceAuthority.stopped;
@@ -302,6 +306,8 @@ class SyncState {
   bool get checkingPayments =>
       transparentCheck == rust_sync.PaymentCheck.checking ||
       swapCheck == rust_sync.PaymentCheck.checking ||
+      (swapCheck == rust_sync.PaymentCheck.filterRefresh &&
+          !awaitingSwapFilter) ||
       (transparentPrivate &&
           transparentAuthority !=
               rust_sync.TransparentBalanceAuthority.current) ||
@@ -719,6 +725,7 @@ class SyncState {
     this.transparentStop,
     this.transparentCheck,
     this.swapCheck,
+    this.awaitingSwapFilter = false,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
     BigInt? orchardPendingBalance,
@@ -840,6 +847,7 @@ class SyncState {
     rust_sync.WalletBalance? homeRead,
     bool preserveHomeRows = false,
     bool preservePaymentChecks = false,
+    bool? awaitingSwapFilter,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -957,6 +965,10 @@ class SyncState {
       swapCheck: homeRead == null || preservePaymentChecks
           ? swapCheck
           : homeRead.swapCheck,
+      awaitingSwapFilter:
+          awaitingSwapFilter ??
+          (this.awaitingSwapFilter &&
+              (homeRead == null || preservePaymentChecks)),
       saplingPendingBalance:
           saplingPendingBalance ?? this.saplingPendingBalance,
       orchardPendingBalance:
@@ -1525,6 +1537,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// The scanned height the last completed sync reported, so a filter step
   /// follows only one that moved it.
   int? _swapFilterScanned;
+  SyncProgressEvent? _filterProgress;
 
   /// Completes when the round or filter step in flight ends, with a round's
   /// failure or null (see [awaitSwapRecovery]).
@@ -1618,14 +1631,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   /// Starts a filter step when no round is owed or running, and reports
   /// whether it did.
-  bool _startSwapFilterStep() {
+  bool _startSwapFilterStep(SyncProgressEvent progress) {
     if (_swapRecoveryRequested != _swapRecoveryServed ||
         _swapRecoveryWorkDue ||
         _swapUnwatched ||
         !_swapRecoverySlotFree) {
       return false;
     }
-    _swapRecovery = _driveSwapFilterStep(_swapRecoveryGeneration);
+    _filterProgress = progress;
+    _swapRecovery = _driveSwapFilterStep(_swapRecoveryGeneration, progress);
     return true;
   }
 
@@ -1635,7 +1649,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// fails unless it was cancelled.
   /// Then it starts what was owed meanwhile and, unless cancelled, checks
   /// whether a round is due, as a filter hit makes one.
-  Future<void> _driveSwapFilterStep(int generation) async {
+  Future<void> _driveSwapFilterStep(
+    int generation,
+    SyncProgressEvent progress,
+  ) async {
     try {
       final step = await _trackedWalletCall(
         _existingWalletDbPathResolver,
@@ -1671,8 +1688,25 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     }
     if (current) {
       unawaited(_checkSwapRecoveryWork());
-      // A filter can establish coverage without a lookup or a new receipt.
-      unawaited(_refreshPendingSwapCheck(generation));
+    }
+    // A filter can establish coverage without a lookup or a new receipt.
+    // Release the slot before waiting for progress and its balance read.
+    unawaited(_finishFilterProgress(progress, generation));
+  }
+
+  Future<void> _finishFilterProgress(
+    SyncProgressEvent progress,
+    int generation,
+  ) async {
+    if (generation == _swapRecoveryGeneration) {
+      await _refreshPendingSwapCheck(generation);
+    }
+    if (!ref.mounted || !identical(_filterProgress, progress)) return;
+    _filterProgress = null;
+    final current = state.value;
+    if (current != null && current.awaitingSwapFilter) {
+      // No accepted balance replaced this result (e.g. summary unavailable).
+      state = AsyncData(current.copyWith(awaitingSwapFilter: false));
     }
   }
 
@@ -2924,7 +2958,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                     progress.scannedHeight > (_swapFilterScanned ?? -1);
                 _swapFilterScanned = progress.scannedHeight;
                 // A step checks for new work itself once it ends.
-                if (!(moved && _startSwapFilterStep())) {
+                if (!(moved && _startSwapFilterStep(progress))) {
                   unawaited(_checkSwapRecoveryWork());
                 }
               }
@@ -4774,6 +4808,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         swapCheck: acceptChecks
             ? fetchedBalance.swapCheck
             : carriedPrev?.swapCheck,
+        awaitingSwapFilter:
+            acceptChecks &&
+            fetchedBalance.swapCheck == rust_sync.PaymentCheck.filterRefresh &&
+            identical(_filterProgress, event),
         transparentPrivate: useFetchedBalance
             ? transparentPrivate
             : carriedPrev?.transparentPrivate,

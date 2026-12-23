@@ -246,6 +246,21 @@ needs a refresh in that case. A memo or receipt details update by itself
 doesn't affect the status. These indicators don't change spending authority,
 network requests or retry timing.
 
+A healthy private swap filter can trail the scanned tip without keeping
+“Checking balance…” on screen. After a successful filter read for this
+wallet, account and server, the usual synced label allows one or two
+unpublished blocks, or three if the marker advanced from the previous
+successful read. A stored marker alone cannot establish this after launch.
+A new block can finish scanning before its filter step. The completion
+keeps the previous healthy appearance during that step and the step
+requests a fresh balance even if the amounts are unchanged.
+
+This allowance applies only to the filter gap. A queued lookup, an unfinished
+restore, a payment waiting for admission, or a transparent check still has
+its own status. Recent swap payments can appear later. A failed receiver
+request keeps its warning until a fresh balance covers the missed range
+and the queue is clear, even when the server is only one block behind.
+
 ## Dart Sync Provider
 
 `lib/src/providers/sync_provider.dart` — Riverpod `AsyncNotifier`.
