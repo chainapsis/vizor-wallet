@@ -518,7 +518,8 @@ fn ensure_schema(conn: &rusqlite::Connection) -> Result<(), String> {
             proof_retry_height INTEGER,
             signed_schedule_origin_height INTEGER,
             initial_schedule_rebased_origin_height INTEGER,
-            last_error TEXT
+            last_error TEXT,
+            crossing TEXT NOT NULL DEFAULT 'orchard_to_ironwood'
         );
         CREATE INDEX IF NOT EXISTS idx_vizor_migration_runs_active
             ON {RUNS_TABLE}(account_uuid, network, phase, created_at_ms);
@@ -710,6 +711,14 @@ fn ensure_schema(conn: &rusqlite::Connection) -> Result<(), String> {
         "INTEGER",
     )?;
     add_column_if_missing(conn, PENDING_TXS_TABLE, "rebuild_block_offset", "INTEGER")?;
+    // Every run saved before the column existed moves Orchard, as does every
+    // run an older build adds after a downgrade.
+    add_column_if_missing(
+        conn,
+        RUNS_TABLE,
+        "crossing",
+        "TEXT NOT NULL DEFAULT 'orchard_to_ironwood'",
+    )?;
     stages::ensure_schema(conn)
 }
 

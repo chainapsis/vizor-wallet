@@ -124,6 +124,7 @@ use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 use super::migration_wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
 };
+use super::pool_crossing::PoolCrossing;
 use super::{
     consume_stored_proposal, finish_stored_proposal, open_readonly_conn, open_wallet_db,
     open_wallet_db_for_read, stored_proposal_lock, wallet_target_height, StoredOvkPolicy,
@@ -2361,7 +2362,12 @@ pub(crate) async fn migrate_orchard_to_ironwood(
 ) -> Result<IronwoodMigrationResult, String> {
     let migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
 
-    let active_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
+    let active_run = super::migration::active_migration_run_over(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )?;
     if active_run.is_none()
         && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
     {

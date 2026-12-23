@@ -70,7 +70,13 @@ struct Wallet {
     _dir: tempfile::TempDir,
     db_path: String,
     account: String,
+    last_block: (u32, [u8; 32]),
+    sapling_tree: Frontier<sapling_crypto::Node, { sapling_crypto::NOTE_COMMITMENT_TREE_DEPTH }>,
+    orchard_tree: OrchardFrontier,
+    ironwood_tree: OrchardFrontier,
 }
+
+type OrchardFrontier = Frontier<orchard::tree::MerkleHashOrchard, 32>;
 
 #[derive(Default)]
 struct Funds<'a> {
@@ -206,55 +212,194 @@ fn wallet(funds: Funds<'_>) -> Wallet {
         ironwood_actions: orchard_shaped_actions(funds.ironwood, orchard::note::NoteVersion::V3),
         ..Default::default()
     };
-    let mut prev_hash = [9u8; 32];
-    let blocks = (10..=TIP)
-        .map(|height| {
-            let block = CompactBlock {
-                height: height.into(),
-                hash: vec![height as u8; 32],
-                prev_hash: prev_hash.to_vec(),
-                time: 1_700_000_000 + height * 75,
-                vtx: (height == 10)
-                    .then(|| funding.clone())
-                    .into_iter()
-                    .collect(),
-                chain_metadata: Some(ChainMetadata {
-                    sapling_commitment_tree_size: funds.sapling.len() as u32,
-                    orchard_commitment_tree_size: funds.orchard.len() as u32,
-                    ironwood_commitment_tree_size: funds.ironwood.len() as u32,
-                }),
-                ..Default::default()
-            };
-            prev_hash = [height as u8; 32];
-            block
-        })
-        .collect();
-    db.update_chain_tip(TIP.into()).unwrap();
-    scan_cached_blocks(
-        &NET,
-        &Blocks(blocks),
-        &mut db,
-        10.into(),
-        &ChainState::new(
-            9.into(),
-            BlockHash([9; 32]),
-            Frontier::empty(),
-            Frontier::empty(),
-            Frontier::empty(),
-        ),
-        100,
-    )
-    .unwrap();
-    Wallet {
+    drop(db);
+    let mut wallet = Wallet {
         _dir: dir,
         db_path,
         account: account.expose_uuid().to_string(),
-    }
+        last_block: (9, [9; 32]),
+        sapling_tree: Frontier::empty(),
+        orchard_tree: Frontier::empty(),
+        ironwood_tree: Frontier::empty(),
+    };
+    wallet.scan(TIP - 9, &[funding]);
+    wallet
 }
 
 impl Wallet {
     fn conn(&self) -> Connection {
         Connection::open(&self.db_path).unwrap()
+    }
+
+    /// Scans the next `count` blocks, with `txs` in the first of them.
+    fn scan(&mut self, count: u32, txs: &[CompactTx]) {
+        let (last_height, last_hash) = self.last_block;
+        let from = last_height + 1;
+        let tip = last_height + count;
+        let prior = ChainState::new(
+            last_height.into(),
+            BlockHash(last_hash),
+            self.sapling_tree.clone(),
+            self.orchard_tree.clone(),
+            self.ironwood_tree.clone(),
+        );
+        for tx in txs {
+            for output in &tx.outputs {
+                self.sapling_tree
+                    .append(sapling_crypto::Node::from_cmu(&output.cmu().unwrap()));
+            }
+            for (tree, actions) in [
+                (&mut self.orchard_tree, &tx.actions),
+                (&mut self.ironwood_tree, &tx.ironwood_actions),
+            ] {
+                for action in actions {
+                    tree.append(orchard::tree::MerkleHashOrchard::from_cmx(
+                        &action.cmx().unwrap(),
+                    ));
+                }
+            }
+        }
+        let blocks = (from..=tip)
+            .map(|height| {
+                let mut hash = [0u8; 32];
+                hash[..4].copy_from_slice(&height.to_le_bytes());
+                let block = CompactBlock {
+                    height: height.into(),
+                    hash: hash.to_vec(),
+                    prev_hash: self.last_block.1.to_vec(),
+                    time: 1_700_000_000 + height * 75,
+                    vtx: if height == from { txs.to_vec() } else { vec![] },
+                    chain_metadata: Some(ChainMetadata {
+                        sapling_commitment_tree_size: self.sapling_tree.tree_size() as u32,
+                        orchard_commitment_tree_size: self.orchard_tree.tree_size() as u32,
+                        ironwood_commitment_tree_size: self.ironwood_tree.tree_size() as u32,
+                    }),
+                    ..Default::default()
+                };
+                self.last_block = (height, hash);
+                block
+            })
+            .collect();
+        let mut db = open_wallet_db(&self.db_path, NET).unwrap();
+        db.update_chain_tip(tip.into()).unwrap();
+        scan_cached_blocks(
+            &NET,
+            &Blocks(blocks),
+            &mut db,
+            from.into(),
+            &prior,
+            count as usize,
+        )
+        .unwrap();
+    }
+
+    /// Mines `raw_txs` in the next block, buries them to trusted depth and
+    /// runs the migration's part of finishing a sync.
+    fn mine(&mut self, raw_txs: &[Vec<u8>]) {
+        let txs = raw_txs
+            .iter()
+            .enumerate()
+            .map(|(index, raw_tx)| CompactTx {
+                index: index as u64,
+                ..compact(raw_tx)
+            })
+            .collect::<Vec<_>>();
+        self.scan(migration::denomination_confirmations_required(), &txs);
+        migration::reconcile_wallet_locks_after_sync(&self.db_path, NET).unwrap();
+        let mut db = open_wallet_db(&self.db_path, NET).unwrap();
+        retain_prepared_note_anchor_checkpoints_after_scan(&self.db_path, NET, &mut db).unwrap();
+    }
+
+    fn status(&self) -> migration::MigrationStatus {
+        let balance = super::super::get_wallet_balance(&self.db_path, NET, &self.account).unwrap();
+        migration::migration_status(
+            &self.db_path,
+            NET,
+            &self.account,
+            balance.orchard,
+            balance.orchard_pending,
+            balance.ironwood,
+            balance.ironwood_pending,
+        )
+        .unwrap()
+    }
+
+    fn finalize(&self, run_id: &str) -> usize {
+        finalize_presigned_migration_children(
+            &self.db_path,
+            NET,
+            &self.account,
+            run_id,
+            PASSWORD,
+            SALT,
+            MigrationBroadcastPolicy::FOREGROUND,
+        )
+        .unwrap()
+    }
+
+    /// Carries a run from its split to its last confirmation, answering for
+    /// the network. Returns the raw transactions of its parts.
+    fn finish_run(&mut self, run_id: &str) -> Vec<Vec<u8>> {
+        assert_eq!(
+            self.status().phase,
+            migration::PHASE_WAITING_DENOM_CONFIRMATIONS
+        );
+        let split = {
+            let conn = self.conn();
+            let [stage] = migration::pending_raw_denomination_stages(&conn, run_id, PASSWORD, SALT)
+                .unwrap()
+                .try_into()
+                .unwrap();
+            decrypt_and_store_migration_tx(&self.db_path, NET, &stage.raw_tx).unwrap();
+            migration::mark_denomination_stage_broadcasted(&conn, run_id, &stage.expected_txid_hex)
+                .unwrap();
+            assert_eq!(
+                migration::observable_denomination_transaction_ids(
+                    &self.db_path,
+                    &self.account,
+                    NET,
+                    run_id
+                )
+                .unwrap(),
+                [stage.expected_txid_hex]
+            );
+            stage.raw_tx
+        };
+        self.mine(&[split]);
+
+        let status = self.status();
+        assert_eq!(status.phase, migration::PHASE_READY_TO_MIGRATE);
+        assert_eq!(status.active_run_id.as_deref(), Some(run_id));
+        let part_count = status.total_count as usize;
+        assert_eq!(
+            orchard_migration_proof_readiness(&self.db_path, NET, &self.account, &status),
+            Ok(Some(true))
+        );
+        assert_eq!(
+            orchard_migration_proof_readiness_read_only(&self.db_path, NET, &self.account, run_id),
+            Ok(true)
+        );
+        assert_eq!(self.finalize(run_id), part_count);
+        let parts = self.scheduled(run_id);
+        assert_eq!(parts.len(), part_count);
+        for raw_tx in &parts {
+            decrypt_and_store_migration_tx(&self.db_path, NET, raw_tx).unwrap();
+            let txid = Transaction::read(&raw_tx[..], BranchId::Nu6_3)
+                .unwrap()
+                .txid()
+                .to_string();
+            migration::mark_pending_broadcasted(&self.db_path, run_id, &txid).unwrap();
+        }
+        assert_eq!(
+            self.status().phase,
+            migration::PHASE_WAITING_MIGRATION_CONFIRMATIONS
+        );
+        self.mine(&parts);
+        assert_eq!(
+            migration::run_phase(&self.db_path, run_id).unwrap(),
+            migration::PHASE_COMPLETE
+        );
+        parts
     }
 
     /// Plans, builds and signs a software run the way starting one does.
@@ -307,13 +452,20 @@ impl Wallet {
         .unwrap()
     }
 
-    /// Transactions of the run that are proved and waiting for their height.
+    /// The run's proved transactions that wait for their height, as the iOS
+    /// outbox receives them.
     fn scheduled(&self, run_id: &str) -> Vec<Vec<u8>> {
-        migration::due_pending_txs(&self.db_path, run_id, 1_000, PASSWORD, SALT)
-            .unwrap()
-            .into_iter()
-            .map(|pending| pending.raw_tx)
-            .collect()
+        let batch = migration::export_scheduled_migration_outbox(
+            &self.db_path,
+            &self.account,
+            NET,
+            PASSWORD,
+            SALT,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(batch.run_id, run_id);
+        batch.items.into_iter().map(|item| item.raw_tx).collect()
     }
 
     /// `(output index, owner, expiry)` of the locked notes of a pool.
@@ -333,6 +485,25 @@ impl Wallet {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+}
+
+/// A transaction as a block carries it.
+fn compact(raw_tx: &[u8]) -> CompactTx {
+    let tx = Transaction::read(raw_tx, BranchId::Nu6_3).unwrap();
+    let actions = |bundle: Option<&orchard::Bundle<_, _>>| {
+        let actions = bundle.map(|bundle| {
+            let _: &zcash_protocol::value::ZatBalance = bundle.value_balance();
+            let _: &orchard::bundle::Authorized = bundle.authorization();
+            bundle.actions().iter().map(Into::into).collect()
+        });
+        actions.unwrap_or_default()
+    };
+    CompactTx {
+        txid: tx.txid().as_ref().to_vec(),
+        actions: actions(tx.orchard_bundle()),
+        ironwood_actions: actions(tx.ironwood_bundle()),
+        ..Default::default()
     }
 }
 
@@ -651,5 +822,89 @@ fn an_immediate_orchard_migration_keeps_its_transaction() {
             spends: vec![0, 1, 2],
             ..child_shape(0, 0, 69_120)
         }
+    );
+}
+
+/// Six parts, one of them a note that needed no split.
+const RUN_NOTES: [u64; 2] = [ZEC + CHILD_FEE, 230_000_000];
+const RUN_PARTS: [u64; 6] = [
+    2_000_000,
+    2_000_000,
+    5_000_000,
+    20_000_000,
+    100_000_000,
+    200_000_000,
+];
+
+fn assert_run_moved_everything(wallet: &Wallet, parts: &[Vec<u8>]) {
+    let mut moved = parts
+        .iter()
+        .map(|raw_tx| {
+            let shape = shape(raw_tx, &RUN_NOTES);
+            let [value] = shape.ironwood_to_self[..] else {
+                panic!("one Ironwood note expected: {shape:?}");
+            };
+            assert_eq!(
+                Shape {
+                    spends: vec![],
+                    ..child_shape(0, value, 69_120)
+                },
+                Shape {
+                    spends: vec![],
+                    ..shape
+                }
+            );
+            value
+        })
+        .collect::<Vec<_>>();
+    moved.sort_unstable();
+    assert_eq!(moved, RUN_PARTS);
+    assert_eq!(wallet.locks(ShieldedPool::Orchard), []);
+    let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
+    assert_eq!(balance.orchard, 845_000);
+    assert_eq!(balance.ironwood, 329_000_000);
+    assert_eq!(wallet.status().phase, migration::PHASE_COMPLETE);
+}
+
+#[test]
+fn an_orchard_run_goes_from_its_split_to_completion() {
+    let mut wallet = wallet(Funds {
+        orchard: &RUN_NOTES,
+        ..Default::default()
+    });
+    let run_id = wallet.start_run();
+    // The split's input and the note that skips it.
+    let locked = |wallet: &Wallet| wallet.locks(ShieldedPool::Orchard).len();
+    assert_eq!(locked(&wallet), 2);
+    let parts = wallet.finish_run(&run_id);
+    assert_run_moved_everything(&wallet, &parts);
+}
+
+#[test]
+fn a_run_an_older_build_started_goes_to_completion() {
+    let mut wallet = wallet(Funds {
+        orchard: &RUN_NOTES,
+        ..Default::default()
+    });
+    let run_id = wallet.start_run();
+    let locks = wallet.locks(ShieldedPool::Orchard);
+    migration::crossing_tests::remove_crossings(&wallet.conn());
+
+    // What the iOS task and a send ask before anything upgrades the wallet.
+    assert_eq!(
+        orchard_migration_proof_readiness_read_only(&wallet.db_path, NET, &wallet.account, &run_id),
+        Ok(false)
+    );
+    assert_eq!(
+        migration::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
+        Ok(true)
+    );
+    assert_eq!(wallet.locks(ShieldedPool::Orchard), locks);
+
+    let parts = wallet.finish_run(&run_id);
+    assert_run_moved_everything(&wallet, &parts);
+    assert_eq!(
+        migration::run_crossing(&wallet.db_path, &run_id),
+        Ok(PoolCrossing::OrchardToIronwood)
     );
 }
