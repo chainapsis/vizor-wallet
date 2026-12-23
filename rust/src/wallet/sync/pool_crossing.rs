@@ -44,6 +44,21 @@ impl PoolCrossing {
             Self::OrchardToIronwood | Self::SaplingToIronwood => ShieldedPool::Ironwood,
         }
     }
+
+    /// Whether a scheduled run first splits its notes into the amounts it
+    /// moves. Without that stage it moves the notes as they are.
+    pub(crate) const fn has_preparation_stage(self) -> bool {
+        match self {
+            Self::OrchardToIronwood => true,
+            Self::SaplingToIronwood => false,
+        }
+    }
+
+    /// The error of every scheduled-run step that is not written for this
+    /// crossing's source pool yet.
+    pub(crate) fn no_scheduled_run(self) -> String {
+        format!("Scheduled migration is not available for {}", self.as_str())
+    }
 }
 
 #[cfg(test)]

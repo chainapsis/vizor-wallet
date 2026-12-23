@@ -6,7 +6,12 @@ pub(crate) fn create_or_resume_private_migration_draft(
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<String, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let active_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
+    let active_run = super::migration::active_migration_run_over(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )?;
     let draft_run = active_run.as_ref().filter(|run| {
         run.phase == super::migration::PHASE_AWAITING_PREPARATION
             || run.phase == super::migration::PHASE_AWAITING_DENOMINATION_SIGNATURE
@@ -41,7 +46,12 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let draft_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
+    let draft_run = super::migration::active_migration_run_over(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )?;
     if draft_run.is_none()
         && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
     {
@@ -975,8 +985,13 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     account_uuid: &str,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let run = super::migration::active_migration_run(db_path, account_uuid, network)?
-        .ok_or("No active migration run")?;
+    let run = super::migration::active_migration_run_over(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )?
+    .ok_or("No active migration run")?;
     // Parts signed in the hold would target the old branch and stop the run;
     // signed once the next block is on the new branch, they carry on.
     super::migration::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
@@ -1273,8 +1288,13 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         }
     };
 
-    let run = super::migration::active_migration_run(db_path, account_uuid, network)?
-        .ok_or("No active migration run")?;
+    let run = super::migration::active_migration_run_over(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )?
+    .ok_or("No active migration run")?;
     if run.run_id != stored.run_id {
         reset_migration_request_after_failed_completion(request_id);
         return Err("Signed migration request is for an old migration run".to_string());
