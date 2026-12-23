@@ -909,6 +909,7 @@ fn pending_migration_policy_rebuild_message(
     run_id: &str,
     chain_tip_height: u32,
 ) -> Result<Option<String>, String> {
+    let source = super::migration::run_crossing(db_path, run_id)?.source_name();
     // Signed parts keep the policy of their own target, even after the tip moves.
     let stale_fee_count =
         super::migration::noncanonical_unconfirmed_fee_count(db_path, run_id, network)?;
@@ -933,7 +934,7 @@ fn pending_migration_policy_rebuild_message(
     };
     if stale_fee_count > 0 {
         return Ok(Some(format!(
-            "{stale_fee_count} migration transaction(s) use an outdated canonical fee. Review and approve a fresh schedule for the remaining Orchard balance."
+            "{stale_fee_count} migration transaction(s) use an outdated canonical fee. Review and approve a fresh schedule for the remaining {source} balance."
         )));
     }
 
@@ -941,7 +942,7 @@ fn pending_migration_policy_rebuild_message(
         super::migration::scheduled_inputs_spent_by_mined_transactions(db_path, run_id)?;
     if !externally_spent.is_empty() {
         return Ok(Some(format!(
-            "{} scheduled migration input(s) were spent outside this run. Review and approve a revised schedule for the remaining Orchard balance.",
+            "{} scheduled migration input(s) were spent outside this run. Review and approve a revised schedule for the remaining {source} balance.",
             externally_spent.len()
         )));
     }
@@ -2327,16 +2328,41 @@ pub(crate) async fn migrate_orchard_to_ironwood(
     approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
     preparation_timing_policy: super::migration::PreparationTimingPolicy,
 ) -> Result<IronwoodMigrationResult, String> {
+    start_or_advance_software_migration(
+        PoolCrossing::OrchardToIronwood,
+        db_path,
+        lightwalletd_url,
+        network,
+        account_uuid,
+        seed,
+        pending_password,
+        pending_salt_base64,
+        approved_schedule,
+        preparation_timing_policy,
+    )
+    .await
+}
+
+/// Starts a scheduled run over `crossing`, or moves the one in progress along.
+#[allow(clippy::too_many_arguments)]
+async fn start_or_advance_software_migration(
+    crossing: PoolCrossing,
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    seed: SecretVec<u8>,
+    pending_password: zeroize::Zeroizing<Vec<u8>>,
+    pending_salt_base64: &str,
+    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
+    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+) -> Result<IronwoodMigrationResult, String> {
     let migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
 
-    let active_run = super::migration::active_migration_run_over(
-        db_path,
-        account_uuid,
-        network,
-        PoolCrossing::OrchardToIronwood,
-    )?;
+    let active_run =
+        super::migration::active_migration_run_over(db_path, account_uuid, network, crossing)?;
     if active_run.is_none()
-        && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
+        && super::migration::migration_recovery_is_pending(db_path, account_uuid, network)?
     {
         return Err("Ironwood migration recovery is still pending".to_string());
     }
@@ -2482,33 +2508,25 @@ pub(crate) async fn migrate_orchard_to_ironwood(
             super::migration::configured_timing_policy(network),
         ),
     };
-    ensure_first_part_precedes_upgrade_hold(
-        db_path,
-        network,
-        account_uuid,
-        preparation_policy_for_build,
-        &signing_schedule,
-    )?;
-    let target_values_zatoshi =
-        migration_target_values_for_request(draft_run.as_ref(), Some(&signing_schedule))?;
-    let prepared = with_wallet_db_write_lock("send.migration.create_denominations", move || {
-        prepare_software_migration_run(
+    let prepared = prepare_software_run(
+        crossing,
+        SoftwareRunRequest {
             db_path,
             network,
             account_uuid,
             seed,
-            &signing_schedule,
-            target_values_zatoshi.as_deref(),
-            preparation_policy_for_build,
-            migration_policy_for_build,
-        )
-    })?;
+            draft_run: draft_run.as_ref(),
+            schedule: &signing_schedule,
+            preparation_timing_policy: preparation_policy_for_build,
+            migration_timing_policy: migration_policy_for_build,
+        },
+    )?;
 
     let Some(prepared) = prepared else {
-        return Err(
-            "Create migration denominations failed: insufficient spendable Orchard funds"
-                .to_string(),
-        );
+        return Err(format!(
+            "Create migration denominations failed: insufficient spendable {} funds",
+            crossing.source_name()
+        ));
     };
 
     let PreparedSoftwareMigrationRun {
@@ -2537,7 +2555,8 @@ pub(crate) async fn migrate_orchard_to_ironwood(
         )?;
         draft.run_id
     } else {
-        super::migration::create_run_with_staged_denominations_and_signed_children(
+        super::migration::create_run(
+            crossing,
             db_path,
             account_uuid,
             network,
@@ -3569,13 +3588,14 @@ pub(crate) fn orchard_migration_proof_readiness_at_scanned_height(
     if candidates.is_empty() {
         return Ok(Some(false));
     }
+    let crossing = super::migration::run_crossing(db_path, run_id)?;
     any_migration_proof_candidate_ready(&candidates, |candidate| {
-        orchard_witness_is_available_for_prepared_note(
+        part_can_be_proved(
+            crossing,
             db_path,
             network,
             account_uuid,
-            &candidate.selected_note,
-            candidate.anchor_boundary_height,
+            candidate,
             timing_policy,
         )
     })
@@ -3610,12 +3630,12 @@ pub(crate) fn orchard_migration_proof_readiness_read_only(
         return Ok(false);
     }
     any_migration_proof_candidate_ready(&candidates, |candidate| {
-        orchard_witness_is_available_for_prepared_note(
+        part_can_be_proved(
+            snapshot.crossing,
             db_path,
             network,
             account_uuid,
-            &candidate.selected_note,
-            candidate.anchor_boundary_height,
+            candidate,
             snapshot.timing_policy,
         )
     })
@@ -5327,6 +5347,7 @@ fn rebuild_expired_software_migration_parts(
     pending_password: &[u8],
     pending_salt_base64: &str,
 ) -> Result<(), String> {
+    let crossing = super::migration::run_crossing(db_path, run_id)?;
     let retained_message_ids = super::migration::signed_child_message_ids_by_part(db_path, run_id)?;
     let timing_policy = super::migration::timing_policy_for_run(db_path, run_id, network)?;
     let generation = super::migration::ensure_rebuild_schedule_generation(
@@ -5345,7 +5366,8 @@ fn rebuild_expired_software_migration_parts(
             .get(&recovery.old_txid_hex.to_ascii_lowercase())
             .copied()
             .ok_or("Migration rebuild schedule omitted a recovery part")?;
-        let created = create_orchard_to_ironwood_pczt_from_note(
+        let created = build_replacement_part(
+            crossing,
             db_path,
             network,
             account_uuid,
@@ -5353,9 +5375,8 @@ fn rebuild_expired_software_migration_parts(
             &recovery.selected_note,
             (index + 1) as u32,
             schedule_block_offset,
-            Some(generation.origin_height),
+            generation.origin_height,
             timing_policy,
-            true,
         )?
         .ok_or("Expired migration funding note is not spendable at a canonical anchor")?;
         if created.migrated_zatoshi != recovery.value_zatoshi {
@@ -5367,18 +5388,7 @@ fn rebuild_expired_software_migration_parts(
             );
         }
 
-        let signed_pczt = sign_orchard_migration_pczt_with_usk(
-            &created.base_pczt,
-            &created.orchard_spend_action_indices,
-            usk,
-        )?;
-        let sigs = super::pczt::extract_required_compact_sigs_from_signed_pczt(
-            &created.base_pczt,
-            &signed_pczt,
-        )?;
-        super::pczt::preflight_orchard_spend_auth_signatures(&created.base_pczt, &sigs)?;
-        let proofed = super::pczt::add_proofs_to_pczt(&created.base_pczt, None, None)?;
-        let extracted = super::pczt::apply_sigs_and_extract(&proofed, &sigs, None, None)?;
+        let resigned = sign_and_prove_part(crossing, &created, usk)?;
         let retained_message_id = retained_message_ids
             .get(&recovery.part_index)
             .ok_or("Retained migration signature record is missing for expired part")?;
@@ -5392,8 +5402,8 @@ fn rebuild_expired_software_migration_parts(
             old_txid_hex: recovery.old_txid_hex,
             replacement: super::migration::PendingMigrationTxInsert {
                 part_index: recovery.part_index,
-                txid_hex: extracted.txid.to_string(),
-                raw_tx: extracted.raw_tx,
+                txid_hex: resigned.txid.to_string(),
+                raw_tx: resigned.raw_tx,
                 target_height: created.target_height,
                 anchor_boundary_height: created.anchor_boundary_height,
                 expiry_height: created.expiry_height,
@@ -5407,8 +5417,8 @@ fn rebuild_expired_software_migration_parts(
         replacement_children.push(super::migration::SignedMigrationPcztInsert {
             message_id: retained_message_id.clone(),
             child_index: recovery.part_index,
-            base_pczt: created.base_pczt,
-            sigs,
+            base_pczt: resigned.base_pczt,
+            sigs: resigned.sigs,
             target_height: created.target_height,
             anchor_boundary_height: created.anchor_boundary_height,
             expiry_height: created.expiry_height,
@@ -5444,6 +5454,7 @@ fn finalize_presigned_migration_children(
     if super::migration::signed_child_pczt_count(db_path, run_id)? == 0 {
         return Ok(0);
     }
+    let crossing = super::migration::run_crossing(db_path, run_id)?;
     let next_height = u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
         .map_err(|_| "Migration chain tip exceeds u32".to_string())?
         .saturating_add(1);
@@ -5451,7 +5462,8 @@ fn finalize_presigned_migration_children(
         super::migration::legacy_expiry_signed_child_count(db_path, network, run_id, next_height)?;
     if legacy_count > 0 {
         let message = format!(
-            "{legacy_count} migration transaction(s) were signed by an earlier version of Vizor with an outdated expiry. Review and approve a fresh schedule for the remaining Orchard balance."
+            "{legacy_count} migration transaction(s) were signed by an earlier version of Vizor with an outdated expiry. Review and approve a fresh schedule for the remaining {} balance.",
+            crossing.source_name()
         );
         super::migration::retire_run_for_rebuild(db_path, network, run_id, &message)?;
         return Err(message);
@@ -5537,66 +5549,34 @@ fn finalize_presigned_migration_children(
             .iter()
             .find(|note| same_prepared_note_without_nullifier(note, &child.selected_note))
             .ok_or("Prepared migration notes changed before child finalization")?;
-        let Some((anchor_boundary_height, orchard_anchor, orchard_witness)) =
-            (match orchard_anchor_and_witness_for_prepared_note(
-                db_path,
-                network,
-                account_uuid,
-                current_note,
-                child.anchor_boundary_height,
-                timing_policy,
-            ) {
-                Ok(result) => result,
-                Err(e) if is_orchard_witness_not_ready_error(&e) => {
-                    deferred_child_seen = true;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            })
+        let Some(proved) = prove_signed_part(
+            crossing,
+            db_path,
+            network,
+            account_uuid,
+            &child,
+            current_note,
+            timing_policy,
+        )?
         else {
             deferred_child_seen = true;
             continue;
         };
-        let current_note_nullifier_hex = current_note
-            .nullifier_hex
-            .as_deref()
-            .ok_or("Prepared migration note nullifier unavailable")?;
-
-        // Set the real anchor/witness on the base before proving — Orchard
-        // proofs depend on the real anchor. The stored spend-authorization
-        // signatures are anchor-independent (the ZIP-244 spend-auth sighash does
-        // not commit to the anchor), so we apply them directly onto the proofed
-        // base via the compact path instead of re-anchoring a full signed PCZT.
-        let base_pczt = super::pczt::set_orchard_anchor_and_witness(
-            &child.base_pczt,
-            orchard_anchor,
-            &orchard_witness,
-            current_note_nullifier_hex,
-        )?;
-        log::debug!(
-            "migration: proving child {}/{} for run {}",
-            child_index + 1,
-            signed_child_count,
-            run_id,
-        );
-        let pczt_with_proofs = super::pczt::add_proofs_to_pczt(&base_pczt, None, None)?;
-        let extracted =
-            super::pczt::apply_sigs_and_extract(&pczt_with_proofs, &child.sigs, None, None)?;
         log::debug!(
             "migration: proved child {}/{} for run {} as {} from {}:{}",
             child_index + 1,
             signed_child_count,
             run_id,
-            extracted.txid,
+            proved.txid,
             current_note.txid_hex,
             current_note.output_index,
         );
         let pending_insert = super::migration::PendingMigrationTxInsert {
             part_index: child.child_index,
-            txid_hex: extracted.txid.to_string(),
-            raw_tx: extracted.raw_tx,
+            txid_hex: proved.txid.to_string(),
+            raw_tx: proved.raw_tx,
             target_height: child.target_height,
-            anchor_boundary_height: Some(anchor_boundary_height),
+            anchor_boundary_height: Some(proved.anchor_boundary_height),
             expiry_height: child.expiry_height,
             scheduled_height: child.scheduled_height,
             value_zatoshi: child.value_zatoshi,
@@ -6333,8 +6313,9 @@ async fn broadcast_due_scheduled_migration_txs(
                 } else {
                     "was rejected by the network"
                 };
+                let source = super::migration::run_crossing(db_path, run_id)?.source_name();
                 let rebuild_message = format!(
-                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
+                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining {source} balance. Error: {e}",
                     pending.txid_hex
                 );
                 super::migration::retire_run_for_rebuild(

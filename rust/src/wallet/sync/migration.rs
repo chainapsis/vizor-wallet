@@ -144,6 +144,9 @@ const TERMINAL_PHASES_SQL: &str =
 
 include!("migration/denomination_policy.rs");
 
+/// A note one part of a run moves. It is of the run's source pool; the name
+/// and the version, which is 2 for Orchard, date from when that was always
+/// Orchard.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct PreparedOrchardNoteRef {
     pub txid_hex: String,
@@ -221,7 +224,9 @@ pub(crate) struct SignedMigrationPcztInsert {
     /// The produced spend-authorization signatures for this child, persisted in
     /// place of a full signed PCZT (the "signatures-only" round-trip). Stored
     /// encrypted as a compact blob; the wallet re-applies them onto the
-    /// re-proofed base at finalization time.
+    /// re-proofed base at finalization time. The type holds only Orchard and
+    /// Ironwood signatures. A source it cannot hold keeps its signatures in
+    /// `base_pczt` and leaves this empty.
     pub sigs: Vec<pczt::roles::signer::SpendAuthSignature>,
     pub target_height: u32,
     pub anchor_boundary_height: Option<u32>,
@@ -921,6 +926,7 @@ pub(crate) struct ReadOnlyMigrationPreparationSnapshot {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ReadOnlyMigrationProofSnapshot {
+    pub crossing: PoolCrossing,
     pub next_proof_height: Option<u32>,
     pub timing_policy: MigrationTimingPolicy,
 }
@@ -1033,6 +1039,7 @@ pub(crate) fn migration_proof_snapshot_read_only(
         _ => return Ok(None),
     };
     Ok(Some(ReadOnlyMigrationProofSnapshot {
+        crossing: run_crossing_with_conn(&conn, expected_run_id)?,
         next_proof_height,
         timing_policy: MigrationTimingPolicy::from_str(&timing_policy)?,
     }))
@@ -1057,6 +1064,20 @@ pub(crate) fn migration_reserves_orchard_inputs(
     tx.commit()
         .map_err(|e| format!("Close migration reservation snapshot: {e}"))?;
     Ok(reserved)
+}
+
+/// Whether a run that ended by mistake still has to resume, over any crossing.
+/// It takes the account's place back, so nothing may start before it.
+pub(crate) fn migration_recovery_is_pending(
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+) -> Result<bool, String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    if !table_exists(&conn, RUNS_TABLE)? {
+        return Ok(false);
+    }
+    Ok(latest_idempotent_broadcast_failure(&conn, account_uuid, network)?.is_some())
 }
 
 fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
@@ -1963,6 +1984,7 @@ pub(crate) fn prepared_notes_for_run(
         .map_err(|e| format!("Read prepared notes: {e}"))
 }
 
+/// The notes of Orchard runs whose tree checkpoints must outlive pruning.
 pub(crate) fn prepared_anchor_retention_candidates(
     db_path: &str,
     network: WalletNetwork,
@@ -1979,6 +2001,7 @@ pub(crate) fn prepared_anchor_retention_candidates(
              WHERE r.network = ?1
                AND r.phase IN (?2, ?3, ?4, ?5, ?6, ?7)
                AND p.note_version = 2
+               AND r.crossing = ?8
              ORDER BY r.account_uuid, p.txid_hex, p.output_index"
         ))
         .map_err(|e| format!("Prepare migration anchor retention query: {e}"))?;
@@ -1996,6 +2019,7 @@ pub(crate) fn prepared_anchor_retention_candidates(
                 PHASE_BROADCASTING,
                 PHASE_FAILED_RECOVERABLE,
                 PHASE_PAUSED,
+                PoolCrossing::OrchardToIronwood.as_str(),
             ],
             |row| {
                 Ok((
@@ -5006,10 +5030,11 @@ pub(crate) fn noncanonical_unconfirmed_fee_count(
             Ok((row.get::<_, u32>(0)?, row.get::<_, u64>(1)?))
         })
         .map_err(|e| format!("Query migration fee policies: {e}"))?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
     let mut count = 0;
     for row in rows {
         let (target, fee) = row.map_err(|e| format!("Read migration fee policy: {e}"))?;
-        if !super::send::stored_migration_fee_is_supported(network, target, fee)? {
+        if !super::send::saved_part_fee_is_supported(crossing, network, target, fee)? {
             count += 1;
         }
     }
@@ -5027,9 +5052,10 @@ pub(crate) fn resigning_parts_with_changed_fee_count(
     let target = chain_tip_height
         .checked_add(1)
         .ok_or("Migration target height overflow")?;
-    let new_fee = super::send::canonical_migration_fee_zatoshi(network, target)?;
     let mut conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
+    let new_fee = super::send::part_fee_zatoshi(crossing, network, target)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("Begin migration replacement fee check: {e}"))?;
@@ -5078,9 +5104,11 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
 ) -> Result<Vec<PreparedOrchardNoteRef>, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
+    let tables = super::migration_wallet_ops::received_note_tables(crossing)?;
     if !table_exists(&conn, "transactions")?
-        || !table_exists(&conn, "orchard_received_notes")?
-        || !table_exists(&conn, "orchard_received_note_spends")?
+        || !table_exists(&conn, tables.received)?
+        || !table_exists(&conn, tables.spends)?
     {
         return Ok(Vec::new());
     }
@@ -5116,29 +5144,13 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
         let expected_spend_txids = txid_blob_variants(&expected_spend_txid)?;
         let mut mined_spend_exists = false;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            let mut spend_stmt = conn
-                .prepare_cached(
-                    "SELECT spend_tx.txid
-                     FROM orchard_received_notes note
-                     INNER JOIN transactions source_tx
-                         ON source_tx.id_tx = note.transaction_id
-                     INNER JOIN orchard_received_note_spends spend
-                         ON spend.orchard_received_note_id = note.id
-                     INNER JOIN transactions spend_tx
-                         ON spend_tx.id_tx = spend.transaction_id
-                     WHERE source_tx.txid = ?1
-                       AND note.action_index = ?2
-                       AND note.value = ?3
-                       AND spend_tx.mined_height IS NOT NULL",
-                )
-                .map_err(|e| format!("Prepare scheduled migration input spend query: {e}"))?;
-            let mined_spend_txids = spend_stmt
-                .query_map(params![txid_blob, output_index, value_zatoshi], |row| {
-                    row.get::<_, Vec<u8>>(0)
-                })
-                .map_err(|e| format!("Check scheduled migration input spend: {e}"))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("Read scheduled migration input spend: {e}"))?;
+            let mined_spend_txids = super::migration_wallet_ops::mined_spends_of_note(
+                &conn,
+                crossing,
+                &txid_blob,
+                output_index,
+                value_zatoshi,
+            )?;
             mined_spend_exists = mined_spend_txids
                 .iter()
                 .any(|spend_txid| !expected_spend_txids.contains(spend_txid));
@@ -8612,8 +8624,10 @@ fn confirmed_prepared_denomination_notes(
     conn: &rusqlite::Connection,
     run_id: &str,
 ) -> Result<Option<Vec<(String, u32, String, u32)>>, String> {
+    let crossing = run_crossing_with_conn(conn, run_id)?;
+    let tables = super::migration_wallet_ops::received_note_tables(crossing)?;
     if !table_exists(conn, "transactions")?
-        || !table_exists(conn, "orchard_received_notes")?
+        || !table_exists(conn, tables.received)?
         || !table_exists(conn, PREPARED_NOTES_TABLE)?
     {
         return Ok(None);
@@ -8647,23 +8661,14 @@ fn confirmed_prepared_denomination_notes(
     for (txid_hex, output_index, value_zatoshi, note_version) in notes {
         let mut spendable_metadata = None;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            spendable_metadata = conn
-                .query_row(
-                    "SELECT lower(hex(n.nf)), t.mined_height
-                     FROM orchard_received_notes n
-                     INNER JOIN transactions t ON t.id_tx = n.transaction_id
-                     WHERE t.txid = ?1
-                       AND t.mined_height IS NOT NULL
-                       AND n.action_index = ?2
-                       AND n.value = ?3
-                       AND n.note_version = ?4
-                       AND n.nf IS NOT NULL
-                       AND n.commitment_tree_position IS NOT NULL",
-                    params![txid_blob, output_index, value_zatoshi, note_version],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)),
-                )
-                .optional()
-                .map_err(|e| format!("Read prepared denomination note confirmation: {e}"))?;
+            spendable_metadata = super::migration_wallet_ops::spend_metadata_of_note(
+                conn,
+                crossing,
+                &txid_blob,
+                output_index,
+                value_zatoshi,
+                note_version,
+            )?;
             if spendable_metadata.is_some() {
                 break;
             }

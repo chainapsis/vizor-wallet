@@ -862,3 +862,112 @@ fn orchard_witness_is_available_for_prepared_note(
     }
     Ok(false)
 }
+
+fn prepare_orchard_software_run(
+    request: SoftwareRunRequest<'_>,
+) -> Result<Option<PreparedSoftwareMigrationRun>, String> {
+    let SoftwareRunRequest {
+        db_path,
+        network,
+        account_uuid,
+        seed,
+        draft_run,
+        schedule,
+        preparation_timing_policy,
+        migration_timing_policy,
+    } = request;
+    ensure_first_part_precedes_upgrade_hold(
+        db_path,
+        network,
+        account_uuid,
+        preparation_timing_policy,
+        schedule,
+    )?;
+    let target_values_zatoshi = migration_target_values_for_request(draft_run, Some(schedule))?;
+    with_wallet_db_write_lock("send.migration.create_denominations", move || {
+        prepare_software_migration_run(
+            db_path,
+            network,
+            account_uuid,
+            seed,
+            schedule,
+            target_values_zatoshi.as_deref(),
+            preparation_timing_policy,
+            migration_timing_policy,
+        )
+    })
+}
+
+fn sign_and_prove_orchard_part(
+    part: &CreatedMigrationPczt,
+    usk: &UnifiedSpendingKey,
+) -> Result<ResignedMigrationPart, String> {
+    let signed_pczt = sign_orchard_migration_pczt_with_usk(
+        &part.base_pczt,
+        &part.orchard_spend_action_indices,
+        usk,
+    )?;
+    let sigs = super::pczt::extract_required_compact_sigs_from_signed_pczt(
+        &part.base_pczt,
+        &signed_pczt,
+    )?;
+    super::pczt::preflight_orchard_spend_auth_signatures(&part.base_pczt, &sigs)?;
+    let proofed = super::pczt::add_proofs_to_pczt(&part.base_pczt, None, None)?;
+    let extracted = super::pczt::apply_sigs_and_extract(&proofed, &sigs, None, None)?;
+    Ok(ResignedMigrationPart {
+        base_pczt: part.base_pczt.clone(),
+        sigs,
+        txid: extracted.txid,
+        raw_tx: extracted.raw_tx,
+    })
+}
+
+fn prove_signed_orchard_part(
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    part: &super::migration::SignedMigrationPczt,
+    current_note: &super::migration::PreparedOrchardNoteRef,
+    timing_policy: super::migration::MigrationTimingPolicy,
+) -> Result<Option<ProvedMigrationPart>, String> {
+    let Some((anchor_boundary_height, orchard_anchor, orchard_witness)) =
+        (match orchard_anchor_and_witness_for_prepared_note(
+            db_path,
+            network,
+            account_uuid,
+            current_note,
+            part.anchor_boundary_height,
+            timing_policy,
+        ) {
+            Ok(result) => result,
+            Err(e) if is_orchard_witness_not_ready_error(&e) => return Ok(None),
+            Err(e) => return Err(e),
+        })
+    else {
+        return Ok(None);
+    };
+    let current_note_nullifier_hex = current_note
+        .nullifier_hex
+        .as_deref()
+        .ok_or("Prepared migration note nullifier unavailable")?;
+
+    // Set the real anchor/witness on the base before proving — Orchard
+    // proofs depend on the real anchor. The stored spend-authorization
+    // signatures are anchor-independent (the ZIP-244 spend-auth sighash does
+    // not commit to the anchor), so we apply them directly onto the proofed
+    // base via the compact path instead of re-anchoring a full signed PCZT.
+    let base_pczt = super::pczt::set_orchard_anchor_and_witness(
+        &part.base_pczt,
+        orchard_anchor,
+        &orchard_witness,
+        current_note_nullifier_hex,
+    )?;
+    let pczt_with_proofs = super::pczt::add_proofs_to_pczt(&base_pczt, None, None)?;
+    let extracted =
+        super::pczt::apply_sigs_and_extract(&pczt_with_proofs, &part.sigs, None, None)?;
+    Ok(Some(ProvedMigrationPart {
+        anchor_boundary_height,
+        txid: extracted.txid,
+        raw_tx: extracted.raw_tx,
+    }))
+}
