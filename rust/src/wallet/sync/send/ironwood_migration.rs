@@ -1490,4 +1490,6 @@ include!("ironwood_migration/denomination_split.rs");
 
 include!("ironwood_migration/plan_child.rs");
 
+include!("ironwood_migration/source_pools.rs");
+
 include!("ironwood_migration/orchard_source.rs");

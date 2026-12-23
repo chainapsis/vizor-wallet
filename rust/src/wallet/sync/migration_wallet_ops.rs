@@ -5,10 +5,11 @@
 //! state owned by `librustzcash`: spendable notes, locks, anchors, witnesses,
 //! and transaction storage. New wallet interactions belong here and must use
 //! public wallet APIs. A few legacy confirmation/reorg inspection queries still
-//! exist in `migration.rs` where the current generic API does not expose the
-//! spender linkage or checkpoint detail they require; those are compatibility
-//! debt, not a pattern to extend.
+//! exist here and in `migration.rs` where the current generic API does not
+//! expose the spender linkage or checkpoint detail they require; those are
+//! compatibility debt, not a pattern to extend.
 
+use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
@@ -28,7 +29,7 @@ use zcash_protocol::{consensus::BlockHeight, PoolType, ShieldedPool};
 
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
 
-use super::{open_wallet_db, WalletDatabase};
+use super::{open_wallet_db, pool_crossing::PoolCrossing, WalletDatabase};
 
 pub(super) type OrchardReceivedNote = ReceivedNote<ReceivedNoteId, orchard::Note>;
 
@@ -49,6 +50,93 @@ pub(super) fn select_spendable_orchard_v2_notes(
                 .collect()
         })
         .map_err(|e| format!("Failed to select Orchard notes: {e}"))
+}
+
+/// The wallet's tables for the notes of a run's source pool.
+pub(super) struct ReceivedNoteTables {
+    pub received: &'static str,
+    pub spends: &'static str,
+}
+
+pub(super) fn received_note_tables(crossing: PoolCrossing) -> Result<ReceivedNoteTables, String> {
+    match crossing {
+        PoolCrossing::OrchardToIronwood => Ok(ReceivedNoteTables {
+            received: "orchard_received_notes",
+            spends: "orchard_received_note_spends",
+        }),
+        PoolCrossing::SaplingToIronwood => Err(crossing.no_scheduled_run()),
+    }
+}
+
+/// The nullifier and mined height of a source note, once the wallet knows
+/// enough to spend it.
+pub(super) fn spend_metadata_of_note(
+    conn: &rusqlite::Connection,
+    crossing: PoolCrossing,
+    txid: &[u8],
+    output_index: u32,
+    value_zatoshi: u64,
+    note_version: u8,
+) -> Result<Option<(String, u32)>, String> {
+    match crossing {
+        PoolCrossing::OrchardToIronwood => conn
+            .query_row(
+                "SELECT lower(hex(n.nf)), t.mined_height
+                 FROM orchard_received_notes n
+                 INNER JOIN transactions t ON t.id_tx = n.transaction_id
+                 WHERE t.txid = ?1
+                   AND t.mined_height IS NOT NULL
+                   AND n.action_index = ?2
+                   AND n.value = ?3
+                   AND n.note_version = ?4
+                   AND n.nf IS NOT NULL
+                   AND n.commitment_tree_position IS NOT NULL",
+                params![txid, output_index, value_zatoshi, note_version],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("Read prepared denomination note confirmation: {e}")),
+        PoolCrossing::SaplingToIronwood => Err(crossing.no_scheduled_run()),
+    }
+}
+
+/// Txids of the mined transactions that spent a source note.
+pub(super) fn mined_spends_of_note(
+    conn: &rusqlite::Connection,
+    crossing: PoolCrossing,
+    txid: &[u8],
+    output_index: u32,
+    value_zatoshi: u64,
+) -> Result<Vec<Vec<u8>>, String> {
+    match crossing {
+        PoolCrossing::OrchardToIronwood => {
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT spend_tx.txid
+                     FROM orchard_received_notes note
+                     INNER JOIN transactions source_tx
+                         ON source_tx.id_tx = note.transaction_id
+                     INNER JOIN orchard_received_note_spends spend
+                         ON spend.orchard_received_note_id = note.id
+                     INNER JOIN transactions spend_tx
+                         ON spend_tx.id_tx = spend.transaction_id
+                     WHERE source_tx.txid = ?1
+                       AND note.action_index = ?2
+                       AND note.value = ?3
+                       AND spend_tx.mined_height IS NOT NULL",
+                )
+                .map_err(|e| format!("Prepare scheduled migration input spend query: {e}"))?;
+            let txids = stmt
+                .query_map(params![txid, output_index, value_zatoshi], |row| {
+                    row.get::<_, Vec<u8>>(0)
+                })
+                .map_err(|e| format!("Check scheduled migration input spend: {e}"))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("Read scheduled migration input spend: {e}"))?;
+            Ok(txids)
+        }
+        PoolCrossing::SaplingToIronwood => Err(crossing.no_scheduled_run()),
+    }
 }
 
 /// Derives the stable owner token used for all wallet-level note locks held by

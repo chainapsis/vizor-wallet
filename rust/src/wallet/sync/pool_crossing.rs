@@ -45,6 +45,14 @@ impl PoolCrossing {
         }
     }
 
+    /// The source pool as messages name it.
+    pub(crate) const fn source_name(self) -> &'static str {
+        match self {
+            Self::OrchardToIronwood => "Orchard",
+            Self::SaplingToIronwood => "Sapling",
+        }
+    }
+
     /// Whether a scheduled run first splits its notes into the amounts it
     /// moves. Without that stage it moves the notes as they are.
     pub(crate) const fn has_preparation_stage(self) -> bool {

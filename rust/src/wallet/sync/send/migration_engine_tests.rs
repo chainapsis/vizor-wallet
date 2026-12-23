@@ -452,6 +452,39 @@ impl Wallet {
         .unwrap()
     }
 
+    /// A run over `crossing` that moves output 0 of the funding transaction,
+    /// worth `value`, as it is.
+    fn start_unprepared_run(&self, crossing: PoolCrossing, value: u64) -> String {
+        migration::create_run(
+            crossing,
+            &self.db_path,
+            &self.account,
+            NET,
+            &migration::DenominationPlan {
+                migration_outputs: vec![100_000],
+                orchard_change: None,
+                split_fee_zatoshi: 0,
+                migration_fee_zatoshi: CHILD_FEE,
+                total_input_zatoshi: value,
+                total_migratable_zatoshi: 100_000,
+            },
+            &[migration::PreparedOrchardNoteRef {
+                txid_hex: funding_txid_hex(),
+                output_index: 0,
+                value_zatoshi: value,
+                note_version: 2,
+                nullifier_hex: None,
+            }],
+            Vec::new(),
+            Vec::new(),
+            None,
+            migration::PreparationTimingPolicy::Immediate,
+            PASSWORD,
+            SALT,
+        )
+        .unwrap()
+    }
+
     /// The run's proved transactions that wait for their height, as the iOS
     /// outbox receives them.
     fn scheduled(&self, run_id: &str) -> Vec<Vec<u8>> {
@@ -925,34 +958,7 @@ fn a_run_holds_only_notes_of_its_source_pool() {
             orchard: &[value],
             ironwood: &[value],
         });
-        let run_id = migration::create_run(
-            crossing,
-            &wallet.db_path,
-            &wallet.account,
-            NET,
-            &migration::DenominationPlan {
-                migration_outputs: vec![100_000],
-                orchard_change: None,
-                split_fee_zatoshi: 0,
-                migration_fee_zatoshi: CHILD_FEE,
-                total_input_zatoshi: value,
-                total_migratable_zatoshi: 100_000,
-            },
-            &[migration::PreparedOrchardNoteRef {
-                txid_hex: funding_txid_hex(),
-                output_index: 0,
-                value_zatoshi: value,
-                note_version: 2,
-                nullifier_hex: None,
-            }],
-            Vec::new(),
-            Vec::new(),
-            None,
-            migration::PreparationTimingPolicy::Immediate,
-            PASSWORD,
-            SALT,
-        )
-        .unwrap();
+        let run_id = wallet.start_unprepared_run(crossing, value);
 
         let held = |pool: ShieldedPool| pool == crossing.source();
         for pool in POOLS {
@@ -1031,4 +1037,54 @@ fn a_run_holds_only_notes_of_its_source_pool() {
                 .is_empty()
         );
     }
+}
+
+/// A crossing without a preparation stage goes straight to its parts, and a
+/// sync leaves its run alone even in a build that cannot prove them yet.
+#[tokio::test]
+async fn a_run_without_a_preparation_stage_skips_the_split() {
+    let value = 100_000 + CHILD_FEE;
+    let mut wallet = wallet(Funds {
+        sapling: &[value],
+        orchard: &[value],
+        ..Default::default()
+    });
+    let run_id = wallet.start_unprepared_run(PoolCrossing::SaplingToIronwood, value);
+    let run = migration::active_migration_run(&wallet.db_path, &wallet.account, NET)
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.run_id, run_id);
+    let advance = advance_staged_denomination_run(
+        &wallet.db_path,
+        "http://127.0.0.1:1",
+        NET,
+        &wallet.account,
+        &run,
+        PASSWORD,
+        SALT,
+        MigrationBroadcastPolicy::FOREGROUND,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(advance, StagedDenominationAdvance::Ready));
+
+    let locks = wallet.locks(ShieldedPool::Sapling);
+    assert_eq!(locks.len(), 1);
+    wallet.mine(&[]);
+    assert_eq!(wallet.locks(ShieldedPool::Sapling), locks);
+    assert_eq!(
+        migration::run_phase(&wallet.db_path, &run_id).unwrap(),
+        migration::PHASE_READY_TO_MIGRATE
+    );
+    assert_eq!(
+        migration_anchor_retention_required(&wallet.db_path, NET),
+        Ok(false)
+    );
+
+    // Orchard funds stay free to spend and to plan with.
+    assert_eq!(
+        migration::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
+        Ok(false)
+    );
+    assert_eq!(wallet.status().active_run_id, None);
 }

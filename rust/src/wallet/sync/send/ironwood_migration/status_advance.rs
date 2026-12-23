@@ -145,6 +145,9 @@ async fn advance_staged_denomination_run(
     pending_salt_base64: &str,
     policy: MigrationBroadcastPolicy<'_>,
 ) -> Result<StagedDenominationAdvance, String> {
+    if !super::migration::run_crossing(db_path, &run.run_id)?.has_preparation_stage() {
+        return Ok(StagedDenominationAdvance::Ready);
+    }
     let stages = reconcile_mined_denomination_stages(
         db_path,
         &run.run_id,
