@@ -11951,7 +11951,7 @@
   "@receiveTransparentAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the transparent address could not be read; a technical details line follows."
   },
-  "saplingMigrationBody": "Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon. You'll review the migration plan before any funds move.",
+  "saplingMigrationBody": "Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You'll review the migration plan before any funds move.",
   "@saplingMigrationBody": {
     "description": "[security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.",
     "placeholders": {
@@ -13115,6 +13115,10 @@
         "description": "Name of the matching account, or of the saved contact for that address."
       }
     }
+  },
+  "sendRecipientSaplingClosed": "Sapling addresses can't receive new funds",
+  "@sendRecipientSaplingClosed": {
+    "description": "Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name."
   },
   "sendRecipientUnreadableRequestLink": "This request link couldn't be read",
   "@sendRecipientUnreadableRequestLink": {

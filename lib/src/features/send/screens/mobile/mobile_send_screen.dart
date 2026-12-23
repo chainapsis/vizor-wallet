@@ -1352,6 +1352,7 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
                 ref.read(bonsaiHardwareEnabledProvider),
                 networkName: ref.read(rpcEndpointProvider).networkName,
               )),
+      saplingClosed: ref.read(postQuantumActiveProvider),
     );
   }
 

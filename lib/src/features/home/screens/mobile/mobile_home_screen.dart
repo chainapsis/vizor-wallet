@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
+import '../../../migration/models/pool_crossing.dart';
 import '../../../migration/widgets/pool_migration_home_cta.dart';
 import '../../widgets/post_quantum_home.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
@@ -969,7 +970,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final hasBalance =
         shieldedBalance > BigInt.zero ||
         (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
-        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero ||
+        PoolCrossing.holdsFunds(sync);
     final sendFromVault = homeSendsFromVault(ref, sync);
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
@@ -1162,7 +1164,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: AppSpacing.sm),
-                  if (hasBalance || !sync.hasDisplayBalance)
+                  if (hasBalance ||
+                      poolMigrationCtas.isNotEmpty ||
+                      !sync.hasDisplayBalance)
                     _BalanceActions(
                       secondaryTint: secondaryTint,
                       onSend: sendDisabled

@@ -192,6 +192,19 @@ void main() {
     expect(offer(), isNotNull);
   });
 
+  test('offers nothing on a balance restored from the last run', () async {
+    await launch(
+      SyncState(
+        accountUuid: _software,
+        hasCachedBalance: true,
+        isSyncComplete: true,
+        saplingBalance: BigInt.from(300),
+      ),
+    );
+    expect(offer(), isNull);
+    expect(service.reads, 0);
+  });
+
   test('withdraws the offer once the pool is empty, even mid-sync', () async {
     await launch(_state(spendable: 300));
     sync.emit(_state(syncing: true, complete: false));

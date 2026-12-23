@@ -9330,7 +9330,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String saplingMigrationBody(String amount) {
-    return 'Your $amount is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon. You\'ll review the migration plan before any funds move.';
+    return 'Your $amount is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.';
   }
 
   @override
@@ -10319,6 +10319,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name (you)';
   }
+
+  @override
+  String get sendRecipientSaplingClosed =>
+      'Sapling addresses can\'t receive new funds';
 
   @override
   String get sendRecipientUnreadableRequestLink =>

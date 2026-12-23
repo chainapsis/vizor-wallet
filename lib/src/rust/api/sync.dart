@@ -4736,13 +4736,15 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// Sum of spendable shielded balances. Use this for "available to send".
+  /// Sum of the shielded balances an ordinary send can spend. Use this for
+  /// "available to send".
   final BigInt spendable;
 
-  /// Sum of owner-locked balances across all pools.
+  /// Sum of owner-locked balances. Like `spendable` and `total`, without
+  /// Sapling, which only a pool migration spends and shows.
   final BigInt locked;
 
-  /// Sum of spendable + locked + pending balances across all pools.
+  /// Sum of spendable + locked + pending balances, transparent included.
   final BigInt total;
 
   /// The pending value that waits only on confirmations, by pool and

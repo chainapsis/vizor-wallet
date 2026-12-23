@@ -163,9 +163,13 @@ class CachedWalletBalance {
         pendingSpendableTipHeight: 0,
         valuePendingSpendability: amount('valuePendingSpendability'),
         uneconomicValue: amount('uneconomicValue'),
-        spendable: amount('spendable'),
+        // Summed again: a payload saved by an older build counts Sapling here.
+        spendable: amount('orchard') + amount('ironwood'),
         locked: amount('locked'),
-        total: amount('total'),
+        total: [
+          for (final pool in const ['transparent', 'orchard', 'ironwood'])
+            amount(pool) + amount('${pool}Locked') + amount('${pool}Pending'),
+        ].reduce((sum, pool) => sum + pool),
       );
       return CachedWalletBalance(
         balance,

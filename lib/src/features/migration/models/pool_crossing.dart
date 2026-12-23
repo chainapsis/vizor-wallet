@@ -110,6 +110,13 @@ enum PoolCrossing {
     saplingToIronwood => sync.saplingPendingBalance,
   };
 
+  /// Whether [sync]'s account holds funds in a closing pool. Its shown balance
+  /// can be zero then, but it is not a wallet waiting for its first ZEC.
+  static bool holdsFunds(SyncState sync) => values.any(
+    (crossing) =>
+        crossing.spendable(sync) + crossing.pending(sync) > BigInt.zero,
+  );
+
   /// Whether [transaction] is one of this crossing's moves.
   bool matches(rust_sync.TransactionInfo transaction) =>
       transaction.txKind == 'migration' &&

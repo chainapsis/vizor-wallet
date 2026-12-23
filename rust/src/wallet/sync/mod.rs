@@ -589,6 +589,8 @@ pub fn validate_address(
         {
             "quantum_safe"
         }
+        // Payable only into Sapling, like a bare Sapling address.
+        Address::Unified(ref a) if !a.has_orchard() && a.has_sapling() => "sapling",
         Address::Unified(_) => "unified",
         Address::Sapling(_) => "sapling",
         Address::Transparent(_) => "transparent",
@@ -1327,6 +1329,35 @@ mod tests {
     /// Sapling addresses are the one shielded kind with no regtest tolerance
     /// either: the vector is derived, not hard-coded, so it stays valid if the
     /// encoding crate changes its own test data.
+    #[test]
+    fn a_unified_address_without_an_orchard_receiver_is_a_sapling_one() {
+        use zcash_keys::{address::UnifiedAddress, keys::UnifiedSpendingKey};
+
+        let ufvk =
+            UnifiedSpendingKey::from_seed(&WalletNetwork::Main, &[7; 32], zip32::AccountId::ZERO)
+                .unwrap()
+                .to_unified_full_viewing_key();
+        let sapling = Some(ufvk.sapling().unwrap().default_address().1);
+        let orchard = Some(
+            ufvk.orchard()
+                .unwrap()
+                .address_at(0u32, orchard::keys::Scope::External),
+        );
+        let p2pkh = Some(transparent::address::TransparentAddress::PublicKeyHash(
+            [7; 20],
+        ));
+        for (orchard, transparent, kind) in [
+            (None, None, "sapling"),
+            (None, p2pkh, "sapling"),
+            (orchard, None, "unified"),
+        ] {
+            let address = UnifiedAddress::from_receivers(orchard, sapling, transparent, None, None)
+                .unwrap()
+                .encode(&WalletNetwork::Main);
+            assert_valid(&address, WalletNetwork::Main, kind);
+        }
+    }
+
     #[test]
     fn validate_address_classifies_sapling_addresses_per_network() {
         use zcash_address::ToAddress;

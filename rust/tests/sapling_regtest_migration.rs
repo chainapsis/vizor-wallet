@@ -1,5 +1,5 @@
 //! Moves Sapling funds to Ironwood on a real chain, before and after the
-//! Sapling pool is frozen.
+//! Sapling pool is frozen, and sends around what is left in it.
 //!
 //! `scripts/sapling-regtest/run-rust-test.sh` starts the chain and runs this.
 //! NU8 stops new value from entering Sapling, so the wallet is funded before
@@ -193,7 +193,51 @@ impl<'a> Wallet<'a> {
         .unwrap_or_else(|e| panic!("execute the move: {}", e.message))
     }
 
+    fn send_max(&self) -> sync::SendMaxEstimateResult {
+        sync::estimate_send_max(
+            self.db.clone(),
+            NETWORK.into(),
+            self.account.clone(),
+            send_recipient(),
+            None,
+            Some("shielded_only".into()),
+        )
+        .unwrap_or_else(|e| panic!("estimate Max: {}", e.message))
+    }
+
+    /// An ordinary send. It never gets the Sapling parameters.
+    fn send(&self, amount: u64) -> Result<sync::ExecuteProposalResult, String> {
+        self.flow.set(self.flow.get() + 1);
+        let flow = format!("send-{}", self.flow.get());
+        let proposal = sync::propose_send(
+            self.db.clone(),
+            NETWORK.into(),
+            self.account.clone(),
+            flow.clone(),
+            send_recipient(),
+            amount,
+            None,
+            Some("shielded_only".into()),
+        )
+        .map_err(|e| e.message)?;
+        assert!(!proposal.needs_sapling_params);
+        sync::execute_proposal(
+            self.db.clone(),
+            self.chain.lwd_url.clone(),
+            proposal.proposal_id,
+            flow,
+            self.mnemonic.clone().into_bytes(),
+            None,
+            None,
+        )
+        .map_err(|e| e.message)
+    }
+
     fn moves(&self) -> Vec<sync::TransactionInfo> {
+        self.history("migration")
+    }
+
+    fn history(&self, kind: &str) -> Vec<sync::TransactionInfo> {
         sync::get_transaction_history(
             self.db.clone(),
             NETWORK.into(),
@@ -202,9 +246,13 @@ impl<'a> Wallet<'a> {
         )
         .unwrap()
         .into_iter()
-        .filter(|row| row.tx_kind == "migration")
+        .filter(|row| row.tx_kind == kind)
         .collect()
     }
+}
+
+fn send_recipient() -> String {
+    ZcashAddress::from_transparent_p2pkh(NetworkType::Regtest, [9; 20]).encode()
 }
 
 #[test]
@@ -227,7 +275,11 @@ fn sapling_moves_to_ironwood_until_the_pool_freezes() {
     wallet.sync();
     let funded = wallet.balance().sapling;
     assert!(funded > 0, "coinbases reached the wallet's Sapling pool");
-    assert_eq!(wallet.balance().ironwood, 0);
+    let balance = wallet.balance();
+    assert_eq!(
+        (balance.ironwood, balance.spendable, balance.total),
+        (0, 0, 0)
+    );
 
     // Before the freeze: the first batch is accepted, mined and recorded.
     let plan = wallet.plan();
@@ -248,6 +300,12 @@ fn sapling_moves_to_ironwood_until_the_pool_freezes() {
         (balance.ironwood, balance.sapling),
         (moved, last.input_zatoshi)
     );
+    // A send can use what has moved and nothing of the rest.
+    assert_eq!((balance.spendable, balance.total), (moved, moved));
+    let max = wallet.send_max();
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, moved);
+    let short = wallet.send(max.amount_zatoshi + 1).err().unwrap();
+    assert!(short.contains("Insufficient"), "{short}");
     let rows = wallet.moves();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].migration_source_pool.as_deref(), Some("sapling"));
@@ -278,6 +336,11 @@ fn sapling_moves_to_ironwood_until_the_pool_freezes() {
     assert_eq!(refused.frozen_pool.as_deref(), Some("sapling"));
     assert!(wallet.plan().is_empty(), "the refused move holds its note");
 
+    // The same node still takes an ordinary send.
+    let amount = max.amount_zatoshi / 2;
+    let sent = wallet.send(amount).unwrap();
+    assert_eq!(sent.status, "broadcasted", "{:?}", sent.message);
+
     // It expires unmined and the note is spendable again.
     let expiry = freeze + 120;
     chain.mine_to(expiry + 1);
@@ -288,6 +351,11 @@ fn sapling_moves_to_ironwood_until_the_pool_freezes() {
         .filter(|row| row.expired_unmined)
         .collect();
     assert_eq!(expired.len(), 1);
-    assert_eq!(wallet.balance().sapling, last.input_zatoshi);
+    let balance = wallet.balance();
+    assert_eq!(balance.sapling, last.input_zatoshi);
+    let sends = wallet.history("sent");
+    assert_eq!(sends.len(), 1);
+    assert!(sends[0].mined_height >= freeze);
+    assert_eq!(balance.spendable, moved - amount - sends[0].fee);
     assert_eq!(wallet.plan().len(), 1);
 }

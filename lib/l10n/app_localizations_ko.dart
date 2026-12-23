@@ -9200,7 +9200,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String saplingMigrationBody(String amount) {
-    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 새 자‍금‍은 이‍미 받‍을 수 없‍고, 출‍금‍도 곧 중‍단‍될 수 있‍어‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 새 자‍금‍은 이‍미 받‍을 수 없‍고, 출‍금‍도 곧 중‍단‍될 수 있‍어 잔‍액‍에‍는 포‍함‍하‍지 않‍아‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
   }
 
   @override
@@ -10060,6 +10060,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name (나)';
   }
+
+  @override
+  String get sendRecipientSaplingClosed =>
+      'Sapling 주‍소‍로‍는 새 자‍금‍을 보‍낼 수 없‍어‍요';
 
   @override
   String get sendRecipientUnreadableRequestLink => '이 요‍청 링‍크‍를 읽‍을 수 없‍어‍요';

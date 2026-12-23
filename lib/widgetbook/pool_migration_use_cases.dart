@@ -42,6 +42,9 @@ Widget buildPoolMigrationHomeUseCase(BuildContext context) => _scope();
 Widget buildPoolMigrationHomeBothUseCase(BuildContext context) =>
     _scope(leavesOrchard: true);
 
+Widget buildPoolMigrationHomeSaplingOnlyUseCase(BuildContext context) =>
+    _scope(saplingOnly: true);
+
 Widget buildPoolMigrationHomePausedUseCase(BuildContext context) =>
     _scope(paused: true);
 
@@ -164,10 +167,12 @@ Widget _scope({
   bool paused = false,
   bool blocked = false,
   bool leavesOrchard = false,
+  bool saplingOnly = false,
   Widget? screen,
 }) => buildHomeCaptureScope(
   child: screen == null ? null : _PreviewRouter(child: screen),
   leavesOrchard: leavesOrchard,
+  saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
   overrides: [
     poolMigrationOfferProvider(_crossing).overrideWithValue(
       blocked ? null : PoolMigrationOffer.of(_plan(batches), paused: paused),

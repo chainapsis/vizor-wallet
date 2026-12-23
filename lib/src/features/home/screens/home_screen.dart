@@ -4,6 +4,7 @@ import '../widgets/home_card_inset.dart';
 import '../widgets/home_nu8_background.dart';
 import '../../../providers/post_quantum_activation_provider.dart';
 import '../widgets/home_keystone_address_setup.dart';
+import '../../migration/models/pool_crossing.dart';
 import '../../migration/widgets/pool_migration_home_cta.dart';
 import '../widgets/post_quantum_home.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
@@ -536,7 +537,8 @@ class _HomePaneState extends ConsumerState<_HomePane> {
             ) >
             BigInt.zero ||
         (!widget.showsIronwoodOnlyBalance &&
-            widget.sync.displayTotalBalance > BigInt.zero);
+            widget.sync.displayTotalBalance > BigInt.zero) ||
+        PoolCrossing.holdsFunds(widget.sync);
     final hasVaultBalance =
         (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
     final sendFromVault = homeSendsFromVault(ref, widget.sync);

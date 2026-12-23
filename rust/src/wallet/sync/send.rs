@@ -5103,17 +5103,15 @@ fn select_send_proposal(
     Ok(result)
 }
 
+/// Never Sapling: the pool is closing, so its notes leave only through
+/// [`super::pool_migration`], and no shown balance counts them.
 pub(super) fn ordinary_send_spend_pools(
     orchard_reserved_for_migration: bool,
 ) -> Vec<ShieldedPool> {
     if orchard_reserved_for_migration {
         vec![ShieldedPool::Ironwood]
     } else {
-        vec![
-            ShieldedPool::Sapling,
-            ShieldedPool::Orchard,
-            ShieldedPool::Ironwood,
-        ]
+        vec![ShieldedPool::Orchard, ShieldedPool::Ironwood]
     }
 }
 

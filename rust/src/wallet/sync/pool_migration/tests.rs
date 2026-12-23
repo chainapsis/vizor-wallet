@@ -8,6 +8,7 @@ use sapling_crypto::{
     Rseed,
 };
 use secrecy::{ExposeSecret, SecretVec};
+use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{
         chain::{scan_cached_blocks, BlockSource, ChainState},
@@ -21,7 +22,7 @@ use zcash_client_backend::{
     wallet::OvkPolicy,
 };
 use zcash_client_sqlite::wallet::init::init_wallet_db;
-use zcash_keys::keys::UnifiedSpendingKey;
+use zcash_keys::{address::Address, keys::UnifiedSpendingKey};
 use zcash_note_encryption::Domain;
 use zcash_primitives::{
     block::BlockHash,
@@ -34,7 +35,7 @@ use crate::wallet::{
     network::RuntimeNetwork,
     sync::{
         get_wallet_balance,
-        send::checked_internal_transfer_expiry,
+        send::{checked_internal_transfer_expiry, estimate_send_max, propose_send},
         transactions::{get_transaction_detail, get_transaction_history},
         PROPOSAL_STORE,
     },
@@ -303,6 +304,24 @@ impl Wallet {
     }
 }
 
+/// A move as another device scans it.
+fn compact(tx: &Transaction) -> CompactTx {
+    let sapling = tx.sapling_bundle().unwrap();
+    CompactTx {
+        txid: tx.txid().as_ref().to_vec(),
+        spends: sapling.shielded_spends().iter().map(Into::into).collect(),
+        outputs: sapling.shielded_outputs().iter().map(Into::into).collect(),
+        ironwood_actions: tx
+            .ironwood_bundle()
+            .unwrap()
+            .actions()
+            .iter()
+            .map(Into::into)
+            .collect(),
+        ..Default::default()
+    }
+}
+
 /// A post-NU7 fee: 1,000 zatoshi per Sapling spend (two at least) plus two
 /// Ironwood actions.
 fn fee(note_count: u64) -> u64 {
@@ -446,32 +465,7 @@ fn a_restored_wallet_recognises_a_move_it_only_scanned() {
 
     // The same seed on another device: it never built the transaction.
     let mut restored = wallet(&[1_000_000, 2_000_000], &[], false);
-    let compact = CompactTx {
-        txid: txid.as_ref().to_vec(),
-        spends: tx
-            .sapling_bundle()
-            .unwrap()
-            .shielded_spends()
-            .iter()
-            .map(Into::into)
-            .collect(),
-        outputs: tx
-            .sapling_bundle()
-            .unwrap()
-            .shielded_outputs()
-            .iter()
-            .map(Into::into)
-            .collect(),
-        ironwood_actions: tx
-            .ironwood_bundle()
-            .unwrap()
-            .actions()
-            .iter()
-            .map(Into::into)
-            .collect(),
-        ..Default::default()
-    };
-    restored.scan(TIP + 1, TIP + 5, &[compact]);
+    restored.scan(TIP + 1, TIP + 5, &[compact(&tx)]);
 
     let id = hex::encode(txid.as_ref());
     let rows = get_transaction_history(&restored.db_path, NET, None, &restored.account).unwrap();
@@ -480,4 +474,69 @@ fn a_restored_wallet_recognises_a_move_it_only_scanned() {
     assert_eq!(row.migration_source_pool.as_deref(), Some("sapling"));
     assert_eq!(row.display_amount, 2_996_000);
     assert_eq!(restored.plan(), []);
+}
+
+#[test]
+fn ordinary_sends_and_shown_balances_leave_sapling_out() {
+    let sender = wallet(&[1_000_000, 2_000_000], &[], false);
+    let proposed = sender.propose(3_000_000, 4_000).unwrap();
+    let moved = sender.transaction(sender.execute(proposed.proposal_id));
+
+    // The same notes moved to Ironwood, and one more still in Sapling.
+    let mut wallet = wallet(&[1_000_000, 2_000_000, 5_000_000], &[], false);
+    wallet.scan(TIP + 1, TIP + 5, &[compact(&moved)]);
+    assert_eq!(wallet.plan(), [batch(5_000_000, 1)]);
+
+    let shown = crate::api::sync::get_balance(
+        wallet.db_path.clone(),
+        "regtest".into(),
+        wallet.account.clone(),
+    )
+    .unwrap();
+    assert_eq!((shown.sapling, shown.ironwood), (5_000_000, 2_996_000));
+    assert_eq!((shown.spendable, shown.total), (2_996_000, 2_996_000));
+
+    let to = Address::Transparent(TransparentAddress::PublicKeyHash([9; 20])).encode(&NET);
+    let max = estimate_send_max(&wallet.db_path, NET, &wallet.account, &to, None).unwrap();
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 2_996_000);
+    assert!(!max.needs_sapling_params);
+    let send = |amount| {
+        propose_send(
+            &wallet.db_path,
+            NET,
+            &wallet.account,
+            "send",
+            &to,
+            amount,
+            None,
+        )
+    };
+    let short = send(max.amount_zatoshi + 1).err().unwrap().to_string();
+    assert!(short.contains("Insufficient"), "{short}");
+    assert!(!send(max.amount_zatoshi).unwrap().needs_sapling_params);
+}
+
+/// A payment to a transparent address comes from the vault once no other
+/// spendable shielded funds are left, whatever Sapling still holds.
+#[cfg(feature = "bonsai-regtest")]
+#[test]
+fn sapling_funds_do_not_keep_a_payment_out_of_the_vault() {
+    let wallet = wallet(&[5_000_000], &[], false);
+    let to = Address::Transparent(TransparentAddress::PublicKeyHash([9; 20])).encode(&NET);
+    let routed = || {
+        crate::wallet::sync::bonsai::should_route(&wallet.db_path, NET, &wallet.account, &to)
+            .unwrap()
+    };
+    assert!(!routed());
+
+    let conn = rusqlite::Connection::open(&wallet.db_path).unwrap();
+    conn.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO pq_transparent_transactions(txid,mined_height,raw)
+             VALUES (zeroblob(32),20,x'00');
+         INSERT INTO pq_transparent_receipts(txid,output_index,account_id,scope,key_index,value_zat)
+             SELECT zeroblob(32),0,id,0,0,1000 FROM accounts;",
+    )
+    .unwrap();
+    assert!(routed());
 }

@@ -965,6 +965,20 @@ while an executed denomination preparation waits for confirmations.
 - Post-send: `refreshAfterSend()` for immediate pending TX display
 - Friendly error messages via `_friendlyError()` pattern matching
 
+**Sapling is closing.** Nothing but a pool migration spends or shows it:
+
+- Ordinary sends, Max, fees and Gift Cards take their pools from
+  `ordinary_send_spend_pools`, which leaves Sapling out. Swaps and vault
+  deposits spend Ironwood only.
+- No shown balance counts it: `spendable`, `locked` and `total` from
+  `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
+  the Home banner and the migration screens name Sapling funds.
+- Moving funds out of a closing pool lives in
+  `rust/src/wallet/sync/pool_migration.rs` and, in Dart, behind `PoolCrossing`.
+  It shows through the layouts of the one-step Ironwood migration, so a change
+  there affects both. Another pool is a new `PoolCrossing` value, not new
+  screens.
+
 ### Ledger Device-App Limits
 
 Before changing a Ledger send, Gift Card, shielding, swap, or voting flow, read
