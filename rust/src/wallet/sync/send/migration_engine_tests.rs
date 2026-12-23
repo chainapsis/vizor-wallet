@@ -38,7 +38,12 @@ const SALT: &str = "AQIDBAUGBwgJCgsMDQ4PEA==";
 const CHILD_FEE: u64 = 15_000;
 const ZEC: u64 = 100_000_000;
 /// The transaction every note of the test wallet comes from.
-const FUNDING_TXID: [u8; 32] = [0xC7; 32];
+/// Reads differently in each byte order, so mixing them up loses the locks.
+const FUNDING_TXID: [u8; 32] = {
+    let mut txid = [0xC7; 32];
+    txid[0] = 0x01;
+    txid
+};
 
 struct Blocks(Vec<CompactBlock>);
 
