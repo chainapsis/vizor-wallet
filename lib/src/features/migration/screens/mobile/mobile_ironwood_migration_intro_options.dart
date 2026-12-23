@@ -12,6 +12,10 @@ class _MobileMigrationIntro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final amount = hideIfPrivacyMode(
+      data.amountText,
+      privacyModeEnabled: privacyModeEnabled,
+    );
     return _MobileIronwoodMigrationBackScope(
       onFallback: () => context.go('/home'),
       child: Scaffold(
@@ -40,12 +44,10 @@ class _MobileMigrationIntro extends StatelessWidget {
                   ),
                   child: Column(
                     children: [
-                      SizedBox(
-                        height: 172,
-                        child: _MobilePoolMigrationHero(
-                          data: data,
-                          privacyModeEnabled: privacyModeEnabled,
-                        ),
+                      _MobilePoolMigrationHero(
+                        source: context.l10n.migrationPoolOrchard,
+                        amount: '$amount $kZcashDefaultCurrencyTicker',
+                        profilePictureId: data.profilePictureId,
                       ),
                       const SizedBox(height: 46),
                       SvgPicture.asset(
@@ -68,12 +70,7 @@ class _MobileMigrationIntro extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
-                        context.l10n.migrationMobileIntroBody(
-                          hideIfPrivacyMode(
-                            data.amountText,
-                            privacyModeEnabled: privacyModeEnabled,
-                          ),
-                        ),
+                        context.l10n.migrationMobileIntroBody(amount),
                         textAlign: TextAlign.center,
                         style: AppTypography.bodyMedium.copyWith(
                           color: colors.text.muted,

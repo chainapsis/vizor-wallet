@@ -5287,6 +5287,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard 资金池';
 
   @override
+  String get migrationPoolSapling => 'Sapling 资金池';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
     return '已确认 $confirmed/$target';
   }
@@ -8033,6 +8036,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return '迁移 $from 中的 $amount';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return '$from 中的 $amount 暂时无法迁移';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return '目前 $from 中没有可迁移的资金。';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => '迁移金额会公开';
+
+  @override
+  String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from 似乎已暂停转出。';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return '重试迁移 $from 中的 $amount';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -8586,6 +8630,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveTransparentAddressLoadFailed => '无法加载你的公开地址。请稍后重试。';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get saplingMigrationTagline => '迁移到 Ironwood 即可继续使用。';
+
+  @override
+  String get saplingMigrationTitle => 'Sapling 资金池正在关闭';
 
   @override
   String get secretPassphraseCopy => '复制助记词';

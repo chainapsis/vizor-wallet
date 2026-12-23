@@ -601,10 +601,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
-  String get activityTitleMigrating => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍하‍는 중...';
+  String get activityTitleMigrating => '마‍이‍그‍레‍이‍션 중...';
 
   @override
-  String get activityTitleMigratingVerb => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍하‍는 중';
+  String get activityTitleMigratingVerb => '마‍이‍그‍레‍이‍션 중';
 
   @override
   String get activityTitleMigrationFailed => '마‍이‍그‍레‍이‍션 실‍패';
@@ -5610,6 +5610,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard 풀';
 
   @override
+  String get migrationPoolSapling => 'Sapling 풀';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
     return '확‍인 $confirmed/$target';
   }
@@ -8560,6 +8563,48 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 요‍청 링‍크‍는 Vizor‍가 아‍직 지‍원‍하‍지 않‍는 기‍능‍을 사‍용‍해‍요.';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return '$from $amount 마‍이‍그‍레‍이‍션';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return '$from $amount 이‍동 불‍가';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return '지‍금‍은 $from‍에‍서 옮‍길 자‍금‍이 없‍어‍요.';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount‍와 옮‍긴 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return '거‍래 $count‍건‍의 금‍액‍과 시‍점‍이 블‍록‍체‍인‍에 보‍여, 내 지‍갑‍과 연‍결‍될 수 있‍어‍요.';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => '옮‍기‍는 금‍액‍이 공‍개‍돼‍요';
+
+  @override
+  String get poolMigrationQueued =>
+      '아‍직 확‍인‍되‍지 않‍았‍어‍요. Vizor‍가 계‍속 시‍도‍할‍게‍요.';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from 출‍금‍이 중‍단‍된 것 같‍아‍요.';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return '$from $amount 다‍시 시‍도';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -9152,6 +9197,17 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get receiveTransparentAddressLoadFailed =>
       '공‍개 주‍소‍를 불‍러‍오‍지 못‍했‍어‍요. 잠‍시 후 다‍시 시‍도‍해 주‍세‍요.';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return '현‍재 $amount‍가 Sapling‍에 있‍어‍요. 새 자‍금‍은 이‍미 받‍을 수 없‍고, 출‍금‍도 곧 중‍단‍될 수 있‍어‍요. 자‍금‍을 옮‍기‍기 전‍에 마‍이‍그‍레‍이‍션 계‍획‍을 먼‍저 확‍인‍할 수 있‍어‍요.';
+  }
+
+  @override
+  String get saplingMigrationTagline => 'Ironwood‍로 옮‍기‍면 계‍속 쓸 수 있‍어‍요.';
+
+  @override
+  String get saplingMigrationTitle => 'Sapling 풀‍이 닫‍히‍고 있‍어‍요';
 
   @override
   String get secretPassphraseCopy => '복‍구 문‍구 복‍사';

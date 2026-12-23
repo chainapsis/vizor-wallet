@@ -930,6 +930,9 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                       _reviewArgs.flowKind,
                     ),
                     SendFlowKind.send || SendFlowKind.consolidation => '/send',
+                    SendFlowKind.poolMigration => sendFlowExitLocation(
+                      _reviewArgs.flowKind,
+                    ),
                   }),
     ),
   );

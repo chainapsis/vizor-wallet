@@ -5692,6 +5692,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard Pool';
 
   @override
+  String get migrationPoolSapling => 'Sapling Pool';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
     return '$confirmed of $target confirmations';
   }
@@ -8688,6 +8691,48 @@ class AppLocalizationsEn extends AppLocalizations {
       'This request link uses a feature Vizor doesn\'t support yet.';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return 'Migrate $amount from $from';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return 'Can\'t move $amount from $from';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return 'There\'s nothing to migrate from $from right now.';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount and the time of the move are visible on the blockchain and may be linked to your wallet.';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return 'The amounts and times of $count transactions are visible on the blockchain and may be linked to your wallet.';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => 'The amount you move is public';
+
+  @override
+  String get poolMigrationQueued =>
+      'Not confirmed yet. Vizor will keep trying.';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from withdrawals look paused.';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return 'Retry $amount from $from';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -9282,6 +9327,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get receiveTransparentAddressLoadFailed =>
       'Couldn’t load your transparent address. Try again in a moment.';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return 'Your $amount is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon. You\'ll review the migration plan before any funds move.';
+  }
+
+  @override
+  String get saplingMigrationTagline =>
+      'Move to Ironwood to keep using your funds.';
+
+  @override
+  String get saplingMigrationTitle => 'The Sapling pool is closing';
 
   @override
   String get secretPassphraseCopy => 'Copy secret passphrase';

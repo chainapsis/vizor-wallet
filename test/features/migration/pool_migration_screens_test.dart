@@ -1,0 +1,283 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/features/send/widgets/sapling_params_prompt.dart';
+import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../../support/app_test_fonts.dart';
+import '../../support/pool_migration_harness.dart';
+import '../../support/widget_test_viewport.dart';
+
+const _crossing = poolMigrationTestCrossing;
+
+void main() {
+  final rust = PoolMigrationRustApi();
+  late PoolMigrationHarness harness;
+
+  setUpAll(() async {
+    RustLib.initMock(api: rust);
+    // The shared layouts are measured for the app's own fonts.
+    await loadAppTestFonts();
+  });
+  tearDownAll(RustLib.dispose);
+
+  setUp(() {
+    harness = PoolMigrationHarness(
+      intro: const PoolMigrationIntroScreen(crossing: _crossing),
+      review: (broadcast) =>
+          PoolMigrationReviewScreen(crossing: _crossing, broadcast: broadcast),
+    );
+    rust.harness = harness;
+  });
+
+  Future<void> pump(WidgetTester tester, {String? location}) async {
+    await setWidgetTestViewport(tester, const Size(1080, 720));
+    await harness.pump(tester, location: location);
+  }
+
+  final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  group('Home', () {
+    testWidgets('names the amount and opens the introduction', (tester) async {
+      await pump(tester);
+      await tester.tap(find.text('Migrate 3.00004 ZEC from Sapling'));
+      await tester.pumpAndSettle();
+      expect(harness.location, _crossing.introRoute);
+    });
+
+    testWidgets('keeps the way in after a refusal', (tester) async {
+      harness.paused = true;
+      await pump(tester);
+      await tester.tap(find.text('Retry 3.00004 ZEC from Sapling'));
+      await tester.pumpAndSettle();
+      expect(harness.location, _crossing.introRoute);
+    });
+
+    testWidgets('says nothing without anything to move', (tester) async {
+      harness.offered = false;
+      await pump(tester);
+      expect(find.textContaining('Sapling'), findsNothing);
+    });
+
+    testWidgets('names funds that cannot move now', (tester) async {
+      harness
+        ..offered = false
+        ..unmovable = BigInt.from(100000000);
+      await pump(tester);
+      await tester.tap(find.text("Can't move 1.00 ZEC from Sapling"));
+      await tester.pump();
+      expect(harness.location, '/home');
+    });
+
+    testWidgets('hides the amount in privacy mode', (tester) async {
+      harness.privacyMode = true;
+      await pump(tester);
+      expect(find.text('Migrate •••••• ZEC from Sapling'), findsOneWidget);
+    });
+  });
+
+  testWidgets('leads from the introduction to a sent move', (tester) async {
+    harness
+      ..plan = poolMigrationTestPlan([200004000, 50004000])
+      ..outcomes = [
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+      ];
+    await pump(tester, location: _crossing.introRoute);
+    expect(find.text('The Sapling pool is closing'), findsOneWidget);
+    expect(find.text('Sapling Pool'), findsOneWidget);
+    expect(find.text('Ironwood Pool'), findsOneWidget);
+    expect(find.text('2.50008 ZEC'), findsNWidgets(2));
+
+    await tester.tap(find.byKey(const ValueKey('pool_migration_continue')));
+    await tester.pumpAndSettle();
+    expect(harness.location, _crossing.reviewRoute);
+    expect(find.text('2.50 ZEC'), findsOneWidget);
+    expect(find.text('0.00008 ZEC'), findsOneWidget);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(harness.proposed, harness.plan.batches);
+    expect(harness.reportedPauses, isEmpty);
+    expect(harness.location, '/home');
+  });
+
+  group('the review', () {
+    Future<void> approve(WidgetTester tester) async {
+      await pump(tester, location: _crossing.reviewRoute);
+      await tester.tap(confirm);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('offers a retry when the wallet is not ready', (tester) async {
+      harness.reviewError = StateError(
+        'Wallet sync is still finishing. Try again.',
+      );
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(
+        find.text('Wait for sync to finish, then try again.'),
+        findsOneWidget,
+      );
+
+      harness.reviewError = null;
+      await tester.tap(find.widgetWithText(AppButton, 'Retry calculation'));
+      await tester.pump();
+      await tester.pump();
+      expect(harness.reviews, 2);
+      expect(find.text('3.00 ZEC'), findsOneWidget);
+      expect(harness.proposed, isEmpty);
+    });
+
+    testWidgets('has nothing to confirm for an empty plan', (tester) async {
+      harness.plan = poolMigrationTestPlan([]);
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(
+        find.text("There's nothing to migrate from Sapling right now."),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(AppButton, 'Return home'));
+      await tester.pumpAndSettle();
+      expect(harness.location, '/home');
+    });
+
+    testWidgets('says what one transaction makes public', (tester) async {
+      await pump(tester, location: _crossing.reviewRoute);
+      expect(find.text('The amount you move is public'), findsOneWidget);
+      expect(
+        find.textContaining('3.00 ZEC and the time of the move'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('shows which transaction it is on', (tester) async {
+      harness
+        ..plan = poolMigrationTestPlan([300, 200, 100])
+        ..outcomes = [
+          PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+        ];
+      await approve(tester);
+      expect(
+        find.textContaining('amounts and times of 3 transactions'),
+        findsOneWidget,
+      );
+      expect(find.text('Authorising… 2/3'), findsOneWidget);
+      expect(tester.widget<AppButton>(confirm).onPressed, isNull);
+    });
+
+    testWidgets('stops when the pool is frozen and remembers it', (
+      tester,
+    ) async {
+      harness
+        ..plan = poolMigrationTestPlan([300, 200, 100])
+        ..outcomes = [
+          PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          PoolMigrationHarness.outcome(
+            SendBroadcastPhase.pendingBroadcast,
+            frozenPool: 'sapling',
+            txid: 'refused',
+          ),
+        ];
+      await approve(tester);
+      expect(find.text('Sapling withdrawals look paused.'), findsOneWidget);
+      expect(harness.proposed, hasLength(2));
+      expect(harness.reportedPauses, [(height: 4000000, txid: 'refused')]);
+
+      await tester.tap(find.widgetWithText(AppButton, 'Return home'));
+      await tester.pumpAndSettle();
+      expect(harness.location, '/home');
+    });
+
+    testWidgets('stops, but suspects no pause, when no server takes it', (
+      tester,
+    ) async {
+      harness
+        ..plan = poolMigrationTestPlan([300, 200])
+        ..outcomes = [
+          PoolMigrationHarness.outcome(SendBroadcastPhase.pendingBroadcast),
+        ];
+      await approve(tester);
+      expect(
+        find.text('Not confirmed yet. Vizor will keep trying.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(AppButton, 'Return home'), findsOneWidget);
+      expect(harness.proposed, hasLength(1));
+      expect(harness.reportedPauses, isEmpty);
+    });
+
+    testWidgets('shows the new amounts when the balance changed', (
+      tester,
+    ) async {
+      harness.proposeError =
+          'POOL_MIGRATION_PLAN_CHANGED: The balance changed.';
+      await pump(tester, location: _crossing.reviewRoute);
+      harness.plan = poolMigrationTestPlan([200004000]);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The amount or fee changed. Review the updated details.'),
+        findsOneWidget,
+      );
+      expect(harness.reviews, 2);
+      expect(find.text('2.00 ZEC'), findsOneWidget);
+      expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+    });
+
+    testWidgets('releases the notes of a transaction that was not made', (
+      tester,
+    ) async {
+      harness.outcomes = [
+        PoolMigrationHarness.outcome(
+          SendBroadcastPhase.failed,
+          message: 'No key.',
+        ),
+      ];
+      await approve(tester);
+      expect(find.text('No key.'), findsOneWidget);
+      expect(harness.discarded, [BigInt.one]);
+    });
+
+    testWidgets('releases the notes when the screen closes first', (
+      tester,
+    ) async {
+      final gate = harness.proposeGate = Completer<void>();
+      await approve(tester);
+      harness.router.go('/home');
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(harness.discarded, [BigInt.one]);
+      expect(harness.sent, 0);
+    });
+
+    for (final download in [true, false]) {
+      testWidgets('asks before downloading parameters: $download', (
+        tester,
+      ) async {
+        harness
+          ..askForParams = true
+          ..outcomes = [
+            PoolMigrationHarness.outcome(
+              download
+                  ? SendBroadcastPhase.succeeded
+                  : SendBroadcastPhase.failed,
+            ),
+          ];
+        await approve(tester);
+        expect(find.byType(SaplingParamsPrompt), findsOneWidget);
+        await tester.tap(find.text(download ? 'Download' : 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(harness.paramsAnswer, [download]);
+        expect(find.byType(SaplingParamsPrompt), findsNothing);
+        expect(harness.location, download ? '/home' : _crossing.reviewRoute);
+      });
+    }
+  });
+}

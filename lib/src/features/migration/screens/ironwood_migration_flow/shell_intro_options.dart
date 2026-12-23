@@ -249,8 +249,9 @@ class _IronwoodMigrationIntroContent extends StatelessWidget {
             width: 420,
             height: 200,
             child: _PoolMigrationHero(
-              data: data,
-              privacyModeEnabled: privacyModeEnabled,
+              source: context.l10n.migrationPoolOrchard,
+              amount: '$amount $kZcashDefaultCurrencyTicker',
+              profilePictureId: data.profilePictureId,
             ),
           ),
           Positioned(

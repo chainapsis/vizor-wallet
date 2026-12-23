@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,6 +30,7 @@ import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart'
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
@@ -697,6 +699,67 @@ void main() {
 
     expect(find.byType(ReceiveScreen), findsOneWidget);
   });
+
+  for (final leavesOrchard in [false, true]) {
+    testWidgets('home desktop opens a move out of Sapling under the card'
+        '${leavesOrchard ? ', with the one out of Orchard inside' : ''}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          ironwoodHomeMigrationCtaState: leavesOrchard
+              ? const IronwoodHomeMigrationCtaState.start(
+                  network: 'main',
+                  accountUuid: 'account-1',
+                )
+              : const IronwoodHomeMigrationCtaState.hidden(),
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            orchardBalance: BigInt.from(14_312_000_000),
+            spendableBalance: BigInt.from(14_312_000_000),
+            totalBalance: BigInt.from(14_312_000_000),
+          ),
+          overrides: [
+            poolMigrationOfferProvider(
+              poolMigrationTestCrossing,
+            ).overrideWithValue(
+              PoolMigrationOffer.of(poolMigrationTestPlan([300004000])),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final orchard = find.byKey(
+        const ValueKey('home_desktop_ironwood_migration_cta_button'),
+      );
+      final sapling = find.byKey(
+        const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+      );
+      expect(orchard, leavesOrchard ? findsOneWidget : findsNothing);
+      expect(find.text('Migrate 3.00004 ZEC from Sapling'), findsOneWidget);
+      expect(tester.getSize(sapling), const Size(396, 52));
+      if (leavesOrchard) {
+        expect(tester.getSize(orchard), const Size(364, 52));
+        expect(
+          tester.getTopLeft(orchard).dy,
+          lessThan(tester.getTopLeft(sapling).dy),
+        );
+        expect(find.text('Migrate 143.12 ZEC from Orchard'), findsOneWidget);
+      }
+      for (final action in ['send', 'receive', 'pay']) {
+        expect(
+          find.byKey(ValueKey('home_desktop_${action}_button')),
+          findsOneWidget,
+        );
+      }
+
+      await tester.tap(sapling);
+      await _pumpUntilPresent(tester, find.byType(PoolMigrationIntroScreen));
+    });
+  }
 
   testWidgets(
     'home desktop enables wallet actions but keeps shielding disabled while migration is required',

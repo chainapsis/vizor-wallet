@@ -1423,6 +1423,18 @@ change. The subsections below this list carry the detailed rules.
   further sheet, so no sheet mixes a list with a form. Vote config is the
   example (`mobile_voting_config_settings_sheet.dart`).
 
+**Pool migrations**
+
+- Every migration shares its steps, buttons and layouts; what sets one apart is
+  its scene. A `PoolCrossing` has one 16:9 picture with the pool the funds leave
+  on the left and the one they reach on the right. The picture is the
+  introduction's diagram (`PoolMigrationScene`), its strip backs Home's banner,
+  and its right side ends the flow (`PoolMigrationArrival`).
+- The introduction says what is happening in a heading, one line and one
+  paragraph. After it the screens show state, not explanations.
+- A note on what a move makes public names the facts (the amount, the time) on
+  the inverse card: dark on a light page, light on a dark one.
+
 **Surfaces, cards and lists**
 
 - Cards are `MobileSurfaceCard`: ground fill with the `mobileSurfaceShadows`

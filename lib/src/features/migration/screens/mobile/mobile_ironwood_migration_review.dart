@@ -200,77 +200,24 @@ class _MobileMigrationFastReviewState
     );
     final blockTimes = ref.watch(blockSpacingProvider).fromTip(tipHeight ?? 0);
 
-    final colors = context.colors;
     final isLedgerAccount =
         ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
     final submittedPlan = _submittedPlan;
     if (submittedPlan != null) {
       return _MobileIronwoodMigrationBackScope(
         onFallback: _openHome,
-        child: _MigrationPreviewPage(
-          navTitle: context.l10n.migrationMobileFastTitle,
-          showBackButton: false,
-          bottom: AppButton(
-            key: const ValueKey('mobile_ironwood_immediate_done_button'),
-            expand: true,
-            constrainContent: true,
-            height: 50,
-            onPressed: _openHome,
-            child: Text(context.l10n.commonDone),
+        child: _MobileImmediateSubmittedPage(
+          amount: _mobileImmediateMigratedAmountText(
+            submittedPlan,
+            privacyModeEnabled: widget.privacyModeEnabled,
           ),
-          child: Center(
-            child: SizedBox(
-              key: const ValueKey('mobile_ironwood_immediate_submitted'),
-              width: 320,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppIcon(
-                    AppIcons.checkCircle,
-                    size: 40,
-                    color: colors.icon.success,
-                  ),
-                  const SizedBox(height: AppSpacing.base),
-                  Text(
-                    context.l10n.migrationMobileFastSubmittedTitle,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.headlineSmall.copyWith(
-                      color: colors.text.accent,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    context.l10n.migrationMobileFastSubmittedBody(
-                      _mobileImmediateMigratedAmountText(
-                        submittedPlan,
-                        privacyModeEnabled: widget.privacyModeEnabled,
-                      ),
-                    ),
-                    textAlign: TextAlign.center,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: colors.text.primary,
-                    ),
-                  ),
-                  if (_submittedMessage != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      _submittedUnconfirmed
-                          ? context.l10n.migrationMobileFastSubmittedUnconfirmed
-                          : context.l10n.migrationMobileFastSubmittedNotTracked,
-                      key: const ValueKey(
-                        'mobile_ironwood_immediate_submitted_notice',
-                      ),
-                      textAlign: TextAlign.center,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: colors.text.warning,
-                      ),
-                    ),
-                    ...untranslatedDetailsButton(_submittedMessage),
-                  ],
-                ],
-              ),
-            ),
-          ),
+          notice: _submittedMessage == null
+              ? null
+              : _submittedUnconfirmed
+              ? context.l10n.migrationMobileFastSubmittedUnconfirmed
+              : context.l10n.migrationMobileFastSubmittedNotTracked,
+          details: _submittedMessage,
+          onDone: _openHome,
         ),
       );
     }
@@ -309,36 +256,33 @@ class _MobileMigrationFastReviewState
         : () => context.go('/migration/options');
     final review = _MobileIronwoodMigrationBackScope(
       onFallback: leaveReview,
-      child: _MobileMigrationReviewScaffold(
+      child: _MobileImmediateReviewLayout(
+        amount: migratedText,
+        fee: feeText,
+        completion: ironwoodImmediateMigrationCompletionEstimate(
+          l10n,
+          blockTimes,
+        ),
+        tradeoffTitle: l10n.migrationImmediateTradeoffTitle,
+        tradeoff: l10n.migrationImmediateTradeoffBody(
+          privacyAmountText,
+          l10n.migrationImmediateTradeoffHighlight,
+        ),
+        tradeoffNote: isLedgerAccount
+            ? l10n.migrationMobileFastPrivacyLedger
+            : l10n.migrationMobileFastPrivacyConsiderPrivate,
+        planMessage: planAsync.hasError
+            ? l10n.migrationMobileFastPlanError
+            : planUnavailable
+            ? l10n.migrationImmediateNoBalance
+            : null,
+        message: _broadcastError,
+        backLabel: isLedgerAccount
+            ? l10n.commonBack
+            : l10n.migrationImmediateConsiderOther,
         onBack: leaveReview,
-        bottom: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppButton(
-              variant: AppButtonVariant.secondary,
-              expand: true,
-              height: 50,
-              onPressed: leaveReview,
-              leading: const AppIcon(AppIcons.chevronBackward, size: 20),
-              child: Text(
-                isLedgerAccount
-                    ? l10n.commonBack
-                    : l10n.migrationImmediateConsiderOther,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s),
-            if (_broadcastError != null) ...[
-              Text(
-                _broadcastError!,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: colors.text.destructive,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s),
-            ],
-            if (planAsync.hasError) ...[
-              AppButton(
+        extraAction: planAsync.hasError
+            ? AppButton(
                 key: const ValueKey(
                   'mobile_ironwood_immediate_retry_plan_button',
                 ),
@@ -347,169 +291,16 @@ class _MobileMigrationFastReviewState
                 height: 50,
                 onPressed: _isBroadcasting ? null : _retryPlanCalculation,
                 child: Text(l10n.migrationImmediateRetryCalculation),
-              ),
-              const SizedBox(height: AppSpacing.s),
-            ],
-            AppButton(
-              key: const ValueKey('mobile_ironwood_immediate_broadcast_button'),
-              variant: AppButtonVariant.destructive,
-              expand: true,
-              height: 50,
-              onPressed: canBroadcast
-                  ? () => _startImmediateMigration(plan)
-                  : null,
-              leading: _isBroadcasting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const AppIcon(AppIcons.warning, size: 20),
-              child: Text(
-                _isBroadcasting
-                    ? l10n.commonSending
-                    : l10n.commonContinueAnyway,
-              ),
-            ),
-          ],
+              )
+            : null,
+        confirmKey: const ValueKey(
+          'mobile_ironwood_immediate_broadcast_button',
         ),
-        child: Column(
-          children: [
-            SizedBox(
-              height: 160,
-              child: _MobileReviewCard(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.md,
-                ),
-                child: Column(
-                  children: [
-                    _ReviewRow(
-                      label: l10n.commonAmount,
-                      value: migratedText,
-                      height: 32,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    _ReviewRow(
-                      label: l10n.migrationImmediateFees,
-                      value: feeText,
-                      height: 32,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    _ReviewRow(
-                      label: l10n.migrationReviewCompleteIn,
-                      value: ironwoodImmediateMigrationCompletionEstimate(
-                        context.l10n,
-                        blockTimes,
-                      ),
-                      height: 32,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            SizedBox(
-              key: const ValueKey('mobile_ironwood_fast_privacy_card'),
-              height: 189,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.background.homeCard,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: colors.border.inverseOpacity,
-                    width: 1.5,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.base,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppIcon(
-                        AppIcons.transparentBalance,
-                        key: const ValueKey(
-                          'mobile_ironwood_fast_privacy_icon',
-                        ),
-                        size: 20,
-                        color: colors.text.homeCard,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.migrationImmediateTradeoffTitle,
-                              style: AppTypography.bodyMedium.copyWith(
-                                color: colors.text.homeCard,
-                                fontWeight: FontWeight.w600,
-                                height: 16 / 14,
-                                letterSpacing: -0.06,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text.rich(
-                              TextSpan(
-                                style: AppTypography.bodyMedium.copyWith(
-                                  color: colors.text.homeCard,
-                                  fontSize: 15.5,
-                                  height: 21 / 14,
-                                  letterSpacing: -0.21,
-                                ),
-                                children: [
-                                  ...emphasisSpans(
-                                    l10n.migrationImmediateTradeoffBody(
-                                      privacyAmountText,
-                                      l10n.migrationImmediateTradeoffHighlight,
-                                    ),
-                                    [l10n.migrationImmediateTradeoffHighlight],
-                                    const TextStyle(color: Color(0xFFC06ECE)),
-                                  ),
-                                  const TextSpan(text: ' '),
-                                  TextSpan(
-                                    text: isLedgerAccount
-                                        ? l10n.migrationMobileFastPrivacyLedger
-                                        : l10n.migrationMobileFastPrivacyConsiderPrivate,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (planAsync.hasError) ...[
-              const SizedBox(height: AppSpacing.s),
-              Text(
-                l10n.migrationMobileFastPlanError,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: colors.text.destructive,
-                ),
-              ),
-            ] else if (planUnavailable) ...[
-              const SizedBox(height: AppSpacing.s),
-              Text(
-                l10n.migrationImmediateNoBalance,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium.copyWith(
-                  color: colors.text.destructive,
-                ),
-              ),
-            ],
-          ],
-        ),
+        confirmLabel: _isBroadcasting
+            ? l10n.commonSending
+            : l10n.commonContinueAnyway,
+        busy: _isBroadcasting,
+        onConfirm: canBroadcast ? () => _startImmediateMigration(plan) : null,
       ),
     );
     return Stack(
@@ -526,6 +317,324 @@ class _MobileMigrationFastReviewState
                 _finishImmediateMigration(ledgerPlan, result),
           ),
       ],
+    );
+  }
+}
+
+/// The review of a move that happens in one step, whichever pool it leaves.
+class _MobileImmediateReviewLayout extends StatelessWidget {
+  const _MobileImmediateReviewLayout({
+    required this.amount,
+    required this.fee,
+    required this.completion,
+    required this.tradeoffTitle,
+    required this.tradeoff,
+    required this.message,
+    required this.backLabel,
+    required this.onBack,
+    required this.confirmKey,
+    required this.confirmLabel,
+    required this.busy,
+    required this.onConfirm,
+    this.warns = true,
+    this.tradeoffNote,
+    this.planMessage,
+    this.extraAction,
+  });
+
+  final String amount;
+  final String fee;
+  final String completion;
+
+  /// What the move gives away. The highlighted words stand out in it.
+  final String tradeoffTitle;
+  final String tradeoff;
+
+  /// Follows [tradeoff].
+  final String? tradeoffNote;
+
+  /// Why there is no plan, under the cards.
+  final String? planMessage;
+
+  /// How the move went wrong, above the button.
+  final String? message;
+
+  /// Null leaves the button as the only way on.
+  final String? backLabel;
+  final VoidCallback? onBack;
+  final Widget? extraAction;
+  final Key confirmKey;
+  final String confirmLabel;
+
+  /// Whether the button warns, as when there is a more private way.
+  final bool warns;
+  final bool busy;
+  final VoidCallback? onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colors = context.colors;
+    final message = this.message;
+    final backLabel = this.backLabel;
+    final planMessage = this.planMessage;
+    final tradeoffNote = this.tradeoffNote;
+    final extraAction = this.extraAction;
+    return _MobileMigrationReviewScaffold(
+      onBack: onBack,
+      bottom: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (backLabel != null) ...[
+            AppButton(
+              variant: AppButtonVariant.secondary,
+              expand: true,
+              height: 50,
+              onPressed: onBack,
+              leading: const AppIcon(AppIcons.chevronBackward, size: 20),
+              child: Text(backLabel),
+            ),
+            const SizedBox(height: AppSpacing.s),
+          ],
+          if (message != null) ...[
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.text.destructive,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s),
+          ],
+          if (extraAction != null) ...[
+            extraAction,
+            const SizedBox(height: AppSpacing.s),
+          ],
+          AppButton(
+            key: confirmKey,
+            variant: warns
+                ? AppButtonVariant.destructive
+                : AppButtonVariant.primary,
+            expand: true,
+            height: 50,
+            onPressed: onConfirm,
+            leading: busy
+                ? const AppIcon(AppIcons.loader, size: 20)
+                : warns
+                ? const AppIcon(AppIcons.warning, size: 20)
+                : null,
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 160),
+            child: _MobileReviewCard(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.md,
+              ),
+              child: Column(
+                children: [
+                  _ReviewRow(
+                    label: l10n.commonAmount,
+                    value: amount,
+                    height: 32,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  _ReviewRow(
+                    label: l10n.migrationImmediateFees,
+                    value: fee,
+                    height: 32,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  _ReviewRow(
+                    label: l10n.migrationReviewCompleteIn,
+                    value: completion,
+                    height: 32,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ConstrainedBox(
+            key: const ValueKey('mobile_ironwood_fast_privacy_card'),
+            constraints: BoxConstraints(
+              minHeight: tradeoffNote == null ? 0 : 189,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.background.inverse,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: colors.border.inverseOpacity,
+                  width: 1.5,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.base,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppIcon(
+                      AppIcons.transparentBalance,
+                      key: const ValueKey('mobile_ironwood_fast_privacy_icon'),
+                      size: 20,
+                      color: colors.text.inverse,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tradeoffTitle,
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: colors.text.inverse,
+                              fontWeight: FontWeight.w600,
+                              height: 16 / 14,
+                              letterSpacing: -0.06,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                ...emphasisSpans(
+                                  tradeoff,
+                                  [l10n.migrationImmediateTradeoffHighlight],
+                                  TextStyle(
+                                    color: migrationTradeoffHighlight(context),
+                                  ),
+                                ),
+                                if (tradeoffNote != null) ...[
+                                  const TextSpan(text: ' '),
+                                  TextSpan(
+                                    text: tradeoffNote,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            // On the span it would drop the language's font.
+                            style: AppTypography.bodyMedium.copyWith(
+                              color: colors.text.inverse,
+                              fontSize: 15.5,
+                              height: 21 / 14,
+                              letterSpacing: -0.21,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (planMessage != null) ...[
+            const SizedBox(height: AppSpacing.s),
+            Text(
+              planMessage,
+              textAlign: TextAlign.center,
+              style: AppTypography.bodyMedium.copyWith(
+                color: colors.text.destructive,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A one-step move that is out, whichever pool it left.
+class _MobileImmediateSubmittedPage extends StatelessWidget {
+  const _MobileImmediateSubmittedPage({
+    required this.amount,
+    required this.onDone,
+    this.notice,
+    this.details,
+  });
+
+  final String amount;
+
+  /// What may still go wrong with it.
+  final String? notice;
+
+  /// Rust's own account of [notice].
+  final String? details;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final notice = this.notice;
+    return _MigrationPreviewPage(
+      navTitle: context.l10n.migrationMobileFastTitle,
+      showBackButton: false,
+      bottom: AppButton(
+        key: const ValueKey('mobile_ironwood_immediate_done_button'),
+        expand: true,
+        constrainContent: true,
+        height: 50,
+        onPressed: onDone,
+        child: Text(context.l10n.commonDone),
+      ),
+      child: Center(
+        child: SizedBox(
+          key: const ValueKey('mobile_ironwood_immediate_submitted'),
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIcon(
+                AppIcons.checkCircle,
+                size: 40,
+                color: colors.icon.success,
+              ),
+              const SizedBox(height: AppSpacing.base),
+              Text(
+                context.l10n.migrationMobileFastSubmittedTitle,
+                textAlign: TextAlign.center,
+                style: AppTypography.headlineSmall.copyWith(
+                  color: colors.text.accent,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                context.l10n.migrationMobileFastSubmittedBody(amount),
+                textAlign: TextAlign.center,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.text.primary,
+                ),
+              ),
+              if (notice != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  notice,
+                  key: const ValueKey(
+                    'mobile_ironwood_immediate_submitted_notice',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: colors.text.warning,
+                  ),
+                ),
+                ...untranslatedDetailsButton(details),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

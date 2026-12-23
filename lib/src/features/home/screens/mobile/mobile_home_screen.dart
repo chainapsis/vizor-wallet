@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
+import '../../../migration/widgets/pool_migration_home_cta.dart';
 import '../../widgets/post_quantum_home.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -996,6 +997,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
       blockSpacing: ref.watch(blockSpacingProvider),
     );
 
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
+    final remainingText = _mobileIronwoodRemainingAmountText(
+      sync,
+      privacyModeEnabled: privacyModeEnabled,
+    );
+
     final uuid = activeAccountUuid;
     final giftCardSource = uuid == null
         ? null
@@ -1237,6 +1244,21 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
             const PostQuantumHomeBanner(),
             const _MobileSetupCarousel(),
             const _MobileVotingEntry(),
+            // First, as a closing pool leaves less time.
+            for (final cta in poolMigrationCtas) ...[
+              const SizedBox(height: AppSpacing.s),
+              MobileMigrationBanner(
+                tapKey: cta.key,
+                label: cta.label,
+                mark: cta.warns
+                    ? MobileMigrationBannerMark.warning
+                    : MobileMigrationBannerMark.pulse,
+                background: cta.background,
+                onTap: cta.route == null
+                    ? null
+                    : () => context.push(cta.route!),
+              ),
+            ],
             if (widget.ironwoodMigrationCta.visible) ...[
               const SizedBox(height: AppSpacing.s),
               MobileIronwoodMigrationBanner(
@@ -1251,10 +1273,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ),
                 attentionKind: migrationAttention?.kind,
                 actionNeededCount: migrationAttention?.count ?? 0,
-                remainingText: _mobileIronwoodRemainingAmountText(
-                  sync,
-                  privacyModeEnabled: privacyModeEnabled,
-                ),
+                startLabel: poolMigrationCtas.isEmpty || remainingText == null
+                    ? null
+                    : context.l10n.poolMigrationBannerTitle(
+                        '$remainingText ZEC', // l10n-ignore: amount format
+                        'Orchard', // l10n-ignore: product name
+                      ),
+                remainingText: remainingText,
                 onTap: () {
                   final target = migrationRequired
                       ? '/migration/intro'

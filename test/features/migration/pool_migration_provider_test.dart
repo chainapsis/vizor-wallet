@@ -1,0 +1,452 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/l10n/app_language.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
+import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
+import 'package:zcash_wallet/src/features/migration/widgets/pool_migration_home_cta.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/sync_provider.dart';
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
+import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
+
+import '../../fakes/fake_sync_notifier.dart';
+
+const _crossing = PoolCrossing.saplingToIronwood;
+const _software = 'software';
+const _other = 'other';
+const _ledger = 'ledger';
+
+void main() {
+  late _Service service;
+  late FakeSyncNotifier sync;
+  late ProviderContainer container;
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    service = _Service();
+  });
+
+  Future<void> settle() async {
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  /// Opens the app on [account] with [state].
+  Future<void> launch(
+    SyncState state, {
+    String account = _software,
+    bool listen = true,
+  }) async {
+    container = ProviderContainer(
+      overrides: [
+        appBootstrapProvider.overrideWithValue(_bootstrap(account)),
+        accountProvider.overrideWith(_Accounts.new),
+        syncProvider.overrideWith(() => sync = FakeSyncNotifier(state)),
+        poolMigrationServiceProvider.overrideWithValue(service),
+        poolPauseProvider.overrideWith2(
+          (crossing) => PoolPauseNotifier(
+            crossing,
+            store: AppSecureStore.testing(
+              storage: const FlutterSecureStorage(),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    if (listen) {
+      container.listen(poolMigrationOfferProvider(_crossing), (_, _) {});
+      container.listen(unmovablePoolBalanceProvider(_crossing), (_, _) {});
+    }
+    await settle();
+  }
+
+  PoolMigrationOffer? offer() =>
+      container.read(poolMigrationOfferProvider(_crossing));
+
+  testWidgets('Home takes in what changed while another page covered it', (
+    tester,
+  ) async {
+    await tester.runAsync(() => launch(_state(spendable: 300), listen: false));
+    final covered = ValueNotifier(false);
+    addTearDown(covered.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          home: AppTheme(
+            data: AppThemeData.light,
+            child: Column(
+              children: [
+                // The rest of the app never stops watching these.
+                Consumer(
+                  builder: (_, ref, child) {
+                    ref
+                      ..watch(accountProvider)
+                      ..watch(syncProvider);
+                    return child!;
+                  },
+                  child: const SizedBox.shrink(),
+                ),
+                ValueListenableBuilder(
+                  valueListenable: covered,
+                  builder: (_, covered, child) =>
+                      TickerMode(enabled: !covered, child: child!),
+                  child: Consumer(
+                    builder: (context, ref, _) => Column(
+                      children: [
+                        for (final cta in watchPoolMigrationHomeCtas(
+                          ref,
+                          context.l10n,
+                        ))
+                          Text(cta.label),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(offer()?.plan?.accountUuid, _software);
+
+    covered.value = true;
+    await tester.pump();
+    (container.read(accountProvider.notifier) as _Accounts).select(_other);
+    sync.emit(
+      _state(
+        account: _other,
+        spendable: 70,
+        transactions: [_move(minedHeight: 90)],
+      ),
+    );
+    await tester.pumpAndSettle();
+    covered.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(offer()?.plan?.accountUuid, _other);
+  });
+
+  test('offers what a synced account can move', () async {
+    await launch(_state(spendable: 300));
+    expect(offer()?.plan?.accountUuid, _software);
+    expect(offer()?.plan?.inputZatoshi, BigInt.from(300));
+    expect(offer()?.plan?.receivedZatoshi, BigInt.from(296));
+    expect(offer()?.paused, isFalse);
+  });
+
+  test(
+    'offers nothing for an empty pool or one worth no transaction',
+    () async {
+      await launch(_state(spendable: 0));
+      expect(offer(), isNull);
+      expect(service.reads, 0);
+
+      service.worthMoving = false;
+      sync.emit(_state(spendable: 3));
+      await settle();
+      expect(service.reads, 1);
+      expect(offer(), isNull);
+    },
+  );
+
+  test('keeps the offer while a new block makes the balance pending', () async {
+    await launch(_state(spendable: 300));
+    final offers = <PoolMigrationOffer?>[];
+    container.listen(
+      poolMigrationOfferProvider(_crossing),
+      (_, next) => offers.add(next),
+    );
+
+    sync.emit(_state(pending: 300, syncing: true, complete: false));
+    await settle();
+    sync.emit(_state(spendable: 300));
+    await settle();
+
+    expect(offer()?.plan?.inputZatoshi, BigInt.from(300));
+    expect(offers, isNot(contains(null)));
+  });
+
+  test('waits for a first scan, which can show spent notes', () async {
+    await launch(
+      _state(spendable: 300, syncing: true, complete: false, known: false),
+    );
+    expect(offer(), isNull);
+    expect(service.reads, 0);
+
+    sync.emit(_state(spendable: 300));
+    await settle();
+    expect(offer(), isNotNull);
+  });
+
+  test('withdraws the offer once the pool is empty, even mid-sync', () async {
+    await launch(_state(spendable: 300));
+    sync.emit(_state(syncing: true, complete: false));
+    await settle();
+    expect(offer(), isNull);
+  });
+
+  test("never shows one account's offer on another", () async {
+    await launch(_state(spendable: 300));
+    final accounts = container.read(accountProvider.notifier) as _Accounts;
+    accounts.select(_other);
+    expect(offer(), isNull);
+    sync.emit(_state(account: _other, spendable: 70));
+    await settle();
+    expect(offer()?.plan?.accountUuid, _other);
+    expect(offer()?.plan?.inputZatoshi, BigInt.from(70));
+  });
+
+  group('after a refusal', () {
+    Future<void> refuse({required int at, String? txid}) =>
+        container.read(poolPauseProvider(_crossing).notifier).report(at, txid);
+
+    test('says so across launches and still offers the move', () async {
+      await launch(_state(spendable: 300));
+      await refuse(at: 60, txid: _refusedAsSent);
+      await settle();
+      expect(offer()?.paused, isTrue);
+
+      await launch(_state(spendable: 300));
+      expect(offer()?.paused, isTrue);
+      expect(offer()?.plan, isNotNull);
+    });
+
+    test('offers nothing to move until the refused one expires', () async {
+      await launch(_state(spendable: 300));
+      await refuse(at: 60, txid: _refusedAsSent);
+      service.worth = 100;
+      sync.emit(
+        _state(
+          spendable: 100,
+          transactions: [
+            _move(minedHeight: 0, txid: _refusedInHistory, amount: 196),
+          ],
+        ),
+      );
+      await settle();
+      expect(offer()?.plan, isNull);
+      expect(offer()?.amount, BigInt.from(296));
+      expect(offer()?.paused, isTrue);
+
+      // Known again after a restart.
+      await launch(
+        _state(
+          transactions: [
+            _move(minedHeight: 0, txid: _refusedInHistory, amount: 196),
+          ],
+        ),
+      );
+      expect(offer()?.plan, isNull);
+      expect(offer()?.amount, BigInt.from(196));
+
+      service.worth = 300;
+      sync.emit(
+        _state(
+          spendable: 300,
+          transactions: [
+            _move(
+              minedHeight: 0,
+              txid: _refusedInHistory,
+              amount: 196,
+              expired: true,
+            ),
+          ],
+        ),
+      );
+      await settle();
+      expect(offer()?.plan?.inputZatoshi, BigInt.from(300));
+      expect(offer()?.paused, isTrue);
+    });
+
+    test('does not hold back for a retry that a server took', () async {
+      await launch(_state(spendable: 300));
+      await refuse(at: 60, txid: _refusedAsSent);
+      sync.emit(
+        _state(
+          transactions: [
+            _move(minedHeight: 0, txid: _retryInHistory, amount: 296),
+            _move(
+              minedHeight: 0,
+              txid: _refusedInHistory,
+              amount: 296,
+              expired: true,
+            ),
+          ],
+        ),
+      );
+      await settle();
+      expect(offer(), isNull);
+    });
+
+    test('forgets it only when a later move is mined', () async {
+      await launch(_state(spendable: 300));
+      await refuse(at: 60);
+
+      for (final moves in [
+        [_move(minedHeight: 60)],
+        [_move(minedHeight: 0)],
+        [_move(minedHeight: 0, expired: true)],
+        [_move(minedHeight: 70, source: 'orchard')],
+      ]) {
+        sync.emit(_state(spendable: 300, transactions: moves));
+        await settle();
+        expect(offer()?.paused, isTrue, reason: '$moves');
+      }
+
+      sync.emit(
+        _state(
+          spendable: 300,
+          transactions: [_move(minedHeight: 0), _move(minedHeight: 61)],
+        ),
+      );
+      await settle();
+      expect(offer()?.paused, isFalse);
+      await launch(_state(spendable: 300));
+      expect(offer()?.paused, isFalse);
+    });
+  });
+
+  test('names what a hardware account cannot move', () async {
+    service.worthMoving = false;
+    await launch(
+      _state(account: _ledger, spendable: 200, pending: 100),
+      account: _ledger,
+    );
+    expect(offer(), isNull);
+    expect(
+      container.read(unmovablePoolBalanceProvider(_crossing)),
+      BigInt.from(300),
+    );
+
+    await launch(_state(spendable: 300));
+    expect(container.read(unmovablePoolBalanceProvider(_crossing)), isNull);
+  });
+}
+
+class _Service extends Fake implements PoolMigrationService {
+  bool worthMoving = true;
+  int worth = 300;
+  int reads = 0;
+
+  /// One batch of the whole balance, for a fee of 4.
+  @override
+  Future<PoolMigrationPlan> readPlan(
+    String accountUuid,
+    PoolCrossing crossing,
+  ) async {
+    reads++;
+    return PoolMigrationPlan(
+      crossing: crossing,
+      accountUuid: accountUuid,
+      batches: [
+        if (worthMoving)
+          rust_pool.PoolMigrationBatch(
+            inputZatoshi: BigInt.from(accountUuid == _other ? 70 : worth),
+            feeZatoshi: BigInt.from(4),
+            noteCount: 1,
+          ),
+      ],
+    );
+  }
+}
+
+class _Accounts extends AccountNotifier {
+  void select(String uuid) =>
+      state = AsyncData(state.requireValue.copyWith(activeAccountUuid: uuid));
+}
+
+SyncState _state({
+  String account = _software,
+  int spendable = 0,
+  int pending = 0,
+  bool syncing = false,
+  bool complete = true,
+  bool known = true,
+  List<rust_sync.TransactionInfo> transactions = const [],
+}) => SyncState(
+  accountUuid: account,
+  hasAccountScopedData: true,
+  isSyncing: syncing,
+  isSyncComplete: complete,
+  startedFromCompletedSync: known,
+  scannedHeight: 100,
+  chainTipHeight: 100,
+  saplingBalance: BigInt.from(spendable),
+  saplingPendingBalance: BigInt.from(pending),
+  recentTransactions: transactions,
+);
+
+// A broadcast names a transaction in the opposite byte order of the history.
+final _refusedAsSent = '${'00' * 31}ab';
+final _refusedInHistory = 'ab${'00' * 31}';
+final _retryInHistory = 'cd${'00' * 31}';
+
+rust_sync.TransactionInfo _move({
+  required int minedHeight,
+  bool expired = false,
+  String source = 'sapling',
+  String txid = 'ab',
+  int amount = 296,
+}) => rust_sync.TransactionInfo(
+  txidHex: txid,
+  minedHeight: BigInt.from(minedHeight),
+  expiredUnmined: expired,
+  accountBalanceDelta: 0,
+  fee: BigInt.from(4),
+  feeState: rust_sync.TransactionFeeState.known,
+  detailsComplete: true,
+  provisional: false,
+  awaitsPrivateCheck: false,
+  amountIncludesFee: false,
+  blockTime: BigInt.zero,
+  isTransparent: false,
+  txKind: 'migration',
+  displayAmount: BigInt.from(amount),
+  displayPool: 'ironwood',
+  migrationSourcePool: source,
+  createdTime: BigInt.zero,
+);
+
+AppBootstrapState _bootstrap(String account) => AppBootstrapState(
+  initialLocation: '/home',
+  initialAccountState: AccountState(
+    accounts: const [
+      AccountInfo(uuid: _software, name: 'One', order: 0),
+      AccountInfo(uuid: _other, name: 'Two', order: 1),
+      AccountInfo(
+        uuid: _ledger,
+        name: 'Ledger',
+        order: 2,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.ledger,
+      ),
+    ],
+    activeAccountUuid: account,
+  ),
+  initialSyncSnapshot: AppSyncSnapshot.empty,
+  network: 'main',
+  rpcEndpointConfig: const RpcEndpointConfig(
+    networkName: 'main',
+    lightwalletdUrl: 'https://zec.example:443',
+    presetId: kCustomRpcEndpointPresetId,
+  ),
+  themeMode: ThemeMode.system,
+  privacyModeEnabled: false,
+  isPasswordConfigured: true,
+  isUnlocked: true,
+  passwordRotationRecoveryFailed: false,
+);

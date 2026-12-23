@@ -54,6 +54,8 @@ void main() {
     rustApi.discards = 0;
     rustApi.txids = 'aa' * 32;
     rustApi.totalCount = 1;
+    rustApi.message = null;
+    rustApi.frozenPool = null;
     _catchUpFailure = null;
     FlutterSecureStorage.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('send_recents_test');
@@ -73,6 +75,7 @@ void main() {
     bool isPaymentRequest = false,
     Future<void> Function(Ref)? onCatchUp,
     _TestEndpoint? endpoint,
+    void Function(WidgetRef)? onRef,
   }) async {
     rustApi.status = status;
     final nativeLedger = quantumSafe && !software && !keystone;
@@ -119,6 +122,7 @@ void main() {
       ),
     );
     await tester.pump();
+    onRef?.call(widgetRef);
     final isDeposit = flowKind == SendFlowKind.quantumSafeMoveIn;
     final args = SendReviewArgs(
       proposalId: BigInt.one,
@@ -272,6 +276,30 @@ void main() {
       expect(rustApi.discards, 1);
     },
   );
+
+  testWidgets('a frozen pool is reported and does not switch servers', (
+    tester,
+  ) async {
+    rustApi.frozenPool = 'sapling';
+    // Read as a server fault, this text would start a failover.
+    rustApi.message =
+        'SendTransaction gRPC failed: status: Unavailable, message: "the '
+        'sapling pool is frozen from height 60"';
+    late WidgetRef ref;
+    final store = await broadcast(
+      tester,
+      software: true,
+      status: 'pending_broadcast',
+      flowKind: SendFlowKind.poolMigration,
+      onRef: (value) => ref = value,
+    );
+
+    expect(lastOutcome?.phase, SendBroadcastPhase.pendingBroadcast);
+    expect(lastOutcome?.frozenPool, 'sapling');
+    final servers = ref.read(rpcEndpointFailoverProvider);
+    expect(servers.current, servers.primary);
+    expect(store.records, isEmpty);
+  });
 
   testWidgets('a queued Quantum-Safe Keystone payment follows sync', (
     tester,
@@ -622,9 +650,13 @@ class _ProposalRustApi extends Fake implements RustLibApi {
 
   String txids = 'aa' * 32;
   int totalCount = 1;
+  String? message;
+  String? frozenPool;
 
   ExecuteProposalResult get _executed => ExecuteProposalResult(
     notices: const [],
+    message: message,
+    frozenPool: frozenPool,
     txids: txids,
     status: status,
     broadcastedCount: switch (status) {

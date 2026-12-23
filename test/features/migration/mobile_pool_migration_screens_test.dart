@@ -1,0 +1,214 @@
+@Tags(['mobile'])
+library;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
+    show MobileSaplingParamsSheet;
+import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../../support/app_test_fonts.dart';
+import '../../support/pool_migration_harness.dart';
+import '../../support/widget_test_viewport.dart';
+
+const _crossing = poolMigrationTestCrossing;
+
+void main() {
+  final rust = PoolMigrationRustApi();
+  late PoolMigrationHarness harness;
+
+  setUpAll(() async {
+    RustLib.initMock(api: rust);
+    // The shared layouts are measured for the app's own fonts.
+    await loadAppTestFonts();
+  });
+  tearDownAll(RustLib.dispose);
+
+  setUp(() {
+    harness = PoolMigrationHarness(
+      intro: const MobilePoolMigrationIntroScreen(crossing: _crossing),
+      review: (broadcast) => MobilePoolMigrationReviewScreen(
+        crossing: _crossing,
+        broadcast: broadcast,
+      ),
+    );
+    rust.harness = harness;
+  });
+
+  Future<void> pump(WidgetTester tester, {String? location}) async {
+    await setWidgetTestViewport(tester, const Size(393, 852));
+    await harness.pump(tester, location: location);
+  }
+
+  final next = find.byKey(const ValueKey('pool_migration_continue'));
+  final confirm = find.byKey(const ValueKey('pool_migration_confirm'));
+
+  testWidgets('leads from Home to a sent move and back', (tester) async {
+    harness
+      ..plan = poolMigrationTestPlan([200004000, 50004000])
+      ..outcomes = [
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+        PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+      ];
+    await pump(tester);
+    await tester.tap(find.text('Migrate 2.50008 ZEC from Sapling'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sapling Pool'), findsOneWidget);
+    expect(find.text('2.50008 ZEC'), findsNWidgets(2));
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2.50 ZEC'), findsOneWidget);
+    expect(find.text('0.00008 ZEC'), findsOneWidget);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Migration submitted'), findsOneWidget);
+    expect(find.text('2.50 ZEC is on its way to Ironwood.'), findsOneWidget);
+    expect(harness.proposed, harness.plan.batches);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(harness.location, '/home');
+  });
+
+  testWidgets('Back steps through the pages', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Migrate 3.00004 ZEC from Sapling'));
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('Review Migration Plan'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Sapling Pool'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  for (final (name, outcome) in [
+    ('sent', PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)),
+    (
+      'refused',
+      PoolMigrationHarness.outcome(
+        SendBroadcastPhase.pendingBroadcast,
+        frozenPool: 'sapling',
+      ),
+    ),
+  ]) {
+    testWidgets('Back leads home once the move was $name', (tester) async {
+      harness.outcomes = [outcome];
+      await pump(tester);
+      await tester.tap(find.text('Migrate 3.00004 ZEC from Sapling'));
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(harness.location, '/home');
+    });
+  }
+
+  testWidgets('holds the page until the transaction is out', (tester) async {
+    harness.plan = poolMigrationTestPlan([300, 200]);
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await tester.pump();
+    expect(find.text('Sending... 1/2'), findsOneWidget);
+    for (final button in tester.widgetList<AppButton>(find.byType(AppButton))) {
+      expect(button.onPressed, isNull);
+    }
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(harness.location, _crossing.reviewRoute);
+  });
+
+  for (final (name, pool, text) in [
+    ('a frozen pool', 'sapling', 'Sapling withdrawals look paused.'),
+    (
+      'an unreachable network',
+      null,
+      'Not confirmed yet. Vizor will keep trying.',
+    ),
+  ]) {
+    testWidgets('stops at $name and leads home', (tester) async {
+      harness
+        ..plan = poolMigrationTestPlan([300, 200, 100])
+        ..outcomes = [
+          PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          PoolMigrationHarness.outcome(
+            SendBroadcastPhase.pendingBroadcast,
+            frozenPool: pool,
+            txid: 'last',
+          ),
+        ];
+      await pump(tester, location: _crossing.reviewRoute);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      expect(find.text('Migration submitted'), findsNothing);
+      expect(find.widgetWithText(AppButton, 'Return home'), findsOneWidget);
+      expect(harness.proposed, hasLength(2));
+      expect(
+        harness.reportedPauses,
+        pool == null ? isEmpty : [(height: 4000000, txid: 'last')],
+      );
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(harness.location, '/home');
+    });
+  }
+
+  testWidgets('can be approved again after a failure', (tester) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.failed),
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't start migration. Try again."), findsOneWidget);
+    expect(harness.discarded, [BigInt.one]);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Migration submitted'), findsOneWidget);
+  });
+
+  testWidgets('asks for the parameters in a sheet', (tester) async {
+    harness
+      ..askForParams = true
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(MobileSaplingParamsSheet), findsOneWidget);
+    await tester.tap(find.text('Download'));
+    await tester.pumpAndSettle();
+    expect(harness.paramsAnswer, [true]);
+    expect(find.text('Migration submitted'), findsOneWidget);
+  });
+
+  testWidgets('grows with large text instead of clipping', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester);
+    expect(tester.takeException(), isNull);
+    for (final route in [_crossing.introRoute, _crossing.reviewRoute]) {
+      harness.router.go(route);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: route);
+    }
+  });
+}

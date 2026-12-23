@@ -66,6 +66,7 @@ import 'src/features/ledger/widgets/ledger_bonsai_host.dart';
 import 'src/features/ledger/services/ledger_account_service.dart';
 import 'src/features/ledger/services/ledger_operation_recovery.dart';
 import 'src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
+import 'src/features/migration/models/pool_crossing.dart';
 import 'src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'src/features/migration/widgets/ironwood_migration_privacy_lock_host.dart';
 import 'src/features/about/screens/about_screen.dart';
@@ -1603,6 +1604,16 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
     path: '/migration/fast/review',
     redirect: (_, _) => '/migration/immediate/review',
   ),
+  for (final crossing in PoolCrossing.values) ...[
+    GoRoute(
+      path: crossing.introRoute,
+      builder: (_, _) => PoolMigrationIntroScreen(crossing: crossing),
+    ),
+    GoRoute(
+      path: crossing.reviewRoute,
+      builder: (_, _) => PoolMigrationReviewScreen(crossing: crossing),
+    ),
+  ],
   GoRoute(
     path: '/migration/private/status',
     builder: (_, _) => const IronwoodMigrationPrivateStatusScreen(),

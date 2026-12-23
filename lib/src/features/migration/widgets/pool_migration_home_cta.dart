@@ -1,0 +1,69 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/l10n/l10n.dart';
+import '../models/pool_crossing.dart';
+import '../providers/pool_migration_provider.dart';
+import 'pool_migration_text.dart';
+
+/// What Home says about the funds left in a closing pool.
+class PoolMigrationHomeCta {
+  const PoolMigrationHomeCta({
+    required this.crossing,
+    required this.label,
+    this.warns = false,
+    this.route,
+  });
+
+  final PoolCrossing crossing;
+  final String label;
+
+  /// Whether something keeps the funds from moving, as far as is known.
+  final bool warns;
+
+  /// Null when this account cannot move them, or not yet.
+  final String? route;
+
+  Key get key => ValueKey('pool_migration_banner_${crossing.id}');
+
+  /// The strip of the crossing's picture behind the label.
+  Widget? get background => warns
+      ? null
+      : Image.asset(
+          crossing.scene.picture,
+          fit: BoxFit.cover,
+          alignment: crossing.scene.banner,
+          excludeFromSemantics: true,
+        );
+}
+
+/// One for each closing pool that still holds funds. Call from build.
+List<PoolMigrationHomeCta> watchPoolMigrationHomeCtas(
+  WidgetRef ref,
+  AppLocalizations l10n,
+) {
+  PoolMigrationHomeCta? watch(PoolCrossing crossing) {
+    final offer = ref.watch(poolMigrationOfferProvider(crossing));
+    final held =
+        offer?.amount ?? ref.watch(unmovablePoolBalanceProvider(crossing));
+    if (held == null) return null;
+    final amount = poolMigrationAmountText(ref, held);
+    final paused = offer?.paused ?? false;
+    return offer?.plan == null
+        ? PoolMigrationHomeCta(
+            crossing: crossing,
+            label: l10n.poolMigrationBlockedTitle(amount, crossing.from),
+            warns: true,
+          )
+        : PoolMigrationHomeCta(
+            crossing: crossing,
+            label: paused
+                ? l10n.poolMigrationRetryTitle(amount, crossing.from)
+                : l10n.poolMigrationBannerTitle(amount, crossing.from),
+            warns: paused,
+            route: crossing.introRoute,
+          );
+  }
+
+  return [for (final crossing in PoolCrossing.values) ?watch(crossing)];
+}

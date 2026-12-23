@@ -3561,7 +3561,17 @@ void main() {
     expect(find.text('Fast Migration'), findsOneWidget);
     expect(find.textContaining('/3'), findsNothing);
     final warning = tester.widget<Text>(find.text('Privacy trade-off'));
-    expect(warning.style?.color, AppThemeData.dark.colors.text.homeCard);
+    expect(warning.style?.color, AppThemeData.dark.colors.text.inverse);
+    final card = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: find.byKey(const ValueKey('mobile_ironwood_fast_privacy_card')),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    expect(
+      (card.decoration as BoxDecoration).color,
+      AppThemeData.dark.colors.background.inverse,
+    );
     final privacyIcon = tester.widget<AppIcon>(
       find.byKey(const ValueKey('mobile_ironwood_fast_privacy_icon')),
     );
