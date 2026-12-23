@@ -680,6 +680,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn keystone_receive_key_presence_includes_staged_keys_for_this_account_only() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY, uuid BLOB UNIQUE, key_source TEXT);
+             CREATE TABLE pq_transparent_keys (account_id INTEGER, scope INTEGER, key_index INTEGER);",
+        ).unwrap();
+        let [a, b] = [Uuid::new_v4(), Uuid::new_v4()];
+        conn.execute(
+            "INSERT INTO accounts VALUES (1,?1,?3),(2,?2,?3)",
+            params![a, b, keys::KEY_SOURCE_KEYSTONE],
+        )
+        .unwrap();
+        let has_key = |id: Uuid| {
+            crate::api::wallet::has_hardware_receive_key(path.into(), id.to_string()).unwrap()
+        };
+        conn.execute_batch("INSERT INTO pq_transparent_keys VALUES (1,1,0),(2,0,3)")
+            .unwrap();
+        assert!(!has_key(a));
+        assert!(has_key(b));
+        create_device_keys(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO ext_vizor_bonsai_device_keys VALUES (?1,2,zeroblob(40))",
+            [a],
+        )
+        .unwrap();
+        assert!(has_key(a));
+        conn.execute_batch("DELETE FROM pq_transparent_keys")
+            .unwrap();
+        assert!(!has_key(b));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn settlement_needs_no_second_keystone_key() {
         use crate::wallet::network::{
@@ -724,6 +758,9 @@ mod tests {
             keys::HardwareSignerKind::Keystone,
         )
         .unwrap();
+        let has_key =
+            || crate::api::wallet::has_hardware_receive_key(path.into(), uuid.clone()).unwrap();
+        assert!(!has_key(), "no keys before the first sync");
         open_wallet_db_for_read(path, network)
             .unwrap()
             .update_chain_tip(20.into())
@@ -777,6 +814,7 @@ mod tests {
         assert!(provision(path, &uuid, &reply([7; 32])).is_err());
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         provision(path, &uuid, &reply(fingerprint)).unwrap();
+        assert!(has_key(), "provisioned, awaiting discovery");
         assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
@@ -789,6 +827,7 @@ mod tests {
         assert!(refresh_at(path, &server.url, &uuid, None).await.unwrap());
         assert_eq!(indices("pq_transparent_keys"), [0]);
         assert!(indices("ext_vizor_bonsai_device_keys").is_empty());
+        assert!(has_key(), "settlement does not remove the key");
         assert_eq!(key_request(path, &server.url, &uuid).await.unwrap(), None);
     }
 }

@@ -128,26 +128,31 @@ class ReceiveAddressService {
 
   /// Read the Rust-owned display slot before doing any preparation. Existing
   /// addresses do not depend on spendability or the current foreground scan.
-  Future<String?> readCachedBonsaiReceiveAddress(String accountUuid) =>
-      _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
-        final ledger =
-            _ref.read(accountProvider).value?.activeAccount?.isLedger == true;
-        final path = await _ref.read(quantumSafeWalletDbPathProvider)();
-        final address = await pq_native.getCachedBonsaiReceiveAddress(
-          dbPath: path,
-          network: _network,
-          accountUuid: accountUuid,
-        );
-        if (ledger &&
-            address == null &&
-            await rust_wallet.hasHardwareReceiveKey(
-              dbPath: path,
-              accountUuid: accountUuid,
-            )) {
-          throw const HardwareAddressSyncPending();
-        }
-        return address;
-      });
+  Future<String?> readCachedBonsaiReceiveAddress(
+    String accountUuid,
+  ) => _ref.read(quantumSafeOperationLifecycleProvider).run(() async {
+    final account = _ref.read(accountProvider).value?.activeAccount;
+    final path = await _ref.read(quantumSafeWalletDbPathProvider)();
+    final address = await pq_native.getCachedBonsaiReceiveAddress(
+      dbPath: path,
+      network: _network,
+      accountUuid: accountUuid,
+    );
+    if (address != null ||
+        account == null ||
+        !account.isHardware ||
+        account.uuid != accountUuid) {
+      return address;
+    }
+    final stored = await rust_wallet.hasHardwareReceiveKey(
+      dbPath: path,
+      accountUuid: accountUuid,
+    );
+    if (account.isLedger && stored) throw const HardwareAddressSyncPending();
+    // Only an empty key store can skip discovery on the first load.
+    if (account.isKeystone && !stored) throw const KeystoneBonsaiKeysNeeded();
+    return null;
+  });
 
   Future<String> loadBonsaiReceiveAddress(String accountUuid) async {
     pq_native.ensurePostQuantumBackendAvailable();
@@ -426,7 +431,9 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     } catch (e, stack) {
       if (ref.mounted &&
           generation == _generation &&
-          (!state.hasValue || e is HardwareAddressSyncPending)) {
+          (!state.hasValue ||
+              e is HardwareAddressSyncPending ||
+              e is KeystoneBonsaiKeysNeeded)) {
         if (userInitiated &&
             e is LedgerMobileException &&
             e.failure == LedgerMobileFailure.cancelled) {

@@ -1615,7 +1615,7 @@ pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result
     #[cfg(feature = "bonsai-hardware")]
     {
         catch(|| {
-            crate::wallet::sync::bonsai::ledger::has_receive_key(
+            crate::wallet::sync::bonsai::has_receive_key(
                 &db_path,
                 keys::parse_account_uuid(&account_uuid)?,
             )
