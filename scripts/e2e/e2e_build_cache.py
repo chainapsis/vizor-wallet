@@ -4,9 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform as host
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -14,24 +16,65 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def sdk_identity(root: Path) -> dict[str, str]:
+def sdk_identity(root: Path, platform: str = "macos") -> dict[str, str]:
     output = subprocess.check_output(
         ["fvm", "flutter", "--version", "--machine"], text=True, cwd=root, timeout=120,
     )
     version = json.loads(output[output.index("{"):])
-    return {key: version[key] for key in (
+    identity = {key: version[key] for key in (
         "flutterVersion", "frameworkRevision", "engineRevision", "dartSdkVersion",
     )}
+
+    # Cargokit explicitly selects stable even when the shell defaults to nightly.
+    toolchain = os.getenv("VIZOR_RUST_TOOLCHAIN") or "stable"
+    sdk = "iphonesimulator" if platform == "ios" else "macosx"
+    commands = {
+        "rustc": ["rustup", "run", toolchain, "rustc", "-vV"],
+        "cargo": ["rustup", "run", toolchain, "cargo", "-V"],
+        "xcode": ["xcodebuild", "-version"],
+        "sdk": ["xcrun", "--sdk", sdk, "--show-sdk-build-version"],
+        "cocoapods": ["pod", "--version"],
+    }
+    for name, cmd in commands.items():
+        value = subprocess.check_output(cmd, text=True, cwd=root, timeout=15, stderr=subprocess.PIPE)
+        identity[name] = value.strip()
+    identity["hostArch"] = host.machine()
+    return identity
+
+
+def native_build_environment(platform: str) -> dict[str, str]:
+    # Hash build settings only. Job counts, cache locations and per-case ports
+    # should not invalidate a binary shared across backends.
+    keys = {
+        "VIZOR_RUST_TOOLCHAIN", "RUSTC", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_RUSTC", "CARGO_BUILD_TARGET",
+        "DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS", "ARCHS", "EXCLUDED_ARCHS",
+        "ONLY_ACTIVE_ARCH", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+        "IPHONEOS_DEPLOYMENT_TARGET" if platform == "ios" else "MACOSX_DEPLOYMENT_TARGET",
+    }
+    return {
+        key: value for key, value in os.environ.items()
+        if key in keys or key.startswith("CARGO_PROFILE_DEV_")
+        or (key.startswith("CARGO_TARGET_") and key.endswith(("_RUSTFLAGS", "_LINKER")))
+    }
 
 
 def compute_source_fingerprint(root: Path, platform: str = "macos") -> str:
     """Hash the committed build inputs and the actual bytes of local edits."""
     paths = [
         "lib", "integration_test", "rust/src", "rust/build.rs", "rust/Cargo.toml",
-        "rust/Cargo.lock", "rust_builder", "assets", "pubspec.yaml", "pubspec.lock",
-        "pubspec_overrides.yaml", ".fvmrc", platform,
+        "rust/Cargo.lock", "rust_builder", "rust/cargokit.yaml", "cargokit_options.yaml",
+        ".cargo/config", ".cargo/config.toml", "assets", "shaders", "l10n.yaml",
+        "pubspec.yaml", "pubspec.lock", "pubspec_overrides.yaml", ".fvmrc", platform,
     ]
-    h = hashlib.sha256(json.dumps(sdk_identity(root), sort_keys=True).encode())
+    try:
+        tools = sdk_identity(root, platform)
+    except (OSError, subprocess.SubprocessError) as exc:
+        # A first build can install missing tools. Never reuse an unverified app.
+        print(f"[prebuilt] cannot verify build tools, disabling reuse: {exc}", file=sys.stderr)
+        return f"unverified-{time.time_ns()}"
+    inputs = {"tools": tools, "environment": native_build_environment(platform)}
+    h = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
 
     def git(*args):
         return subprocess.check_output(

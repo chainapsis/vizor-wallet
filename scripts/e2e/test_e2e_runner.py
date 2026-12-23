@@ -249,7 +249,9 @@ class RunnerHelpersTest(unittest.TestCase):
             fp3 = compute_source_fingerprint(root)
             self.assertNotEqual(fp1, fp3)
             for path in ("ios/Podfile", "macos/Podfile", "rust_builder/cargokit/build.dart",
-                         "assets/sample.webp", "pubspec.yaml", "pubspec.lock"):
+                         "assets/sample.webp", "pubspec.yaml", "pubspec.lock",
+                         "shaders/liquid_metal.frag", "shaders/vault_orb.frag",
+                         ".cargo/config.toml", "rust/cargokit.yaml"):
                 with self.subTest(path=path):
                     file = root / path
                     file.parent.mkdir(parents=True, exist_ok=True)
@@ -261,10 +263,55 @@ class RunnerHelpersTest(unittest.TestCase):
                     os.utime(file, ns=(original_mtime, original_mtime))
                     self.assertEqual(ios == compute_source_fingerprint(root, "ios"), path.startswith("macos/"))
                     self.assertEqual(macos == compute_source_fingerprint(root, "macos"), path.startswith("ios/"))
-            for field in ("flutterVersion", "dartSdkVersion"):
+            for field in ("flutterVersion", "dartSdkVersion", "rustc", "cargo", "xcode", "sdk", "cocoapods", "hostArch"):
                 prior = compute_source_fingerprint(root)
                 sdk.return_value[field] = "updated"
                 self.assertNotEqual(prior, compute_source_fingerprint(root))
+
+    @patch.object(cache, "sdk_identity", return_value={"flutterVersion": "a"})
+    def test_native_inputs_invalidate_only_relevant_builds(self, _sdk):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                            "commit", "-q", "--allow-empty", "-m", "init"], cwd=root, check=True)
+
+            for platform in ("macos", "ios"):
+                before = compute_source_fingerprint(root, platform)
+                for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "VIZOR_RUST_TOOLCHAIN",
+                            "CARGO_PROFILE_DEV_OPT_LEVEL", "DEVELOPER_DIR", "SDKROOT", "ARCHS",
+                            "IPHONEOS_DEPLOYMENT_TARGET" if platform == "ios" else "MACOSX_DEPLOYMENT_TARGET"):
+                    with self.subTest(platform=platform, key=key), patch.dict(os.environ, {key: "changed"}):
+                        self.assertNotEqual(before, compute_source_fingerprint(root, platform))
+                other_target = "MACOSX_DEPLOYMENT_TARGET" if platform == "ios" else "IPHONEOS_DEPLOYMENT_TARGET"
+                with patch.dict(os.environ, {other_target: "changed", "CARGO_BUILD_JOBS": "8",
+                                             "VIZOR_E2E_LWD_PORT": "23456", "CARGO_TARGET_DIR": "/tmp/build"}):
+                    self.assertEqual(before, compute_source_fingerprint(root, platform))
+
+    def test_sdk_identity_uses_cargokit_toolchain_and_target_sdk(self):
+        flutter = json.dumps(dict(flutterVersion="f", frameworkRevision="r",
+                                  engineRevision="e", dartSdkVersion="d"))
+
+        def version(cmd, **kwargs):
+            return flutter if cmd[0] == "fvm" else " ".join(cmd)
+
+        with patch.object(subprocess, "check_output", side_effect=version), patch.dict(os.environ, {
+            "RUSTUP_TOOLCHAIN": "nightly", "VIZOR_RUST_TOOLCHAIN": "",
+        }):
+            mac = cache.sdk_identity(runner.ROOT, "macos")
+            self.assertEqual(mac["rustc"], "rustup run stable rustc -vV")
+            self.assertEqual(mac["xcode"], "xcodebuild -version")
+            self.assertEqual(mac["sdk"], "xcrun --sdk macosx --show-sdk-build-version")
+            os.environ["VIZOR_RUST_TOOLCHAIN"] = "1.97.1"
+            ios = cache.sdk_identity(runner.ROOT, "ios")
+            self.assertEqual(ios["rustc"], "rustup run 1.97.1 rustc -vV")
+            self.assertEqual(ios["sdk"], "xcrun --sdk iphonesimulator --show-sdk-build-version")
+
+    def test_missing_tool_cannot_reuse_an_unverified_bundle(self):
+        with patch.object(cache, "sdk_identity", side_effect=FileNotFoundError("rustup")), \
+                redirect_stderr(io.StringIO()):
+            first = compute_source_fingerprint(runner.ROOT)
+            self.assertNotEqual(first, compute_source_fingerprint(runner.ROOT))
 
     def test_skip_build_requires_valid_matching_stamp(self):
         with tempfile.TemporaryDirectory() as tmp:

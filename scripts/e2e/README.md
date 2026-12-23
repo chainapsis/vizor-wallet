@@ -91,8 +91,14 @@ A two-backend run creates a subdirectory per backend.
 - **Two cached build profiles**: `default` (with `ZCASH_E2E_LIGHTWALLETD_URL`) and
   `no_lwd_override` (without it, preserving real preset/fallback/proxy tests) are
   cached under `build/{macos,ios}/e2e-cache/<profile>/<build_key>/`. The key covers
-  source files, platform inputs, assets, manifests, SDK versions, target, bundle ID
-  and defines. Each key points to a complete app and stamp published together.
+  sources (including shaders), assets, manifests, Cargo and Cargokit configuration,
+  platform files, target, bundle ID and Dart defines. It also includes the host
+  architecture, Flutter/Dart, Cargokit's Rust toolchain (stable unless overridden
+  by `VIZOR_RUST_TOOLCHAIN`), Xcode, the target SDK and CocoaPods versions.
+  Compiler flags and the platform's deployment target affect reuse. Cargo job
+  counts and runtime backend ports do not. If a tool version cannot be verified,
+  the runner bypasses reuse and `--skip-build` fails.
+  Each key points to a complete app and stamp published together.
   `--skip-build` requires a matching stamp. A forced rebuild retains the previous
   generation for any in-flight runs.
   Cached bundles keep the exact `Vizor.app` / `Runner.app` basenames required by
