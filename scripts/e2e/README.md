@@ -235,8 +235,10 @@ This runner starts a private regtest chain, imports the funded
 sender, drives creation and receipt in the UI, and checks `Unused`, `Use detected`
 at one confirmation, and `Used` plus automatic observer deletion at six. It then
 restarts the process after 200 mined blocks, checks persisted usage and the same
-empty DB path, and repeats the lifecycle for a new card. It uses the production
-tracking timer rather than forcing refreshes. App-content PNG captures are
+empty DB path, and repeats the lifecycle for a new card. Both launches exercise
+automatic tracking with a one-second poll and a 500 ms minimum refresh interval
+after a scan completes. Only this scenario overrides the two 30-second defaults.
+The confirmation thresholds are unchanged. App-content PNG captures are
 written to `.regtest-logs/gift-card-tracking/`. The window stays hidden by
 default. Run prepare/resume together: resume requires prepare's retained wallet
 and manifest.
