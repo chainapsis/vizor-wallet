@@ -4832,6 +4832,12 @@ abstract class AppLocalizations {
   /// **'Reading accounts...'**
   String get keystoneScanReadingAccounts;
 
+  /// Error under the Keystone QR scanner when the scanned account belongs to another Zcash network. {network} is Mainnet, Testnet or Regtest.
+  ///
+  /// In en, this message translates to:
+  /// **'This QR code is for a different network. Switch your Keystone to {network}, then scan again.'**
+  String keystoneScanWrongNetwork(String network);
+
   /// Title of the camera picker.
   ///
   /// In en, this message translates to:

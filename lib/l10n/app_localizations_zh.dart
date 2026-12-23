@@ -2657,6 +2657,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get keystoneScanReadingAccounts => '正在读取账户...';
 
   @override
+  String keystoneScanWrongNetwork(String network) {
+    return '此二维码属于其他网络。请将 Keystone 切换到 $network，然后重新扫描。';
+  }
+
+  @override
   String get keystoneSelectCamera => '选择摄像头';
 
   @override

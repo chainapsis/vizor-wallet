@@ -3669,6 +3669,15 @@
   "@keystoneScanReadingAccounts": {
     "description": "Status text on the Keystone QR scanner while the scanned accounts are being decoded."
   },
+  "keystoneScanWrongNetwork": "This QR code is for a different network. Switch your Keystone to {network}, then scan again.",
+  "@keystoneScanWrongNetwork": {
+    "description": "Error under the Keystone QR scanner when the scanned account belongs to another Zcash network. {network} is Mainnet, Testnet or Regtest.",
+    "placeholders": {
+      "network": {
+        "type": "String"
+      }
+    }
+  },
   "keystoneSelectCamera": "Select Camera",
   "@keystoneSelectCamera": {
     "description": "Title of the camera picker."

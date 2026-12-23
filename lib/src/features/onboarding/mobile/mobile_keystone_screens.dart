@@ -12,6 +12,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../main.dart' show log;
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
@@ -23,6 +24,7 @@ import '../../../services/qr_scanner.dart'
     show AnimatedUrScannerView, ScanResult;
 import '../../address_scan/widgets/mobile_address_scan_card.dart';
 import '../../about/about_content.dart' show launchAboutUrl;
+import '../keystone/keystone_account_network.dart';
 import '../keystone/keystone_onboarding_flow.dart'
     show
         KeystoneOnboardingStep,
@@ -294,6 +296,19 @@ class _MobileKeystoneScanScreenState
         setState(() {
           _decoding = false;
           _error = context.l10n.keystoneScanNoAccounts;
+          _scanProgress = 0;
+          _scanSessionResetToken++;
+        });
+        return;
+      }
+
+      final networkName = ref.read(rpcEndpointProvider).networkName;
+      if (keystoneAccountsUseOtherNetwork(accounts, networkName)) {
+        setState(() {
+          _decoding = false;
+          _error = context.l10n.keystoneScanWrongNetwork(
+            keystoneNetworkLabel(networkName),
+          );
           _scanProgress = 0;
           _scanSessionResetToken++;
         });
