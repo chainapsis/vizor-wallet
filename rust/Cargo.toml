@@ -12,10 +12,10 @@ doctest = false
 [dependencies]
 # The local profile has an independent NU9 dependency graph. The voting SDK
 # and existing wallets keep their released protocol types.
-hybrid_wallet = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "82e87eda282d031e1fe9596f7c01497337af9707", optional = true, features = ["regtest-mlkem"] }
-hybrid_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true, features = ["local-consensus"] }
-hybrid_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true }
-hybrid_orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "2eb18744bdcdae9a3cf9cb4d7ffa190683fc2e9c", optional = true }
+hybrid_wallet = { package = "zakura-client-backend", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "54122b653b82983c4d860e528c0c87680a1612ef", optional = true, features = ["regtest-mlkem"] }
+hybrid_protocol = { package = "zakura-protocol", git = "https://github.com/zakura-core/common.git", rev = "775cf7257c11676d7cce7975da6b7a4342c07e85", optional = true, features = ["local-consensus"] }
+hybrid_primitives = { package = "zakura-primitives", git = "https://github.com/zakura-core/common.git", rev = "775cf7257c11676d7cce7975da6b7a4342c07e85", optional = true }
+hybrid_orchard = { package = "zakura-orchard", git = "https://github.com/zakura-core/common.git", rev = "775cf7257c11676d7cce7975da6b7a4342c07e85", optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
