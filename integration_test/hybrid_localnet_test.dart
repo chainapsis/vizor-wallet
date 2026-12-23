@@ -2,12 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zcash_wallet/src/features/receive/screens/hybrid_panel.dart';
+import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
+import 'package:zcash_wallet/src/providers/rpc_endpoint_provider.dart';
+import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zcash_wallet/src/rust/api/secret.dart';
-import 'package:zcash_wallet/src/rust/api/wallet.dart';
+import 'package:zcash_wallet/src/rust/api/wallet.dart' hide AccountInfo;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 String _random() {
@@ -23,8 +30,13 @@ typedef _Wallet =
       String memo,
     });
 
-Future<_Wallet> _install(String path, String uuid, String words) async {
-  final password = _random(), salt = _random();
+Future<_Wallet> _install(
+  String path,
+  String uuid,
+  String words,
+  String password,
+) async {
+  final salt = _random();
   final service = 'com.keplr.vizor.regtest.secure_store.hybrid-test.$uuid';
   Future<void> store(String name, String key, String value) async {
     final storage = FlutterSecureStorage(
@@ -79,6 +91,84 @@ Future<HybridWalletResult> _mined(_Wallet load, int expected) async {
   throw StateError('Expected mined balance was not observed');
 }
 
+class _Selection extends AccountNotifier {
+  _Selection(this.uuid);
+  final String uuid;
+  @override
+  AccountState build() => AccountState(
+    accounts: [
+      AccountInfo(uuid: uuid, name: 'Local', order: 0, zip32AccountIndex: 0),
+    ],
+    activeAccountUuid: uuid,
+  );
+}
+
+class _Session extends AppSecurityNotifier {
+  _Session(this.password);
+  final String password;
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+  @override
+  String requireSessionPasswordForNativeSecretUse() => password;
+}
+
+class _Endpoint extends RpcEndpointNotifier {
+  @override
+  RpcEndpointConfig build() => const RpcEndpointConfig(
+    networkName: 'regtest',
+    lightwalletdUrl: 'http://127.0.0.1:9067',
+  );
+}
+
+Future<void> _open(
+  WidgetTester tester,
+  String path,
+  String uuid,
+  String password,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      key: ValueKey(uuid),
+      overrides: [
+        accountProvider.overrideWith(() => _Selection(uuid)),
+        appSecurityProvider.overrideWith(() => _Session(password)),
+        rpcEndpointProvider.overrideWith(_Endpoint.new),
+        hybridDbPathProvider.overrideWithValue(() async => path),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(body: Center(child: HybridRegtestButton())),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await _tap(tester, 'Ironwood • ML-KEM-1024 localnet');
+}
+
+Future<void> _tap(WidgetTester tester, String label) async {
+  final button = find.text(label);
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _send(
+  WidgetTester tester,
+  String address,
+  String amount,
+  String memo,
+) async {
+  await _tap(tester, 'Refresh from genesis');
+  final inputs = find.byType(TextField);
+  await tester.enterText(inputs.at(0), address);
+  await tester.enterText(inputs.at(1), amount);
+  await tester.enterText(inputs.at(2), memo);
+  await _tap(tester, 'Review payment');
+  await _tap(tester, 'Confirm and send');
+  expect(find.textContaining('Submitted', findRichText: true), findsWidgets);
+  await _tap(tester, 'Close');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
@@ -100,8 +190,9 @@ void main() {
         dbPath: b,
         birthdayHeight: BigInt.one,
       );
-      final alice = await _install(a, first.accountUuid, first.mnemonic);
-      final bob = await _install(b, second.accountUuid, second.mnemonic);
+      final ap = _random(), bp = _random(), cp = _random();
+      final alice = await _install(a, first.accountUuid, first.mnemonic, ap);
+      final bob = await _install(b, second.accountUuid, second.mnemonic, bp);
       final sender = (await alice(offline: true)).receiver;
       final recipient = (await bob(offline: true)).receiver;
       expect(sender != recipient, isTrue);
@@ -122,6 +213,27 @@ void main() {
         ),
         throwsA(anything),
       );
+      String? copied;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        if (call.method == 'Clipboard.hasStrings') {
+          return {'value': copied != null};
+        }
+        if (call.method == 'Clipboard.getData') return {'text': copied};
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _open(tester, b, second.accountUuid, bp);
+      await _tap(tester, 'Show receiver');
+      await _tap(tester, 'Copy full receiver');
+      expect(copied == recipient, isTrue);
+      await _tap(tester, 'Close');
       final raw = base64Url.decode(sender.split('.').last);
       expect(raw.length, 1620);
       final file = await File(
@@ -130,10 +242,8 @@ void main() {
       // The node needs only this public receiver to fund the disposable wallet.
       debugPrint('HYBRID_RECEIVER_FILE=${file.path}');
       await _mined(alice, 200000000);
-      expect(
-        (await alice(to: recipient, amount: 100000000, memo: 'hello bob')).txid,
-        isNotNull,
-      );
+      await _open(tester, a, first.accountUuid, ap);
+      await _send(tester, copied!, '1', 'hello bob');
       expect((await _mined(bob, 100000000)).memos, contains('hello bob'));
       final restored = await importWallet(
         mnemonic: second.mnemonic,
@@ -142,15 +252,18 @@ void main() {
         dbPath: c,
         birthdayHeight: BigInt.one,
       );
-      final recover = await _install(c, restored.accountUuid, second.mnemonic);
+      final recover = await _install(
+        c,
+        restored.accountUuid,
+        second.mnemonic,
+        cp,
+      );
       final payment = await recover();
       expect(payment.receiver == recipient, isTrue);
       expect(payment.memos, contains('hello bob'));
       expect(payment.balanceZats, BigInt.from(100000000));
-      expect(
-        (await recover(to: sender, amount: 50000000, memo: 'return')).txid,
-        isNotNull,
-      );
+      await _open(tester, c, restored.accountUuid, cp);
+      await _send(tester, sender, '0.5', 'return');
       expect((await _mined(alice, 149950000)).memos, contains('return'));
       await _mined(recover, 49950000);
     },

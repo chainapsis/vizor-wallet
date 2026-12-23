@@ -32,4 +32,4 @@ Run `scripts/e2e/hybrid-macos.sh run` with a disposable software account on Regt
 
 For manual funding, decode the portion after the dot as unpadded base64url. Save the first 1,612 bytes of the 1,620-byte result in a binary file and start the same node command with that public file. Refresh from genesis. Paste a second account's receiver, enter the amount and memo, review the receiver and fee, then confirm once. Allow the node to mine before refreshing. The wallet requires a single confirmed note that covers the transfer and the 0.0005 ZEC fee.
 
-The automated run exercises the native wallet through the Flutter bindings. It does not drive the desktop controls. Neither build enables this protocol on a public network.
+The automated run opens the desktop panel with isolated account and session providers, copies the receiver into a test clipboard and confirms both sends. Wallet creation and mnemonic import use the Flutter bindings directly. Neither build enables this protocol on a public network.

@@ -11,6 +11,10 @@ import '../../../providers/app_security_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../rust/api/wallet.dart' as native;
 
+final hybridDbPathProvider = Provider<Future<String> Function()>(
+  (_) => getWalletDbPath,
+);
+
 bool _enabled(WidgetRef ref) =>
     const bool.fromEnvironment('VIZOR_HYBRID_REGTEST') &&
     Platform.isMacOS &&
@@ -94,7 +98,7 @@ class _PanelState extends ConsumerState<_Panel> {
       review = false;
     });
     try {
-      final path = await getWalletDbPath();
+      final path = await ref.read(hybridDbPathProvider)();
       if (!mounted || !valid) return;
       final data = await native.regtestHybridWallet(
         dbPath: path,
