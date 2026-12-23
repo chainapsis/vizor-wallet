@@ -12194,6 +12194,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Christmas ride'**
+  String get paymentLinkArtworkChristmasRide;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Zcash coin'**
   String get paymentLinkArtworkCoin;
 
@@ -12224,6 +12230,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Golden ornament'**
+  String get paymentLinkArtworkGoldenOrnament;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Magic knight'**
   String get paymentLinkArtworkKnightMagic;
 
@@ -12238,6 +12250,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ruby'**
   String get paymentLinkArtworkRuby;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Snow angel'**
+  String get paymentLinkArtworkSnowAngel;
 
   /// Explanation shown while the result of claiming a received Gift Card is not yet confirmed.
   ///

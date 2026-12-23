@@ -33,6 +33,8 @@ import 'package:zcash_wallet/src/features/payment_links/services/payment_link_re
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/providers/payment_link_scanner_provider.dart';
+import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_card_selector_rail.dart';
+import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_gift_card.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -50,6 +52,16 @@ import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart'
 /// Harness shared by the desktop and mobile Gift Card screen suites, which are
 /// separate files because only the mobile one runs in the mobile token lane.
 Future<void> loadPaymentLinksTestFonts() => loadAppTestFonts();
+
+PaymentLinkCardArtwork expectNewCardSelection(WidgetTester tester) {
+  final rail = tester.widget<PaymentLinkCardSelectorRail>(
+    find.byType(PaymentLinkCardSelectorRail),
+  );
+  expect(rail.artworks, PaymentLinkCardArtwork.selectableArtworks);
+  const featured = PaymentLinkCardArtwork.featuredArtworks;
+  expect(featured.isEmpty ? rail.artworks : featured, contains(rail.selected));
+  return rail.selected!;
+}
 
 Future<void> pumpPaymentLinksScreen(
   WidgetTester tester, {

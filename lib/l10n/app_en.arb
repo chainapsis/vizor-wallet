@@ -9493,6 +9493,10 @@
   "@paymentLinkArtworkChestLava": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkChristmasRide": "Christmas ride",
+  "@paymentLinkArtworkChristmasRide": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkCoin": "Zcash coin",
   "@paymentLinkArtworkCoin": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9513,6 +9517,10 @@
   "@paymentLinkArtworkGift": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkGoldenOrnament": "Golden ornament",
+  "@paymentLinkArtworkGoldenOrnament": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkKnightMagic": "Magic knight",
   "@paymentLinkArtworkKnightMagic": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9523,6 +9531,10 @@
   },
   "paymentLinkArtworkRuby": "Ruby",
   "@paymentLinkArtworkRuby": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
+  "paymentLinkArtworkSnowAngel": "Snow angel",
+  "@paymentLinkArtworkSnowAngel": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
   "paymentLinkAvailabilityCheckingDescription": "Your claim result is not confirmed yet. Check again shortly.",
