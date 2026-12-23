@@ -246,6 +246,13 @@ needs a refresh in that case. A memo or receipt details update by itself
 doesn't affect the status. These indicators don't change spending authority,
 network requests or retry timing.
 
+When switching between existing accounts from a synced wallet, the label
+and block height stay steady for up to 300 ms while the incoming balance
+loads. This covers both a first visit and an account restored from memory.
+A new switch starts its own deadline. A known payment check or failure is
+shown immediately. The delay never makes a cached amount spendable and
+doesn't apply to an initial scan or an account still being imported.
+
 A healthy private swap filter can trail the scanned tip without keeping
 “Checking balance…” on screen. After a successful filter read for this
 wallet, account and server, the usual synced label allows one or two

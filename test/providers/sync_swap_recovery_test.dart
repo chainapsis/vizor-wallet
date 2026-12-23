@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/core/layout/app_process_work_policy.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_address_wait_provider.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_zec_staging_address_service.dart';
+import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
@@ -21,6 +23,8 @@ import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as rust_swap;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../support/test_l10n.dart';
 
 const _first = 'account-1';
 const _second = 'account-2';
@@ -729,6 +733,106 @@ void main() {
     sync.handleAccountSwitchForTesting(uuid);
     await pumpEventQueue();
   }
+
+  group('account label', () {
+    SyncStatusKind label(_Sync sync) =>
+        SyncStatusLabel.from(testL10n, sync.state.requireValue).kind;
+
+    test(
+      'first visit and switch back keep the completed scan visible',
+      () async {
+        final sync = await atTip();
+        for (final id in [_second, _first]) {
+          await switchTo(sync, id);
+          final incoming = sync.state.requireValue;
+          expect(incoming.isUsingCompletedSpendableSnapshot, id == _first);
+          expect(incoming.hasBalanceData, id == _first);
+          expect(incoming.checkingPayments, isTrue);
+          expect(incoming.hasSettledSpendableBalance, isFalse);
+          expect(label(sync), SyncStatusKind.synced);
+          await sync.refreshAfterAccountSwitch();
+          expect(sync.state.requireValue.checkingPayments, isFalse);
+          expect(label(sync), SyncStatusKind.synced);
+          await releaseRound(_quiet);
+        }
+        expect(api.syncs, hasLength(1));
+        await settle(sync);
+      },
+    );
+
+    test('rapid switches replace the 300 ms deadline', () async {
+      final sync = await atTip();
+      fakeAsync((time) {
+        void select(String id) {
+          (container.read(accountProvider.notifier) as _Account).activate(id);
+          sync.handleAccountSwitchForTesting(id);
+          time.flushMicrotasks();
+        }
+
+        select(_second);
+        time.elapse(const Duration(milliseconds: 200));
+        select(_first);
+        time.elapse(const Duration(milliseconds: 299));
+        expect(label(sync), SyncStatusKind.synced);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(label(sync), SyncStatusKind.checkingBalance);
+      });
+      await settle(sync);
+    });
+
+    test('a payment check and warning bypass the delay', () async {
+      final sync = await atTip();
+      await switchTo(sync, _second);
+      api.swapCheck = rust_sync.PaymentCheck.checking;
+      await sync.refreshAfterAccountSwitch();
+      expect(label(sync), SyncStatusKind.checkingBalance);
+      api.transparentCheck = rust_sync.PaymentCheck.failed;
+      await sync.refreshAfterAccountSwitch();
+      expect(label(sync), SyncStatusKind.partial);
+      api.swapCheck = api.transparentCheck = null;
+      await releaseRound(_quiet);
+      await settle(sync);
+    });
+
+    test(
+      'returning to a cancelled filter step shows the pending check',
+      () async {
+        final sync = await atTip();
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.awaitingSwapFilter, isTrue);
+        await switchTo(sync, _second);
+        api.steps.single.completeError('Swap recovery was cancelled.');
+        api.swapCheck = null;
+        await pumpEventQueue();
+        await sync.refreshAfterAccountSwitch();
+        await releaseRound(_quiet);
+        expect(label(sync), SyncStatusKind.synced);
+
+        await switchTo(sync, _first);
+        expect(
+          sync.state.requireValue.swapCheck,
+          rust_sync.PaymentCheck.filterRefresh,
+        );
+        expect(label(sync), SyncStatusKind.checkingBalance);
+        await releaseRound(_quiet);
+        await settle(sync);
+      },
+    );
+
+    test('a pending import gets no delay', () async {
+      final sync = await atTip();
+      container
+          .read(accountInitializationProvider.notifier)
+          .register(_second, AccountInitializationKind.restored);
+      await switchTo(sync, _second);
+      expect(label(sync), SyncStatusKind.checkingBalance);
+      await releaseRound(_quiet);
+      await settle(sync);
+    });
+  });
 
   group('when rounds run', () {
     test('a bare poll and a completed sync start no round when none is '

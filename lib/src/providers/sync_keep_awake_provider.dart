@@ -198,7 +198,7 @@ final syncKeepAwakePrivacyLockModeProvider =
         if (sync?.partiallySynced ?? false) {
           return SyncKeepAwakePrivacyLockMode.partial;
         }
-        if (sync?.checkingPayments ?? false) {
+        if (sync?.showCheckingPayments ?? false) {
           return SyncKeepAwakePrivacyLockMode.checking;
         }
         return SyncKeepAwakePrivacyLockMode.done;

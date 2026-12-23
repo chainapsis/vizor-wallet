@@ -406,6 +406,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sync Complete'), findsOneWidget);
     expect(find.text('Checking\nbalance…'), findsNothing);
+    final switching = atTip(
+      null,
+    ).copyWith(accountUuid: 'second', deferSwitchBalanceLabel: true);
+    notifier.emit(switching);
+    await tester.pumpAndSettle();
+    expect(find.text('Sync Complete'), findsOneWidget);
+    notifier.emit(switching.copyWith(deferSwitchBalanceLabel: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 420));
+    expect(find.text('Checking\nbalance…'), findsOneWidget);
     notifier.emit(atTip(null));
     await tester.pumpAndSettle();
     expect(find.text('Sync Complete'), findsOneWidget);

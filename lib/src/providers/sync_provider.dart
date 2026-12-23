@@ -303,18 +303,29 @@ class SyncState {
       transparentAuthority == rust_sync.TransparentBalanceAuthority.stopped;
   bool get swapRecoveryFailed => swapCheck == rust_sync.PaymentCheck.failed;
   bool get partiallySynced => transparentRecoveryFailed || swapRecoveryFailed;
-  bool get checkingPayments =>
+  bool get _paymentCheckPending =>
       transparentCheck == rust_sync.PaymentCheck.checking ||
       swapCheck == rust_sync.PaymentCheck.checking ||
       (swapCheck == rust_sync.PaymentCheck.filterRefresh &&
           !awaitingSwapFilter) ||
       (transparentPrivate &&
           transparentAuthority !=
-              rust_sync.TransparentBalanceAuthority.current) ||
+              rust_sync.TransparentBalanceAuthority.current);
+
+  bool get checkingPayments =>
+      _paymentCheckPending ||
       (accountUuid != null &&
           !isSyncing &&
           (isUsingCompletedSpendableSnapshot ||
               (!hasBalanceData && (isSyncComplete || hasCachedBalance))));
+
+  /// Only the label waits for an ordinary account switch's first read.
+  /// A snapshot still isn't a settled balance, even at the scanned tip.
+  final bool deferSwitchBalanceLabel;
+
+  bool get showCheckingPayments =>
+      checkingPayments &&
+      (!deferSwitchBalanceLabel || !isSyncedToTip || _paymentCheckPending);
 
   final BigInt saplingPendingBalance;
   final BigInt orchardPendingBalance;
@@ -726,6 +737,7 @@ class SyncState {
     this.transparentCheck,
     this.swapCheck,
     this.awaitingSwapFilter = false,
+    this.deferSwitchBalanceLabel = false,
     bool? transparentPrivate,
     BigInt? saplingPendingBalance,
     BigInt? orchardPendingBalance,
@@ -848,6 +860,7 @@ class SyncState {
     bool preserveHomeRows = false,
     bool preservePaymentChecks = false,
     bool? awaitingSwapFilter,
+    bool? deferSwitchBalanceLabel,
     QuantumSafeBalanceSnapshot? quantumSafeSnapshot,
     BigInt? saplingBalance,
     BigInt? orchardBalance,
@@ -965,6 +978,9 @@ class SyncState {
       swapCheck: homeRead == null || preservePaymentChecks
           ? swapCheck
           : homeRead.swapCheck,
+      deferSwitchBalanceLabel:
+          deferSwitchBalanceLabel ??
+          (this.deferSwitchBalanceLabel && homeRead == null),
       awaitingSwapFilter:
           awaitingSwapFilter ??
           (this.awaitingSwapFilter &&
@@ -2150,6 +2166,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// returns does not change when a sync starts, and a read that spans the
   /// start is carried like the start's own state (see [_refreshBalance]).
   int _balanceReadVersion = 0;
+  Timer? _switchLabelTimer;
 
   /// Reads share a start order, but only supersede data they publish.
   int _accountReadSequence = 0;
@@ -2340,6 +2357,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       // subscription alone leaves the tonic stream task alive
       // until the Rust isolate pool tears it down.
       rust_sync.stopMempoolObserver();
+      _switchLabelTimer?.cancel();
       _lifecycleListener?.dispose();
       _pollTimer?.cancel();
     });
@@ -2366,7 +2384,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         // This only changes the order of transparent refreshes that Rust has
         // not started yet. The current bounded request group keeps running.
         rust_sync.setActiveSyncAccount(accountUuid: nextAccountUuid);
-        _clearAccountScopedStateFor(nextAccountUuid);
+        _clearAccountScopedStateFor(
+          nextAccountUuid,
+          switching: prevAccountUuid != null && nextCount == prevCount,
+        );
       }
       if (nextCount == 0 && prevCount > 0) _forgetSyncJob();
       if (nextCount > prevCount) _onAccountAdded();
@@ -2508,7 +2529,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// any refresh still in flight for the outgoing account is discarded
   /// on commit, so it cannot land on top of the incoming account's
   /// restored values. See `_lastKnownByAccount` for the full sequence.
-  void _clearAccountScopedStateFor(String? accountUuid) {
+  void _clearAccountScopedStateFor(
+    String? accountUuid, {
+    required bool switching,
+  }) {
+    _switchLabelTimer?.cancel();
     ++_balanceReadVersion;
     _authoritativeBalanceRecovery = null;
     // Rounds do the active account's work first (Rust reads the account
@@ -2527,35 +2552,60 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // so a half-loaded account is never restored later.
     final previousAccountUuid = prev.accountUuid;
     if (previousAccountUuid != null && prev.hasAccountScopedData) {
-      _lastKnownByAccount[previousAccountUuid] = prev;
+      // The step and switch deadline belong to the outgoing visit. A
+      // cancelled filter still needs confirmation when we switch back.
+      _lastKnownByAccount[previousAccountUuid] =
+          prev.awaitingSwapFilter || prev.deferSwitchBalanceLabel
+          ? prev.copyWith(
+              awaitingSwapFilter: false,
+              deferSwitchBalanceLabel: false,
+            )
+          : prev;
     }
 
     final restored = accountUuid == null
         ? null
         : _lastKnownByAccount[accountUuid];
-    if (restored != null) {
-      // Paint this account's last known values immediately, carrying the
-      // live sync fields so progress cannot regress, and flagged as a
-      // snapshot rather than authoritative. The switch's own refresh
-      // replaces them shortly.
-      // The cache predates any tip the other account's syncs moved, and any
-      // policy raised since; see [SyncState.carryingTransparentAuthority].
-      state = AsyncData(
-        restored
-            .carryingTransparentAuthority(
-              privatePolicyMayApply: _privatePolicyMayApply,
-              crossesTip: restored.chainTipHeight != prev.chainTipHeight,
-            )
-            .withGlobalSyncFieldsFrom(prev)
-            .copyWith(
-              displaySpendableFreshness:
-                  SpendableBalanceFreshness.lastCompletedSync,
-            ),
-      );
-      return;
-    }
+    // Only an existing, fully scanned wallet can keep its completed label.
+    // Never carry an outgoing account's warning or a cached timer across.
+    final initial = ref.read(accountInitializationProvider)[accountUuid];
+    final defer =
+        switching &&
+        accountUuid != null &&
+        prev.isSyncedToTip &&
+        !prev.partiallySynced &&
+        !prev.showCheckingPayments &&
+        (initial == null || initial.reads == InitialAccountReads.available);
 
-    state = AsyncData(prev.withoutAccountScopedData(accountUuid: accountUuid));
+    // Keep the live scan position when restoring this account's snapshot.
+    final incoming = restored == null
+        ? prev.withoutAccountScopedData(accountUuid: accountUuid)
+        : restored
+              .carryingTransparentAuthority(
+                privatePolicyMayApply: _privatePolicyMayApply,
+                crossesTip: restored.chainTipHeight != prev.chainTipHeight,
+              )
+              .withGlobalSyncFieldsFrom(prev)
+              .copyWith(
+                displaySpendableFreshness:
+                    SpendableBalanceFreshness.lastCompletedSync,
+              );
+    final wait =
+        defer && !incoming.partiallySynced && !incoming._paymentCheckPending;
+    if (wait) {
+      _switchLabelTimer = Timer(const Duration(milliseconds: 300), () {
+        if (!ref.mounted) return;
+        final current = state.value;
+        if (current != null &&
+            current.accountUuid == accountUuid &&
+            current.deferSwitchBalanceLabel) {
+          state = AsyncData(current.copyWith(deferSwitchBalanceLabel: false));
+        }
+      });
+    }
+    state = AsyncData(
+      wait ? incoming.copyWith(deferSwitchBalanceLabel: true) : incoming,
+    );
   }
 
   // ======================== Sync Control ========================
@@ -2644,6 +2694,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _newBlockCheckPending = false;
     _queuedSyncStart = null;
     ++_syncGen;
+    _switchLabelTimer?.cancel();
     ++_sensitiveStateEpoch;
     ++_progressEventVersion;
     ++_balanceReadVersion;
@@ -3779,6 +3830,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _syncStartDeferred = false;
     _deferredSyncLatestTipHeight = null;
     ++_syncGen;
+    _switchLabelTimer?.cancel();
     ++_sensitiveStateEpoch;
     ++_progressEventVersion;
     ++_balanceReadVersion;
@@ -5984,7 +6036,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   @visibleForTesting
   void handleAccountSwitchForTesting(String? accountUuid) =>
-      _clearAccountScopedStateFor(accountUuid);
+      _clearAccountScopedStateFor(accountUuid, switching: true);
 
   @visibleForTesting
   void handleAccountAddedForTesting() => _onAccountAdded();
