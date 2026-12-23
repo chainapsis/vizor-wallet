@@ -8532,6 +8532,9 @@ impl OutputProver for NoOpOutputProver {
 }
 
 #[cfg(test)]
+mod migration_engine_tests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
