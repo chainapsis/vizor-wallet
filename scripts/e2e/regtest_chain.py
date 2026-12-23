@@ -531,6 +531,9 @@ def _copy_config(compose, service, source, target):
         config = folder / target.name
         config.write_bytes(source.read_bytes())
         config.chmod(0o444)
+        # Compose preserves the directory mode. A non-root node must be able
+        # to traverse it even with umask 077. The temporary parent stays private.
+        folder.chmod(0o755)
         compose("cp", str(folder), f"{service}:{target.parent.parent}")
 
 

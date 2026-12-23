@@ -105,6 +105,10 @@ def run_flutter(case, udid, env, gift_binary, private, suite):
             "ZCASH_E2E_BIRTHDAY_HEIGHT": "2",
             "VIZOR_E2E_HIDDEN_WINDOW": env.get("VIZOR_E2E_HIDDEN_WINDOW", "true"),
         }
+        # Voting setup runs on macOS even when the vote itself runs on iOS.
+        # Match the voting app's Keychain access while the Mac is locked.
+        if device == "macos" and (nu7 or case == "voting"):
+            defines["ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN"] = "true"
 
         def test(name, *args):
             target = f"integration_test/regtest_{name}_test.dart"
@@ -119,8 +123,6 @@ def run_flutter(case, udid, env, gift_binary, private, suite):
                            ZCASH_E2E_ORCHARD_FUNDING_NOTE_COUNT=str(len(addresses)),
                            ZCASH_E2E_ORCHARD_FUNDING_TX_COUNT="1",
                            ZCASH_FAST_TESTNET_MIGRATION=env.get("E2E_FAST_TESTNET_MIGRATION", "false"))
-            if device == "macos":
-                defines["ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN"] = "true"
             test("ironwood_migration" if device == "macos" else "mobile_ironwood_migration")
         elif case == "gift":
             defines.update(VIZOR_PAYMENT_LINK_REGTEST_ENABLED="true",

@@ -82,6 +82,7 @@ class ZebraIronwoodTest(unittest.TestCase):
         self.assertEqual(prepare[7:], resume[6:])
         self.assertIn("sim-id", resume)
         self.assertIn("--dart-define=VIZOR_FORM_FACTOR=mobile", resume)
+        self.assertNotIn("--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true", resume)
         self.assertIn("--dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=1000", resume)
 
     def test_gift_funder_is_private_and_removed_on_failure(self):
@@ -98,6 +99,14 @@ class ZebraIronwoodTest(unittest.TestCase):
         self.assertFalse(Path(setup.call_args.args[0][-1]).parent.exists())
         self.chain.return_value.__exit__.assert_called_once()
 
+    def test_voting_setup_uses_first_unlock_on_both_backends(self):
+        runner.execute("voting", backends=[regtest_chain.Zakura, regtest_chain.Zebra])
+        setups = [cmd for cmd in self.commands()
+                  if "integration_test/regtest_voting_ironwood_setup_test.dart" in cmd]
+        self.assertEqual(len(setups), 2)
+        for setup in setups:
+            self.assertIn("--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true", setup)
+
     def test_mobile_voting_keeps_mac_setup_and_same_chain(self):
         with patch.dict(os.environ, {"FLUTTER_DEVICE": "sim-id", "VIZOR_FORM_FACTOR": "mobile"}):
             runner.execute("voting")
@@ -106,6 +115,7 @@ class ZebraIronwoodTest(unittest.TestCase):
         self.assertIn("13000000", fund)
         self.assertIn("macos", setup)
         self.assertIn("--dart-define=VIZOR_FORM_FACTOR=desktop", setup)
+        self.assertIn("--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true", setup)
         self.assertEqual(vote, ("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-chain"))
         env = self.run.call_args.kwargs["env"]
         self.assertIs(self.run.call_args_list[2].kwargs["env"], env)

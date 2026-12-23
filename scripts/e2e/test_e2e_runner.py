@@ -968,6 +968,7 @@ class ComposeOwnershipTest(unittest.TestCase):
 
     @patch.object(regtest_chain, "_COPY_CONFIGS", True)
     def test_macos_copies_only_private_config_before_starting_zakura(self):
+        self.addCleanup(os.umask, os.umask(0o077))
         config = self.directory / "zakura.toml"
         model = {"services": {"zakura": {"volumes": [
             {"type": "bind", "source": str(config), "target": "/config/zakurad.toml",
@@ -987,6 +988,8 @@ class ComposeOwnershipTest(unittest.TestCase):
                 staged.append(folder)
                 self.assertEqual(command[8], "zakura:/")
                 self.assertEqual(folder.name, "config")
+                self.assertEqual(folder.parent.stat().st_mode & 0o077, 0)
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
                 self.assertEqual(list(folder.iterdir()), [folder / "zakurad.toml"])
                 copied = folder / "zakurad.toml"
                 self.assertEqual(copied.read_bytes(), config.read_bytes())
