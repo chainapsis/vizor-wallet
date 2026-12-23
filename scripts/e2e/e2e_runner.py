@@ -6,9 +6,8 @@ Design:
   - Fixed per-lane loopback proxies (`LaneProxy`) forwarding to dynamic Docker
     Compose lightwalletd & RPC ports, plus a local `/config` server passing
     per-run scenario & consensus activation heights (Zakura NU6.3=2, Zebra NU6.3=500).
-  - Builds `Vizor.app` ONCE via `fvm flutter build macos --debug --no-pub`, then
-    executes N (scenario, backend) runs via `fvm flutter drive --no-pub
-    --use-application-binary=build/macos/Build/Products/Debug/Vizor.app`.
+  - Reuses prebuilt apps. Desktop launches the executable and a suite-local Dart
+    kernel directly. iOS Simulator uses Flutter drive.
   - Preserves `--mode=legacy` (`fvm flutter test`) for apples-to-apples profiling.
   - Excludes preset/fallback endpoint scenarios from the pooled proxy path.
 """
@@ -20,11 +19,13 @@ from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from e2e_build_cache import (
@@ -35,6 +36,7 @@ from e2e_build_cache import (
     should_skip_prebuilt_build,
     write_build_stamp,
 )
+from e2e_desktop import run_desktop
 from e2e_report import SuiteReport, write_report
 from e2e_scenarios import (
     EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SCENARIOS, ScenarioSpec,
@@ -158,26 +160,28 @@ def run_logged_command(
     env: dict[str, str],
     timeout: int = 1200,
     success_markers: tuple[str, ...] = (),
+    desktop_driver: list[str] | None = None,
 ) -> tuple[float, str]:
     t0 = time.monotonic()
     with log_path.open("w") as log:
-        process = subprocess.Popen(
-            command,
-            env=env,
-            cwd=ROOT,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        try:
-            status = process.wait(timeout=timeout)
-        except BaseException:
+        if desktop_driver is not None:
+            status = run_desktop(
+                command, desktop_driver, env=env, cwd=ROOT, log=log, timeout=timeout
+            )
+        else:
+            process = subprocess.Popen(
+                command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-            raise
+                status = process.wait(timeout=timeout)
+            except BaseException:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                raise
     elapsed = round(time.monotonic() - t0, 3)
     output = log_path.read_text()
     missing = [marker for marker in success_markers if marker not in output]
@@ -188,6 +192,75 @@ def run_logged_command(
             f"command failed ({reason}), see {log_path}\n--- log tail ---\n{tail}"
         )
     return elapsed, output
+
+
+# Keep arbitrary wallet log content out of the report, including on failure.
+_FLUTTER_STEPS = frozenset("""
+    runtimeSetup walletCleanup appBootstrap firstImport initialBalance openAddAccount
+    additionalImport prepareSend send pendingReceipt minePayment confirmedReceipt
+    fundRefund refundReady shield confirmShield
+""".split())
+_FLUTTER_TIMING = re.compile(
+    r"^(?:flutter: )?\[regtest-timing\] step=([a-zA-Z]+) elapsed_ms=([0-9]{1,10})\r?$",
+    re.MULTILINE,
+)
+
+
+_DRIVE_MARKER = re.compile(
+    r"^(?:flutter: )?\[regtest-drive\] (driverMain|appMain|tearDownAll|driverResult) us=([0-9]{16})\r?$",
+    re.MULTILINE,
+)
+
+
+def _drive_intervals(output, start_us, elapsed):
+    """Use source timestamps, since the driver and app logs can arrive out of order."""
+    marks = {"launch": start_us}
+    for name, stamp in _DRIVE_MARKER.findall(output):
+        if name in marks:
+            return {}  # Ambiguous launch, e.g. multiple app isolates.
+        marks[name] = int(stamp)
+    if elapsed is not None:
+        marks["exit"] = start_us + round(elapsed * 1_000_000)
+    boundaries = ("launch", "driverMain", "appMain", "tearDownAll", "driverResult", "exit")
+    stamps = [marks[name] for name in boundaries if name in marks]
+    if stamps != sorted(stamps):
+        return {}
+    fields = ("launch_to_driver_ms", "driver_to_app_ms", "app_ms",
+              "teardown_to_result_ms", "result_to_exit_ms")
+    return {
+        field: round((marks[right] - marks[left]) / 1000, 3)
+        for field, left, right in zip(fields, boundaries[:-1], boundaries[1:], strict=True)
+        if left in marks and right in marks
+    }
+
+
+def _run_flutter_command(command, log_path, *, entry, phase, desktop_driver=None, **kwargs):
+    """Preserve completed intervals in launch order, even on a driver timeout."""
+    output = ""
+    elapsed = None
+    if desktop_driver is not None:
+        kwargs["env"] = {**kwargs["env"], "VIZOR_E2E_DRIVE_TIMING": "1"}
+        kwargs["success_markers"] += ("[regtest-drive] driverResult us=",)
+        start_us = time.time_ns() // 1000
+    try:
+        elapsed, output = run_logged_command(command, log_path, desktop_driver=desktop_driver, **kwargs)
+        return elapsed, output
+    except BaseException:
+        try:
+            output = log_path.read_text(errors="replace")
+        except OSError:
+            pass  # The process may have failed before opening its log.
+        raise
+    finally:
+        if desktop_driver is not None:
+            intervals = _drive_intervals(output, start_us, elapsed)
+            if intervals:
+                entry.setdefault("flutter_drive", []).append({"phase": phase, **intervals})
+        for step, ms in _FLUTTER_TIMING.findall(output):
+            if step in _FLUTTER_STEPS:
+                entry.setdefault("flutter_steps", []).append(
+                    {"phase": phase, "step": step, "elapsed_ms": int(ms)}
+                )
 
 
 def detect_rust_relink(build_output: str) -> bool:
@@ -427,6 +500,28 @@ def _collect_tracking_images(output: str, backend: str | None) -> None:
             shutil.copy2(image, dest / image.name)
 
 
+def _macos_executable(bundle: Path, bundle_id: str) -> Path:
+    contents = bundle / "Contents"
+    with (contents / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if info.get("CFBundleIdentifier") != bundle_id:
+        raise RuntimeError(f"Expected E2E bundle {bundle_id} at {bundle}")
+    name = info["CFBundleExecutable"]
+    executable = contents / "MacOS" / name
+    if Path(name).name != name or not executable.is_file() or not os.access(executable, os.X_OK):
+        raise RuntimeError(f"Invalid macOS E2E executable in {bundle}")
+    return executable
+
+
+def _compile_desktop_driver(kernel: Path, *, quiet: bool, log_dir: Path) -> float:
+    elapsed, _ = run_logged_command(
+        [*_quiet_prefix(quiet), "fvm", "dart", "compile", "kernel", "--no-link-platform",
+         "-o", str(kernel), "test_driver/integration_test.dart"],
+        log_dir / "desktop-driver-build.log", env=_base_env(quiet), timeout=120,
+    )
+    return elapsed
+
+
 def run_prebuilt_suite(
     suite: SuiteRun,
     *,
@@ -475,7 +570,17 @@ def run_prebuilt_suite(
         else:
             yield None
 
-    with _maybe_override():
+    with _maybe_override(), ExitStack() as resources:
+        desktop_driver = None
+        if needs_macos:
+            suite.stage("desktop_driver_build")
+            temp = resources.enter_context(tempfile.TemporaryDirectory(dir=suite.directory))
+            kernel = Path(temp) / "driver.dill"
+            suite.report["desktop_driver_build_s"] = _compile_desktop_driver(
+                kernel, quiet=quiet, log_dir=suite.directory
+            )
+            desktop_driver = [*_quiet_prefix(quiet), "fvm", "dart", str(kernel)]
+
         for platform, profile in needed_builds:
             suite.stage("flutter_build", platform=platform, profile=profile)
             build_info = build_prebuilt_app(
@@ -502,7 +607,16 @@ def run_prebuilt_suite(
                 for spec in scenarios:
                     bkey = f"{spec.platform}:{spec.build_profile}"
                     app_binary = Path(str(builds_by_key[bkey]["app_path"]))
-                    device_id = active_ios_udid if spec.platform == "ios" else "macos"
+                    if spec.platform == "macos":
+                        drive_cmd = [*_quiet_prefix(quiet), str(_macos_executable(app_binary, bundle_id))]
+                        driver_cmd = desktop_driver
+                    else:
+                        drive_cmd = [
+                            *_quiet_prefix(quiet), "fvm", "flutter", "drive", "--no-pub",
+                            "-d", str(active_ios_udid), "--driver=test_driver/integration_test.dart",
+                            f"--use-application-binary={app_binary.relative_to(ROOT)}",
+                        ]
+                        driver_cmd = None
                     steps = spec.steps or (
                         PhaseStep(spec.name, success_markers=spec.success_markers),
                     )
@@ -546,26 +660,17 @@ def run_prebuilt_suite(
                                 )
                                 drive_env = _base_env(quiet)
                                 drive_env.update(dict(spec.extra_env))
-                                drive_cmd = [
-                                    *_quiet_prefix(quiet),
-                                    "fvm",
-                                    "flutter",
-                                    "drive",
-                                    "--no-pub",
-                                    "-d",
-                                    str(device_id),
-                                    "--driver=test_driver/integration_test.dart",
-                                    f"--use-application-binary={app_binary.relative_to(ROOT)}",
-                                ]
                                 log_name = (
                                     "wallet.log"
                                     if len(steps) == 1
                                     else f"wallet-step{idx + 1}.log"
                                 )
                                 suite.stage("flutter_drive", phase=step.scenario_id, log=log_name)
-                                step_s, output = run_logged_command(
+                                step_s, output = _run_flutter_command(
                                     drive_cmd,
                                     case_dir / log_name,
+                                    entry=entry, phase=step.scenario_id,
+                                    desktop_driver=driver_cmd,
                                     env=drive_env,
                                     timeout=1200,
                                     success_markers=step.success_markers,
@@ -632,9 +737,10 @@ def run_legacy_suite(
                     keep_override=False,
                 ):
                     suite.stage("flutter_test", log="wallet.log")
-                    wallet_s, output = run_logged_command(
+                    wallet_s, output = _run_flutter_command(
                         cmd,
                         case_dir / "wallet.log",
+                        entry=entry, phase=spec.name,
                         env=_base_env(quiet),
                         timeout=1200,
                         success_markers=spec.success_markers,
@@ -725,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
         "--mode",
         choices=("prebuilt", "legacy"),
         default="prebuilt",
-        help="prebuilt reuses one Vizor.app via flutter drive; legacy runs flutter test per case.",
+        help="prebuilt reuses compiled test apps; legacy runs flutter test per case.",
     )
     parser.add_argument(
         "--backends",

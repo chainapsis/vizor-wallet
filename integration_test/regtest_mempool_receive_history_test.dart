@@ -276,7 +276,11 @@ Future<void> runRegtestMempoolDuringSyncTest(
   _log('pumping app');
   await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
 
-  await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  await _importFirstWallet(
+    tester,
+    birthdayHeight: birthdayHeight,
+    duringInitialSync: true,
+  );
   final firstAccountUuid = await _accountUuidAtOrder(0);
   final firstAddress = await _unifiedAddressForAccount(firstAccountUuid);
   expect(firstAddress, startsWith('uregtest1'));
@@ -336,6 +340,7 @@ Future<void> runRegtestMempoolDuringSyncTest(
 Future<void> _importFirstWallet(
   WidgetTester tester, {
   int birthdayHeight = _defaultBirthdayHeight,
+  bool duringInitialSync = false,
 }) async {
   _log('importing first wallet');
   await _tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
@@ -363,9 +368,19 @@ Future<void> _importFirstWallet(
   );
   await _tapAppButton(tester, const ValueKey('set_password_submit_button'));
 
-  // Home renders after import, while the initial scan can still be running.
-  // An earlier listAccounts call can race the import's database setup.
-  await _waitForHome(tester);
+  // Wait for navigation before listAccounts so it cannot race DB setup.
+  // During import the progress panel replaces the balance card. Waiting for
+  // the amount here can exhaust the entire scan before we submit the payment.
+  if (duringInitialSync) {
+    await _pumpUntil(
+      tester,
+      () => tester.any(find.byKey(const ValueKey('home_desktop_content'))),
+      description: 'desktop home to open during import',
+      timeout: const Duration(minutes: 1),
+    );
+  } else {
+    await _waitForHome(tester);
+  }
   _log('first wallet imported');
 }
 

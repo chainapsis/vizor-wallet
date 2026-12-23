@@ -4,6 +4,41 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
+/// Only fixed step names and elapsed times may be emitted to the suite report.
+enum RegtestStep {
+  runtimeSetup,
+  walletCleanup,
+  appBootstrap,
+  firstImport,
+  initialBalance,
+  openAddAccount,
+  additionalImport,
+  prepareSend,
+  send,
+  pendingReceipt,
+  minePayment,
+  confirmedReceipt,
+  fundRefund,
+  refundReady,
+  shield,
+  confirmShield,
+}
+
+/// Measures consecutive, non-overlapping intervals in one scenario or helper.
+class RegtestStepTimer {
+  RegtestStepTimer() : _clock = Stopwatch()..start();
+
+  final Stopwatch _clock;
+
+  void finish(RegtestStep step) {
+    final ms = _clock.elapsedMilliseconds;
+    debugPrintSynchronously(
+      '[regtest-timing] step=${step.name} elapsed_ms=$ms',
+    );
+    _clock.reset();
+  }
+}
+
 /// A timeout ends the wait but cannot cancel a pump or Rust read. Callers
 /// must propagate it without retrying. Do not log the request or result.
 Future<T> observeRegtestStep<T>(

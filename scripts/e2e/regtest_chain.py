@@ -587,10 +587,20 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             raise
 
     def published(service, port):
-        host, number = compose("port", service, str(port)).strip().split(":")
-        if host != "127.0.0.1":
-            raise RuntimeError(f"unexpected bind address: {host}")
-        return str(int(number))
+        # Compose can report "invalid IP" just after start. Re-read only
+        # this project's mapping, never guess a host or reuse an old port.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.1)
+            binding = compose("port", service, str(port)).strip()
+            match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", binding)
+            if match and 0 < int(match[1]) <= 65535:
+                return str(int(match[1]))
+            if not re.fullmatch(r"invalid IP:[0-9]{1,5}|127\.0\.0\.1:0", binding):
+                raise RuntimeError(f"unexpected bind address for {service}:{port}: {binding!r}")
+            if attempt == 0:
+                print(f"[{project}] waiting for {service}:{port} mapping ({binding})", file=sys.stderr)
+        raise RuntimeError(f"unresolved port for {service}:{port}: {binding!r}")
 
     try:
         stage("chain_config")

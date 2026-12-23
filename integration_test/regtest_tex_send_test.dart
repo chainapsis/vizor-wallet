@@ -73,17 +73,24 @@ Future<void> runRegtestTexSendTest(
     await _cleanupE2eWalletState();
   });
 
+  final timer = RegtestStepTimer();
   await _cleanupE2eWalletState();
+  timer.finish(RegtestStep.walletCleanup);
 
   _log('pumping app');
   await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  timer.finish(RegtestStep.appBootstrap);
 
   await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  timer.finish(RegtestStep.firstImport);
   await _waitForBalance(tester, shielded: '1.25');
+  timer.finish(RegtestStep.initialBalance);
 
   await _openAddAccountFlow(tester);
+  timer.finish(RegtestStep.openAddAccount);
   await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
   await _waitForHome(tester);
+  timer.finish(RegtestStep.additionalImport);
   final senderAccountUuid = await _accountUuidAtOrder(0);
   final receiverAccountUuid = await _accountUuidAtOrder(1);
 
@@ -111,8 +118,10 @@ Future<void> runRegtestTexSendTest(
     toAddress: texAddress,
     amountZatoshi: _sendZatoshi,
   );
+  timer.finish(RegtestStep.prepareSend);
 
   await _sendToAddress(tester, texAddress, _sendAmount);
+  timer.finish(RegtestStep.send);
   final paymentTxid = await _waitForHistoryEntry(
     tester,
     accountUuid: senderAccountUuid,
@@ -122,6 +131,7 @@ Future<void> runRegtestTexSendTest(
     expectedFee: expectedSenderFee,
   );
   await _rpc.mineAfterMempool(10, walletTxidHex: paymentTxid);
+  timer.finish(RegtestStep.minePayment);
 
   await _openWallet(tester);
   await _switchAccount(tester, 1);
@@ -155,6 +165,7 @@ Future<void> runRegtestTexSendTest(
     status: 'Completed',
   );
   _log('receiver transparent TEX activity matched');
+  timer.finish(RegtestStep.confirmedReceipt);
 
   // ZIP 320: the recipient may return funds to the pair's ephemeral
   // source, and the sender must recognize and be able to spend them.
@@ -168,6 +179,7 @@ Future<void> runRegtestTexSendTest(
   _log('returned funds txid=${returned['txid']}');
   // The source becomes checkable once the first leg can no longer expire.
   await _rpc.mine(45);
+  timer.finish(RegtestStep.fundRefund);
 
   await _openWallet(tester);
   await _switchAccount(tester, 0);
@@ -184,6 +196,7 @@ Future<void> runRegtestTexSendTest(
     canShield: () async => (await readShieldStatus()).canShield,
   );
   await _waitForShieldBalanceUi(tester);
+  timer.finish(RegtestStep.refundReady);
 
   final shieldStatus = await readShieldStatus();
   expect(shieldStatus.canShield, isTrue);
@@ -199,6 +212,7 @@ Future<void> runRegtestTexSendTest(
     pending: true,
     timeout: const Duration(minutes: 4),
   );
+  timer.finish(RegtestStep.shield);
   await _rpc.mineAfterMempool(10, walletTxidHex: shieldTxid);
   await _waitForHistoryEntry(
     tester,
@@ -210,6 +224,7 @@ Future<void> runRegtestTexSendTest(
     timeout: const Duration(minutes: 4),
   );
   _log('returned TEX funds detected and shielded');
+  timer.finish(RegtestStep.confirmShield);
 }
 
 Future<void> _importFirstWallet(

@@ -15,6 +15,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_activity_flow.dart';
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_progress.dart';
 import 'support/regtest_rpc_client.dart';
 
 const _network = String.fromEnvironment(
@@ -63,21 +64,28 @@ Future<void> runRegtestMultiAccountSendTest(
     await _cleanupE2eWalletState();
   });
 
+  final timer = RegtestStepTimer();
   await _cleanupE2eWalletState();
+  timer.finish(RegtestStep.walletCleanup);
 
   _log('pumping app');
   await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  timer.finish(RegtestStep.appBootstrap);
 
   await _importFirstWallet(tester, birthdayHeight: birthdayHeight);
+  timer.finish(RegtestStep.firstImport);
   await _waitForBalance(
     tester,
     shielded: '1.25',
     transparent: 'Transparent: 0.75 $_currencyTicker',
   );
+  timer.finish(RegtestStep.initialBalance);
 
   await _openAddAccountFlow(tester);
+  timer.finish(RegtestStep.openAddAccount);
   await _importAdditionalWallet(tester, birthdayHeight: birthdayHeight);
   await _waitForHome(tester);
+  timer.finish(RegtestStep.additionalImport);
 
   _log('copying second account shielded address');
   final secondAddress = await _copyActiveShieldedAddress(tester);
@@ -89,8 +97,10 @@ Future<void> runRegtestMultiAccountSendTest(
   await _switchAccount(tester, 0);
   await _waitForBalance(tester, shielded: '1.25');
   await _waitForMempoolObserver();
+  timer.finish(RegtestStep.prepareSend);
 
   await _sendToAddress(tester, secondAddress, '0.25');
+  timer.finish(RegtestStep.send);
 
   await _openWallet(tester);
   await _switchAccount(tester, 1);
@@ -116,12 +126,14 @@ Future<void> runRegtestMultiAccountSendTest(
     amount: '+0.25 $_currencyTicker',
     status: 'In progress',
   );
+  timer.finish(RegtestStep.pendingReceipt);
 
   await RegtestRpcClient(
     lightwalletdUrl: lightwalletdUrl,
     zcashdRpcUrl: zcashdRpcUrl,
     log: _log,
   ).mine(10);
+  timer.finish(RegtestStep.minePayment);
 
   await _openWallet(tester);
   await _waitForBalance(
@@ -192,6 +204,7 @@ Future<void> runRegtestMultiAccountSendTest(
     status: 'In progress',
   );
   _log('first account sent activity matched');
+  timer.finish(RegtestStep.confirmedReceipt);
 }
 
 Future<void> _selectBirthday(WidgetTester tester, {required int height}) async {

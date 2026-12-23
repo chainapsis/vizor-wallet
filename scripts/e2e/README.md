@@ -4,8 +4,7 @@
 
 `scripts/e2e/e2e_runner.py` runs the Rust (19 cases), macOS Flutter (22 cases),
 and iOS Simulator Mobile Flutter (9 cases) regtest suites against both **Zakura**
-and **Zebra**. It requires Python 3.11+ for TOML parsing and reuses prebuilt test
-binaries via `flutter drive --no-pub --use-application-binary`.
+and **Zebra**. It requires Python 3.11+ and reuses prebuilt test apps.
 
 ```bash
 # List all registered scenarios (50 total: 19 Rust + 22 macOS + 9 iOS)
@@ -54,6 +53,11 @@ A failure during those last three steps records `compose_create`,
 Other host platforms and direct invocations of the checked-in Compose files
 continue to use bind mounts.
 
+On all hosts the runner accepts only a published `127.0.0.1` endpoint with a
+nonzero port. If Compose reports `invalid IP` or a loopback port of zero at
+startup, it checks the same mapping up to four more times at 100 ms intervals.
+Other addresses fail immediately. The runner never restarts the scenario.
+
 ### Block production during transparent deposits
 
 In the macOS Shield, Shield retry and TEX receive flows, the shared driver
@@ -92,6 +96,59 @@ In the shared Flutter polling helpers and the TEX and slow-height checks,
 `[regtest-wait]` reports a pending frame pump or transaction-history read
 every 30 seconds while Dart timers can run. This does not change deadlines,
 repeat the call or diagnose a blocked Dart isolate.
+
+### Launching prebuilt Flutter apps
+
+On macOS the runner checks the cached app's lane bundle ID and resolves the
+executable from its Info.plist. Each phase starts a fresh app process, pauses
+the Dart isolate at startup and connects the integration driver directly to
+the authenticated loopback VM service announced by that process. The desktop
+launcher has a 30-second discovery limit within the 20-minute phase timeout.
+It stops the app after the driver finishes, including between restart phases.
+Both processes have private process groups for cleanup on failure or interrupt.
+
+The runner compiles `test_driver/integration_test.dart` to a temporary Dart kernel
+once per desktop suite, including on `--skip-build` runs. All phases and backends
+in the suite share that kernel. The report records `desktop_driver_build_s`
+separately from app builds and per-case timings. The kernel is deleted on exit.
+See `desktop-driver-build.log` for compilation errors and each phase's wallet
+log for app and driver output. The launcher redacts URLs in those streams.
+
+iOS Simulator retains `flutter drive --no-pub --use-application-binary`. Linux
+has no registered Flutter scenarios or build target in this runner.
+
+### Flutter step timings on macOS
+
+The prebuilt macOS entrypoint times runtime setup. The import-sync,
+multi-account-send and TEX scenarios also time wallet cleanup, app bootstrap,
+first import through Home and the initial balance wait. Both send scenarios
+time account selection and import, send preparation, submission and receipt.
+TEX also measures return funding, refund readiness and shielding. Scenarios
+using the shared desktop import helpers report their import steps as well.
+
+Each completed interval writes a `[regtest-timing]` line to the wallet log.
+After each launch the runner collects these into `cases[].flutter_steps` in
+order, with a phase ID, fixed step name and `elapsed_ms`. A timeout preserves
+completed steps when the runner can read the log. A missing step has no
+measurement. The steps cover only instrumented work inside the app.
+`timings.app_run_s` also includes Flutter driver startup and shutdown.
+
+For prebuilt macOS launches, `cases[].flutter_drive` splits that outer time
+by phase. Each row uses timestamps emitted by the app and driver on the same
+host, independent of the order their output reaches the log.
+
+| Field | Interval |
+| --- | --- |
+| `launch_to_driver_ms` | Runner starts the executable through driver Dart main. Includes native app launch, VM discovery and driver startup. |
+| `driver_to_app_ms` | Driver Dart main through app Dart main, including resuming the paused isolate. |
+| `app_ms` | App Dart main through the suite's tearDownAll callback. Includes the measured Flutter steps and test harness work. |
+| `teardown_to_result_ms` | Suite teardown marker through the successful response callback after the driver closes. |
+| `result_to_exit_ms` | Response data write, driver exit and app shutdown. |
+
+For a complete launch these intervals add up to its share of `app_run_s`.
+Do not add the nested `flutter_steps` durations a second time. Missing
+boundaries leave their adjacent intervals absent. Duplicate or inconsistent
+timestamps invalidate that launch's breakdown without changing its test result.
 
 ### Pre-activation Ironwood scenarios
 

@@ -31,6 +31,7 @@ import 'support/desktop_regtest_flow.dart';
 import 'support/e2e_runtime_config.dart';
 import 'support/gift_card_outcomes_flow.dart';
 import 'support/regtest_lightwalletd_proxy.dart';
+import 'support/regtest_progress.dart';
 
 /// Fixed macOS E2E entrypoint for prebuilt binary reuse (`flutter build macos`
 /// once per build profile, then `flutter drive --use-application-binary` across
@@ -43,11 +44,21 @@ import 'support/regtest_lightwalletd_proxy.dart';
 ///   and in-test fault-injection proxy scenarios exercise genuine endpoint
 ///   selection without bootstrap overrides.
 void main() {
+  debugPrintSynchronously(
+    '[regtest-drive] appMain us=${DateTime.now().microsecondsSinceEpoch}',
+  );
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  tearDownAll(() {
+    debugPrintSynchronously(
+      '[regtest-drive] tearDownAll us=${DateTime.now().microsecondsSinceEpoch}',
+    );
+  });
 
   late E2eRuntimeConfig config;
 
   setUpAll(() async {
+    final timer = RegtestStepTimer();
     await initializeZcashWalletRuntime();
     config = await E2eRuntimeConfig.load();
     await applyRegtestActivationHeights(config);
@@ -56,6 +67,7 @@ void main() {
     if (lwdUri != null && lwdUri.hasPort) {
       RegtestLightwalletdProxy.defaultTargetPort = lwdUri.port;
     }
+    timer.finish(RegtestStep.runtimeSetup);
     debugPrint(
       '[regtest-suite-runner] scenario=${config.scenario} '
       'backend=${config.backend} nu63=${config.nu63Height} '

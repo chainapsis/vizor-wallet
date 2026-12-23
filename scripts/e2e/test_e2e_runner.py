@@ -6,6 +6,7 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
 import json
 import os
+import plistlib
 import re
 import runpy
 import shutil
@@ -130,6 +131,36 @@ class LaneProxyTest(unittest.TestCase):
 
 
 class RunnerHelpersTest(unittest.TestCase):
+    def test_macos_drive_uses_source_times_even_when_output_is_buffered(self):
+        output = (
+            "flutter: [regtest-drive] appMain us=1798010002200000\r\n"
+            "[regtest-drive] driverMain us=1798010002000000\n"
+            "flutter: [regtest-drive] tearDownAll us=1798010006000000\n"
+            "[regtest-drive] driverResult us=1798010006150125\n"
+            "[regtest-drive] driverResult us=1798010006300000 private\n"
+        )
+        result = runner._drive_intervals(output, 1798010000000000, 6.5)
+        self.assertEqual(result, {
+            "launch_to_driver_ms": 2000, "driver_to_app_ms": 200, "app_ms": 3800,
+            "teardown_to_result_ms": 150.125, "result_to_exit_ms": 349.875,
+        })
+        self.assertEqual(sum(result.values()), 6500)
+
+    def test_macos_drive_rejects_ambiguous_markers_and_never_fills_gaps(self):
+        start = 1798010000000000
+        driver = "[regtest-drive] driverMain us=1798010001000000\n"
+        app = "flutter: [regtest-drive] appMain us=1798010002000000\n"
+        self.assertEqual(runner._drive_intervals("", start, 10), {})
+        self.assertEqual(runner._drive_intervals(app, start, 10), {})
+        self.assertEqual(runner._drive_intervals(driver + driver, start, 10), {})
+        self.assertEqual(runner._drive_intervals(driver + app, start, 1.5), {})
+        self.assertEqual(runner._drive_intervals(driver, start + 2000000, None), {})
+
+    def test_flutter_step_names_match_the_dart_enum(self):
+        source = (runner.ROOT / "integration_test/support/regtest_progress.dart").read_text()
+        steps = source.split("enum RegtestStep {", 1)[1].split("}", 1)[0]
+        self.assertEqual({s.strip() for s in steps.split(",") if s.strip()}, runner._FLUTTER_STEPS)
+
     def test_sync_flavor_override_preserves_mtime_when_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "FlavorOverrides.xcconfig"
@@ -547,6 +578,15 @@ class SuiteResultTest(unittest.TestCase):
         stub("FLAVOR_OVERRIDES_PATH", new=root / "FlavorOverrides.xcconfig")
         stub("ensure_pub_ready", return_value=0)
         stub("build_funder", return_value=("mock-funder", 0))
+        self.compile_driver = stub("_compile_desktop_driver", return_value=0.75)
+        contents = root / "Vizor.app/Contents"
+        self.executable = contents / "MacOS/Vizor"
+        self.executable.parent.mkdir(parents=True)
+        self.executable.touch(mode=0o755)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "com.keplr.vizor.e2e.lane0",
+            "CFBundleExecutable": "Vizor",
+        }))
         self.build_rust = stub("build_rust_test_binaries", return_value=(
             {target: target for target, _ in RUST_CASES.values()}, 0
         ))
@@ -567,6 +607,92 @@ class SuiteResultTest(unittest.TestCase):
     def invoke(self, *args):
         code = runner.main(["--report-json", str(self.report), *args])
         return code, json.loads(self.report.read_text())
+
+    def test_desktop_reuses_one_kernel_across_restart_and_backends(self):
+        code, report = self.invoke("--quiet", "--backends", "zakura,zebra",
+                                   "flutter.macos.payment-link-restart")
+        self.assertEqual(code, 0)
+        self.compile_driver.assert_called_once()
+        kernel = self.compile_driver.call_args.args[0]
+        self.assertFalse(kernel.parent.exists())
+        self.assertEqual(report["desktop_driver_build_s"], 0.75)
+        self.assertEqual(self.command.call_count, 4)
+        for call in self.command.call_args_list:
+            self.assertEqual(call.args[0], ["nice", "-n", "10", str(self.executable)])
+            self.assertEqual(call.kwargs["desktop_driver"],
+                             ["nice", "-n", "10", "fvm", "dart", str(kernel)])
+            self.assertIn("[regtest-drive] driverResult us=", call.kwargs["success_markers"])
+
+    def test_wrong_desktop_bundle_stops_before_chain_setup(self):
+        code, report = self.invoke("--lane", "1", "flutter.macos.tex-send")
+        self.assertEqual(code, 1)
+        self.assertIn("com.keplr.vizor.e2e.lane1", report["error"])
+        self.chain.assert_not_called()
+        self.command.assert_not_called()
+
+    def test_kernel_compile_failure_cleans_up_and_stops_before_chain_setup(self):
+        self.compile_driver.side_effect = RuntimeError("compile failed")
+        code, report = self.invoke("flutter.macos.tex-send")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["first_failure"]["stage"]["name"], "desktop_driver_build")
+        self.assertFalse(self.compile_driver.call_args.args[0].parent.exists())
+        self.chain.assert_not_called()
+
+    @patch.object(runner.time, "time_ns", return_value=1798010000000000000)
+    def test_mac_driver_timing_is_scoped_to_each_launch_and_survives_timeout(self, _clock):
+        scenario = "flutter.macos.payment-link-restart"
+
+        def drive(command, log_path, **kwargs):
+            self.assertEqual(kwargs["env"]["VIZOR_E2E_DRIVE_TIMING"], "1")
+            if log_path.name == "wallet-step2.log":
+                log_path.write_text("[regtest-drive] driverMain us=1798010000300000\n"
+                                    "flutter: [regtest-drive] appMain us=1798010000500000\n")
+                raise subprocess.TimeoutExpired(command, 1200)
+            return 3.0, "[regtest-drive] driverMain us=1798010000100000\n"
+
+        self.command.side_effect = drive
+        code, report = self.invoke("--backends", "zakura", scenario)
+        self.assertEqual(code, 1)
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "timed_out")
+        self.assertEqual(case["flutter_drive"], [
+            {"phase": scenario + ".prepare", "launch_to_driver_ms": 100},
+            {"phase": scenario + ".resume", "launch_to_driver_ms": 300, "driver_to_app_ms": 200},
+        ])
+        self.assertNotIn("1798010000", json.dumps(case["flutter_drive"]))
+
+    def test_legacy_run_does_not_enable_macos_drive_timing(self):
+        self.command.return_value = (1, "[regtest-drive] driverMain us=1798010000100000\n")
+        code, report = self.invoke("--mode", "legacy", "--backends", "zakura",
+                                   "flutter.macos.multi-account-send")
+        self.assertEqual(code, 0)
+        self.assertNotIn("VIZOR_E2E_DRIVE_TIMING", self.command.call_args.kwargs["env"])
+        self.assertNotIn("flutter_drive", report["cases"][0])
+
+    def test_flutter_steps_are_ordered_and_preserved_across_launch_timeout(self):
+        scenario = "flutter.macos.payment-link-restart"
+
+        def drive(command, log_path, **kwargs):
+            if log_path.name == "wallet-step2.log":
+                log_path.write_text("flutter: [regtest-timing] step=runtimeSetup elapsed_ms=12\n"
+                                    "flutter: [regtest-timing] step=private elapsed_ms=99\n"
+                                    "[regtest-timing] step=send elapsed_ms=42 private\n")
+                raise subprocess.TimeoutExpired(command, 1200)
+            return 0.2, ("flutter: [regtest-timing] step=runtimeSetup elapsed_ms=8\r\n"
+                         "[regtest-timing] step=firstImport elapsed_ms=110\n"
+                         "[regtest-timing] step=firstImport elapsed_ms=20\n")
+
+        self.command.side_effect = drive
+        code, report = self.invoke("--backends", "zakura", scenario)
+        self.assertEqual(code, 1)
+        case = report["cases"][0]
+        self.assertEqual(case["status"], "timed_out")
+        self.assertEqual(case["flutter_steps"], [
+            {"phase": scenario + ".prepare", "step": "runtimeSetup", "elapsed_ms": 8},
+            {"phase": scenario + ".prepare", "step": "firstImport", "elapsed_ms": 110},
+            {"phase": scenario + ".prepare", "step": "firstImport", "elapsed_ms": 20},
+            {"phase": scenario + ".resume", "step": "runtimeSetup", "elapsed_ms": 12},
+        ])
 
     def test_live_report_tracks_phase_and_keeps_first_failure_across_invocations(self):
         scenario = "flutter.macos.payment-link-restart"
@@ -723,6 +849,9 @@ class SuiteResultTest(unittest.TestCase):
                                   "--dart-define=GIFT_CARD_E2E_AMOUNT_MODE=usd-max")
         self.assertEqual(code, 0)
         simulator.assert_called_once_with(lane=0, explicit_udid="test-udid")
+        self.compile_driver.assert_not_called()
+        self.assertIsNone(self.command.call_args.kwargs["desktop_driver"])
+        self.assertIn("drive", self.command.call_args.args[0])
         self.assertEqual(self.build_app.call_args.kwargs["gift_amount"], "GIFT_CARD_E2E_AMOUNT_MODE=usd-max")
 
     def test_legacy_rejects_unsupported_cases_before_any_build(self):
@@ -796,6 +925,46 @@ class ComposeOwnershipTest(unittest.TestCase):
         self.assertEqual([cmd[0] for cmd in self.commands()],
                          ["up", "port", "up", "port", "logs", "down"])
         self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    def _port_replies(self, *replies):
+        ports = iter(replies)
+
+        def compose(command, **kwargs):
+            value = next(ports) if command[6] == "port" else ""
+            return subprocess.CompletedProcess(command, 0, stdout=value)
+
+        self.run_compose.side_effect = compose
+
+    @patch.object(regtest_chain.time, "sleep")
+    def test_recheck_only_unresolved_port_without_restarting_chain(self, sleep):
+        self._port_replies("invalid IP:0", "127.0.0.1:12345", "127.0.0.1:0", "127.0.0.1:23456")
+        with self.chain() as endpoints:
+            self.assertEqual(endpoints["VIZOR_E2E_RPC_PORT"], "12345")
+            self.assertEqual(endpoints["VIZOR_E2E_LWD_PORT"], "23456")
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual([cmd[0] for cmd in self.commands()],
+                         ["up", "port", "port", "up", "port", "port", "logs", "down"])
+
+    @patch.object(regtest_chain.time, "sleep")
+    def test_unresolved_port_is_bounded_and_tears_down(self, sleep):
+        self._port_replies(*(["invalid IP:0"] * 5))
+        with self.assertRaisesRegex(RuntimeError, "unresolved port"):
+            with self.chain():
+                self.fail("chain started")
+        self.assertEqual(sleep.call_count, 4)
+        self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    @patch.object(regtest_chain.time, "sleep")
+    def test_reject_unexpected_bindings_immediately(self, sleep):
+        for invalid in ("0.0.0.0:1234", "192.0.2.1:1234", "127.0.0.1:65536",
+                        "127.0.0.1:1234\n0.0.0.0:1234", "invalid IP:bad"):
+            with self.subTest(invalid=invalid):
+                self._port_replies(invalid)
+                with self.assertRaisesRegex(RuntimeError, "unexpected bind address"):
+                    with self.chain():
+                        self.fail("chain started")
+                self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+        sleep.assert_not_called()
 
     @patch.object(regtest_chain, "_COPY_CONFIGS", True)
     def test_macos_copies_only_private_config_before_starting_zakura(self):

@@ -43,6 +43,7 @@ Future<void> importDesktopRegtestWallet(
   WidgetTester tester, {
   int? birthdayHeight,
 }) async {
+  final timer = RegtestStepTimer();
   await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
@@ -79,12 +80,14 @@ Future<void> importDesktopRegtestWallet(
     description: 'desktop home to render',
     timeout: const Duration(minutes: 2),
   );
+  timer.finish(RegtestStep.firstImport);
 }
 
 Future<void> importAdditionalDesktopRegtestWallet(
   WidgetTester tester, {
   int? birthdayHeight,
 }) async {
+  final timer = RegtestStepTimer();
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_button'));
   await tapAppWidget(tester, const ValueKey('sidebar_accounts_add'));
   await pumpUntil(
@@ -93,6 +96,7 @@ Future<void> importAdditionalDesktopRegtestWallet(
         tester.any(find.byKey(const ValueKey('welcome_import_wallet_button'))),
     description: 'add-account import option',
   );
+  timer.finish(RegtestStep.openAddAccount);
   await tapAppButton(tester, const ValueKey('welcome_import_wallet_button'));
   await tapAppWidget(
     tester,
@@ -117,6 +121,7 @@ Future<void> importAdditionalDesktopRegtestWallet(
     description: 'home after importing an additional account',
     timeout: const Duration(minutes: 2),
   );
+  timer.finish(RegtestStep.additionalImport);
 }
 
 Future<void> switchDesktopRegtestAccount(

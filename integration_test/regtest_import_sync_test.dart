@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 
 import 'support/desktop_onboarding_flow.dart';
+import 'support/regtest_progress.dart';
 
 const _mnemonic =
     'abandon abandon abandon abandon abandon abandon abandon abandon abandon '
@@ -43,10 +44,13 @@ Future<void> runRegtestImportSyncTest(
     await _cleanupE2eWalletState();
   });
 
+  final timer = RegtestStepTimer();
   await _cleanupE2eWalletState();
+  timer.finish(RegtestStep.walletCleanup);
 
   _log('pumping app');
   await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  timer.finish(RegtestStep.appBootstrap);
 
   _log('opening import flow');
   await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
@@ -95,6 +99,7 @@ Future<void> runRegtestImportSyncTest(
     description: 'home balance card to render',
     timeout: const Duration(minutes: 1),
   );
+  timer.finish(RegtestStep.firstImport);
   _log(
     'home rendered with shielded='
     '${_textForKey(tester, const ValueKey('home_desktop_balance_amount_text'))}',
@@ -122,6 +127,7 @@ Future<void> runRegtestImportSyncTest(
     description: 'transparent balance to show 0.75 $_currencyTicker',
     timeout: const Duration(minutes: 1),
   );
+  timer.finish(RegtestStep.initialBalance);
   _log('transparent balance matched');
 }
 
