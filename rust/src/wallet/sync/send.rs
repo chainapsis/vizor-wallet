@@ -7756,11 +7756,8 @@ impl CreatedBroadcastResult {
             .message
             .as_deref()
             .and_then(super::broadcast::frozen_pool);
-        // Some servers report the node's refusal as a gRPC error, which on
-        // its own looks like a lost response.
-        let failure_kind = frozen_pool
-            .map(|_| "rejected")
-            .or(self.broadcast_failure_kind)
+        let failure_kind = self
+            .broadcast_failure_kind
             .or_else(|| (self.status != Self::BROADCASTED).then_some("unknown"));
         ExecuteProposalResult {
             txids: self.txids,
