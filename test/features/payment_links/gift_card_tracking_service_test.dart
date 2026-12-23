@@ -160,6 +160,26 @@ void main() {
       },
     );
   });
+  test('refresh honors the injected interval from scan completion', () async {
+    await seed(store);
+    final tracker = GiftCardTrackingService(
+      store: store,
+      backend: backend,
+      network: () => 'main',
+      allowed: () => true,
+      onState: (_, _, _) {},
+      now: () => clock,
+      minRefreshInterval: const Duration(milliseconds: 500),
+    );
+    backend.beforeInspect = () => clock = clock.add(const Duration(seconds: 1));
+    await tracker.refresh();
+    clock = clock.add(const Duration(milliseconds: 499));
+    await tracker.refresh();
+    expect(backend.inspected, ['card']);
+    clock = clock.add(const Duration(milliseconds: 1));
+    await tracker.refresh();
+    expect(backend.inspected, ['card', 'card']);
+  });
   test(
     'pending reason survives failure and clears after funding is verified',
     () async {
