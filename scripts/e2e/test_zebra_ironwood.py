@@ -1,5 +1,6 @@
 """Pre-activation orchestration without starting a simulator or Docker."""
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -49,7 +50,7 @@ class ZebraIronwoodTest(unittest.TestCase):
         with patch.dict(os.environ, {"NU7_REGTEST_NU7_HEIGHT": "525", "E2E_TEST_FILE": "",
                                      "E2E_ORCHARD_FUNDING_AMOUNT": "0.0105",
                                      "E2E_ORCHARD_FUNDING_NOTE_COUNT": "1"}):
-            runner.execute("migration-nu7", backend=regtest_chain.Zakura, udid="macos")
+            runner.execute("migration-nu7", backends=[regtest_chain.Zakura], udid="macos")
         self.assertIs(self.chain.call_args.args[0], regtest_chain.Zakura)
         self.assertEqual(self.chain.call_args.kwargs["ironwood_schedule"],
                          regtest_chain.ActivationSchedule(500, 525))
@@ -59,6 +60,17 @@ class ZebraIronwoodTest(unittest.TestCase):
         self.assertIn("--dart-define=ZCASH_REGTEST_NU7_ACTIVATION_HEIGHT=525", app)
         self.assertIn("--dart-define=ZCASH_E2E_FIRST_UNLOCK_MNEMONIC_KEYCHAIN=true", app)
         self.assertEqual(self.run.call_args.kwargs["env"]["VIZOR_E2E_BACKEND"], "zakura")
+
+    def test_restart_failure_reports_phase_and_unstarted_backend(self):
+        self.run.side_effect = [None, None, None, subprocess.TimeoutExpired(["test", "secret"], 9)]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            runner.execute("restart", "sim-id", backends=[regtest_chain.Zakura, regtest_chain.Zebra])
+        path, = (runner.ROOT / ".regtest-logs").glob("suite-ironwood-*/report.json")
+        report = json.loads(path.read_text())
+        self.assertEqual(report["status"], "timed_out")
+        self.assertEqual(report["first_failure"]["stage"]["phase"], "mobile_ironwood_background_restart_resume")
+        self.assertEqual(report["not_run"], [{"backend": "zebra", "scenario": "restart"}])
+        self.assertNotIn("secret", path.read_text())
 
     def test_restart_preserves_install_and_uses_one_driver(self):
         runner.execute("restart", "sim-id")
@@ -89,13 +101,14 @@ class ZebraIronwoodTest(unittest.TestCase):
     def test_mobile_voting_keeps_mac_setup_and_same_chain(self):
         with patch.dict(os.environ, {"FLUTTER_DEVICE": "sim-id", "VIZOR_FORM_FACTOR": "mobile"}):
             runner.execute("voting")
-        fund, setup, vote = self.commands()
+        deps, fund, setup, vote = self.commands()
+        self.assertEqual(deps, ["scripts/e2e/flutter-macos-regtest-voting.sh", "--build-deps"])
         self.assertIn("13000000", fund)
         self.assertIn("macos", setup)
         self.assertIn("--dart-define=VIZOR_FORM_FACTOR=desktop", setup)
         self.assertEqual(vote, ("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-chain"))
         env = self.run.call_args.kwargs["env"]
-        self.assertIs(self.run.call_args_list[1].kwargs["env"], env)
+        self.assertIs(self.run.call_args_list[2].kwargs["env"], env)
         self.assertEqual(env["FLUTTER_DEVICE"], "sim-id")
         self.assertEqual(env["VIZOR_FORM_FACTOR"], "mobile")
 

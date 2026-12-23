@@ -10,8 +10,8 @@ import signal
 import subprocess
 import tempfile
 import threading
-import uuid
 
+from e2e_report import SuiteReport
 from e2e_scenarios import FIRST_ACCOUNT_UA
 from nu7_regtest_driver import DriverHandler
 from regtest_chain import BACKENDS, ROOT, ActivationSchedule, Zebra, chain, rpc
@@ -50,10 +50,11 @@ def driver(env, url, gift_binary, gift_db, *, nu7=False):
             thread.join()
 
 
-def run_flutter(case, udid, env, gift_binary, private):
+def run_flutter(case, udid, env, gift_binary, private, suite):
     def run(*args):
         subprocess.run(args, env=env, check=True)
 
+    suite.stage("funding")
     activation = env["VIZOR_E2E_NU63"]
     port = env["VIZOR_E2E_RPC_PORT"]
     url = "http://127.0.0.1:" + env["VIZOR_E2E_LWD_PORT"]
@@ -109,6 +110,7 @@ def run_flutter(case, udid, env, gift_binary, private):
             target = f"integration_test/regtest_{name}_test.dart"
             if nu7:
                 target = env.get("E2E_TEST_FILE") or target
+            suite.stage("flutter_test", phase=name)
             run("fvm", "flutter", "test", target, "-d", device, *args,
                 *(f"--dart-define={key}={value}" for key, value in defines.items()))
 
@@ -132,6 +134,7 @@ def run_flutter(case, udid, env, gift_binary, private):
             # Preserve the installed app and its Keychain across both launches.
             test("mobile_ironwood_background_restart_prepare", "--no-uninstall")
             if count:
+                suite.stage("post_mine", phase="mobile_ironwood_background_restart_prepare")
                 run("scripts/nu7-regtest/mine.sh", str(count))
             test("mobile_ironwood_background_restart_resume")
         else:
@@ -141,10 +144,24 @@ def run_flutter(case, udid, env, gift_binary, private):
             test("voting_ironwood_setup")
     if case == "voting":
         # The snapshot, PIR export and voting app must all see the setup chain.
+        suite.stage("voting")
         run("scripts/e2e/flutter-macos-regtest-voting.sh", "--on-chain")
 
 
-def execute(case, udid=None, *, backend=Zebra):
+def execute(case, udid=None, *, backends=(Zebra,)):
+    suite = SuiteReport(ROOT, "ironwood", [b.name for b in backends], [case])
+    print(f"[ironwood] live report: {suite.path}", flush=True)
+    with suite.running():
+        if case == "voting":
+            suite.stage("voting_build_deps")
+            subprocess.run(["scripts/e2e/flutter-macos-regtest-voting.sh", "--build-deps"], check=True)
+        for backend in backends:
+            with suite.case(backend.name, case) as (directory, entry):
+                _execute_case(case, udid, backend, directory, entry, suite)
+
+
+def _execute_case(case, udid, backend, directory, entry, suite):
+    suite.stage("build_fixtures")
     nu7_height = 1000
     if case == "migration-nu7":
         nu7_height = int(os.getenv("NU7_REGTEST_NU7_HEIGHT") or 520)
@@ -162,11 +179,10 @@ def execute(case, udid=None, *, backend=Zebra):
         rust_test = build("ironwood_regtest_" + case.replace("-", "_"), "--manifest-path",
                           "rust/Cargo.toml", "--features", "regtest-tests", "--test")
 
-    project = f"vizor-{uuid.uuid4().hex}-1"
-    directory = ROOT / ".regtest-logs" / project
-    directory.mkdir(mode=0o700, parents=True)
-    print(f"[ironwood] {case} on {backend.name} ({directory})", flush=True)
-    with chain(backend, directory, project=project, ironwood_schedule=schedule) as endpoints:
+    project = entry["compose_project"]
+    suite.stage("chain_setup")
+    with chain(backend, directory, project=project, ironwood_schedule=schedule,
+               timings=entry["timings"], on_stage=suite.stage, on_failure=suite.record_failure) as endpoints:
         env = {**os.environ, **endpoints}
         env.update(COMPOSE_PROJECT_NAME=project, LIGHTWALLETD_HOST="127.0.0.1",
                    NU7_REGTEST_RUN_DIR=str(directory),
@@ -179,11 +195,12 @@ def execute(case, udid=None, *, backend=Zebra):
                    NU7_REGTEST_LIGHTWALLETD_PORT=endpoints["VIZOR_E2E_LWD_PORT"],
                    VIZOR_E2E_ORCHARD_FUNDER=signer)
         if rust_test:
+            suite.stage("rust_test")
             subprocess.run([rust_test, "--ignored", "--nocapture", "--test-threads=1"],
                            env=env, check=True)
         else:
             with tempfile.TemporaryDirectory(dir=directory) as private:
-                run_flutter(case, udid, env, gift_binary, Path(private))
+                run_flutter(case, udid, env, gift_binary, Path(private), suite)
 
 
 if __name__ == "__main__":
@@ -203,8 +220,4 @@ if __name__ == "__main__":
         parser.error("iOS scenarios require a simulator --udid")
     os.chdir(ROOT)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    if args.case == "voting":
-        # Build once, after applying --quiet and before starting either node.
-        subprocess.run(["scripts/e2e/flutter-macos-regtest-voting.sh", "--build-deps"], check=True)
-    for name in backends:
-        execute(args.case, args.udid, backend=BACKENDS[name])
+    execute(args.case, args.udid, backends=[BACKENDS[name] for name in backends])

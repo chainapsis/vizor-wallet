@@ -38,6 +38,61 @@ The full wrappers run the macOS or iOS group from the catalog. The separate
 Ironwood migration, background restart, voting and Gift onboarding runners
 have their own fixtures and are invoked separately.
 
+### Docker startup on macOS
+
+On macOS hosts, the shared Python runner resolves the Compose project after
+pinning the case's activation heights. It writes a case-local `compose.json`,
+creates stopped containers, copies the selected node and Zebra lightwalletd
+config files with mode `0444`, then starts the services. This avoids Docker
+Desktop delays when sharing individual host files. Named state volumes and
+loopback port allocation stay unchanged. Zakura still starts lightwalletd
+after mining its initial blocks. Miner-only cases create only the node.
+
+The report's `compose_up_s` includes configuration, creation, copy and start.
+A failure during those last three steps records `compose_create`,
+`compose_copy` (with the service name) or `compose_start` before teardown.
+Other host platforms and direct invocations of the checked-in Compose files
+continue to use bind mounts.
+
+### Block production during transparent deposits
+
+In the macOS Shield, Shield retry and TEX receive flows, the shared driver
+mines one block every 25 seconds while a confirmed transparent deposit is
+waiting to appear on Home. Each block waits for lightwalletd to catch up.
+This gives normal wallet polling a new tip if the deposit landed during a
+scan. A matching balance ends the wait immediately. Mining is explicit again
+before the next transaction, so pending, expiry and reorg assertions retain
+control of their block heights.
+
+For TEX payments and shielding returned funds, a pending history row can
+precede broadcast. The test waits up to 30 seconds for that transaction ID
+in the node mempool before mining, then checks the same ID in confirmed
+history. Each history wait shares one deadline across wallet path lookup,
+history reads and frame pumps.
+
+### Reading a run in progress
+
+Each Rust, Flutter or standalone Ironwood suite writes an atomic
+`.regtest-logs/suite-<mode>-<run_id>/report.json` before starting work.
+The runner prints the path. Check `planned_count`, `cases` and `not_run`
+to distinguish an incomplete suite from a pass. The current case's `stage`
+includes a UTC start time and, for multi-launch tests, the phase and log
+name when available. A hard stop can leave the last checkpoint marked
+`running`. Only a completed suite with `status: passed` counts as a pass.
+
+`first_failure` stays with the original suite even under `--continue-on-error`.
+A new invocation gets a new directory. The regular runner's optional
+`--report-json PATH` remains a final export and may be overwritten by a
+later invocation. Preserve the original run IDs when comparing reruns.
+
+If Compose startup fails, look for `compose-containers.log` and
+`compose-events.log` beside `chain.log`. The runner requests only the current
+project's lifecycle metadata, with a three-second limit per query before teardown.
+In the shared Flutter polling helpers and the TEX and slow-height checks,
+`[regtest-wait]` reports a pending frame pump or transaction-history read
+every 30 seconds while Dart timers can run. This does not change deadlines,
+repeat the call or diagnose a blocked Dart isolate.
+
 ### Pre-activation Ironwood scenarios
 
 Both Zakura 1.10.2 and Zebra support Orchard funding before NU6.3.

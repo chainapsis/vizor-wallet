@@ -25,6 +25,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+_COPY_CONFIGS = sys.platform == "darwin"
 MINER_ADDRESS = "tmLomwDqZSUb1Mvsfpjtmt4cLBA7c9tGssX"
 
 
@@ -381,7 +382,7 @@ class Zakura:
     lwd_service = "lightwalletd"
 
     @staticmethod
-    def start(compose, env, directory, *, miner_only=False, schedule=None):
+    def start(start_services, env, directory, *, miner_only=False, schedule=None):
         # Never inherit another run's mount, including for the common suite.
         env.pop("ZAKURA_REGTEST_CONFIG", None)
         env.pop("ZAKURA_REGTEST_LIGHTWALLETD_PORT", None)
@@ -397,13 +398,13 @@ class Zakura:
             if ActivationSchedule.from_node(path) != schedule:
                 raise ValueError("Generated Zakura activation heights differ from the requested schedule")
             env["ZAKURA_REGTEST_CONFIG"] = str(path.resolve())
-        compose("up", "-d", "zakura")
+        start_services("zakura")
 
     @staticmethod
-    def bootstrap(compose, port):
+    def bootstrap(start_services, port):
         # Block 1 anchors wallet scans. Block 2 pays the Ironwood funding input.
         rpc(port, "generate", Zakura.schedule.nu63 + 100)
-        compose("up", "-d", "lightwalletd")
+        start_services("lightwalletd")
 
     @staticmethod
     def fund(port, address, minimum):
@@ -422,7 +423,7 @@ class Zebra:
     lwd_service = "zebra"
 
     @staticmethod
-    def start(compose, env, directory, *, miner_only=False, schedule=None):
+    def start(start_services, env, directory, *, miner_only=False, schedule=None):
         schedule = schedule or Zebra.schedule
         env.update(
             NU7_REGTEST_RUN_DIR=str(directory),
@@ -446,10 +447,10 @@ class Zebra:
         if ActivationSchedule.from_node(directory / "zebrad.toml") != schedule:
             raise ValueError("Generated Zebra activation heights differ from the requested schedule")
         services = ["zebra"] if miner_only else ["zebra", "lightwalletd"]
-        compose("up", "-d", *services)
+        start_services(*services)
 
     @staticmethod
-    def bootstrap(compose, port):
+    def bootstrap(start_services, port):
         rpc(port, "generate", Zebra.schedule.nu63)
 
     @staticmethod
@@ -481,38 +482,109 @@ def _require_unused_project(project: str, env: dict[str, str]) -> None:
             raise RuntimeError(f"Compose project {project} already owns {kind} resources")
 
 
+def _capture_start_failure(directory, project, env, since):
+    """Collect only this project's lifecycle metadata while resources still exist."""
+    label = f"label=com.docker.compose.project={project}"
+    commands = {
+        "containers": ["container", "ls", "--all", "--filter", label,
+                       "--format", "{{.Names}} {{.State}} {{.Status}}"],
+        "events": ["events", "--since", str(since), "--until", str(int(time.time())),
+                   "--filter", "type=container", "--filter", label,
+                   "--format", "{{.TimeNano}} {{.Actor.Attributes.name}} {{.Action}}"],
+    }
+    for kind, command in commands.items():
+        try:
+            data = subprocess.check_output(["docker", *command], env=env, text=True,
+                                           stderr=subprocess.DEVNULL, timeout=3)
+            (directory / f"compose-{kind}.log").write_text(data)
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+            print(f"Compose {kind} unavailable for {project}: {type(exc).__name__}", file=sys.stderr)
+
+
+def _prepare_config_copies(model, services, directory):
+    """Remove only the selected services' read-only config binds from Compose."""
+    targets = {
+        "zakura": "/config/zakurad.toml",
+        "zebra": "/etc/zebrad/zebrad.toml",
+        "lightwalletd": "/etc/zcash/lightwalletd-zcash.conf",
+    }
+    copies = []
+    for service in services:
+        volumes = model["services"][service]["volumes"]
+        target = Path(targets[service])
+        mount = next((v for v in volumes if v["target"] == str(target)), None)
+        if not mount or mount["type"] != "bind" or not mount.get("read_only"):
+            raise ValueError(f"Expected read-only config bind for {service} at {target}")
+        volumes.remove(mount)
+        copies.append((service, Path(mount["source"]), target))
+    path = directory / "compose.json"
+    path.write_text(json.dumps(model, indent=2))
+    return path, copies
+
+
+def _copy_config(compose, service, source, target):
+    # The image may lack the config directory. Copy just that directory,
+    # never the host directory containing the config and other case files.
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp) / target.parent.name
+        folder.mkdir()
+        config = folder / target.name
+        config.write_bytes(source.read_bytes())
+        config.chmod(0o444)
+        compose("cp", str(folder), f"{service}:{target.parent.parent}")
+
+
 @contextmanager
 def chain(backend, directory, *, project: str, timings: dict[str, float] | None = None,
-          miner_only: bool = False, ironwood_schedule: ActivationSchedule | None = None):
+          miner_only: bool = False, ironwood_schedule: ActivationSchedule | None = None,
+          on_stage=None, on_failure=None):
     schedule = ironwood_schedule or backend.schedule
     schedule.validate_backend(backend.name, ironwood=ironwood_schedule is not None)
     env = os.environ.copy()
     t = timings if timings is not None else {}
 
     up_attempted = False
+    compose_file = backend.compose_file
+
+    def stage(name, **details):
+        if on_stage is not None:
+            on_stage(name, **details)
 
     def compose(*args, stdout=subprocess.PIPE):
-        nonlocal up_attempted
-        if args[0] == "up" and not up_attempted:
-            _require_unused_project(project, env)
-            # A failed up can already have created a network, volumes or containers.
-            up_attempted = True
         return subprocess.run(
-            [
-                "docker",
-                "compose",
-                "-p",
-                project,
-                "-f",
-                backend.compose_file,
-                *args,
-            ],
-            stdout=stdout,
-            env=env,
-            check=True,
-            text=True,
-            timeout=180,
+            ["docker", "compose", "-p", project, "-f", compose_file, *args],
+            stdout=stdout, env=env, check=True, text=True, timeout=180,
         ).stdout
+
+    def start_services(*services):
+        nonlocal up_attempted, compose_file
+        copies = []
+        if not up_attempted:
+            _require_unused_project(project, env)
+            if _COPY_CONFIGS:
+                # Docker Desktop can stall forwarding a bind-mounted start
+                # to the VM. Resolve per-case paths after activation pinning.
+                model = json.loads(compose("config", "--format", "json"))
+                compose_file, copies = _prepare_config_copies(model, services, directory)
+            # Even a failed create can own a network, volumes or containers.
+            up_attempted = True
+
+        since = int(time.time())
+        try:
+            if not copies:
+                stage("compose_up", services=list(services))
+                compose("up", "-d", *services)
+                return
+            stage("compose_create", services=list(services))
+            compose("create", *services)
+            for service, source, target in copies:
+                stage("compose_copy", service=service)
+                _copy_config(compose, service, source, target)
+            stage("compose_start", services=list(services))
+            compose("start", *services)
+        except (subprocess.SubprocessError, OSError):
+            _capture_start_failure(directory, project, env, since)
+            raise
 
     def published(service, port):
         host, number = compose("port", service, str(port)).strip().split(":")
@@ -521,10 +593,12 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
         return str(int(number))
 
     try:
+        stage("chain_config")
         t0 = time.monotonic()
-        backend.start(compose, env, directory, miner_only=miner_only, schedule=ironwood_schedule)
+        backend.start(start_services, env, directory, miner_only=miner_only, schedule=ironwood_schedule)
         t["compose_up_s"] = round(time.monotonic() - t0, 3)
 
+        stage("node_ready")
         t1 = time.monotonic()
         port = published(backend.name, 18232)
         wait_for(lambda: rpc(port, "getblockcount") is not None, backend.name)
@@ -534,6 +608,7 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             yield {"VIZOR_E2E_RPC_PORT": port}
             return
 
+        stage("chain_bootstrap")
         t2 = time.monotonic()
         if ironwood_schedule is not None:
             upgrades = rpc(port, "getblockchaininfo")["upgrades"]
@@ -543,11 +618,12 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             # Anchor birthday 2 before the offline signer creates Orchard notes.
             rpc(port, "generate", 2)
             if backend is Zakura:
-                compose("up", "-d", "lightwalletd")
+                start_services("lightwalletd")
         else:
-            backend.bootstrap(compose, port)
+            backend.bootstrap(start_services, port)
         t["chain_bootstrap_s"] = round(time.monotonic() - t2, 3)
 
+        stage("lwd_sync")
         t3 = time.monotonic()
         lwd = published(backend.lwd_service, 9067)
         wait_synced(port, lwd)
@@ -559,12 +635,18 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
             VIZOR_E2E_LWD_PORT=lwd,
             **schedule.environment(),
         )
+    except BaseException as exc:
+        if on_failure is not None:
+            on_failure(exc)
+        raise
     finally:
         if up_attempted:
             original_error = sys.exc_info()[1]
             t_down = time.monotonic()
             try:
                 try:
+                    if original_error is None:
+                        stage("teardown")
                     with (directory / "chain.log").open("w") as out:
                         compose("logs", "--no-color", stdout=out)
                 finally:

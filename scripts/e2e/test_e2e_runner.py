@@ -507,6 +507,29 @@ class BackendContractTest(unittest.TestCase):
                     port = services["lightwalletd"]["ports"][0]
                     self.assertEqual((port["host_ip"], str(port["published"])), ("127.0.0.1", "43210"))
 
+    @unittest.skipUnless(shutil.which("docker"), "Docker CLI required to render Compose files")
+    def test_macos_zebra_preserves_state_volumes_and_selects_only_requested_services(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            env = os.environ.copy()
+            regtest_chain.Zebra.start(lambda *services: None, env, directory)
+            cmd = ["docker", "compose", "-p", "vizor-test", "-f", regtest_chain.Zebra.compose_file,
+                   "config", "--format", "json"]
+            original = subprocess.check_output(cmd, env=env)
+            for services in (["zebra"], ["zebra", "lightwalletd"]):
+                with self.subTest(services=services):
+                    path, copies = regtest_chain._prepare_config_copies(
+                        json.loads(original), services, directory)
+                    self.assertEqual([service for service, _, _ in copies], services)
+                    self.assertEqual(copies[0][1], directory / "zebrad.toml")
+                    cmd[5] = path
+                    model = json.loads(subprocess.check_output(cmd, env=env))
+                    for service, volume in (("zebra", "zebra-state"), ("lightwalletd", "lightwalletd-data")):
+                        mounts = model["services"][service]["volumes"]
+                        self.assertEqual([v["source"] for v in mounts if v["type"] == "volume"], [volume])
+                        self.assertEqual(any(v["type"] == "bind" for v in mounts), service not in services)
+                    self.assertEqual(model["services"]["lightwalletd"]["network_mode"], "service:zebra")
+
 
 class SuiteResultTest(unittest.TestCase):
     def setUp(self):
@@ -544,6 +567,70 @@ class SuiteResultTest(unittest.TestCase):
     def invoke(self, *args):
         code = runner.main(["--report-json", str(self.report), *args])
         return code, json.loads(self.report.read_text())
+
+    def test_live_report_tracks_phase_and_keeps_first_failure_across_invocations(self):
+        scenario = "flutter.macos.payment-link-restart"
+        snapshots = []
+
+        def drive(command, log_path, **kwargs):
+            path = log_path.parent.parent / "report.json"
+            snapshots.append(json.loads(path.read_text()))
+            if log_path.name == "wallet-step2.log":
+                raise RuntimeError("resume failed\nprivate log tail")
+            return 0.1, "ok"
+
+        self.command.side_effect = drive
+        code, report = self.invoke("--continue-on-error", "--backends", "zakura,zebra", scenario)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["planned_count"], 2)
+        self.assertEqual(report["not_run"], [])
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(snapshots[1]["cases"][0]["status"], "running")
+        self.assertEqual(snapshots[1]["cases"][0]["stage"]["phase"], scenario + ".resume")
+        self.assertEqual(snapshots[1]["not_run"], [{"backend": "zebra", "scenario": scenario}])
+        first = report["first_failure"]
+        self.assertEqual(snapshots[2]["first_failure"], first)
+        self.assertEqual(first["backend"], "zakura")
+        self.assertEqual(first["stage"]["log"], "wallet-step2.log")
+        self.assertNotIn("private log tail", json.dumps(report))
+        original = Path(report["cases"][0]["log_dir"]).parent / "report.json"
+        self.command.side_effect = None
+        code, rerun = self.invoke(scenario)
+        self.assertEqual(code, 0)
+        self.assertNotEqual(report["run_id"], rerun["run_id"])
+        self.assertEqual(json.loads(original.read_text()), report)
+
+    def test_unstarted_sections_remain_in_the_plan(self):
+        self.build_rust.side_effect = subprocess.CalledProcessError(2, ["build", "private-arg"])
+        code, report = self.invoke("rust.receive.sync", "flutter.macos.import-sync")
+        self.assertEqual(code, 1)
+        rust, flutter = report["suites"]
+        self.assertEqual(rust["first_failure"]["stage"]["name"], "rust_build")
+        self.assertEqual(rust["not_run"][0]["scenario"], "rust.receive.sync")
+        self.assertEqual(flutter["status"], "not_run")
+        self.assertEqual(flutter["not_run"][0]["scenario"], "flutter.macos.import-sync")
+        self.assertNotIn("private-arg", json.dumps(report))
+        self.build_app.assert_not_called()
+
+    def test_empty_result_cannot_pass(self):
+        with patch.object(runner, "run_rust_suite"):
+            code, report = self.invoke("rust.receive.sync")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(len(report["not_run"]), 1)
+
+    def test_first_attempt_cannot_be_replaced_in_same_suite(self):
+        def duplicate(suite, **kwargs):
+            for _ in range(2):
+                suite.run_case("zakura", "rust.receive.sync", self.command)
+
+        self.command.side_effect = [TimeoutError("first"), (0.1, "ok")]
+        with patch.object(runner, "run_rust_suite", side_effect=duplicate):
+            code, report = self.invoke("--continue-on-error", "rust.receive.sync")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.command.call_count, 1)
+        self.assertEqual(report["first_failure"]["status"], "timed_out")
+        self.assertEqual(len(report["cases"]), 1)
 
     def test_continue_runs_next_backend_but_returns_failure_in_every_mode(self):
         for mode, scenario in (
@@ -687,6 +774,8 @@ class ComposeOwnershipTest(unittest.TestCase):
         self.addCleanup(stack.close)
         self.directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.inspect = stack.enter_context(patch.object(subprocess, "check_output", return_value=""))
+        # Exercise the original bind-mount path independently of the test host.
+        stack.enter_context(patch.object(regtest_chain, "_COPY_CONFIGS", False))
         self.run_compose = stack.enter_context(patch.object(subprocess, "run"))
         self.run_compose.return_value.stdout = "127.0.0.1:23456"
         stack.enter_context(patch.object(regtest_chain, "rpc", return_value=1))
@@ -707,6 +796,77 @@ class ComposeOwnershipTest(unittest.TestCase):
         self.assertEqual([cmd[0] for cmd in self.commands()],
                          ["up", "port", "up", "port", "logs", "down"])
         self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+
+    @patch.object(regtest_chain, "_COPY_CONFIGS", True)
+    def test_macos_copies_only_private_config_before_starting_zakura(self):
+        config = self.directory / "zakura.toml"
+        model = {"services": {"zakura": {"volumes": [
+            {"type": "bind", "source": str(config), "target": "/config/zakurad.toml",
+             "read_only": True},
+        ]}}}
+        (self.directory / "unrelated").touch()
+        staged = []
+
+        def compose(command, **kwargs):
+            if command[6] == "config":
+                self.assertEqual(command[5], regtest_chain.Zakura.compose_file)
+                self.assertEqual(Path(kwargs["env"]["ZAKURA_REGTEST_CONFIG"]), config.resolve())
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(model))
+            self.assertEqual(command[5], self.directory / "compose.json")
+            if command[6] == "cp":
+                folder = Path(command[7])
+                staged.append(folder)
+                self.assertEqual(command[8], "zakura:/")
+                self.assertEqual(folder.name, "config")
+                self.assertEqual(list(folder.iterdir()), [folder / "zakurad.toml"])
+                copied = folder / "zakurad.toml"
+                self.assertEqual(copied.read_bytes(), config.read_bytes())
+                self.assertEqual(copied.stat().st_mode & 0o777, 0o444)
+            return subprocess.CompletedProcess(command, 0, stdout="127.0.0.1:23456")
+
+        self.run_compose.side_effect = compose
+        regtest_chain.rpc.side_effect = [0, {"upgrades": {
+            "a": {"name": "NU6.3", "activationheight": 500},
+            "b": {"name": "NU7", "activationheight": 520},
+        }}, []]
+        with regtest_chain.chain(regtest_chain.Zakura, self.directory, project=self.project,
+                                 ironwood_schedule=regtest_chain.ActivationSchedule(500, 520)):
+            self.assertFalse(staged[0].exists())
+        self.assertEqual([c[0] for c in self.commands()],
+                         ["config", "create", "cp", "start", "port", "up", "port", "logs", "down"])
+        self.assertEqual(self.commands()[5], ["up", "-d", "lightwalletd"])
+
+    @patch.object(regtest_chain, "_COPY_CONFIGS", True)
+    def test_macos_copy_failure_captures_diagnostics_and_removes_created_resources(self):
+        model = {"services": {"zakura": {"volumes": [
+            {"type": "bind", "source": str(regtest_chain.Zakura.compose_file.with_name("zakura.toml")),
+             "target": "/config/zakurad.toml", "read_only": True},
+        ]}}}
+        stages = []
+
+        def compose(command, **kwargs):
+            if command[6] == "cp":
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(model))
+
+        self.run_compose.side_effect = compose
+        with self.assertRaises(subprocess.CalledProcessError):
+            with regtest_chain.chain(regtest_chain.Zakura, self.directory, project=self.project,
+                                     on_stage=lambda name, **kw: stages.append((name, kw))):
+                self.fail("failed copy must not start a node")
+        self.assertEqual(stages[-1], ("compose_copy", {"service": "zakura"}))
+        self.assertEqual([c[0] for c in self.commands()], ["config", "create", "cp", "logs", "down"])
+        self.assertEqual(self.commands()[-1], ["down", "--volumes"])
+        self.assertTrue((self.directory / "compose-events.log").exists())
+
+    @patch.object(regtest_chain, "_COPY_CONFIGS", True)
+    def test_macos_refuses_writable_config_before_create(self):
+        mount = {"type": "bind", "target": "/config/zakurad.toml", "read_only": False}
+        self.run_compose.return_value.stdout = json.dumps({"services": {"zakura": {"volumes": [mount]}}})
+        with self.assertRaisesRegex(ValueError, "read-only config"):
+            with self.chain():
+                self.fail("must not start")
+        self.assertEqual(self.commands(), [["config", "--format", "json"]])
 
     def test_private_ironwood_schedule_bootstraps_both_backends_at_two(self):
         schedule = regtest_chain.ActivationSchedule(500, 520)
@@ -790,6 +950,59 @@ class ComposeOwnershipTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             with self.chain():
                 pass
+
+    def test_failure_is_on_disk_before_chain_cleanup(self):
+        suite = runner.SuiteReport(self.directory, "rust", ["zakura"], ["rust.receive.sync"])
+        snapshots = []
+
+        def compose(command, **kwargs):
+            if command[6] == "logs":
+                snapshots.append(json.loads(suite.path.read_text()))
+            if command[6] == "down":
+                raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, stdout="127.0.0.1:23456")
+
+        self.run_compose.side_effect = compose
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(TimeoutError, "history"):
+            with suite.running(), suite.case("zakura", "rust.receive.sync") as (directory, entry):
+                with regtest_chain.chain(regtest_chain.Zakura, directory, project=entry["compose_project"],
+                                         on_stage=suite.stage, on_failure=suite.record_failure):
+                    suite.stage("rust_test")
+                    raise TimeoutError("history")
+        self.assertEqual(snapshots[0]["first_failure"]["stage"]["name"], "rust_test")
+        self.assertEqual(snapshots[0]["first_failure"], suite.report["first_failure"])
+        self.assertEqual(suite.cases[0]["status"], "timed_out")
+
+    def test_start_timeout_captures_only_project_metadata_before_cleanup(self):
+        events = []
+
+        def inspect(command, **kwargs):
+            if "--format" in command:
+                self.assertIn(f"label=com.docker.compose.project={self.project}", command)
+                self.assertLessEqual(kwargs["timeout"], 3)
+                events.append(command[1])
+                if command[1] == "events":
+                    raise subprocess.TimeoutExpired(command, 3)
+                return "node created"
+            return ""
+
+        def compose(command, **kwargs):
+            events.append(command[6])
+            if command[6] == "up":
+                raise subprocess.TimeoutExpired(command, 180)
+            return subprocess.CompletedProcess(command, 0)
+
+        self.inspect.side_effect = inspect
+        self.run_compose.side_effect = compose
+        stages = []
+        with redirect_stderr(io.StringIO()), self.assertRaises(subprocess.TimeoutExpired) as raised:
+            with regtest_chain.chain(regtest_chain.Zakura, self.directory, project=self.project,
+                                     on_stage=lambda name, **kw: stages.append((name, kw))):
+                self.fail("must not yield endpoints")
+        self.assertEqual(raised.exception.timeout, 180)
+        self.assertEqual(stages[-1], ("compose_up", {"services": ["zakura"]}))
+        self.assertEqual(events, ["up", "container", "events", "logs", "down"])
+        self.assertEqual((self.directory / "compose-containers.log").read_text(), "node created")
 
     def test_partial_up_failure_still_cleans_only_this_project(self):
         self.run_compose.side_effect = [
