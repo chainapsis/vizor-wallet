@@ -362,3 +362,7 @@ required-features = ["regtest-tests"]
 [[test]]
 name = "regtest_send"
 required-features = ["regtest-tests"]
+
+[[test]]
+name = "sapling_regtest_migration"
+required-features = ["regtest-tests"]

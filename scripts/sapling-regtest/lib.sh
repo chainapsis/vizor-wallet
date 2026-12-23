@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+STATE_DIR="$ROOT_DIR/.sapling-regtest"
+# Sapling takes new funds only before NU8, so fund wallets below this height.
+export SAPLING_REGTEST_NU8_HEIGHT="${SAPLING_REGTEST_NU8_HEIGHT:-40}"
+# Empty leaves Sapling open, as on a node that has not adopted the freeze.
+export SAPLING_REGTEST_FREEZE_HEIGHT="${SAPLING_REGTEST_FREEZE_HEIGHT-60}"
+export SAPLING_REGTEST_RPC_PORT="${SAPLING_REGTEST_RPC_PORT:-48332}"
+export SAPLING_REGTEST_LIGHTWALLETD_PORT="${SAPLING_REGTEST_LIGHTWALLETD_PORT:-49167}"
+export SAPLING_REGTEST_RPC_URL="http://127.0.0.1:$SAPLING_REGTEST_RPC_PORT"
+export SAPLING_REGTEST_LIGHTWALLETD_URL="http://127.0.0.1:$SAPLING_REGTEST_LIGHTWALLETD_PORT"
+
+compose() {
+  docker compose -f "$ROOT_DIR/docker-compose.zcash-sapling-regtest.yml" "$@"
+}
+
+# Usage: node_rpc METHOD [JSON_PARAMS_ARRAY]
+node_rpc() {
+  curl -fsS --max-time 60 -H 'content-type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":${2:-[]}}" \
+    "$SAPLING_REGTEST_RPC_URL"
+}

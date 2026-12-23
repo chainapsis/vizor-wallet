@@ -1,0 +1,33 @@
+name: vizor-sapling-regtest
+
+# A Zebra that can freeze a shielded pool (8.0.0 and later). Heights come from
+# the zebrad.toml that scripts/sapling-regtest/up.sh writes.
+services:
+  zebra:
+    image: zfnd/zebra@sha256:1b8419d93d1457eb21696d58d615ac1113ecab26c10208ce1768530408b609ad # 8.0.1
+    entrypoint: ["zebrad", "-c", "/etc/zebrad/zebrad.toml", "start"]
+    ports:
+      - "127.0.0.1:${SAPLING_REGTEST_RPC_PORT:-48332}:18232"
+      - "127.0.0.1:${SAPLING_REGTEST_LIGHTWALLETD_PORT:-49167}:9067"
+    volumes:
+      - ./.sapling-regtest/zebrad.toml:/etc/zebrad/zebrad.toml:ro
+
+  lightwalletd:
+    image: electriccoinco/lightwalletd@sha256:7b85f1503cccbe3f20715f13252b540fe7e411f359c590f84ee93e7047edbbfe # v0.7.0
+    platform: linux/amd64
+    entrypoint: ["lightwalletd"]
+    command:
+      - "--no-tls-very-insecure"
+      - "--grpc-bind-addr"
+      - "0.0.0.0:9067"
+      - "--zcash-conf-path"
+      - "/etc/zcash/zcash.conf"
+      - "--data-dir"
+      - "/tmp/lightwalletd"
+      - "--log-file"
+      - "/dev/stdout"
+    network_mode: "service:zebra"
+    depends_on:
+      - zebra
+    volumes:
+      - ./scripts/nu7-regtest/lightwalletd-zcash.conf:/etc/zcash/zcash.conf:ro

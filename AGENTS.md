@@ -1701,6 +1701,7 @@ private copy:
     - Other available targets: `regtest_send`, `regtest_import`, `regtest_multi_account`
     - Stop services: `./scripts/regtest/down.sh`
   - The one-shot runner streams the full test output to the terminal and also saves a copy to `.regtest-logs/regtest-rust-tests.log`.
+  - Moving Sapling funds needs a chain that can freeze the pool: `scripts/sapling-regtest/run-rust-test.sh` (Zebra 8, its own ports; see its README).
 - `scripts/regtest/` utilities:
   - `up.sh` — starts the Dockerized `zcashd + lightwalletd` regtest stack, waits for both services to become ready, and ensures the faucet state exists.
   - `down.sh` — stops the regtest Docker compose stack.

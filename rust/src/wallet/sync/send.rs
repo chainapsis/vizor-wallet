@@ -550,6 +550,9 @@ pub struct ExecuteProposalResult {
     pub notices: Vec<BroadcastNotice>,
     /// Server rejection is distinct from a missing response, but is not finality.
     pub broadcast_failure_kind: Option<String>,
+    /// The pool the server's node refused the transaction for touching
+    /// because it is frozen: "sapling", "orchard" or "ironwood".
+    pub frozen_pool: Option<String>,
 }
 
 pub struct IronwoodMigrationResult {
@@ -7749,8 +7752,15 @@ impl CreatedBroadcastResult {
     const PENDING_BROADCAST: &'static str = "pending_broadcast";
     const PARTIAL_BROADCAST: &'static str = "partial_broadcast";
     pub(super) fn into_execute_result(self) -> ExecuteProposalResult {
-        let failure_kind = self
-            .broadcast_failure_kind
+        let frozen_pool = self
+            .message
+            .as_deref()
+            .and_then(super::broadcast::frozen_pool);
+        // Some servers report the node's refusal as a gRPC error, which on
+        // its own looks like a lost response.
+        let failure_kind = frozen_pool
+            .map(|_| "rejected")
+            .or(self.broadcast_failure_kind)
             .or_else(|| (self.status != Self::BROADCASTED).then_some("unknown"));
         ExecuteProposalResult {
             txids: self.txids,
@@ -7760,6 +7770,7 @@ impl CreatedBroadcastResult {
             message: self.message,
             notices: self.notices,
             broadcast_failure_kind: failure_kind.map(str::to_owned),
+            frozen_pool: frozen_pool.map(str::to_owned),
         }
     }
 

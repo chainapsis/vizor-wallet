@@ -34,6 +34,7 @@ mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
+pub(crate) mod pool_migration;
 pub(crate) mod proposal_locks;
 mod send;
 pub(crate) use send::fee_policy_target;

@@ -57,6 +57,7 @@ rust/build/
 /migration_sim_test/artifacts/
 .ironwood-regtest-snapshots/
 .nu7-regtest/
+.sapling-regtest/
 
 # Symbolication related
 app.*.symbols

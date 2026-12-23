@@ -2550,6 +2550,10 @@ class ExecuteProposalResult {
   /// Server rejection is distinct from a missing response, but is not finality.
   final String? broadcastFailureKind;
 
+  /// The pool the server's node refused the transaction for touching
+  /// because it is frozen: "sapling", "orchard" or "ironwood".
+  final String? frozenPool;
+
   const ExecuteProposalResult({
     required this.txids,
     required this.status,
@@ -2558,6 +2562,7 @@ class ExecuteProposalResult {
     this.message,
     required this.notices,
     this.broadcastFailureKind,
+    this.frozenPool,
   });
 
   @override
@@ -2568,7 +2573,8 @@ class ExecuteProposalResult {
       totalCount.hashCode ^
       message.hashCode ^
       notices.hashCode ^
-      broadcastFailureKind.hashCode;
+      broadcastFailureKind.hashCode ^
+      frozenPool.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2581,7 +2587,8 @@ class ExecuteProposalResult {
           totalCount == other.totalCount &&
           message == other.message &&
           notices == other.notices &&
-          broadcastFailureKind == other.broadcastFailureKind;
+          broadcastFailureKind == other.broadcastFailureKind &&
+          frozenPool == other.frozenPool;
 }
 
 /// One hardware broadcast's result. No API returns it; Dart builds it from a
@@ -4361,6 +4368,9 @@ class TransactionInfo {
   /// remains available for Gift Cards; shielding and migration leave this unset.
   final String? activityPool;
 
+  /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+  final String? migrationSourcePool;
+
   /// Hidden TEX funding step matched by the existing history classifier.
   final String? fundingParentTxid;
 
@@ -4406,6 +4416,7 @@ class TransactionInfo {
     required this.displayAmount,
     required this.displayPool,
     this.activityPool,
+    this.migrationSourcePool,
     this.fundingParentTxid,
     this.fundingParentMinedHeight,
     this.fundingParentExpired,
@@ -4431,6 +4442,7 @@ class TransactionInfo {
       displayAmount.hashCode ^
       displayPool.hashCode ^
       activityPool.hashCode ^
+      migrationSourcePool.hashCode ^
       fundingParentTxid.hashCode ^
       fundingParentMinedHeight.hashCode ^
       fundingParentExpired.hashCode ^
@@ -4458,6 +4470,7 @@ class TransactionInfo {
           displayAmount == other.displayAmount &&
           displayPool == other.displayPool &&
           activityPool == other.activityPool &&
+          migrationSourcePool == other.migrationSourcePool &&
           fundingParentTxid == other.fundingParentTxid &&
           fundingParentMinedHeight == other.fundingParentMinedHeight &&
           fundingParentExpired == other.fundingParentExpired &&
