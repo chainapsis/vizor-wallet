@@ -375,7 +375,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     for target in [tip - 1, tip + 1] {
         assert!(send_precedes_upgrade(network, target.into(), pending));
         assert_eq!(
-            checked_shielding_expiry(resolved, target.into()).unwrap(),
+            checked_internal_transfer_expiry(resolved, target.into()).unwrap(),
             (tip + 121).into()
         );
     }
@@ -392,7 +392,7 @@ fn pending_upgrade_checks_live_and_wallet_targets_before_sending_or_shielding() 
     // A wallet one block ahead cannot extend the shortcut into the upgrade.
     assert!(!send_precedes_upgrade(network, (tip + 2).into(), pending));
     assert_eq!(
-        checked_shielding_expiry(resolved, (tip + 2).into()).unwrap_err(),
+        checked_internal_transfer_expiry(resolved, (tip + 2).into()).unwrap_err(),
         network_upgrade::SEND_HOLD_MESSAGE
     );
     // A stale proposal must use the live target for its expiry.
@@ -1518,7 +1518,7 @@ fn active_migration_restricts_ordinary_sends_to_ironwood() {
     assert!(!policy.permits_shielded(ShieldedPool::Sapling));
     assert!(!policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
-    assert_eq!(policy.note_selection(), NoteSelection::PreferConsolidation);
+    assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
     assert_eq!(
         ordinary_send_spend_pools(true),
         vec![ShieldedPool::Ironwood]
@@ -1532,7 +1532,7 @@ fn ordinary_send_policy_keeps_all_shielded_pools_without_migration() {
     assert!(policy.permits_shielded(ShieldedPool::Sapling));
     assert!(policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
-    assert_eq!(policy.note_selection(), NoteSelection::PreferConsolidation);
+    assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
 }
 
 /// Swap funding never selects Sapling or Orchard notes, whether or not a migration
@@ -5790,4 +5790,130 @@ fn send_max_quote_fails_when_no_amount_is_proposable() {
     // A failure of the selector itself is passed on.
     let result = realizable_send_max(quote(), |_| Err("selector failed".to_string()));
     assert_eq!(result.err().as_deref(), Some("selector failed"));
+}
+
+#[test]
+fn oversized_raw_tx_is_rejected_on_broadcast_and_resubmission_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("resubmit_oversized.db");
+    let db_path_str = db_path.to_str().unwrap();
+
+    let oversized_raw = vec![0xAAu8; super::super::tx_limits::TX_SIZE_BYTES_MAX as usize + 1];
+    let txid = TxId::from_bytes([0x77u8; 32]);
+
+    // Minimal schema matching `get_resubmittable_txs` and `broadcast_created_transactions`.
+    let conn = Connection::open(db_path_str).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE transactions (
+             id_tx INTEGER PRIMARY KEY,
+             txid BLOB UNIQUE,
+             mined_height INTEGER,
+             expiry_height INTEGER,
+             raw BLOB
+         );
+         CREATE TABLE v_transactions (
+             txid BLOB,
+             mined_height INTEGER,
+             expiry_height INTEGER,
+             account_balance_delta INTEGER,
+             raw BLOB
+         );
+         CREATE TABLE tx_retrieval_queue (
+             txid BLOB,
+             query_type INTEGER
+         );
+         CREATE TABLE vizor_mined_transactions (
+             txid BLOB
+         );
+         CREATE TABLE sapling_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );
+         CREATE TABLE orchard_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );
+         CREATE TABLE ironwood_received_notes (
+             transaction_id INTEGER,
+             commitment_tree_position INTEGER
+         );",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO transactions (id_tx, txid, mined_height, expiry_height, raw) VALUES (1, ?1, NULL, 1000, ?2)",
+        params![txid.as_ref(), &oversized_raw],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO v_transactions (txid, mined_height, expiry_height, account_balance_delta, raw)
+         VALUES (?1, NULL, 1000, -100000, ?2)",
+        params![txid.as_ref(), &oversized_raw],
+    )
+    .unwrap();
+    drop(conn);
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        // 1. Common isolated broadcast path rejects locally with terminal "Broadcast rejected:".
+        let url = "http://127.0.0.1:1";
+        let network = WalletNetwork::Regtest;
+        let isolated_err = broadcast_raw_transaction_isolated(url, network, &oversized_raw)
+            .await
+            .unwrap_err();
+        assert!(
+            isolated_err.starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"),
+            "unexpected isolated error: {isolated_err}"
+        );
+
+        // 2. Common gRPC client broadcast path rejects locally before sending over the wire.
+        let channel = tonic::transport::Endpoint::from_static("http://127.0.0.1:1").connect_lazy();
+        let mut client = zcash_client_backend::proto::service::compact_tx_streamer_client::CompactTxStreamerClient::new(channel);
+        let direct_err = CheckedBroadcast::prepare(url, network, &oversized_raw, Some(&client))
+            .await
+            .err()
+            .expect("oversized bytes must fail before the branch RPC")
+            .to_string();
+        assert!(
+            direct_err.starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"),
+            "unexpected direct error: {direct_err}"
+        );
+
+        // 3. `broadcast_created_transactions` surfaces `broadcast_failure_kind == Some("rejected")`.
+        let created = broadcast_created_transactions(
+            db_path_str,
+            url,
+            network,
+            &[txid],
+            "test-oversized",
+        )
+        .await;
+        assert_eq!(created.broadcast_failure_kind, Some("rejected"));
+        assert_eq!(created.status, CreatedBroadcastResult::PENDING_BROADCAST);
+        assert!(created
+            .message
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("Broadcast rejected: TX_LIMIT_EXCEEDED:"));
+
+        // 4. `resubmit_pending_transactions` refuses oversized tx terminally without retrying.
+        let exit_checks = Cell::new(0usize);
+        let stats = resubmit_pending_transactions(
+            network,
+            db_path_str,
+            url,
+            &mut client,
+            100,
+            &HashSet::new(),
+            || {
+                exit_checks.set(exit_checks.get() + 1);
+                false
+            },
+        )
+        .await;
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(stats.succeeded, 0);
+        assert_eq!(stats.failed, 1);
+        // 1 initial check + 1 per-iteration check; NO retry check (which would be 3).
+        assert_eq!(exit_checks.get(), 2);
+    });
 }

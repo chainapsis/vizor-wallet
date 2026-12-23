@@ -845,7 +845,25 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
     let skipped = SKIPPED.lock().unwrap().clone();
     accounts.sort_by_key(|a| skipped.iter().position(|s| s == a).unwrap_or(usize::MAX));
     let mut round = Round::default();
+    let server = process_selection().generation();
+    let failed = |account| {
+        if CANCEL.load(Ordering::SeqCst) == generation {
+            super::payment_checks::Payment::Swap.failed(path, account, server);
+        }
+    };
     let inventory = match capture(path, network, generation, origin, gated, store).await {
+        Err(error) => {
+            // No account can check new payments without the shared inventory.
+            for &account in &accounts {
+                failed(account);
+            }
+            return Err(match error {
+                session::Error::Unsupported => {
+                    require_upgrade(path, network, generation, &accounts)
+                }
+                _ => error.to_string().into(),
+            });
+        }
         Ok(Ok(inventory)) => inventory,
         Ok(Err(waiting)) if manual => return Err(waiting),
         Ok(Err(waiting)) => {
@@ -855,10 +873,6 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
             });
             return with_admission(path, network, generation, round);
         }
-        Err(session::Error::Unsupported) => {
-            return Err(require_upgrade(path, network, generation, &accounts))
-        }
-        Err(error) => return Err(error.to_string().into()),
     };
     round.checked = true;
     let publication = zakura_pir_client::receiver::publication(&inventory);
@@ -988,6 +1002,9 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
             path, network, generation, &client, *account, end, until, &mut tried,
         )
         .await;
+        if drained.is_err() && CANCEL.load(Ordering::SeqCst) == generation {
+            super::payment_checks::Payment::Swap.failed(path, *account, server);
+        }
         failed.push((*account, tried));
         match drained {
             Ok(changed) => round.changed |= changed,

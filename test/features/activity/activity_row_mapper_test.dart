@@ -572,6 +572,32 @@ void main() {
     }
   });
 
+  testWidgets(
+    'consolidation is one unsigned internal movement in every phase',
+    (tester) async {
+      for (final (mined, expired, title) in [
+        (true, false, 'Notes consolidated'),
+        (false, false, _pendingTitle('Consolidating notes')),
+        (false, true, 'Consolidation failed'),
+      ]) {
+        final row = await mapRow(
+          tester,
+          _transaction(
+            txKind: 'consolidation',
+            minedHeight: mined ? BigInt.one : BigInt.zero,
+            expiredUnmined: expired,
+          ),
+        );
+        expect(row.title, title);
+        expect(row.amountText, '120 ZEC');
+        expect(
+          row.leadingIconName,
+          mined || expired ? AppIcons.coins : AppIcons.loader,
+        );
+      }
+    },
+  );
+
   testWidgets('confirmed migration renders as an Ironwood activity row', (
     tester,
   ) async {

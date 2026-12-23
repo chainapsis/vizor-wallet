@@ -33,6 +33,8 @@ class SendReviewContentView extends StatelessWidget {
     this.signingTimeText,
     this.requestedAmountText,
     this.isPaymentRequest = false,
+    this.titleOverride,
+    this.recipientRow,
     this.confirmLabel,
     this.confirmLeadingIconName = AppIcons.plane,
     this.onConfirm,
@@ -81,6 +83,12 @@ class SendReviewContentView extends StatelessWidget {
   /// "Requested by". The link's own `label=` is never shown here.
   final bool isPaymentRequest;
 
+  /// Optional screen title override (for example, `Consolidate notes`).
+  final String? titleOverride;
+
+  /// Optional flow-specific recipient row override.
+  final Widget? recipientRow;
+
   /// Primary CTA label. The hardware-account wiring swaps in
   /// "Confirm with Keystone" while keeping the shared layout.
   final String? confirmLabel;
@@ -99,9 +107,11 @@ class SendReviewContentView extends StatelessWidget {
     final colors = context.colors;
 
     return SendReviewContentColumn(
-      title: isPaymentRequest
-          ? context.l10n.commonReviewPayment
-          : context.l10n.sendReviewTitle,
+      title:
+          titleOverride ??
+          (isPaymentRequest
+              ? context.l10n.commonReviewPayment
+              : context.l10n.sendReviewTitle),
       children: [
         SendReviewInfoSection(
           amountText: amountText,
@@ -111,6 +121,7 @@ class SendReviewContentView extends StatelessWidget {
           recipientAddressType: recipientAddressType,
           isPaymentRequest: isPaymentRequest,
           requestedAmountText: requestedAmountText,
+          recipientRow: recipientRow,
           onShowFullAddress: onShowFullAddress,
         ),
         ReviewWrapCard(

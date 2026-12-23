@@ -1213,6 +1213,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               ),
               transparentBalanceHint: transparentBalance.hint(context.l10n),
               hasTransparentBalance: transparentBalance.visible,
+              swapWarning: sync.swapRecoveryFailed,
               canShieldBalance: sync.canShieldTransparentBalance,
               isShieldingBalance: _isShieldingBalance,
               privacyModeEnabled: privacyModeEnabled,
@@ -1905,6 +1906,7 @@ class _BalanceCard extends StatelessWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1925,6 +1927,7 @@ class _BalanceCard extends StatelessWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -2076,6 +2079,13 @@ class _BalanceCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (swapWarning)
+                        Text(
+                          context.l10n.syncSwapWarning,
+                          style: AppTypography.bodyMedium.copyWith(
+                            color: cardText,
+                          ),
+                        ),
                       if (actions != null)
                         AppTheme(data: AppThemeData.dark, child: actions!),
                     ],
@@ -2387,9 +2397,13 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppIcon(
-                    AppIcons.transparentBalance,
+                    hint == null
+                        ? AppIcons.transparentBalance
+                        : AppIcons.warning,
                     size: 20,
-                    color: colors.text.primary,
+                    color: hint == null
+                        ? colors.text.primary
+                        : colors.text.warning,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(

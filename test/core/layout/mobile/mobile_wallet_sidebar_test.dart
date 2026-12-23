@@ -57,6 +57,8 @@ void main() {
             SyncStatusKind.syncing => '4% Syncing...',
             SyncStatusKind.synced => 'Vizor is synced',
             SyncStatusKind.failed => 'Syncing failed',
+            SyncStatusKind.partial => testL10n.syncPartiallySynced,
+            SyncStatusKind.checkingBalance => testL10n.syncCheckingBalance,
             SyncStatusKind.catchingUp => testL10n.syncCatchingUp,
           };
           await tester.pumpWidget(
@@ -110,7 +112,9 @@ void main() {
             expect(style.fontWeight, typography.fontWeight, reason: text);
           }
           final syncColor = switch (kind) {
-            SyncStatusKind.syncing => theme.colors.sync.textSyncing,
+            SyncStatusKind.syncing ||
+            SyncStatusKind.checkingBalance => theme.colors.sync.textSyncing,
+            SyncStatusKind.partial => theme.colors.text.warning,
             // A short catch-up keeps the synced look.
             SyncStatusKind.synced ||
             SyncStatusKind.catchingUp => theme.colors.sync.text,

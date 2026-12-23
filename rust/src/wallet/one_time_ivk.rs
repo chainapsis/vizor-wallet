@@ -2,9 +2,7 @@
 //! `zcash_client_sqlite::wallet::one_time_ivk`), which Vizor uses for private NEAR swap
 //! addresses.
 
-use zcash_client_backend::data_api::{
-    one_time_ivk::restore::RecoveryStatus, Account as _, WalletRead,
-};
+use zcash_client_backend::data_api::{one_time_ivk::restore::RecoveryStatus, Account, WalletRead};
 use zcash_client_sqlite::AccountUuid;
 use zcash_protocol::value::Zatoshis;
 
@@ -56,10 +54,15 @@ fn is_software(db: &WalletDatabase, account: AccountUuid) -> Result<bool, String
         .get_account(account)
         .map_err(|e| e.to_string())?
         .ok_or("Account not found")?;
+    Ok(can_recover(&account))
+}
+
+/// Shared by the worker and the balance snapshot before the first round.
+pub(crate) fn can_recover(account: &impl Account) -> bool {
     let source = account.source();
-    Ok(source.key_derivation().is_some()
+    source.key_derivation().is_some()
         && super::keys::hardware_signer_kind(source).is_none()
-        && account.ufvk().is_some_and(|ufvk| ufvk.orchard().is_some()))
+        && account.ufvk().is_some_and(|ufvk| ufvk.orchard().is_some())
 }
 
 /// Fails unless `account` is a software account (see [`is_software`]).

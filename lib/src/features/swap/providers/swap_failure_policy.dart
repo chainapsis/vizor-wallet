@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../../core/zcash/network_upgrade_hold.dart';
+import '../../send/services/note_consolidation_service.dart';
 import '../integrations/near_intents/near_intents_one_click_swap_adapter.dart';
 import '../models/swap_message.dart';
 
@@ -29,6 +30,14 @@ SwapMessage swapFailureMessage(
       case null:
         break;
     }
+  }
+  final txLimit = parseTxLimitExceededError(error);
+  if (txLimit != null) {
+    return SwapNotice(
+      txLimit.consolidatable
+          ? SwapNoticeKind.txLimitConsolidatable
+          : SwapNoticeKind.txLimitTooLarge,
+    );
   }
   return SwapFailureMessage(
     operation,
@@ -178,6 +187,7 @@ bool _isIronwoodFundingError(Object error) {
 }
 
 bool _isZecDepositFundingError(Object error) {
+  if (parseTxLimitExceededError(error) != null) return false;
   final message = error.toString().toLowerCase();
   return message.contains('insufficient balance') ||
       message.contains('insufficient funds');

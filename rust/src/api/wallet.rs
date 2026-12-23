@@ -1499,6 +1499,7 @@ pub fn delete_account(
 pub fn evict_wallet_summary_cache(db_path: String) {
     crate::wallet::wallet_summary_cache::evict_db(&db_path);
     crate::wallet::sync::history_pages::evict_db(&db_path);
+    crate::wallet::sync_engine::payment_checks::forget(&db_path, None);
 }
 
 /// Current and legacy receive representations owned by a local account.
@@ -1614,7 +1615,7 @@ pub fn has_hardware_receive_key(db_path: String, account_uuid: String) -> Result
     #[cfg(feature = "bonsai-hardware")]
     {
         catch(|| {
-            crate::wallet::sync::bonsai::ledger::has_receive_key(
+            crate::wallet::sync::bonsai::has_receive_key(
                 &db_path,
                 keys::parse_account_uuid(&account_uuid)?,
             )

@@ -37,4 +37,30 @@ void main() {
       expect(probed, isFalse);
     },
   );
+
+  test('TX_LIMIT_EXCEEDED is not classified as insufficient funds and aborts fee probe', () async {
+    const limitError =
+        'TX_LIMIT_EXCEEDED:actions_required=80:actions_max=32:'
+        'bytes_estimated=255300:bytes_max=240000:consolidatable=true Insufficient room';
+    expect(isSwapMaxProbeInsufficientFundsError(Exception(limitError)), isFalse);
+    expect(
+      isSwapMaxProbeInsufficientFundsError(
+        Exception('Propose failed: Insufficient balance (have 1, need 2)'),
+      ),
+      isTrue,
+    );
+
+    var probeCount = 0;
+    await expectLater(
+      () => findMaxZecAmountByFeeProbe(
+        spendableZatoshi: BigInt.from(1000000),
+        canSend: (_) async {
+          probeCount += 1;
+          throw Exception(limitError);
+        },
+      ),
+      throwsA(predicate<Object>((e) => e.toString().contains('TX_LIMIT_EXCEEDED:'))),
+    );
+    expect(probeCount, 1);
+  });
 }

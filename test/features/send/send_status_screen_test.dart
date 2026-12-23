@@ -522,6 +522,34 @@ void main() {
     );
   }
 
+  testWidgets('pending consolidation returns without dropping the stored tx', (
+    tester,
+  ) async {
+    rustApi.executeResult = _executeResult(
+      status: 'created',
+      message: 'broadcast rejected: mempool full',
+      broadcastFailureKind: 'rejected',
+    );
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        _reviewArgs(flowKind: SendFlowKind.consolidation),
+        initialLocation: '/send',
+      ),
+    );
+    await tester.pumpAndSettle();
+    final router = GoRouter.of(tester.element(find.text('send-route')));
+    final result = router.push<Object?>('/send/status');
+    await tester.pump();
+    await _flushBroadcast(tester);
+    expect(find.text(truncatedTxid(_txid)), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('send-route'), findsOneWidget);
+    expect(await result, SendBroadcastPhase.pendingBroadcast);
+    expect(rustApi.discardCalls, isEmpty);
+  });
+
   testWidgets('pending broadcast keeps in-progress visuals with the notice', (
     tester,
   ) async {

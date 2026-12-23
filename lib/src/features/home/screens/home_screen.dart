@@ -307,6 +307,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 transparentBalanceHint: transparentBalance.hint(context.l10n),
                 hasTransparentBalance: transparentBalance.visible,
+                swapWarning: sync.swapRecoveryFailed,
                 canShieldBalance: canShieldTransparentBalance,
                 isShieldingBalance: _isShieldingBalance,
                 shieldBalanceError: _shieldBalanceError,
@@ -365,6 +366,7 @@ class _HomePane extends ConsumerStatefulWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.shieldBalanceError,
@@ -392,6 +394,7 @@ class _HomePane extends ConsumerStatefulWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final String? shieldBalanceError;
@@ -578,6 +581,7 @@ class _HomePaneState extends ConsumerState<_HomePane> {
       transparentBalanceText: widget.transparentBalanceText,
       transparentBalanceHint: widget.transparentBalanceHint,
       hasTransparentBalance: widget.hasTransparentBalance,
+      swapWarning: widget.swapWarning,
       canShieldBalance: widget.canShieldBalance,
       isShieldingBalance: widget.isShieldingBalance,
       privacyModeEnabled: widget.privacyModeEnabled,
@@ -883,9 +887,13 @@ class _HomeTransparentBalanceStrip extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AppIcon(
-                    AppIcons.transparentBalance,
+                    balanceHint == null
+                        ? AppIcons.transparentBalance
+                        : AppIcons.warning,
                     size: 20,
-                    color: colors.text.primary,
+                    color: balanceHint == null
+                        ? colors.text.primary
+                        : colors.text.warning,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(
@@ -1122,6 +1130,7 @@ class _HomeDesktopPane extends StatelessWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1161,6 +1170,7 @@ class _HomeDesktopPane extends StatelessWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -1226,6 +1236,7 @@ class _HomeDesktopPane extends StatelessWidget {
                       transparentBalanceText: transparentBalanceText,
                       transparentBalanceHint: transparentBalanceHint,
                       hasTransparentBalance: hasTransparentBalance,
+                      swapWarning: swapWarning,
                       canShieldBalance: canShieldBalance,
                       isShieldingBalance: isShieldingBalance,
                       privacyModeEnabled: privacyModeEnabled,
@@ -1463,6 +1474,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
     required this.transparentBalanceText,
     this.transparentBalanceHint,
     required this.hasTransparentBalance,
+    required this.swapWarning,
     required this.canShieldBalance,
     required this.isShieldingBalance,
     required this.privacyModeEnabled,
@@ -1493,6 +1505,7 @@ class _HomeDesktopBalanceCard extends StatefulWidget {
   /// Why private transparent recovery stopped, shown on the transparent row.
   final String? transparentBalanceHint;
   final bool hasTransparentBalance;
+  final bool swapWarning;
   final bool canShieldBalance;
   final bool isShieldingBalance;
   final bool privacyModeEnabled;
@@ -1854,6 +1867,13 @@ class _HomeDesktopBalanceCardState extends State<_HomeDesktopBalanceCard> {
                                   ),
                                 ),
                               ),
+                              if (widget.swapWarning)
+                                Text(
+                                  context.l10n.syncSwapWarning,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: colors.text.homeCard,
+                                  ),
+                                ),
                               const SizedBox(height: 16),
                               AppTheme(data: AppThemeData.dark, child: actions),
                             ],

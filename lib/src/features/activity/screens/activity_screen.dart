@@ -316,7 +316,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       final syncCompleted =
           next.value?.isSyncComplete == true &&
           previous?.value?.isSyncComplete != true;
-      if (prevSig != nextSig || syncCompleted) {
+      if (prevSig != nextSig ||
+          syncCompleted ||
+          next.value?.activityRefreshRequestedSince(previous?.value) == true) {
         _refreshTransactionsAfterSyncChange();
       }
     });

@@ -16,6 +16,7 @@ import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/lifecycle/app_shutdown_signal.dart';
 import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
+import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
@@ -2267,6 +2268,232 @@ void main() {
     });
   });
 
+  group('committed activity during sync', () {
+    final lastCompleted = DateTime.utc(2026, 12, 20);
+    final previous = _transaction('a' * 64);
+    final fetched = _transaction('b' * 64);
+    late ProviderContainer container;
+    late _BalanceRefreshTestSyncNotifier notifier;
+    SyncState current() => container.read(syncProvider).requireValue;
+
+    setUp(() async {
+      notifier = _BalanceRefreshTestSyncNotifier(
+        () async => 'wallet.db',
+        history: [fetched],
+        initialState: SyncState(
+          accountUuid: _accountUuid,
+          hasBalanceData: true,
+          spendableBalance: BigInt.from(75),
+          isSyncing: true,
+          lastSyncCompletedAt: lastCompleted,
+          hasRecentTransactionsData: true,
+          recentTransactions: [previous],
+        ),
+      );
+      container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          appSecurityProvider.overrideWith(_UnlockedSecurity.new),
+          walletBalanceCacheProvider.overrideWithValue(
+            _TestBalanceCacheStore(),
+          ),
+          accountProvider.overrideWith(_ExistingAccountNotifier.new),
+          syncProvider.overrideWith(() => notifier),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(notifier.stopTipChecksForTesting);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+    });
+
+    test(
+      'only a wallet activity hint refreshes history before completion',
+      () async {
+        for (final changed in [false, true]) {
+          await notifier.handleSyncProgressForTesting(
+            SyncProgressEvent(
+              scannedHeight: changed ? 61 : 60,
+              chainTipHeight: 100,
+              percentage: 0.6,
+              displayTargetPercentage: 0.6,
+              displayTargetBlocks: 100,
+              isSyncing: true,
+              isComplete: false,
+              hasNewTx: changed,
+            ),
+          );
+          expect(current().recentTransactions, [changed ? fetched : previous]);
+          expect(current().isSyncComplete, isFalse);
+          expect(current().lastSyncCompletedAt, lastCompleted);
+        }
+      },
+    );
+
+    for (final readFails in [false, true]) {
+      test(
+        'stream failure preserves the error and balance, history read fails=$readFails',
+        () async {
+          notifier.failHistory = readFails;
+          notifier.recordSyncFailureForTesting(
+            'connection reset',
+            dbPath: 'wallet.db',
+          );
+          final failed = current();
+          await Future<void>.delayed(Duration.zero);
+          expect(failed.failure, isNotNull);
+          expect(current().failure, same(failed.failure));
+          expect(current().activityRefreshRequestedSince(failed), isTrue);
+          expect(current().lastSyncFailedAt, failed.lastSyncFailedAt);
+          expect(current().lastSyncCompletedAt, lastCompleted);
+          expect(current().isSyncComplete, isFalse);
+          expect(current().isSyncing, isFalse);
+          expect(current().spendableBalance, BigInt.from(75));
+          expect(notifier.balanceReadCount, 0);
+          expect(current().recentTransactions, [
+            readFails ? previous : fetched,
+          ]);
+          expect(current().hasRecentTransactionsError, readFails);
+        },
+      );
+    }
+
+    for (final source in ['send', 'progress']) {
+      test(
+        'failure history does not discard a pending $source balance',
+        () async {
+          notifier.balance = _availableBalance(BigInt.from(25));
+          notifier.gateFirstBalanceRead();
+          final refresh = source == 'send'
+              ? notifier.refreshAfterSend()
+              : notifier.handleSyncProgressForTesting(
+                  const SyncProgressEvent(
+                    scannedHeight: 61,
+                    chainTipHeight: 100,
+                    percentage: 0.61,
+                    displayTargetPercentage: 0.61,
+                    displayTargetBlocks: 100,
+                    isSyncing: true,
+                    isComplete: false,
+                    hasNewTx: true,
+                  ),
+                );
+          await notifier.firstBalanceReadStarted;
+          final newer = _transaction('c' * 64);
+          notifier.historyGate = Completer<List<rust_sync.TransactionInfo>>()
+            ..complete([newer]);
+          notifier.recordSyncFailureForTesting(
+            'connection reset',
+            dbPath: 'wallet.db',
+          );
+          final failure = current().failure;
+          await Future<void>.delayed(Duration.zero);
+          expect(current().recentTransactions, [newer]);
+          notifier.historyGate = null;
+          notifier.releaseFirstBalanceRead();
+          await refresh;
+          expect(current().spendableBalance, BigInt.from(25));
+          expect(current().displaySpendableBalance, BigInt.from(25));
+          expect(current().recentTransactions, [newer]);
+          expect(current().failure, same(failure));
+          expect(current().isSyncComplete, isFalse);
+          expect(notifier.balanceReadCount, 1);
+        },
+      );
+    }
+
+    test('a newer balance leaves the failure history read eligible', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      final failed = current();
+      expect(failed.failure, isNotNull);
+      expect(failed.activityRefreshRevision, 0);
+
+      final later = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = later;
+      notifier.balance = _availableBalance(BigInt.from(25));
+      final refresh = notifier.refreshAfterSend();
+      await Future<void>.delayed(Duration.zero);
+      expect(current().spendableBalance, BigInt.from(25));
+      expect(current().activityRefreshRevision, 0);
+
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      final recovered = current();
+      expect(recovered.activityRefreshRequestedSince(failed), isTrue);
+      expect(recovered.recentTransactions, [fetched]);
+      expect(recovered.spendableBalance, BigInt.from(25));
+      later.complete([fetched]);
+      await refresh;
+      expect(current().activityRefreshRequestedSince(recovered), isFalse);
+    });
+
+    test('a late failure read cannot cross an account switch', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      (container.read(accountProvider.notifier) as _ExistingAccountNotifier)
+          .activateForTest('other');
+      notifier.replaceState(SyncState(accountUuid: 'other'));
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      expect(current().accountUuid, 'other');
+      expect(current().recentTransactions, isEmpty);
+    });
+
+    test('a late history result cannot repopulate a locked wallet', () async {
+      final history = Completer<List<rust_sync.TransactionInfo>>();
+      notifier.historyGate = history;
+      notifier.recordSyncFailureForTesting(
+        'connection reset',
+        dbPath: 'wallet.db',
+      );
+      container.read(appSecurityProvider.notifier).lock();
+      notifier.replaceState(SyncState());
+      history.complete([fetched]);
+      await Future<void>.delayed(Duration.zero);
+      expect(current().accountUuid, isNull);
+      expect(current().recentTransactions, isEmpty);
+    });
+
+    test(
+      'a newer refresh wins over a late result from the failed attempt',
+      () async {
+        final history = Completer<List<rust_sync.TransactionInfo>>();
+        notifier.historyGate = history;
+        notifier.recordSyncFailureForTesting(
+          'connection reset',
+          dbPath: 'wallet.db',
+        );
+        final failed = current();
+        notifier.historyGate = null;
+        await notifier.refreshAfterSend();
+        final refreshed = current();
+        expect(refreshed.activityRefreshRequestedSince(failed), isTrue);
+        expect(refreshed.recentTransactions, [fetched]);
+        history.complete([previous]);
+        await Future<void>.delayed(Duration.zero);
+        expect(current().recentTransactions, [fetched]);
+        expect(current().activityRefreshRequestedSince(refreshed), isFalse);
+      },
+    );
+
+    test('setup failure does not read wallet history', () async {
+      notifier.recordSyncFailureForTesting('connection reset');
+      await Future<void>.delayed(Duration.zero);
+      expect(current().failure, isNotNull);
+      expect(current().activityRefreshRevision, 0);
+      expect(current().recentTransactions, [previous]);
+    });
+  });
+
   test('in-flight progress cannot replace a newer sync failure', () async {
     final resolverStarted = Completer<void>();
     final dbPath = Completer<String>();
@@ -2696,6 +2923,12 @@ class _UnavailableSwitchBalanceNotifier extends SyncNotifier {
 
 const _accountUuid = 'account-1';
 const _otherAccountUuid = 'account-2';
+
+class _UnlockedSecurity extends AppSecurityNotifier {
+  @override
+  AppSecurityState build() =>
+      const AppSecurityState(isPasswordConfigured: true, isUnlocked: true);
+}
 
 class _ExistingAccountNotifier extends AccountNotifier {
   void activateForTest(String accountUuid) {

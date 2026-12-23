@@ -43,6 +43,7 @@ import 'package:zcash_wallet/src/features/send/models/send_prefill_args.dart';
 import 'package:zcash_wallet/src/features/send/models/send_scan_result.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_scan_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart';
+import 'package:zcash_wallet/src/features/send/services/note_consolidation_service.dart';
 import 'package:zcash_wallet/src/features/send/services/payment_request_precheck.dart';
 import 'package:zcash_wallet/src/features/send/services/recent_send_recipients.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
@@ -777,6 +778,7 @@ Widget _amountStepWithPriceLoadingApp({
 Widget _reviewApp({
   required SyncNotifier syncNotifier,
   required MobileSendFeeEstimator estimateFee,
+  NoteConsolidationService? consolidationService,
   bool initialMaxMode = false,
   bool refreshReviewFeeOnInit = true,
   String initialAmount = '1.5',
@@ -788,6 +790,10 @@ Widget _reviewApp({
 }) {
   return ProviderScope(
     overrides: [
+      if (consolidationService != null)
+        noteConsolidationServiceProvider.overrideWithValue(
+          consolidationService,
+        ),
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       sendProvingKeyWarmupProvider.overrideWithValue(() {}),
       syncProvider.overrideWith(() => syncNotifier),
@@ -839,6 +845,8 @@ Widget _sendFlowRouterApp({
   FutureOr<Map<String, AccountInfo>> ownAccounts = const {},
   AccountNotifier Function()? accountNotifier,
   SyncNotifier Function()? syncNotifier,
+  NoteConsolidationService? consolidationService,
+  Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)? broadcast,
   MobileSendFeeEstimator? estimateFee,
   String? initialMemo,
   bool preserveInitialMemoWhitespace = false,
@@ -981,16 +989,43 @@ Widget _sendFlowRouterApp({
       ),
       GoRoute(
         path: '/send/ledger-sign',
-        builder: (context, _) => TextButton(
-          key: const ValueKey('mobile_send_ledger_cancel'),
-          onPressed: () => context.pop(),
-          child: const Text('ledger sign'),
-        ),
+        builder: (context, state) => broadcast != null
+            ? TextButton(
+                key: const ValueKey('sign_consolidation'),
+                onPressed: () => context.pop(
+                  LedgerBroadcastArgs(
+                    reviewArgs: state.extra! as SendReviewArgs,
+                    operationId: 'ledger-consolidation',
+                  ),
+                ),
+                child: const Text('Sign'),
+              )
+            : TextButton(
+                key: const ValueKey('mobile_send_ledger_cancel'),
+                onPressed: () => context.pop(),
+                child: const Text('ledger sign'),
+              ),
       ),
     ],
   );
   return ProviderScope(
     overrides: [
+      if (consolidationService != null)
+        noteConsolidationServiceProvider.overrideWithValue(
+          consolidationService,
+        ),
+      if (broadcast != null)
+        consolidationBroadcastProvider.overrideWithValue(
+          ({
+            required ref,
+            required l10n,
+            required args,
+            keystone,
+            ledger,
+            required confirmSaplingParamsDownload,
+            shouldAbort,
+          }) => broadcast(ledger!),
+        ),
       if (initialFundingPool == 'quantum_safe_only')
         postQuantumActiveProvider.overrideWithValue(true),
       if (accountNotifier != null)
@@ -2979,6 +3014,284 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     expect(_proposeCalls, 0);
   });
+
+  testWidgets(
+    'stale consolidation reservation is released before a new quote',
+    (tester) async {
+      final proposals = <(int?, int)>[];
+      var submissions = 0;
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          proposals: proposals,
+          changeDuringReservation: true,
+          broadcast: (args) async {
+            submissions++;
+            return const SendBroadcastOutcome(
+              phase: SendBroadcastPhase.succeeded,
+              proposalConsumed: true,
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+      await tester.pumpAndSettle();
+      _discardGate = Completer<void>();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_confirm_button')),
+      );
+      await tester.pump();
+      expect(_discardCalls, 1);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileSendScreen)),
+      );
+      expect(
+        container
+            .read(externalActionGuardProvider)
+            .blocks(ExternalAction.paymentRequest),
+        isTrue,
+      );
+      _discardGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sign_consolidation')), findsNothing);
+      expect(container.read(externalActionGuardProvider).activeHoldCount, 0);
+      expect(submissions, 1);
+      expect(proposals, [(32, 0), (32, 1)]);
+    },
+  );
+
+  for (final freshnessOnly in [false, true]) {
+    testWidgets('mobile Max keeps consolidation progress after a '
+        '${freshnessOnly ? "freshness" : "balance"} update', (tester) async {
+      final balance = _RebuildableSyncNotifier();
+      final freshness = _PendingHistorySyncNotifier(initiallyCarried: false);
+      final proposals = <(int?, int)>[];
+      _sendMaxEstimateBuilder = ({required toAddress, memo}) {
+        if (proposals.length < 2) {
+          throw StateError(_hardwareConsolidationLimit);
+        }
+        // Only 31 inputs are spendable. The other two outputs still need
+        // confirmation and must remain part of the original Max request.
+        return SendMaxEstimateResult(
+          amountZatoshi: BigInt.from(399990000),
+          feeZatoshi: BigInt.from(10000),
+          needsSaplingParams: false,
+        );
+      };
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          syncNotifier: freshnessOnly ? freshness : balance,
+          isMaxMode: true,
+          proposals: proposals,
+          broadcast: (args) async => const SendBroadcastOutcome(
+            phase: SendBroadcastPhase.succeeded,
+            proposalConsumed: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      await _signConsolidation(tester);
+      expect(proposals, [(32, 0), (32, 1)]);
+
+      final calls = _estimateSendMaxCalls;
+      if (freshnessOnly) {
+        freshness.beginRefresh();
+      } else {
+        balance.publishNewBalance();
+      }
+      await tester.pumpAndSettle();
+      expect(_estimateSendMaxCalls, calls);
+      expect(find.text('3.9999 ZEC'), findsNothing);
+      await _signConsolidation(tester);
+      expect(proposals.last, (32, 2));
+      expect(_proposeCalls, 0);
+      expect(_confirmButton(tester).onPressed, isNull);
+    });
+  }
+
+  for (final confirmFirst in [false, true]) {
+    testWidgets(
+      'mobile consolidation preserves the 63-note quote across three signatures (confirmed=$confirmFirst)',
+      (tester) async {
+        final proposals = <(int?, int)>[];
+        var fees = BigInt.zero;
+        final sync = _RebuildableSyncNotifier();
+        await tester.pumpWidget(
+          _hardwareConsolidationApp(
+            syncNotifier: sync,
+            proposals: proposals,
+            confirmFirst: confirmFirst,
+            broadcast: (args) async {
+              fees += args.reviewArgs.feeZatoshi;
+              return const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.succeeded,
+                proposalConsumed: true,
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _signConsolidation(tester);
+        if (confirmFirst) {
+          sync.publishNewBalance();
+          await tester.pumpAndSettle();
+        }
+        await _signConsolidation(tester);
+        await _signConsolidation(tester);
+        expect(proposals, [
+          (32, 0),
+          (32, confirmFirst ? 0 : 1),
+          (32, confirmFirst ? 1 : 2),
+        ]);
+        expect(fees, BigInt.from(240000));
+        expect(_confirmButton(tester).onPressed, isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'pending consolidation broadcast suspends further hardware batches',
+    (tester) async {
+      final proposals = <(int?, int)>[];
+      await tester.pumpWidget(
+        _hardwareConsolidationApp(
+          proposals: proposals,
+          broadcast: (args) async => const SendBroadcastOutcome(
+            phase: SendBroadcastPhase.pendingBroadcast,
+            proposalConsumed: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _signConsolidation(tester);
+      expect(proposals, [(32, 0)]);
+      expect(_confirmButton(tester).onPressed, isNull);
+    },
+  );
+
+  testWidgets(
+    'consolidation holds incoming payments across the async batch and releases on exit',
+    (tester) async {
+      final batch = Completer<ConsolidationBatchResult>();
+      await tester.pumpWidget(
+        _reviewApp(
+          syncNotifier: _FakeSyncNotifier(),
+          consolidationService: _softwareConsolidationService(batch.future),
+          estimateFee:
+              ({
+                required dbPath,
+                required network,
+                required accountUuid,
+                required toAddress,
+                required amountZatoshi,
+                memo,
+              }) async => throw StateError(_softwareConsolidationLimit),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MobileSendScreen)),
+      );
+      bool blocked() => container
+          .read(externalActionGuardProvider)
+          .blocks(ExternalAction.paymentRequest);
+      final open = find.byKey(const ValueKey('mobile_send_confirm'));
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(blocked(), isTrue);
+      await tester.tap(find.byKey(const ValueKey('consolidate_cancel_button')));
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_confirm_button')),
+      );
+      await tester.pump();
+      expect(blocked(), isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('consolidate_stop_button')),
+        findsOneWidget,
+      );
+      expect(blocked(), isTrue);
+      batch.complete(_softwareConsolidationResult());
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('consolidate_back_to_send_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(blocked(), isFalse);
+    },
+  );
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'system Back after software consolidation exits Max mode (pending=$pending)',
+      (tester) async {
+        final sync = _RebuildableSyncNotifier();
+        _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+            throw StateError(_softwareConsolidationLimit);
+        await tester.pumpWidget(
+          _reviewApp(
+            syncNotifier: sync,
+            initialMaxMode: true,
+            initialAmount: '4.9999',
+            estimateFee: _fixedFeeEstimator,
+            consolidationService: _softwareConsolidationService(
+              Future.value(_softwareConsolidationResult(pending: pending)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('mobile_send_confirm')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('consolidate_confirm_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('consolidate_done_summary')),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('consolidate_done_summary')),
+          findsNothing,
+        );
+        expect(
+          find.text(
+            pending
+                ? testL10n.sendConsolidatePendingGuidance
+                : testL10n.sendConsolidateSentWaitMaxNotice(
+                    kNoteConsolidationConfirmations,
+                  ),
+          ),
+          findsOneWidget,
+        );
+        final calls = _estimateSendMaxCalls;
+        _sendMaxEstimateBuilder = ({required toAddress, memo}) =>
+            SendMaxEstimateResult(
+              amountZatoshi: BigInt.from(399990000),
+              feeZatoshi: BigInt.from(10000),
+              needsSaplingParams: false,
+            );
+        sync.publishNewBalance();
+        await tester.pumpAndSettle();
+        expect(_estimateSendMaxCalls, calls);
+        expect(_confirmButton(tester).onPressed, isNull);
+      },
+    );
+  }
 
   testWidgets('failed review fee estimate exposes a working retry action', (
     tester,
@@ -6801,6 +7114,171 @@ void main() {
 
 AppButton _confirmButton(WidgetTester tester) =>
     tester.widget<AppButton>(find.byKey(const ValueKey('mobile_send_confirm')));
+
+Future<void> _signConsolidation(WidgetTester tester) async {
+  for (final key in [
+    'mobile_send_confirm',
+    'consolidate_confirm_button',
+    'sign_consolidation',
+  ]) {
+    await tester.tap(find.byKey(ValueKey(key)));
+    await tester.pumpAndSettle();
+  }
+}
+
+const _softwareConsolidationLimit =
+    'TX_LIMIT_EXCEEDED:actions_required=40:actions_max=32:'
+    'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions';
+
+ConsolidationBatchResult _softwareConsolidationResult({bool pending = false}) =>
+    ConsolidationBatchResult(
+      txid: 'tx',
+      status: pending ? 'pending_broadcast' : 'broadcasted',
+      inputsConsolidatedCount: 16,
+      outputZatoshi: BigInt.from(1000000),
+      feeZatoshi: BigInt.from(80000),
+      remainingSpendableNoteCount: 24,
+      needsMoreBatches: false,
+    );
+
+NoteConsolidationService _softwareConsolidationService(
+  Future<ConsolidationBatchResult> batch,
+) => NoteConsolidationService(
+  loadStatus: ({required accountUuid, int? requiredActionReduction}) async =>
+      NoteConsolidationStatus(
+        spendableNoteCount: 40,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: 40,
+        txActionsCountMax: 32,
+        targetNotesMax: 32,
+        maxInputsPerBatch: 16,
+        batchesNeededCount: 1,
+        notesToConsolidateCount: 16,
+        estimatedTotalFeeZatoshi: BigInt.from(80000),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      ),
+  proposeBatch:
+      ({
+        required accountUuid,
+        required sendFlowId,
+        int priorPendingOutputsCount = 0,
+        int? targetNotesMax,
+      }) => throw UnimplementedError(),
+  executeSoftwareBatch:
+      ({
+        required accountUuid,
+        int priorPendingOutputsCount = 0,
+        int? targetNotesMax,
+      }) => batch,
+  loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+  refreshAfterSend: () async {},
+);
+
+const _hardwareConsolidationLimit =
+    'TX_LIMIT_EXCEEDED:actions_required=63:actions_max=32:'
+    'bytes_estimated=50000:bytes_max=240000:consolidatable=true Too many actions';
+
+Widget _hardwareConsolidationApp({
+  SyncNotifier? syncNotifier,
+  bool isMaxMode = false,
+  bool confirmFirst = false,
+  bool changeDuringReservation = false,
+  required List<(int?, int)> proposals,
+  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)
+  broadcast,
+}) => _sendFlowRouterApp(
+  syncNotifier: () => syncNotifier ?? _FakeSyncNotifier(),
+  initialLocation: '/send/review',
+  initialReviewDraft: MobileSendReviewDraftArgs(
+    sendFlowId: 'hardware-consolidation',
+    isMaxMode: isMaxMode,
+    recipient: _shieldedAddress,
+    addressType: 'unified',
+    amountText: '1.5',
+    feeZatoshi: BigInt.from(10000),
+  ),
+  accountState: const AccountState(
+    accounts: [
+      AccountInfo(
+        uuid: 'account-1',
+        name: 'Ledger',
+        order: 0,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.ledger,
+      ),
+    ],
+    activeAccountUuid: 'account-1',
+    activeAddress: 'u1activeaddress',
+  ),
+  estimateFee:
+      ({
+        required dbPath,
+        required network,
+        required accountUuid,
+        required toAddress,
+        required amountZatoshi,
+        memo,
+      }) async => throw StateError(_hardwareConsolidationLimit),
+  broadcast: broadcast,
+  consolidationService: NoteConsolidationService(
+    loadStatus: ({required accountUuid, int? requiredActionReduction}) async {
+      final count =
+          63 -
+          16 * proposals.length +
+          (confirmFirst && proposals.isNotEmpty ? 1 : 0);
+      final target = (count - (requiredActionReduction ?? 0)).clamp(1, 32);
+      final batches = ((count - target) / 15).ceil();
+      return NoteConsolidationStatus(
+        spendableNoteCount: count,
+        orchardSpendableNoteCount: 0,
+        ironwoodSpendableNoteCount: count,
+        txActionsCountMax: 32,
+        targetNotesMax: target,
+        maxInputsPerBatch: 16,
+        batchesNeededCount: batches,
+        notesToConsolidateCount: batches * 16,
+        estimatedTotalFeeZatoshi: BigInt.from(80000 * batches),
+        canConsolidate: true,
+        poolName: 'ironwood',
+      );
+    },
+    proposeBatch:
+        ({
+          required accountUuid,
+          required sendFlowId,
+          int priorPendingOutputsCount = 0,
+          int? targetNotesMax,
+        }) async {
+          proposals.add((targetNotesMax, priorPendingOutputsCount));
+          final remaining =
+              63 -
+              16 * proposals.length +
+              ((confirmFirst || changeDuringReservation) && proposals.length > 1
+                  ? 1
+                  : 0);
+          return ConsolidationBatchProposalResult(
+            proposalId: BigInt.from(proposals.length),
+            poolName: 'ironwood',
+            inputsCount: 16,
+            outputZatoshi: BigInt.from(1000000),
+            feeZatoshi: BigInt.from(80000),
+            remainingSpendableNoteCount: remaining,
+            needsMoreBatches:
+                remaining + priorPendingOutputsCount + 1 > targetNotesMax!,
+            needsMoreAfterConfirmation: false,
+          );
+        },
+    executeSoftwareBatch:
+        ({
+          required accountUuid,
+          int priorPendingOutputsCount = 0,
+          int? targetNotesMax,
+        }) => throw UnimplementedError(),
+    loadOwnUnifiedAddress: ({required accountUuid}) async => 'u1own',
+    refreshAfterSend: () async {},
+  ),
+);
 
 Widget _cancelRecoveryApp(
   SyncNotifier sync, {

@@ -194,6 +194,8 @@ Widget _app(
   rust_sync.TransparentStopReason? transparentStop,
   String? routeTxid,
   List<rust_sync.TransactionInfo>? history,
+  FakeSyncNotifier? syncNotifier,
+  VoidCallback? onHistoryRead,
   Map<String, ReceivedSpendableWait>? spendableWaits,
   double? zecUsdPrice,
 }) {
@@ -211,13 +213,15 @@ Widget _app(
       ),
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(
-        () => FakeSyncNotifier(
-          SyncState(
-            accountUuid: 'account-1',
-            hasAccountScopedData: true,
-            transparentStop: transparentStop,
-          ),
-        ),
+        () =>
+            syncNotifier ??
+            FakeSyncNotifier(
+              SyncState(
+                accountUuid: 'account-1',
+                hasAccountScopedData: true,
+                transparentStop: transparentStop,
+              ),
+            ),
       ),
       addressBookRepositoryProvider.overrideWithValue(
         _FakeAddressBookRepository(contacts),
@@ -241,7 +245,10 @@ Widget _app(
             initialDetail: resolvedDetail,
             giftCard: giftCard,
           ),
-          historyLoader: (_, _) async => history ?? [tx],
+          historyLoader: (_, _) async {
+            onHistoryRead?.call();
+            return history ?? [tx];
+          },
           detailLoader: (_, _) async => resolvedDetail,
         ),
       ),
@@ -280,6 +287,56 @@ void main() {
       );
     },
   );
+
+  for (final (outcome, label, recent) in [
+    ('mined', 'Completed', 'changed'),
+    ('mined', 'Completed', 'unavailable'),
+    ('expired', 'Failed, funds returned', 'unchanged'),
+    ('pending', 'In progress', 'unchanged'),
+  ]) {
+    testWidgets(
+      'failed sync reloads the $outcome receipt once with $recent recent history',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(393, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final initial = _tx(minedHeight: BigInt.zero);
+        final history = [initial];
+        final notifier = ActivitySyncNotifier(
+          SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            isSyncing: true,
+            recentTransactions: recent == 'changed' ? [initial] : const [],
+          ),
+        );
+        var reads = 0;
+        await tester.pumpWidget(
+          _app(
+            initial,
+            history: history,
+            syncNotifier: notifier,
+            onHistoryRead: () => reads++,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('In progress'), findsOneWidget);
+        final initialReads = reads;
+        history[0] = _tx(
+          minedHeight: outcome == 'mined' ? BigInt.from(3685011) : BigInt.zero,
+          expired: outcome == 'expired',
+        );
+        notifier.recent = recent == 'changed' ? [history.first] : const [];
+        notifier.failHistory = recent == 'unavailable';
+        notifier.failSync();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(notifier.recentReads, 1);
+        expect(reads, initialReads + 1);
+        expect(find.text(label), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'older mobile receipt refreshes on sync completion without recent changes',
@@ -1726,6 +1783,29 @@ void main() {
     expect(amountY, lessThan(sourceY));
     expect(sourceY, lessThan(toY));
   });
+
+  for (final hidden in [false, true]) {
+    testWidgets(
+      'consolidation shows only the internal destination, privacy $hidden',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _tx(kind: 'consolidation'),
+            detail: _detail(kind: 'consolidation'),
+            privacyEnabled: hidden,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Notes consolidated'), findsOneWidget);
+        expect(find.text('From'), findsNothing);
+        expect(find.text('123.12 ZEC'), hidden ? findsNothing : findsOneWidget);
+        expect(
+          find.text('0.00015 ZEC'),
+          hidden ? findsNothing : findsOneWidget,
+        );
+      },
+    );
+  }
 
   testWidgets('migration tx shows the Orchard -> Ironwood balance flow', (
     tester,

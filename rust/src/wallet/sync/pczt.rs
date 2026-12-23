@@ -485,7 +485,7 @@ fn orchard_proving_key_for_consensus_branch(
 
 /// Builds the Orchard verifying key for the circuit implied by a PCZT's
 /// consensus branch (see [`orchard_circuit_version_for_consensus_branch`]).
-fn orchard_verifying_key_for_consensus_branch(
+pub(super) fn orchard_verifying_key_for_consensus_branch(
     consensus_branch_id: u32,
 ) -> orchard::circuit::VerifyingKey {
     orchard::circuit::VerifyingKey::build(orchard_circuit_version_for_consensus_branch(
@@ -586,6 +586,9 @@ pub async fn create_pczt_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        let limits = super::tx_limits::tx_limits_for_account(&db, stored.account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&stored.proposal, network, limits)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -691,6 +694,9 @@ pub async fn create_tex_pczts_from_proposal(
             );
         }
         let mut db = open_wallet_db(db_path, network)?;
+        let limits = super::tx_limits::tx_limits_for_account(&db, stored.account_id)?;
+        let _step_byte_estimates =
+            super::tx_limits::validate_proposal_limits(&stored.proposal, network, limits)?;
         db.lock_outputs(
             &super::send::proposal_input_refs(&stored.proposal),
             current_lock.owner,
@@ -1287,6 +1293,25 @@ pub(super) fn finalize_and_extract(
     let tx = extractor
         .extract()
         .map_err(|e| format!("Extract TX from PCZT: {e:?}"))?;
+    zcash_client_backend::data_api::wallet::validate_extracted_transaction_limits(
+        &tx,
+        &zcash_client_backend::proposal::TxLimits::desktop(),
+    )
+    .map_err(|e| match e {
+        zcash_client_backend::proposal::ProposalError::TxLimitExceeded {
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+        } => super::tx_limits::format_tx_limit_exceeded_error(
+            actions_required,
+            actions_max,
+            bytes_estimated,
+            bytes_max,
+            false,
+        ),
+        other => format!("Validate extracted transaction limits: {other:?}"),
+    })?;
     let txid = tx.txid();
     let mut raw_tx = Vec::new();
     tx.write(&mut raw_tx)
@@ -2277,7 +2302,7 @@ impl From<SpendAuthSignatureError> for String {
 /// uses the pre-authorization sighash, and
 /// `Signer::apply_orchard_spend_auth_signature` verifies each signature
 /// against the selected action's `rk` before storing it.
-fn apply_compact_orchard_spend_auth_signatures(
+pub(super) fn apply_compact_orchard_spend_auth_signatures(
     pczt: pczt::Pczt,
     sigs: &[pczt::roles::signer::SpendAuthSignature],
 ) -> Result<pczt::Pczt, SpendAuthSignatureError> {
@@ -2512,7 +2537,7 @@ pub(crate) fn extract_compact_sigs_from_pczt(
 }
 
 /// Why a dispatched PCZT broadcast did not return a send response.
-enum PcztSubmissionError {
+pub(super) enum PcztSubmissionError {
     /// Inside the expiring-soon margin at the fresh tip; nothing was sent.
     Expired(BroadcastNotice),
     /// The fresh tip could not be read; nothing was sent.
@@ -2534,7 +2559,7 @@ fn batch_precedes_upgrade(txs: &[&Transaction], pending: PendingUpgrade) -> bool
 /// Check all unmined rounds against one fresh tip as the first request leaves,
 /// and return that tip. The authority and wallet waits before it, and the
 /// cached tip the first check can use, let a block land after that check.
-async fn ensure_pczt_submission_unexpired(
+pub(super) async fn ensure_pczt_submission_unexpired(
     transport: &tonic::transport::Channel,
     lightwalletd_url: &str,
     network: WalletNetwork,

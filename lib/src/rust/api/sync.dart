@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `active_sync_account`, `api_broadcast_notices`, `api_proposal_result`, `api_send_max_result`, `api_transaction_info`, `catch`, `enhance_pir_enabled`, `fetch_block_time`, `migration_status_from_balance`, `near_swap_privacy_enabled`, `parse_network_and_migrate`, `payment_link_batch_pairs`, `require_bonsai_funding`, `run_full_sync_internal`, `to_wallet_action_sigs`, `to_wallet_migration_schedule`, `to_wallet_signed_messages`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `MempoolObserverState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
 /// Set the desired sync mode. 0=none, 1=foreground, 2=background.
 /// The running sync loop checks this each batch and exits if mismatched.
@@ -387,6 +387,7 @@ Future<QuantumSafeShieldProposal> proposeQuantumSafeConversion({
   sourcePool: sourcePool,
 );
 
+/// Step 1: Propose a transfer. Returns proposal info including whether Sapling params are needed.
 Future<ProposalResult> proposeSend({
   required String dbPath,
   required String network,
@@ -555,6 +556,133 @@ Future<ExecuteProposalResult> executeProposalWithMacosStoredMnemonic({
   spendParamsPath: spendParamsPath,
   outputParamsPath: outputParamsPath,
 );
+
+/// Inspect authoritative spendable Orchard/Ironwood note counts and plan how
+/// many single-tx consolidation batches are needed to fit within transaction
+/// limits.
+Future<NoteConsolidationStatus> getNoteConsolidationStatus({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  int? requiredActionReduction,
+}) => RustLib.instance.api.crateApiSyncGetNoteConsolidationStatus(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  requiredActionReduction: requiredActionReduction,
+);
+
+/// Propose one single-transaction consolidation batch and store it in the
+/// proposal store for hardware (Keystone/Ledger) PCZT or software execution.
+Future<ConsolidationBatchProposalResult> proposeConsolidationBatch({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required String sendFlowId,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api.crateApiSyncProposeConsolidationBatch(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  sendFlowId: sendFlowId,
+  priorPendingOutputsCount: priorPendingOutputsCount,
+  targetNotesMax: targetNotesMax,
+);
+
+/// Execute and broadcast one software-signed note consolidation batch.
+Future<ConsolidationBatchResult> executeConsolidationBatch({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required List<int> mnemonicBytes,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api.crateApiSyncExecuteConsolidationBatch(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  network: network,
+  accountUuid: accountUuid,
+  mnemonicBytes: mnemonicBytes,
+  priorPendingOutputsCount: priorPendingOutputsCount,
+  targetNotesMax: targetNotesMax,
+);
+
+/// macOS-only software consolidation path that loads and decrypts the stored
+/// mnemonic inside Rust, derives the seed, and zeroizes intermediate material.
+Future<ConsolidationBatchResult>
+executeConsolidationBatchWithMacosStoredMnemonic({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required String password,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+}) => RustLib.instance.api
+    .crateApiSyncExecuteConsolidationBatchWithMacosStoredMnemonic(
+      dbPath: dbPath,
+      lightwalletdUrl: lightwalletdUrl,
+      network: network,
+      accountUuid: accountUuid,
+      password: password,
+      priorPendingOutputsCount: priorPendingOutputsCount,
+      targetNotesMax: targetNotesMax,
+    );
+
+/// Prepare one multi-transaction Keystone batch consolidation signing round
+/// (`zcash-sign-batch`) bounded by Keystone firmware 3.1.4+ UR/signature caps.
+Future<KeystoneConsolidationRoundResult> prepareKeystoneConsolidationRound({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required int priorPendingOutputsCount,
+  int? targetNotesMax,
+  required BigInt maxFragmentLen,
+}) => RustLib.instance.api.crateApiSyncPrepareKeystoneConsolidationRound(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  network: network,
+  accountUuid: accountUuid,
+  priorPendingOutputsCount: priorPendingOutputsCount,
+  targetNotesMax: targetNotesMax,
+  maxFragmentLen: maxFragmentLen,
+);
+
+/// Prove all unproved PCZTs in a prepared Keystone consolidation round in the
+/// background while the user scans the batch QR on Keystone.
+Future<void> proveKeystoneConsolidationRound({required String requestId}) =>
+    RustLib.instance.api.crateApiSyncProveKeystoneConsolidationRound(
+      requestId: requestId,
+    );
+
+/// Verify compact Keystone signatures, finalize all transactions, broadcast
+/// each independent consolidation transaction, store the accepted-or-ambiguous
+/// prefix, and reconcile SQLite locks.
+Future<KeystoneConsolidationCompleteResult> completeKeystoneConsolidationRound({
+  required String dbPath,
+  required String lightwalletdUrl,
+  required String network,
+  required String accountUuid,
+  required String requestId,
+  required List<int> responseCbor,
+}) => RustLib.instance.api.crateApiSyncCompleteKeystoneConsolidationRound(
+  dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
+  network: network,
+  accountUuid: accountUuid,
+  requestId: requestId,
+  responseCbor: responseCbor,
+);
+
+/// Idempotently discard a prepared Keystone consolidation round and unlock its
+/// reserved SQLite inputs.
+Future<void> discardKeystoneConsolidationRound({required String requestId}) =>
+    RustLib.instance.api.crateApiSyncDiscardKeystoneConsolidationRound(
+      requestId: requestId,
+    );
 
 Future<IronwoodMigrationResult> migrateOrchardToIronwood({
   required String dbPath,
@@ -2263,6 +2391,104 @@ class BroadcastNotice {
           chainHeight == other.chainHeight;
 }
 
+class ConsolidationBatchProposalResult {
+  final BigInt proposalId;
+  final String poolName;
+  final int inputsCount;
+  final BigInt outputZatoshi;
+  final BigInt feeZatoshi;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreBatches;
+  final bool needsMoreAfterConfirmation;
+
+  const ConsolidationBatchProposalResult({
+    required this.proposalId,
+    required this.poolName,
+    required this.inputsCount,
+    required this.outputZatoshi,
+    required this.feeZatoshi,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreBatches,
+    required this.needsMoreAfterConfirmation,
+  });
+
+  @override
+  int get hashCode =>
+      proposalId.hashCode ^
+      poolName.hashCode ^
+      inputsCount.hashCode ^
+      outputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreBatches.hashCode ^
+      needsMoreAfterConfirmation.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConsolidationBatchProposalResult &&
+          runtimeType == other.runtimeType &&
+          proposalId == other.proposalId &&
+          poolName == other.poolName &&
+          inputsCount == other.inputsCount &&
+          outputZatoshi == other.outputZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreBatches == other.needsMoreBatches &&
+          needsMoreAfterConfirmation == other.needsMoreAfterConfirmation;
+}
+
+class ConsolidationBatchResult {
+  final String txid;
+  final String status;
+  final int inputsConsolidatedCount;
+  final BigInt outputZatoshi;
+  final BigInt feeZatoshi;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreBatches;
+  final String? message;
+  final String? broadcastFailureKind;
+
+  const ConsolidationBatchResult({
+    required this.txid,
+    required this.status,
+    required this.inputsConsolidatedCount,
+    required this.outputZatoshi,
+    required this.feeZatoshi,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreBatches,
+    this.message,
+    this.broadcastFailureKind,
+  });
+
+  @override
+  int get hashCode =>
+      txid.hashCode ^
+      status.hashCode ^
+      inputsConsolidatedCount.hashCode ^
+      outputZatoshi.hashCode ^
+      feeZatoshi.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreBatches.hashCode ^
+      message.hashCode ^
+      broadcastFailureKind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConsolidationBatchResult &&
+          runtimeType == other.runtimeType &&
+          txid == other.txid &&
+          status == other.status &&
+          inputsConsolidatedCount == other.inputsConsolidatedCount &&
+          outputZatoshi == other.outputZatoshi &&
+          feeZatoshi == other.feeZatoshi &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreBatches == other.needsMoreBatches &&
+          message == other.message &&
+          broadcastFailureKind == other.broadcastFailureKind;
+}
+
 /// Durable pending work, including obligations that cannot currently be retried.
 class EnhanceRecoveryStatus {
   final int queries;
@@ -2454,6 +2680,155 @@ class KeystoneBatchPczt {
           runtimeType == other.runtimeType &&
           redactedPczt == other.redactedPczt &&
           expectedSignatureCount == other.expectedSignatureCount;
+}
+
+class KeystoneConsolidationCompleteResult {
+  final List<String> txids;
+  final String status;
+  final int broadcastedCount;
+  final int totalCount;
+  final int inputsConsolidatedCount;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreRounds;
+  final bool needsMoreAfterConfirmation;
+  final String? message;
+  final String? broadcastFailureKind;
+
+  const KeystoneConsolidationCompleteResult({
+    required this.txids,
+    required this.status,
+    required this.broadcastedCount,
+    required this.totalCount,
+    required this.inputsConsolidatedCount,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreRounds,
+    required this.needsMoreAfterConfirmation,
+    this.message,
+    this.broadcastFailureKind,
+  });
+
+  @override
+  int get hashCode =>
+      txids.hashCode ^
+      status.hashCode ^
+      broadcastedCount.hashCode ^
+      totalCount.hashCode ^
+      inputsConsolidatedCount.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreRounds.hashCode ^
+      needsMoreAfterConfirmation.hashCode ^
+      message.hashCode ^
+      broadcastFailureKind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeystoneConsolidationCompleteResult &&
+          runtimeType == other.runtimeType &&
+          txids == other.txids &&
+          status == other.status &&
+          broadcastedCount == other.broadcastedCount &&
+          totalCount == other.totalCount &&
+          inputsConsolidatedCount == other.inputsConsolidatedCount &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreRounds == other.needsMoreRounds &&
+          needsMoreAfterConfirmation == other.needsMoreAfterConfirmation &&
+          message == other.message &&
+          broadcastFailureKind == other.broadcastFailureKind;
+}
+
+class KeystoneConsolidationRoundMessage {
+  final String id;
+  final Uint8List redactedPczt;
+  final int expectedSignatureCount;
+  final int inputsCount;
+  final BigInt outputZatoshi;
+  final BigInt feeZatoshi;
+
+  const KeystoneConsolidationRoundMessage({
+    required this.id,
+    required this.redactedPczt,
+    required this.expectedSignatureCount,
+    required this.inputsCount,
+    required this.outputZatoshi,
+    required this.feeZatoshi,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      redactedPczt.hashCode ^
+      expectedSignatureCount.hashCode ^
+      inputsCount.hashCode ^
+      outputZatoshi.hashCode ^
+      feeZatoshi.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeystoneConsolidationRoundMessage &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          redactedPczt == other.redactedPczt &&
+          expectedSignatureCount == other.expectedSignatureCount &&
+          inputsCount == other.inputsCount &&
+          outputZatoshi == other.outputZatoshi &&
+          feeZatoshi == other.feeZatoshi;
+}
+
+class KeystoneConsolidationRoundResult {
+  final String requestId;
+  final String poolName;
+  final int batchCount;
+  final int totalInputsCount;
+  final BigInt totalOutputZatoshi;
+  final BigInt totalFeeZatoshi;
+  final int remainingSpendableNoteCount;
+  final bool needsMoreRounds;
+  final List<String> urParts;
+  final List<KeystoneConsolidationRoundMessage> messages;
+
+  const KeystoneConsolidationRoundResult({
+    required this.requestId,
+    required this.poolName,
+    required this.batchCount,
+    required this.totalInputsCount,
+    required this.totalOutputZatoshi,
+    required this.totalFeeZatoshi,
+    required this.remainingSpendableNoteCount,
+    required this.needsMoreRounds,
+    required this.urParts,
+    required this.messages,
+  });
+
+  @override
+  int get hashCode =>
+      requestId.hashCode ^
+      poolName.hashCode ^
+      batchCount.hashCode ^
+      totalInputsCount.hashCode ^
+      totalOutputZatoshi.hashCode ^
+      totalFeeZatoshi.hashCode ^
+      remainingSpendableNoteCount.hashCode ^
+      needsMoreRounds.hashCode ^
+      urParts.hashCode ^
+      messages.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeystoneConsolidationRoundResult &&
+          runtimeType == other.runtimeType &&
+          requestId == other.requestId &&
+          poolName == other.poolName &&
+          batchCount == other.batchCount &&
+          totalInputsCount == other.totalInputsCount &&
+          totalOutputZatoshi == other.totalOutputZatoshi &&
+          totalFeeZatoshi == other.totalFeeZatoshi &&
+          remainingSpendableNoteCount == other.remainingSpendableNoteCount &&
+          needsMoreRounds == other.needsMoreRounds &&
+          urParts == other.urParts &&
+          messages == other.messages;
 }
 
 class KeystoneMigrationMessage {
@@ -3154,6 +3529,65 @@ class MigrationStatusEntry {
           error == other.error;
 }
 
+class NoteConsolidationStatus {
+  final int spendableNoteCount;
+  final int orchardSpendableNoteCount;
+  final int ironwoodSpendableNoteCount;
+  final int txActionsCountMax;
+  final int targetNotesMax;
+  final int maxInputsPerBatch;
+  final int batchesNeededCount;
+  final int notesToConsolidateCount;
+  final BigInt estimatedTotalFeeZatoshi;
+  final bool canConsolidate;
+  final String poolName;
+
+  const NoteConsolidationStatus({
+    required this.spendableNoteCount,
+    required this.orchardSpendableNoteCount,
+    required this.ironwoodSpendableNoteCount,
+    required this.txActionsCountMax,
+    required this.targetNotesMax,
+    required this.maxInputsPerBatch,
+    required this.batchesNeededCount,
+    required this.notesToConsolidateCount,
+    required this.estimatedTotalFeeZatoshi,
+    required this.canConsolidate,
+    required this.poolName,
+  });
+
+  @override
+  int get hashCode =>
+      spendableNoteCount.hashCode ^
+      orchardSpendableNoteCount.hashCode ^
+      ironwoodSpendableNoteCount.hashCode ^
+      txActionsCountMax.hashCode ^
+      targetNotesMax.hashCode ^
+      maxInputsPerBatch.hashCode ^
+      batchesNeededCount.hashCode ^
+      notesToConsolidateCount.hashCode ^
+      estimatedTotalFeeZatoshi.hashCode ^
+      canConsolidate.hashCode ^
+      poolName.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NoteConsolidationStatus &&
+          runtimeType == other.runtimeType &&
+          spendableNoteCount == other.spendableNoteCount &&
+          orchardSpendableNoteCount == other.orchardSpendableNoteCount &&
+          ironwoodSpendableNoteCount == other.ironwoodSpendableNoteCount &&
+          txActionsCountMax == other.txActionsCountMax &&
+          targetNotesMax == other.targetNotesMax &&
+          maxInputsPerBatch == other.maxInputsPerBatch &&
+          batchesNeededCount == other.batchesNeededCount &&
+          notesToConsolidateCount == other.notesToConsolidateCount &&
+          estimatedTotalFeeZatoshi == other.estimatedTotalFeeZatoshi &&
+          canConsolidate == other.canConsolidate &&
+          poolName == other.poolName;
+}
+
 class OrchardMigrationImmediatePlan {
   final BigInt totalInputZatoshi;
   final BigInt feeZatoshi;
@@ -3269,6 +3703,10 @@ class OrchardMigrationPrivatePlan {
           estimatedProofReadyHeight == other.estimatedProofReadyHeight &&
           scheduledTransfers == other.scheduledTransfers;
 }
+
+/// Outstanding payment discovery for this balance. A normal check can
+/// finish after the block scan. Only a failed check warrants a warning.
+enum PaymentCheck { checking, failed }
 
 /// Positive, scanned evidence for a Gift Card's shielded inputs. This reads
 /// only the claim database; it never submits or retransmits a transaction.
@@ -4240,6 +4678,8 @@ class VaultHomeBalance {
 }
 
 class WalletBalance {
+  final PaymentCheck? transparentCheck;
+  final PaymentCheck? swapCheck;
   final VaultHomeBalance? vaultHome;
   final WalletBalanceAvailability availability;
   final TransparentBalanceAuthority transparentAuthority;
@@ -4303,6 +4743,8 @@ class WalletBalance {
   final int pendingSpendableTipHeight;
 
   const WalletBalance({
+    this.transparentCheck,
+    this.swapCheck,
     this.vaultHome,
     required this.availability,
     required this.transparentAuthority,
@@ -4335,6 +4777,8 @@ class WalletBalance {
 
   @override
   int get hashCode =>
+      transparentCheck.hashCode ^
+      swapCheck.hashCode ^
       vaultHome.hashCode ^
       availability.hashCode ^
       transparentAuthority.hashCode ^
@@ -4369,6 +4813,8 @@ class WalletBalance {
       identical(this, other) ||
       other is WalletBalance &&
           runtimeType == other.runtimeType &&
+          transparentCheck == other.transparentCheck &&
+          swapCheck == other.swapCheck &&
           vaultHome == other.vaultHome &&
           availability == other.availability &&
           transparentAuthority == other.transparentAuthority &&

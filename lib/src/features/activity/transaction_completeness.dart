@@ -345,6 +345,7 @@ List<rust_sync.TransparentRecipient> listedTransactionOutputs(
         'receiving' ||
         'shielded' ||
         'migration' ||
+        'consolidation' ||
         'vault_deposit' ||
         'vault_withdrawal':
       return const [];
@@ -372,6 +373,7 @@ rust_sync.TransparentDetailsState? transparentDetailsNotice(
     'receiving' ||
     'shielded' ||
     'migration' ||
+    'consolidation' ||
     'vault_deposit' ||
     'vault_withdrawal' => null,
     _ => receiptRecipientAddress(detail) == null ? state : null,
