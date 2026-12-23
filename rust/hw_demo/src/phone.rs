@@ -1,4 +1,4 @@
-//! The phone: a wallet that holds only the viewing key, `r` and the Bonsai public
+//! The phone: a wallet that holds only the viewing key, `s` and the Bonsai public
 //! key. It finds its notes by trial decryption, builds transactions, asks the
 //! device to approve them and makes the JoinSplit proofs.
 
@@ -7,6 +7,7 @@ use orchard::{
         HardwareAuthorization, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
         KeyCommitmentTrapdoor, KeySwitchPath, KeySwitchRoot, RecoveryAnchor, SpendAuthorization,
     },
+    hardware_wallet::TrapdoorSecret,
     keys::{FullViewingKey, Scope, SpendingKey},
     value::NoteValue,
     Address, Note,
@@ -29,9 +30,9 @@ pub struct Keys {
     /// The full viewing key.
     #[serde(with = "hex_bytes")]
     pub fvk: [u8; 96],
-    /// The key commitment trapdoor `r`.
+    /// The secret `s` that the key commitment's trapdoor `r` comes from.
     #[serde(with = "hex_bytes")]
-    pub trapdoor: [u8; 32],
+    pub secret: [u8; 32],
     /// The device's Bonsai public key.
     #[serde(with = "hex_bytes")]
     pub public_key: [u8; PUBLIC_KEY_BYTES],
@@ -283,9 +284,14 @@ impl Phone {
         FullViewingKey::from_bytes(&self.keys()?.fvk).ok_or_else(|| "invalid viewing key".into())
     }
 
-    /// The trapdoor `r`.
+    /// The secret `s` that each trapdoor comes from.
+    pub fn secret(&self) -> Result<TrapdoorSecret, String> {
+        Ok(TrapdoorSecret::from_bytes(self.keys()?.secret))
+    }
+
+    /// The trapdoor `r` of the commitment to the device's Bonsai public key.
     pub fn trapdoor(&self) -> Result<KeyCommitmentTrapdoor, String> {
-        Ok(KeyCommitmentTrapdoor::from_bytes(self.keys()?.trapdoor))
+        Ok(self.secret()?.trapdoor(&self.extra()?))
     }
 
     /// The `extra` bytes of the key commitment: the device's Bonsai public key.
@@ -318,12 +324,12 @@ impl Phone {
         match Response::decode(response)? {
             Response::Export {
                 fvk,
-                trapdoor,
+                secret,
                 public_key,
             } => {
                 self.keys = Some(Keys {
                     fvk,
-                    trapdoor,
+                    secret,
                     public_key,
                 });
                 Ok(())
@@ -433,8 +439,10 @@ impl Phone {
         root: &KeySwitchRoot,
         circuits: &Circuits,
     ) -> Result<Proven, String> {
+        // C binds the key that signed, so its trapdoor is that key's.
+        let extra = KeyCommitmentExtra::from_bytes(signature.public_key);
         let wallet = HardwareAuthorization {
-            trapdoor: self.trapdoor()?,
+            trapdoor: self.secret()?.trapdoor(&extra),
             path: path.clone(),
             public_key: signature.public_key,
             signature: (signature.signature.as_slice().try_into())

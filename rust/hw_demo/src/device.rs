@@ -19,6 +19,7 @@ use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
         DeviceSecrets, JoinSplitNotes, KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor,
+        TrapdoorSecret,
     },
     keys::{FullViewingKey, SpendingKey},
     value::NoteValue,
@@ -142,12 +143,12 @@ pub fn auth_key() -> Result<&'static KeySwitchAuthKey, String> {
         .map_err(Clone::clone)
 }
 
-/// What the device shares with its phone at pairing: its viewing key, `r` and its
-/// Bonsai public key.
+/// What the device shares with its phone at pairing: its viewing key, the secret `s`
+/// that its trapdoor comes from, and its Bonsai public key.
 #[derive(Clone)]
 pub struct Profile {
     fvk: FullViewingKey,
-    trapdoor: KeyCommitmentTrapdoor,
+    secret: TrapdoorSecret,
     public_key: [u8; PUBLIC_KEY_BYTES],
 }
 
@@ -156,7 +157,7 @@ impl Profile {
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         let Response::Export {
             fvk,
-            trapdoor,
+            secret,
             public_key,
         } = Response::decode(bytes)?
         else {
@@ -164,7 +165,7 @@ impl Profile {
         };
         Ok(Self {
             fvk: FullViewingKey::from_bytes(&fvk).ok_or("invalid viewing key")?,
-            trapdoor: KeyCommitmentTrapdoor::from_bytes(trapdoor),
+            secret: TrapdoorSecret::from_bytes(secret),
             public_key,
         })
     }
@@ -173,7 +174,7 @@ impl Profile {
     pub fn encode(&self) -> Vec<u8> {
         Response::Export {
             fvk: self.fvk.to_bytes(),
-            trapdoor: self.trapdoor.to_bytes(),
+            secret: self.secret.to_bytes(),
             public_key: self.public_key,
         }
         .encode()
@@ -187,6 +188,11 @@ impl Profile {
     /// The `extra` bytes of the key commitment: the Bonsai public key.
     fn extra(&self) -> KeyCommitmentExtra {
         KeyCommitmentExtra::from_bytes(self.public_key)
+    }
+
+    /// The trapdoor `r` of the commitment to the Bonsai public key, derived from `s`.
+    fn trapdoor(&self) -> KeyCommitmentTrapdoor {
+        self.secret.trapdoor(&self.extra())
     }
 
     /// Checks `request` and builds its review screen. The device trusts nothing the
@@ -208,7 +214,7 @@ impl Profile {
                 "Share keys with this wallet",
                 vec![
                     row("Viewing key", "ak, nk and rivk_ext".into()),
-                    row("Trapdoor r", "derived from the seed".into()),
+                    row("Trapdoor secret s", "derived from the seed".into()),
                     row("Bonsai public key", short(&self.public_key)),
                     row("Profile", BONSAI_PROFILE.name.into()),
                 ],
@@ -219,7 +225,7 @@ impl Profile {
             } => {
                 let (tx, mut rows) = self.transaction(&transaction, &joinsplits)?;
                 let own =
-                    KeyCommitment::derive(&self.fvk, &self.extra(), &self.trapdoor).to_bytes();
+                    KeyCommitment::derive(&self.fvk, &self.extra(), &self.trapdoor()).to_bytes();
                 if tx.kind.commitment() != Some(&own) {
                     return Err("C doesn't open to this device's keys and Bonsai key".into());
                 }
@@ -353,7 +359,7 @@ pub struct Device {
 
 impl Device {
     /// Derives every key from `seed`, a ZIP 32 seed of 32 to 252 bytes: the spending
-    /// key of account 0, and from it the Bonsai key and `r` ([`DeviceSecrets`]).
+    /// key of account 0, and from it the Bonsai key and `s` ([`DeviceSecrets`]).
     pub fn from_seed(seed: &[u8]) -> Result<Self, String> {
         let sk = SpendingKey::from_zip32_seed(seed, COIN_TYPE, zip32::AccountId::ZERO)
             .map_err(|error| format!("ZIP 32: {error:?}"))?;
@@ -366,7 +372,7 @@ impl Device {
         Ok(Self {
             profile: Profile {
                 fvk: FullViewingKey::from(&sk),
-                trapdoor: secrets.trapdoor,
+                secret: secrets.trapdoor_secret,
                 public_key: bonsai.public_key(),
             },
             sk,
@@ -388,14 +394,14 @@ impl Device {
             Task::Export => {
                 let len = 96 + 32 + profile.public_key.len();
                 (
-                    "viewing key, r and Bonsai public key",
+                    "viewing key, s and Bonsai public key",
                     profile.encode(),
                     len,
                 )
             }
             Task::KeySwitch { sighash } => {
                 let auth_proof =
-                    prover.prove(&self.sk, &profile.extra(), &profile.trapdoor, &sighash)?;
+                    prover.prove(&self.sk, &profile.extra(), &profile.trapdoor(), &sighash)?;
                 let len = auth_proof.len();
                 (
                     "key switch authorization proof",
@@ -543,5 +549,28 @@ impl HardwareSigner for VirtualKeystone {
 
     fn receive(&mut self) -> Option<Vec<u8>> {
         self.outbox.take()
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::*;
+    use crate::phone::Phone;
+
+    /// The phone gets `s` at pairing and derives the same `r` and C as the device.
+    #[test]
+    fn phone_derives_the_device_trapdoor_and_commitment() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let mut phone = Phone::default();
+        phone.accept_export(&profile.encode()).unwrap();
+        assert_eq!(
+            phone.trapdoor().unwrap().to_bytes(),
+            profile.trapdoor().to_bytes()
+        );
+        assert_eq!(
+            phone.commitment().unwrap(),
+            KeyCommitment::derive(&profile.fvk, &profile.extra(), &profile.trapdoor())
+        );
     }
 }

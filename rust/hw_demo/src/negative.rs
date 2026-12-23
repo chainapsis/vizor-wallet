@@ -155,7 +155,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
     attacker.registration = None;
     let keys = attacker.keys.as_mut().ok_or("no keys")?;
     keys.public_key = fake.public_key();
-    keys.trapdoor = phone::random();
+    keys.secret = phone::random();
     let prepared = attacker.key_switch(&demo.chain)?;
     let commitment = *prepared.tx.kind.commitment().ok_or("not a key switch")?;
     demo.note(
@@ -354,10 +354,11 @@ pub(crate) fn tampered(
 fn made_up_tree(demo: &mut Demo, step: &str) -> Result<(), String> {
     let prepared = demo.phone.payment(&demo.chain, mallory(), ZATOSHIS)?;
     let signature = sign(&phone_made_signer(), &prepared)?;
+    let extra = KeyCommitmentExtra::from_bytes(signature.public_key);
     let commitment = KeyCommitment::derive(
         &demo.phone.fvk()?,
-        &KeyCommitmentExtra::from_bytes(signature.public_key),
-        &demo.phone.trapdoor()?,
+        &extra,
+        &demo.phone.secret()?.trapdoor(&extra),
     );
     let tree = KeySwitchTree::build([KeyCommitment::from_bytes(commitment.to_bytes())])
         .ok_or("the tree is too large")?;

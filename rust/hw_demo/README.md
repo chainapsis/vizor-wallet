@@ -14,7 +14,7 @@ The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwd
 
 The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
-1. **Pair.** The wallet asks the device for its viewing key, `r` and Bonsai public key. The virtual Keystone answers at once.
+1. **Pair.** The wallet asks the device for its viewing key, the trapdoor secret `s` and its Bonsai public key. Both derive `C`'s trapdoor `r` from `s` and that key, so a key switch to another Bonsai key would get its own `r`. The virtual Keystone answers at once.
 2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `C` to the key switch tree.
 3. **Pay Bob 3 ZEC.** Confirm on the Keystone. It returns one Bonsai signature. The wallet proves the payment, and the block shows nothing about the signature on chain.
 4. **Alice sends 2 ZEC** to the address the wallet gave out before the switch. She's a software wallet. She proves her payment from her spending key with the same statement as the hardware wallet, so the two look alike on chain. The wallet finds the note by trial decryption.
@@ -33,7 +33,7 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The whole flow with a ForgeBox ran on an iPhone on 2026-12-22, with this build and firmware `3b95bb240`: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
+The whole flow with a ForgeBox ran on an iPhone on 2026-12-22, with firmware `3b95bb240` and the `HWKS` version 5 build that matched it: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
 | Step | iPhone, 1 thread | iPhone, all cores | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
 | --- | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ A payment proves against the roots of both trees. The transaction names only the
 
 ## Real Keystone
 
-"Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `r` and the Bonsai public key from the pairing reply.
+"Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `s` and the Bonsai public key from the pairing reply.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
@@ -78,7 +78,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-This build speaks `HWKS` version 5, where `C` commits to the Bonsai public key itself. The firmware speaks it from commit `3b95bb240` on. Older images up to `cfb5419ee` speak version 4 and refuse its requests, so flash a newer one first. The device then builds its key record again at the next unlock, and an existing pairing has to be redone.
+This build speaks `HWKS` version 6, where pairing sends the trapdoor secret `s` instead of `r`. The firmware speaks it from commit `e884bde10` on. Older images speak version 5 or earlier and refuse its requests, so flash a newer one first. The stored key record stays as it was, but an existing pairing has to be redone.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -130,7 +130,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Hinoki prover and verifier | Real | `zakura-halo2-proofs` and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
-| Contexts and domains | Real, working values | The key switch tree's contexts, transcript domains and the PRF^expand bytes that derive the Bonsai key and `r` from `sk` (`DeviceSecrets` in orchard). A ZIP fixes them once the flow works end to end |
+| Contexts and domains | Real, working values | The key switch tree's contexts, transcript domains and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets` in orchard), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
 | Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
 | Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
 | Alice's late note | Real | A software wallet's payment, proved from its `sk` with the same `JoinSplitKey` and verified the same way |
@@ -144,7 +144,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 ## Layout
 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
-- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. `Device` derives `sk` from the seed and the Bonsai key and `r` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
+- `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. `Device` derives `sk` from the seed, the Bonsai key and `s` from `sk`, and `r` from `s` and the Bonsai public key, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.

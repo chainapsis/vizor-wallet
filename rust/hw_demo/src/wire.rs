@@ -24,7 +24,7 @@ use crate::config::JOINSPLIT_SIZES;
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 5;
+const VERSION: u8 = 6;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -57,7 +57,7 @@ pub struct Draft {
 /// What the phone asks the device.
 #[derive(Clone, Debug)]
 pub enum Request {
-    /// Share the viewing key, the trapdoor `r` and the Bonsai public key.
+    /// Share the viewing key, the trapdoor secret `s` and the Bonsai public key.
     Export,
     /// Authorize a key switch.
     KeySwitch {
@@ -82,8 +82,8 @@ pub enum Response {
     Export {
         /// The full viewing key `ak || nk || rivk_ext`.
         fvk: [u8; 96],
-        /// The key commitment trapdoor `r`.
-        trapdoor: [u8; 32],
+        /// The secret `s` that the key commitment's trapdoor `r` comes from.
+        secret: [u8; 32],
         /// The Bonsai public key.
         public_key: [u8; PUBLIC_KEY_BYTES],
     },
@@ -157,12 +157,12 @@ impl Response {
         match self {
             Response::Export {
                 fvk,
-                trapdoor,
+                secret,
                 public_key,
             } => {
                 out.push(EXPORT_RESPONSE);
                 out.extend_from_slice(fvk);
-                out.extend_from_slice(trapdoor);
+                out.extend_from_slice(secret);
                 out.extend_from_slice(public_key);
             }
             Response::KeySwitch { auth_proof } => {
@@ -188,7 +188,7 @@ impl Response {
         let response = match reader.byte()? {
             EXPORT_RESPONSE => Response::Export {
                 fvk: reader.array()?,
-                trapdoor: reader.array()?,
+                secret: reader.array()?,
                 public_key: reader.array()?,
             },
             KEY_SWITCH_RESPONSE => Response::KeySwitch {

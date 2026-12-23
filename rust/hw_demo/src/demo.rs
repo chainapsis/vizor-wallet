@@ -384,7 +384,7 @@ impl Demo {
                 fact("Request", format!("{request_bytes} B")),
                 fact(
                     "Response",
-                    format!("{response_bytes} B: viewing key, r, Bonsai public key"),
+                    format!("{response_bytes} B: viewing key, s, Bonsai public key"),
                 ),
                 fact("Bonsai public key", short(&public_key)),
                 fact(

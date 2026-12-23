@@ -520,7 +520,7 @@ class _PhonePanel extends StatelessWidget {
     final steps = [
       (
         'Pair the Keystone',
-        'The device shares its viewing key, r and Bonsai public key. Never sk.',
+        'The device shares its viewing key, s and Bonsai public key. Never sk.',
         'pair',
         'Showing the pairing request',
         !paired,
@@ -562,7 +562,7 @@ class _PhonePanel extends StatelessWidget {
     return _Panel(
       title: walletName,
       subtitle:
-          'Vizor. Holds the viewing key, r and the Bonsai public key, never sk.',
+          'Vizor. Holds the viewing key, s and the Bonsai public key, never sk.',
       child: ListView(
         children: [
           Text(
