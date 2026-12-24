@@ -25,6 +25,22 @@ pub struct QrKeystone {
     /// How many different frames of the reply have been read, and how many hold it
     /// when none is missed.
     frames: (usize, usize),
+    /// The lowest and highest sequence numbers read. The Keystone counts up from 1.
+    sequences: Option<(usize, usize)>,
+}
+
+/// How a reply was scanned, for the step log.
+pub struct ScanTiming {
+    /// From showing the request to reading the reply's first frame.
+    pub wait: Duration,
+    /// From the reply's first frame to its last.
+    pub scan: Duration,
+    /// Different frames read.
+    pub read: usize,
+    /// Frames the Keystone showed from the first one read to the last.
+    pub shown: usize,
+    /// Frames that hold the reply when none is missed.
+    pub needed: usize,
 }
 
 impl QrKeystone {
@@ -39,12 +55,18 @@ impl QrKeystone {
         self.progress
     }
 
-    /// How long the reply's first frame took to arrive after the request was shown,
-    /// how long the reply has been scanning since, and its frames read and needed.
-    pub fn timing(&self) -> (Duration, Duration, (usize, usize)) {
+    /// How the reply is being scanned. `shown` over `scan` is the Keystone's real frame
+    /// rate, and `read` over `shown` is the share the camera caught.
+    pub fn timing(&self) -> ScanTiming {
         let answered = self.answered.unwrap_or_else(Instant::now);
-        let shown = self.shown.unwrap_or(answered);
-        (answered - shown, answered.elapsed(), self.frames)
+        let requested = self.shown.unwrap_or(answered);
+        ScanTiming {
+            wait: answered - requested,
+            scan: answered.elapsed(),
+            read: self.frames.0,
+            shown: self.sequences.map_or(1, |(first, last)| last - first + 1),
+            needed: self.frames.1,
+        }
     }
 
     /// Takes one scanned frame of the device's reply and returns how much of the
@@ -69,15 +91,22 @@ impl QrKeystone {
                     self.decoder = None;
                     self.progress = 0;
                     self.frames = (0, 0);
+                    self.sequences = None;
                     return Err(format!("QR frame: {error}"));
                 }
                 // `ur:<type>/<sequence>-<count>/<data>`. The decoder's own progress
                 // assumes 1.75 times `count` frames, so a clean scan ends at 57%.
-                self.frames.1 = frame
+                let (sequence, count) = frame
                     .split('/')
                     .nth(1)
-                    .and_then(|sequence| sequence.split_once('-')?.1.parse().ok())
+                    .and_then(|part| part.split_once('-'))
+                    .and_then(|(sequence, count)| {
+                        Some((sequence.parse().ok()?, count.parse().ok()?))
+                    })
                     .ok_or("QR frame: no count")?;
+                self.frames.1 = count;
+                let (first, last) = self.sequences.unwrap_or((sequence, sequence));
+                self.sequences = Some((first.min(sequence), last.max(sequence)));
                 self.progress = (self.frames.0 * 100 / self.frames.1.max(1)).min(99) as u8;
                 match decoder
                     .message()
@@ -120,6 +149,7 @@ impl HardwareSigner for QrKeystone {
         self.shown = Some(Instant::now());
         self.answered = None;
         self.frames = (0, 0);
+        self.sequences = None;
         Ok(())
     }
 

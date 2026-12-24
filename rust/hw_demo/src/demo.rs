@@ -77,7 +77,7 @@ impl Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v7.json";
+pub const STATE_FILE: &str = "hw-demo-state-v8.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,10 +202,14 @@ impl Demo {
         Ok(demo)
     }
 
-    /// Runs one action, logging any error, and saves.
+    /// Runs one action, logging any error, and saves, except after a frame of an
+    /// unfinished reply, which changes nothing that a restart would keep.
     pub fn run(&mut self, action: &str) {
         if let Err(error) = self.dispatch(action) {
             self.note("Error", WALLET, &error, "error", Vec::new());
+        }
+        if action.starts_with("qr:") && self.flow.is_some() {
+            return;
         }
         if let Err(error) = self.save() {
             self.note(
@@ -331,7 +335,7 @@ impl Demo {
             }
             device.scan(frame)?;
             if device.parts().is_empty() {
-                let (wait, scan, (read, needed)) = device.timing();
+                let timing = device.timing();
                 let step = self.flow.as_ref().map_or("Setup", Flow::step).to_owned();
                 self.note(
                     &step,
@@ -341,13 +345,16 @@ impl Demo {
                     vec![
                         fact(
                             "Request shown to the reply's first frame",
-                            millis(wait.as_millis() as u64),
+                            millis(timing.wait.as_millis() as u64),
                         ),
                         fact(
                             "Scan back",
                             format!(
-                                "{}, {read} frames read of at least {needed}",
-                                millis(scan.as_millis() as u64)
+                                "{}, read {} of the {} frames shown, needs at least {}",
+                                millis(timing.scan.as_millis() as u64),
+                                timing.read,
+                                timing.shown,
+                                timing.needed
                             ),
                         ),
                     ],

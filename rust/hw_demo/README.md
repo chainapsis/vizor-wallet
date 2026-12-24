@@ -10,7 +10,7 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v7.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v8.json` and survives restarts. Start over (top right) deletes it.
 
 The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
@@ -47,7 +47,7 @@ The phone's times are single runs, and its payment times are the hardware wallet
 
 These are release builds. The Mac's times are from the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
 
-With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan with the frames it read. The first includes the time to pick up the phone and open the scanner.
+With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, which should be 5 a second, and frames read over frames shown is the share the camera caught.
 
 ## JoinSplit sizes
 
