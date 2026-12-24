@@ -35,7 +35,7 @@ use zpq_blake2_160::{
 use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{short, zec, JoinSplit, Kind, Transaction},
+    tx::{ovk, short, zec, JoinSplit, Kind, Output, Transaction},
     wire::{Draft, Request, Response},
 };
 
@@ -278,8 +278,8 @@ impl Profile {
         let mut rows = Vec::new();
         for (joinsplit, draft) in tx.joinsplits.iter().zip(drafts) {
             let (rebuilt, notes) = match draft.inputs.len() {
-                2 => rebuild::<2>(&self.fvk, draft)?,
-                5 => rebuild::<5>(&self.fvk, draft)?,
+                2 => rebuild::<2>(&self.fvk, draft, joinsplit)?,
+                5 => rebuild::<5>(&self.fvk, draft, joinsplit)?,
                 size => return Err(format!("no JoinSplit takes {size} notes")),
             };
             if rebuilt != *joinsplit {
@@ -322,10 +322,12 @@ impl Profile {
 }
 
 /// Rebuilds a JoinSplit from the notes of `draft`, as it must be on chain, and returns
-/// the notes it makes.
+/// the notes it makes. It takes the payload hashes from `sent`: they aren't made from
+/// the notes, and can't change who is paid.
 fn rebuild<const N: usize>(
     fvk: &FullViewingKey,
     draft: &Draft,
+    sent: &JoinSplit,
 ) -> Result<(JoinSplit, Vec<Note>), String> {
     let inputs: [Note; N] = (draft.inputs.as_slice().try_into()).map_err(|_| "wrong size")?;
     let outputs: Vec<_> = draft
@@ -336,7 +338,10 @@ fn rebuild<const N: usize>(
     let outputs = outputs.try_into().map_err(|_| "wrong size")?;
     let notes = JoinSplitNotes::<N>::new(fvk, inputs, outputs)?;
     let balance = i64::try_from(notes.value_balance()).map_err(|_| "the balance is too large")?;
-    let joinsplit = JoinSplit::new(&notes.nullifiers(), balance, notes.outputs());
+    let made = notes.outputs().iter().zip(&sent.outputs);
+    let made =
+        made.map(|(note, sent)| Output::rebuild(&ovk(fvk, note), note, sent.payload.clone()));
+    let joinsplit = JoinSplit::new(&notes.nullifiers(), balance, made.collect());
     Ok((joinsplit, notes.outputs().to_vec()))
 }
 
@@ -554,8 +559,128 @@ impl HardwareSigner for VirtualKeystone {
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
+    use orchard::{
+        keys::{Scope, SpendingKey},
+        note::{RandomSeed, Rho},
+        Address, NoteVersion,
+    };
+
     use super::*;
-    use crate::phone::Phone;
+    use crate::{phone::Phone, tx::H32};
+
+    fn address(fvk: &FullViewingKey, scope: Scope) -> Address {
+        fvk.address_at(0u32, scope)
+    }
+
+    /// A payment of 5 with change of 3 from `fvk`, as the phone builds it, with its notes.
+    fn payment<const N: usize>(fvk: &FullViewingKey) -> (Transaction, Draft) {
+        let inputs: [Note; N] = std::array::from_fn(|index| {
+            let rho = Rho::from_bytes(&[index as u8 + 1; 32]).unwrap();
+            let rseed = RandomSeed::from_bytes([9; 32], &rho).unwrap();
+            let value = NoteValue::from_raw(if index == 0 { 9 } else { 0 });
+            let to = address(fvk, Scope::External);
+            Note::from_parts(to, value, rho, rseed, NoteVersion::V3).unwrap()
+        });
+        let bob = FullViewingKey::from(&SpendingKey::from_bytes([3; 32]).unwrap());
+        let outputs: [_; N] = std::array::from_fn(|index| {
+            let (to, value) = match index {
+                0 => (address(&bob, Scope::External), 5),
+                1 => (address(fvk, Scope::Internal), 3),
+                _ => (address(&bob, Scope::External), 0),
+            };
+            (to, value, [index as u8; 32])
+        });
+        let made = outputs.map(|(to, value, rseed)| (to, NoteValue::from_raw(value), rseed));
+        let notes = JoinSplitNotes::new(fvk, inputs, made).unwrap();
+        let encrypt = |note| Output::encrypt(&ovk(fvk, note), note);
+        let joinsplit = JoinSplit::new(
+            &notes.nullifiers(),
+            1,
+            notes.outputs().iter().map(encrypt).collect(),
+        );
+        let tx = Transaction {
+            expiry_height: 40,
+            fee: 1,
+            kind: Kind::Payment,
+            joinsplits: vec![joinsplit],
+            anchor: H32([1; 32]),
+            proofs: Vec::new(),
+        };
+        let draft = Draft {
+            inputs: inputs.to_vec(),
+            outputs: outputs.to_vec(),
+        };
+        (tx, draft)
+    }
+
+    fn check_payment<const N: usize>() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let (tx, draft) = payment::<N>(&profile.fvk);
+        let sighash = |tx: &Transaction, draft: &Draft| {
+            let request = Request::Payment {
+                transaction: tx.encode(),
+                joinsplits: vec![draft.clone()],
+            };
+            match profile.check(&request.encode())?.task {
+                Task::Payment { sighash } => Ok(sighash),
+                _ => Err("not a payment".to_string()),
+            }
+        };
+
+        // The device signs the SigHash of the transaction with the whole payloads, from
+        // a request that has only their hashes.
+        let sent = tx.with_payload_hashes();
+        assert_eq!(tx.encode().len() - sent.encode().len(), N * (1600 - 32));
+        assert_eq!(sighash(&sent, &draft), Ok(tx.sighash()));
+        // It takes no request with whole payloads.
+        assert!(sighash(&tx, &draft).is_err());
+
+        // It refuses ciphertexts, recipients and values that don't match the notes.
+        let changes: [fn(&mut Output); 4] = [
+            |output| output.enc[0] ^= 1,
+            |output| output.enc[579] ^= 1,
+            |output| output.out[0] ^= 1,
+            |output| output.epk.0[0] ^= 1,
+        ];
+        for index in 0..N {
+            for change in changes {
+                let mut changed = sent.clone();
+                change(&mut changed.joinsplits[0].outputs[index]);
+                assert!(sighash(&changed, &draft).is_err());
+            }
+        }
+        let mut other = draft.clone();
+        other.outputs[0].0 = address(&profile.fvk, Scope::External);
+        assert!(sighash(&sent, &other).is_err());
+        let mut other = draft.clone();
+        (other.outputs[0].1, other.outputs[1].1) = (4, 4);
+        assert!(sighash(&sent, &other).is_err());
+
+        // Another payload is another transaction, so a signature binds the payloads.
+        let mut changed = sent.clone();
+        changed.joinsplits[0].outputs[0].payload = crate::tx::Payload::Hash(H32([1; 32]));
+        assert_ne!(sighash(&changed, &draft).unwrap(), tx.sighash());
+
+        // The sender recovers what it paid with one key and its change with the other.
+        for (index, output) in tx.joinsplits[0].outputs.iter().enumerate() {
+            let rho = tx.joinsplits[0].nullifiers[index].0;
+            for scope in [Scope::External, Scope::Internal] {
+                let recovered = output.recover(&profile.fvk.to_ovk(scope), &rho);
+                let own = (scope == Scope::Internal) == (index == 1);
+                assert_eq!(
+                    recovered.map(|note| note.value().inner()),
+                    own.then_some(draft.outputs[index].1)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn device_signs_only_the_outputs_its_notes_make() {
+        check_payment::<2>();
+        check_payment::<5>();
+    }
 
     /// The phone gets `s` at pairing and derives the same `r` and C as the device.
     #[test]

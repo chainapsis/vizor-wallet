@@ -18,6 +18,7 @@ std = [
     "blake2b_simd/std",
     "hex/std",
     "orchard/circuit",
+    "orchard/mlkem1024",
     "orchard/multicore",
     "orchard/recovery-circuit",
     "orchard/std",

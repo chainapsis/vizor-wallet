@@ -10,7 +10,7 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v9.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v10.json` and survives restarts. Start over (top right) deletes it.
 
 The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
 
@@ -80,7 +80,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-This build speaks `HWKS` version 6, where pairing sends the trapdoor secret `s` instead of `r`. It needs firmware from commit `19bcbd604` on, which pins the same zakura-core/common commit. Images with version 5 or earlier refuse its requests. `e884bde10` pairs, but its key switch proofs use the older Hinoki and don't verify. The stored key record stays as it was, but an existing pairing has to be redone.
+This build speaks `HWKS` version 7, whose transactions carry each output's `outCiphertext` and the hash of its payload. The wallet sends the 32-byte hash and not the 1,600 bytes, because the device needs only the hash for the SigHash. The firmware has to speak version 7 and pin the same zakura-core/common commit. Images with version 6 or earlier, `19bcbd604` included, refuse its requests. The stored key record stays as it was, but an existing pairing has to be redone.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -136,7 +136,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
 | Contexts and domains | Real, working values | The key switch tree's contexts, transcript domains and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets` in orchard), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
 | Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
-| Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
+| Note encryption | Real, working values | Ironwood note ciphertexts on chain, encrypted with ECDH and found by trial decryption, with empty memos. The sender can recover each output, with a key derived from the output's `rho` because a JoinSplit has no value commitment. Every output has a 1,600-byte payload, an ML-KEM-1024 ciphertext for a key that is thrown away, so it looks like an output that is encrypted to an ML-KEM key too. Nothing is post-quantum private yet |
 | Alice's late note | Real | A software wallet's payment, proved from its `sk` with the same `JoinSplitKey` and verified the same way |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, a separate tree of key switches, the nullifier set, the anchors and the outputs, and runs the real verifiers |

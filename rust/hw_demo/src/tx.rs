@@ -7,15 +7,14 @@
 use alloc::{format, string::String, vec, vec::Vec};
 
 use orchard::{
-    keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
+    bundle::commitments::{hash_ironwood_opaque_payload, hash_opaque_payload_hashes},
+    keys::{FullViewingKey, OutgoingViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Nullifier, Rho},
-    note_encryption::{IronwoodDomain, IronwoodNoteEncryption},
+    note_encryption::{IronwoodDomain, JoinSplitOutput},
     Note,
 };
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
-use zcash_note_encryption::{
-    try_note_decryption, Domain, EphemeralKeyBytes, ShieldedOutput, ENC_CIPHERTEXT_SIZE,
-};
+use zcash_note_encryption::{try_note_decryption, EphemeralKeyBytes};
 
 use crate::{
     config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, JOINSPLIT_SIZES, ZATOSHIS},
@@ -98,8 +97,44 @@ const EMPTY_MEMO: [u8; 512] = {
     memo
 };
 
-/// An output note as it goes on chain: its commitment, and the note encrypted to its
-/// recipient as an Ironwood (V3) note plaintext.
+/// An output's opaque payload. The chain has the payload itself, and a hardware wallet
+/// gets its hash, which is all that the transaction's digest takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Payload {
+    /// The 1,600 bytes on chain.
+    Full(#[serde(with = "hex_bytes")] Vec<u8>),
+    /// The hash of those bytes.
+    Hash(H32),
+}
+
+impl Payload {
+    /// The payload's hash.
+    pub fn hash(&self) -> H32 {
+        match self {
+            Payload::Full(bytes) => H32(hash_ironwood_opaque_payload(bytes)
+                .as_bytes()
+                .try_into()
+                .expect("32 bytes")),
+            Payload::Hash(hash) => *hash,
+        }
+    }
+
+    /// Whether this is a payload as the chain takes it.
+    pub fn is_full(&self) -> bool {
+        matches!(self, Payload::Full(bytes) if bytes.len() == PAYLOAD_BYTES)
+    }
+
+    /// The bytes this side has: the payload, or its hash.
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Payload::Full(bytes) => bytes,
+            Payload::Hash(hash) => &hash.0,
+        }
+    }
+}
+
+/// An output note as it goes on chain: its commitment, the note encrypted to its
+/// recipient as an Ironwood (V3) note plaintext and to its sender, and its payload.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Output {
     /// The extracted note commitment.
@@ -109,30 +144,55 @@ pub struct Output {
     /// The encrypted note plaintext and memo, 580 bytes.
     #[serde(with = "hex_bytes")]
     pub enc: Vec<u8>,
+    /// What the sender needs to recover the note, encrypted to the sender, 80 bytes.
+    #[serde(with = "hex_bytes")]
+    pub out: Vec<u8>,
+    /// The opaque payload, which every output has.
+    pub payload: Payload,
 }
 
 impl Output {
-    /// Encrypts `note` to its recipient with an empty memo. The ephemeral key comes
-    /// from the note's `rseed` (ZIP 212), so anyone who holds the full note, such as
-    /// the device, gets the same bytes.
-    pub fn encrypt(note: &Note) -> Self {
-        let encryption = IronwoodNoteEncryption::new(None, *note, EMPTY_MEMO);
+    /// Encrypts `note` with an empty memo, to its recipient and to the holder of `ovk`,
+    /// and makes its payload.
+    #[cfg(feature = "std")]
+    pub fn encrypt(ovk: &OutgoingViewingKey, note: &Note) -> Self {
+        let (output, payload) =
+            JoinSplitOutput::encrypt(Some(ovk), *note, EMPTY_MEMO, &mut rand::rng());
+        Self::from_parts(&output, Payload::Full(payload.into_bytes()))
+    }
+
+    /// Rebuilds the output that [`Output::encrypt`] makes, around its `payload`. The
+    /// ephemeral key comes from the note's `rseed` (ZIP 212), so the device gets the
+    /// same bytes.
+    pub fn rebuild(ovk: &OutgoingViewingKey, note: &Note, payload: Payload) -> Self {
+        Self::from_parts(&JoinSplitOutput::rebuild(ovk, *note, EMPTY_MEMO), payload)
+    }
+
+    fn from_parts(output: &JoinSplitOutput, payload: Payload) -> Self {
         Self {
-            cmx: H32(ExtractedNoteCommitment::from(note.commitment()).to_bytes()),
-            epk: H32(IronwoodDomain::epk_bytes(encryption.epk()).0),
-            enc: encryption.encrypt_note_plaintext().to_vec(),
+            cmx: H32(output.cmx().to_bytes()),
+            epk: H32(output.ephemeral_key().0),
+            enc: output.enc_ciphertext().to_vec(),
+            out: output.out_ciphertext().to_vec(),
+            payload,
         }
+    }
+
+    /// The commitment and ciphertexts, parsed.
+    fn parse(&self) -> Option<JoinSplitOutput> {
+        Some(JoinSplitOutput::from_parts(
+            Option::from(ExtractedNoteCommitment::from_bytes(&self.cmx.0))?,
+            EphemeralKeyBytes(self.epk.0),
+            self.enc.as_slice().try_into().ok()?,
+            self.out.as_slice().try_into().ok()?,
+        ))
     }
 
     /// Trial-decrypts this output, whose note has `rho`, with either incoming viewing
     /// key of `fvk`. Returns the note and the scope it is under.
     pub fn decrypt(&self, fvk: &FullViewingKey, rho: &[u8; 32]) -> Option<(Note, Scope)> {
         let rho = Option::<Rho>::from(Rho::from_bytes(rho))?;
-        let output = Ciphertext {
-            epk: EphemeralKeyBytes(self.epk.0),
-            cmx: self.cmx.0,
-            enc: self.enc.as_slice().try_into().ok()?,
-        };
+        let output = self.parse()?;
         [Scope::External, Scope::Internal]
             .into_iter()
             .find_map(|scope| {
@@ -141,27 +201,21 @@ impl Output {
                     .map(|(note, _, _)| (note, scope))
             })
     }
+
+    /// Recovers the note of this output, whose note has `rho`, as its sender `ovk`.
+    pub fn recover(&self, ovk: &OutgoingViewingKey, rho: &[u8; 32]) -> Option<Note> {
+        let rho = Option::<Rho>::from(Rho::from_bytes(rho))?;
+        self.parse()?.recover(ovk, rho).map(|(note, _, _)| note)
+    }
 }
 
-/// An [`Output`] parsed for trial decryption.
-struct Ciphertext {
-    epk: EphemeralKeyBytes,
-    cmx: [u8; 32],
-    enc: [u8; ENC_CIPHERTEXT_SIZE],
-}
-
-impl ShieldedOutput<IronwoodDomain, ENC_CIPHERTEXT_SIZE> for Ciphertext {
-    fn ephemeral_key(&self) -> EphemeralKeyBytes {
-        EphemeralKeyBytes(self.epk.0)
-    }
-
-    fn cmstar_bytes(&self) -> [u8; 32] {
-        self.cmx
-    }
-
-    fn enc_ciphertext(&self) -> &[u8; ENC_CIPHERTEXT_SIZE] {
-        &self.enc
-    }
+/// The key that a wallet recovers its output `note` with: its internal one for change,
+/// so that its external one shows only what it paid others.
+pub fn ovk(fvk: &FullViewingKey, note: &Note) -> OutgoingViewingKey {
+    fvk.to_ovk(match fvk.scope_for_address(&note.recipient()) {
+        Some(Scope::Internal) => Scope::Internal,
+        _ => Scope::External,
+    })
 }
 
 /// One JoinSplit's effects: what it spends and what it makes. It has as many
@@ -178,15 +232,15 @@ pub struct JoinSplit {
 
 impl JoinSplit {
     /// The effects of a JoinSplit that reveals `nullifiers`, releases `value_balance`
-    /// and makes `notes`.
-    pub fn new(nullifiers: &[Nullifier], value_balance: i64, notes: &[Note]) -> Self {
+    /// and makes `outputs`.
+    pub fn new(nullifiers: &[Nullifier], value_balance: i64, outputs: Vec<Output>) -> Self {
         Self {
             nullifiers: nullifiers
                 .iter()
                 .map(|nullifier| H32(nullifier.to_bytes()))
                 .collect(),
             value_balance,
-            outputs: notes.iter().map(Output::encrypt).collect(),
+            outputs,
         }
     }
 
@@ -312,6 +366,16 @@ impl Transaction {
         )
     }
 
+    /// This transaction as a hardware wallet takes it: the hash of each payload in place
+    /// of the payload. It has the same txid and SigHash.
+    pub fn with_payload_hashes(&self) -> Self {
+        let mut tx = self.clone();
+        for output in tx.joinsplits.iter_mut().flat_map(|js| &mut js.outputs) {
+            output.payload = Payload::Hash(output.payload.hash());
+        }
+        tx
+    }
+
     /// The transaction's bytes, as a v7 transaction.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
@@ -334,8 +398,8 @@ impl Transaction {
         out
     }
 
-    /// Parses an unsigned transaction, as a hardware wallet takes it: no JoinSplit
-    /// proofs and, for a key switch, an empty authorization proof. Refuses any bytes
+    /// Parses an unsigned transaction, as a hardware wallet takes it: payload hashes
+    /// ([`Transaction::with_payload_hashes`]), no JoinSplit proofs and, for a key switch, an empty authorization proof. Refuses any bytes
     /// [`Transaction::encode`] wouldn't write for what it parsed.
     pub fn decode_unsigned(bytes: &[u8]) -> Result<Self, String> {
         let mut reader = Reader::over(bytes);
@@ -368,6 +432,9 @@ impl Transaction {
                 cmx: H32(reader.array()?),
                 epk: H32(reader.array()?),
                 enc: reader.take(580)?.to_vec(),
+                out: reader.take(80)?.to_vec(),
+                // Read below, after the flags.
+                payload: Payload::Hash(H32::default()),
             })
         };
         let mut joinsplits = Vec::new();
@@ -397,6 +464,12 @@ impl Transaction {
             },
             _ => return Err("not a payment or a key switch".into()),
         };
+        for output in joinsplits
+            .iter_mut()
+            .flat_map(|joinsplit: &mut JoinSplit| &mut joinsplit.outputs)
+        {
+            output.payload = Payload::Hash(H32(effecting.array()?));
+        }
         effecting.finish()?;
         let anchor = H32(authorizing.array()?);
         if matches!(kind, Kind::KeySwitch { .. }) && !authorizing.compact_bytes()?.is_empty() {
@@ -434,8 +507,13 @@ impl Transaction {
         .collect()
     }
 
-    /// The bundle's effecting data: the JoinSplits, each led by its size, the flags
-    /// and C.
+    /// Every output, in order.
+    fn outputs(&self) -> impl Iterator<Item = &Output> {
+        self.joinsplits.iter().flat_map(|js| &js.outputs)
+    }
+
+    /// The bundle's effecting data: the JoinSplits, each led by its size, the flags,
+    /// C and the outputs' payloads.
     fn effecting_data(&self) -> Vec<u8> {
         let mut out = compact_size(self.joinsplits.len() as u64);
         for joinsplit in &self.joinsplits {
@@ -448,11 +526,15 @@ impl Transaction {
                 out.extend(output.cmx.0);
                 out.extend(output.epk.0);
                 out.extend(&output.enc);
+                out.extend(&output.out);
             }
         }
         out.push(self.kind.flags());
         if let Some(commitment) = self.kind.commitment() {
             out.extend(commitment);
+        }
+        for output in self.outputs() {
+            out.extend(output.payload.as_bytes());
         }
         out
     }
@@ -473,7 +555,7 @@ impl Transaction {
     }
 
     /// The bundle's effects digest, shaped like the Ironwood bundle's (ZIP 248
-    /// T.3.4): the compact parts, the memos, the rest, then the flags and C.
+    /// T.3.4): the compact parts, the memos, the rest, the flags and C, then the payloads.
     fn effects_digest(&self) -> [u8; 32] {
         let (mut compact, mut memos, mut rest) = (Vec::new(), Vec::new(), Vec::new());
         for joinsplit in &self.joinsplits {
@@ -488,12 +570,14 @@ impl Transaction {
                 compact.extend(&output.enc[..52]);
                 memos.extend(&output.enc[52..564]);
                 rest.extend(&output.enc[564..]);
+                rest.extend(&output.out);
             }
         }
         let mut tail = vec![self.kind.flags()];
         if let Some(commitment) = self.kind.commitment() {
             tail.extend(commitment);
         }
+        let payloads = hash_opaque_payload_hashes(self.outputs().map(|out| out.payload.hash().0));
         hash(
             b"ZTxIdIrnJSpl_Hsh",
             &[
@@ -501,11 +585,14 @@ impl Transaction {
                 &hash(b"ZTxIdIrnJSplMHsh", &[&memos]),
                 &hash(b"ZTxIdIrnJSplNHsh", &[&rest]),
                 &tail,
+                payloads.as_bytes(),
             ],
         )
     }
 }
 
+/// The length of an opaque payload on chain.
+const PAYLOAD_BYTES: usize = orchard::bundle::opaque_payloads::OPAQUE_PAYLOAD_LEN;
 /// The v7 header word: the version with the overwintered bit.
 const HEADER: u32 = 7 | 1 << 31;
 /// The v7 version group id.

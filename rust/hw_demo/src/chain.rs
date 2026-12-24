@@ -9,6 +9,7 @@ use orchard::{
         KeyCommitment, KeySwitchPath, KeySwitchRoot, KeySwitchTree, LegacyLeaf, RecoveryPath,
         RecoveryTree,
     },
+    keys::OutgoingViewingKey,
     note::{ExtractedNoteCommitment, Rho},
     Note,
 };
@@ -163,11 +164,13 @@ impl Chain {
         self.key_switch_tree().path(position, &commitment)
     }
 
-    /// Mints `notes` in one block, as encrypted outputs.
+    /// Mints `notes` in one block, as encrypted outputs that anyone can read, like a
+    /// shielded coinbase's.
     pub fn mint(&mut self, label: &str, notes: &[Note]) -> Vec<u32> {
+        let ovk = OutgoingViewingKey::from([0; 32]);
         let positions = notes
             .iter()
-            .map(|note| self.add_output(H32(note.rho().to_bytes()), Output::encrypt(note)))
+            .map(|note| self.add_output(H32(note.rho().to_bytes()), Output::encrypt(&ovk, note)))
             .collect::<Vec<_>>();
         self.close_block(label, None, positions.clone());
         positions
@@ -227,6 +230,12 @@ impl Chain {
         check("has a JoinSplit".into(), &mut || !tx.joinsplits.is_empty());
         check("has one proof per JoinSplit".into(), &mut || {
             tx.proofs.len() == tx.joinsplits.len()
+        });
+        check("has every output's payload".into(), &mut || {
+            tx.joinsplits
+                .iter()
+                .flat_map(|joinsplit| &joinsplit.outputs)
+                .all(|output| output.payload.is_full())
         });
         check("not expired".into(), &mut || {
             tx.expiry_height == 0 || height <= tx.expiry_height

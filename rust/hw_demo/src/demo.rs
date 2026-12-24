@@ -77,7 +77,7 @@ impl Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v9.json";
+pub const STATE_FILE: &str = "hw-demo-state-v10.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1048,10 +1048,11 @@ fn on_chain(tx: &Transaction) -> Vec<(String, String)> {
         facts.push(fact(
             &format!("On chain: JoinSplit {i}"),
             format!(
-                "{size}x{size}: nullifiers {}, outputs {} with {size} × {} B ciphertexts, balance {}, proof {} B",
+                "{size}x{size}: nullifiers {}, outputs {} with {size} × {} B ciphertexts and {} B payloads, balance {}, proof {} B",
                 shorts(joinsplit.nullifiers.iter().map(H32::short).collect()),
                 shorts(joinsplit.outputs.iter().map(|output| output.cmx.short()).collect()),
-                joinsplit.outputs.first().map_or(0, |output| output.enc.len()),
+                joinsplit.outputs.first().map_or(0, |output| output.enc.len() + output.out.len()),
+                orchard::bundle::opaque_payloads::OPAQUE_PAYLOAD_LEN,
                 zec(joinsplit.value_balance.into()),
                 proof.len()
             ),

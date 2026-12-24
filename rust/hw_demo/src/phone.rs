@@ -20,7 +20,7 @@ use crate::{
     circuits::{Circuits, Timed, Witness},
     config::{EXPIRY_DELTA, FEE, JOINSPLIT_SIZES},
     device::Signature,
-    tx::{hex_bytes, JoinSplit, Kind, Transaction, H32},
+    tx::{hex_bytes, ovk, JoinSplit, Kind, Output, Transaction, H32},
     wire::{self, Draft, Request, Response},
 };
 
@@ -209,7 +209,7 @@ impl Prepared {
             inputs: self.built.inputs.clone(),
             outputs: outputs.collect(),
         }];
-        let transaction = self.tx.encode();
+        let transaction = self.tx.with_payload_hashes().encode();
         match self.tx.kind {
             Kind::KeySwitch { .. } => Request::KeySwitch {
                 transaction,
@@ -521,7 +521,9 @@ fn build_sized<const N: usize>(
         joinsplit: JoinSplit::new(
             &built.nullifiers(),
             built.value_balance(),
-            built.output_notes(),
+            (built.output_notes().iter())
+                .map(|note| Output::encrypt(&ovk(fvk, note), note))
+                .collect(),
         ),
         witness: witness(built),
     })
