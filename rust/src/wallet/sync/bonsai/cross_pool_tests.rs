@@ -1062,8 +1062,10 @@ mod keystone_payments {
                 .to_bytes()
         );
         let account = zip32::AccountId::try_from(r.account).unwrap();
-        let mut pczt =
-            Pczt::parse_on_branch(&r.envelope, &WalletNetwork::Regtest, 21.into(), branch).unwrap();
+        let mut pczt = Pczt::parse_on_device_with_branch(&r.envelope, NetworkType::Regtest, |id| {
+            (id == branch.raw()).then_some(branch)
+        })
+        .unwrap();
         assert_eq!(r.legacy_keys.len(), pczt.transparent().inputs().len());
         assert_eq!(r.pq_keys.len(), pczt.pq_transparent().inputs().len());
         let usk =
@@ -1153,11 +1155,10 @@ mod keystone_payments {
             .unwrap()
             .is_some());
         *server.pq_branch.lock().unwrap() = branch.raw() + 1;
-        assert!(
-            keystone::sign_request(f.path(), &server.url, handle, "send", None)
-                .await
-                .is_err()
-        );
+        let refused = keystone::sign_request(f.path(), &server.url, handle, "send", None)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, Some(FailureCode::PaymentBranchChanged));
         *server.pq_branch.lock().unwrap() = branch.raw();
         let qr = keystone::sign_request(f.path(), &server.url, handle, "send", None)
             .await
@@ -1165,10 +1166,13 @@ mod keystone_payments {
             .unwrap();
         let signed = sign(&qr, &f.seed, branch);
         *server.pq_branch.lock().unwrap() = branch.raw() + 1;
-        assert!(
-            keystone::finish(f.path(), &server.url, handle, "send", signed, None)
-                .await
-                .is_err()
+        let refused = keystone::finish(f.path(), &server.url, handle, "send", signed, None)
+            .await
+            .err()
+            .expect("the branch changed while the QR was in flight");
+        assert_eq!(
+            refused.message,
+            "Payment branch changed. Review a new payment."
         );
         assert_eq!(server.count("/SendTransaction"), 0);
     }
