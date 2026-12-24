@@ -967,9 +967,10 @@ while an executed denomination preparation waits for confirmations.
 
 **Sapling is closing.** Nothing but a pool migration spends or shows it:
 
-- Ordinary sends, Max, fees and Gift Cards take their pools from
-  `ordinary_send_spend_pools`, which leaves Sapling out. Swaps and vault
-  deposits spend Ironwood only.
+- Ordinary sends, Max, fees, donations and Gift Cards take their pools from
+  `ordinary_send_spend_pools`, which leaves Sapling out. So does a swap deposit
+  from a hardware account or without a private refund address; any other swap
+  deposit, and a shielded vault deposit, spends Ironwood only.
 - No shown balance counts it: `spendable`, `locked` and `total` from
   `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
   the Home banner and the migration screens name Sapling funds.

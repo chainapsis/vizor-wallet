@@ -22,7 +22,10 @@ use zcash_client_backend::{
     wallet::OvkPolicy,
 };
 use zcash_client_sqlite::wallet::init::init_wallet_db;
-use zcash_keys::{address::Address, keys::UnifiedSpendingKey};
+use zcash_keys::{
+    address::{Address, UnifiedAddress},
+    keys::UnifiedSpendingKey,
+};
 use zcash_note_encryption::Domain;
 use zcash_primitives::{
     block::BlockHash,
@@ -34,8 +37,12 @@ use crate::wallet::{
     keys::KEY_SOURCE_KEYSTONE,
     network::RuntimeNetwork,
     sync::{
-        get_wallet_balance,
-        send::{checked_internal_transfer_expiry, estimate_send_max, propose_send},
+        discard_proposal, get_wallet_balance,
+        send::{
+            checked_internal_transfer_expiry, estimate_fee, estimate_fee_with_swap_refund,
+            estimate_payment_link_batch_fee, estimate_send_max, estimate_send_max_for_purpose,
+            propose_payment_link_batch, propose_send, SendPurpose,
+        },
         transactions::{get_transaction_detail, get_transaction_history},
         PROPOSAL_STORE,
     },
@@ -476,15 +483,41 @@ fn a_restored_wallet_recognises_a_move_it_only_scanned() {
     assert_eq!(restored.plan(), []);
 }
 
-#[test]
-fn ordinary_sends_and_shown_balances_leave_sapling_out() {
+/// What a [`partly_moved`] wallet holds in Ironwood.
+const MOVED: u64 = 2_996_000;
+
+/// A wallet with [`MOVED`] zatoshi in Ironwood, from its first two Sapling
+/// notes, and a third note of 5,000,000 still in Sapling.
+fn partly_moved(keystone: bool) -> Wallet {
     let sender = wallet(&[1_000_000, 2_000_000], &[], false);
     let proposed = sender.propose(3_000_000, 4_000).unwrap();
     let moved = sender.transaction(sender.execute(proposed.proposal_id));
 
-    // The same notes moved to Ironwood, and one more still in Sapling.
-    let mut wallet = wallet(&[1_000_000, 2_000_000, 5_000_000], &[], false);
+    let mut wallet = wallet(&[1_000_000, 2_000_000, 5_000_000], &[], keystone);
     wallet.scan(TIP + 1, TIP + 5, &[compact(&moved)]);
+    wallet
+}
+
+fn transparent_address() -> String {
+    Address::Transparent(TransparentAddress::PublicKeyHash([9; 20])).encode(&NET)
+}
+
+fn shielded_address(seed: u8) -> String {
+    let ufvk = UnifiedSpendingKey::from_seed(&NET, &[seed; 32], zip32::AccountId::ZERO)
+        .unwrap()
+        .to_unified_full_viewing_key();
+    let orchard = ufvk
+        .orchard()
+        .unwrap()
+        .address_at(0u32, orchard::keys::Scope::External);
+    UnifiedAddress::from_receivers(Some(orchard), None, None, None, None)
+        .unwrap()
+        .encode(&NET)
+}
+
+#[test]
+fn ordinary_sends_and_shown_balances_leave_sapling_out() {
+    let wallet = partly_moved(false);
     assert_eq!(wallet.plan(), [batch(5_000_000, 1)]);
 
     let shown = crate::api::sync::get_balance(
@@ -493,27 +526,77 @@ fn ordinary_sends_and_shown_balances_leave_sapling_out() {
         wallet.account.clone(),
     )
     .unwrap();
-    assert_eq!((shown.sapling, shown.ironwood), (5_000_000, 2_996_000));
-    assert_eq!((shown.spendable, shown.total), (2_996_000, 2_996_000));
+    assert_eq!((shown.sapling, shown.ironwood), (5_000_000, MOVED));
+    assert_eq!((shown.spendable, shown.total), (MOVED, MOVED));
+}
 
-    let to = Address::Transparent(TransparentAddress::PublicKeyHash([9; 20])).encode(&NET);
-    let max = estimate_send_max(&wallet.db_path, NET, &wallet.account, &to, None).unwrap();
-    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, 2_996_000);
-    assert!(!max.needs_sapling_params);
-    let send = |amount| {
-        propose_send(
-            &wallet.db_path,
-            NET,
-            &wallet.account,
-            "send",
-            &to,
-            amount,
-            None,
-        )
-    };
-    let short = send(max.amount_zatoshi + 1).err().unwrap().to_string();
-    assert!(short.contains("Insufficient"), "{short}");
-    assert!(!send(max.amount_zatoshi).unwrap().needs_sapling_params);
+/// Send, a donation (to a shielded address) and a swap deposit (to a
+/// transparent one) all go through these calls, on software and hardware
+/// accounts alike.
+#[test]
+fn payments_and_swap_deposits_leave_sapling_out() {
+    for keystone in [false, true] {
+        let wallet = partly_moved(keystone);
+        let (db_path, account) = (&wallet.db_path, &wallet.account);
+        for to in [transparent_address(), shielded_address(1)] {
+            let max = estimate_send_max(db_path, NET, account, &to, None).unwrap();
+            assert_eq!(max.amount_zatoshi + max.fee_zatoshi, MOVED);
+            assert!(!max.needs_sapling_params);
+
+            let fee = |amount| estimate_fee(db_path, NET, account, &to, amount, None);
+            assert_eq!(fee(max.amount_zatoshi).unwrap(), max.fee_zatoshi);
+            let short = fee(max.amount_zatoshi + 1).unwrap_err().to_string();
+            assert!(short.contains("Insufficient"), "{short}");
+
+            let send = |amount| propose_send(db_path, NET, account, "send", &to, amount, None);
+            let short = send(max.amount_zatoshi + 1).err().unwrap().to_string();
+            assert!(short.contains("Insufficient"), "{short}");
+            let sent = send(max.amount_zatoshi).unwrap();
+            assert!(!sent.needs_sapling_params);
+            discard_proposal(sent.proposal_id, "send").unwrap();
+        }
+
+        // A deposit that carries a refund address asks for Ironwood funds.
+        let deposit = |amount| {
+            estimate_fee_with_swap_refund(db_path, NET, account, &transparent_address(), amount)
+        };
+        assert!(deposit(MOVED / 2).is_ok());
+        let short = deposit(MOVED).unwrap_err();
+        assert!(short.contains("needs Ironwood funds"), "{short}");
+    }
+}
+
+#[test]
+fn gift_cards_leave_sapling_out() {
+    for keystone in [false, true] {
+        let wallet = partly_moved(keystone);
+        let (db_path, account) = (&wallet.db_path, &wallet.account);
+        let cards = |amount| [(shielded_address(1), amount), (shielded_address(2), amount)];
+
+        let short = estimate_payment_link_batch_fee(db_path, NET, account, &cards(MOVED / 2))
+            .unwrap_err()
+            .to_string();
+        assert!(short.contains("Insufficient"), "{short}");
+
+        let fits = cards(MOVED / 2 - 10_000);
+        let fee = estimate_payment_link_batch_fee(db_path, NET, account, &fits).unwrap();
+        let funded = propose_payment_link_batch(db_path, NET, account, "cards", &fits).unwrap();
+        assert_eq!(funded.fee_zatoshi, fee);
+        assert!(!funded.needs_sapling_params);
+    }
+
+    // A card without a funding record is claimed like an ordinary send.
+    let card = partly_moved(false);
+    let max = estimate_send_max_for_purpose(
+        &card.db_path,
+        NET,
+        &card.account,
+        &shielded_address(1),
+        None,
+        SendPurpose::PaymentLinkClaim,
+    )
+    .unwrap();
+    assert_eq!(max.amount_zatoshi + max.fee_zatoshi, MOVED);
 }
 
 /// A payment to a transparent address comes from the vault once no other
@@ -522,7 +605,7 @@ fn ordinary_sends_and_shown_balances_leave_sapling_out() {
 #[test]
 fn sapling_funds_do_not_keep_a_payment_out_of_the_vault() {
     let wallet = wallet(&[5_000_000], &[], false);
-    let to = Address::Transparent(TransparentAddress::PublicKeyHash([9; 20])).encode(&NET);
+    let to = transparent_address();
     let routed = || {
         crate::wallet::sync::bonsai::should_route(&wallet.db_path, NET, &wallet.account, &to)
             .unwrap()
