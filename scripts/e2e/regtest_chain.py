@@ -466,6 +466,62 @@ class Zebra:
         return [rpc(port, "getblock", block, 1)["tx"][0] for block in hashes]
 
 
+@dataclass(frozen=True)
+class SaplingZebra:
+    """Zebra 8 fixture for pre-NU8 Sapling funding, isolated from NU7 signers."""
+
+    name = "zebra"
+    lwd_service = "zebra"
+    compose_file = ROOT / "docker/regtest/compose.sapling.yml"
+    nu8: int
+    freeze: int | None
+
+    @classmethod
+    def from_env(cls, *, frozen: bool):
+        nu8 = int(os.getenv("SAPLING_REGTEST_NU8_HEIGHT") or 40)
+        freeze = int(os.getenv("SAPLING_REGTEST_FREEZE_HEIGHT") or 60) if frozen else None
+        return cls(nu8, freeze)
+
+    @property
+    def schedule(self):
+        # The wallet configures NU8 and PQ together for this test.
+        return ActivationSchedule(2, 3, self.nu8, self.nu8)
+
+    def start(self, start_services, env, directory, *, miner_only=False, schedule=None):
+        if miner_only or schedule is not None:
+            raise ValueError("Sapling migration requires its own full Zebra chain")
+        # The Rust test mines 25 Sapling coinbases after block 2.
+        if not 27 < self.nu8 < INACTIVE or (
+            self.freeze is not None and not self.nu8 + 5 < self.freeze < INACTIVE
+        ):
+            raise ValueError("Expected NU8 after block 27 and at least six blocks before a Sapling freeze")
+        config = (directory / "zebrad.toml").resolve()
+        env.update(
+            SAPLING_REGTEST_ZEBRA_CONFIG=str(config),
+            SAPLING_REGTEST_NU8_HEIGHT=str(self.nu8),
+            SAPLING_REGTEST_FREEZE_HEIGHT="" if self.freeze is None else str(self.freeze),
+            SAPLING_REGTEST_RPC_PORT="0",
+            SAPLING_REGTEST_LIGHTWALLETD_PORT="0",
+        )
+        subprocess.run(
+            ["bash", "-c", 'source "$1"; write_sapling_config "$2"', "regtest",
+             ROOT / "scripts/sapling-regtest/lib.sh", config],
+            env=env, check=True,
+        )
+        start_services("zebra", "lightwalletd")
+
+    def bootstrap(self, start_services, port):
+        info = rpc(port, "getblockchaininfo")
+        heights = {item["name"]: item["activationheight"] for item in info["upgrades"].values()}
+        freeze = ((info.get("shieldedPoolFreezes") or {}).get("sapling") or {}).get("height")
+        if (heights.get("NU6.3"), heights.get("NU7"), heights.get("NU8"), freeze) != (
+            self.schedule.nu63, self.schedule.nu7, self.nu8, self.freeze
+        ):
+            raise RuntimeError(f"Unexpected Sapling schedule: {heights}, freeze={freeze}")
+        # Leave all subsequent mining to the Rust test, including the 25 coinbases.
+        rpc(port, "generate", 2)
+
+
 BACKENDS = {backend.name: backend for backend in (Zakura, Zebra)}
 
 
@@ -542,7 +598,8 @@ def chain(backend, directory, *, project: str, timings: dict[str, float] | None 
           miner_only: bool = False, ironwood_schedule: ActivationSchedule | None = None,
           on_stage=None, on_failure=None):
     schedule = ironwood_schedule or backend.schedule
-    schedule.validate_backend(backend.name, ironwood=ironwood_schedule is not None)
+    if not isinstance(backend, SaplingZebra):
+        schedule.validate_backend(backend.name, ironwood=ironwood_schedule is not None)
     env = os.environ.copy()
     t = timings if timings is not None else {}
 

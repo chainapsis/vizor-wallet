@@ -39,11 +39,11 @@ from e2e_build_cache import (
 from e2e_desktop import run_desktop
 from e2e_report import SuiteReport, write_report
 from e2e_scenarios import (
-    EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SCENARIOS, ScenarioSpec,
+    EXACT_PAYMENT_CASES, PhaseStep, RUST_CASES, SAPLING_CASES, SCENARIOS, ScenarioSpec,
     validate_legacy_eligibility, validate_proxy_eligibility,
 )
 from e2e_lane_proxy import DynamicTcpForwarder, LanePorts, LaneProxy, funding_server
-from regtest_chain import BACKENDS, ROOT, DualBackendFunder, chain, fund_payments
+from regtest_chain import BACKENDS, ROOT, DualBackendFunder, SaplingZebra, chain, fund_payments
 
 SUITE_TARGET = "integration_test/regtest_suite_runner_test.dart"
 IOS_SUITE_TARGET = "integration_test/regtest_mobile_suite_runner_test.dart"
@@ -472,14 +472,20 @@ def build_prebuilt_app(
 
 class SuiteRun(SuiteReport):
     def __init__(self, mode, backends, scenarios, *, continue_on_error):
-        super().__init__(ROOT, mode, backends, scenarios)
+        super().__init__(
+            ROOT, mode, backends, scenarios,
+            include=lambda backend, name: name not in SAPLING_CASES or backend == "zebra",
+        )
         self.continue_on_error = continue_on_error
 
     def run_case(self, backend: str, scenario: str, action, **metadata) -> None:
         attempts = len(self.cases)
         try:
             with self.case(backend, scenario, **metadata) as (directory, entry):
-                with chain(BACKENDS[backend], directory, project=entry["compose_project"],
+                fixture = BACKENDS[backend]
+                if scenario in SAPLING_CASES:
+                    fixture = SaplingZebra.from_env(frozen=SAPLING_CASES[scenario])
+                with chain(fixture, directory, project=entry["compose_project"],
                            timings=entry["timings"], on_stage=self.stage,
                            on_failure=self.record_failure) as endpoints:
                     self.stage("case_setup")
@@ -786,48 +792,57 @@ def build_rust_test_binaries(targets: set[str], *, quiet: bool) -> tuple[dict[st
     return binaries, elapsed
 
 
-def run_rust_suite(
-    suite: SuiteRun,
-    *,
-    case_names: list[str],
-    backends: list[str],
-    quiet: bool,
-) -> None:
+def run_rust_suite(suite: SuiteRun, *, quiet: bool) -> None:
     funder: str | None = None
     funder_build_s = 0.0
-    if "zakura" in backends or any(name in EXACT_PAYMENT_CASES for name in case_names):
+    plan = [(case["backend"], case["scenario"]) for case in suite.pending]
+    targets = {RUST_CASES[name][0] for _, name in plan}
+    if "sapling_regtest_migration" in targets:
+        suite.stage("sapling_params")
+        params = Path(os.getenv("SAPLING_PARAMS_DIR") or os.getenv("REGTEST_SAPLING_PARAMS_DIR")
+                      or Path.home() / ".zcash-params").resolve()
+        for filename in ("sapling-spend.params", "sapling-output.params"):
+            if not (params / filename).is_file():
+                raise FileNotFoundError(f"missing {params / filename}")
+
+    if any(backend == "zakura" or name in EXACT_PAYMENT_CASES for backend, name in plan):
         suite.stage("build_funder")
         funder, funder_build_s = build_funder(quiet=quiet)
 
-    targets = {RUST_CASES[name][0] for name in case_names}
     suite.stage("rust_build")
     binaries, rust_build_s = build_rust_test_binaries(targets, quiet=quiet)
     print(f"[rust] built {len(binaries)} test bin(s) in {rust_build_s}s", flush=True)
 
     suite.report.update(funder_build_s=funder_build_s, rust_build_s=rust_build_s)
-    for backend_name in backends:
-        for case_name in case_names:
-            target, test_fn = RUST_CASES[case_name]
-            def _run_rust_case(case_dir, endpoints, entry):
-                with ExitStack() as stack:
-                    env = _base_env(quiet)
-                    env.update(endpoints)
-                    if funder is not None:
-                        env["VIZOR_E2E_FUNDER"] = funder
-                    if case_name in EXACT_PAYMENT_CASES:
-                        driver = DualBackendFunder(endpoints, funder)
-                        env["VIZOR_E2E_FUNDING_PORT"] = str(stack.enter_context(funding_server(driver)))
-                    suite.stage("rust_test", log="wallet.log")
-                    test_s, _ = run_logged_command(
-                        [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
-                        case_dir / "wallet.log",
-                        env=env,
-                        timeout=600,
-                        success_markers=("test result: ok. 1 passed;",),
-                    )
-                    entry["timings"]["test_run_s"] = test_s
+    for backend_name, case_name in plan:
+        target, test_fn = RUST_CASES[case_name]
 
-            suite.run_case(backend_name, case_name, _run_rust_case)
+        def _run_rust_case(case_dir, endpoints, entry):
+            with ExitStack() as stack:
+                env = _base_env(quiet)
+                env.update(endpoints)
+                if funder is not None:
+                    env["VIZOR_E2E_FUNDER"] = funder
+                if case_name in SAPLING_CASES:
+                    env.update(
+                        SAPLING_REGTEST_RPC_URL=f"http://127.0.0.1:{endpoints['VIZOR_E2E_RPC_PORT']}",
+                        SAPLING_REGTEST_LIGHTWALLETD_URL=f"http://127.0.0.1:{endpoints['VIZOR_E2E_LWD_PORT']}",
+                        REGTEST_SAPLING_PARAMS_DIR=str(params),
+                    )
+                if case_name in EXACT_PAYMENT_CASES:
+                    driver = DualBackendFunder(endpoints, funder)
+                    env["VIZOR_E2E_FUNDING_PORT"] = str(stack.enter_context(funding_server(driver)))
+                suite.stage("rust_test", log="wallet.log")
+                test_s, _ = run_logged_command(
+                    [binaries[target], "--ignored", "--exact", test_fn, "--nocapture"],
+                    case_dir / "wallet.log",
+                    env=env,
+                    timeout=600,
+                    success_markers=("test result: ok. 1 passed;",),
+                )
+                entry["timings"]["test_run_s"] = test_s
+
+        suite.run_case(backend_name, case_name, _run_rust_case)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -892,6 +907,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in args.scenarios:
         if name == "rust":
             expanded.extend(RUST_CASES.keys())
+        elif name == "rust.sapling":
+            expanded.extend(SAPLING_CASES)
         elif name == "rust.multi-account":
             expanded.extend(k for k in RUST_CASES if k.startswith("rust.multi-account."))
         elif name == "flutter.macos":
@@ -904,6 +921,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             expanded.append(name)
 
+    if "zebra" not in backends:
+        if any(name == "rust.sapling" or name in SAPLING_CASES for name in args.scenarios):
+            parser.error("Sapling migration requires --backends zebra")
     expanded = list(dict.fromkeys(expanded))
     rust_selected = [n for n in expanded if n in RUST_CASES]
     flutter_selected: list[ScenarioSpec] = []
@@ -929,11 +949,11 @@ def main(argv: list[str] | None = None) -> int:
     suites = []
     if rust_selected:
         suites.append((SuiteRun("rust", backends, rust_selected, continue_on_error=args.continue_on_error),
-                       run_rust_suite, {"case_names": rust_selected}))
+                       run_rust_suite, {}))
     if flutter_selected:
         suite = SuiteRun(args.mode, backends, [spec.name for spec in flutter_selected],
                          continue_on_error=args.continue_on_error)
-        options = {"scenarios": flutter_selected}
+        options = {"scenarios": flutter_selected, "backends": backends}
         if args.mode == "prebuilt":
             options.update(lane=args.lane, force_build=args.force_build, skip_build=args.skip_build,
                            keep_override=args.keep_override, ios_udid=args.ios_udid, gift_amount=args.gift_amount)
@@ -945,7 +965,7 @@ def main(argv: list[str] | None = None) -> int:
         for suite, run, options in suites:
             print(f"[{suite.mode}] live report: {suite.path}", flush=True)
             with suite.running():
-                run(suite, backends=backends, quiet=args.quiet, **options)
+                run(suite, quiet=args.quiet, **options)
     except KeyboardInterrupt:
         exit_code = 130
     except (Exception, SystemExit) as exc:

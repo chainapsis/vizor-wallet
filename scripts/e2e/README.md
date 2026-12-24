@@ -2,12 +2,12 @@
 
 ## Dual-backend regtest runner (`e2e_runner.py`)
 
-`scripts/e2e/e2e_runner.py` runs the Rust (19 cases), macOS Flutter (22 cases),
-and iOS Simulator Mobile Flutter (9 cases) regtest suites against both **Zakura**
-and **Zebra**. It requires Python 3.11+ and reuses prebuilt test apps.
+`scripts/e2e/e2e_runner.py` runs 19 Rust, 22 macOS Flutter and 9 iOS Simulator
+scenarios on both **Zakura** and **Zebra**. Zebra also runs two Sapling
+migration scenarios. The runner requires Python 3.11+ and reuses prebuilt apps.
 
 ```bash
-# List all registered scenarios (50 total: 19 Rust + 22 macOS + 9 iOS)
+# List all registered scenarios (52 total: 21 Rust + 22 macOS + 9 iOS)
 python3 scripts/e2e/e2e_runner.py --list
 
 # Run a single group or specific scenarios against both backends
@@ -15,7 +15,10 @@ python3 scripts/e2e/e2e_runner.py --backends zakura,zebra rust
 python3 scripts/e2e/e2e_runner.py --backends zakura,zebra flutter.macos
 python3 scripts/e2e/e2e_runner.py --backends zakura,zebra flutter.ios
 
-# Run everything quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
+# Run only the two Sapling migrations on Zebra 8
+python3 scripts/e2e/e2e_runner.py --quiet --backends zebra rust.sapling
+
+# Run all 102 core cases quietly (nice -n 10, CARGO_BUILD_JOBS=2, one chain at a time)
 python3 scripts/e2e/e2e_runner.py --quiet --backends zakura,zebra all
 
 # Legacy mode only supports single-stage macOS cases using the default profile
@@ -36,6 +39,17 @@ or set `SAPLING_PARAMS_DIR` when using the root wrapper.
 The full wrappers run the macOS or iOS group from the catalog. The separate
 Ironwood migration, background restart, voting and Gift onboarding runners
 have their own fixtures and are invoked separately.
+
+### Sapling migration on Zebra 8
+
+The `rust` and `all` groups include `rust.sapling.freeze` and
+`rust.sapling.open` when Zebra is selected. Both run the same Rust test
+on fresh chains with different freeze policies. The runner verifies the
+activation and freeze heights reported by each node before funding.
+The [Sapling wrapper](../sapling-regtest/README.md) runs this pair
+without changing a manually started chain. Only this pair uses
+`docker/regtest/compose.sapling.yml` with Zebra 8.0.1 and lightwalletd v0.7.0.
+The standard NU7 chain and funding driver keep their existing images and heights.
 
 ### Docker startup on macOS
 
@@ -230,7 +244,7 @@ A two-backend run creates a subdirectory per backend.
   `rust/examples/regtest_ironwood_funder.rs` so both Zakura and Zebra share one
   funding/mining driver. Node configuration, Rust environment and Dart runtime
   config agree on NU6.3 at block 2 for Zakura and NU6.3 at 500, NU7 at 1000
-  for Zebra. Neither fixture supports NU8 or PQ.
+  for standard Zebra. The separate Zebra 8 Sapling fixture activates NU8 at 40 by default.
 
 ## Gift Cards
 

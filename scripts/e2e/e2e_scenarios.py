@@ -380,8 +380,14 @@ EXACT_PAYMENT_CASES = {
     ),
 }
 
+# Zebra 8 can run the same Rust test with and without a Sapling freeze.
+SAPLING_CASES = {"rust.sapling.freeze": True, "rust.sapling.open": False}
+
 RUST_CASES: dict[str, tuple[str, str]] = {
     **EXACT_PAYMENT_CASES,
+    **dict.fromkeys(SAPLING_CASES, (
+        "sapling_regtest_migration", "sapling_moves_to_ironwood_until_the_pool_freezes",
+    )),
     "rust.send.basic": ("regtest_send", "funded_wallet_can_send_to_second_wallet"),
     "rust.send.second-account": ("regtest_send", "imported_second_account_can_send_using_its_own_seed"),
     "rust.receive.sync": ("regtest_receive_sync", "create_wallet_receives_funds_and_syncs_balance"),

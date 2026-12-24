@@ -277,7 +277,7 @@ class RunnerHelpersTest(unittest.TestCase):
     def test_scenario_registry_covers_rust_macos_and_ios(self) -> None:
         macos = [k for k in SCENARIOS if k.startswith("flutter.macos.")]
         ios = [k for k in SCENARIOS if k.startswith("flutter.ios.")]
-        self.assertEqual(len(RUST_CASES), 19)
+        self.assertEqual(len(RUST_CASES), 21)
         self.assertEqual(len(macos), 22)
         self.assertEqual(len(ios), 9)
         for name, spec in SCENARIOS.items():
@@ -509,7 +509,12 @@ class BackendContractTest(unittest.TestCase):
         for target in {target for target, _ in RUST_CASES.values()}:
             source = (runner.ROOT / "rust/tests" / f"{target}.rs").read_text()
             tests = re.findall(r"#\[ignore[^\n]*\]\s*fn (\w+)\(", source)
-            self.assertCountEqual(tests, [name for t, name in RUST_CASES.values() if t == target])
+            registered = [name for t, name in RUST_CASES.values() if t == target]
+            if target == "sapling_regtest_migration":
+                # Both policies run the same test binary and entrypoint.
+                self.assertEqual(registered, tests * 2)
+            else:
+                self.assertCountEqual(tests, registered)
 
     def test_reject_unrelated_expiry_and_reorg(self):
         driver = regtest_chain.DualBackendFunder({
@@ -537,6 +542,35 @@ class BackendContractTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             schedule(2, 500).validate_backend("zakura")
 
+    def test_sapling_fixture_pins_private_config_and_checks_actual_freeze(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for freeze in (60, None):
+                fixture = regtest_chain.SaplingZebra(40, freeze)
+                env = dict(os.environ, SAPLING_REGTEST_ZEBRA_CONFIG="/stale",
+                           SAPLING_REGTEST_FREEZE_HEIGHT="98", SAPLING_REGTEST_RPC_PORT="48332")
+                start = MagicMock()
+                fixture.start(start, env, directory)
+                start.assert_called_once_with("zebra", "lightwalletd")
+                self.assertEqual(env["SAPLING_REGTEST_RPC_PORT"], "0")
+                self.assertEqual(env["SAPLING_REGTEST_LIGHTWALLETD_PORT"], "0")
+                config = Path(env["SAPLING_REGTEST_ZEBRA_CONFIG"])
+                self.assertEqual(config, directory.resolve() / "zebrad.toml")
+                data = regtest_chain.tomllib.loads(config.read_text())
+                heights = data["network"]["testnet_parameters"]["activation_heights"]
+                self.assertEqual([heights[k] for k in ("NU6.3", "NU7", "NU8")], [2, 3, 40])
+                policy = data.get("consensus", {}).get("shielded_pool_freeze_heights", {})
+                self.assertEqual(policy.get("sapling"), freeze)
+                info = {"upgrades": {n: {"name": n, "activationheight": h} for n, h in heights.items()}}
+                if freeze:
+                    info["shieldedPoolFreezes"] = {"sapling": {"height": freeze}}
+                with patch.object(regtest_chain, "rpc", return_value=info) as rpc:
+                    fixture.bootstrap(start, "1234")
+                    rpc.assert_called_with("1234", "generate", 2)
+                    info["shieldedPoolFreezes"] = {"sapling": {"height": 99}}
+                    with self.assertRaisesRegex(RuntimeError, "Unexpected Sapling schedule"):
+                        fixture.bootstrap(start, "1234")
+
     def test_zebra_node_schedule_and_clean_parent_environment(self):
         dirty = dict.fromkeys(regtest_chain.Zebra.schedule.environment(), "123")
         with patch.dict(os.environ, dirty), tempfile.TemporaryDirectory() as tmp:
@@ -552,16 +586,18 @@ class BackendContractTest(unittest.TestCase):
         root = runner.ROOT
         configs = root / "docker/regtest"
         self.assertEqual({path.name for path in configs.iterdir()},
-                         {"compose.zakura.yml", "compose.zebra.yml", "zakura.toml"})
+                         {"compose.zakura.yml", "compose.zebra.yml", "compose.sapling.yml", "zakura.toml"})
         for name, service, sources in (
             ("zebra", "zebra", [".nu7-regtest/zebrad.toml", "scripts/nu7-regtest/lightwalletd-zcash.conf"]),
             ("zakura", "zakura", ["docker/regtest/zakura.toml"]),
+            ("sapling", "zebra", [".sapling-regtest/zebrad.toml", "scripts/sapling-regtest/lightwalletd-zcash.conf"]),
         ):
             with self.subTest(name=name):
                 cmd = ["docker", "compose"]
                 cmd.extend(["-f", configs / f"compose.{name}.yml", "config", "--format", "json"])
                 env = os.environ.copy()
                 env.pop("NU7_REGTEST_ZEBRA_CONFIG", None)
+                env.pop("SAPLING_REGTEST_ZEBRA_CONFIG", None)
                 env.pop("ZAKURA_REGTEST_CONFIG", None)
                 env.pop("ZAKURA_REGTEST_LIGHTWALLETD_PORT", None)
                 services = json.loads(subprocess.check_output(cmd, env=env))["services"]
@@ -649,6 +685,40 @@ class SuiteResultTest(unittest.TestCase):
     def invoke(self, *args):
         code = runner.main(["--report-json", str(self.report), *args])
         return code, json.loads(self.report.read_text())
+
+    def test_sapling_runs_only_on_zebra_and_uses_published_ports(self):
+        params = self.report.parent.parent
+        for name in ("sapling-spend.params", "sapling-output.params"):
+            (params / name).touch()
+        with patch.dict(os.environ, {"SAPLING_PARAMS_DIR": str(params),
+                                     "SAPLING_REGTEST_FREEZE_HEIGHT": "75",
+                                     "SAPLING_REGTEST_RPC_URL": "http://127.0.0.1:48332"}):
+            code, report = self.invoke("--backends", "zakura,zebra", "rust.sapling", "rust.sapling.open")
+            self.assertEqual(code, 0)
+            self.assertEqual(report["planned_count"], 2)
+            self.assertEqual([(c["backend"], c["scenario"]) for c in report["cases"]],
+                             [("zebra", "rust.sapling.freeze"), ("zebra", "rust.sapling.open")])
+            self.assertEqual([c.args[0].freeze for c in self.chain.call_args_list], [75, None])
+            self.assertEqual(self.build_rust.call_args.args, ({"sapling_regtest_migration"},))
+            self.build_rust.assert_called_once()
+            env = self.command.call_args.kwargs["env"]
+            self.assertEqual(env["REGTEST_SAPLING_PARAMS_DIR"], str(params.resolve()))
+            self.assertEqual(env["SAPLING_REGTEST_RPC_URL"], "http://127.0.0.1:2")
+            self.assertEqual(env["SAPLING_REGTEST_LIGHTWALLETD_URL"], "http://127.0.0.1:1")
+            code, report = self.invoke("--backends", "zakura,zebra", "rust")
+            self.assertEqual((code, report["planned_count"], len(report["cases"])), (0, 40, 40))
+            self.assertEqual(sum(c["backend"] == "zakura" for c in report["cases"]), 19)
+
+    def test_sapling_rejects_unsupported_backend_and_missing_params(self):
+        with self.assertRaises(SystemExit):
+            self.invoke("--backends", "zakura", "rust.sapling.freeze")
+        with patch.dict(os.environ, {"SAPLING_PARAMS_DIR": str(self.report.parent / "missing")}):
+            code, report = self.invoke("--backends", "zebra", "rust.sapling")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["first_failure"]["stage"]["name"], "sapling_params")
+        self.assertEqual(len(report["not_run"]), 2)
+        self.chain.assert_not_called()
+        self.build_rust.assert_not_called()
 
     def test_desktop_reuses_one_kernel_across_restart_and_backends(self):
         code, report = self.invoke("--quiet", "--backends", "zakura,zebra",
@@ -928,10 +998,11 @@ class SuiteResultTest(unittest.TestCase):
         args = ("--backends", "zakura,zakura", "rust.receive.sync", "rust", "rust.multi-account")
         code, report = self.invoke(*args)
         self.assertEqual(code, 0)
+        shared = [name for name in RUST_CASES if name not in runner.SAPLING_CASES]
         self.assertEqual([c["scenario"] for c in report["cases"]],
-                         list(dict.fromkeys(["rust.receive.sync", *RUST_CASES])))
+                         list(dict.fromkeys(["rust.receive.sync", *shared])))
         projects = [c["compose_project"] for c in report["cases"]]
-        self.assertEqual(len(set(projects)), len(RUST_CASES))
+        self.assertEqual(len(set(projects)), 19)
         _, other = self.invoke("--lane", "1", "rust.receive.sync")
         self.assertNotIn(other["cases"][0]["compose_project"], projects)
         self.assertEqual(self.chain.call_args.kwargs["project"], other["cases"][0]["compose_project"])

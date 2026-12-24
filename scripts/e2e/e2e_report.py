@@ -40,7 +40,7 @@ def _failure(error):
 class SuiteReport:
     """Keep cases backward-compatible: only attempted cases appear in cases."""
 
-    def __init__(self, root, mode, backends, scenarios):
+    def __init__(self, root, mode, backends, scenarios, *, include=None):
         self.mode = mode
         self.run_id = uuid.uuid4().hex
         self.directory = root / ".regtest-logs" / f"suite-{mode}-{self.run_id}"
@@ -50,6 +50,7 @@ class SuiteReport:
         self.pending = [
             {"backend": backend, "scenario": name}
             for backend in backends for name in scenarios
+            if include is None or include(backend, name)
         ]
         self.report = {
             "mode": mode, "run_id": self.run_id, "status": "not_run",
