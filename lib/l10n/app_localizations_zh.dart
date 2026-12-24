@@ -4003,9 +4003,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationErrorContinue => '无法继续迁移，请重试。';
 
   @override
-  String get migrationErrorKeystonePrepare => '无法准备 Keystone 签名。';
-
-  @override
   String get migrationErrorLedgerExcluded => '当前流程需要批量签名，因此不支持 Ledger 私密迁移。';
 
   @override
@@ -4151,12 +4148,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationImmediateFees => '手续费（预估）';
 
   @override
-  String get migrationImmediateNoBalance => '没有可用于即时迁移的可花费 Orchard 余额。';
-
-  @override
-  String get migrationImmediatePlanFailed => '无法计算即时迁移计划，请同步后重试。';
-
-  @override
   String get migrationImmediateRetryCalculation => '重试计算';
 
   @override
@@ -4296,9 +4287,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '使用 Keystone 扫描此请求，一并签署准备交易和迁移批次。';
 
   @override
-  String get migrationKeystoneQrBodyImmediate => '使用 Keystone 钱包扫描二维码以确认迁移。';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       '使用 Keystone 扫描此请求二维码。完成后，Keystone 会显示新的已签名二维码。';
 
@@ -4310,9 +4298,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => '请求二维码';
-
-  @override
-  String get migrationKeystoneRequestUnusable => '此 Keystone 签名请求已无法使用，请重新准备。';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4347,15 +4332,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => '扫描 Keystone 签名';
-
-  @override
-  String get migrationKeystoneSignBatch => '签署 Ironwood 批次';
-
-  @override
-  String get migrationKeystoneSignMigration => '签署迁移';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => '签署私密拆分';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4412,30 +4388,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       '此已签名二维码来自另一轮。请返回，用 Keystone 扫描当前请求，然后扫描其新的已签名二维码。';
-
-  @override
-  String get migrationLedgerBroadcast => '无法广播迁移交易。';
-
-  @override
-  String get migrationLedgerConnect => '请连接并解锁你的 Ledger，然后打开 Zcash 应用。';
-
-  @override
-  String get migrationLedgerFailed => '无法完成 Ledger 迁移。';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger 迁移失败';
-
-  @override
-  String get migrationLedgerPlanChanged => '金额或手续费已变更。请返回并查看更新后的计划。';
-
-  @override
-  String get migrationLedgerProofs => 'Vizor 无法完成迁移证明的准备。';
-
-  @override
-  String get migrationLedgerRejected => '迁移交易已在你的 Ledger 上被拒绝。';
-
-  @override
-  String get migrationLedgerTitle => '使用 Ledger 迁移';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4603,12 +4555,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileCredentialsRestore => '继续之前，需要先恢复你的迁移凭据。';
 
   @override
-  String get migrationMobileFastPlanError => '无法计算即时迁移的手续费。请同步后重试。';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => '不可用';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate => '建议选择私密迁移选项。';
 
   @override
@@ -4620,15 +4566,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      '网络已接受此迁移，但 Vizor 无法在此设备上记录它。同步后会恢复。';
-
-  @override
   String get migrationMobileFastSubmittedTitle => '迁移已提交';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      'Vizor 无法确认网络是否已收到此迁移。它可能已在网络上，在同步显示结果之前请勿再次发起。';
 
   @override
   String get migrationMobileFastTitle => '快速迁移';

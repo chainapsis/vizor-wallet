@@ -965,11 +965,19 @@ while an executed denomination preparation waits for confirmations.
 - No shown balance counts it: `spendable`, `locked` and `total` from
   `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
   the Home banner and the migration screens name Sapling funds.
-- Moving funds out of a closing pool lives in
-  `rust/src/wallet/sync/pool_migration.rs` and, in Dart, behind `PoolCrossing`.
-  It shows through the layouts of the one-step Ironwood migration, so a change
-  there affects both. Another pool is a new `PoolCrossing` value, not new
-  screens.
+
+**One-step pool migration.** Moving a whole balance at once, out of Sapling or
+Orchard, is one path: `rust/src/wallet/sync/pool_migration.rs` and, in Dart,
+`PoolCrossing`, `PoolMigrationRun` and the pool migration screens.
+
+- A move is one ordinary stored proposal, and more only when the notes exceed a
+  send's limits or the time Sapling proofs take. Fee, expiry, device signing,
+  broadcast, storage and input locks are the send code's; add no second path.
+- A hardware account signs each transaction with the signer of a send: the
+  phone's signing pages, or `SendReviewScreen.signer` over the desktop review.
+  `hardware_can_sign` in Rust says which source pools a device can sign.
+- A scheduled migration keeps its pool to itself until it ends or is stopped.
+- Another pool is a new `PoolCrossing` value in Rust and Dart, not new screens.
 
 ### Ledger Device-App Limits
 

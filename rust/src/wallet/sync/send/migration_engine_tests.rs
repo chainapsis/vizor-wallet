@@ -856,47 +856,6 @@ fn a_rebuilt_orchard_part_keeps_its_transaction() {
     }
 }
 
-#[test]
-fn an_immediate_orchard_migration_keeps_its_transaction() {
-    let notes = [ZEC, 40_000, 30_000];
-    let wallet = wallet(Funds {
-        sapling: &[70_000],
-        orchard: &notes,
-        ironwood: &[90_000],
-        ..Default::default()
-    });
-    let plan = get_orchard_migration_immediate_plan(&wallet.db_path, NET, &wallet.account)
-        .unwrap()
-        .unwrap();
-    let built = build_orchard_migration_immediate_pczt(&wallet.db_path, NET, &wallet.account, plan)
-        .unwrap();
-    assert_eq!(
-        (built.fee_zatoshi, built.migrated_zatoshi),
-        (20_000, 100_050_000)
-    );
-    assert_eq!(
-        wallet
-            .locks(ShieldedPool::Orchard)
-            .iter()
-            .map(|(index, _, expiry)| (*index, *expiry))
-            .collect::<Vec<_>>(),
-        [(0, 69_120), (1, 69_120), (2, 69_120)]
-    );
-    assert_eq!(wallet.locks(ShieldedPool::Ironwood), []);
-    let raw_tx = finish(&built.base_pczt, &built.orchard_spend_action_indices);
-    assert_eq!(
-        shape(&raw_tx, &notes),
-        Shape {
-            orchard_actions: 3,
-            orchard_balance: 100_070_000,
-            ironwood_balance: -100_050_000,
-            ironwood_to_self: vec![100_050_000],
-            spends: vec![0, 1, 2],
-            ..child_shape(0, 0, 69_120)
-        }
-    );
-}
-
 const ONE_STEP: PoolCrossing = PoolCrossing::OrchardToIronwood;
 
 impl Wallet {
@@ -1052,11 +1011,23 @@ fn a_scheduled_run_keeps_its_pool_from_a_one_step_move() {
         panic!("one batch expected");
     };
     let batch = batch.clone();
-    wallet.start_run();
+    let run_id = wallet.start_run();
 
     assert_eq!(wallet.one_step_plan(), []);
     let refused = wallet.propose_one_step(&batch).err().unwrap();
     assert!(refused.contains("already in progress"), "{refused}");
+
+    // Stopping the run gives its notes back, to be moved at once.
+    migration::abandon_run(
+        &wallet.db_path,
+        &wallet.account,
+        NET,
+        &run_id,
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(wallet.one_step_plan(), [batch.clone()]);
+    wallet.propose_one_step(&batch).unwrap();
 }
 
 /// Six parts, one of them a note that needed no split.

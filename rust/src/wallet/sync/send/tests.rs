@@ -588,95 +588,6 @@ fn shielding_is_refused_when_the_live_tip_reaches_the_upgrade_edge() {
 }
 
 #[test]
-fn immediate_migration_lock_matches_zip318_transaction_expiry() {
-    for target_height in [0, 3_428_143, 3_455_999, 3_456_000] {
-        let target_height = BlockHeight::from_u32(target_height);
-        assert_eq!(
-            immediate_migration_lock_expiry(WalletNetwork::Main, target_height).unwrap(),
-            BlockHeight::from_u32(
-                migration::zip318_canonical_migration_expiry_height(
-                    &WalletNetwork::Main,
-                    u32::from(target_height)
-                )
-                .unwrap()
-            )
-        );
-        assert!(
-            immediate_migration_lock_expiry(WalletNetwork::Main, target_height).unwrap()
-                > target_height
-                    + zcash_primitives::transaction::builder::PRE_NU7_DEFAULT_TX_EXPIRY_DELTA
-        );
-    }
-}
-
-#[test]
-fn immediate_migration_marks_restart_retention_before_broadcast() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("wallet.db");
-    let db_path = db_path.to_str().unwrap();
-    let owner = LockOwner::new([7; 32]);
-    let output = OutputRef::new(TxId::from_bytes([9; 32]), PoolType::ORCHARD, 0);
-    super::super::proposal_locks::persist(
-        db_path,
-        owner,
-        std::slice::from_ref(&output),
-        BlockHeight::from_u32(100),
-    )
-    .unwrap();
-
-    {
-        let mut input_lock =
-            ImmediateMigrationInputLock::new(db_path, WalletNetwork::Regtest, owner, vec![output]);
-        input_lock.mark_broadcast_started().unwrap();
-        assert!(input_lock.retain_on_drop);
-    }
-
-    let conn = Connection::open(db_path).unwrap();
-    let retained: bool = conn
-        .query_row(
-            "SELECT retain_until_expiry
-             FROM vizor_send_proposal_locks
-             WHERE owner = ?1",
-            params![owner.as_bytes().as_slice()],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(retained);
-}
-
-#[test]
-fn immediate_migration_plan_ignores_zero_value_orchard_notes() {
-    let target_height = BlockHeight::from_u32(500);
-    let with_padding = immediate_migration_plan_for_values(
-        WalletNetwork::Regtest,
-        target_height,
-        [0, 100_000, 0, 200_000, 0],
-    )
-    .unwrap()
-    .unwrap();
-    let without_padding = immediate_migration_plan_for_values(
-        WalletNetwork::Regtest,
-        target_height,
-        [100_000, 200_000],
-    )
-    .unwrap()
-    .unwrap();
-
-    assert_eq!(with_padding, without_padding);
-    assert_eq!(with_padding.total_input_zatoshi, 300_000);
-    assert_eq!(with_padding.input_note_count, 2);
-    assert_eq!(
-        with_padding.migrated_zatoshi + with_padding.fee_zatoshi,
-        with_padding.total_input_zatoshi
-    );
-    assert!(
-        immediate_migration_plan_for_values(WalletNetwork::Regtest, target_height, [0, 0, 0],)
-            .unwrap()
-            .is_none()
-    );
-}
-
-#[test]
 fn migration_anchor_uses_latest_checkpoint_before_an_empty_bucket_boundary() {
     let checkpoints = [5_318, 5_450, 5_460, 5_500];
 
@@ -1044,38 +955,12 @@ fn deleting_account_discards_only_its_keystone_migration_requests() {
                 },
             );
     }
-    for (request_id, account_uuid) in [
-        ("delete-immediate-request", DELETED_ACCOUNT),
-        ("keep-immediate-request", KEPT_ACCOUNT),
-    ] {
-        keystone_immediate_migration_requests()
-            .lock()
-            .unwrap()
-            .insert(
-                request_id.to_string(),
-                StoredImmediateMigrationPczt {
-                    account_uuid: account_uuid.to_string(),
-                    network: WalletNetwork::Test,
-                    target_height: 0,
-                    message_id: format!("{request_id}-transaction"),
-                    state: KeystoneMigrationRequestState::ProofReady,
-                    proof_error: None,
-                    base_pczt: vec![],
-                    pczt_with_proofs: Some(vec![]),
-                    fee_zatoshi: 10_000,
-                    migrated_zatoshi: 90_000,
-                    input_lock: None,
-                },
-            );
-    }
-
     discard_keystone_migration_requests_for_account(DELETED_ACCOUNT, WalletNetwork::Test).unwrap();
 
     for request_id in [
         "delete-denomination-request",
         "delete-batch-request",
         "delete-single-request",
-        "delete-immediate-request",
     ] {
         assert!(keystone_migration_proof_status(request_id).is_err());
     }
@@ -1083,7 +968,6 @@ fn deleting_account_discards_only_its_keystone_migration_requests() {
         "keep-denomination-request",
         "keep-batch-request",
         "keep-single-request",
-        "keep-immediate-request",
     ] {
         assert!(keystone_migration_proof_status(request_id).is_ok());
         discard_keystone_migration_request(request_id).unwrap();

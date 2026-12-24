@@ -34,6 +34,7 @@ import 'package:zcash_wallet/src/core/widgets/mobile/mobile_radio_card.dart';
 import 'package:zcash_wallet/src/core/widgets/app_loading_icon.dart';
 import 'package:zcash_wallet/src/core/widgets/app_profile_picture.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/migration/models/mobile_ironwood_migration_attention_state.dart';
@@ -42,9 +43,6 @@ import 'package:zcash_wallet/src/features/migration/widgets/mobile/mobile_ironwo
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/migration/services/ironwood_migration_background_credential_store.dart';
 import 'package:zcash_wallet/src/features/migration/services/ironwood_migration_service.dart';
-import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
-import 'package:zcash_wallet/src/features/ledger/services/ledger_immediate_migration_service.dart';
-import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/keystone/services/keystone_qr_config.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_scanner_card.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -565,13 +563,6 @@ rust_sync.OrchardMigrationPrivatePlan _planWith({
 
 rust_sync.OrchardMigrationPrivatePlan get _plan => _planWith();
 
-final _immediatePlan = rust_sync.OrchardMigrationImmediatePlan(
-  totalInputZatoshi: BigInt.from(14_223_000_000),
-  feeZatoshi: BigInt.from(60_000),
-  migratedZatoshi: BigInt.from(14_222_940_000),
-  inputNoteCount: 12,
-);
-
 rust_sync.MigrationStatus _status({
   required String phase,
   String? activeRunId = 'run-1',
@@ -769,7 +760,6 @@ Widget _app({
   AppThemeData theme = AppThemeData.light,
   rust_sync.MigrationStatus? previewStatus,
   rust_sync.OrchardMigrationPrivatePlan? previewPlan,
-  rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan,
   MobileIronwoodMigrationPreviewSurface? previewSurface,
   bool? privateMigrationSupported,
   bool disableAnimations = true,
@@ -780,7 +770,6 @@ Widget _app({
       step: value,
       previewData: _data,
       previewPrivatePlan: previewPlan ?? _plan,
-      previewImmediatePlan: previewImmediatePlan ?? _immediatePlan,
       previewStatus: previewStatus,
       previewSurface: previewSurface,
       privateMigrationSupported: privateMigrationSupported,
@@ -794,7 +783,6 @@ Widget _app({
       MobileIronwoodMigrationStep.options => '/migration/options',
       MobileIronwoodMigrationStep.notifications =>
         '/migration/private/notifications',
-      MobileIronwoodMigrationStep.fastReview => '/migration/fast/review',
       MobileIronwoodMigrationStep.preparing => '/migration/private/preparing',
       MobileIronwoodMigrationStep.migrating => '/migration/private/status',
     },
@@ -817,8 +805,8 @@ Widget _app({
         builder: (_, _) => screen(MobileIronwoodMigrationStep.notifications),
       ),
       GoRoute(
-        path: '/migration/fast/review',
-        builder: (_, _) => screen(MobileIronwoodMigrationStep.fastReview),
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const Text('immediate review route'),
       ),
       GoRoute(
         path: '/migration/private/preparing',
@@ -872,8 +860,6 @@ Widget _productionApp({
   rust_sync.OrchardMigrationPrivatePlan? privatePlan,
   Future<rust_sync.OrchardMigrationPrivatePlan?>? privatePlanFuture,
   Future<rust_sync.OrchardMigrationPrivatePlan?> Function()? privatePlanLoader,
-  Future<rust_sync.OrchardMigrationImmediatePlan?> Function()?
-  immediatePlanLoader,
   SyncState? syncState,
   FakeSyncNotifier? syncNotifier,
   IronwoodMigrationCoordinator Function()? migrationCoordinator,
@@ -934,17 +920,8 @@ Widget _productionApp({
         ),
       ),
       GoRoute(
-        path: '/migration/fast/review',
-        builder: (_, _) => const MobileIronwoodMigrationFlowScreen(
-          step: MobileIronwoodMigrationStep.fastReview,
-        ),
-      ),
-      GoRoute(
-        path: '/migration/immediate/keystone/sign',
-        builder: (_, state) {
-          final plan = state.extra! as rust_sync.OrchardMigrationImmediatePlan;
-          return Text('keystone immediate sign route:${plan.migratedZatoshi}');
-        },
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const Text('immediate review route'),
       ),
       GoRoute(
         path: '/migration/complete',
@@ -1047,9 +1024,6 @@ Widget _productionApp({
             privatePlanLoader?.call() ??
             privatePlanFuture ??
             Future.value(privatePlan ?? _plan),
-      ),
-      ironwoodMigrationImmediatePlanProvider.overrideWith(
-        (ref) => immediatePlanLoader?.call() ?? Future.value(_immediatePlan),
       ),
       ironwoodMigrationRouteCtaProvider.overrideWith((ref) async {
         if (ctaLoader != null) return ctaLoader();
@@ -1157,8 +1131,6 @@ IronwoodMigrationService _migrationService({
   onStart,
   Future<rust_sync.IronwoodMigrationResult> Function(String accountUuid)?
   onContinue,
-  Future<rust_sync.IronwoodMigrationResult> Function(String accountUuid)?
-  onStartImmediate,
   Future<void> Function(String requestId)? onDiscardKeystoneRequest,
   Future<rust_sync.KeystoneMigrationProofStatus> Function(String requestId)?
   onProofStatus,
@@ -1211,9 +1183,6 @@ IronwoodMigrationService _migrationService({
     getPrivatePlan:
         ({required dbPath, required network, required accountUuid}) async =>
             await onGetPrivatePlan?.call() ?? _plan,
-    getImmediatePlan:
-        ({required dbPath, required network, required accountUuid}) async =>
-            _immediatePlan,
     secureStore: AppSecureStore.testing(storage: const FlutterSecureStorage()),
     getEndpoint: () => defaultRpcEndpointConfig('main'),
     getSessionPassword: () => 'test-password',
@@ -1252,20 +1221,6 @@ IronwoodMigrationService _migrationService({
           required approvedSchedule,
         }) =>
             onStart?.call(accountUuid, approvedSchedule) ??
-            Future.value(_migrationResult()),
-    startImmediateMigration:
-        ({
-          required dbPath,
-          required lightwalletdUrl,
-          required network,
-          required accountUuid,
-          required mnemonicBytes,
-          required approvedTotalInputZatoshi,
-          required approvedFeeZatoshi,
-          required approvedMigratedZatoshi,
-          required approvedInputNoteCount,
-        }) =>
-            onStartImmediate?.call(accountUuid) ??
             Future.value(_migrationResult()),
     prepareKeystoneDenominationMigration:
         ({
@@ -1349,117 +1304,6 @@ IronwoodMigrationService _migrationService({
     scheduleBackgroundMigration: () async => true,
   );
 }
-
-LedgerImmediateMigrationService _ledgerImmediateMigrationService({
-  required Future<List<LedgerVotingSignature>> signature,
-  Object? firstSigningError,
-  List<String>? discardedRequests,
-}) {
-  var signings = 0;
-  return LedgerImmediateMigrationService(
-    prepare: ({required accountUuid, required approvedPlan}) async {
-      return rust_sync.KeystoneMigrationSigningRequest(
-        requestId: 'ledger-immediate-request',
-        messages: [
-          rust_sync.KeystoneMigrationMessage(
-            id: 'ledger-immediate-message',
-            redactedPczt: Uint8List.fromList([1, 2, 3]),
-            expectedSignatureCount: 1,
-          ),
-        ],
-        signingBatchLimit: 1,
-      );
-    },
-    signPczt: (_, _) async {
-      if (signings++ == 0 && firstSigningError != null) throw firstSigningError;
-      return signature;
-    },
-    loadProofStatus: ({required requestId}) async {
-      return const rust_sync.KeystoneMigrationProofStatus(
-        readyCount: 1,
-        totalCount: 1,
-        isReady: true,
-        isFailed: false,
-      );
-    },
-    complete:
-        ({
-          required accountUuid,
-          required requestId,
-          required signedMessages,
-        }) async => _migrationResult(),
-    discard: ({required accountUuid, required requestId}) async {
-      discardedRequests?.add(requestId);
-    },
-  );
-}
-
-const _ledgerMigrationSignature = <int>[
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-];
 
 rust_sync.KeystoneMigrationSigningRequest _keystoneDenominationRequest() {
   return rust_sync.KeystoneMigrationSigningRequest(
@@ -1810,7 +1654,6 @@ void main() {
           _useMobileViewport(tester, size: const Size(375, 667));
           final release = Completer<void>();
           var calls = 0;
-          var planCalls = 0;
           var status = _status(
             phase: kIronwoodMigrationBroadcastScheduledPhase,
             canAbandon: true,
@@ -1840,10 +1683,6 @@ void main() {
               liveSchedule: true,
               statusLoader: () async => status,
               migrationCoordinator: () => coordinator,
-              immediatePlanLoader: () async {
-                planCalls++;
-                return _immediatePlan;
-              },
             ),
           );
           await tester.pumpAndSettle();
@@ -1859,13 +1698,6 @@ void main() {
                     ),
             ),
           );
-          final planSubscription = container.listen(
-            ironwoodMigrationImmediatePlanProvider,
-            (_, _) {},
-          );
-          addTearDown(planSubscription.close);
-          await container.read(ironwoodMigrationImmediatePlanProvider.future);
-          expect(planCalls, 1);
           await tester.tap(
             find.byKey(
               const ValueKey('mobile_ironwood_schedule_manage_button'),
@@ -1892,7 +1724,6 @@ void main() {
           await tester.tap(confirm);
           await tester.pumpAndSettle();
           expect(calls, 1);
-          expect(planCalls, 1);
           expect(
             find.byKey(const ValueKey('mobile_ironwood_manage_dialog')),
             findsOneWidget,
@@ -1920,10 +1751,9 @@ void main() {
             findsNothing,
           );
           expect(
-            find.text(fast ? 'Fast Migration' : 'home route'),
+            find.text(fast ? 'immediate review route' : 'home route'),
             findsOneWidget,
           );
-          expect(planCalls, fast ? 2 : 1);
           expect(calls, 1);
           expect(tester.takeException(), isNull);
         },
@@ -2078,7 +1908,7 @@ void main() {
           find.text('The migration could not be updated. Please try again.'),
           findsOneWidget,
         );
-        expect(find.text('Fast Migration'), findsNothing);
+        expect(find.text('immediate review route'), findsNothing);
         if (failStatusRead) {
           expect(
             tester
@@ -2099,7 +1929,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(calls, 2);
-        expect(find.text('Fast Migration'), findsOneWidget);
+        expect(find.text('immediate review route'), findsOneWidget);
       },
     );
   }
@@ -2390,11 +2220,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(find.text('Privacy trade-off'), findsOneWidget);
+    expect(find.text('immediate review route'), findsOneWidget);
   });
 
-  testWidgets('routes Keystone Immediate migration through mobile signing', (
+  testWidgets('offers Immediate migration to Keystone accounts', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -2423,26 +2252,7 @@ void main() {
       find.byKey(const ValueKey('mobile_ironwood_options_continue_button')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(
-      find.widgetWithText(AppButton, 'Consider another option'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('Consider choosing a Private Migration option.'),
-      findsOneWidget,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'keystone immediate sign route:${_immediatePlan.migratedZatoshi}',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('immediate review route'), findsOneWidget);
   });
 
   testWidgets('leaves migration choices before preparing the private plan', (
@@ -2661,7 +2471,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Review Migration Plan'), findsNothing);
+    expect(find.text('immediate review route'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
@@ -3423,7 +3233,7 @@ void main() {
 
     expect(requestCount, 1);
     expect(find.text('Preparing your migration'), findsOneWidget);
-    expect(find.text('Review Migration Plan'), findsNothing);
+    expect(find.text('immediate review route'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
@@ -3462,7 +3272,7 @@ void main() {
     await tester.tap(find.text('Continue without notifications'));
     await tester.pumpAndSettle();
     expect(find.text('Preparing your migration'), findsOneWidget);
-    expect(find.text('Review Migration Plan'), findsNothing);
+    expect(find.text('immediate review route'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
@@ -3547,59 +3357,6 @@ void main() {
     expect(settingsOpenCount, 1);
   });
 
-  testWidgets('keeps the fast review warning readable in dark mode', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.fastReview,
-        theme: AppThemeData.dark,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Fast Migration'), findsOneWidget);
-    expect(find.textContaining('/3'), findsNothing);
-    final warning = tester.widget<Text>(find.text('Privacy trade-off'));
-    expect(warning.style?.color, AppThemeData.dark.colors.text.inverse);
-    final card = tester.widget<DecoratedBox>(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_ironwood_fast_privacy_card')),
-        matching: find.byType(DecoratedBox),
-      ),
-    );
-    expect(
-      (card.decoration as BoxDecoration).color,
-      AppThemeData.dark.colors.background.inverse,
-    );
-    final privacyIcon = tester.widget<AppIcon>(
-      find.byKey(const ValueKey('mobile_ironwood_fast_privacy_icon')),
-    );
-    expect(privacyIcon.name, AppIcons.transparentBalance);
-    expect(privacyIcon.size, 20);
-    expect(
-      tester
-          .getSize(
-            find.byKey(const ValueKey('mobile_ironwood_fast_privacy_card')),
-          )
-          .height,
-      189,
-    );
-    expect(find.text('142.22 ZEC'), findsOneWidget);
-    expect(find.text('Migration complete in'), findsOneWidget);
-    expect(find.text('~4 mins'), findsOneWidget);
-    final continueButton = find.byKey(
-      const ValueKey('mobile_ironwood_immediate_broadcast_button'),
-    );
-    expect(tester.widget<AppButton>(continueButton).onPressed, isNotNull);
-    expect(
-      find.byKey(const ValueKey('mobile_ironwood_fast_acknowledgement')),
-      findsNothing,
-    );
-    expect(find.text('Continue anyway'), findsOneWidget);
-    expect(find.text('Authorise anyway'), findsNothing);
-  });
-
   testWidgets('Android shows Private disabled and selects Immediate', (
     tester,
   ) async {
@@ -3650,45 +3407,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Fast Migration'), findsOneWidget);
-    expect(find.text('Consider another option'), findsOneWidget);
-  });
-
-  testWidgets(
-    'shows the computed immediate completion estimate in production',
-    (tester) async {
-      await tester.pumpWidget(
-        _productionApp(
-          initialLocation: '/migration/fast/review',
-          migrationService: _migrationService(),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Migration complete in'), findsOneWidget);
-      expect(find.text('~4 mins'), findsOneWidget);
-      expect(find.text('A few minutes'), findsNothing);
-    },
-  );
-
-  testWidgets('shows the exact immediate plan amount at a rounding boundary', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.fastReview,
-        previewImmediatePlan: rust_sync.OrchardMigrationImmediatePlan(
-          totalInputZatoshi: BigInt.from(14_222_560_000),
-          feeZatoshi: BigInt.from(60_000),
-          migratedZatoshi: BigInt.from(14_222_500_000),
-          inputNoteCount: 12,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('142.22 ZEC'), findsOneWidget);
-    expect(find.text('142.23 ZEC'), findsNothing);
+    expect(find.text('immediate review route'), findsOneWidget);
   });
 
   testWidgets('keeps the syncing skeleton within a 320px mobile viewport', (
@@ -4036,7 +3755,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ironwood Migration'), findsOneWidget);
-    expect(find.text('Fast Migration'), findsNothing);
+    expect(find.text('immediate review route'), findsNothing);
   });
 
   testWidgets('retries an overdue migration when Needs input is tapped', (
@@ -4322,65 +4041,6 @@ void main() {
       find.byKey(const ValueKey('mobile_ironwood_keystone_qr')),
       findsOneWidget,
     );
-  });
-
-  testWidgets('reuses the mobile Keystone flow for Immediate migration', (
-    tester,
-  ) async {
-    _useMobileViewport(tester, size: const Size(393, 852));
-    final request = rust_sync.KeystoneMigrationSigningRequest(
-      requestId: 'immediate-preview-request',
-      messages: [
-        rust_sync.KeystoneMigrationMessage(
-          id: 'immediate-transaction',
-          redactedPczt: Uint8List.fromList([1]),
-          expectedSignatureCount: 1,
-        ),
-      ],
-      signingBatchLimit: 1,
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appBootstrapProvider.overrideWithValue(_bootstrap())],
-        child: AppTheme(
-          data: AppThemeData.dark,
-          child: MaterialApp(
-            localizationsDelegates: appLocalizationsDelegates,
-            home: MobileIronwoodMigrationKeystoneImmediateSignScreen(
-              approvedPlan: _immediatePlan,
-              previewRequest: request,
-              previewUrParts: const ['UR:ZCASH-SIGN-BATCH/IMMEDIATE'],
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    expect(find.text('Step 1/2'), findsOneWidget);
-    expect(find.text('Scan with Keystone'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('mobile_ironwood_keystone_qr')),
-      findsOneWidget,
-    );
-
-    final nextButton = find.byKey(
-      const ValueKey('mobile_ironwood_keystone_signing_next'),
-    );
-    await tester.ensureVisible(nextButton);
-    await tester.tap(nextButton);
-    await tester.pump();
-
-    expect(find.text('Step 2/2'), findsOneWidget);
-    expect(find.text('Confirm with Keystone'), findsOneWidget);
-    expect(
-      find.byKey(
-        const ValueKey('mobile_ironwood_keystone_signing_scan_target'),
-      ),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -8810,18 +8470,6 @@ void main() {
     expect(find.text('home route'), findsOneWidget);
   });
 
-  testWidgets('system back on the fast review returns to the options', (
-    tester,
-  ) async {
-    await tester.pumpWidget(_app(step: MobileIronwoodMigrationStep.fastReview));
-    await tester.pumpAndSettle();
-
-    await _simulateSystemBack(tester);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Choose How to Migrate'), findsOneWidget);
-  });
-
   testWidgets('system back is held while the migration options commit', (
     tester,
   ) async {
@@ -9012,96 +8660,15 @@ void main() {
     expect(find.text('home route'), findsOneWidget);
   });
 
-  testWidgets('immediate migration confirms submission before home', (
+  testWidgets('Ledger disables Private and offers Immediate migration', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      _productionApp(
-        initialLocation: '/migration/fast/review',
-        migrationService: _migrationService(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Migration submitted'), findsOneWidget);
-    expect(find.text('142.22 ZEC is on its way to Ironwood.'), findsOneWidget);
-    expect(find.text('home route'), findsNothing);
-    expect(find.text('Review Migration Plan'), findsNothing);
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_done_button')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('home route'), findsOneWidget);
-  });
-
-  testWidgets('Ledger Immediate migration asks an older app for an update', (
-    tester,
-  ) async {
-    final discarded = <String>[];
     await tester.pumpWidget(
       _productionApp(
         initialLocation: '/migration/options',
         hardware: true,
         hardwareSignerKind: HardwareSignerKind.ledger,
         migrationService: _migrationService(),
-        extraOverrides: [
-          ledgerImmediateMigrationServiceProvider.overrideWithValue(
-            _ledgerImmediateMigrationService(
-              signature: Future.value(const [
-                LedgerVotingSignature(
-                  pool: 0,
-                  actionIndex: 0,
-                  signature: _ledgerMigrationSignature,
-                ),
-              ]),
-              firstSigningError: StateError(ledgerAppUpdateRequiredError),
-              discardedRequests: discarded,
-            ),
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_options_continue_button')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
-    expect(find.text(ledgerAppUpdateRequiredError), findsOneWidget);
-    expect(discarded, ['ledger-immediate-request']);
-
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
-    expect(find.text('Migration submitted'), findsOneWidget);
-  });
-
-  testWidgets('Ledger disables Private and completes Immediate migration', (
-    tester,
-  ) async {
-    final signature = Completer<List<LedgerVotingSignature>>();
-    await tester.pumpWidget(
-      _productionApp(
-        initialLocation: '/migration/options',
-        hardware: true,
-        hardwareSignerKind: HardwareSignerKind.ledger,
-        migrationService: _migrationService(),
-        extraOverrides: [
-          ledgerImmediateMigrationServiceProvider.overrideWithValue(
-            _ledgerImmediateMigrationService(signature: signature.future),
-          ),
-        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -9111,167 +8678,7 @@ void main() {
       find.byKey(const ValueKey('mobile_ironwood_options_continue_button')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(find.widgetWithText(AppButton, 'Back'), findsOneWidget);
-    expect(
-      find.textContaining(
-        'Private migration is not available for Ledger accounts.',
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pump();
-    expect(
-      find.byKey(const ValueKey('mobile_ledger_immediate_migration_signing')),
-      findsOneWidget,
-    );
-    signature.complete(const [
-      LedgerVotingSignature(
-        pool: 0,
-        actionIndex: 0,
-        signature: _ledgerMigrationSignature,
-      ),
-    ]);
-    await tester.pumpAndSettle();
-    expect(find.text('Migration submitted'), findsOneWidget);
-  });
-
-  testWidgets('immediate migration keeps the broadcast result message', (
-    tester,
-  ) async {
-    const warning =
-        'Broadcast status is unknown. The transaction may already be on the '
-        'network, so do not retry.';
-    await tester.pumpWidget(
-      _productionApp(
-        initialLocation: '/migration/fast/review',
-        migrationService: _migrationService(
-          onStartImmediate: (_) async => rust_sync.IronwoodMigrationResult(
-            txids: 'txid',
-            status: 'pending_broadcast',
-            broadcastedCount: 0,
-            totalCount: 1,
-            message: warning,
-            feeZatoshi: BigInt.from(60_000),
-            migratedZatoshi: BigInt.from(14_222_940_000),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Migration submitted'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_submitted_notice')),
-      findsOneWidget,
-    );
-    // Rust's English stays behind "Show details" under the localized copy.
-    expect(
-      find.text(testL10n.migrationMobileFastSubmittedUnconfirmed),
-      findsOneWidget,
-    );
-    expect(find.textContaining(warning), findsNothing);
-    await tester.tap(find.text(testL10n.commonShowDetails));
-    await tester.pumpAndSettle();
-    expect(find.text(warning), findsOneWidget);
-  });
-
-  testWidgets('immediate migration holds the review while broadcasting', (
-    tester,
-  ) async {
-    final broadcast = Completer<rust_sync.IronwoodMigrationResult>();
-    await tester.pumpWidget(
-      _productionApp(
-        initialLocation: '/migration/fast/review',
-        migrationService: _migrationService(
-          onStartImmediate: (_) => broadcast.future,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(
-      find.byKey(const ValueKey('mobile_ironwood_immediate_broadcast_button')),
-    );
-    await tester.pump();
-
-    expect(find.text('Sending...'), findsOneWidget);
-    expect(find.text('Continue anyway'), findsNothing);
-    expect(
-      tester
-          .widget<AppButton>(
-            find.widgetWithText(AppButton, 'Consider another option'),
-          )
-          .onPressed,
-      isNull,
-    );
-    final backScope = tester.widget<PopScope>(
-      find.byKey(const ValueKey('mobile_ironwood_migration_back_scope')),
-    );
-    expect(backScope.canPop, isFalse);
-
-    await _simulateSystemBack(tester);
-    await tester.pump();
-
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(find.text('Choose How to Migrate'), findsNothing);
-
-    broadcast.complete(_migrationResult());
-    await tester.pumpAndSettle();
-
-    expect(find.text('Migration submitted'), findsOneWidget);
-  });
-
-  testWidgets('the immediate review shows the estimated fee', (tester) async {
-    await tester.pumpWidget(_app(step: MobileIronwoodMigrationStep.fastReview));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Fees (estimate)'), findsOneWidget);
-    expect(find.text('0.0006 ZEC'), findsOneWidget);
-    expect(find.text('142.22 ZEC'), findsOneWidget);
-  });
-
-  testWidgets('a failed immediate plan is retryable on the review', (
-    tester,
-  ) async {
-    var planCalls = 0;
-    await tester.pumpWidget(
-      _productionApp(
-        initialLocation: '/migration/fast/review',
-        migrationService: _migrationService(),
-        immediatePlanLoader: () {
-          planCalls += 1;
-          if (planCalls == 1) {
-            return Future.error(StateError('Immediate plan unavailable.'));
-          }
-          return Future.value(_immediatePlan);
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(planCalls, 1);
-    expect(find.text('Fees (estimate)'), findsOneWidget);
-    expect(find.text('Calculating…'), findsNWidgets(2));
-    final retryButton = find.byKey(
-      const ValueKey('mobile_ironwood_immediate_retry_plan_button'),
-    );
-    expect(retryButton, findsOneWidget);
-
-    await tester.tap(retryButton);
-    await tester.pumpAndSettle();
-
-    expect(planCalls, 2);
-    expect(retryButton, findsNothing);
-    expect(find.text('0.0006 ZEC'), findsOneWidget);
+    expect(find.text('immediate review route'), findsOneWidget);
   });
 
   testWidgets('cancelling the combined Keystone request discards it', (
@@ -9580,31 +8987,6 @@ void main() {
         find.textContaining('Your •••••• ZEC is currently in Orchard.'),
         findsOneWidget,
       );
-      _expectNoDoubledDenomination();
-    });
-
-    testWidgets('fast review masks the amount and keeps the fee', (
-      tester,
-    ) async {
-      _useMobileViewport(tester);
-      Widget harness(bool enabled) => _productionApp(
-        initialLocation: '/migration/fast/review',
-        migrationService: _migrationService(),
-        extraOverrides: [privacyMode(enabled)],
-      );
-
-      await tester.pumpWidget(harness(false));
-      await tester.pumpAndSettle();
-      expect(find.text('142.22 ZEC'), findsOneWidget);
-      expect(find.textContaining('your 142.22 ZEC and timing'), findsOneWidget);
-
-      await remount(tester, harness(true));
-      await tester.pumpAndSettle();
-      expect(find.text('Amount'), findsOneWidget);
-      expect(find.text('•••••• ZEC'), findsOneWidget);
-      expect(find.text('0.0006 ZEC'), findsOneWidget);
-      expect(find.textContaining('your •••••• ZEC and timing'), findsOneWidget);
-      expect(find.textContaining('142.2'), findsNothing);
       _expectNoDoubledDenomination();
     });
 

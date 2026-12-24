@@ -68,6 +68,7 @@ class PoolMigrationHarness {
   bool offered = true;
   BigInt? unmovable;
   bool privacyMode = false;
+  AppThemeData theme = AppThemeData.light;
 
   /// Thrown by the next plan read or proposal.
   Object? reviewError;
@@ -201,7 +202,7 @@ class PoolMigrationHarness {
           // The banner's pulse would keep a test from settling.
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: AppTheme(data: AppThemeData.light, child: child!),
+            child: AppTheme(data: theme, child: child!),
           ),
         ),
       ),

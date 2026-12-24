@@ -4280,10 +4280,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t continue migration. Try again.';
 
   @override
-  String get migrationErrorKeystonePrepare =>
-      'Couldn\'t prepare Keystone signing.';
-
-  @override
   String get migrationErrorLedgerExcluded =>
       'Ledger private migration is excluded because the current flow requires batched signing.';
 
@@ -4442,14 +4438,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationImmediateFees => 'Fees (estimate)';
 
   @override
-  String get migrationImmediateNoBalance =>
-      'No spendable Orchard balance is available for Immediate migration.';
-
-  @override
-  String get migrationImmediatePlanFailed =>
-      'Couldn\'t calculate the Immediate migration plan. Sync and try again.';
-
-  @override
   String get migrationImmediateRetryCalculation => 'Retry calculation';
 
   @override
@@ -4603,10 +4591,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scan this request with Keystone to sign the preparation transactions and migration batches together.';
 
   @override
-  String get migrationKeystoneQrBodyImmediate =>
-      'Scan the QR code with your Keystone wallet to confirm migration.';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       'Scan this request QR with Keystone. Keystone will show a new signed QR when it finishes.';
 
@@ -4620,10 +4604,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => 'Request QR';
-
-  @override
-  String get migrationKeystoneRequestUnusable =>
-      'This Keystone signing request can no longer be used. Prepare it again.';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4661,15 +4641,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => 'Scan Keystone signature';
-
-  @override
-  String get migrationKeystoneSignBatch => 'Sign Ironwood batch';
-
-  @override
-  String get migrationKeystoneSignMigration => 'Sign migration';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => 'Sign private split';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4731,36 +4702,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       'This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.';
-
-  @override
-  String get migrationLedgerBroadcast =>
-      'The migration transaction could not be broadcast.';
-
-  @override
-  String get migrationLedgerConnect =>
-      'Connect and unlock your Ledger, then open the Zcash app.';
-
-  @override
-  String get migrationLedgerFailed =>
-      'Ledger migration could not be completed.';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger migration failed';
-
-  @override
-  String get migrationLedgerPlanChanged =>
-      'The amount or fee changed. Return and review the updated plan.';
-
-  @override
-  String get migrationLedgerProofs =>
-      'Vizor could not finish preparing migration proofs.';
-
-  @override
-  String get migrationLedgerRejected =>
-      'The migration transaction was rejected on your Ledger.';
-
-  @override
-  String get migrationLedgerTitle => 'Migrate with Ledger';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4946,13 +4887,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your migration credentials need to be restored before continuing.';
 
   @override
-  String get migrationMobileFastPlanError =>
-      'Couldn\'t calculate the Immediate migration fee. Sync and try again.';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => 'Unavailable';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate =>
       'Consider choosing a Private Migration option.';
 
@@ -4966,15 +4900,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      'The network accepted this migration, but Vizor couldn\'t record it on this device. Sync will recover it.';
-
-  @override
   String get migrationMobileFastSubmittedTitle => 'Migration submitted';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      'Vizor couldn\'t confirm that the network received this migration. It may already be on the network, so don\'t start it again until sync shows the result.';
 
   @override
   String get migrationMobileFastTitle => 'Fast Migration';

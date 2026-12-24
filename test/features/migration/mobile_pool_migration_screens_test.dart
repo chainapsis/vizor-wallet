@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
@@ -237,6 +238,53 @@ void main() {
       );
       expect(find.text('Continue anyway'), findsOneWidget);
       await tester.tap(find.text('Consider another option'));
+      await tester.pumpAndSettle();
+      expect(harness.location, orchard.optionsRoute);
+    });
+
+    testWidgets('keeps the trade-off readable in the dark', (tester) async {
+      harness.theme = AppThemeData.dark;
+      await pump(tester, location: orchard.reviewRoute);
+      final colors = AppThemeData.dark.colors;
+      expect(
+        tester.widget<Text>(find.text('Privacy trade-off')).style?.color,
+        colors.text.inverse,
+      );
+      final card = find.byKey(
+        const ValueKey('mobile_ironwood_fast_privacy_card'),
+      );
+      expect(tester.getSize(card).height, 189);
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(of: card, matching: find.byType(DecoratedBox)),
+          )
+          .decoration;
+      expect((decoration as BoxDecoration).color, colors.background.inverse);
+    });
+
+    testWidgets('masks the amount and keeps the fee in privacy mode', (
+      tester,
+    ) async {
+      harness
+        ..privacyMode = true
+        ..plan = poolMigrationTestPlan([14222504000], crossing: orchard);
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('•••••• ZEC'), findsOneWidget);
+      expect(find.text('0.00004 ZEC'), findsOneWidget);
+      expect(find.textContaining('your •••••• ZEC and timing'), findsOneWidget);
+      expect(find.textContaining('142.2'), findsNothing);
+    });
+
+    testWidgets('shows the exact amount and how long it takes', (tester) async {
+      harness.plan = poolMigrationTestPlan([14222504000], crossing: orchard);
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('142.225 ZEC'), findsOneWidget);
+      expect(find.text('~4 mins'), findsOneWidget);
+    });
+
+    testWidgets('Back returns to the options', (tester) async {
+      await pump(tester, location: orchard.reviewRoute);
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(harness.location, orchard.optionsRoute);
     });

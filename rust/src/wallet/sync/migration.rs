@@ -5222,26 +5222,6 @@ pub(crate) fn retire_run_for_rebuild(
     reconcile_wallet_locks_for_run(db_path, network, run_id)
 }
 
-/// [`network_upgrade::holds_transaction`] at the later of the wallet's and
-/// the server's tip, for a transaction signed while the wallet kept syncing.
-pub(crate) fn network_upgrade_holds_transaction_at(
-    db_path: &str,
-    network: WalletNetwork,
-    signed_target_height: u32,
-    server_tip_height: u32,
-) -> Result<bool, String> {
-    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-    let chain_tip_height = wallet_tip(&conn)?
-        .unwrap_or(0)
-        .max(server_tip_height)
-        .max(signed_target_height.saturating_sub(1));
-    Ok(network_upgrade::holds_transaction(
-        &network,
-        signed_target_height,
-        chain_tip_height,
-    ))
-}
-
 /// [`network_upgrade::ensure_migration_can_start`] for the wallet's next
 /// block. A wallet that has not seen the chain has no target to hold yet.
 pub(crate) fn ensure_migration_can_start_at_wallet_tip(

@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_lib_zcash_wallet::api::{simple as simple_api, sync as sync_api, wallet as wallet_api};
+use rust_lib_zcash_wallet::api::{
+    pool_migration as pool_api, simple as simple_api, sync as sync_api, wallet as wallet_api,
+};
 
 const NETWORK: &str = "regtest";
 const MIGRATION_MNEMONIC: &str = "winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used";
@@ -402,14 +404,9 @@ fn an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it() {
     mine_to(nu7 - 12);
     sync(&early_db);
     let sent = migrate_immediately(&early_db, &early.account_uuid, MIGRATION_MNEMONIC)
-        .expect("an Immediate migration one block before the hold is sent");
+        .expect("an Immediate migration before the hold is sent");
     let txid = sent.txids.split(',').next().expect("immediate txid");
-    // ZIP 318 canonical expiry, past NU7: only the hold's lead keeps it minable.
-    let early_expiry = expiry_height(txid);
-    assert!(
-        early_expiry > nu7 && early_expiry % PRE_NU7_EXPIRY_MODULUS == 0,
-        "expiry {early_expiry}"
-    );
+    assert_eq!(expiry_height(txid), nu7 - 1, "it expires with its branch");
     mine(1);
     sync(&early_db);
     let migrated = balance(&early_db, &early.account_uuid);
@@ -419,6 +416,8 @@ fn an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it() {
         describe(&migrated)
     );
 
+    // A send is held from three blocks before the last one that can mine it.
+    mine_to(nu7 - 3);
     sync(&late_db);
     let before = balance(&late_db, &late.account_uuid);
     assert!(before.orchard > 0, "{}", describe(&before));
@@ -482,7 +481,7 @@ fn a_missed_immediate_migration_returns_its_inputs_after_the_upgrade() {
     let funded = orchard_total(&balance(&migrator_db, &migrator.account_uuid));
 
     let sent = migrate_immediately(&migrator_db, &migrator.account_uuid, MIGRATION_MNEMONIC)
-        .expect("an Immediate migration one block before the hold is sent");
+        .expect("an Immediate migration before the hold is sent");
     let txid = sent
         .txids
         .split(',')
@@ -524,24 +523,36 @@ fn migrate_immediately(
     db_path: &str,
     account_uuid: &str,
     mnemonic: &str,
-) -> Result<sync_api::IronwoodMigrationResult, String> {
-    let plan = sync_api::get_orchard_migration_immediate_plan(
+) -> Result<sync_api::ExecuteProposalResult, String> {
+    const CROSSING: &str = "orchard_to_ironwood";
+    const SEND_FLOW: &str = "nu7-immediate";
+    let [batch] = &pool_api::get_pool_migration_plan(
         db_path.to_string(),
         NETWORK.to_string(),
         account_uuid.to_string(),
-    )?
-    .ok_or_else(|| "no Immediate plan".to_string())?;
-    sync_api::migrate_orchard_to_ironwood_immediately(
+        CROSSING.to_string(),
+    )?[..] else {
+        return Err("one transaction expected".to_string());
+    };
+    let proposal = pool_api::propose_pool_migration_batch(
+        db_path.to_string(),
+        NETWORK.to_string(),
+        account_uuid.to_string(),
+        CROSSING.to_string(),
+        SEND_FLOW.to_string(),
+        batch.input_zatoshi,
+        batch.fee_zatoshi,
+    )?;
+    sync_api::execute_proposal(
         db_path.to_string(),
         lightwalletd_url(),
-        NETWORK.to_string(),
-        account_uuid.to_string(),
+        proposal.proposal_id,
+        SEND_FLOW.to_string(),
         mnemonic.as_bytes().to_vec(),
-        plan.total_input_zatoshi,
-        plan.fee_zatoshi,
-        plan.migrated_zatoshi,
-        plan.input_note_count,
+        None,
+        None,
     )
+    .map_err(|e| e.message)
 }
 
 fn describe(balance: &sync_api::WalletBalance) -> String {

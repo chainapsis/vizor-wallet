@@ -7,7 +7,6 @@ enum IronwoodMigrationFlowStep {
   whatToExpect,
   options,
   review,
-  immediateReview,
 }
 
 enum IronwoodMigrationReviewPreviewStage { review, analyzing }
@@ -120,25 +119,6 @@ final ironwoodMigrationPrivatePlanProvider =
       return ref
           .watch(ironwoodMigrationServiceProvider)
           .privatePlan(
-            network: request.network,
-            accountUuid: request.accountUuid,
-          );
-    });
-
-final ironwoodMigrationImmediatePlanProvider =
-    FutureProvider.autoDispose<rust_sync.OrchardMigrationImmediatePlan?>((
-      ref,
-    ) async {
-      final request = ref.watch(
-        ironwoodMigrationInputsProvider.select(
-          (inputs) => inputs.statusRequest,
-        ),
-      );
-      if (request == null) return null;
-
-      return ref
-          .watch(ironwoodMigrationServiceProvider)
-          .immediatePlan(
             network: request.network,
             accountUuid: request.accountUuid,
           );

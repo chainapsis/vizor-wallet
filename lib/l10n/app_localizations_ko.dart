@@ -4229,9 +4229,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '마‍이‍그‍레‍이‍션‍을 계‍속‍하‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get migrationErrorKeystonePrepare => 'Keystone 서‍명‍을 준‍비‍하‍지 못‍했‍어‍요.';
-
-  @override
   String get migrationErrorLedgerExcluded =>
       '이 방‍식‍은 일‍괄 서‍명‍이 필‍요‍해‍서 Ledger 비‍공‍개 마‍이‍그‍레‍이‍션‍은 지‍원‍하‍지 않‍아‍요.';
 
@@ -4390,14 +4387,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get migrationImmediateFees => '수‍수‍료(예‍상)';
 
   @override
-  String get migrationImmediateNoBalance =>
-      '즉‍시 마‍이‍그‍레‍이‍션‍에 사‍용‍할 수 있‍는 Orchard 잔‍액‍이 없‍어‍요.';
-
-  @override
-  String get migrationImmediatePlanFailed =>
-      '즉‍시 마‍이‍그‍레‍이‍션 계‍획‍을 계‍산‍하‍지 못‍했‍어‍요. 동‍기‍화‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
   String get migrationImmediateRetryCalculation => '계‍산 다‍시 시‍도';
 
   @override
@@ -4548,10 +4537,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Keystone‍으‍로 이 요‍청‍을 스‍캔‍해 준‍비 거‍래‍와 마‍이‍그‍레‍이‍션 묶‍음‍에 함‍께 서‍명‍하‍세‍요.';
 
   @override
-  String get migrationKeystoneQrBodyImmediate =>
-      'Keystone 지‍갑‍으‍로 QR 코‍드‍를 스‍캔‍해 마‍이‍그‍레‍이‍션‍을 확‍인‍하‍세‍요.';
-
-  @override
   String get migrationKeystoneQrBodyRound =>
       'Keystone‍으‍로 이 요‍청 QR‍을 스‍캔‍하‍세‍요. 완‍료‍되‍면 Keystone‍에 서‍명‍된 새 QR‍이 표‍시‍돼‍요.';
 
@@ -4565,10 +4550,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationKeystoneRequestQr => '요‍청 QR';
-
-  @override
-  String get migrationKeystoneRequestUnusable =>
-      '이 Keystone 서‍명 요‍청‍은 더 이‍상 사‍용‍할 수 없‍어‍요. 다‍시 준‍비‍하‍세‍요.';
 
   @override
   String migrationKeystoneRound(String current, String total) {
@@ -4604,15 +4585,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get migrationKeystoneScanSignature => 'Keystone 서‍명 스‍캔';
-
-  @override
-  String get migrationKeystoneSignBatch => 'Ironwood 묶‍음 서‍명';
-
-  @override
-  String get migrationKeystoneSignMigration => '마‍이‍그‍레‍이‍션 서‍명';
-
-  @override
-  String get migrationKeystoneSignPrivateSplit => '비‍공‍개 분‍할 서‍명';
 
   @override
   String migrationKeystoneSignsAll(String transactions) {
@@ -4672,34 +4644,6 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get migrationKeystoneWrongRound =>
       '이 서‍명‍된 QR‍은 다‍른 회‍차‍의 것‍이‍에‍요. 돌‍아‍가‍서 현‍재 요‍청‍을 Keystone‍으‍로 스‍캔‍한 뒤 새‍로 서‍명‍된 QR‍을 스‍캔‍하‍세‍요.';
-
-  @override
-  String get migrationLedgerBroadcast => '마‍이‍그‍레‍이‍션 거‍래‍를 전‍송‍하‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerConnect =>
-      'Ledger‍를 연‍결‍하‍고 잠‍금‍을 해‍제‍한 뒤 Zcash 앱‍을 여‍세‍요.';
-
-  @override
-  String get migrationLedgerFailed => 'Ledger 마‍이‍그‍레‍이‍션‍을 완‍료‍하‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerFailedTitle => 'Ledger 마‍이‍그‍레‍이‍션 실‍패';
-
-  @override
-  String get migrationLedgerPlanChanged =>
-      '금‍액‍이‍나 수‍수‍료‍가 바‍뀌‍었‍어‍요. 돌‍아‍가‍서 업‍데‍이‍트‍된 계‍획‍을 검‍토‍하‍세‍요.';
-
-  @override
-  String get migrationLedgerProofs =>
-      'Vizor‍가 마‍이‍그‍레‍이‍션 증‍명 준‍비‍를 마‍치‍지 못‍했‍어‍요.';
-
-  @override
-  String get migrationLedgerRejected =>
-      'Ledger‍에‍서 마‍이‍그‍레‍이‍션 거‍래‍가 거‍부‍되‍었‍어‍요.';
-
-  @override
-  String get migrationLedgerTitle => 'Ledger‍로 마‍이‍그‍레‍이‍션';
 
   @override
   String migrationLeftToTransfer(String amount) {
@@ -4880,13 +4824,6 @@ class AppLocalizationsKo extends AppLocalizations {
       '계‍속‍하‍기 전‍에 마‍이‍그‍레‍이‍션 자‍격 증‍명‍을 복‍원‍해‍야 해‍요.';
 
   @override
-  String get migrationMobileFastPlanError =>
-      '즉‍시 마‍이‍그‍레‍이‍션 수‍수‍료‍를 계‍산‍하‍지 못‍했‍어‍요. 동‍기‍화‍한 뒤 다‍시 시‍도‍해 주‍세‍요.';
-
-  @override
-  String get migrationMobileFastPlanUnavailable => '사‍용‍할 수 없‍음';
-
-  @override
   String get migrationMobileFastPrivacyConsiderPrivate =>
       '비‍공‍개 마‍이‍그‍레‍이‍션 옵‍션‍을 선‍택‍해 보‍세‍요.';
 
@@ -4900,15 +4837,7 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileFastSubmittedNotTracked =>
-      '네‍트‍워‍크‍가 이 마‍이‍그‍레‍이‍션‍을 받‍았‍지‍만 Vizor‍가 이 기‍기‍에 기‍록‍하‍지 못‍했‍어‍요. 동‍기‍화‍하‍면 복‍구‍돼‍요.';
-
-  @override
   String get migrationMobileFastSubmittedTitle => '마‍이‍그‍레‍이‍션‍을 제‍출‍했‍어‍요';
-
-  @override
-  String get migrationMobileFastSubmittedUnconfirmed =>
-      '네‍트‍워‍크‍가 이 마‍이‍그‍레‍이‍션‍을 받‍았‍는‍지 Vizor‍가 확‍인‍하‍지 못‍했‍어‍요. 이‍미 네‍트‍워‍크‍에 있‍을 수 있‍으‍니 동‍기‍화‍로 결‍과‍를 확‍인‍할 때‍까‍지 다‍시 시‍작‍하‍지 마‍세‍요.';
 
   @override
   String get migrationMobileFastTitle => '빠‍른 마‍이‍그‍레‍이‍션';

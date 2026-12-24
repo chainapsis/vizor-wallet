@@ -706,76 +706,6 @@ Future<IronwoodMigrationResult> migrateOrchardToIronwood({
   spacePreparationBroadcasts: spacePreparationBroadcasts,
 );
 
-/// User-attended Immediate migration. This directly spends Orchard notes into
-/// Ironwood and intentionally does not create a staged migration run.
-Future<IronwoodMigrationResult> migrateOrchardToIronwoodImmediately({
-  required String dbPath,
-  required String lightwalletdUrl,
-  required String network,
-  required String accountUuid,
-  required List<int> mnemonicBytes,
-  required BigInt approvedTotalInputZatoshi,
-  required BigInt approvedFeeZatoshi,
-  required BigInt approvedMigratedZatoshi,
-  required int approvedInputNoteCount,
-}) => RustLib.instance.api.crateApiSyncMigrateOrchardToIronwoodImmediately(
-  dbPath: dbPath,
-  lightwalletdUrl: lightwalletdUrl,
-  network: network,
-  accountUuid: accountUuid,
-  mnemonicBytes: mnemonicBytes,
-  approvedTotalInputZatoshi: approvedTotalInputZatoshi,
-  approvedFeeZatoshi: approvedFeeZatoshi,
-  approvedMigratedZatoshi: approvedMigratedZatoshi,
-  approvedInputNoteCount: approvedInputNoteCount,
-);
-
-Future<KeystoneMigrationSigningRequest> prepareOrchardMigrationImmediatePczt({
-  required String dbPath,
-  required String network,
-  required String accountUuid,
-  required BigInt approvedTotalInputZatoshi,
-  required BigInt approvedFeeZatoshi,
-  required BigInt approvedMigratedZatoshi,
-  required int approvedInputNoteCount,
-  required bool keystoneBatch,
-}) => RustLib.instance.api.crateApiSyncPrepareOrchardMigrationImmediatePczt(
-  dbPath: dbPath,
-  network: network,
-  accountUuid: accountUuid,
-  approvedTotalInputZatoshi: approvedTotalInputZatoshi,
-  approvedFeeZatoshi: approvedFeeZatoshi,
-  approvedMigratedZatoshi: approvedMigratedZatoshi,
-  approvedInputNoteCount: approvedInputNoteCount,
-  keystoneBatch: keystoneBatch,
-);
-
-Future<IronwoodMigrationResult> completeOrchardMigrationImmediatePczt({
-  required String dbPath,
-  required String lightwalletdUrl,
-  required String network,
-  required String accountUuid,
-  required String requestId,
-  required List<KeystoneSignedMigrationMessage> signedMessages,
-}) => RustLib.instance.api.crateApiSyncCompleteOrchardMigrationImmediatePczt(
-  dbPath: dbPath,
-  lightwalletdUrl: lightwalletdUrl,
-  network: network,
-  accountUuid: accountUuid,
-  requestId: requestId,
-  signedMessages: signedMessages,
-);
-
-Future<OrchardMigrationImmediatePlan?> getOrchardMigrationImmediatePlan({
-  required String dbPath,
-  required String network,
-  required String accountUuid,
-}) => RustLib.instance.api.crateApiSyncGetOrchardMigrationImmediatePlan(
-  dbPath: dbPath,
-  network: network,
-  accountUuid: accountUuid,
-);
-
 Future<void> retireUnbroadcastOrchardMigration({
   required String dbPath,
   required String lightwalletdUrl,
@@ -3593,37 +3523,6 @@ class NoteConsolidationStatus {
           estimatedTotalFeeZatoshi == other.estimatedTotalFeeZatoshi &&
           canConsolidate == other.canConsolidate &&
           poolName == other.poolName;
-}
-
-class OrchardMigrationImmediatePlan {
-  final BigInt totalInputZatoshi;
-  final BigInt feeZatoshi;
-  final BigInt migratedZatoshi;
-  final int inputNoteCount;
-
-  const OrchardMigrationImmediatePlan({
-    required this.totalInputZatoshi,
-    required this.feeZatoshi,
-    required this.migratedZatoshi,
-    required this.inputNoteCount,
-  });
-
-  @override
-  int get hashCode =>
-      totalInputZatoshi.hashCode ^
-      feeZatoshi.hashCode ^
-      migratedZatoshi.hashCode ^
-      inputNoteCount.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is OrchardMigrationImmediatePlan &&
-          runtimeType == other.runtimeType &&
-          totalInputZatoshi == other.totalInputZatoshi &&
-          feeZatoshi == other.feeZatoshi &&
-          migratedZatoshi == other.migratedZatoshi &&
-          inputNoteCount == other.inputNoteCount;
 }
 
 class OrchardMigrationPrivatePlan {

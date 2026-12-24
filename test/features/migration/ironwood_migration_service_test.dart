@@ -1922,7 +1922,7 @@ void main() {
     },
   );
 
-  for (final flow in ['private', 'immediate', 'next proof']) {
+  for (final flow in ['private', 'next proof']) {
     for (final interruption in [
       'lock and unlock',
       'revocation',
@@ -2000,35 +2000,11 @@ void main() {
                   signCalls++;
                   return _migrationResult();
                 },
-            startImmediateMigration:
-                ({
-                  required dbPath,
-                  required lightwalletdUrl,
-                  required network,
-                  required accountUuid,
-                  required mnemonicBytes,
-                  required approvedTotalInputZatoshi,
-                  required approvedFeeZatoshi,
-                  required approvedMigratedZatoshi,
-                  required approvedInputNoteCount,
-                }) async {
-                  signCalls++;
-                  return _migrationResult();
-                },
           );
           final operation = switch (flow) {
             'private' => service.startSoftwarePrivateMigration(
               accountUuid: 'account-1',
               approvedSchedule: const [],
-            ),
-            'immediate' => service.startSoftwareImmediateMigration(
-              accountUuid: 'account-1',
-              approvedPlan: rust_sync.OrchardMigrationImmediatePlan(
-                totalInputZatoshi: BigInt.from(100000),
-                feeZatoshi: BigInt.from(10000),
-                migratedZatoshi: BigInt.from(90000),
-                inputNoteCount: 1,
-              ),
             ),
             _ => service.continueSoftwarePrivateMigration(
               accountUuid: 'account-1',
@@ -3369,96 +3345,6 @@ void main() {
       expect(seenSchedule, approvedSchedule);
     },
   );
-
-  test('Keystone Immediate migration forwards plan and completion', () async {
-    final expectedRequest = _keystoneSigningRequest();
-    final expectedResult = _migrationResult();
-    BigInt? seenAmount;
-    BigInt? seenFee;
-    BigInt? seenMigrated;
-    int? seenNoteCount;
-    bool? seenKeystoneBatch;
-    String? completedRequestId;
-    final service = IronwoodMigrationService(
-      getWalletDbPath: () async => '/tmp/wallet.db',
-      getStatus: ({required dbPath, required network, required accountUuid}) {
-        return Future.value(_migrationStatus());
-      },
-      getPrivatePlan:
-          ({required dbPath, required network, required accountUuid}) {
-            return Future.value(null);
-          },
-      secureStore: AppSecureStore.testing(
-        storage: const FlutterSecureStorage(),
-      ),
-      getEndpoint: () => const RpcEndpointConfig(
-        networkName: 'test',
-        lightwalletdUrl: 'https://lwd.example:443',
-      ),
-      prepareKeystoneImmediateMigration:
-          ({
-            required dbPath,
-            required network,
-            required accountUuid,
-            required approvedTotalInputZatoshi,
-            required approvedFeeZatoshi,
-            required approvedMigratedZatoshi,
-            required approvedInputNoteCount,
-            required keystoneBatch,
-          }) async {
-            seenAmount = approvedTotalInputZatoshi;
-            seenFee = approvedFeeZatoshi;
-            seenMigrated = approvedMigratedZatoshi;
-            seenNoteCount = approvedInputNoteCount;
-            seenKeystoneBatch = keystoneBatch;
-            return expectedRequest;
-          },
-      completeKeystoneImmediateMigration:
-          ({
-            required dbPath,
-            required lightwalletdUrl,
-            required network,
-            required accountUuid,
-            required requestId,
-            required signedMessages,
-          }) async {
-            completedRequestId = requestId;
-            return expectedResult;
-          },
-    );
-    final plan = rust_sync.OrchardMigrationImmediatePlan(
-      totalInputZatoshi: BigInt.from(10_000_000),
-      feeZatoshi: BigInt.from(10_000),
-      migratedZatoshi: BigInt.from(9_990_000),
-      inputNoteCount: 2,
-    );
-
-    final request = await service.prepareKeystoneImmediateMigrationRequest(
-      accountUuid: 'account-1',
-      approvedPlan: plan,
-    );
-    final result = await service.completeKeystoneImmediateMigrationRequest(
-      accountUuid: 'account-1',
-      requestId: request.requestId,
-      signedMessages: const [],
-    );
-
-    expect(request, expectedRequest);
-    expect(result, expectedResult);
-    expect(seenAmount, plan.totalInputZatoshi);
-    expect(seenFee, plan.feeZatoshi);
-    expect(seenMigrated, plan.migratedZatoshi);
-    expect(seenNoteCount, 2);
-    expect(seenKeystoneBatch, isTrue);
-    expect(completedRequestId, expectedRequest.requestId);
-
-    await service.prepareLedgerImmediateMigrationRequest(
-      accountUuid: 'account-1',
-      approvedPlan: plan,
-    );
-    // Ledger needs every spend's alpha, which the batch view drops.
-    expect(seenKeystoneBatch, isFalse);
-  });
 
   test(
     'saved unstarted private draft recreates a missing mobile credential',

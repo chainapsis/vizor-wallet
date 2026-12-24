@@ -7,7 +7,7 @@ use sapling_crypto::{
     value::NoteValue,
     Rseed,
 };
-use secrecy::{ExposeSecret, SecretVec};
+use secrecy::SecretVec;
 use transparent::address::TransparentAddress;
 use zcash_client_backend::{
     data_api::{

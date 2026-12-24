@@ -7190,12 +7190,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t continue migration. Try again.'**
   String get migrationErrorContinue;
 
-  /// [security] Error shown when the transaction could not be prepared for signing on Keystone.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t prepare Keystone signing.'**
-  String get migrationErrorKeystonePrepare;
-
   /// Error shown when a Ledger account tries the private migration, which needs batched signing the Ledger flow does not support.
   ///
   /// In en, this message translates to:
@@ -7428,18 +7422,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fees (estimate)'**
   String get migrationImmediateFees;
-
-  /// Message shown when there is no spendable Orchard balance to move with the one-step migration.
-  ///
-  /// In en, this message translates to:
-  /// **'No spendable Orchard balance is available for Immediate migration.'**
-  String get migrationImmediateNoBalance;
-
-  /// Error shown when the plan for the one-step ("Immediate") migration could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration plan. Sync and try again.'**
-  String get migrationImmediatePlanFailed;
 
   /// Button that recalculates the one-step migration plan after a failure.
   ///
@@ -7681,12 +7663,6 @@ abstract class AppLocalizations {
   /// **'Scan this request with Keystone to sign the preparation transactions and migration batches together.'**
   String get migrationKeystoneQrBodyCombined;
 
-  /// [security] Instruction under the request QR: scan it with Keystone to confirm the migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan the QR code with your Keystone wallet to confirm migration.'**
-  String get migrationKeystoneQrBodyImmediate;
-
   /// [security] Instruction under the request QR: after signing, Keystone shows a new signed QR code.
   ///
   /// In en, this message translates to:
@@ -7710,12 +7686,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Request QR'**
   String get migrationKeystoneRequestQr;
-
-  /// [security] Error: the Keystone signing request is no longer valid and must be prepared again.
-  ///
-  /// In en, this message translates to:
-  /// **'This Keystone signing request can no longer be used. Prepare it again.'**
-  String get migrationKeystoneRequestUnusable;
 
   /// Label showing which signing round (QR) is on screen, for example "Round 1 of 3".
   ///
@@ -7764,24 +7734,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan Keystone signature'**
   String get migrationKeystoneScanSignature;
-
-  /// [security] Title of the Keystone signing step that signs one batch of Ironwood migration transfers.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign Ironwood batch'**
-  String get migrationKeystoneSignBatch;
-
-  /// [security] Title of the Keystone signing step that signs the whole migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign migration'**
-  String get migrationKeystoneSignMigration;
-
-  /// [security] Title of the Keystone signing step that signs the note-splitting transactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign private split'**
-  String get migrationKeystoneSignPrivateSplit;
 
   /// Label under the request QR: it signs all the listed transactions; {transactions} is a count such as "3 transactions".
   ///
@@ -7854,54 +7806,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.'**
   String get migrationKeystoneWrongRound;
-
-  /// Error shown when the signed migration transaction could not be sent to the network.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction could not be broadcast.'**
-  String get migrationLedgerBroadcast;
-
-  /// [security] Error shown when the Ledger is not reachable; asks the user to connect, unlock and open the Zcash app.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect and unlock your Ledger, then open the Zcash app.'**
-  String get migrationLedgerConnect;
-
-  /// Error shown when the migration with a Ledger failed for an unknown reason.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration could not be completed.'**
-  String get migrationLedgerFailed;
-
-  /// Title of the Ledger signing dialog after the migration failed.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration failed'**
-  String get migrationLedgerFailedTitle;
-
-  /// Error shown when the migration amount or fee changed while the Ledger was signing.
-  ///
-  /// In en, this message translates to:
-  /// **'The amount or fee changed. Return and review the updated plan.'**
-  String get migrationLedgerPlanChanged;
-
-  /// Error shown when the local proofs for the Ledger migration could not be prepared.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor could not finish preparing migration proofs.'**
-  String get migrationLedgerProofs;
-
-  /// [security] Error shown when the user rejected the migration transaction on the Ledger device.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction was rejected on your Ledger.'**
-  String get migrationLedgerRejected;
-
-  /// Title of the mobile screen where the migration is signed with a Ledger.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrate with Ledger'**
-  String get migrationLedgerTitle;
 
   /// Line on the legacy migration screen; {amount} is a ZEC amount, possibly starting with "~".
   ///
@@ -8173,18 +8077,6 @@ abstract class AppLocalizations {
   /// **'Your migration credentials need to be restored before continuing.'**
   String get migrationMobileCredentialsRestore;
 
-  /// Error under the Immediate migration review when the plan or fee could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration fee. Sync and try again.'**
-  String get migrationMobileFastPlanError;
-
-  /// Placeholder value of the amount and fee rows on the Immediate migration review when no plan could be made.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get migrationMobileFastPlanUnavailable;
-
   /// Last sentence of the privacy warning card suggesting the Private migration option.
   ///
   /// In en, this message translates to:
@@ -8203,23 +8095,11 @@ abstract class AppLocalizations {
   /// **'{amount} is on its way to Ironwood.'**
   String migrationMobileFastSubmittedBody(String amount);
 
-  /// Warning on the Immediate migration success screen when the network accepted the transaction but storing it on the device failed. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'The network accepted this migration, but Vizor couldn\'t record it on this device. Sync will recover it.'**
-  String get migrationMobileFastSubmittedNotTracked;
-
   /// Heading of the success screen after the Immediate migration was broadcast.
   ///
   /// In en, this message translates to:
   /// **'Migration submitted'**
   String get migrationMobileFastSubmittedTitle;
-
-  /// Warning on the Immediate migration success screen when the broadcast response was lost, so the transaction may or may not be on the network. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor couldn\'t confirm that the network received this migration. It may already be on the network, so don\'t start it again until sync shows the result.'**
-  String get migrationMobileFastSubmittedUnconfirmed;
 
   /// Title-case top bar title of the mobile Immediate (fast) migration success screen.
   ///

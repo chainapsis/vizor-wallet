@@ -11538,35 +11538,6 @@ fn a_saved_schedule_without_a_spacing_was_drawn_at_one_block() {
 }
 
 #[test]
-fn an_upgrade_hold_check_uses_the_later_of_the_wallet_and_server_tips() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("wallet.db");
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    ensure_schema(&conn).unwrap();
-    let wallet_tip = TEST_NU7_ACTIVATION_HEIGHT - 20;
-    conn.execute_batch(&format!(
-        "CREATE TABLE scan_queue (block_range_end INTEGER NOT NULL);
-         INSERT INTO scan_queue (block_range_end) VALUES ({});",
-        wallet_tip + 1
-    ))
-    .unwrap();
-    drop(conn);
-    let held = |server_tip: u32| {
-        network_upgrade_holds_transaction_at(
-            &db_path.to_string_lossy(),
-            WalletNetwork::Test,
-            wallet_tip + 1,
-            server_tip,
-        )
-        .unwrap()
-    };
-
-    assert!(!held(wallet_tip - 5));
-    // Signing outlasted the wallet's last sync and the server is in the hold.
-    assert!(held(TEST_NU7_ACTIVATION_HEIGHT - 5));
-}
-
-#[test]
 fn a_draft_saved_before_the_upgrade_takes_the_schedule_approved_after_it() {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir.path().join("wallet.db");

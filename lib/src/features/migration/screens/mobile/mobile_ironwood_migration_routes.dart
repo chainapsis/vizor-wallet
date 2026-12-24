@@ -5,7 +5,6 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
     required this.step,
     this.previewData,
     this.previewPrivatePlan,
-    this.previewImmediatePlan,
     this.previewStatus,
     this.previewParts,
     this.previewSurface,
@@ -16,7 +15,6 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
   final MobileIronwoodMigrationStep step;
   final IronwoodMigrationFlowData? previewData;
   final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final rust_sync.MigrationStatus? previewStatus;
   final List<MobileIronwoodMigrationPartPresentation>? previewParts;
   final MobileIronwoodMigrationPreviewSurface? previewSurface;
@@ -38,7 +36,6 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
         data: preview,
         previewMode: true,
         previewPrivatePlan: previewPrivatePlan,
-        previewImmediatePlan: previewImmediatePlan,
         previewParts: previewParts,
         privateMigrationSupported: privateMigrationSupported,
         status: previewStatus,
@@ -52,7 +49,6 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
       data: data,
       previewMode: false,
       previewPrivatePlan: previewPrivatePlan,
-      previewImmediatePlan: previewImmediatePlan,
       previewParts: previewParts,
       privateMigrationSupported: privateMigrationSupported,
       status: null,
@@ -66,7 +62,6 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
     required this.data,
     required this.previewMode,
     required this.previewPrivatePlan,
-    required this.previewImmediatePlan,
     required this.previewParts,
     required this.privateMigrationSupported,
     this.status,
@@ -76,7 +71,6 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
   final IronwoodMigrationFlowData data;
   final bool previewMode;
   final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final List<MobileIronwoodMigrationPartPresentation>? previewParts;
   final bool? privateMigrationSupported;
   final rust_sync.MigrationStatus? status;
@@ -128,11 +122,6 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
         _MobileMigrationNotificationPermissionScreen(
           privatePlan: previewPrivatePlan,
         ),
-      MobileIronwoodMigrationStep.fastReview => _MobileMigrationFastReview(
-        data: data,
-        privacyModeEnabled: privacyModeEnabled,
-        previewPlan: previewImmediatePlan,
-      ),
       MobileIronwoodMigrationStep.preparing => _MobileMigrationPreparing(
         data: data,
         status: status,
