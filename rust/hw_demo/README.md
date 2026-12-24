@@ -33,7 +33,9 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The whole flow with a ForgeBox ran on an iPhone on 2026-12-22, with firmware `3b95bb240` and the `HWKS` version 5 build that matched it: pairing, the key switch, a 2x2 payment and a 5x5 payment. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
+The whole flow with a ForgeBox ran on an iPhone on 2026-12-23, with firmware `19bcbd604`: pairing, the key switch, two 2x2 payments, one of which spent the late note, and a 5x5 payment. The key switch validity proof took 304 ms to make and 32 ms to verify, the 2x2 payment proofs 816 and 911 ms, and 233 and 216 ms, and the 5x5 one 1.03 s and 270 ms.
+
+The comparison with a Mac is from the run before, on 2026-12-22 with firmware `3b95bb240` and the older Hinoki. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
 | Step | iPhone, 1 thread | iPhone, all cores | Mac, 1 thread | Mac, 6 threads | Mac, all 28 cores |
 | --- | --- | --- | --- | --- | --- |
@@ -47,7 +49,7 @@ The phone's times are single runs, and its payment times are the hardware wallet
 
 These are release builds. The Mac's times are from the headless test on the idle machine at each thread count (`RAYON_NUM_THREADS`). The app uses every core. The build isn't the reason for the gap, since the Mac test takes the same time built for the iPhone's default chip target. The times leave out compiling a statement the first time the app needs it, which the What's real dialog shows.
 
-With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, which should be 5 a second, and frames read over frames shown is the share the camera caught.
+With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, which the firmware sets to 5 a second and the 2026-12-23 run measured at 2.6, and frames read over frames shown is the share the camera caught.
 
 ## JoinSplit sizes
 
@@ -90,20 +92,22 @@ The firmware runs on a ForgeBox, the Keystone 3 open hardware, as a debug cypher
 - **Key switch proof.** The device refuses a key switch that doesn't register its own key commitment `C`. It derives `C`'s opening from its own `sk`, synthesizes the statement's witness with the same circuit code the wallet runs, and proves it with Hinoki's low-memory prover from the Hinoki crate's `device-prover` feature. The firmware's `rust/apps/zcash_hw_key_prover` crate only supplies the device's side: its random number generator, memory for the image cache and two Thumb multiply routines. The wallet verifies the proof with `KeySwitchAuthKey`, so both sides use one key, pinned by its digest. Each proof's randomness comes from the device's random number generator, and the proof fails if that gives none.
 - **Prover key.** The key (267 KB compressed) and its schedule frames (170 KB) ship in orchard behind its `key-switch-device` feature, so they're built into the firmware image and its signature covers them. orchard checks them against the pinned key digest, and its own test proves with them and verifies with `KeySwitchAuthKey`, so a stale key fails orchard's CI rather than a device. The same test writes both files again when it runs with `ORCHARD_CIRCUIT_TEST_GENERATE_NEW_PROOF` set.
 
-On 2026-12-22 the whole flow ran on a ForgeBox with firmware `3b95bb240` and an iPhone: pairing, the key switch, a 2x2 payment and a 5x5 payment. The node accepted every transaction. An earlier run on `cfb5419ee` also spent the late note. Measured on the newer run, except where the table says otherwise:
+On 2026-12-23 the whole flow ran on a ForgeBox with firmware `19bcbd604` and an iPhone: pairing, the key switch, two 2x2 payments, one of which spent the late note, and a 5x5 payment. The node accepted every transaction. Measured on the newer run, except where the table says otherwise:
 
 | Step | Time |
 | --- | --- |
-| First unlock after flashing: build and store the key record | 10.1 s, 6.6 s of it building the W375 key |
-| Each later unlock: read the record and check its MAC (`cfb5419ee`) | 3.2 s: 1.4 s reading the seed, 1.8 s opening the record |
+| First unlock with no key record: build and store it (`3b95bb240`) | 10.1 s, 6.6 s of it building the W375 key |
+| Each later unlock: read the record and check its MAC | 3.1 s: 1.4 s reading the seed, 1.7 s opening the record |
 | Pairing reply, restoring the key included | 1.8 s |
-| Key switch proof | 93.6 s: 1.6 s loading the key from flash, 7.5 s witness synthesis, 84.5 s proving |
-| Key switch, from showing the request to the reply's first frame | 4 min 22 s |
-| Scanning the key switch reply, the 60 KB proof | 4 min 27 s, reading 666 frames of at least 300. Earlier runs took from 2 min 23 s to 4 min 31 s |
-| Signing a payment, restoring the key included | 5.1 s for 2x2, 6.5 s for 5x5. `cfb5419ee` took 5.7 s and 8.1 to 8.3 s |
-| A payment, from showing the request to the reply scanned | 58 s for 2x2, 1 min 7 s for 5x5 |
+| Key switch proof | 91.8 s: 1.7 s loading the key from flash, 7.5 s witness synthesis, 82.7 s proving. `3b95bb240`, with the older Hinoki, took 93.6 s |
+| Key switch, from showing the request to the reply's first frame | 2 min 11 s |
+| Scanning the key switch reply, the 60 KB proof | 2 min 11 s, reading all 337 frames shown, of at least 297. Earlier runs took from 2 min 23 s to 4 min 31 s |
+| Scanning a payment reply, of at least 46 frames | 23 s for 60 frames shown and 30 s for 79 at 2x2, 34 s for 89 at 5x5, where the phone missed 28 |
+| Each reply frame on the Keystone's screen | 0.39 s in every scan, so 2.6 frames a second |
+| Signing a payment, restoring the key included | 5.2 to 5.4 s for 2x2, 6.6 s for 5x5 |
+| A payment, from showing the request to the reply scanned | 50 s for the first 2x2, 1 min 6 s for 5x5 |
 
-The prover used 34 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.85 MB free at its lowest.
+The prover used 25 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.88 MB free at its lowest.
 
 Earlier runs, on the same device:
 
