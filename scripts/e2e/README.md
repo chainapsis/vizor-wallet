@@ -114,8 +114,17 @@ separately from app builds and per-case timings. The kernel is deleted on exit.
 See `desktop-driver-build.log` for compilation errors and each phase's wallet
 log for app and driver output. The launcher redacts URLs in those streams.
 
-iOS Simulator retains `flutter drive --no-pub --use-application-binary`. Linux
-has no registered Flutter scenarios or build target in this runner.
+Linux has no registered Flutter scenarios or build target in this runner.
+
+### iOS Simulator prebuilds
+
+For both iOS profiles the runner passes `ios/Flutter/E2ESimulator.xcconfig`
+only to `flutter build ios --simulator --debug`. The generic simulator
+destination can build two Rust libraries even with `ONLY_ACTIVE_ARCH=YES`.
+The config selects the Mac's native architecture for Runner and its Pods.
+The host architecture and the config are part of the iOS cache key.
+An explicit `XCODE_XCCONFIG_FILE` takes precedence. The runner still uses
+`flutter drive --no-pub --use-application-binary` to launch the cached app.
 
 ### Flutter step timings on macOS
 

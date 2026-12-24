@@ -216,6 +216,36 @@ class RunnerHelpersTest(unittest.TestCase):
                 )
             )
 
+    def test_native_arch_override_is_scoped_to_ios_prebuilds(self):
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(os.environ))
+            os.environ.pop("XCODE_XCCONFIG_FILE", None)
+            stack.enter_context(patch.object(runner, "compute_source_fingerprint", return_value="source"))
+            stack.enter_context(patch.object(runner, "read_sccache_stats", return_value={}))
+            stack.enter_context(patch.object(runner, "publish_bundle"))
+            build = stack.enter_context(patch.object(runner, "run_logged_command", return_value=(1.0, "")))
+
+            def build_env(platform, profile="default"):
+                runner.build_prebuilt_app(
+                    platform=platform, ports=LanePorts.for_lane(0), bundle_id="test",
+                    build_profile=profile, quiet=True, force_build=True, skip_build=False,
+                    log_dir=runner.ROOT,
+                )
+                return build.call_args.kwargs["env"]
+
+            for profile in ("default", "no_lwd_override"):
+                env = build_env("ios", profile)
+                self.assertIn("--simulator", build.call_args.args[0])
+                self.assertIn("--dart-define=VIZOR_FORM_FACTOR=mobile", build.call_args.args[0])
+                path = Path(env["XCODE_XCCONFIG_FILE"])
+                self.assertEqual(path, runner.ROOT / "ios/Flutter/E2ESimulator.xcconfig")
+                self.assertIn("ARCHS[sdk=iphonesimulator*][config=Debug] = $(NATIVE_ARCH_ACTUAL)",
+                              path.read_text())
+            self.assertNotIn("XCODE_XCCONFIG_FILE", os.environ)
+            self.assertNotIn("XCODE_XCCONFIG_FILE", build_env("macos"))
+            os.environ["XCODE_XCCONFIG_FILE"] = "/custom.xcconfig"
+            self.assertEqual(build_env("ios")["XCODE_XCCONFIG_FILE"], "/custom.xcconfig")
+
     def test_proxy_rejects_preset_and_fallback_scenarios(self) -> None:
         validate_proxy_eligibility("flutter.macos.multi-account-send")
         validate_proxy_eligibility("flutter.macos.import-sync")
@@ -279,7 +309,8 @@ class RunnerHelpersTest(unittest.TestCase):
             dart_file.write_text("void main() { print('changed'); }\n")
             fp3 = compute_source_fingerprint(root)
             self.assertNotEqual(fp1, fp3)
-            for path in ("ios/Podfile", "macos/Podfile", "rust_builder/cargokit/build.dart",
+            for path in ("ios/Podfile", "ios/Flutter/E2ESimulator.xcconfig", "macos/Podfile",
+                         "rust_builder/cargokit/build.dart",
                          "assets/sample.webp", "pubspec.yaml", "pubspec.lock",
                          "shaders/liquid_metal.frag", "shaders/vault_orb.frag",
                          ".cargo/config.toml", "rust/cargokit.yaml"):
@@ -318,6 +349,17 @@ class RunnerHelpersTest(unittest.TestCase):
                 with patch.dict(os.environ, {other_target: "changed", "CARGO_BUILD_JOBS": "8",
                                              "VIZOR_E2E_LWD_PORT": "23456", "CARGO_TARGET_DIR": "/tmp/build"}):
                     self.assertEqual(before, compute_source_fingerprint(root, platform))
+
+            config = root / "custom.xcconfig"
+            ios = compute_source_fingerprint(root, "ios")
+            macos = compute_source_fingerprint(root, "macos")
+            with patch.dict(os.environ, {"XCODE_XCCONFIG_FILE": str(config)}):
+                config.write_text("ARCHS = arm64\n")
+                arm = compute_source_fingerprint(root, "ios")
+                self.assertNotEqual(ios, arm)
+                config.write_text("ARCHS = x86_64\n")
+                self.assertNotEqual(arm, compute_source_fingerprint(root, "ios"))
+                self.assertEqual(macos, compute_source_fingerprint(root, "macos"))
 
     def test_sdk_identity_uses_cargokit_toolchain_and_target_sdk(self):
         flutter = json.dumps(dict(flutterVersion="f", frameworkRevision="r",

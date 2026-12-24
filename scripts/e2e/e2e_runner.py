@@ -413,7 +413,12 @@ def build_prebuilt_app(
             "build_key": build_key[:12],
         }
 
+    build_env = _base_env(quiet)
     if platform == "ios":
+        # Scope the generic simulator build to the native slice for Runner and Pods.
+        # Keep explicit Xcode overrides supplied by the caller.
+        if not build_env.get("XCODE_XCCONFIG_FILE"):
+            build_env["XCODE_XCCONFIG_FILE"] = str(ROOT / "ios/Flutter/E2ESimulator.xcconfig")
         cmd = [
             *_quiet_prefix(quiet),
             "fvm",
@@ -443,7 +448,7 @@ def build_prebuilt_app(
     elapsed, output = run_logged_command(
         cmd,
         log_path,
-        env=_base_env(quiet),
+        env=build_env,
         timeout=1800,
     )
     scc_after = read_sccache_stats()

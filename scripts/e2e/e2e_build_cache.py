@@ -69,11 +69,16 @@ def compute_source_fingerprint(root: Path, platform: str = "macos") -> str:
     ]
     try:
         tools = sdk_identity(root, platform)
+        settings = native_build_environment(platform)
+        if platform == "ios" and (override := os.getenv("XCODE_XCCONFIG_FILE")):
+            # External overrides can change in place outside the tracked iOS tree.
+            settings["XCODE_XCCONFIG_FILE"] = override
+            settings["xcconfigDigest"] = hashlib.sha256((root / override).read_bytes()).hexdigest()
     except (OSError, subprocess.SubprocessError) as exc:
         # A first build can install missing tools. Never reuse an unverified app.
-        print(f"[prebuilt] cannot verify build tools, disabling reuse: {exc}", file=sys.stderr)
+        print(f"[prebuilt] cannot verify build inputs, disabling reuse: {exc}", file=sys.stderr)
         return f"unverified-{time.time_ns()}"
-    inputs = {"tools": tools, "environment": native_build_environment(platform)}
+    inputs = {"tools": tools, "environment": settings}
     h = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
 
     def git(*args):
