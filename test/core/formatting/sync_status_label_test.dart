@@ -61,6 +61,10 @@ void main() {
         SyncStatusKind.checkingBalance,
       );
       expect(
+        label(swap: rust_sync.PaymentCheck.filterBehind).kind,
+        SyncStatusKind.checkingBalance,
+      );
+      expect(
         label(swap: rust_sync.PaymentCheck.filterRefresh).kind,
         SyncStatusKind.checkingBalance,
       );

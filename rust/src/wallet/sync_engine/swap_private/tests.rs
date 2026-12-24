@@ -2513,19 +2513,16 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
     let mut chain = Chain::new();
     let mut wallet = Wallet::new(4, activation());
     let account = wallet.account().clone();
+    use crate::api::sync::PaymentCheck::{Checking, FilterBehind, FilterLag, FilterRefresh};
     let read = |wallet: &Wallet| {
-        let (_, pending) = crate::wallet::sync::get_wallet_balance_with_pending(
-            &wallet.path,
-            NETWORK,
-            &account.uuid,
-        )
-        .unwrap();
-        (pending.swap_checking, pending.swap_failed)
+        crate::api::sync::get_balance(wallet.path.clone(), "main".into(), account.uuid.clone())
+            .unwrap()
+            .swap_check
     };
     chain.mine(4);
     wallet.scan(&chain);
     wallet.recover(&Service::at_tip(&chain)).unwrap();
-    assert_eq!(read(&wallet), (false, false));
+    assert_eq!(read(&wallet), None);
 
     // Keep only the use marker from the initial recovery.
     wallet.in_use = false;
@@ -2538,22 +2535,22 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
     wallet.scan(&chain);
     let unchanged = lagging(&chain, 2);
     wallet.step(&unchanged).unwrap();
-    assert_eq!(read(&wallet), (false, false), "two behind");
+    assert_eq!(read(&wallet), Some(FilterLag), "two behind");
 
     chain.mine(1);
     wallet.scan(&chain);
     wallet.step(&unchanged).unwrap();
-    assert_eq!(read(&wallet), (false, false), "three without progress");
+    assert_eq!(read(&wallet), Some(FilterLag), "three without progress");
 
     chain.mine(1);
     wallet.scan(&chain);
     assert_eq!(
         read(&wallet),
-        (false, false),
+        Some(FilterRefresh),
         "refreshing the last good read"
     );
     wallet.step(&unchanged).unwrap();
-    assert_eq!(read(&wallet), (true, false), "four without progress");
+    assert_eq!(read(&wallet), Some(FilterBehind), "four without progress");
     assert!(!status(&wallet).round_due);
 
     for lag in 4..=5 {
@@ -2561,27 +2558,38 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
         wallet.scan(&chain);
         let advancing = lagging(&chain, lag);
         wallet.step(&advancing).unwrap();
-        assert_eq!(read(&wallet), (false, false), "advanced, lag {lag}");
+        assert_eq!(read(&wallet), Some(FilterLag), "advanced, lag {lag}");
         wallet.step(&advancing).unwrap();
-        assert_eq!(read(&wallet), (false, false), "repeat at the same tip");
+        assert_eq!(read(&wallet), Some(FilterLag), "repeat at the same tip");
     }
     chain.mine(2);
     wallet.scan(&chain);
     wallet.step(&lagging(&chain, 6)).unwrap();
-    assert_eq!(read(&wallet), (true, false), "progress cannot excuse six");
+    assert_eq!(
+        read(&wallet),
+        Some(FilterBehind),
+        "progress cannot excuse six"
+    );
+    assert!(!status(&wallet).round_due);
+    wallet.step(&lagging(&chain, 3)).unwrap();
+    assert_eq!(read(&wallet), Some(FilterLag), "caught up at the same tip");
     wallet.recover(&lagging(&chain, 1)).unwrap();
-    assert_eq!(read(&wallet), (false, false), "the round also read filters");
+    assert_eq!(
+        read(&wallet),
+        Some(FilterLag),
+        "the round also read filters"
+    );
 
     cancel_recovery();
     assert_eq!(
         read(&wallet),
-        (true, false),
+        Some(Checking),
         "cached marker alone is insufficient"
     );
     wallet.step(&lagging(&chain, 1)).unwrap();
-    assert_eq!(read(&wallet), (false, false));
+    assert_eq!(read(&wallet), Some(FilterLag));
     wallet.clear_marker(&account);
-    assert_eq!(read(&wallet), (true, false));
+    assert_eq!(read(&wallet), Some(Checking));
 }
 
 #[test]
@@ -2655,7 +2663,11 @@ fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
     wallet.scan(&chain);
     wallet.step(&retry).unwrap();
     let behind = read(&wallet);
-    assert!(!behind.swap_failed && behind.swap_checking);
+    assert!(!behind.swap_failed);
+    assert_eq!(
+        behind.swap_filter,
+        Some(super::super::payment_checks::FilterStatus::Behind)
+    );
 }
 
 /// A round is due while a lookup is queued, as a filter hit queues one, or while the

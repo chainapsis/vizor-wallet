@@ -48,6 +48,8 @@ pub(crate) struct FilterRead {
 pub(crate) enum FilterStatus {
     Trailing,
     Refreshing,
+    /// The service answered for this scan, but publication is too far behind.
+    Behind,
 }
 
 impl FilterRead {
@@ -65,13 +67,12 @@ impl FilterRead {
         let lag = self.scanned.checked_sub(self.marker.height.into())?;
         // A new scan can beat publication by one block on top of the
         // usual two. A wider gap needs evidence of progress.
-        let limit = if self.advancing { 5 } else { 3 };
-        if lag > limit {
-            return None;
-        }
+        const MAX_ADVANCING_LAG: u32 = 5;
+        let healthy = lag <= 3 || (lag <= MAX_ADVANCING_LAG && self.advancing);
         match tip.checked_sub(self.scanned)? {
-            0 => Some(FilterStatus::Trailing),
-            1 if lag < 5 => Some(FilterStatus::Refreshing),
+            0 if healthy => Some(FilterStatus::Trailing),
+            0 => Some(FilterStatus::Behind),
+            1 if healthy && lag < MAX_ADVANCING_LAG => Some(FilterStatus::Refreshing),
             _ => None,
         }
     }

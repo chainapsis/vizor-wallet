@@ -957,6 +957,8 @@ pub enum PaymentCheck {
     /// The last successful filter check covered the preceding scan.
     /// A new check is needed before settling this block.
     FilterRefresh,
+    /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+    FilterBehind,
 }
 
 pub struct WalletBalance {
@@ -1339,6 +1341,7 @@ pub fn get_balance(
                 pending_spendable.swap_filter.map(|status| match status {
                     FilterStatus::Trailing => PaymentCheck::FilterLag,
                     FilterStatus::Refreshing => PaymentCheck::FilterRefresh,
+                    FilterStatus::Behind => PaymentCheck::FilterBehind,
                 })
             },
             vault_home,
