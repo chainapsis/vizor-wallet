@@ -2081,11 +2081,11 @@ async fn store_and_broadcast_pczts_inner(
                 }
             };
             let attempt = match response
-            // A refusal at the fresh tip is handled like one before it.
-            .and_then(|sent| match sent {
-                Err(PcztSubmissionError::Authority(refusal)) => Err(refusal),
-                sent => Ok(sent),
-            }) {
+                // A refusal at the fresh tip is handled like one before it.
+                .and_then(|sent| match sent {
+                    Err(PcztSubmissionError::Authority(refusal)) => Err(refusal),
+                    sent => Ok(sent),
+                }) {
                 Ok(Ok(response)) => {
                     match super::broadcast::send_response_rejection_error(&response) {
                         Some(error) if u32::from(item.extracted.tx.expiry_height()) == 0 => {

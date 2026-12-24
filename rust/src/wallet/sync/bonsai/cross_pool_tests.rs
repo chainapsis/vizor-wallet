@@ -1188,9 +1188,11 @@ mod keystone_payments {
             };
             let r = REQUESTS.lock().unwrap()[&p.proposal_id].clone();
             let server = serve_legacy_funding(&r).await;
-            let request = keystone::sign_request(f.path(), p.proposal_id, "send", None)
-                .unwrap()
-                .unwrap();
+            let request =
+                keystone::sign_request(f.path(), &server.url, p.proposal_id, "send", None)
+                    .await
+                    .unwrap()
+                    .unwrap();
             let signed = sign(&request, &f.seed);
             let reply = Pczt::parse_on_device(&signed, NetworkType::Regtest).unwrap();
             let [output] = reply.transparent().outputs().as_slice() else {

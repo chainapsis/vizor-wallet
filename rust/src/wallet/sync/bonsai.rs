@@ -2216,7 +2216,7 @@ async fn execute_in_context(
         // expiry needs a new quote, never a rewrite of its signing bytes.
         let reviewed =
             Pczt::parse(&r.envelope, &r.network, height).map_err(|_| "Invalid reviewed payment")?;
-        check_reviewed_payment(&reviewed, &payment)?
+        check_reviewed_payment(&reviewed, &payment)?;
         let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;

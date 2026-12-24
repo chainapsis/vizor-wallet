@@ -580,14 +580,11 @@ async fn legacy_deposit_keystone_reuses_the_input_while_ledger_protects_internal
             wrong.legacy_change = r.legacy_change;
             wrong.legacy[0].0 = TransparentKeyScope::INTERNAL;
             assert!(signing_checks::legacy_change(&db, &wrong, &pczt).is_err());
-            let qr = || {
-                keystone::sign_request(f.path(), id, "deposit", None)
-                    .unwrap()
-                    .unwrap()
-            };
-            assert_eq!(qr(), qr());
+            let server = serve_legacy_funding(&r).await;
+            let qr = || keystone::sign_request(f.path(), &server.url, id, "deposit", None);
+            let request = qr().await.unwrap().unwrap();
+            assert_eq!(request, qr().await.unwrap().unwrap());
             // The change pays the input's key, so the request names it for the device.
-            let request = qr();
             let (envelope, _) = postcard::take_from_bytes::<Vec<u8>>(&request[5..]).unwrap();
             let sent = Pczt::parse(&envelope, &bonsai_network(), 21.into()).unwrap();
             let derivations = sent.transparent().outputs()[0].bip32_derivation();
