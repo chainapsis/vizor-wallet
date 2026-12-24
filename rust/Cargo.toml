@@ -375,7 +375,7 @@ required-features = ["regtest-tests"]
 # Hardware-wallet key switch demo: zakura-core/common's key switch stack, plus two
 # changes only the demo needs; see rust/hw_demo/README.md. The wallet itself stays on
 # its crates.io releases, whose versions these don't match.
-zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "75533672f0e3d0a3dacf813e4a2899a7be3f2536" }
-zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "75533672f0e3d0a3dacf813e4a2899a7be3f2536" }
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "2263d7c745f6942cdb59eedbb5dd566753f5dd38" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "2263d7c745f6942cdb59eedbb5dd566753f5dd38" }
 # The Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch.
 zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }

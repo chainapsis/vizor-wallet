@@ -372,7 +372,7 @@ impl Device {
         Ok(Self {
             profile: Profile {
                 fvk: FullViewingKey::from(&sk),
-                secret: secrets.trapdoor_secret,
+                secret: secrets.trapdoor_secret.clone(),
                 public_key: bonsai.public_key(),
             },
             sk,
