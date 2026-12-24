@@ -63,14 +63,15 @@ impl FilterRead {
 
     pub(crate) fn status(&self, tip: u32) -> Option<FilterStatus> {
         let lag = self.scanned.checked_sub(self.marker.height.into())?;
-        // Allow the extra block between a publication and the next scan
-        // only when successive successful reads actually moved the marker.
-        if lag > 2 && !(lag == 3 && self.advancing) {
+        // A new scan can beat publication by one block on top of the
+        // usual two. A wider gap needs evidence of progress.
+        let limit = if self.advancing { 5 } else { 3 };
+        if lag > limit {
             return None;
         }
         match tip.checked_sub(self.scanned)? {
             0 => Some(FilterStatus::Trailing),
-            1 if lag <= 2 => Some(FilterStatus::Refreshing),
+            1 if lag < 5 => Some(FilterStatus::Refreshing),
             _ => None,
         }
     }
@@ -323,8 +324,8 @@ mod tests {
         record_filter(path, account, server, generation, token, 103, Some(marker));
         assert_eq!(
             read(path, account, token, marker, 103),
-            None,
-            "no previous read"
+            Some(FilterStatus::Trailing),
+            "three blocks need no previous read"
         );
         forget(path, None);
     }

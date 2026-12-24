@@ -2508,6 +2508,8 @@ fn a_round_that_queues_a_rescan_reports_it() {
 #[test]
 fn trailing_swap_filters_distinguish_progress_from_missing_work() {
     isolated!(trailing_swap_filters_distinguish_progress_from_missing_work);
+    crate::api::sync::set_near_swap_privacy_enabled(false);
+    crate::api::sync::set_enhance_pir_enabled(false);
     let mut chain = Chain::new();
     let mut wallet = Wallet::new(4, activation());
     let account = wallet.account().clone();
@@ -2525,37 +2527,48 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
     wallet.recover(&Service::at_tip(&chain)).unwrap();
     assert_eq!(read(&wallet), (false, false));
 
-    chain.mine(2);
-    wallet.scan(&chain);
+    // Keep only the use marker from the initial recovery.
+    wallet.in_use = false;
+    assert!(wallet.state(&account).used);
     let lagging = |chain: &Chain, lag: u32| {
         let end = chain.tip() - lag;
         Service::publish(chain, end, activation(), end, &[])
     };
-    let two = lagging(&chain, 2);
-    wallet.step(&two).unwrap();
-    assert_eq!(read(&wallet), (false, false), "all available filters read");
+    chain.mine(2);
+    wallet.scan(&chain);
+    let unchanged = lagging(&chain, 2);
+    wallet.step(&unchanged).unwrap();
+    assert_eq!(read(&wallet), (false, false), "two behind");
 
     chain.mine(1);
     wallet.scan(&chain);
-    wallet.step(&two).unwrap();
+    wallet.step(&unchanged).unwrap();
+    assert_eq!(read(&wallet), (false, false), "three without progress");
+
+    chain.mine(1);
+    wallet.scan(&chain);
     assert_eq!(
         read(&wallet),
-        (true, false),
-        "three behind without progress"
+        (false, false),
+        "refreshing the last good read"
     );
-    chain.mine(1);
+    wallet.step(&unchanged).unwrap();
+    assert_eq!(read(&wallet), (true, false), "four without progress");
+    assert!(!status(&wallet).round_due);
+
+    for lag in 4..=5 {
+        chain.mine(2);
+        wallet.scan(&chain);
+        let advancing = lagging(&chain, lag);
+        wallet.step(&advancing).unwrap();
+        assert_eq!(read(&wallet), (false, false), "advanced, lag {lag}");
+        wallet.step(&advancing).unwrap();
+        assert_eq!(read(&wallet), (false, false), "repeat at the same tip");
+    }
+    chain.mine(2);
     wallet.scan(&chain);
-    wallet.step(&lagging(&chain, 3)).unwrap();
-    assert_eq!(read(&wallet), (false, false), "both heights advanced");
-    wallet.step(&lagging(&chain, 3)).unwrap();
-    assert_eq!(read(&wallet), (false, false), "a repeat preserves progress");
-    chain.mine(1);
-    wallet.scan(&chain);
-    assert_eq!(read(&wallet), (true, false), "four even before the step");
-    chain.mine(1);
-    wallet.scan(&chain);
-    wallet.step(&lagging(&chain, 4)).unwrap();
-    assert_eq!(read(&wallet), (true, false), "progress cannot excuse four");
+    wallet.step(&lagging(&chain, 6)).unwrap();
+    assert_eq!(read(&wallet), (true, false), "progress cannot excuse six");
     wallet.recover(&lagging(&chain, 1)).unwrap();
     assert_eq!(read(&wallet), (false, false), "the round also read filters");
 

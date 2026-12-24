@@ -255,8 +255,8 @@ doesn't apply to an initial scan or an account still being imported.
 
 A healthy private swap filter can trail the scanned tip without keeping
 “Checking balance…” on screen. After a successful filter read for this
-wallet, account and server, the usual synced label allows one or two
-unpublished blocks, or three if the marker advanced from the previous
+wallet, account and server, the usual synced label allows up to three
+unpublished blocks, or four or five if the marker advanced from the previous
 successful read. A stored marker alone cannot establish this after launch.
 A new block can finish scanning before its filter step. The completion
 keeps the previous healthy appearance during that step and the step
