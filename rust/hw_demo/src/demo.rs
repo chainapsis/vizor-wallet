@@ -659,7 +659,14 @@ impl Demo {
         let verified = receipt.checks.iter().map(|check| check.millis).sum();
         facts.push(fact("Node verification", millis(verified)));
         facts.push(fact("Transaction size", format!("{size} B")));
-        facts.push(fact("Button to accepted", millis(total)));
+        let mut accepted = millis(total);
+        if proven.compile_millis > 0 {
+            accepted += &format!(
+                ", {} without compiling",
+                millis(total - proven.compile_millis)
+            );
+        }
+        facts.push(fact("Button to accepted", accepted));
         self.note(step, WALLET, "Timing summary", "ok", facts);
         Some(receipt)
     }

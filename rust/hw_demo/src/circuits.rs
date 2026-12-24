@@ -6,8 +6,8 @@ use std::{sync::OnceLock, time::Instant};
 
 use orchard::{
     circuit::{
-        JoinSplitInstance, JoinSplitKey, JoinSplitWitness, KeyCommitment, KeySwitchAuthKey,
-        KeySwitchAuthProof, KeySwitchRoot, KeySwitchValidityKey, RecoveryAnchor,
+        JoinSplitInstance, JoinSplitKey, JoinSplitVerifier, JoinSplitWitness, KeyCommitment,
+        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchRoot, KeySwitchValidityKey, RecoveryAnchor,
         SpendAuthorization,
     },
     hardware_wallet::{KeyCommitmentExtra, KeyCommitmentTrapdoor},
@@ -48,7 +48,7 @@ pub struct Circuits {
     /// The wallet's key switch validity statement.
     validity: (Lazy<KeySwitchValidityKey<2>>, Lazy<KeySwitchValidityKey<5>>),
     /// The payment statement, which every wallet uses.
-    payment: (Lazy<JoinSplitKey<2>>, Lazy<JoinSplitKey<5>>),
+    payment: (Lazy<Payment<2>>, Lazy<Payment<5>>),
 }
 
 impl Circuits {
@@ -65,7 +65,7 @@ impl Circuits {
                 Lazy::new(KeySwitchValidityKey::new),
                 Lazy::new(KeySwitchValidityKey::new),
             ),
-            payment: (Lazy::new(JoinSplitKey::new), Lazy::new(JoinSplitKey::new)),
+            payment: (Lazy::new(Payment::compile), Lazy::new(Payment::compile)),
         })
     }
 
@@ -98,10 +98,10 @@ impl Circuits {
     ) -> Result<Timed, String> {
         match witness {
             Witness::Two(witness) => timed(&self.payment.0, |key| {
-                key.prove(authorization, witness, root, sighash)
+                key.prover.prove(authorization, witness, root, sighash)
             }),
             Witness::Five(witness) => timed(&self.payment.1, |key| {
-                key.prove(authorization, witness, root, sighash)
+                key.prover.prove(authorization, witness, root, sighash)
             }),
         }
     }
@@ -148,11 +148,11 @@ impl Circuits {
         match joinsplit.size() {
             2 => self.payment.0.get().is_ok_and(|key| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, root, &proof))
+                    .is_some_and(|instance| key.verifier.verify(&instance, root, &proof))
             }),
             5 => self.payment.1.get().is_ok_and(|key| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, root, &proof))
+                    .is_some_and(|instance| key.verifier.verify(&instance, root, &proof))
             }),
             _ => false,
         }
@@ -164,8 +164,14 @@ impl Circuits {
         [
             (format!("Validity 2x2 ({wallet})"), self.validity.0.millis()),
             (format!("Validity 5x5 ({wallet})"), self.validity.1.millis()),
-            ("Payment 2x2 (every wallet)".into(), self.payment.0.millis()),
-            ("Payment 5x5 (every wallet)".into(), self.payment.1.millis()),
+            (
+                "Payment 2x2 (every wallet, and the node)".into(),
+                self.payment.0.millis(),
+            ),
+            (
+                "Payment 5x5 (every wallet, and the node)".into(),
+                self.payment.1.millis(),
+            ),
             (
                 "Key switch authorization (device)".into(),
                 Some(self.auth_millis),
@@ -178,6 +184,25 @@ impl Circuits {
             })
         })
         .collect()
+    }
+}
+
+/// The payment statement, compiled for both sides.
+struct Payment<const N: usize> {
+    /// What a wallet proves with.
+    prover: JoinSplitKey<N>,
+    /// What the node verifies with, as a real one would. The wallet's key also verifies,
+    /// but several times slower.
+    verifier: JoinSplitVerifier<N>,
+}
+
+impl<const N: usize> Payment<N> {
+    /// Compiles the statement once for each side. The verifier goes first and is small once
+    /// built, so two full keys never sit in memory together.
+    fn compile() -> Result<Self, String> {
+        let verifier = JoinSplitKey::new()?.into_verifier();
+        let prover = JoinSplitKey::new()?;
+        Ok(Self { prover, verifier })
     }
 }
 

@@ -12,7 +12,7 @@ scripts/hw-demo/run-macos.sh
 
 The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v10.json` and survives restarts. Start over (top right) deletes it.
 
-The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. The wallet starts with 20 notes at its pre-switch address, 19 of 1 ZEC and one of 10. Then:
+The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it. That takes about a second for a key switch and 16 for a 5x5 payment on an M3 Ultra, because a payment's compiles twice: once for the wallet, which proves with it, and once for the node, which keeps only a small verifier. The wallet starts with 20 notes at its pre-switch address, 19 of 1 ZEC and one of 10. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, the trapdoor secret `s` and its Bonsai public key. Both derive `C`'s trapdoor `r` from `s` and that key, so a key switch to another Bonsai key would get its own `r`. The virtual Keystone answers at once.
 2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `C` to the key switch tree.
@@ -34,6 +34,8 @@ The script makes a release build, signs it with your development profile for the
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
 The whole flow with a ForgeBox ran on an iPhone on 2026-12-23, with firmware `19bcbd604`: pairing, the key switch, two 2x2 payments, one of which spent the late note, and a 5x5 payment. The key switch validity proof took 304 ms to make and 32 ms to verify, the 2x2 payment proofs 816 and 911 ms, and 233 and 216 ms, and the 5x5 one 1.03 s and 270 ms.
+
+The payment verification times above and in the table below are too high for a node. Until 2026-12-24 the demo node verified with the wallet's proving key, which is several times slower than the verifier a node keeps. On the Mac the verifier takes 76 ms for a 5x5 payment.
 
 The comparison with a Mac is from the run before, on 2026-12-22 with firmware `3b95bb240` and the older Hinoki. The phone proves about as fast as an M3 Ultra Mac Studio. One of its cores is about 28% faster than one of the Mac's, and the prover gains nothing past 4 to 8 threads, so the Mac's many cores don't help. Each cell gives the time to prove, then to verify:
 
@@ -63,13 +65,14 @@ The log's timing summary gives the request's size, each proof, the node's checks
 | --- | --- | --- |
 | Request | 1,915 B, 14 QR frames | 17,612 B, 126 QR frames |
 | Reply, at least | 297 frames | 46 frames |
-| Each proof | 385 ms | 1.17 to 1.28 s |
-| All proofs | 385 ms | 4.86 s |
-| Node verification | 38 ms | 1.78 s |
+| Each proof | 400 ms | 1.16 to 1.31 s |
+| All proofs | 400 ms | 4.90 s |
+| Node verification | 38 ms | 308 ms, 76 ms a proof |
 | Transaction | 131 KB | 347 KB |
-| Button to accepted | 1.77 s, 1.15 s of it compiling the statement | 15.3 s, 8.5 s of it compiling the statement |
+| Button to accepted, without compiling | 621 ms | 5.36 s |
+| Compiling the statement, first use only | 1.11 s | 16.4 s |
 
-A statement compiles once per launch. A Keystone request holds at most 32 KB, so one payment can spend up to 35 notes in seven JoinSplits.
+A statement compiles once per launch. Verifying takes the same on one thread, and proving is fastest on about 8, at about 1 s a proof. A Keystone request holds at most 32 KB, so one payment can spend up to 35 notes in seven JoinSplits.
 
 ## JoinSplit sizes
 
