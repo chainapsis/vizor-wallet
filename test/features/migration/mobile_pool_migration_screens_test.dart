@@ -393,6 +393,7 @@ void main() {
         expect(harness.payloads, harness.signatures);
         expect(harness.discarded, isEmpty);
         expect(find.text('Migration submitted'), findsOneWidget);
+        expect(find.byType(MobileTransactionProgressScreen), findsOneWidget);
       });
 
       testWidgets('returns to a new review when ${signer.name} is cancelled', (

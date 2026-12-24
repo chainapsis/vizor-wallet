@@ -184,12 +184,7 @@ class _MobilePoolMigrationReviewScreenState
       onFallback: leave,
       pops: !sent && !stuck,
       child: MobilePageSwitcher(
-        child: sent && crossing.scene == null
-            ? _MobileImmediateSubmittedPage(
-                amount: review.amount,
-                onDone: goHome,
-              )
-            : sent
+        child: sent
             ? _MobilePoolMigrationSentPage(
                 key: const ValueKey('pool_migration_submitted'),
                 crossing: crossing,
@@ -283,7 +278,8 @@ class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
   );
 }
 
-/// The move is out.
+/// The move is out. A crossing with a scene ends in its picture, another on
+/// the page a payment ends on.
 class _MobilePoolMigrationSentPage extends StatelessWidget {
   const _MobilePoolMigrationSentPage({
     required this.crossing,
@@ -300,12 +296,26 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = context.colors;
+    final scene = crossing.scene;
+    if (scene == null) {
+      return MobileTransactionProgressScreen(
+        phase: MobileTransactionProgressPhase.succeeded,
+        successBadge: const _MigrationSentBadge(),
+        title: l10n.migrationMobileFastSubmittedTitle,
+        body: l10n.migrationMobileFastSubmittedBody(amount),
+        // The page's back scope decides.
+        canPop: true,
+        primaryActionKey: const ValueKey('pool_migration_done'),
+        primaryActionLabel: l10n.commonDone,
+        onPrimaryAction: onDone,
+      );
+    }
     return Scaffold(
       backgroundColor: colors.background.window,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: PoolMigrationArrival(scene: crossing.scene!)),
+          Expanded(child: PoolMigrationArrival(scene: scene)),
           SafeArea(
             top: false,
             child: Padding(

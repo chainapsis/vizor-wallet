@@ -17,6 +17,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/zcash/block_spacing.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1425,6 +1426,94 @@ bool _optionSelected(WidgetTester tester, Finder option) => tester
     .selected;
 
 void main() {
+  testWidgets('steps stack, and one whose funds left waits until it shows', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final data = ValueNotifier<IronwoodMigrationFlowData?>(_data);
+    addTearDown(data.dispose);
+    final router = GoRouter(
+      initialLocation: '/home',
+      routes: [
+        GoRoute(path: '/home', builder: (_, _) => const Text('home route')),
+        for (final (path, step) in [
+          ('/migration/intro', MobileIronwoodMigrationStep.intro),
+          ('/migration/how-it-works', MobileIronwoodMigrationStep.howItWorks),
+          ('/migration/options', MobileIronwoodMigrationStep.options),
+        ])
+          GoRoute(
+            path: path,
+            pageBuilder: (_, state) => MobilePage(
+              key: state.pageKey,
+              child: MobileIronwoodMigrationFlowScreen(step: step),
+            ),
+          ),
+        GoRoute(
+          path: PoolCrossing.orchardToIronwood.reviewRoute,
+          pageBuilder: (_, state) =>
+              MobilePage(key: state.pageKey, child: const Text('review route')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(_bootstrap()),
+          syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
+          ironwoodMigrationFlowDataProvider.overrideWith((ref) {
+            data.addListener(ref.invalidateSelf);
+            ref.onDispose(() => data.removeListener(ref.invalidateSelf));
+            return data.value;
+          }),
+        ],
+        child: AppTheme(
+          data: AppThemeData.light,
+          child: MaterialApp.router(
+            localizationsDelegates: appLocalizationsDelegates,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+          ),
+        ),
+      ),
+    );
+    unawaited(router.push('/migration/intro'));
+    await tester.pumpAndSettle();
+    for (final key in [
+      'mobile_ironwood_intro_continue_button',
+      'mobile_ironwood_steps_continue_button',
+      'mobile_ironwood_immediate_option',
+      'mobile_ironwood_options_continue_button',
+    ]) {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('review route'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('mobile_ironwood_options_continue_button')),
+      findsOneWidget,
+    );
+
+    unawaited(router.push(PoolCrossing.orchardToIronwood.reviewRoute));
+    await tester.pumpAndSettle();
+    data.value = null;
+    // The covered steps spin, so the page cannot settle.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('review route'), findsOneWidget);
+
+    router.pop();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('home route'), findsOneWidget);
+  });
+
   test('private migration remains available outside Android', () {
     expect(supportsPrivateMobileIronwoodMigration(isAndroid: false), isTrue);
     expect(supportsPrivateMobileIronwoodMigration(isAndroid: true), isFalse);
