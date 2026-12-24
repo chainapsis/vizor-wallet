@@ -223,13 +223,16 @@ fn migration_and_sends_cross_nu7_activation() {
         );
         assert_eq!(part.expiry_height % NU7_EXPIRY_MODULUS, 0);
     }
-    let last_scheduled = second_parts
-        .iter()
-        .map(|part| part.scheduled_height)
-        .max()
-        .unwrap_or_default();
+    let mut last_scheduled = 0;
     let mut phase = second.status;
     while phase != "complete" {
+        // One part goes out at a time, and others due by then get a later time.
+        last_scheduled = run_parts(&migrator_db, &second_run_id)
+            .iter()
+            .map(|part| part.scheduled_height)
+            .max()
+            .unwrap_or_default()
+            .max(last_scheduled);
         assert!(
             latest_height() <= last_scheduled + SCHEDULE_SLACK_BLOCKS,
             "second run still {phase} at {}",
