@@ -226,7 +226,7 @@ fn migration_and_sends_cross_nu7_activation() {
     let mut last_scheduled = 0;
     let mut phase = second.status;
     while phase != "complete" {
-        // One part goes out at a time, and others due by then get a later time.
+        // The first schedule is not final: the last part can end up later.
         last_scheduled = run_parts(&migrator_db, &second_run_id)
             .iter()
             .map(|part| part.scheduled_height)
