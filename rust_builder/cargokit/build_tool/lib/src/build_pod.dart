@@ -1,8 +1,10 @@
 /// This is copied from Cargokit (which is the official way to use it currently)
 /// Details: https://fzyzcjy.github.io/flutter_rust_bridge/manual/integrate/builtin
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import 'artifacts_provider.dart';
@@ -16,6 +18,12 @@ class BuildPod {
   BuildPod({required this.userOptions});
 
   final CargokitUserOptions userOptions;
+
+  static String stampFileName(String targetFile) {
+    // A valid nested Xcode output path can exceed a single filename's limit.
+    final destination = path.normalize(File(targetFile).absolute.path);
+    return 'pod_stamp_${sha256.convert(utf8.encode(destination))}';
+  }
 
   Future<void> build() async {
     final targets = Environment.darwinArchs.map((arch) {
@@ -42,11 +50,8 @@ class BuildPod {
       return buf.toString();
     }
 
-    File stampFileFor(String targetFile) {
-      final safeName =
-          targetFile.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      return File(path.join(environment.targetTempDir, 'pod_stamp_$safeName'));
-    }
+    File stampFileFor(String targetFile) =>
+        File(path.join(environment.targetTempDir, stampFileName(targetFile)));
 
     bool isUpToDate(String targetFile, String expectedStamp) {
       final target = File(targetFile);
