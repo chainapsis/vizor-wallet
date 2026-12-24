@@ -20,6 +20,9 @@ fvm flutter build ios --release --config-only --no-codesign \
   -t lib/hw_demo_main.dart --dart-define=VIZOR_FORM_FACTOR=mobile "$@"
 
 # Cargokit reads VIZOR_RUST_FEATURES (rust_builder/cargokit/build_tool).
+# Keep +sha3 enabled for this demo on SHA-3-capable iPhones. Disabling it
+# makes Hinoki benchmark the slower binary field multiplication path.
+CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS:-} -C target-feature=+sha3" \
 VIZOR_RUST_FEATURES=hw-demo xcodebuild \
   -workspace ios/Runner.xcworkspace \
   -scheme Runner \
