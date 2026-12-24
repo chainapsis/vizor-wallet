@@ -231,7 +231,7 @@ class IronwoodMigrationInputs {
   /// migration would fail on insufficient funds. Asking the user to migrate
   /// dust they cannot move is noise, so it does not count as Orchard funds
   /// here. Mirrors what `plan_denominations` in
-  /// rust/src/wallet/sync/migration/policy.rs can actually plan, fees included
+  /// rust/src/wallet/sync/pool_migration/scheduled/policy.rs can actually plan, fees included
   /// — the status lookup can fail, and this gate is what decides whether the
   /// start CTA appears when it does.
   ///

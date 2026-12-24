@@ -749,6 +749,13 @@ rust/src/
 │   │                    #   store_and_broadcast_pczts_with_compact_signatures_for_proposal
 │   │                    #   (see "Hardware Wallet (Keystone) Send Flow" above for
 │   │                    #   the broadcast-before-store and Sapling-params invariants)
+│   │   ├── pool_migration/  # Moves from one shielded pool to another:
+│   │   │                #   crossing.rs (which pools), one_step.rs (all at
+│   │   │                #   once), scheduled.rs (runs in parts over time),
+│   │   │                #   wallet_ops.rs (what a run reads and locks)
+│   │   └── send/scheduled_migration.rs
+│   │                    # Builds, proves and sends a scheduled run's
+│   │                    # transactions; included into send.rs
 │   ├── sync_engine.rs  # run_sync_inner() — retry wrapper (3 retries, 2/4/8s backoff)
 │   │                    # run_sync_impl() — single sync attempt
 │   │                    # MemoryBlockSource (BlockSource trait impl)
@@ -969,7 +976,7 @@ while an executed denomination preparation waits for confirmations.
   the Home banner and the migration screens name Sapling funds.
 
 **One-step pool migration.** Moving a whole balance at once, out of Sapling or
-Orchard, is one path: `rust/src/wallet/sync/pool_migration.rs` and, in Dart,
+Orchard, is one path: `rust/src/wallet/sync/pool_migration/one_step.rs` and, in Dart,
 `PoolCrossing`, `PoolMigrationRun` and the pool migration screens.
 
 - A move is one ordinary stored proposal, and more only when the notes exceed a

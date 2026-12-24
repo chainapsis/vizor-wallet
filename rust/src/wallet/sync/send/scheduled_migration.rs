@@ -2,19 +2,19 @@ pub(crate) fn create_or_resume_private_migration_draft(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<String, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let active_run = super::migration::active_migration_run_over(
+    let active_run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
         network,
         PoolCrossing::OrchardToIronwood,
     )?;
     let draft_run = active_run.as_ref().filter(|run| {
-        run.phase == super::migration::PHASE_AWAITING_PREPARATION
-            || run.phase == super::migration::PHASE_AWAITING_DENOMINATION_SIGNATURE
+        run.phase == scheduled::PHASE_AWAITING_PREPARATION
+            || run.phase == scheduled::PHASE_AWAITING_DENOMINATION_SIGNATURE
     });
     let target_values_zatoshi =
         migration_target_values_for_request(draft_run, Some(&approved_schedule))?
@@ -28,7 +28,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
     )?
     .ok_or("Migration plan is unavailable")?;
     plan.ensure_first_part_precedes_upgrade_hold(network, &approved_schedule)?;
-    super::migration::create_or_resume_private_migration_draft(
+    scheduled::create_or_resume_private_migration_draft(
         db_path,
         account_uuid,
         network,
@@ -42,30 +42,30 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    approved_schedule: Option<&[super::migration::MigrationScheduleEntry]>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    approved_schedule: Option<&[scheduled::MigrationScheduleEntry]>,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let draft_run = super::migration::active_migration_run_over(
+    let draft_run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
         network,
         PoolCrossing::OrchardToIronwood,
     )?;
     if draft_run.is_none()
-        && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
+        && scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
     {
         return Err("Migration recovery must complete before preparing a new run".to_string());
     }
     if draft_run.as_ref().is_some_and(|run| {
-        run.phase != super::migration::PHASE_AWAITING_PREPARATION
-            && run.phase != super::migration::PHASE_AWAITING_DENOMINATION_SIGNATURE
+        run.phase != scheduled::PHASE_AWAITING_PREPARATION
+            && run.phase != scheduled::PHASE_AWAITING_DENOMINATION_SIGNATURE
     }) {
         return Err("Migration already has an active run. Start migration next.".to_string());
     }
-    super::migration::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
+    scheduled::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
     if let Some(run) = &draft_run {
-        super::migration::refresh_draft_schedule_for_upgrade(
+        scheduled::refresh_draft_schedule_for_upgrade(
             db_path,
             &run.run_id,
             network,
@@ -87,16 +87,16 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
 
     let (preparation_policy_for_build, migration_policy_for_build) = match &draft_run {
         Some(run) => (
-            super::migration::preparation_timing_policy_for_run(db_path, &run.run_id)?,
-            super::migration::timing_policy_for_run(db_path, &run.run_id, network)?,
+            scheduled::preparation_timing_policy_for_run(db_path, &run.run_id)?,
+            scheduled::timing_policy_for_run(db_path, &run.run_id, network)?,
         ),
         None => (
             preparation_timing_policy,
-            super::migration::configured_timing_policy(network),
+            scheduled::configured_timing_policy(network),
         ),
     };
     let schedule = match &draft_run {
-        Some(run) => super::migration::approved_schedule_for_run(db_path, &run.run_id)?,
+        Some(run) => scheduled::approved_schedule_for_run(db_path, &run.run_id)?,
         None => approved_schedule.unwrap_or_default().to_vec(),
     };
     ensure_first_part_precedes_upgrade_hold(
@@ -185,13 +185,13 @@ pub(crate) fn prepare_orchard_migration_denominations_pczt(
     Ok(KeystoneMigrationSigningRequest {
         request_id,
         messages,
-        signing_batch_limit: super::migration::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
+        signing_batch_limit: scheduled::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
     })
 }
 
 fn migration_target_values_for_request(
-    draft_run: Option<&super::migration::ActiveRun>,
-    approved_schedule: Option<&[super::migration::MigrationScheduleEntry]>,
+    draft_run: Option<&scheduled::ActiveRun>,
+    approved_schedule: Option<&[scheduled::MigrationScheduleEntry]>,
 ) -> Result<Option<Vec<u64>>, String> {
     if let Some(run) = draft_run {
         return Ok(Some(run.target_values_zatoshi.clone()));
@@ -199,7 +199,7 @@ fn migration_target_values_for_request(
 
     match approved_schedule {
         None | Some([]) => Ok(None),
-        Some(schedule) => super::migration::target_values_from_schedule(schedule).map(Some),
+        Some(schedule) => scheduled::target_values_from_schedule(schedule).map(Some),
     }
 }
 
@@ -212,7 +212,7 @@ pub(crate) async fn complete_orchard_migration_denominations_pczt(
     signed_messages: Vec<KeystoneSignedMigrationMessage>,
     pending_password: &[u8],
     pending_salt_base64: &str,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
 ) -> Result<IronwoodMigrationResult, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
     let signed_by_id = if signed_messages.is_empty() {
@@ -285,7 +285,7 @@ pub(crate) async fn complete_orchard_migration_denominations_pczt(
         let denomination_stages =
             signed_denomination_stage_inserts(&stored.split_stages, &signed_by_id)?;
         if let Some(run_id) = stored.draft_run_id.as_deref() {
-            super::migration::finalize_private_migration_draft(
+            scheduled::finalize_private_migration_draft(
                 db_path,
                 run_id,
                 account_uuid,
@@ -299,7 +299,7 @@ pub(crate) async fn complete_orchard_migration_denominations_pczt(
             )?;
             Ok(run_id.to_string())
         } else {
-            super::migration::create_run_with_staged_denominations_and_signed_children(
+            scheduled::create_run_with_staged_denominations_and_signed_children(
                 db_path,
                 account_uuid,
                 network,
@@ -328,7 +328,7 @@ pub(crate) async fn complete_orchard_migration_denominations_pczt(
     if stored.split_stages.is_empty() {
         return Ok(IronwoodMigrationResult {
             txids: String::new(),
-            status: super::migration::PHASE_READY_TO_MIGRATE.to_string(),
+            status: scheduled::PHASE_READY_TO_MIGRATE.to_string(),
             broadcasted_count: 0,
             total_count: prepared_refs.len() as u32,
             message: Some(
@@ -371,14 +371,14 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    if super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
+    if scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
         return Err("Migration already has an active run.".to_string());
     }
-    super::migration::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
+    scheduled::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
     {
         let mut store = keystone_denomination_requests()
             .lock()
@@ -399,14 +399,14 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
         preparation_timing_policy,
         &approved_schedule,
     )?;
-    let target_values_zatoshi = super::migration::target_values_from_schedule(&approved_schedule)?;
+    let target_values_zatoshi = scheduled::target_values_from_schedule(&approved_schedule)?;
     let split = with_wallet_db_write_lock("send.migration.prepare_single_qr_pczt", || {
         create_padded_orchard_denomination_pczts(
             db_path,
             network,
             account_uuid,
             preparation_timing_policy,
-            super::migration::configured_timing_policy(network),
+            scheduled::configured_timing_policy(network),
             Some(&target_values_zatoshi),
         )
     })?;
@@ -425,17 +425,17 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
     let next_height = u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
         .map_err(|_| "Migration chain tip exceeds u32".to_string())?
         .saturating_add(1);
-    super::migration::validate_new_run_schedule(
+    scheduled::validate_new_run_schedule(
         &approved_schedule,
         &split.plan.migration_outputs,
         network,
-        super::migration::configured_timing_policy(network),
+        scheduled::configured_timing_policy(network),
         next_height,
     )?;
     let mut child_messages = Vec::with_capacity(split.predicted_notes.len());
     for (index, predicted) in split.predicted_notes.iter().enumerate() {
         let part_index = index as u32;
-        let block_offset = super::migration::schedule_block_offset_for_part(
+        let block_offset = scheduled::schedule_block_offset_for_part(
             &approved_schedule,
             &split.plan.migration_outputs,
             part_index,
@@ -514,7 +514,7 @@ pub(crate) fn prepare_orchard_migration_single_qr_pczt(
     Ok(KeystoneMigrationSigningRequest {
         request_id,
         messages,
-        signing_batch_limit: super::migration::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
+        signing_batch_limit: scheduled::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
     })
 }
 
@@ -530,7 +530,7 @@ pub(crate) async fn complete_orchard_migration_single_qr_pczt(
 ) -> Result<IronwoodMigrationResult, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
     let signed_by_id = signed_migration_messages_by_id(request_id, signed_messages)?;
-    if super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
+    if scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
         return Err(
             "Migration already has an active run. Reject this Keystone request.".to_string(),
         );
@@ -622,7 +622,7 @@ pub(crate) async fn complete_orchard_migration_single_qr_pczt(
                     .ok_or_else(|| format!("Keystone result missing {}", child.id))?
                     .clone();
                 super::pczt::preflight_orchard_spend_auth_signatures(&child.base_pczt, &sigs)?;
-                Ok(super::migration::SignedMigrationPcztInsert {
+                Ok(scheduled::SignedMigrationPcztInsert {
                     message_id: child.id.clone(),
                     child_index: child.part_index,
                     base_pczt: child.base_pczt.clone(),
@@ -634,7 +634,7 @@ pub(crate) async fn complete_orchard_migration_single_qr_pczt(
                     value_zatoshi: child.migrated_zatoshi,
                     fee_zatoshi: child.fee_zatoshi,
                     selected_note: selected_note.clone(),
-                    metadata: super::migration::PendingMigrationTxMetadata {
+                    metadata: scheduled::PendingMigrationTxMetadata {
                         tx_kind: "migration".to_string(),
                         funding_account_uuid: account_uuid.to_string(),
                         selected_note,
@@ -642,7 +642,7 @@ pub(crate) async fn complete_orchard_migration_single_qr_pczt(
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        super::migration::create_run_with_staged_denominations_and_signed_children(
+        scheduled::create_run_with_staged_denominations_and_signed_children(
             db_path,
             account_uuid,
             network,
@@ -733,7 +733,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     account_uuid: &str,
 ) -> Result<KeystoneMigrationSigningRequest, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let run = super::migration::active_migration_run_over(
+    let run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
         network,
@@ -742,31 +742,27 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     .ok_or("No active migration run")?;
     // Parts signed in the hold would target the old branch and stop the run;
     // signed once the next block is on the new branch, they carry on.
-    super::migration::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
+    scheduled::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
     let chain_tip_height =
         u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
             .map_err(|_| "Migration chain tip exceeds u32".to_string())?;
     if let Some(message) =
         pending_migration_policy_rebuild_message(db_path, network, &run.run_id, chain_tip_height)?
     {
-        super::migration::retire_run_for_rebuild(db_path, network, &run.run_id, &message)?;
+        scheduled::retire_run_for_rebuild(db_path, network, &run.run_id, &message)?;
         return Err(message);
     }
-    super::migration::mark_expired_pending_parts_for_resign(
-        db_path,
-        &run.run_id,
-        chain_tip_height,
-    )?;
-    let recoveries = super::migration::pending_parts_needing_resign(db_path, &run.run_id)?;
+    scheduled::mark_expired_pending_parts_for_resign(db_path, &run.run_id, chain_tip_height)?;
+    let recoveries = scheduled::pending_parts_needing_resign(db_path, &run.run_id)?;
     let initial_signing = recoveries.is_empty();
-    let all_prepared_notes = super::migration::prepared_notes_for_run(db_path, &run.run_id)?;
-    let pending_totals = super::migration::pending_totals_for_run(db_path, &run.run_id)?;
-    let signed_child_pczt_count = super::migration::signed_child_pczt_count(db_path, &run.run_id)?;
+    let all_prepared_notes = scheduled::prepared_notes_for_run(db_path, &run.run_id)?;
+    let pending_totals = scheduled::pending_totals_for_run(db_path, &run.run_id)?;
+    let signed_child_pczt_count = scheduled::signed_child_pczt_count(db_path, &run.run_id)?;
     let recovery_part_indices = recoveries
         .iter()
         .map(|recovery| recovery.part_index)
         .collect::<Vec<_>>();
-    let signing_part_indices = super::migration::select_migration_batch_signing_part_indices(
+    let signing_part_indices = scheduled::select_migration_batch_signing_part_indices(
         u32::try_from(all_prepared_notes.len())
             .map_err(|_| "Prepared migration note count exceeds u32".to_string())?,
         pending_totals.total_count,
@@ -803,13 +799,12 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     }
 
     let mut created = Vec::with_capacity(prepared_notes.len());
-    let timing_policy = super::migration::timing_policy_for_run(db_path, &run.run_id, network)?;
+    let timing_policy = scheduled::timing_policy_for_run(db_path, &run.run_id, network)?;
     if initial_signing {
-        super::migration::refresh_unsigned_schedule_for_upgrade(db_path, &run.run_id, network)?;
+        scheduled::refresh_unsigned_schedule_for_upgrade(db_path, &run.run_id, network)?;
     }
-    let approved_schedule = super::migration::approved_schedule_for_run(db_path, &run.run_id)?;
-    let signed_schedule_origin =
-        super::migration::signed_schedule_origin_for_run(db_path, &run.run_id)?;
+    let approved_schedule = scheduled::approved_schedule_for_run(db_path, &run.run_id)?;
+    let signed_schedule_origin = scheduled::signed_schedule_origin_for_run(db_path, &run.run_id)?;
     // Recovery batches consume the run's persisted recovery-schedule
     // generation, so every QR session extends one ladder instead of
     // anchoring a fresh per-batch ladder at its own chain tip; see
@@ -818,7 +813,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
         None
     } else {
         Some(
-            super::migration::ensure_rebuild_schedule_generation(
+            scheduled::ensure_rebuild_schedule_generation(
                 db_path,
                 &run.run_id,
                 network,
@@ -832,7 +827,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
             .get(index)
             .ok_or("Migration signing selector omitted a prepared note")?;
         let schedule_block_offset = if initial_signing {
-            super::migration::schedule_block_offset_for_part(
+            scheduled::schedule_block_offset_for_part(
                 &approved_schedule,
                 &run.target_values_zatoshi,
                 part_index,
@@ -970,7 +965,7 @@ pub(crate) fn prepare_orchard_migration_batch_pczt(
     Ok(KeystoneMigrationSigningRequest {
         request_id,
         messages,
-        signing_batch_limit: super::migration::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
+        signing_batch_limit: scheduled::MIGRATION_KEYSTONE_BATCH_MAX_PARTS,
     })
 }
 
@@ -1036,7 +1031,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         }
     };
 
-    let run = super::migration::active_migration_run_over(
+    let run = scheduled::active_migration_run_over(
         db_path,
         account_uuid,
         network,
@@ -1047,7 +1042,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         reset_migration_request_after_failed_completion(request_id);
         return Err("Signed migration request is for an old migration run".to_string());
     }
-    let current_prepared = super::migration::prepared_notes_for_run(db_path, &run.run_id)?;
+    let current_prepared = scheduled::prepared_notes_for_run(db_path, &run.run_id)?;
     let request_prepared = stored
         .messages
         .iter()
@@ -1090,7 +1085,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                     total_fee_zatoshi = total_fee_zatoshi
                         .checked_add(message.fee_zatoshi)
                         .ok_or("Migration fee total overflow")?;
-                    Ok(super::migration::SignedMigrationPcztInsert {
+                    Ok(scheduled::SignedMigrationPcztInsert {
                         message_id: message.id,
                         child_index: message.part_index,
                         base_pczt: message.base_pczt,
@@ -1102,7 +1097,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                         value_zatoshi: message.migrated_zatoshi,
                         fee_zatoshi: message.fee_zatoshi,
                         selected_note: message.selected_note.clone(),
-                        metadata: super::migration::PendingMigrationTxMetadata {
+                        metadata: scheduled::PendingMigrationTxMetadata {
                             tx_kind: "migration".to_string(),
                             funding_account_uuid: account_uuid.to_string(),
                             selected_note: message.selected_note,
@@ -1110,7 +1105,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            super::migration::persist_signed_child_pczts_for_run(
+            scheduled::persist_signed_child_pczts_for_run(
                 db_path,
                 &stored.run_id,
                 signed_children,
@@ -1128,7 +1123,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         }
         return Ok(IronwoodMigrationResult {
             txids: String::new(),
-            status: super::migration::PHASE_READY_TO_MIGRATE.to_string(),
+            status: scheduled::PHASE_READY_TO_MIGRATE.to_string(),
             broadcasted_count: 0,
             total_count: stored.fallback_total_count,
             message: Some(
@@ -1140,7 +1135,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         });
     }
 
-    let completion_result = (|| -> Result<super::migration::PendingMigrationTotals, String> {
+    let completion_result = (|| -> Result<scheduled::PendingMigrationTotals, String> {
         let mut pending_inserts = Vec::with_capacity(stored.messages.len());
         for message in stored.messages.clone() {
             let sigs = signed_by_id
@@ -1155,7 +1150,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                 None,
                 None,
             )?;
-            pending_inserts.push(super::migration::PendingMigrationTxInsert {
+            pending_inserts.push(scheduled::PendingMigrationTxInsert {
                 part_index: message.part_index,
                 txid_hex: extracted.txid.to_string(),
                 raw_tx: extracted.raw_tx,
@@ -1166,7 +1161,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                 value_zatoshi: message.migrated_zatoshi,
                 fee_zatoshi: message.fee_zatoshi,
                 selected_note: message.selected_note.clone(),
-                metadata: super::migration::PendingMigrationTxMetadata {
+                metadata: scheduled::PendingMigrationTxMetadata {
                     tx_kind: "migration".to_string(),
                     funding_account_uuid: account_uuid.to_string(),
                     selected_note: message.selected_note,
@@ -1175,7 +1170,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
         }
 
         if stored.recovery_old_txids.is_empty() {
-            super::migration::insert_pending_txs(
+            scheduled::insert_pending_txs(
                 db_path,
                 &stored.run_id,
                 pending_inserts,
@@ -1191,17 +1186,17 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                 .iter()
                 .cloned()
                 .zip(pending_inserts)
-                .map(|(old_txid_hex, replacement)| {
-                    super::migration::PendingMigrationTxReplacement {
+                .map(
+                    |(old_txid_hex, replacement)| scheduled::PendingMigrationTxReplacement {
                         old_txid_hex,
                         replacement,
-                    }
-                })
+                    },
+                )
                 .collect();
             let chain_tip_height =
                 u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
                     .map_err(|_| "Migration chain tip exceeds u32".to_string())?;
-            super::migration::replace_resigned_pending_parts(
+            scheduled::replace_resigned_pending_parts(
                 db_path,
                 &stored.run_id,
                 network,
@@ -1212,7 +1207,7 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
                 pending_salt_base64,
             )?;
         }
-        super::migration::pending_totals_for_run(db_path, &stored.run_id)
+        scheduled::pending_totals_for_run(db_path, &stored.run_id)
     })();
     if completion_result.is_err() {
         reset_migration_request_after_failed_completion(request_id);
@@ -1223,21 +1218,21 @@ pub(crate) fn complete_orchard_migration_batch_pczt(
     }
     Ok(migration_result_from_pending_totals(
         totals,
-        super::migration::PHASE_BROADCAST_SCHEDULED,
+        scheduled::PHASE_BROADCAST_SCHEDULED,
         Some("Migration transactions were signed and scheduled for delayed broadcast.".to_string()),
         stored.fallback_total_count,
         stored.fallback_migrated_zatoshi,
     ))
 }
 
-include!("ironwood_migration/status_advance.rs");
+include!("scheduled_migration/status_advance.rs");
 
-include!("ironwood_migration/keystone_requests.rs");
+include!("scheduled_migration/keystone_requests.rs");
 
-include!("ironwood_migration/denomination_split.rs");
+include!("scheduled_migration/denomination_split.rs");
 
-include!("ironwood_migration/plan_child.rs");
+include!("scheduled_migration/plan_child.rs");
 
-include!("ironwood_migration/source_pools.rs");
+include!("scheduled_migration/source_pools.rs");
 
-include!("ironwood_migration/orchard_source.rs");
+include!("scheduled_migration/orchard_source.rs");

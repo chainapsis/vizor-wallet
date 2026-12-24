@@ -1,4 +1,3 @@
-use super::super::migration;
 use super::*;
 
 use std::cell::{Cell, RefCell};
@@ -199,13 +198,13 @@ fn resubmit_ordering_isolates_a_malformed_candidate() {
 #[test]
 fn draftless_denomination_request_replays_approved_targets() {
     let approved_schedule = vec![
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: Some(1),
             value_zatoshi: 5_000,
             block_offset: 4,
             blocks_per_reference_block: 1,
         },
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: Some(0),
             value_zatoshi: 5_000,
             block_offset: 8,
@@ -221,32 +220,32 @@ fn draftless_denomination_request_replays_approved_targets() {
 
 #[test]
 fn draft_replay_uses_persisted_targets_instead_of_legacy_schedule_order() {
-    let draft = migration::ActiveRun {
+    let draft = scheduled::ActiveRun {
         run_id: "run-1".to_string(),
-        phase: migration::PHASE_AWAITING_PREPARATION.to_string(),
+        phase: scheduled::PHASE_AWAITING_PREPARATION.to_string(),
         target_values_zatoshi: vec![5_000, 2_000, 2_000, 1_000],
         last_error: None,
     };
     let legacy_schedule = vec![
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: None,
             value_zatoshi: 2_000,
             block_offset: 4,
             blocks_per_reference_block: 1,
         },
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: None,
             value_zatoshi: 5_000,
             block_offset: 8,
             blocks_per_reference_block: 1,
         },
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: None,
             value_zatoshi: 2_000,
             block_offset: 12,
             blocks_per_reference_block: 1,
         },
-        migration::MigrationScheduleEntry {
+        scheduled::MigrationScheduleEntry {
             part_index: None,
             value_zatoshi: 1_000,
             block_offset: 16,
@@ -288,7 +287,7 @@ fn migration_stop_discards_only_what_local_scanning_proves_dead() {
 
 #[test]
 fn stored_migration_transaction_holds_inputs_only_while_unexpired() {
-    use migration::stop_evidence_holds_inputs as holds;
+    use scheduled::stop_evidence_holds_inputs as holds;
 
     // Scanning alone records no expiry, so it never holds the inputs.
     assert!(!holds(true, false, 200, Some(100)));
@@ -668,7 +667,7 @@ fn pre_scan_retention_survives_deep_sqlite_checkpoint_pruning() {
     // Initialize the Vizor migration schema, then create the smallest active
     // run shape consumed by `prepared_anchor_retention_candidates`.
     assert!(
-        migration::migration_anchor_retention_references(db_path, network)
+        scheduled::migration_anchor_retention_references(db_path, network)
             .unwrap()
             .is_empty()
     );
@@ -681,7 +680,7 @@ fn pre_scan_retention_survives_deep_sqlite_checkpoint_pruning() {
         params![
             account_uuid,
             db_path,
-            migration::PHASE_WAITING_DENOM_CONFIRMATIONS,
+            scheduled::PHASE_WAITING_DENOM_CONFIRMATIONS,
         ],
     )
     .unwrap();
@@ -714,7 +713,7 @@ fn pre_scan_retention_survives_deep_sqlite_checkpoint_pruning() {
     .unwrap();
     assert!(retained > 0);
     assert!(
-        migration::migration_anchor_retention_references(db_path, network)
+        scheduled::migration_anchor_retention_references(db_path, network)
             .unwrap()
             .contains(&("run-1".to_string(), 100_007))
     );
@@ -777,9 +776,9 @@ fn migration_anchor_never_uses_a_checkpoint_before_the_prepared_note() {
 
 #[test]
 fn migration_anchor_retention_rolls_forward_with_the_trusted_anchor() {
-    let first_boundary = migration::anchor_boundary_containing_note_with_policy(
+    let first_boundary = scheduled::anchor_boundary_containing_note_with_policy(
         WalletNetwork::Main,
-        migration::MigrationTimingPolicy::Standard,
+        scheduled::MigrationTimingPolicy::Standard,
         5_401,
     )
     .unwrap();
@@ -788,7 +787,7 @@ fn migration_anchor_retention_rolls_forward_with_the_trusted_anchor() {
     assert_eq!(
         migration_anchor_retention_boundary(
             WalletNetwork::Main,
-            migration::MigrationTimingPolicy::Standard,
+            scheduled::MigrationTimingPolicy::Standard,
             first_boundary,
             5_401,
         ),
@@ -797,17 +796,17 @@ fn migration_anchor_retention_rolls_forward_with_the_trusted_anchor() {
     assert_eq!(
         migration_anchor_retention_boundary(
             WalletNetwork::Main,
-            migration::MigrationTimingPolicy::Standard,
+            scheduled::MigrationTimingPolicy::Standard,
             5_616,
             5_401,
         ),
         Some(5_616),
     );
     let aged_anchor = first_boundary
-        + migration::ZIP318_ANCHOR_BUCKET_MODULUS * (migration::ZIP318_ANCHOR_AGE_CAP + 1);
-    assert!(!migration::zip318_anchor_boundary_is_candidate_with_policy(
+        + scheduled::ZIP318_ANCHOR_BUCKET_MODULUS * (scheduled::ZIP318_ANCHOR_AGE_CAP + 1);
+    assert!(!scheduled::zip318_anchor_boundary_is_candidate_with_policy(
         WalletNetwork::Main,
-        migration::MigrationTimingPolicy::Standard,
+        scheduled::MigrationTimingPolicy::Standard,
         first_boundary,
         aged_anchor,
         5_401,
@@ -815,17 +814,17 @@ fn migration_anchor_retention_rolls_forward_with_the_trusted_anchor() {
     ));
     let rolled_boundary = migration_anchor_retention_boundary(
         WalletNetwork::Main,
-        migration::MigrationTimingPolicy::Standard,
+        scheduled::MigrationTimingPolicy::Standard,
         aged_anchor,
         5_401,
     )
     .unwrap();
     assert_eq!(rolled_boundary, aged_anchor);
-    assert!(migration::zip318_anchor_boundary_is_candidate_with_policy(
+    assert!(scheduled::zip318_anchor_boundary_is_candidate_with_policy(
         WalletNetwork::Main,
-        migration::MigrationTimingPolicy::Standard,
+        scheduled::MigrationTimingPolicy::Standard,
         rolled_boundary,
-        aged_anchor + migration::ZIP318_ANCHOR_BUCKET_MODULUS,
+        aged_anchor + scheduled::ZIP318_ANCHOR_BUCKET_MODULUS,
         5_401,
         0,
     ));
@@ -839,7 +838,7 @@ fn migration_anchor_retention_rolls_forward_with_the_trusted_anchor() {
 fn migration_anchor_retention_keeps_the_latest_and_currently_eligible_buckets() {
     let retained = migration_anchor_checkpoints_to_retain(
         WalletNetwork::Main,
-        migration::MigrationTimingPolicy::Standard,
+        scheduled::MigrationTimingPolicy::Standard,
         5_616,
         5_401,
         0,
@@ -890,7 +889,7 @@ fn keystone_migration_signing_accepts_multiple_firmware_rounds() {
 fn deleting_account_discards_only_its_keystone_migration_requests() {
     const DELETED_ACCOUNT: &str = "keystone-delete-account";
     const KEPT_ACCOUNT: &str = "keystone-kept-account";
-    let plan = migration::plan_denominations(1_000_000, 10_000, 15_000, 1).unwrap();
+    let plan = scheduled::plan_denominations(1_000_000, 10_000, 15_000, 1).unwrap();
 
     for (request_id, account_uuid) in [
         ("delete-denomination-request", DELETED_ACCOUNT),
@@ -901,7 +900,7 @@ fn deleting_account_discards_only_its_keystone_migration_requests() {
             StoredDenominationPczt {
                 account_uuid: account_uuid.to_string(),
                 network: WalletNetwork::Test,
-                preparation_timing_policy: migration::PreparationTimingPolicy::Zip318Spaced,
+                preparation_timing_policy: scheduled::PreparationTimingPolicy::Zip318Spaced,
                 state: KeystoneMigrationRequestState::ProofReady,
                 proof_error: None,
                 draft_run_id: None,
@@ -943,7 +942,7 @@ fn deleting_account_discards_only_its_keystone_migration_requests() {
                 StoredSingleQrMigrationPczt {
                     account_uuid: account_uuid.to_string(),
                     network: WalletNetwork::Test,
-                    preparation_timing_policy: migration::PreparationTimingPolicy::Zip318Spaced,
+                    preparation_timing_policy: scheduled::PreparationTimingPolicy::Zip318Spaced,
                     state: KeystoneMigrationRequestState::ProofReady,
                     proof_error: None,
                     split_stages: vec![],
@@ -979,7 +978,7 @@ fn stopping_stale_run_discards_only_its_keystone_migration_requests() {
     const ACCOUNT: &str = "keystone-stop-account";
     const OLD_RUN: &str = "keystone-old-run";
     const NEW_RUN: &str = "keystone-new-run";
-    let plan = migration::plan_denominations(1_000_000, 10_000, 15_000, 1).unwrap();
+    let plan = scheduled::plan_denominations(1_000_000, 10_000, 15_000, 1).unwrap();
 
     for (request_id, run_id) in [
         ("old-denomination-request", OLD_RUN),
@@ -990,7 +989,7 @@ fn stopping_stale_run_discards_only_its_keystone_migration_requests() {
             StoredDenominationPczt {
                 account_uuid: ACCOUNT.to_string(),
                 network: WalletNetwork::Test,
-                preparation_timing_policy: migration::PreparationTimingPolicy::Zip318Spaced,
+                preparation_timing_policy: scheduled::PreparationTimingPolicy::Zip318Spaced,
                 state: KeystoneMigrationRequestState::ProofReady,
                 proof_error: None,
                 draft_run_id: Some(run_id.to_string()),
@@ -1044,7 +1043,7 @@ fn foreground_migration_policy_keeps_existing_batch_behavior() {
 fn private_plan_timing_accounts_for_spaced_preparation_transactions() {
     let immediate = private_plan_proof_timing(
         WalletNetwork::Main,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         1008,
         1006,
         5,
@@ -1054,7 +1053,7 @@ fn private_plan_timing_accounts_for_spaced_preparation_transactions() {
     .unwrap();
     let spaced = private_plan_proof_timing(
         WalletNetwork::Main,
-        migration::PreparationTimingPolicy::Zip318Spaced,
+        scheduled::PreparationTimingPolicy::Zip318Spaced,
         1008,
         1006,
         5,
@@ -1072,9 +1071,9 @@ fn private_plan_timing_accounts_for_spaced_preparation_transactions() {
         1006,
         1,
         &[],
-        migration::latest_preparation_spacing_delay_blocks(
+        scheduled::latest_preparation_spacing_delay_blocks(
             WalletNetwork::Main,
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             5,
         )
         .unwrap(),
@@ -1126,7 +1125,7 @@ fn private_plan_timing_includes_layer_confirmations_at_nu7() {
                 .activation_height(consensus::NetworkUpgrade::Nu7)
                 .unwrap(),
         );
-        let confirmations = migration::denomination_confirmations_required();
+        let confirmations = scheduled::denomination_confirmations_required();
         // Layer confirmations reach activation before the remaining spacing.
         assert_private_plan_timing(
             network,
@@ -1147,11 +1146,11 @@ fn private_plan_timing_advances_mean_and_maximum_preparation_estimates() {
                 .activation_height(consensus::NetworkUpgrade::Nu7)
                 .unwrap(),
         );
-        let policy = migration::PreparationTimingPolicy::Zip318Spaced;
+        let policy = scheduled::PreparationTimingPolicy::Zip318Spaced;
         let mean =
-            migration::estimated_preparation_spacing_delay_blocks(network, policy, 5).unwrap();
+            scheduled::estimated_preparation_spacing_delay_blocks(network, policy, 5).unwrap();
         let maximum =
-            migration::latest_preparation_spacing_delay_blocks(network, policy, 5).unwrap();
+            scheduled::latest_preparation_spacing_delay_blocks(network, policy, 5).unwrap();
         assert!(maximum > mean && mean > 4);
         for reference_blocks in [mean, maximum] {
             let mined_height = activation + 3 * (reference_blocks - 4);
@@ -1175,8 +1174,8 @@ fn assert_private_plan_timing(
     mined_height: u32,
     spacing_blocks: u32,
 ) {
-    let ready_height = migration::estimated_proof_ready_height(network, mined_height).unwrap();
-    let confirmation_lag = migration::denomination_confirmations_required().saturating_sub(1);
+    let ready_height = scheduled::estimated_proof_ready_height(network, mined_height).unwrap();
+    let confirmation_lag = scheduled::denomination_confirmations_required().saturating_sub(1);
     let anchor_wait = ready_height.saturating_sub(mined_height + confirmation_lag);
     assert_eq!(
         plan_proof_timing_for_spacing(network, target, target - 2, layers, &[], reference_blocks).unwrap(),
@@ -1213,7 +1212,7 @@ fn a_private_plan_whose_first_part_would_meet_the_upgrade_hold_is_refused() {
             scheduled_transfers: Vec::new(),
             target_height,
         };
-    let schedule = [migration::MigrationScheduleEntry {
+    let schedule = [scheduled::MigrationScheduleEntry {
         part_index: Some(0),
         value_zatoshi: 100_000,
         block_offset: 5,
@@ -1240,7 +1239,7 @@ fn a_private_plan_whose_first_part_would_meet_the_upgrade_hold_is_refused() {
 fn private_plan_timing_uses_direct_note_mined_height_without_split_layers() {
     let waiting = private_plan_proof_timing(
         WalletNetwork::Main,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         1008,
         1010,
         0,
@@ -1250,7 +1249,7 @@ fn private_plan_timing_uses_direct_note_mined_height_without_split_layers() {
     .unwrap();
     let already_ready = private_plan_proof_timing(
         WalletNetwork::Main,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         1008,
         1010,
         0,
@@ -1265,9 +1264,9 @@ fn private_plan_timing_uses_direct_note_mined_height_without_split_layers() {
 
 #[test]
 fn incrementally_persisted_children_can_resume_proving() {
-    let run = crate::wallet::sync::migration::ActiveRun {
+    let run = scheduled::ActiveRun {
         run_id: "run-1".to_string(),
-        phase: crate::wallet::sync::migration::PHASE_BROADCAST_SCHEDULED.to_string(),
+        phase: scheduled::PHASE_BROADCAST_SCHEDULED.to_string(),
         target_values_zatoshi: vec![100, 200],
         last_error: None,
     };
@@ -1294,7 +1293,7 @@ fn one_due_result_reports_only_transactions_accepted_by_this_call() {
     let result = one_due_migration_result(MigrationBroadcastAdvance {
         result: IronwoodMigrationResult {
             txids: "aggregate-a,aggregate-b".to_string(),
-            status: migration::PHASE_BROADCAST_SCHEDULED.to_string(),
+            status: scheduled::PHASE_BROADCAST_SCHEDULED.to_string(),
             broadcasted_count: 7,
             total_count: 8,
             message: None,
@@ -1313,7 +1312,7 @@ fn one_due_result_does_not_report_aggregate_txids_when_nothing_was_accepted() {
     let result = one_due_migration_result(MigrationBroadcastAdvance::without_acceptance(
         IronwoodMigrationResult {
             txids: "previously-accepted".to_string(),
-            status: migration::PHASE_BROADCAST_SCHEDULED.to_string(),
+            status: scheduled::PHASE_BROADCAST_SCHEDULED.to_string(),
             broadcasted_count: 1,
             total_count: 2,
             message: None,
@@ -1328,7 +1327,7 @@ fn one_due_result_does_not_report_aggregate_txids_when_nothing_was_accepted() {
 
 #[test]
 fn one_due_result_preserves_acceptance_when_local_bookkeeping_fails() {
-    let totals_before = migration::PendingMigrationTotals {
+    let totals_before = scheduled::PendingMigrationTotals {
         txids: vec!["older-pending".to_string()],
         broadcasted_count: 2,
         total_count: 4,
@@ -1364,8 +1363,8 @@ fn receiver(value: u64, scope: TransparentKeyScope) -> (TransparentKeyOrigin, Ba
     (TransparentKeyOrigin::Derived { scope }, balance(value))
 }
 
-fn migration_test_plan() -> migration::DenominationPlan {
-    migration::DenominationPlan {
+fn migration_test_plan() -> scheduled::DenominationPlan {
+    scheduled::DenominationPlan {
         migration_outputs: vec![100_000],
         orchard_change: None,
         split_fee_zatoshi: 10_000,
@@ -1375,8 +1374,8 @@ fn migration_test_plan() -> migration::DenominationPlan {
     }
 }
 
-fn migration_test_note(txid_hex: &str) -> migration::PreparedOrchardNoteRef {
-    migration::PreparedOrchardNoteRef {
+fn migration_test_note(txid_hex: &str) -> scheduled::PreparedOrchardNoteRef {
+    scheduled::PreparedOrchardNoteRef {
         txid_hex: txid_hex.to_string(),
         output_index: 0,
         value_zatoshi: 100_000,
@@ -1774,8 +1773,8 @@ fn reserved_input_source_does_not_apply_orchard_migration_locks_to_sapling() {
 fn migration_test_stage(
     input_txid_hex: &str,
     output_txid_hex: &str,
-) -> migration::DenominationStageInsert {
-    migration::DenominationStageInsert {
+) -> scheduled::DenominationStageInsert {
+    scheduled::DenominationStageInsert {
         stage_index: 0,
         base_pczt: vec![0xa0],
         sigs: Vec::new(),
@@ -1785,19 +1784,19 @@ fn migration_test_stage(
         scheduled_height: 91,
         expiry_height: 120,
         fee_zatoshi: 10_000,
-        status: migration::DenominationStageStatus::Pending,
-        inputs: vec![migration::DenominationStageInputRef {
+        status: scheduled::DenominationStageStatus::Pending,
+        inputs: vec![scheduled::DenominationStageInputRef {
             txid_hex: input_txid_hex.to_string(),
             output_index: 0,
             value_zatoshi: 120_000,
             note_version: 2,
             nullifier_hex: None,
         }],
-        outputs: vec![migration::DenominationStageOutputRef {
+        outputs: vec![scheduled::DenominationStageOutputRef {
             output_index: 0,
             value_zatoshi: 100_000,
             note_version: 2,
-            kind: migration::DenominationStageOutputKind::Migration,
+            kind: scheduled::DenominationStageOutputKind::Migration,
             part_index: Some(0),
         }],
     }
@@ -1827,7 +1826,7 @@ fn create_outbox_receipt_test_run(
     let selected_note_txid = "10".repeat(32);
     let pending_txid = "20".repeat(32);
     let selected_note = migration_test_note(&selected_note_txid);
-    let run_id = migration::create_run_with_staged_denominations_and_signed_children(
+    let run_id = scheduled::create_run_with_staged_denominations_and_signed_children(
         &db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -1839,15 +1838,15 @@ fn create_outbox_receipt_test_run(
             &selected_note_txid,
         )],
         None,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         MIGRATION_TEST_PASSWORD,
         MIGRATION_TEST_SALT,
     )
     .unwrap();
-    migration::insert_pending_txs(
+    scheduled::insert_pending_txs(
         &db_path,
         &run_id,
-        vec![migration::PendingMigrationTxInsert {
+        vec![scheduled::PendingMigrationTxInsert {
             part_index: 0,
             txid_hex: pending_txid.clone(),
             raw_tx: vec![5, 6, 7, 8],
@@ -1858,7 +1857,7 @@ fn create_outbox_receipt_test_run(
             value_zatoshi: 100_000,
             fee_zatoshi: 10_000,
             selected_note: selected_note.clone(),
-            metadata: migration::PendingMigrationTxMetadata {
+            metadata: scheduled::PendingMigrationTxMetadata {
                 tx_kind: "migration".to_string(),
                 funding_account_uuid: MIGRATION_TEST_ACCOUNT.to_string(),
                 selected_note,
@@ -1964,7 +1963,7 @@ fn stop_with_native_attempts(
     db_path: &str,
     run_id: &str,
     attempted: &[String],
-) -> Result<migration::StopEvidence, String> {
+) -> Result<scheduled::StopEvidence, String> {
     tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(reconcile_migration_stop_candidates(
@@ -1978,7 +1977,7 @@ fn stop_with_native_attempts(
 }
 
 fn remaining_stop_candidate_txids(db_path: &str, run_id: &str) -> Vec<String> {
-    migration::scheduled_migration_stop_candidates(
+    scheduled::scheduled_migration_stop_candidates(
         db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -2177,7 +2176,7 @@ fn stored_stop_transaction_holds_inputs_through_its_expiry_after_a_reorg() {
         .unwrap();
     assert_eq!(expiry, Some(69_120));
     assert!(
-        migration::stop_candidate_holds_inputs(&conn, &pending_txid, 69_120, Some(141)).unwrap()
+        scheduled::stop_candidate_holds_inputs(&conn, &pending_txid, 69_120, Some(141)).unwrap()
     );
     abandon_with(&db_path, &run_id, &evidence).unwrap();
 }
@@ -2240,9 +2239,9 @@ fn stop_checks_the_current_chain_for_a_stored_transaction_past_its_expiry() {
     assert_eq!(current.hash_requests, vec![69_120]);
 }
 
-fn tracked_pending(txid_hex: &str) -> migration::TrackedStopTransaction {
-    migration::TrackedStopTransaction {
-        kind: migration::MigrationStopCandidateKind::MigrationTransaction,
+fn tracked_pending(txid_hex: &str) -> scheduled::TrackedStopTransaction {
+    scheduled::TrackedStopTransaction {
+        kind: scheduled::MigrationStopCandidateKind::MigrationTransaction,
         txid_hex: txid_hex.to_string(),
         expiry_height: 69_120,
     }
@@ -2251,9 +2250,9 @@ fn tracked_pending(txid_hex: &str) -> migration::TrackedStopTransaction {
 fn abandon_with(
     db_path: &str,
     run_id: &str,
-    evidence: &migration::StopEvidence,
+    evidence: &scheduled::StopEvidence,
 ) -> Result<(), String> {
-    migration::abandon_run(
+    scheduled::abandon_run(
         db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -2375,12 +2374,12 @@ fn stop_blocks_while_scanning_has_not_reached_the_expiry() {
 
 #[test]
 fn legacy_attempt_state_reconciles_only_after_its_broadcast_height() {
-    let candidate = migration::MigrationStopCandidate {
-        kind: migration::MigrationStopCandidateKind::MigrationTransaction,
+    let candidate = scheduled::MigrationStopCandidate {
+        kind: scheduled::MigrationStopCandidateKind::MigrationTransaction,
         txid_hex: "10".repeat(32),
         broadcast_height: 200,
         expiry_height: 69_120,
-        attempt_state: migration::MigrationBroadcastAttemptState::UnknownLegacy,
+        attempt_state: scheduled::MigrationBroadcastAttemptState::UnknownLegacy,
     };
 
     assert!(!migration_stop_candidate_requires_reconciliation(
@@ -2406,7 +2405,7 @@ fn legacy_attempt_state_reconciles_only_after_its_broadcast_height() {
 
 #[test]
 fn unbroadcast_recovery_requires_scheduled_transactions_past_the_safety_window() {
-    let scheduled = migration::UnbroadcastMigrationRecoveryCandidate {
+    let scheduled = scheduled::UnbroadcastMigrationRecoveryCandidate {
         txid_hex: "10".repeat(32),
         status: "scheduled".to_string(),
         scheduled_height: 100,
@@ -2422,7 +2421,7 @@ fn unbroadcast_recovery_requires_scheduled_transactions_past_the_safety_window()
 
 #[test]
 fn unbroadcast_recovery_rejects_a_transaction_marked_as_broadcasted() {
-    let broadcasted = migration::UnbroadcastMigrationRecoveryCandidate {
+    let broadcasted = scheduled::UnbroadcastMigrationRecoveryCandidate {
         txid_hex: "20".repeat(32),
         status: "broadcasted".to_string(),
         scheduled_height: 100,
@@ -2464,7 +2463,7 @@ fn rejected_outbox_receipt_after_the_upgrade_stops_run() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(phase, migration::PHASE_STOPPED_BY_UPGRADE);
+    assert_eq!(phase, scheduled::PHASE_STOPPED_BY_UPGRADE);
 
     // Later receipts for the stopped run are acknowledged without storing.
     reconcile_orchard_migration_outbox_receipt(
@@ -2503,7 +2502,7 @@ fn rejected_outbox_receipt_retires_run_idempotently() {
     }
 
     assert!(
-        migration::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
+        scheduled::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
             .unwrap()
             .is_none()
     );
@@ -2515,7 +2514,7 @@ fn rejected_outbox_receipt_retires_run_idempotently() {
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(phase, migration::PHASE_FAILED_TERMINAL);
+    assert_eq!(phase, scheduled::PHASE_FAILED_TERMINAL);
 }
 
 #[test]
@@ -2549,7 +2548,7 @@ fn expired_outbox_receipt_marks_parts_for_resign_at_remote_height() {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
-    assert_eq!(phase, migration::PHASE_READY_TO_MIGRATE);
+    assert_eq!(phase, scheduled::PHASE_READY_TO_MIGRATE);
     assert_eq!(status, "needs_resign");
 }
 
@@ -2595,7 +2594,7 @@ fn accepted_outbox_receipt_recovers_a_part_marked_for_resign() {
     )
     .unwrap();
 
-    migration::apply_accepted_migration_outbox_receipt(
+    scheduled::apply_accepted_migration_outbox_receipt(
         &db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -3274,7 +3273,7 @@ fn split_broadcast_result_preserves_status_and_migrated_amount() {
 }
 
 fn create_denomination_expiry_test_run(
-    status: migration::DenominationStageStatus,
+    status: scheduled::DenominationStageStatus,
 ) -> (tempfile::TempDir, String, String) {
     let temp_dir = tempfile::tempdir().unwrap();
     let db_path = temp_dir
@@ -3288,15 +3287,15 @@ fn create_denomination_expiry_test_run(
     let mut stage = migration_test_stage(&denomination_input_txid, &selected_note_txid);
     let stage_txid = stage.expected_txid_hex.clone();
     match status {
-        migration::DenominationStageStatus::AwaitingInputs => {
+        scheduled::DenominationStageStatus::AwaitingInputs => {
             stage.raw_tx = None;
             stage.status = status;
         }
-        migration::DenominationStageStatus::Pending
-        | migration::DenominationStageStatus::Broadcasted => {}
+        scheduled::DenominationStageStatus::Pending
+        | scheduled::DenominationStageStatus::Broadcasted => {}
         other => panic!("unsupported expiry test stage status: {other:?}"),
     }
-    let run_id = migration::create_run_with_staged_denominations_and_signed_children(
+    let run_id = scheduled::create_run_with_staged_denominations_and_signed_children(
         &db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -3305,14 +3304,14 @@ fn create_denomination_expiry_test_run(
         Vec::new(),
         vec![stage],
         None,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         MIGRATION_TEST_PASSWORD,
         MIGRATION_TEST_SALT,
     )
     .unwrap();
-    if status == migration::DenominationStageStatus::Broadcasted {
+    if status == scheduled::DenominationStageStatus::Broadcasted {
         let conn = open_wallet_raw_conn_with_timeout(&db_path, READ_DB_BUSY_TIMEOUT).unwrap();
-        migration::mark_denomination_stage_broadcasted(&conn, &run_id, &stage_txid).unwrap();
+        scheduled::mark_denomination_stage_broadcasted(&conn, &run_id, &stage_txid).unwrap();
     }
     (temp_dir, db_path, run_id)
 }
@@ -3320,8 +3319,8 @@ fn create_denomination_expiry_test_run(
 #[test]
 fn expired_unbroadcast_preparation_stages_retire_at_scanned_expiry() {
     for status in [
-        migration::DenominationStageStatus::AwaitingInputs,
-        migration::DenominationStageStatus::Pending,
+        scheduled::DenominationStageStatus::AwaitingInputs,
+        scheduled::DenominationStageStatus::Pending,
     ] {
         let (_temp_dir, db_path, run_id) = create_denomination_expiry_test_run(status);
 
@@ -3334,12 +3333,12 @@ fn expired_unbroadcast_preparation_stages_retire_at_scanned_expiry() {
         let result = retire_expired_denomination_run(&db_path, WalletNetwork::Test, &run_id, 120)
             .unwrap()
             .unwrap();
-        assert_eq!(result.status, migration::PHASE_FAILED_TERMINAL);
+        assert_eq!(result.status, scheduled::PHASE_FAILED_TERMINAL);
         assert!(result
             .message
             .unwrap()
             .contains("expired before confirmation"));
-        assert!(migration::active_migration_run(
+        assert!(scheduled::active_migration_run(
             &db_path,
             MIGRATION_TEST_ACCOUNT,
             WalletNetwork::Test,
@@ -3352,7 +3351,7 @@ fn expired_unbroadcast_preparation_stages_retire_at_scanned_expiry() {
 #[test]
 fn expired_broadcasted_preparation_stage_retires_at_scanned_expiry() {
     let (_temp_dir, db_path, run_id) =
-        create_denomination_expiry_test_run(migration::DenominationStageStatus::Broadcasted);
+        create_denomination_expiry_test_run(scheduled::DenominationStageStatus::Broadcasted);
 
     assert!(
         retire_expired_denomination_run(&db_path, WalletNetwork::Test, &run_id, 119,)
@@ -3363,13 +3362,13 @@ fn expired_broadcasted_preparation_stage_retires_at_scanned_expiry() {
     let result = retire_expired_denomination_run(&db_path, WalletNetwork::Test, &run_id, 120)
         .unwrap()
         .unwrap();
-    assert_eq!(result.status, migration::PHASE_FAILED_TERMINAL);
+    assert_eq!(result.status, scheduled::PHASE_FAILED_TERMINAL);
     assert!(result
         .message
         .unwrap()
         .contains("expired before confirmation"));
     assert!(
-        migration::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
+        scheduled::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
             .unwrap()
             .is_none()
     );
@@ -3377,7 +3376,7 @@ fn expired_broadcasted_preparation_stage_retires_at_scanned_expiry() {
 
 #[test]
 fn rerandomized_preparation_stage_waits_for_its_effective_height() {
-    let stage = migration::PendingRawDenominationStage {
+    let stage = scheduled::PendingRawDenominationStage {
         stage_index: 0,
         expected_txid_hex: "10".repeat(32),
         raw_tx: vec![1, 2, 3, 4],
@@ -3390,7 +3389,7 @@ fn rerandomized_preparation_stage_waits_for_its_effective_height() {
 
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             &stage,
             123,
         ),
@@ -3398,7 +3397,7 @@ fn rerandomized_preparation_stage_waits_for_its_effective_height() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             &stage,
             124,
         ),
@@ -3406,7 +3405,7 @@ fn rerandomized_preparation_stage_waits_for_its_effective_height() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             &stage,
             0,
         ),
@@ -3417,7 +3416,7 @@ fn rerandomized_preparation_stage_waits_for_its_effective_height() {
 #[test]
 fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
     let (_temp_dir, db_path, run_id) =
-        create_denomination_expiry_test_run(migration::DenominationStageStatus::Pending);
+        create_denomination_expiry_test_run(scheduled::DenominationStageStatus::Pending);
     let conn = open_wallet_raw_conn_with_timeout(&db_path, READ_DB_BUSY_TIMEOUT).unwrap();
     conn.execute(
         "UPDATE vizor_migration_denomination_stages
@@ -3426,7 +3425,7 @@ fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
         rusqlite::params![run_id],
     )
     .unwrap();
-    let stage = migration::pending_raw_denomination_stages(
+    let stage = scheduled::pending_raw_denomination_stages(
         &conn,
         &run_id,
         MIGRATION_TEST_PASSWORD,
@@ -3447,7 +3446,7 @@ fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
 
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             &stage,
             stage.scheduled_height - 1,
         ),
@@ -3455,7 +3454,7 @@ fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             &stage,
             stage.scheduled_height,
         ),
@@ -3463,7 +3462,7 @@ fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             &stage,
             0,
         ),
@@ -3474,9 +3473,9 @@ fn legacy_zero_expiry_preparation_stage_remains_broadcastable() {
 #[test]
 fn preparation_stage_expired_at_tip_waits_for_scanned_retirement() {
     let (_temp_dir, db_path, run_id) =
-        create_denomination_expiry_test_run(migration::DenominationStageStatus::Pending);
+        create_denomination_expiry_test_run(scheduled::DenominationStageStatus::Pending);
     let conn = open_wallet_raw_conn_with_timeout(&db_path, READ_DB_BUSY_TIMEOUT).unwrap();
-    let stage = migration::pending_raw_denomination_stages(
+    let stage = scheduled::pending_raw_denomination_stages(
         &conn,
         &run_id,
         MIGRATION_TEST_PASSWORD,
@@ -3500,14 +3499,14 @@ fn preparation_stage_expired_at_tip_waits_for_scanned_retirement() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             &stage,
             120,
         ),
         DenominationStageBroadcastReadiness::AwaitingExpiryScan,
     );
     assert!(
-        migration::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
+        scheduled::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test,)
             .unwrap()
             .is_some()
     );
@@ -3521,7 +3520,7 @@ fn preparation_stage_expired_at_tip_waits_for_scanned_retirement() {
 
 #[test]
 fn immediate_preparation_policy_does_not_bypass_expiry() {
-    let stage = migration::PendingRawDenominationStage {
+    let stage = scheduled::PendingRawDenominationStage {
         stage_index: 0,
         expected_txid_hex: "10".repeat(32),
         raw_tx: vec![1, 2, 3, 4],
@@ -3534,7 +3533,7 @@ fn immediate_preparation_policy_does_not_bypass_expiry() {
 
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             &stage,
             120,
         ),
@@ -3542,7 +3541,7 @@ fn immediate_preparation_policy_does_not_bypass_expiry() {
     );
     assert_eq!(
         denomination_stage_broadcast_readiness(
-            migration::PreparationTimingPolicy::Zip318Spaced,
+            scheduled::PreparationTimingPolicy::Zip318Spaced,
             &stage,
             119,
         ),
@@ -3562,7 +3561,7 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
     let pending_txid = "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f";
     let selected_note = migration_test_note(selected_note_txid);
     let plan = migration_test_plan();
-    let run_id = migration::create_run_with_staged_denominations_and_signed_children(
+    let run_id = scheduled::create_run_with_staged_denominations_and_signed_children(
         &db_path,
         MIGRATION_TEST_ACCOUNT,
         WalletNetwork::Test,
@@ -3574,15 +3573,15 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
             selected_note_txid,
         )],
         None,
-        migration::PreparationTimingPolicy::Immediate,
+        scheduled::PreparationTimingPolicy::Immediate,
         MIGRATION_TEST_PASSWORD,
         MIGRATION_TEST_SALT,
     )
     .unwrap();
-    migration::insert_pending_txs(
+    scheduled::insert_pending_txs(
         &db_path,
         &run_id,
-        vec![migration::PendingMigrationTxInsert {
+        vec![scheduled::PendingMigrationTxInsert {
             part_index: 0,
             txid_hex: pending_txid.to_string(),
             raw_tx: vec![5, 6, 7, 8],
@@ -3593,7 +3592,7 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
             value_zatoshi: 100_000,
             fee_zatoshi: 10_000,
             selected_note: selected_note.clone(),
-            metadata: migration::PendingMigrationTxMetadata {
+            metadata: scheduled::PendingMigrationTxMetadata {
                 tx_kind: "migration".to_string(),
                 funding_account_uuid: MIGRATION_TEST_ACCOUNT.to_string(),
                 selected_note,
@@ -3603,7 +3602,7 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
         MIGRATION_TEST_SALT,
     )
     .unwrap();
-    let pending = migration::DuePendingMigrationTx {
+    let pending = scheduled::DuePendingMigrationTx {
         txid_hex: pending_txid.to_string(),
         raw_tx: vec![5, 6, 7, 8],
     };
@@ -3623,7 +3622,7 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
     assert_eq!(result.txids, pending_txid);
     assert_eq!(
         result.status,
-        migration::PHASE_WAITING_MIGRATION_CONFIRMATIONS
+        scheduled::PHASE_WAITING_MIGRATION_CONFIRMATIONS
     );
     assert_eq!(result.broadcasted_count, 1);
     assert_eq!(result.total_count, 1);
@@ -3634,22 +3633,22 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
     assert!(message.contains("Vizor will retry"));
     // Critical: leave due selection so later parts are not HOL-blocked.
     assert_eq!(
-        migration::scheduled_pending_count(&db_path, &run_id).unwrap(),
+        scheduled::scheduled_pending_count(&db_path, &run_id).unwrap(),
         0
     );
     assert_eq!(
-        migration::pending_totals_for_run(&db_path, &run_id)
+        scheduled::pending_totals_for_run(&db_path, &run_id)
             .unwrap()
             .broadcasted_count,
         1
     );
     let active =
-        migration::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test)
+        scheduled::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test)
             .unwrap()
             .unwrap();
     assert_eq!(
         active.phase,
-        migration::PHASE_WAITING_MIGRATION_CONFIRMATIONS
+        scheduled::PHASE_WAITING_MIGRATION_CONFIRMATIONS
     );
     assert_eq!(active.last_error.as_deref(), Some(message));
 
@@ -3666,22 +3665,22 @@ fn scheduled_storage_failure_after_acceptance_marks_broadcasted() {
 
     assert!(result.is_none());
     assert_eq!(
-        migration::scheduled_pending_count(&db_path, &run_id).unwrap(),
+        scheduled::scheduled_pending_count(&db_path, &run_id).unwrap(),
         0
     );
     assert_eq!(
-        migration::pending_totals_for_run(&db_path, &run_id)
+        scheduled::pending_totals_for_run(&db_path, &run_id)
             .unwrap()
             .broadcasted_count,
         1
     );
     let active =
-        migration::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test)
+        scheduled::active_migration_run(&db_path, MIGRATION_TEST_ACCOUNT, WalletNetwork::Test)
             .unwrap()
             .unwrap();
     assert_eq!(
         active.phase,
-        migration::PHASE_WAITING_MIGRATION_CONFIRMATIONS
+        scheduled::PHASE_WAITING_MIGRATION_CONFIRMATIONS
     );
     assert_eq!(active.last_error, None);
 }
@@ -5243,7 +5242,7 @@ async fn policy_transition_withholds_remaining_migration_status_checks() {
     let candidates: Vec<_> = [0x41u8, 0x42]
         .iter()
         .map(
-            |b| super::super::migration::UnbroadcastMigrationRecoveryCandidate {
+            |b| super::super::pool_migration::scheduled::UnbroadcastMigrationRecoveryCandidate {
                 txid_hex: hex::encode([*b; 32]),
                 status: "scheduled".into(),
                 scheduled_height: 100,
@@ -5339,9 +5338,9 @@ fn checkpoint_representatives_follow_the_nu7_grid() {
         4_134_000,
         4_465_000,
         4_465_600,
-        migration::anchor_grid(
+        scheduled::anchor_grid(
             WalletNetwork::Test,
-            migration::MigrationTimingPolicy::Standard90Minutes,
+            scheduled::MigrationTimingPolicy::Standard90Minutes,
         ),
     );
     assert_eq!(retained, BTreeSet::from([4_465_008, 4_465_152, 4_465_584]));
@@ -5419,7 +5418,7 @@ fn fee_rebuild_waits_for_upgrade_stop_but_reprices_new_branch_replacements() {
              WHERE run_id = ?3 AND txid_hex = ?4",
             params![
                 signed_target,
-                migration::zip318_canonical_migration_expiry_height(
+                scheduled::zip318_canonical_migration_expiry_height(
                     &WalletNetwork::Test,
                     signed_target
                 )
@@ -5432,7 +5431,7 @@ fn fee_rebuild_waits_for_upgrade_stop_but_reprices_new_branch_replacements() {
         drop(conn);
         // The tip can reach NU7 before scanning has stopped the old-branch run.
         assert_eq!(
-            migration::network_upgrade_holds_broadcasts(
+            scheduled::network_upgrade_holds_broadcasts(
                 &db_path,
                 WalletNetwork::Test,
                 &run_id,

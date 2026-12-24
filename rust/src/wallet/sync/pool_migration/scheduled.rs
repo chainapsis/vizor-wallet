@@ -24,8 +24,8 @@ use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameter
 use zcash_protocol::zip318::{AnchorBucketInterval, AnchorGrid, BlockSpacing};
 use zcash_protocol::ShieldedPool;
 
-use super::pool_crossing::PoolCrossing;
-use super::READ_DB_BUSY_TIMEOUT;
+use super::super::READ_DB_BUSY_TIMEOUT;
+use super::PoolCrossing;
 
 #[allow(dead_code)]
 mod preparation_plan;
@@ -53,8 +53,8 @@ pub(crate) use stages::{
 };
 use stages::{STAGES_TABLE, STAGE_INPUTS_TABLE, STAGE_OUTPUTS_TABLE};
 
-include!("migration/policy.rs");
-include!("migration/preparation_policy.rs");
+include!("scheduled/policy.rs");
+include!("scheduled/preparation_policy.rs");
 
 const RUNS_TABLE: &str = "vizor_migration_runs";
 const PREPARED_NOTES_TABLE: &str = "vizor_migration_prepared_notes";
@@ -142,7 +142,7 @@ const TERMINAL_PHASES: [&str; 4] = [
 const TERMINAL_PHASES_SQL: &str =
     "'complete', 'failed_terminal', 'stopped_by_upgrade', 'abandoned'";
 
-include!("migration/denomination_policy.rs");
+include!("scheduled/denomination_policy.rs");
 
 /// A note one part of a run moves. It is of the run's source pool; the name
 /// and the version, which is 2 for Orchard, date from when that was always
@@ -579,7 +579,7 @@ fn migration_status_over(
             crossing,
             source_spendable,
             network,
-            super::send::fee_policy_target(db_path, network)?,
+            super::super::send::fee_policy_target(db_path, network)?,
         )?;
     if source_pending > 0 || source_migratable {
         if let Some(run) = latest_run(&conn, account_uuid, network, crossing)?
@@ -667,7 +667,7 @@ fn migration_projection_scanned_height(
     db_path: &str,
     network: WalletNetwork,
 ) -> Result<u32, String> {
-    super::get_sync_progress(db_path, network).and_then(|progress| {
+    super::super::get_sync_progress(db_path, network).and_then(|progress| {
         u32::try_from(progress.scanned_height)
             .map_err(|_| "Migration scanned height exceeds u32".to_string())
     })
@@ -1097,10 +1097,9 @@ pub(crate) fn migration_recovery_is_pending(
 }
 
 fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
-    uuid::Uuid::parse_str(account_uuid).map_or(
-        std::borrow::Cow::Borrowed(account_uuid),
-        |uuid| std::borrow::Cow::Owned(uuid.hyphenated().to_string()),
-    )
+    uuid::Uuid::parse_str(account_uuid).map_or(std::borrow::Cow::Borrowed(account_uuid), |uuid| {
+        std::borrow::Cow::Owned(uuid.hyphenated().to_string())
+    })
 }
 
 fn migration_reserves_source_in_snapshot(
@@ -1248,7 +1247,7 @@ fn reconcile_wallet_locks_for_run_inner(
             return Ok(true);
         };
         let completed = if release_locks {
-            super::migration_wallet_ops::unlock_migration_outputs(
+            super::wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
@@ -1257,19 +1256,13 @@ fn reconcile_wallet_locks_for_run_inner(
             )?;
             true
         } else {
-            super::migration_wallet_ops::ensure_migration_locks(
-                db_path,
-                network,
-                run_id,
-                pool,
-                &candidates,
-            )?
+            super::wallet_ops::ensure_migration_locks(db_path, network, run_id, pool, &candidates)?
         };
 
         let Some(current) = wallet_lock_reconciliation_snapshot(db_path, run_id)? else {
             // If the run was deleted concurrently, remove any owner-scoped
             // locks that this pass may just have created.
-            super::migration_wallet_ops::unlock_migration_outputs(
+            super::wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
@@ -1623,7 +1616,7 @@ pub(crate) fn create_run(
         return Err(cleanup_failed_created_run(
             error,
             || {
-                super::migration_wallet_ops::unlock_migration_outputs(
+                super::wallet_ops::unlock_migration_outputs(
                     db_path,
                     network,
                     &run_id,
@@ -3576,7 +3569,7 @@ fn reconcile_denomination_stage_chain_state_with_rng<R: RngCore + CryptoRng + ?S
         let chain_tip_height = if let Some(height) = recovery_chain_tip_height {
             height
         } else {
-            u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
+            u32::try_from(super::super::get_sync_progress(db_path, network)?.chain_tip_height)
                 .map_err(|_| "Migration chain tip exceeds u32".to_string())?
         };
         Some((network, chain_tip_height))
@@ -3690,7 +3683,7 @@ pub(crate) fn export_scheduled_migration_outbox(
     password: &[u8],
     salt_base64: &str,
 ) -> Result<Option<MigrationOutboxBatch>, String> {
-    if let Ok(progress) = super::get_sync_progress(db_path, network) {
+    if let Ok(progress) = super::super::get_sync_progress(db_path, network) {
         if let Ok(chain_tip_height) = u32::try_from(progress.chain_tip_height) {
             if let Some(run) = active_migration_run(db_path, account_uuid, network)? {
                 // Parts the upgrade holds wait for its stop, not new signatures.
@@ -5050,7 +5043,7 @@ pub(crate) fn noncanonical_unconfirmed_fee_count(
     let mut count = 0;
     for row in rows {
         let (target, fee) = row.map_err(|e| format!("Read migration fee policy: {e}"))?;
-        if !super::send::saved_part_fee_is_supported(crossing, network, target, fee)? {
+        if !super::super::send::saved_part_fee_is_supported(crossing, network, target, fee)? {
             count += 1;
         }
     }
@@ -5071,7 +5064,7 @@ pub(crate) fn resigning_parts_with_changed_fee_count(
     let mut conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
     let crossing = run_crossing_with_conn(&conn, run_id)?;
-    let new_fee = super::send::part_fee_zatoshi(crossing, network, target)?;
+    let new_fee = super::super::send::part_fee_zatoshi(crossing, network, target)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("Begin migration replacement fee check: {e}"))?;
@@ -5121,7 +5114,7 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
     let crossing = run_crossing_with_conn(&conn, run_id)?;
-    let tables = super::migration_wallet_ops::received_note_tables(crossing)?;
+    let tables = super::wallet_ops::received_note_tables(crossing)?;
     if !table_exists(&conn, "transactions")?
         || !table_exists(&conn, tables.received)?
         || !table_exists(&conn, tables.spends)?
@@ -5160,7 +5153,7 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
         let expected_spend_txids = txid_blob_variants(&expected_spend_txid)?;
         let mut mined_spend_exists = false;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            let mined_spend_txids = super::migration_wallet_ops::mined_spends_of_note(
+            let mined_spend_txids = super::wallet_ops::mined_spends_of_note(
                 &conn,
                 crossing,
                 &txid_blob,
@@ -5395,7 +5388,7 @@ fn network_upgrade_stops_run(
     )? {
         return Ok(None);
     }
-    let fully_scanned = super::open_wallet_db_for_read(db_path, network)?
+    let fully_scanned = super::super::open_wallet_db_for_read(db_path, network)?
         .block_fully_scanned()
         .map_err(|e| format!("Read fully scanned height for the network upgrade: {e}"))?;
     let Some(block) = fully_scanned else {
@@ -5538,7 +5531,7 @@ fn expire_unminable_transactions_outside_runs(
         return Ok(());
     }
     // Wait for the scan so a transaction mined before the upgrade is seen first.
-    let fully_scanned = super::open_wallet_db_for_read(db_path, network)?
+    let fully_scanned = super::super::open_wallet_db_for_read(db_path, network)?
         .block_fully_scanned()
         .map_err(|e| format!("Read fully scanned height for unminable transactions: {e}"))?;
     let Some(block) = fully_scanned else {
@@ -6668,7 +6661,7 @@ pub(crate) fn locked_migration_note_refs(
     let crossing = crossing_sql(&conn)?;
     let lock_ref = |crossing: &str, txid_hex: &str, output_index: u32| {
         let pool = PoolCrossing::from_stored(crossing)?.source();
-        super::migration_wallet_ops::migration_output_ref(pool, txid_hex, output_index)
+        super::wallet_ops::migration_output_ref(pool, txid_hex, output_index)
     };
     let mut locks = {
         let mut stmt = conn
@@ -8034,7 +8027,7 @@ fn idempotent_broadcast_failure_over(
         return Ok(None);
     };
     if phase != PHASE_FAILED_TERMINAL
-        || !super::broadcast::send_rejection_is_already_accepted(&last_error)
+        || !super::super::broadcast::send_rejection_is_already_accepted(&last_error)
     {
         return Ok(None);
     }
@@ -8394,7 +8387,7 @@ fn migration_outputs_ready(
         txids
             .iter()
             .map(|hex| {
-                super::send::parse_txid_hex(hex)
+                super::super::send::parse_txid_hex(hex)
                     .map(|txid| rusqlite::types::Value::Blob(txid.as_ref().to_vec()))
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -8621,7 +8614,7 @@ fn confirmed_prepared_denomination_notes(
     run_id: &str,
 ) -> Result<Option<Vec<(String, u32, String, u32)>>, String> {
     let crossing = run_crossing_with_conn(conn, run_id)?;
-    let tables = super::migration_wallet_ops::received_note_tables(crossing)?;
+    let tables = super::wallet_ops::received_note_tables(crossing)?;
     if !table_exists(conn, "transactions")?
         || !table_exists(conn, tables.received)?
         || !table_exists(conn, PREPARED_NOTES_TABLE)?
@@ -8657,7 +8650,7 @@ fn confirmed_prepared_denomination_notes(
     for (txid_hex, output_index, value_zatoshi, note_version) in notes {
         let mut spendable_metadata = None;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            spendable_metadata = super::migration_wallet_ops::spend_metadata_of_note(
+            spendable_metadata = super::wallet_ops::spend_metadata_of_note(
                 conn,
                 crossing,
                 &txid_blob,
@@ -9082,9 +9075,9 @@ fn count_pending_with_status(
     u32::try_from(count).map_err(|_| "Migration count overflow".to_string())
 }
 
-include!("migration/schedule.rs");
+include!("scheduled/schedule.rs");
 
-include!("migration/schema.rs");
+include!("scheduled/schema.rs");
 
 fn now_ms() -> Result<i64, String> {
     let duration = SystemTime::now()
@@ -9110,6 +9103,6 @@ fn network_name(network: WalletNetwork) -> &'static str {
 }
 
 #[cfg(test)]
-pub(super) mod crossing_tests;
+pub(in crate::wallet::sync) mod crossing_tests;
 #[cfg(test)]
 mod tests;

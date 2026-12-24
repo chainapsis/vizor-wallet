@@ -138,7 +138,7 @@ fn migration_orchard_witnesses(
         .ok_or("Prepared migration note mined height unavailable")?;
     let boundary = u32::from(anchor_boundary_height);
     let oldest_candidate = boundary
-        .saturating_sub(super::migration::ZIP318_ANCHOR_AGE_CAP)
+        .saturating_sub(scheduled::ZIP318_ANCHOR_AGE_CAP)
         .max(newest_note_height);
     let mut last_error = None;
 
@@ -190,11 +190,11 @@ fn representative_orchard_checkpoint(
 
 fn migration_anchor_retention_boundary(
     network: WalletNetwork,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
     anchor_height: u32,
     note_mined_height: u32,
 ) -> Option<u32> {
-    super::migration::zip318_anchor_boundary_at_or_before_with_policy(
+    scheduled::zip318_anchor_boundary_at_or_before_with_policy(
         network,
         timing_policy,
         anchor_height,
@@ -204,7 +204,7 @@ fn migration_anchor_retention_boundary(
 
 fn migration_anchor_checkpoints_to_retain(
     network: WalletNetwork,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
     anchor_height: u32,
     note_mined_height: u32,
     nu6_3_activation_height: u32,
@@ -218,7 +218,7 @@ fn migration_anchor_checkpoints_to_retain(
     ) else {
         return BTreeSet::new();
     };
-    let first_eligible_boundary = super::migration::zip318_anchor_candidate_boundaries_with_policy(
+    let first_eligible_boundary = scheduled::zip318_anchor_candidate_boundaries_with_policy(
         network,
         timing_policy,
         anchor_height,
@@ -324,7 +324,7 @@ pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
     batch_end: u32,
     incoming_checkpoint_heights: &BTreeSet<u32>,
 ) -> Result<usize, String> {
-    let candidates = super::migration::prepared_anchor_retention_candidates(db_path, network)?;
+    let candidates = scheduled::prepared_anchor_retention_candidates(db_path, network)?;
     if candidates.is_empty() {
         return Ok(0);
     }
@@ -349,7 +349,7 @@ pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
     let activation_height = nu6_3_activation_height_u32(network)?;
     let retained_before_maintenance = retained_orchard_checkpoint_heights(db)?;
     let mut desired_references =
-        super::migration::migration_anchor_retention_references(db_path, network)?;
+        scheduled::migration_anchor_retention_references(db_path, network)?;
 
     for (run_id, timing_policy) in run_policies {
         for checkpoint_height in checkpoint_representatives_for_scan(
@@ -357,7 +357,7 @@ pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
             activation_height,
             frontier_height,
             batch_end,
-            super::migration::anchor_grid(network, timing_policy),
+            scheduled::anchor_grid(network, timing_policy),
         ) {
             desired_references.insert((run_id.clone(), checkpoint_height));
         }
@@ -366,7 +366,7 @@ pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
     // Keep the current owners alongside the speculative batch references. A
     // crash before the scan commits can therefore only leave extra pins; the
     // next post-scan reconciliation releases anything no longer needed.
-    let released = super::migration::stage_migration_anchor_retention_references(
+    let released = scheduled::stage_migration_anchor_retention_references(
         db_path,
         network,
         &desired_references,
@@ -385,7 +385,7 @@ pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
     for checkpoint_height in &released {
         release_orchard_checkpoint(db, *checkpoint_height)?;
     }
-    super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
+    scheduled::finish_migration_anchor_retention_releases(db_path, network, &released)?;
     Ok(desired_heights.len())
 }
 
@@ -394,9 +394,9 @@ pub(crate) fn migration_anchor_retention_required(
     network: WalletNetwork,
 ) -> Result<bool, String> {
     let has_candidates =
-        !super::migration::prepared_anchor_retention_candidates(db_path, network)?.is_empty();
+        !scheduled::prepared_anchor_retention_candidates(db_path, network)?.is_empty();
     Ok(has_candidates
-        || super::migration::migration_anchor_retention_references_exist(db_path, network)?)
+        || scheduled::migration_anchor_retention_references_exist(db_path, network)?)
 }
 
 pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
@@ -409,11 +409,11 @@ pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
     // bucket currently eligible for ZIP 318 selection. The newest bucket ages
     // into eligibility on the next boundary; retaining only that bucket would
     // release the non-boundary checkpoint the current proof path still needs.
-    let candidates = super::migration::prepared_anchor_retention_candidates(db_path, network)?;
+    let candidates = scheduled::prepared_anchor_retention_candidates(db_path, network)?;
     let retained_before_maintenance = retained_orchard_checkpoint_heights(db)?;
     let mut desired_references = BTreeSet::new();
     if candidates.is_empty() {
-        let released = super::migration::stage_migration_anchor_retention_references(
+        let released = scheduled::stage_migration_anchor_retention_references(
             db_path,
             network,
             &desired_references,
@@ -422,11 +422,11 @@ pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
         for checkpoint_height in &released {
             release_orchard_checkpoint(db, *checkpoint_height)?;
         }
-        super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
+        scheduled::finish_migration_anchor_retention_releases(db_path, network, &released)?;
         return Ok(0);
     }
     let Some((_, anchor_height)) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Read migration anchor retention height: {e}"))?
     else {
         return Ok(0);
@@ -491,7 +491,7 @@ pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
     // Stage ownership before mutating the tree. If the process is interrupted,
     // the next sync can finish both newly requested retention and stale release
     // without losing track of either checkpoint.
-    let released = super::migration::stage_migration_anchor_retention_references(
+    let released = scheduled::stage_migration_anchor_retention_references(
         db_path,
         network,
         &desired_references,
@@ -503,7 +503,7 @@ pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
     for checkpoint_height in &released {
         release_orchard_checkpoint(db, *checkpoint_height)?;
     }
-    super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
+    scheduled::finish_migration_anchor_retention_releases(db_path, network, &released)?;
     Ok(checkpoints_to_retain.len())
 }
 
@@ -574,7 +574,7 @@ fn orchard_anchor_and_witnesses_for_denomination_inputs(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    inputs: &[super::migration::DenominationStageInputRef],
+    inputs: &[scheduled::DenominationStageInputRef],
 ) -> Result<Option<(orchard::Anchor, Vec<(String, orchard::tree::MerklePath)>)>, String> {
     if inputs.is_empty() {
         return Err("Denomination stage has no inputs".to_string());
@@ -591,7 +591,7 @@ fn orchard_anchor_and_witnesses_for_denomination_inputs(
         .and_then(|ufvk| ufvk.orchard().cloned())
         .ok_or("Orchard viewing key not available")?;
     let (_, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before finalizing a denomination stage")?;
     // Select at the trusted anchor rather than through `get_spendable_note`.
@@ -665,9 +665,9 @@ fn orchard_anchor_and_witness_for_prepared_note(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
+    note_ref: &scheduled::PreparedOrchardNoteRef,
     preferred_anchor_boundary_height: Option<u32>,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<Option<(u32, orchard::Anchor, orchard::tree::MerklePath)>, String> {
     if note_ref.note_version != 2 {
         return Err("Prepared migration note is not an Orchard V2 note".to_string());
@@ -680,7 +680,7 @@ fn orchard_anchor_and_witness_for_prepared_note(
         .ok_or("Account not found")?;
 
     let (_, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before finalizing migration")?;
     let available_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?;
@@ -709,7 +709,7 @@ fn orchard_anchor_and_witness_for_prepared_note(
         .ok_or("Prepared migration note mined height unavailable")?;
     let mined_height = u32::from(mined_height);
     let checkpoint_heights = orchard_checkpoint_heights(&mut db)?;
-    let policy_candidates = super::migration::zip318_anchor_candidate_boundaries_with_policy(
+    let policy_candidates = scheduled::zip318_anchor_candidate_boundaries_with_policy(
         network,
         timing_policy,
         anchor_height_u32,
@@ -729,7 +729,7 @@ fn orchard_anchor_and_witness_for_prepared_note(
         selected.max_shielding_input_height(),
     );
     let preferred = preferred_anchor_boundary_height.filter(|boundary| {
-        super::migration::zip318_anchor_boundary_is_candidate_with_policy(
+        scheduled::zip318_anchor_boundary_is_candidate_with_policy(
             network,
             timing_policy,
             *boundary,
@@ -764,7 +764,7 @@ fn orchard_anchor_and_witness_for_prepared_note(
     let selected_boundary = preferred
         .filter(|boundary| witnessable_boundaries.contains(boundary))
         .or_else(|| {
-            super::migration::zip318_draw_anchor_boundary_from_available_with_policy(
+            scheduled::zip318_draw_anchor_boundary_from_available_with_policy(
                 network,
                 timing_policy,
                 anchor_height_u32,
@@ -785,9 +785,9 @@ fn orchard_witness_is_available_for_prepared_note(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
+    note_ref: &scheduled::PreparedOrchardNoteRef,
     preferred_anchor_boundary_height: Option<u32>,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<bool, String> {
     if note_ref.note_version != 2 {
         return Err("Prepared migration note is not an Orchard V2 note".to_string());
@@ -802,7 +802,7 @@ fn orchard_witness_is_available_for_prepared_note(
         .ok_or("Account not found")?;
 
     let Some((_, anchor_height)) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
     else {
         return Ok(false);
@@ -833,7 +833,7 @@ fn orchard_witness_is_available_for_prepared_note(
         .ok_or("Prepared migration note mined height unavailable")?;
     let mined_height = u32::from(mined_height);
     let checkpoint_heights = orchard_checkpoint_heights(&mut db)?;
-    let policy_candidates = super::migration::zip318_anchor_candidate_boundaries_with_policy(
+    let policy_candidates = scheduled::zip318_anchor_candidate_boundaries_with_policy(
         network,
         timing_policy,
         anchor_height_u32,
@@ -926,9 +926,9 @@ fn prove_signed_orchard_part(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    part: &super::migration::SignedMigrationPczt,
-    current_note: &super::migration::PreparedOrchardNoteRef,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    part: &scheduled::SignedMigrationPczt,
+    current_note: &scheduled::PreparedOrchardNoteRef,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<Option<ProvedMigrationPart>, String> {
     let Some((anchor_boundary_height, orchard_anchor, orchard_witness)) =
         (match orchard_anchor_and_witness_for_prepared_note(

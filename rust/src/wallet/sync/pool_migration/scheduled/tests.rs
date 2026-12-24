@@ -19,7 +19,7 @@ fn init_fee_status_fixture_at(db_path: &str, target_height: u32) {
     )
     .unwrap();
     assert_eq!(
-        super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
+        super::super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
         target_height
     );
 }
@@ -38,8 +38,8 @@ fn terminal_phases_sql_lists_the_terminal_phases() {
 #[test]
 fn every_run_phase_writer_leaves_ended_runs_alone() {
     for (file, source) in [
-        ("migration.rs", include_str!("../migration.rs")),
-        ("migration/schema.rs", include_str!("schema.rs")),
+        ("scheduled.rs", include_str!("../scheduled.rs")),
+        ("scheduled/schema.rs", include_str!("schema.rs")),
     ] {
         let mut writers = 0;
         for (offset, _) in source.match_indices("SET phase") {
@@ -8300,7 +8300,7 @@ fn confirmation_reconciliation_completes_run_and_releases_locks() {
 
     crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
     let mut wallet = TestBuilder::new()
-        .with_network(super::super::transactions::private_shielding_tests::regtest())
+        .with_network(super::super::super::transactions::private_shielding_tests::regtest())
         .with_data_store_factory(TestDbFactory::file_backed())
         .with_block_cache(BlockCache::new())
         .with_account_from_sapling_activation(BlockHash([0; 32]))

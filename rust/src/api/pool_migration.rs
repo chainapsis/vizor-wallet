@@ -4,7 +4,7 @@
 //! `execute_proposal`, a hardware account signs it like a payment, and
 //! `discard_proposal` releases it.
 
-use crate::wallet::sync::pool_migration::{self, PoolCrossing};
+use crate::wallet::sync::pool_migration::{one_step, PoolCrossing};
 
 use super::{sync::parse_network_and_migrate, wallet::catch};
 
@@ -25,8 +25,8 @@ pub struct PoolMigrationBatchProposal {
     pub needs_sapling_params: bool,
 }
 
-impl From<pool_migration::PoolMigrationBatch> for PoolMigrationBatch {
-    fn from(batch: pool_migration::PoolMigrationBatch) -> Self {
+impl From<one_step::PoolMigrationBatch> for PoolMigrationBatch {
+    fn from(batch: one_step::PoolMigrationBatch) -> Self {
         Self {
             input_zatoshi: batch.input_zatoshi,
             fee_zatoshi: batch.fee_zatoshi,
@@ -48,7 +48,7 @@ pub fn get_pool_migration_plan(
 ) -> Result<Vec<PoolMigrationBatch>, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let plan = pool_migration::get_pool_migration_plan(
+        let plan = one_step::get_pool_migration_plan(
             &db_path,
             network,
             &account_uuid,
@@ -72,7 +72,7 @@ pub fn propose_pool_migration_batch(
 ) -> Result<PoolMigrationBatchProposal, String> {
     catch(|| {
         let network = parse_network_and_migrate(&db_path, &network)?;
-        let proposal = pool_migration::propose_pool_migration_batch(
+        let proposal = one_step::propose_pool_migration_batch(
             &db_path,
             network,
             &account_uuid,

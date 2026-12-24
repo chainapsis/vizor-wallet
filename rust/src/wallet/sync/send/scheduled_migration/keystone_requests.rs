@@ -1,8 +1,8 @@
 struct PreparedSoftwareMigrationRun {
-    plan: super::migration::DenominationPlan,
-    prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
-    denomination_stages: Vec<super::migration::DenominationStageInsert>,
-    signed_children: Vec<super::migration::SignedMigrationPcztInsert>,
+    plan: scheduled::DenominationPlan,
+    prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
+    denomination_stages: Vec<scheduled::DenominationStageInsert>,
+    signed_children: Vec<scheduled::SignedMigrationPcztInsert>,
     fee_zatoshi: u64,
     total_migratable_zatoshi: u64,
 }
@@ -42,38 +42,38 @@ struct CreatedDenominationStagePczt {
     expiry_height: u32,
     fee_zatoshi: u64,
     deferred: bool,
-    inputs: Vec<super::migration::DenominationStageInputRef>,
-    outputs: Vec<super::migration::DenominationStageOutputRef>,
+    inputs: Vec<scheduled::DenominationStageInputRef>,
+    outputs: Vec<scheduled::DenominationStageOutputRef>,
 }
 
 struct CreatedPaddedDenominationPczts {
     stages: Vec<CreatedDenominationStagePczt>,
     predicted_notes: Vec<PredictedMigrationNote>,
-    direct_prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
+    direct_prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
     total_migratable_zatoshi: u64,
-    plan: super::migration::DenominationPlan,
+    plan: scheduled::DenominationPlan,
 }
 
 struct StoredDenominationPczt {
     account_uuid: String,
     network: WalletNetwork,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     state: KeystoneMigrationRequestState,
     proof_error: Option<String>,
     draft_run_id: Option<String>,
     split_stages: Vec<CreatedDenominationStagePczt>,
-    direct_prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
+    direct_prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
     total_migratable_zatoshi: u64,
-    plan: super::migration::DenominationPlan,
+    plan: scheduled::DenominationPlan,
 }
 
 struct StoredDenominationCompletion {
     draft_run_id: Option<String>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     split_stages: Vec<CreatedDenominationStagePczt>,
-    direct_prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
+    direct_prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
     total_migratable_zatoshi: u64,
-    plan: super::migration::DenominationPlan,
+    plan: scheduled::DenominationPlan,
 }
 
 #[derive(Clone)]
@@ -90,7 +90,7 @@ struct CreatedMigrationPczt {
     scheduled_height: u32,
     fee_zatoshi: u64,
     migrated_zatoshi: u64,
-    selected_note: super::migration::PreparedOrchardNoteRef,
+    selected_note: scheduled::PreparedOrchardNoteRef,
 }
 
 struct StoredMigrationPcztBatch {
@@ -116,25 +116,25 @@ struct StoredMigrationBatchCompletion {
 struct StoredSingleQrMigrationPczt {
     account_uuid: String,
     network: WalletNetwork,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     state: KeystoneMigrationRequestState,
     proof_error: Option<String>,
     split_stages: Vec<CreatedDenominationStagePczt>,
-    direct_prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
+    direct_prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
     total_migratable_zatoshi: u64,
-    plan: super::migration::DenominationPlan,
+    plan: scheduled::DenominationPlan,
     child_messages: Vec<CreatedMigrationPczt>,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
 }
 
 struct StoredSingleQrMigrationCompletion {
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
     split_stages: Vec<CreatedDenominationStagePczt>,
-    direct_prepared_refs: Vec<super::migration::PreparedOrchardNoteRef>,
+    direct_prepared_refs: Vec<scheduled::PreparedOrchardNoteRef>,
     total_migratable_zatoshi: u64,
-    plan: super::migration::DenominationPlan,
+    plan: scheduled::DenominationPlan,
     child_messages: Vec<CreatedMigrationPczt>,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
 }
 
 fn new_keystone_migration_request_id(label: &str) -> String {

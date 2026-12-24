@@ -6,7 +6,7 @@ const kIronwoodMigrationAwaitingPreparationPhase = 'awaiting_preparation';
 /// Unreachable phase, kept only so a durable run can never be orphaned by an
 /// unrecognized string.
 ///
-/// Verified 2026-07-30 against `rust/src/wallet/sync/migration.rs`: every
+/// Verified 2026-07-30 against `rust/src/wallet/sync/pool_migration/scheduled.rs`: every
 /// production use of `PHASE_AWAITING_DENOMINATION_SIGNATURE` is a read or a
 /// `matches!` / `WHERE phase IN (...)` predicate. No `INSERT` value, no
 /// `UPDATE ... SET phase`, and no `mark_run_phase` call ever supplies it, in
@@ -36,7 +36,7 @@ const kIronwoodMigrationCompletePhase = 'complete';
 /// Unreachable phase, kept only so a durable run can never be orphaned by an
 /// unrecognized string.
 ///
-/// Verified 2026-07-30 against `rust/src/wallet/sync/migration.rs`: `PHASE_PAUSED`
+/// Verified 2026-07-30 against `rust/src/wallet/sync/pool_migration/scheduled.rs`: `PHASE_PAUSED`
 /// appears in exactly three production sites, all reads — the anchor-retention
 /// `WHERE phase IN (...)` filter, the `matches!` that decides which retained
 /// anchors stay locked, and the background-migration `decide()` match arm. It

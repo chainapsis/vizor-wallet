@@ -2,7 +2,7 @@
 // note locks, broadcasts, the outbox and upgrade stops do not depend on it.
 //
 // Each function here is one match on the crossing, as are the wallet queries
-// in `migration_wallet_ops` and `balance_can_start_run` in `migration`. A pool
+// in `pool_migration::wallet_ops` and `balance_can_start_run` in `scheduled`. A pool
 // gets scheduled runs once no arm of its crossing answers `no_scheduled_run`.
 // Anchor checkpoints are pinned for Orchard only, in `orchard_source.rs`.
 
@@ -12,10 +12,10 @@ struct SoftwareRunRequest<'a> {
     network: WalletNetwork,
     account_uuid: &'a str,
     seed: SecretVec<u8>,
-    draft_run: Option<&'a super::migration::ActiveRun>,
-    schedule: &'a [super::migration::MigrationScheduleEntry],
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
-    migration_timing_policy: super::migration::MigrationTimingPolicy,
+    draft_run: Option<&'a scheduled::ActiveRun>,
+    schedule: &'a [scheduled::MigrationScheduleEntry],
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+    migration_timing_policy: scheduled::MigrationTimingPolicy,
 }
 
 /// A part that was signed again and proved in one go.
@@ -55,11 +55,11 @@ fn build_replacement_part(
     network: WalletNetwork,
     account_uuid: &str,
     run_id: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
+    note_ref: &scheduled::PreparedOrchardNoteRef,
     migration_index: u32,
     schedule_block_offset: u32,
     schedule_origin_height: u32,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<Option<CreatedMigrationPczt>, String> {
     match crossing {
         PoolCrossing::OrchardToIronwood => create_orchard_to_ironwood_pczt_from_note(
@@ -97,9 +97,9 @@ fn prove_signed_part(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    part: &super::migration::SignedMigrationPczt,
-    current_note: &super::migration::PreparedOrchardNoteRef,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    part: &scheduled::SignedMigrationPczt,
+    current_note: &scheduled::PreparedOrchardNoteRef,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<Option<ProvedMigrationPart>, String> {
     match crossing {
         PoolCrossing::OrchardToIronwood => prove_signed_orchard_part(
@@ -121,8 +121,8 @@ fn part_can_be_proved(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    candidate: &super::migration::SignedChildProofCandidate,
-    timing_policy: super::migration::MigrationTimingPolicy,
+    candidate: &scheduled::SignedChildProofCandidate,
+    timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<bool, String> {
     match crossing {
         PoolCrossing::OrchardToIronwood => orchard_witness_is_available_for_prepared_note(

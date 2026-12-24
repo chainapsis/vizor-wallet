@@ -5,7 +5,7 @@
 //! state owned by `librustzcash`: spendable notes, locks, anchors, witnesses,
 //! and transaction storage. New wallet interactions belong here and must use
 //! public wallet APIs. A few legacy confirmation/reorg inspection queries still
-//! exist here and in `migration.rs` where the current generic API does not
+//! exist here and in `scheduled.rs` where the current generic API does not
 //! expose the spender linkage or checkpoint detail they require; those are
 //! compatibility debt, not a pattern to extend.
 
@@ -29,15 +29,16 @@ use zcash_protocol::{consensus::BlockHeight, PoolType, ShieldedPool};
 
 use crate::wallet::{db::with_wallet_db_write_lock, network::WalletNetwork};
 
-use super::{open_wallet_db, pool_crossing::PoolCrossing, WalletDatabase};
+use super::super::{open_wallet_db, WalletDatabase};
+use super::PoolCrossing;
 
-pub(super) type OrchardReceivedNote = ReceivedNote<ReceivedNoteId, orchard::Note>;
+pub(in crate::wallet::sync) type OrchardReceivedNote = ReceivedNote<ReceivedNoteId, orchard::Note>;
 
 /// Returns the spendable Orchard V2 notes visible at `anchor_height`.
 ///
 /// V1 notes are intentionally excluded: the Orchard-to-Ironwood migration
 /// transaction shape is defined for the V2 notes created for NU6.3 migration.
-pub(super) fn select_spendable_orchard_v2_notes(
+pub(in crate::wallet::sync) fn select_spendable_orchard_v2_notes(
     db: &WalletDatabase,
     account_id: AccountUuid,
     anchor_height: BlockHeight,
@@ -53,12 +54,14 @@ pub(super) fn select_spendable_orchard_v2_notes(
 }
 
 /// The wallet's tables for the notes of a run's source pool.
-pub(super) struct ReceivedNoteTables {
+pub(in crate::wallet::sync) struct ReceivedNoteTables {
     pub received: &'static str,
     pub spends: &'static str,
 }
 
-pub(super) fn received_note_tables(crossing: PoolCrossing) -> Result<ReceivedNoteTables, String> {
+pub(in crate::wallet::sync) fn received_note_tables(
+    crossing: PoolCrossing,
+) -> Result<ReceivedNoteTables, String> {
     match crossing {
         PoolCrossing::OrchardToIronwood => Ok(ReceivedNoteTables {
             received: "orchard_received_notes",
@@ -70,7 +73,7 @@ pub(super) fn received_note_tables(crossing: PoolCrossing) -> Result<ReceivedNot
 
 /// The nullifier and mined height of a source note, once the wallet knows
 /// enough to spend it.
-pub(super) fn spend_metadata_of_note(
+pub(in crate::wallet::sync) fn spend_metadata_of_note(
     conn: &rusqlite::Connection,
     crossing: PoolCrossing,
     txid: &[u8],
@@ -101,7 +104,7 @@ pub(super) fn spend_metadata_of_note(
 }
 
 /// Txids of the mined transactions that spent a source note.
-pub(super) fn mined_spends_of_note(
+pub(in crate::wallet::sync) fn mined_spends_of_note(
     conn: &rusqlite::Connection,
     crossing: PoolCrossing,
     txid: &[u8],
@@ -141,7 +144,7 @@ pub(super) fn mined_spends_of_note(
 
 /// Derives the stable owner token used for all wallet-level note locks held by
 /// one Vizor migration run.
-pub(super) fn migration_lock_owner(run_id: &str) -> LockOwner {
+pub(in crate::wallet::sync) fn migration_lock_owner(run_id: &str) -> LockOwner {
     let mut digest = Sha256::new();
     digest.update(b"vizor-ironwood-migration-lock-v1");
     digest.update(run_id.as_bytes());
@@ -150,7 +153,7 @@ pub(super) fn migration_lock_owner(run_id: &str) -> LockOwner {
 
 /// Restricts migration input selection to this run's own locks while
 /// preferring those reserved notes over unrelated unlocked funds.
-pub(super) fn migration_locked_input_policy(run_id: &str) -> LockedInputPolicy {
+pub(in crate::wallet::sync) fn migration_locked_input_policy(run_id: &str) -> LockedInputPolicy {
     LockedInputPolicy::PreferLocked(NonEmptyBTreeSet::singleton(migration_lock_owner(run_id)))
 }
 
@@ -160,7 +163,7 @@ pub(super) fn migration_locked_input_policy(run_id: &str) -> LockedInputPolicy {
 /// Candidates may include outputs of denomination transactions that have not
 /// been mined yet. Those are deliberately ignored until a later reconciliation
 /// call can see them through the wallet API.
-pub(super) fn ensure_migration_locks(
+pub(in crate::wallet::sync) fn ensure_migration_locks(
     db_path: &str,
     network: WalletNetwork,
     run_id: &str,
@@ -218,7 +221,7 @@ pub(super) fn ensure_migration_locks(
     })
 }
 
-pub(super) fn unlock_migration_outputs(
+pub(in crate::wallet::sync) fn unlock_migration_outputs(
     db_path: &str,
     network: WalletNetwork,
     run_id: &str,
@@ -243,7 +246,7 @@ pub(super) fn unlock_migration_outputs(
 
 /// Each pool numbers a transaction's outputs from zero, so a txid and an index
 /// name a note only together with its pool.
-pub(super) fn migration_output_ref(
+pub(in crate::wallet::sync) fn migration_output_ref(
     pool: ShieldedPool,
     txid_hex: &str,
     output_index: u32,

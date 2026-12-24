@@ -27,8 +27,7 @@ use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::BranchId;
 
 use super::super::{
-    migration,
-    pool_migration::{
+    pool_migration::one_step::{
         get_pool_migration_plan, propose_pool_migration_batch, PoolMigrationBatch,
         PoolMigrationBatchProposal,
     },
@@ -340,15 +339,15 @@ impl Wallet {
                 ..compact(raw_tx)
             })
             .collect::<Vec<_>>();
-        self.scan(migration::denomination_confirmations_required(), &txs);
-        migration::reconcile_wallet_locks_after_sync(&self.db_path, NET).unwrap();
+        self.scan(scheduled::denomination_confirmations_required(), &txs);
+        scheduled::reconcile_wallet_locks_after_sync(&self.db_path, NET).unwrap();
         let mut db = open_wallet_db(&self.db_path, NET).unwrap();
         retain_prepared_note_anchor_checkpoints_after_scan(&self.db_path, NET, &mut db).unwrap();
     }
 
-    fn status(&self) -> migration::MigrationStatus {
+    fn status(&self) -> scheduled::MigrationStatus {
         let balance = super::super::get_wallet_balance(&self.db_path, NET, &self.account).unwrap();
-        migration::migration_status(
+        scheduled::migration_status(
             &self.db_path,
             NET,
             &self.account,
@@ -378,19 +377,19 @@ impl Wallet {
     fn finish_run(&mut self, run_id: &str) -> Vec<Vec<u8>> {
         assert_eq!(
             self.status().phase,
-            migration::PHASE_WAITING_DENOM_CONFIRMATIONS
+            scheduled::PHASE_WAITING_DENOM_CONFIRMATIONS
         );
         let split = {
             let conn = self.conn();
-            let [stage] = migration::pending_raw_denomination_stages(&conn, run_id, PASSWORD, SALT)
+            let [stage] = scheduled::pending_raw_denomination_stages(&conn, run_id, PASSWORD, SALT)
                 .unwrap()
                 .try_into()
                 .unwrap();
             decrypt_and_store_migration_tx(&self.db_path, NET, &stage.raw_tx).unwrap();
-            migration::mark_denomination_stage_broadcasted(&conn, run_id, &stage.expected_txid_hex)
+            scheduled::mark_denomination_stage_broadcasted(&conn, run_id, &stage.expected_txid_hex)
                 .unwrap();
             assert_eq!(
-                migration::observable_denomination_transaction_ids(
+                scheduled::observable_denomination_transaction_ids(
                     &self.db_path,
                     &self.account,
                     NET,
@@ -404,7 +403,7 @@ impl Wallet {
         self.mine(&[split]);
 
         let status = self.status();
-        assert_eq!(status.phase, migration::PHASE_READY_TO_MIGRATE);
+        assert_eq!(status.phase, scheduled::PHASE_READY_TO_MIGRATE);
         assert_eq!(status.active_run_id.as_deref(), Some(run_id));
         let part_count = status.total_count as usize;
         assert_eq!(
@@ -424,16 +423,16 @@ impl Wallet {
                 .unwrap()
                 .txid()
                 .to_string();
-            migration::mark_pending_broadcasted(&self.db_path, run_id, &txid).unwrap();
+            scheduled::mark_pending_broadcasted(&self.db_path, run_id, &txid).unwrap();
         }
         assert_eq!(
             self.status().phase,
-            migration::PHASE_WAITING_MIGRATION_CONFIRMATIONS
+            scheduled::PHASE_WAITING_MIGRATION_CONFIRMATIONS
         );
         self.mine(&parts);
         assert_eq!(
-            migration::run_phase(&self.db_path, run_id).unwrap(),
-            migration::PHASE_COMPLETE
+            scheduled::run_phase(&self.db_path, run_id).unwrap(),
+            scheduled::PHASE_COMPLETE
         );
         parts
     }
@@ -442,14 +441,14 @@ impl Wallet {
     fn prepare_run(
         &self,
     ) -> (
-        Vec<migration::MigrationScheduleEntry>,
+        Vec<scheduled::MigrationScheduleEntry>,
         PreparedSoftwareMigrationRun,
     ) {
         let plan = get_orchard_migration_private_plan(
             &self.db_path,
             NET,
             &self.account,
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
         )
         .unwrap()
         .unwrap();
@@ -461,8 +460,8 @@ impl Wallet {
                 SecretVec::new(SEED.to_vec()),
                 &plan.scheduled_transfers,
                 Some(&plan.target_values_zatoshi),
-                migration::PreparationTimingPolicy::Immediate,
-                migration::configured_timing_policy(NET),
+                scheduled::PreparationTimingPolicy::Immediate,
+                scheduled::configured_timing_policy(NET),
             )
         })
         .unwrap()
@@ -472,7 +471,7 @@ impl Wallet {
 
     fn start_run(&self) -> String {
         let (schedule, prepared) = self.prepare_run();
-        migration::create_run_with_staged_denominations_and_signed_children(
+        scheduled::create_run_with_staged_denominations_and_signed_children(
             &self.db_path,
             &self.account,
             NET,
@@ -481,7 +480,7 @@ impl Wallet {
             prepared.signed_children,
             prepared.denomination_stages,
             Some(&schedule),
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             PASSWORD,
             SALT,
         )
@@ -491,12 +490,12 @@ impl Wallet {
     /// A run over `crossing` that moves output 0 of the funding transaction,
     /// worth `value`, as it is.
     fn start_unprepared_run(&self, crossing: PoolCrossing, value: u64) -> String {
-        migration::create_run(
+        scheduled::create_run(
             crossing,
             &self.db_path,
             &self.account,
             NET,
-            &migration::DenominationPlan {
+            &scheduled::DenominationPlan {
                 migration_outputs: vec![100_000],
                 orchard_change: None,
                 split_fee_zatoshi: 0,
@@ -504,7 +503,7 @@ impl Wallet {
                 total_input_zatoshi: value,
                 total_migratable_zatoshi: 100_000,
             },
-            &[migration::PreparedOrchardNoteRef {
+            &[scheduled::PreparedOrchardNoteRef {
                 txid_hex: funding_txid_hex(),
                 output_index: 0,
                 value_zatoshi: value,
@@ -514,7 +513,7 @@ impl Wallet {
             Vec::new(),
             Vec::new(),
             None,
-            migration::PreparationTimingPolicy::Immediate,
+            scheduled::PreparationTimingPolicy::Immediate,
             PASSWORD,
             SALT,
         )
@@ -524,7 +523,7 @@ impl Wallet {
     /// The run's proved transactions that wait for their height, as the iOS
     /// outbox receives them.
     fn scheduled(&self, run_id: &str) -> Vec<Vec<u8>> {
-        let batch = migration::export_scheduled_migration_outbox(
+        let batch = scheduled::export_scheduled_migration_outbox(
             &self.db_path,
             &self.account,
             NET,
@@ -749,7 +748,7 @@ fn an_orchard_run_with_preparation_keeps_its_transactions() {
 
     assert_eq!(prepared.signed_children.len(), values.len());
     for (index, child) in prepared.signed_children.iter().enumerate() {
-        let offset = migration::schedule_block_offset_for_part(
+        let offset = scheduled::schedule_block_offset_for_part(
             &schedule,
             &values,
             index as u32,
@@ -786,8 +785,8 @@ fn an_orchard_note_that_fits_a_part_is_locked_and_moved_directly() {
     });
     let run_id = wallet.start_run();
     assert_eq!(
-        migration::run_phase(&wallet.db_path, &run_id).unwrap(),
-        migration::PHASE_READY_TO_MIGRATE
+        scheduled::run_phase(&wallet.db_path, &run_id).unwrap(),
+        scheduled::PHASE_READY_TO_MIGRATE
     );
     // The owner an earlier build locked with must keep releasing its locks.
     let mut owner = Sha256::new();
@@ -823,7 +822,7 @@ fn a_rebuilt_orchard_part_keeps_its_transaction() {
         ..Default::default()
     });
     let run_id = wallet.start_run();
-    let [note] = migration::prepared_notes_for_run(&wallet.db_path, &run_id)
+    let [note] = scheduled::prepared_notes_for_run(&wallet.db_path, &run_id)
         .unwrap()
         .try_into()
         .unwrap();
@@ -837,7 +836,7 @@ fn a_rebuilt_orchard_part_keeps_its_transaction() {
             1,
             7,
             Some(69_120),
-            migration::configured_timing_policy(NET),
+            scheduled::configured_timing_policy(NET),
             allow_replacing_local_spend,
         )
         .unwrap()
@@ -1018,7 +1017,7 @@ fn a_scheduled_run_keeps_its_pool_from_a_one_step_move() {
     assert!(refused.contains("already in progress"), "{refused}");
 
     // Stopping the run gives its notes back, to be moved at once.
-    migration::abandon_run(
+    scheduled::abandon_run(
         &wallet.db_path,
         &wallet.account,
         NET,
@@ -1068,7 +1067,7 @@ fn assert_run_moved_everything(wallet: &Wallet, parts: &[Vec<u8>]) {
     let balance = super::super::get_wallet_balance(&wallet.db_path, NET, &wallet.account).unwrap();
     assert_eq!(balance.orchard, 845_000);
     assert_eq!(balance.ironwood, 329_000_000);
-    assert_eq!(wallet.status().phase, migration::PHASE_COMPLETE);
+    assert_eq!(wallet.status().phase, scheduled::PHASE_COMPLETE);
 }
 
 #[test]
@@ -1093,7 +1092,7 @@ fn a_run_an_older_build_started_goes_to_completion() {
     });
     let run_id = wallet.start_run();
     let locks = wallet.locks(ShieldedPool::Orchard);
-    migration::crossing_tests::remove_crossings(&wallet.conn());
+    scheduled::crossing_tests::remove_crossings(&wallet.conn());
 
     // What the iOS task and a send ask before anything upgrades the wallet.
     assert_eq!(
@@ -1101,7 +1100,7 @@ fn a_run_an_older_build_started_goes_to_completion() {
         Ok(false)
     );
     assert_eq!(
-        migration::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
+        scheduled::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
         Ok(true)
     );
     assert_eq!(wallet.locks(ShieldedPool::Orchard), locks);
@@ -1109,7 +1108,7 @@ fn a_run_an_older_build_started_goes_to_completion() {
     let parts = wallet.finish_run(&run_id);
     assert_run_moved_everything(&wallet, &parts);
     assert_eq!(
-        migration::run_crossing(&wallet.db_path, &run_id),
+        scheduled::run_crossing(&wallet.db_path, &run_id),
         Ok(PoolCrossing::OrchardToIronwood)
     );
 }
@@ -1141,7 +1140,7 @@ fn a_run_holds_only_notes_of_its_source_pool() {
                 "{pool:?}"
             );
         }
-        let locks = migration::locked_migration_note_refs(&wallet.db_path, &wallet.account);
+        let locks = scheduled::locked_migration_note_refs(&wallet.db_path, &wallet.account);
         let locks = locks.unwrap();
         assert_eq!(
             locks,
@@ -1198,14 +1197,14 @@ fn a_run_holds_only_notes_of_its_source_pool() {
             assert_eq!(note.is_none(), held(pool), "{pool:?}");
         }
 
-        migration::mark_run_phase(&wallet.db_path, &run_id, migration::PHASE_ABANDONED, None)
+        scheduled::mark_run_phase(&wallet.db_path, &run_id, scheduled::PHASE_ABANDONED, None)
             .unwrap();
-        migration::reconcile_wallet_locks_for_run(&wallet.db_path, NET, &run_id).unwrap();
+        scheduled::reconcile_wallet_locks_for_run(&wallet.db_path, NET, &run_id).unwrap();
         for pool in POOLS {
             assert_eq!(wallet.locks(pool), [], "{pool:?}");
         }
         assert!(
-            migration::locked_migration_note_refs(&wallet.db_path, &wallet.account)
+            scheduled::locked_migration_note_refs(&wallet.db_path, &wallet.account)
                 .unwrap()
                 .is_empty()
         );
@@ -1223,7 +1222,7 @@ async fn a_run_without_a_preparation_stage_skips_the_split() {
         ..Default::default()
     });
     let run_id = wallet.start_unprepared_run(PoolCrossing::SaplingToIronwood, value);
-    let run = migration::active_migration_run(&wallet.db_path, &wallet.account, NET)
+    let run = scheduled::active_migration_run(&wallet.db_path, &wallet.account, NET)
         .unwrap()
         .unwrap();
     assert_eq!(run.run_id, run_id);
@@ -1246,8 +1245,8 @@ async fn a_run_without_a_preparation_stage_skips_the_split() {
     wallet.mine(&[]);
     assert_eq!(wallet.locks(ShieldedPool::Sapling), locks);
     assert_eq!(
-        migration::run_phase(&wallet.db_path, &run_id).unwrap(),
-        migration::PHASE_READY_TO_MIGRATE
+        scheduled::run_phase(&wallet.db_path, &run_id).unwrap(),
+        scheduled::PHASE_READY_TO_MIGRATE
     );
     assert_eq!(
         migration_anchor_retention_required(&wallet.db_path, NET),
@@ -1256,7 +1255,7 @@ async fn a_run_without_a_preparation_stage_skips_the_split() {
 
     // Orchard funds stay free to spend and to plan with.
     assert_eq!(
-        migration::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
+        scheduled::migration_reserves_orchard_inputs(&wallet.db_path, &wallet.account, NET),
         Ok(false)
     );
     assert_eq!(wallet.status().active_run_id, None);

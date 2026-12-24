@@ -28,13 +28,10 @@ pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
-mod migration;
-mod migration_wallet_ops;
 mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
 pub(crate) use pczt::{check_orchard_spend_auth_signatures, SpendAuthSignatureError};
-mod pool_crossing;
 pub(crate) mod pool_migration;
 pub(crate) mod proposal_locks;
 mod send;
@@ -61,7 +58,7 @@ pub use crate::wallet::addresses::{
 // reachable from anywhere in the crate but not re-exported to
 // downstream consumers, which matches the pre-refactor surface
 // exactly).
-pub(crate) use migration::{
+pub(crate) use pool_migration::scheduled::{
     configure_fast_testnet_migration, delete_account_migration_rows_with_tx,
     denomination_confirmations_required, migration_preparation_snapshot_read_only,
     migration_status, observable_denomination_transaction_ids, proof_retry_height,
