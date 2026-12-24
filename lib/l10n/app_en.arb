@@ -324,6 +324,10 @@
   "@activityBalanceOrchard": {
     "description": "Value of the From row of a migration receipt."
   },
+  "activityBalanceSapling": "Sapling balance",
+  "@activityBalanceSapling": {
+    "description": "Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt."
+  },
   "activityBalanceTransparent": "Transparent balance",
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."

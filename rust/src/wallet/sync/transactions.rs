@@ -739,6 +739,8 @@ pub(crate) struct TransactionInfo {
     pub display_amount: u64,
     pub display_pool: String,
     pub activity_pool: Option<String>,
+    /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+    pub migration_source_pool: Option<String>,
     pub funding_parent_txid: Option<String>,
     pub funding_parent_mined_height: Option<u64>,
     pub funding_parent_expired: Option<bool>,
@@ -878,6 +880,9 @@ struct TxBase {
     created: Option<String>,
     created_time: u64,
     spent_orchard_note: bool,
+    /// Whether the account spent a Sapling note in it. Neither read below
+    /// says, so [`mark_sapling_spends`] fills it in.
+    spent_sapling_note: bool,
     spent_note_count: u32,
     /// The funding transaction of the ZIP 320 pair this transaction belongs
     /// to, when the pair is known only by its spend (see
@@ -1893,6 +1898,7 @@ fn read_transaction_detail(
     let Some(mut base) = read_history_base_by_txid(read_tx, &uuid_bytes, &txid)? else {
         return Err("Transaction not found".to_string());
     };
+    mark_sapling_spends(read_tx, account, std::slice::from_mut(&mut base))?;
     let (display, attribution) = receipt(&mut base)?.unzip();
     let display = display.flatten();
     let mut outputs = read_outputs_for_tx(read_tx, &uuid_bytes, &txid)?;
@@ -2056,6 +2062,7 @@ fn read_history_base_by_txid(
                     created: row.get(12)?,
                     created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                     spent_orchard_note: row.get(14)?,
+                    spent_sapling_note: false,
                     spent_note_count: row.get(15)?,
                     funding_link: None,
                     history: HistoryCompleteness::unread(fee),
@@ -2083,7 +2090,33 @@ fn read_history_bases(
         .map(|summaries| summaries.into_iter().map(TxBase::from).collect())
         .map_err(|e| format!("Failed to read history summaries: {e}"))?;
     link_funding_steps(conn, account, &mut bases)?;
+    mark_sapling_spends(conn, account, &mut bases)?;
     Ok(bases)
+}
+
+/// Marks the transactions in which the account spent a Sapling note.
+fn mark_sapling_spends(
+    conn: &rusqlite::Connection,
+    account: AccountUuid,
+    bases: &mut [TxBase],
+) -> Result<(), String> {
+    let spenders = conn
+        .prepare_cached(
+            "SELECT DISTINCT spent.transaction_id
+             FROM sapling_received_note_spends spent
+             JOIN sapling_received_notes note ON note.id = spent.sapling_received_note_id
+             JOIN accounts acc ON acc.id = note.account_id
+             WHERE acc.uuid = ?1",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map([account.expose_uuid().as_bytes()], |row| row.get(0))?
+                .collect::<Result<HashSet<i64>, _>>()
+        })
+        .map_err(|e| format!("Read Sapling spends for history: {e}"))?;
+    for base in bases {
+        base.spent_sapling_note = spenders.contains(&base.transaction_id);
+    }
+    Ok(())
 }
 
 /// `addresses.key_scope` of a ZIP 320 ephemeral address.
@@ -2171,6 +2204,7 @@ impl From<TransactionSummary> for TxBase {
             created: summary.created,
             created_time: summary.created_time.map(i64::unsigned_abs).unwrap_or(0),
             spent_orchard_note: summary.has_orchard_spend,
+            spent_sapling_note: false,
             spent_note_count: summary.spent_note_count,
             funding_link: None,
             history: HistoryCompleteness::unread(summary.fee),
@@ -2405,7 +2439,11 @@ fn summarize_activity_outputs(
             continue;
         }
 
-        if from_own && to_own && base.spent_orchard_note && is_ironwood_output(output) {
+        if from_own
+            && to_own
+            && base.migration_source_pool().is_some()
+            && is_ironwood_output(output)
+        {
             summary.internal_ironwood_transition.add_output(output);
             continue;
         }
@@ -2741,6 +2779,7 @@ fn classify_history_tx(
             false,
             1,
         );
+        row.info.migration_source_pool = base.migration_source_pool().map(str::to_string);
         row.outputs = summary.internal_ironwood_transition.outputs.clone();
         return vec![row];
     }
@@ -2904,7 +2943,7 @@ fn is_internal_ironwood_transition(base: &TxBase, summary: &ActivitySummary) -> 
             .history
             .inferred_outgoing
             .is_some_and(|amount| amount > 0)
-        && base.spent_orchard_note
+        && base.migration_source_pool().is_some()
         && base.total_spent > 0
         && summary.internal_ironwood_transition.amount > 0
         && summary.sent.amount == 0
@@ -2979,6 +3018,7 @@ fn build_classified_tx_with_fee(
             display_amount,
             display_pool: display_pool.to_string(),
             activity_pool: None,
+            migration_source_pool: None,
             funding_parent_txid: None,
             funding_parent_mined_height: None,
             funding_parent_expired: None,
@@ -2997,6 +3037,18 @@ fn build_classified_tx_with_fee(
 impl TxBase {
     fn txid_bytes(&self) -> &[u8] {
         self.txid.as_slice()
+    }
+
+    /// The pool the account's funds left if this turns out to be a move into
+    /// Ironwood.
+    fn migration_source_pool(&self) -> Option<&'static str> {
+        if self.spent_orchard_note {
+            Some("orchard")
+        } else if self.spent_sapling_note {
+            Some("sapling")
+        } else {
+            None
+        }
     }
 
     fn history_sort_key(&self) -> HistorySortKey {
@@ -3612,6 +3664,7 @@ mod tests {
             created: None,
             created_time: 0,
             spent_orchard_note: true,
+            spent_sapling_note: false,
             spent_note_count: 1,
             funding_link: None,
             history: HistoryCompleteness {
@@ -4317,6 +4370,14 @@ mod tests {
              );
              CREATE TABLE orchard_received_note_spends (
                  orchard_received_note_id INTEGER NOT NULL,
+                 transaction_id INTEGER NOT NULL
+             );
+             CREATE TABLE sapling_received_notes (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 account_id INTEGER NOT NULL
+             );
+             CREATE TABLE sapling_received_note_spends (
+                 sapling_received_note_id INTEGER NOT NULL,
                  transaction_id INTEGER NOT NULL
              );
              CREATE TABLE v_tx_outputs (
@@ -5253,6 +5314,7 @@ mod tests {
                         created: row.get(12)?,
                         created_time: row.get::<_, i64>(13)?.unsigned_abs(),
                         spent_orchard_note: row.get(14)?,
+                        spent_sapling_note: false,
                         spent_note_count: row.get(15)?,
                         funding_link: None,
                         history: HistoryCompleteness::unread(fee),

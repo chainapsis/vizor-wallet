@@ -247,6 +247,7 @@ pub(crate) fn rows_on(
                     .map_or("quantum_safe", |p| p.destination.as_str())
                     .into(),
                 activity_pool: Some(activity_pool.into()),
+                migration_source_pool: None,
                 funding_parent_txid: None,
                 funding_parent_mined_height: None,
                 funding_parent_expired: None,

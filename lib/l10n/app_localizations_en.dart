@@ -278,6 +278,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard balance';
 
   @override
+  String get activityBalanceSapling => 'Sapling balance';
+
+  @override
   String get activityBalanceTransparent => 'Transparent balance';
 
   @override

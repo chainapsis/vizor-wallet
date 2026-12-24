@@ -598,19 +598,28 @@ void main() {
     },
   );
 
-  testWidgets('confirmed migration renders as an Ironwood activity row', (
-    tester,
-  ) async {
-    final row = await mapRow(
+  for (final (source, subtitle) in [
+    ('orchard', 'Orchard → Ironwood'),
+    ('sapling', 'Sapling → Ironwood'),
+  ]) {
+    testWidgets('confirmed $source migration renders as an Ironwood row', (
       tester,
-      _transaction(txKind: 'migration', displayPool: 'ironwood'),
-    );
+    ) async {
+      final row = await mapRow(
+        tester,
+        _transaction(
+          txKind: 'migration',
+          displayPool: 'ironwood',
+          migrationSourcePool: source,
+        ),
+      );
 
-    expect(row.title, 'Migrated to Ironwood');
-    expect(row.subtitle, 'Orchard → Ironwood');
-    expect(row.leadingIconName, AppIcons.migrationFast);
-    expect(row.amountText, '120 ZEC');
-  });
+      expect(row.title, 'Migrated to Ironwood');
+      expect(row.subtitle, subtitle);
+      expect(row.leadingIconName, AppIcons.migrationFast);
+      expect(row.amountText, '120 ZEC');
+    });
+  }
 
   testWidgets('unconfirmed migration renders as an in-flight activity row', (
     tester,
@@ -1023,6 +1032,7 @@ rust_sync.TransactionInfo _transaction({
   bool provisional = false,
   bool awaitsPrivateCheck = false,
   String? activityPool,
+  String? migrationSourcePool,
   BigInt? fee,
   bool amountIncludesFee = false,
   int accountBalanceDelta = 0,
@@ -1046,6 +1056,7 @@ rust_sync.TransactionInfo _transaction({
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: BigInt.from(1750000000),
   );
 }

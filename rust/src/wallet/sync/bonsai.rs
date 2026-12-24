@@ -2281,6 +2281,7 @@ async fn execute_in_context(
             message: Some(e),
             notices: vec![],
             broadcast_failure_kind: Some("unknown".into()),
+            frozen_pool: None,
         });
     }
     // Recheck session/account after signing and before the first network submission.
@@ -2339,6 +2340,10 @@ async fn execute_in_context(
         .into(),
         broadcasted_count,
         total_count,
+        frozen_pool: message
+            .as_deref()
+            .and_then(super::broadcast::frozen_pool)
+            .map(str::to_owned),
         message,
         notices: vec![],
         broadcast_failure_kind: failure_kind.map(str::to_owned),

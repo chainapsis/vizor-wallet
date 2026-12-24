@@ -249,6 +249,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard 余额';
 
   @override
+  String get activityBalanceSapling => 'Sapling 余额';
+
+  @override
   String get activityBalanceTransparent => '公开余额';
 
   @override

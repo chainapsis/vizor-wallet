@@ -544,6 +544,12 @@ abstract class AppLocalizations {
   /// **'Orchard balance'**
   String get activityBalanceOrchard;
 
+  /// Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling balance'**
+  String get activityBalanceSapling;
+
   /// Value of the From row of a mobile shielding receipt: the transparent balance the funds came from.
   ///
   /// In en, this message translates to:

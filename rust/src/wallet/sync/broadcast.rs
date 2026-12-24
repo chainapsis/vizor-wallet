@@ -24,6 +24,22 @@ pub(super) fn send_rejection_is_already_accepted(message: &str) -> bool {
         || message.contains("already known")
 }
 
+/// The pool a node refused a transaction for touching because the pool is
+/// frozen, if `error` says so.
+///
+/// Zebra and Zakura word it the same way: "transaction has sapling
+/// components, but the sapling pool is frozen from height N". lightwalletd
+/// returns that in its reply and other servers as a gRPC error, so callers
+/// pass whichever they got. A node that only declines a pool by its own
+/// mempool policy says something else and is not matched, since another node
+/// may still take the transaction.
+pub(super) fn frozen_pool(error: &str) -> Option<&'static str> {
+    let error = error.to_ascii_lowercase();
+    ["sapling", "orchard", "ironwood"]
+        .into_iter()
+        .find(|pool| error.contains(&format!("the {pool} pool is frozen from height")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +74,39 @@ mod tests {
         SendResponse {
             error_code,
             error_message: error_message.to_string(),
+        }
+    }
+
+    /// Texts from Zebra 8.0.1 and Zakura 1.10.2.
+    #[test]
+    fn frozen_pool_reads_the_node_refusal_and_nothing_else() {
+        let refusal = "transaction did not pass consensus validation: transaction has sapling \
+                       components, but the sapling pool is frozen from height 3774400";
+        let rejected = send_response_rejection_error(&send_response(-25, refusal)).unwrap();
+        assert_eq!(frozen_pool(&rejected), Some("sapling"));
+        // Zaino returns the node's error as a gRPC status.
+        assert_eq!(
+            frozen_pool(&format!(
+                "SendTransaction gRPC failed: status: Internal, message: \"{refusal}\""
+            )),
+            Some("sapling")
+        );
+        assert_eq!(
+            frozen_pool(
+                "transaction has orchard components, but the orchard pool is frozen from height 9"
+            ),
+            Some("orchard")
+        );
+
+        for other in [
+            // One node's own policy; another may still take the transaction.
+            "transaction did not pass mempool policy: this node's mempool refuses sapling transactions",
+            "transaction uses the sapling pool, which mempool.reject_shielded_pools refuses",
+            "adding to the sapling pool is disabled after NU8",
+            "bad-txns-sapling-duplicate-nullifier",
+            "",
+        ] {
+            assert_eq!(frozen_pool(other), None, "{other}");
         }
     }
 

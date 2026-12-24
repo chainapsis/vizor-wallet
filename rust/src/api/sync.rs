@@ -1457,6 +1457,9 @@ pub struct ExecuteProposalResult {
     pub notices: Vec<BroadcastNotice>,
     /// Server rejection is distinct from a missing response, but is not finality.
     pub broadcast_failure_kind: Option<String>,
+    /// The pool the server's node refused the transaction for touching
+    /// because it is frozen: "sapling", "orchard" or "ironwood".
+    pub frozen_pool: Option<String>,
 }
 
 /// One sentence of a broadcast result's English `message`. The result's
@@ -2453,6 +2456,7 @@ pub fn execute_proposal(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
 }
@@ -2495,6 +2499,7 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
 }
@@ -3987,6 +3992,8 @@ pub struct TransactionInfo {
     /// Exact output pool for ordinary Activity labels. The legacy display pool
     /// remains available for Gift Cards; shielding and migration leave this unset.
     pub activity_pool: Option<String>,
+    /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+    pub migration_source_pool: Option<String>,
     /// Hidden TEX funding step matched by the existing history classifier.
     pub funding_parent_txid: Option<String>,
     /// Zero means unmined; absent means no matched funding dependency.
@@ -4259,6 +4266,7 @@ fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
         display_amount: t.display_amount,
         display_pool: t.display_pool,
         activity_pool: t.activity_pool,
+        migration_source_pool: t.migration_source_pool,
         funding_parent_txid: t.funding_parent_txid,
         funding_parent_mined_height: t.funding_parent_mined_height,
         funding_parent_expired: t.funding_parent_expired,
@@ -5165,6 +5173,7 @@ pub fn bonsai_keystone_finish(
                 message: r.message,
                 notices: api_broadcast_notices(r.notices),
                 broadcast_failure_kind: r.broadcast_failure_kind,
+                frozen_pool: r.frozen_pool,
             })
         }
         #[cfg(not(feature = "bonsai-hardware"))]

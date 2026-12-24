@@ -261,6 +261,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard 잔‍액';
 
   @override
+  String get activityBalanceSapling => 'Sapling 잔‍액';
+
+  @override
   String get activityBalanceTransparent => '공‍개 잔‍액';
 
   @override
