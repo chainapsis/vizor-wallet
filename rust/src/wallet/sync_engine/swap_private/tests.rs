@@ -2503,6 +2503,148 @@ fn a_round_that_queues_a_rescan_reports_it() {
     assert_eq!(wallet.one_time_unspent(&account), 1_000_000);
 }
 
+/// A receiver can publish a few blocks behind the scan on every request.
+/// Exercise the balance snapshot itself after both kinds of receiver work.
+#[test]
+fn trailing_swap_filters_distinguish_progress_from_missing_work() {
+    isolated!(trailing_swap_filters_distinguish_progress_from_missing_work);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    let read = |wallet: &Wallet| {
+        let (_, pending) = crate::wallet::sync::get_wallet_balance_with_pending(
+            &wallet.path,
+            NETWORK,
+            &account.uuid,
+        )
+        .unwrap();
+        (pending.swap_checking, pending.swap_failed)
+    };
+    chain.mine(4);
+    wallet.scan(&chain);
+    wallet.recover(&Service::at_tip(&chain)).unwrap();
+    assert_eq!(read(&wallet), (false, false));
+
+    chain.mine(2);
+    wallet.scan(&chain);
+    let lagging = |chain: &Chain, lag: u32| {
+        let end = chain.tip() - lag;
+        Service::publish(chain, end, activation(), end, &[])
+    };
+    let two = lagging(&chain, 2);
+    wallet.step(&two).unwrap();
+    assert_eq!(read(&wallet), (false, false), "all available filters read");
+
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&two).unwrap();
+    assert_eq!(
+        read(&wallet),
+        (true, false),
+        "three behind without progress"
+    );
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&lagging(&chain, 3)).unwrap();
+    assert_eq!(read(&wallet), (false, false), "both heights advanced");
+    wallet.step(&lagging(&chain, 3)).unwrap();
+    assert_eq!(read(&wallet), (false, false), "a repeat preserves progress");
+    chain.mine(1);
+    wallet.scan(&chain);
+    assert_eq!(read(&wallet), (true, false), "four even before the step");
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&lagging(&chain, 4)).unwrap();
+    assert_eq!(read(&wallet), (true, false), "progress cannot excuse four");
+    wallet.recover(&lagging(&chain, 1)).unwrap();
+    assert_eq!(read(&wallet), (false, false), "the round also read filters");
+
+    cancel_recovery();
+    assert_eq!(
+        read(&wallet),
+        (true, false),
+        "cached marker alone is insufficient"
+    );
+    wallet.step(&lagging(&chain, 1)).unwrap();
+    assert_eq!(read(&wallet), (false, false));
+    wallet.clear_marker(&account);
+    assert_eq!(read(&wallet), (true, false));
+}
+
+#[test]
+fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
+    isolated!(trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible);
+    let mut chain = Chain::new();
+    let mut wallet = Wallet::new(4, activation());
+    let account = wallet.account().clone();
+    let read = |wallet: &Wallet| {
+        crate::wallet::sync::get_wallet_balance_with_pending(&wallet.path, NETWORK, &account.uuid)
+            .unwrap()
+            .1
+    };
+    chain.mine(3);
+    wallet.scan(&chain);
+    let initial = Service::at_tip(&chain);
+    wallet.recover(&initial).unwrap();
+
+    // An undiscovered payment in the unpublished tail is still found on
+    // the next range. A hit requires a lookup even within one block.
+    chain.pay(&account.key(Purpose::Receive, 0), 500_000, true);
+    wallet.scan(&chain);
+    wallet.step(&initial).unwrap();
+    assert_eq!(
+        read(&wallet).swap_filter,
+        Some(super::super::payment_checks::FilterStatus::Trailing)
+    );
+    let paid = Service::at_tip(&chain);
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&paid).unwrap();
+    assert!(read(&wallet).swap_checking);
+    assert_eq!(wallet.one_time_unspent(&account), 0);
+    wallet.recover(&paid).unwrap();
+    wallet.recover(&paid).unwrap();
+    assert_eq!(wallet.one_time_unspent(&account), 500_000);
+
+    // The failed request missed the current tip. The previous marker
+    // doesn't cover it. A subsequent scan can move the goalposts, but
+    // the old failure clears once the actual missed range is covered.
+    let retry = Service::at_tip(&chain);
+    let outage = Service::at_tip(&chain);
+    outage.fail("inventory", 0, || {
+        session::Error::Transport("HTTP 503".into())
+    });
+    assert!(wallet.recover(&outage).is_err());
+    assert!(read(&wallet).swap_failed);
+    wallet.step(&paid).unwrap();
+    assert!(read(&wallet).swap_failed);
+    chain.mine(1);
+    wallet.scan(&chain);
+    wallet.step(&retry).unwrap();
+    // The payment opened another receive index. Its bootstrap lookup
+    // must finish even though the filters now cover the failed block.
+    assert_eq!(wallet.queued(&account), BTreeSet::from([(RECEIVE, 4)]));
+    assert!(read(&wallet).swap_failed);
+    wallet.recover(&retry).unwrap();
+    let recovered = read(&wallet);
+    assert!(!recovered.swap_failed && !recovered.swap_checking);
+    assert!(recovered.swap_filter.is_some());
+    assert_eq!(wallet.one_time_unspent(&account), 500_000);
+
+    let retry = Service::at_tip(&chain);
+    let outage = Service::at_tip(&chain);
+    outage.fail("inventory", 0, || {
+        session::Error::Transport("HTTP 503".into())
+    });
+    assert!(wallet.recover(&outage).is_err());
+    assert!(read(&wallet).swap_failed);
+    chain.mine(4);
+    wallet.scan(&chain);
+    wallet.step(&retry).unwrap();
+    let behind = read(&wallet);
+    assert!(!behind.swap_failed && behind.swap_checking);
+}
+
 /// A round is due while a lookup is queued, as a filter hit queues one, or while the
 /// account's marker is more than 10 blocks below the scanned tip, and the round that
 /// reads them clears it.

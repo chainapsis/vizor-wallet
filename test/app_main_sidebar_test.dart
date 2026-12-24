@@ -61,6 +61,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('an account switch keeps the synced height and indicator', (
+    tester,
+  ) async {
+    final switching = _syncedSyncState
+        .withoutAccountScopedData(accountUuid: 'account-1')
+        .copyWith(deferSwitchBalanceLabel: true);
+    await tester.pumpWidget(_sidebarHarness(switching));
+    await tester.pump();
+    expect(find.text(testL10n.syncSynced), findsOneWidget);
+    expect(find.text('3,428,143'), findsOneWidget);
+    expect(find.text(testL10n.syncCheckingBalance), findsNothing);
+    expect(
+      _syncIndicatorColor(tester),
+      AppThemeData.light.colors.sync.lightSuccess,
+    );
+  });
+
   testWidgets('incomplete payments replace the green synced label and height', (
     tester,
   ) async {

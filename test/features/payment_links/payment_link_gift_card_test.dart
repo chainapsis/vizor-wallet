@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -14,13 +16,53 @@ import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_gif
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
 void main() {
-  test('card artwork exposes every exported design', () {
-    expect(PaymentLinkCardArtwork.values, hasLength(12));
+  test('every registered design has its own bundled artwork', () async {
+    expect(PaymentLinkCardArtwork.values, hasLength(15));
     expect(
       PaymentLinkCardArtwork.values.map((artwork) => artwork.assetPath).toSet(),
-      hasLength(12),
+      hasLength(15),
+    );
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    expect(
+      manifest.listAssets(),
+      containsAll(PaymentLinkCardArtwork.values.map((a) => a.assetPath)),
     );
   });
+
+  test('Christmas IDs remain readable independently of the picker order', () {
+    const christmas = {
+      'christmasRide': PaymentLinkCardArtwork.christmasRide,
+      'goldenOrnament': PaymentLinkCardArtwork.goldenOrnament,
+      'snowAngel': PaymentLinkCardArtwork.snowAngel,
+    };
+    for (final entry in christmas.entries) {
+      expect(PaymentLinkCardArtwork.fromProtocolId(entry.key), entry.value);
+    }
+    const featured = PaymentLinkCardArtwork.featuredArtworks;
+    if (featured.isNotEmpty) expect(featured, christmas.values);
+    expect(PaymentLinkCardArtwork.selectableArtworks, [
+      ...featured,
+      ...PaymentLinkCardArtwork.values.where(
+        (a) => !christmas.containsValue(a),
+      ),
+    ]);
+  });
+
+  test(
+    'mixed groups shuffle all selectable designs without a featured prefix',
+    () {
+      const choices = PaymentLinkCardArtwork.selectableArtworks;
+      final mixed = paymentLinkMixedArtworks(
+        choices.length * 3,
+        random: Random(7),
+      );
+      expect(mixed.take(choices.length), [...choices]..shuffle(Random(7)));
+      for (var i = 0; i < mixed.length; i += choices.length) {
+        expect(mixed.skip(i).take(choices.length), unorderedEquals(choices));
+        if (i > 0) expect(mixed[i], isNot(mixed[i - 1]));
+      }
+    },
+  );
 
   test('card artwork protocol ids round trip with a safe fallback', () {
     for (final artwork in PaymentLinkCardArtwork.values) {

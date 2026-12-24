@@ -501,8 +501,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
     _clearPreparedBatch();
     setState(() {
       _batchSubmission = const _BatchNotSent();
-      _selectedArtwork = PaymentLinkCardArtwork
-          .values[Random().nextInt(PaymentLinkCardArtwork.values.length)];
+      _selectedArtwork = PaymentLinkCardArtwork.randomDefault();
       _maxFundingQuote = null;
       _maxFundingQuoteInProgress = false;
       _fundingQuote = null;
@@ -4114,7 +4113,7 @@ class _PaymentLinksScreenState extends ConsumerState<PaymentLinksScreen>
         onUseMax: maxAmountText == null ? null : _useMaxAmount,
       ),
       cardSelector: PaymentLinkCardSelectorRail(
-        artworks: PaymentLinkCardArtwork.values,
+        artworks: PaymentLinkCardArtwork.selectableArtworks,
         selected: _selectedArtwork,
         onSelected: (artwork) => setState(() => _selectedArtwork = artwork),
       ),
