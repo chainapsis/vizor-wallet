@@ -929,12 +929,12 @@ fn reservation_snapshot_keeps_false_terminal_visible_during_recovery() {
         PHASE_BROADCAST_SCHEDULED
     );
 
-    assert!(migration_reserves_orchard_inputs_in_snapshot(
-        &snapshot,
-        "account-1",
-        WalletNetwork::Test,
-    )
-    .unwrap());
+    let reserves = |crossing| {
+        migration_reserves_source_in_snapshot(&snapshot, "account-1", WalletNetwork::Test, crossing)
+            .unwrap()
+    };
+    assert!(reserves(PoolCrossing::OrchardToIronwood));
+    assert!(!reserves(PoolCrossing::SaplingToIronwood));
     snapshot.commit().unwrap();
 }
 

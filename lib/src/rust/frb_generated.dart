@@ -18873,13 +18873,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return PoolMigrationBatchProposal(
       proposalId: dco_decode_u_64(arr[0]),
       inputZatoshi: dco_decode_u_64(arr[1]),
       feeZatoshi: dco_decode_u_64(arr[2]),
       remainingBatches: dco_decode_u_32(arr[3]),
+      needsSaplingParams: dco_decode_bool(arr[4]),
     );
   }
 
@@ -25028,11 +25029,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_inputZatoshi = sse_decode_u_64(deserializer);
     var var_feeZatoshi = sse_decode_u_64(deserializer);
     var var_remainingBatches = sse_decode_u_32(deserializer);
+    var var_needsSaplingParams = sse_decode_bool(deserializer);
     return PoolMigrationBatchProposal(
       proposalId: var_proposalId,
       inputZatoshi: var_inputZatoshi,
       feeZatoshi: var_feeZatoshi,
       remainingBatches: var_remainingBatches,
+      needsSaplingParams: var_needsSaplingParams,
     );
   }
 
@@ -30781,6 +30784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.inputZatoshi, serializer);
     sse_encode_u_64(self.feeZatoshi, serializer);
     sse_encode_u_32(self.remainingBatches, serializer);
+    sse_encode_bool(self.needsSaplingParams, serializer);
   }
 
   @protected

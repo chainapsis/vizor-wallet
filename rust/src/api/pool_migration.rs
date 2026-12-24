@@ -1,7 +1,8 @@
 //! One-step moves of an account's balance from one shielded pool to another.
 //!
-//! A proposed batch is an ordinary proposal: run it with `execute_proposal`,
-//! or release it with `discard_proposal`.
+//! A proposed batch is an ordinary proposal: a software account runs it with
+//! `execute_proposal`, a hardware account signs it like a payment, and
+//! `discard_proposal` releases it.
 
 use crate::wallet::sync::pool_migration::{self, PoolCrossing};
 
@@ -21,6 +22,7 @@ pub struct PoolMigrationBatchProposal {
     pub fee_zatoshi: u64,
     /// Batches the plan still holds after this one.
     pub remaining_batches: u32,
+    pub needs_sapling_params: bool,
 }
 
 impl From<pool_migration::PoolMigrationBatch> for PoolMigrationBatch {
@@ -35,8 +37,9 @@ impl From<pool_migration::PoolMigrationBatch> for PoolMigrationBatch {
 
 /// The transactions that move the account's spendable balance now, in the
 /// order they are sent. Empty when nothing it holds in the source pool can be
-/// moved, including on hardware accounts. `crossing` is
-/// "sapling_to_ironwood".
+/// moved now: also while a scheduled run holds the pool, and on a hardware
+/// account whose device cannot sign the spend. `crossing` is
+/// "orchard_to_ironwood" or "sapling_to_ironwood".
 pub fn get_pool_migration_plan(
     db_path: String,
     network: String,
@@ -49,7 +52,7 @@ pub fn get_pool_migration_plan(
             &db_path,
             network,
             &account_uuid,
-            PoolCrossing::parse(&crossing)?,
+            PoolCrossing::from_stored(&crossing)?,
         )?;
         Ok(plan.into_iter().map(Into::into).collect())
     })
@@ -73,7 +76,7 @@ pub fn propose_pool_migration_batch(
             &db_path,
             network,
             &account_uuid,
-            PoolCrossing::parse(&crossing)?,
+            PoolCrossing::from_stored(&crossing)?,
             &send_flow_id,
             approved_input_zatoshi,
             approved_fee_zatoshi,
@@ -83,6 +86,7 @@ pub fn propose_pool_migration_batch(
             input_zatoshi: proposal.batch.input_zatoshi,
             fee_zatoshi: proposal.batch.fee_zatoshi,
             remaining_batches: proposal.remaining_batches,
+            needs_sapling_params: proposal.needs_sapling_params,
         })
     })
 }

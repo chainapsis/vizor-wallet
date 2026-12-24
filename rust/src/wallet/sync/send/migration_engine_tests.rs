@@ -12,7 +12,7 @@ use sapling_crypto::{
 use zcash_client_backend::{
     data_api::{
         chain::{scan_cached_blocks, BlockSource, ChainState},
-        AccountBirthday, WalletWrite,
+        AccountBirthday, AccountPurpose, WalletWrite, Zip32Derivation,
     },
     proto::{
         compact_formats::{
@@ -26,8 +26,16 @@ use zcash_note_encryption::Domain;
 use zcash_primitives::transaction::Transaction;
 use zcash_protocol::consensus::BranchId;
 
-use super::super::migration;
+use super::super::{
+    migration,
+    pool_migration::{
+        get_pool_migration_plan, propose_pool_migration_batch, PoolMigrationBatch,
+        PoolMigrationBatchProposal,
+    },
+    PROPOSAL_STORE,
+};
 use super::*;
+use crate::wallet::keys::HardwareSignerKind;
 
 const NET: WalletNetwork = WalletNetwork::Regtest;
 const SEED: [u8; 32] = [0x5A; 32];
@@ -88,6 +96,7 @@ struct Funds<'a> {
     sapling: &'a [u64],
     orchard: &'a [u64],
     ironwood: &'a [u64],
+    signer: Option<HardwareSignerKind>,
 }
 
 fn usk() -> UnifiedSpendingKey {
@@ -193,7 +202,6 @@ fn wallet(funds: Funds<'_>) -> Wallet {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("wallet.db").to_str().unwrap().to_string();
     let mut db = open_wallet_db(&db_path, NET).unwrap();
-    init_wallet_db(&mut db, Some(SecretVec::new(SEED.to_vec()))).unwrap();
     let birthday = AccountBirthday::from_treestate(
         TreeState {
             network: "regtest".into(),
@@ -205,10 +213,33 @@ fn wallet(funds: Funds<'_>) -> Wallet {
         None,
     )
     .unwrap();
-    let account = db
-        .create_account("Software", &SecretVec::new(SEED.to_vec()), &birthday, None)
-        .unwrap()
-        .0;
+    let account = match funds.signer {
+        None => {
+            init_wallet_db(&mut db, Some(SecretVec::new(SEED.to_vec()))).unwrap();
+            db.create_account("Software", &SecretVec::new(SEED.to_vec()), &birthday, None)
+                .unwrap()
+                .0
+        }
+        Some(signer) => {
+            init_wallet_db(&mut db, None).unwrap();
+            let account = db.import_account_ufvk(
+                "Hardware",
+                &usk().to_unified_full_viewing_key(),
+                &birthday,
+                AccountPurpose::Spending {
+                    derivation: Some(Zip32Derivation::new(
+                        zip32::fingerprint::SeedFingerprint::from_seed(&SEED).unwrap(),
+                        zip32::AccountId::ZERO,
+                    )),
+                },
+                Some(match signer {
+                    HardwareSignerKind::Keystone => crate::wallet::keys::KEY_SOURCE_KEYSTONE,
+                    HardwareSignerKind::Ledger => crate::wallet::keys::KEY_SOURCE_LEDGER,
+                }),
+            );
+            zcash_client_backend::data_api::Account::id(&account.unwrap())
+        }
+    };
 
     let funding = CompactTx {
         txid: FUNDING_TXID.to_vec(),
@@ -652,6 +683,7 @@ fn an_orchard_run_with_preparation_keeps_its_transactions() {
         sapling: &[70_000],
         orchard: &notes,
         ironwood: &[90_000],
+        ..Default::default()
     });
     let (schedule, prepared) = wallet.prepare_run();
 
@@ -750,6 +782,7 @@ fn an_orchard_note_that_fits_a_part_is_locked_and_moved_directly() {
         sapling: &[70_000],
         orchard: &notes,
         ironwood: &[90_000],
+        ..Default::default()
     });
     let run_id = wallet.start_run();
     assert_eq!(
@@ -830,6 +863,7 @@ fn an_immediate_orchard_migration_keeps_its_transaction() {
         sapling: &[70_000],
         orchard: &notes,
         ironwood: &[90_000],
+        ..Default::default()
     });
     let plan = get_orchard_migration_immediate_plan(&wallet.db_path, NET, &wallet.account)
         .unwrap()
@@ -861,6 +895,168 @@ fn an_immediate_orchard_migration_keeps_its_transaction() {
             ..child_shape(0, 0, 69_120)
         }
     );
+}
+
+const ONE_STEP: PoolCrossing = PoolCrossing::OrchardToIronwood;
+
+impl Wallet {
+    fn one_step_plan(&self) -> Vec<PoolMigrationBatch> {
+        get_pool_migration_plan(&self.db_path, NET, &self.account, ONE_STEP).unwrap()
+    }
+
+    fn propose_one_step(
+        &self,
+        batch: &PoolMigrationBatch,
+    ) -> Result<PoolMigrationBatchProposal, String> {
+        propose_pool_migration_batch(
+            &self.db_path,
+            NET,
+            &self.account,
+            ONE_STEP,
+            "flow",
+            batch.input_zatoshi,
+            batch.fee_zatoshi,
+        )
+    }
+
+    /// The signing request a hardware account gets for a stored proposal.
+    fn pczt(&self, proposal_id: u64) -> Vec<u8> {
+        let stored = PROPOSAL_STORE
+            .lock()
+            .unwrap()
+            .proposals
+            .remove(&proposal_id)
+            .unwrap();
+        let mut db = open_wallet_db(&self.db_path, NET).unwrap();
+        wallet::create_pczt_from_proposal::<_, _, Infallible, _, Infallible, _>(
+            &mut db,
+            &NET,
+            stored.account_id,
+            OvkPolicy::Sender,
+            &stored
+                .proposal
+                .with_proposed_version(stored.proposed_tx_version),
+            Some(BlockHeight::from_u32(TIP + 41)),
+            BundlePadding::DEFAULT,
+        )
+        .unwrap()
+        .serialize()
+        .unwrap()
+    }
+}
+
+/// What changed when this move became an ordinary proposal: the Ironwood
+/// output is padded to two actions, which adds a marginal fee, and the
+/// transaction expires as a payment does.
+#[test]
+fn a_one_step_orchard_move_spends_every_note_in_one_transaction() {
+    let notes = [ZEC, 40_000, 30_000];
+    let wallet = wallet(Funds {
+        sapling: &[70_000],
+        orchard: &notes,
+        ironwood: &[90_000],
+        ..Default::default()
+    });
+    let plan = wallet.one_step_plan();
+    assert_eq!(
+        plan,
+        [PoolMigrationBatch {
+            input_zatoshi: 100_070_000,
+            fee_zatoshi: 25_000,
+            note_count: 3,
+        }]
+    );
+    let proposed = wallet.propose_one_step(&plan[0]).unwrap();
+    assert!(!proposed.needs_sapling_params);
+    assert_eq!(proposed.remaining_batches, 0);
+    let locked = |pool| -> Vec<u32> {
+        let locks = wallet.locks(pool);
+        locks.into_iter().map(|lock| lock.0).collect()
+    };
+    assert_eq!(locked(ShieldedPool::Orchard), [0, 1, 2]);
+    assert!(locked(ShieldedPool::Ironwood).is_empty());
+    assert!(locked(ShieldedPool::Sapling).is_empty());
+
+    let pczt = wallet.pczt(proposed.proposal_id);
+    let spends = pczt::Pczt::parse(&pczt)
+        .unwrap()
+        .orchard()
+        .actions()
+        .iter()
+        .enumerate()
+        .filter(|(_, action)| action.spend().spend_auth_sig().is_none())
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        shape(&finish(&pczt, &spends), &notes),
+        Shape {
+            orchard_actions: 3,
+            ironwood_actions: 2,
+            orchard_balance: 100_070_000,
+            ironwood_balance: -100_045_000,
+            ironwood_to_self: vec![100_045_000],
+            spends: vec![0, 1, 2],
+            ..child_shape(0, 0, TIP + 41)
+        }
+    );
+}
+
+/// As many notes go in one transaction as a send could spend, for each signer.
+#[test]
+fn a_one_step_orchard_move_is_split_only_by_the_limits_of_a_send() {
+    let notes = [100_000; 70];
+    let counts = |signer| {
+        let wallet = wallet(Funds {
+            orchard: &notes,
+            signer,
+            ..Default::default()
+        });
+        let plan = wallet.one_step_plan();
+        let batch = wallet.propose_one_step(&plan[0]).unwrap();
+        (
+            plan.iter()
+                .map(|batch| batch.note_count)
+                .collect::<Vec<_>>(),
+            wallet.pczt(batch.proposal_id),
+        )
+    };
+    assert_eq!(counts(None).0, [62, 8]);
+
+    let (keystone, pczt) = counts(Some(HardwareSignerKind::Keystone));
+    assert_eq!(keystone, [28, 28, 14]);
+    let request = super::super::pczt::prepare_pczt_for_keystone_batch(&pczt).unwrap();
+    assert_eq!(request.expected_signature_count, 28);
+    assert!(
+        request.redacted_pczt.len()
+            < crate::wallet::keystone::ZCASH_SIGN_BATCH_MAX_COMPACT_CBOR_BYTES
+    );
+
+    let (ledger, pczt) = counts(Some(HardwareSignerKind::Ledger));
+    assert_eq!(ledger, [30, 30, 10]);
+    let request = super::super::pczt::redact_pczt_for_signer(&pczt).unwrap();
+    crate::wallet::ledger::build_pczt_signing_plan(
+        &request,
+        crate::wallet::ledger::LedgerAppSupport::NEWEST,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_scheduled_run_keeps_its_pool_from_a_one_step_move() {
+    let notes = [ZEC + CHILD_FEE, 230_000_000];
+    let wallet = wallet(Funds {
+        orchard: &notes,
+        ..Default::default()
+    });
+    let [batch] = &wallet.one_step_plan()[..] else {
+        panic!("one batch expected");
+    };
+    let batch = batch.clone();
+    wallet.start_run();
+
+    assert_eq!(wallet.one_step_plan(), []);
+    let refused = wallet.propose_one_step(&batch).err().unwrap();
+    assert!(refused.contains("already in progress"), "{refused}");
 }
 
 /// Six parts, one of them a note that needed no split.
@@ -962,6 +1158,7 @@ fn a_run_holds_only_notes_of_its_source_pool() {
             sapling: &[value],
             orchard: &[value],
             ironwood: &[value],
+            ..Default::default()
         });
         let run_id = wallet.start_unprepared_run(crossing, value);
 

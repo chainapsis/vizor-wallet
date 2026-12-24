@@ -1056,11 +1056,27 @@ pub(crate) fn migration_reserves_orchard_inputs(
     account_uuid: &str,
     network: WalletNetwork,
 ) -> Result<bool, String> {
+    migration_reserves_source(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )
+}
+
+/// Whether a scheduled run over `crossing` still has a claim on the source
+/// pool's notes, so nothing else may spend them.
+pub(crate) fn migration_reserves_source(
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+) -> Result<bool, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Begin migration reservation snapshot: {e}"))?;
-    let reserved = migration_reserves_orchard_inputs_in_snapshot(&tx, account_uuid, network)?;
+    let reserved = migration_reserves_source_in_snapshot(&tx, account_uuid, network, crossing)?;
     tx.commit()
         .map_err(|e| format!("Close migration reservation snapshot: {e}"))?;
     Ok(reserved)
@@ -1087,13 +1103,13 @@ fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
     )
 }
 
-fn migration_reserves_orchard_inputs_in_snapshot(
+fn migration_reserves_source_in_snapshot(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
+    crossing: PoolCrossing,
 ) -> Result<bool, String> {
     let account_uuid = canonical_account_uuid_key(account_uuid);
-    let crossing = PoolCrossing::OrchardToIronwood;
     Ok(
         active_run_over(conn, &account_uuid, network, crossing)?.is_some()
             || idempotent_broadcast_failure_over(conn, &account_uuid, network, crossing)?.is_some(),

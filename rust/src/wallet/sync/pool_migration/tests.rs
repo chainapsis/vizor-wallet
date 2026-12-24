@@ -346,7 +346,10 @@ fn batch(input_zatoshi: u64, note_count: u32) -> PoolMigrationBatch {
 #[test]
 fn batches_take_the_largest_notes_and_leave_what_is_not_worth_its_fee() {
     let plan = |values: &[u64], per_batch| {
-        plan_batches(values, per_batch, 1_000, |count| Ok(fee(count as u64))).unwrap()
+        plan_batches(values, per_batch, 1_000, |values| {
+            Ok(batch(values.iter().sum(), values.len() as u32))
+        })
+        .unwrap()
     };
 
     assert_eq!(plan(&[], 8), []);
@@ -434,12 +437,10 @@ fn a_large_move_goes_out_in_batches_with_nothing_left_behind() {
 }
 
 #[test]
-fn hardware_accounts_and_unknown_crossings_have_no_move() {
+fn hardware_accounts_cannot_move_sapling() {
     let wallet = wallet(&[1_000_000], &[], true);
     assert_eq!(wallet.plan(), []);
     assert!(wallet.propose(1_000_000, 4_000).is_err());
-    assert!(PoolCrossing::parse("orchard_to_ironwood").is_err());
-    assert_eq!(PoolCrossing::parse("sapling_to_ironwood"), Ok(CROSSING));
 }
 
 #[test]

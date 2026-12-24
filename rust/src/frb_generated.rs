@@ -17501,11 +17501,13 @@ impl SseDecode for crate::api::pool_migration::PoolMigrationBatchProposal {
         let mut var_inputZatoshi = <u64>::sse_decode(deserializer);
         let mut var_feeZatoshi = <u64>::sse_decode(deserializer);
         let mut var_remainingBatches = <u32>::sse_decode(deserializer);
+        let mut var_needsSaplingParams = <bool>::sse_decode(deserializer);
         return crate::api::pool_migration::PoolMigrationBatchProposal {
             proposal_id: var_proposalId,
             input_zatoshi: var_inputZatoshi,
             fee_zatoshi: var_feeZatoshi,
             remaining_batches: var_remainingBatches,
+            needs_sapling_params: var_needsSaplingParams,
         };
     }
 }
@@ -23279,6 +23281,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::pool_migration::PoolMigration
             self.input_zatoshi.into_into_dart().into_dart(),
             self.fee_zatoshi.into_into_dart().into_dart(),
             self.remaining_batches.into_into_dart().into_dart(),
+            self.needs_sapling_params.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -28756,6 +28759,7 @@ impl SseEncode for crate::api::pool_migration::PoolMigrationBatchProposal {
         <u64>::sse_encode(self.input_zatoshi, serializer);
         <u64>::sse_encode(self.fee_zatoshi, serializer);
         <u32>::sse_encode(self.remaining_batches, serializer);
+        <bool>::sse_encode(self.needs_sapling_params, serializer);
     }
 }
 
