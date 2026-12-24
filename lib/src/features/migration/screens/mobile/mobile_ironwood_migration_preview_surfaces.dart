@@ -4,14 +4,10 @@ void _noopMigrationPreviewAction() {}
 
 enum _MigrationBackdropGlow { positive, neutral }
 
-class _MobileIronwoodMigrationPreviewSurface extends StatelessWidget {
-  const _MobileIronwoodMigrationPreviewSurface({
-    required this.surface,
-    required this.data,
-  });
+class MobileIronwoodMigrationPreview extends StatelessWidget {
+  const MobileIronwoodMigrationPreview({required this.surface, super.key});
 
   final MobileIronwoodMigrationPreviewSurface surface;
-  final IronwoodMigrationFlowData data;
 
   @override
   Widget build(BuildContext context) {

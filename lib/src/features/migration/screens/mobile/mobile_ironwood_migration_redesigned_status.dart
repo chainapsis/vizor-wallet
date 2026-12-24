@@ -1697,7 +1697,7 @@ class _MobileMigrationRedesignedStatusState
 
   List<int> _migrationRingPartOrder(rust_sync.MigrationStatus status) {
     final totalParts = _totalParts(status);
-    final orderedParts = _orderedMobileMigrationParts(status.parts);
+    final orderedParts = orderedMigrationParts(status.parts);
     final partIndices = orderedParts.map((part) => part.partIndex).toSet();
     final hasCompletePartOrder =
         orderedParts.length == totalParts &&

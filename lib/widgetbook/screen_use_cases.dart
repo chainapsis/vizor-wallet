@@ -3945,22 +3945,8 @@ class _KeystoneMigrationCameraPreview extends StatelessWidget {
 
 Widget _buildMobileIronwoodMigrationUseCase({
   required MobileIronwoodMigrationStep step,
-  MobileIronwoodMigrationPreviewSurface? previewSurface,
   bool? privateMigrationSupported,
 }) {
-  final zatoshi = switch (step) {
-    MobileIronwoodMigrationStep.intro => BigInt.from(14_223_000_000),
-    MobileIronwoodMigrationStep.howItWorks ||
-    MobileIronwoodMigrationStep.options => BigInt.from(14_223_000_000),
-    MobileIronwoodMigrationStep.notifications ||
-    MobileIronwoodMigrationStep.preparing ||
-    MobileIronwoodMigrationStep.migrating => BigInt.from(14_220_000_000),
-  };
-  final accountName = switch (step) {
-    MobileIronwoodMigrationStep.preparing ||
-    MobileIronwoodMigrationStep.migrating => 'Account1',
-    _ => 'Username',
-  };
   return ProviderScope(
     child: _MobilePreviewFrame(
       // The back scope asks the router whether it can pop.
@@ -3968,11 +3954,9 @@ Widget _buildMobileIronwoodMigrationUseCase({
         child: MobileIronwoodMigrationFlowScreen(
           step: step,
           previewData: _ironwoodMigrationFlowData(
-            zatoshi: zatoshi,
-            accountName: accountName,
+            zatoshi: BigInt.from(14_223_000_000),
+            accountName: 'Username',
           ),
-          previewPrivatePlan: _previewMobilePrivateMigrationPlan(),
-          previewSurface: previewSurface,
           privateMigrationSupported: privateMigrationSupported,
         ),
       ),
@@ -3983,9 +3967,12 @@ Widget _buildMobileIronwoodMigrationUseCase({
 Widget _buildMobileIronwoodMigrationPreviewSurfaceUseCase(
   MobileIronwoodMigrationPreviewSurface surface,
 ) {
-  return _buildMobileIronwoodMigrationUseCase(
-    step: MobileIronwoodMigrationStep.migrating,
-    previewSurface: surface,
+  return ProviderScope(
+    child: _MobilePreviewFrame(
+      child: _PreviewRouterHarness(
+        child: MobileIronwoodMigrationPreview(surface: surface),
+      ),
+    ),
   );
 }
 
@@ -6362,70 +6349,6 @@ rust_sync.OrchardMigrationPrivatePlan _previewPrivateMigrationPlan() {
         partIndex: 2,
         valueZatoshi: BigInt.from(1_000_000_000),
         blockOffset: 864,
-        blocksPerReferenceBlock: 1,
-      ),
-    ],
-  );
-}
-
-rust_sync.OrchardMigrationPrivatePlan _previewMobilePrivateMigrationPlan() {
-  return rust_sync.OrchardMigrationPrivatePlan(
-    targetValuesZatoshi: frb.Uint64List.fromList([
-      4_000_000_000,
-      500_000_000,
-      8_000_000_000,
-      100_000_000,
-      500_000_000,
-      1_000_000_000,
-    ]),
-    totalInputZatoshi: BigInt.from(14_223_000_000),
-    totalMigratableZatoshi: BigInt.from(14_220_000_000),
-    orchardChangeZatoshi: BigInt.zero,
-    denominationSplitFeeZatoshi: BigInt.from(150_000),
-    migrationFeeZatoshi: BigInt.from(150_000),
-    estimatedTotalFeeZatoshi: BigInt.from(300_000),
-    plannedBatchCount: 6,
-    denominationSplitStageCount: 1,
-    denominationSplitLayerCount: 1,
-    signingBatchLimit: 35,
-    scheduleMeanDelayBlocks: 144,
-    scheduleMaxDelayBlocks: 960,
-    proofReadinessDelayBlocks: 146,
-    scheduledTransfers: [
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 0,
-        valueZatoshi: BigInt.from(4_000_000_000),
-        blockOffset: 12,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 1,
-        valueZatoshi: BigInt.from(500_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 2,
-        valueZatoshi: BigInt.from(8_000_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 3,
-        valueZatoshi: BigInt.from(100_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 4,
-        valueZatoshi: BigInt.from(500_000_000),
-        blockOffset: 960,
-        blocksPerReferenceBlock: 1,
-      ),
-      rust_sync.MigrationScheduledTransfer(
-        partIndex: 5,
-        valueZatoshi: BigInt.from(1_000_000_000),
-        blockOffset: 960,
         blocksPerReferenceBlock: 1,
       ),
     ],

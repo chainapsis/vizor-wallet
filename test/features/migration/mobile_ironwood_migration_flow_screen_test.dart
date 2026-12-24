@@ -673,60 +673,6 @@ void _seenPreparationComplete() {
   addTearDown(() => SharedPreferences.setMockInitialValues({}));
 }
 
-rust_sync.MigrationStatus _visualMigrationStatus() {
-  final scheduledAt = DateTime(2026, 7, 18, 12).millisecondsSinceEpoch;
-  const values = [
-    412_000_000,
-    412_000_000,
-    412_000_000,
-    412_000_000,
-    412_000_000,
-    412_000_000,
-    2_000_000_000,
-    2_000_000_000,
-    2_000_000_000,
-    2_000_000_000,
-    2_000_000_000,
-    1_876_000_000,
-  ];
-  return rust_sync.MigrationStatus(
-    phase: kIronwoodMigrationWaitingConfirmationsPhase,
-    activeRunId: 'visual-run',
-    targetValuesZatoshi: frb.Uint64List.fromList(values),
-    preparedNoteCount: 12,
-    denominationConfirmationCount: 3,
-    denominationConfirmationTarget: 3,
-    denominationSplitCompletedCount: 1,
-    denominationSplitTotalCount: 1,
-    pendingTxCount: 9,
-    broadcastedTxCount: 3,
-    confirmedTxCount: 3,
-    totalCount: 12,
-    signedChildPcztCount: 0,
-    pendingSplitStageCount: 0,
-    canAbandon: false,
-    signingBatchLimit: 12,
-    scheduleMeanDelayBlocks: 144,
-    scheduleMaxDelayBlocks: 576,
-    scheduledBroadcasts: [
-      for (var i = 0; i < values.length; i++)
-        rust_sync.MigrationScheduledBroadcast(
-          txidHex: 'visual-$i',
-          valueZatoshi: BigInt.from(values[i]),
-          scheduledAtMs: scheduledAt,
-          scheduledHeight: 3_000_000 + (i + 1) * 144,
-          status: switch (i) {
-            0 => 'confirmed',
-            1 => 'needs_input',
-            2 => 'broadcasted',
-            _ => 'scheduled',
-          },
-        ),
-    ],
-    parts: const [],
-  );
-}
-
 AppBootstrapState _bootstrap({
   bool hardware = false,
   HardwareSignerKind? hardwareSignerKind,
@@ -756,11 +702,10 @@ AppBootstrapState _bootstrap({
   passwordRotationRecoveryFailed: false,
 );
 
+/// [previewSurface] opens that preview instead of [step].
 Widget _app({
-  required MobileIronwoodMigrationStep step,
+  MobileIronwoodMigrationStep step = MobileIronwoodMigrationStep.intro,
   AppThemeData theme = AppThemeData.light,
-  rust_sync.MigrationStatus? previewStatus,
-  rust_sync.OrchardMigrationPrivatePlan? previewPlan,
   MobileIronwoodMigrationPreviewSurface? previewSurface,
   bool? privateMigrationSupported,
   bool disableAnimations = true,
@@ -770,22 +715,19 @@ Widget _app({
     return MobileIronwoodMigrationFlowScreen(
       step: value,
       previewData: _data,
-      previewPrivatePlan: previewPlan ?? _plan,
-      previewStatus: previewStatus,
-      previewSurface: previewSurface,
+      previewPrivatePlan: _plan,
       privateMigrationSupported: privateMigrationSupported,
     );
   }
 
   router = GoRouter(
     initialLocation: switch (step) {
+      _ when previewSurface != null => '/preview',
       MobileIronwoodMigrationStep.intro => '/migration/intro',
       MobileIronwoodMigrationStep.howItWorks => '/migration/how-it-works',
       MobileIronwoodMigrationStep.options => '/migration/options',
       MobileIronwoodMigrationStep.notifications =>
         '/migration/private/notifications',
-      MobileIronwoodMigrationStep.preparing => '/migration/private/preparing',
-      MobileIronwoodMigrationStep.migrating => '/migration/private/status',
     },
     routes: [
       GoRoute(path: '/home', builder: (_, _) => const Text('home route')),
@@ -809,25 +751,12 @@ Widget _app({
         path: PoolCrossing.orchardToIronwood.reviewRoute,
         builder: (_, _) => const Text('immediate review route'),
       ),
-      GoRoute(
-        path: '/migration/private/preparing',
-        builder: (_, _) => screen(MobileIronwoodMigrationStep.preparing),
-      ),
-      GoRoute(
-        path: '/migration/private/status',
-        builder: (_, _) => screen(MobileIronwoodMigrationStep.migrating),
-      ),
-      GoRoute(
-        path: '/migration/private/schedule',
-        builder: (_, _) =>
-            MobileIronwoodMigrationScheduleScreen(previewStatus: previewStatus),
-      ),
-      GoRoute(
-        path: '/migration/private/preparation-schedule',
-        builder: (_, _) => MobileIronwoodMigrationPreparationScheduleScreen(
-          previewStatus: previewStatus,
+      if (previewSurface != null)
+        GoRoute(
+          path: '/preview',
+          builder: (_, _) =>
+              MobileIronwoodMigrationPreview(surface: previewSurface),
         ),
-      ),
     ],
   );
 
@@ -3504,10 +3433,7 @@ void main() {
   ) async {
     _useMobileViewport(tester, size: const Size(320, 568));
     await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.migrating,
-        previewSurface: MobileIronwoodMigrationPreviewSurface.syncing,
-      ),
+      _app(previewSurface: MobileIronwoodMigrationPreviewSurface.syncing),
     );
     await tester.pump(const Duration(milliseconds: 32));
 
@@ -3520,7 +3446,6 @@ void main() {
     _useMobileViewport(tester);
     await tester.pumpWidget(
       _app(
-        step: MobileIronwoodMigrationStep.migrating,
         theme: AppThemeData.dark,
         previewSurface: MobileIronwoodMigrationPreviewSurface
             .migrationWaitingNotificationsOn,
@@ -3540,7 +3465,6 @@ void main() {
 
     await tester.pumpWidget(
       _app(
-        step: MobileIronwoodMigrationStep.migrating,
         theme: AppThemeData.dark,
         previewSurface: MobileIronwoodMigrationPreviewSurface.syncing,
       ),
@@ -3557,7 +3481,6 @@ void main() {
     _useMobileViewport(tester);
     await tester.pumpWidget(
       _app(
-        step: MobileIronwoodMigrationStep.migrating,
         previewSurface: MobileIronwoodMigrationPreviewSurface.keystoneScanHelp,
       ),
     );
@@ -3587,7 +3510,6 @@ void main() {
       _useMobileViewport(tester);
       await tester.pumpWidget(
         _app(
-          step: MobileIronwoodMigrationStep.migrating,
           previewSurface:
               MobileIronwoodMigrationPreviewSurface.preparationCompleteModal,
           disableAnimations: false,
@@ -3625,7 +3547,6 @@ void main() {
     _useMobileViewport(tester);
     await tester.pumpWidget(
       _app(
-        step: MobileIronwoodMigrationStep.migrating,
         previewSurface:
             MobileIronwoodMigrationPreviewSurface.preparationCompleteModal,
         disableAnimations: false,
@@ -3648,12 +3569,7 @@ void main() {
     Future<String> renderedLeadingIcon(
       MobileIronwoodMigrationPreviewSurface surface,
     ) async {
-      await tester.pumpWidget(
-        _app(
-          step: MobileIronwoodMigrationStep.migrating,
-          previewSurface: surface,
-        ),
-      );
+      await tester.pumpWidget(_app(previewSurface: surface));
       await tester.pump();
       final button = tester.widget<AppButton>(
         find.byKey(
@@ -3675,176 +3591,6 @@ void main() {
       ),
       AppIcons.qr,
     );
-  });
-
-  testWidgets('renders the preparing migration state', (tester) async {
-    _useMobileViewport(tester);
-    await tester.pumpWidget(_app(step: MobileIronwoodMigrationStep.preparing));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Ironwood Migration'), findsOneWidget);
-    expect(
-      find.text(
-        'Preparing your balance for migration. This step usually takes '
-        '10-20 mins.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('142.20 ZEC'), findsOneWidget);
-    expect(find.text('Migration 12 notes'), findsOneWidget);
-    expect(find.text('Note Split'), findsOneWidget);
-    expect(find.text('Split Notes into 12 Migration Parts'), findsOneWidget);
-    expect(find.text('Wait for confirmation'), findsOneWidget);
-    final connector = find.byKey(
-      const ValueKey('mobile_ironwood_waiting_step_connector'),
-    );
-    final connectorLine = find.byKey(
-      const ValueKey('mobile_ironwood_waiting_step_connector_line'),
-    );
-    final completedStepIcon = find.byWidgetPredicate(
-      (widget) => widget is AppIcon && widget.name == AppIcons.check,
-    );
-    expect(tester.getSize(connector), const Size(24, 34));
-    expect(tester.getSize(connectorLine), const Size(2, 20));
-    expect(
-      tester.getCenter(connector).dx,
-      closeTo(tester.getCenter(completedStepIcon).dx, 0.1),
-    );
-    final loader = tester.widget<AppIcon>(
-      find.byWidgetPredicate(
-        (widget) => widget is AppIcon && widget.name == AppIcons.loader,
-      ),
-    );
-    expect(loader.animated, isFalse);
-    expect(
-      find.text(
-        'Migration will start automatically once note split is complete.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Go home'), findsOneWidget);
-  });
-
-  testWidgets('animates the preparing confirmation loader', (tester) async {
-    _useMobileViewport(tester);
-    await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.preparing,
-        disableAnimations: false,
-      ),
-    );
-    await tester.pump();
-
-    final loader = tester.widget<AppIcon>(
-      find.byWidgetPredicate(
-        (widget) => widget is AppIcon && widget.name == AppIcons.loader,
-      ),
-    );
-    expect(loader.animated, isTrue);
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('renders migrating parts inline', (tester) async {
-    _useMobileViewport(tester);
-    await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.migrating,
-        previewStatus: _visualMigrationStatus(),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Ironwood Migration'), findsOneWidget);
-    expect(find.text('Migration 12 notes'), findsOneWidget);
-    expect(find.text('142.20 ZEC'), findsOneWidget);
-    expect(find.text('Part 1'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('Needs input'), findsOneWidget);
-    expect(find.text('Migrating...'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_ironwood_part_row_0')),
-        matching: find.text('Completed'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_ironwood_part_row_1')),
-        matching: find.text('Needs input'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('mobile_ironwood_part_row_2')),
-        matching: find.text('Migrating...'),
-      ),
-      findsOneWidget,
-    );
-    final rail = find.byKey(
-      const ValueKey('mobile_ironwood_status_rail_scroll'),
-    );
-    final railScrollable = find.descendant(
-      of: rail,
-      matching: find.byType(Scrollable),
-    );
-    final railPosition = tester.state<ScrollableState>(railScrollable).position;
-    expect(railPosition.maxScrollExtent, greaterThan(0));
-    await tester.drag(rail, const Offset(-120, 0));
-    await tester.pump();
-    expect(railPosition.pixels, greaterThan(0));
-
-    final partList = find.byKey(
-      const ValueKey('mobile_ironwood_active_part_list'),
-    );
-    final listScrollable = find.descendant(
-      of: partList,
-      matching: find.byType(Scrollable),
-    );
-    final listPosition = tester.state<ScrollableState>(listScrollable).position;
-    expect(listPosition.maxScrollExtent, greaterThan(0));
-    await tester.drag(partList, const Offset(0, -120));
-    await tester.pump();
-    expect(listPosition.pixels, greaterThan(0));
-    expect(find.text('Currently spendable balance'), findsOneWidget);
-    expect(
-      find.ancestor(
-        of: find.text('Currently spendable balance'),
-        matching: find.byType(FittedBox),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('4.12 ZEC'), findsWidgets);
-    expect(
-      find.text('Keep Vizor open & unlocked.').hitTestable(),
-      findsOneWidget,
-    );
-    expect(
-      find.text('Vizor will retry automatically.').hitTestable(),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(find.text('Go home'));
-    await tester.pumpAndSettle();
-    expect(find.text('Go home').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('Android keeps an active Private migration status visible', (
-    tester,
-  ) async {
-    _useMobileViewport(tester);
-    await tester.pumpWidget(
-      _app(
-        step: MobileIronwoodMigrationStep.migrating,
-        previewStatus: _visualMigrationStatus(),
-        privateMigrationSupported: false,
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Ironwood Migration'), findsOneWidget);
-    expect(find.text('immediate review route'), findsNothing);
   });
 
   testWidgets('retries an overdue migration when Needs input is tapped', (
@@ -3898,20 +3644,6 @@ void main() {
     // The tap is what starts it. How many times the coordinator then advances
     // is its own business: granting the permit also lets the next poll run.
     expect(continueCount, greaterThanOrEqualTo(1));
-  });
-
-  testWidgets('keeps migration status actions reachable on compact screens', (
-    tester,
-  ) async {
-    _useMobileViewport(tester, size: const Size(320, 568));
-    await tester.pumpWidget(_app(step: MobileIronwoodMigrationStep.preparing));
-    await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.text('Go home'));
-    await tester.pumpAndSettle();
-    expect(find.text('Go home').hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   // `awaiting_denomination_signature` is a phase Rust never writes (see
@@ -8111,10 +7843,6 @@ void main() {
 
     expect(find.text('Ironwood Migration'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('mobile_ironwood_migration_status_migrating')),
-      findsNothing,
-    );
 
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();

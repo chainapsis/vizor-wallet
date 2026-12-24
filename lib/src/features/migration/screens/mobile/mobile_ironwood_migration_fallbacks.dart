@@ -82,14 +82,6 @@ String _migrationDisplayZec(BigInt zatoshi) {
   return '${formatGroupedInteger(int.parse(whole))}$fraction';
 }
 
-String _migrationArrivalLabel(
-  AppLocalizations l10n,
-  rust_sync.OrchardMigrationPrivatePlan plan,
-  BlockTimeEstimate blockTimes,
-) {
-  return migrationPlanCompletionTimingLabel(l10n, plan, blockTimes: blockTimes);
-}
-
 Future<void> _openIronwoodReleaseNotes() async {
   await launchUrl(
     Uri.parse(kIronwoodMigrationReleaseNotesUrl),
