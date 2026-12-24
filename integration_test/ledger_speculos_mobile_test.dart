@@ -2018,6 +2018,8 @@ class _TrackingLedgerSignedOperationService
   }
 }
 
+const _nu6_3ActivationHeight = 3428143;
+
 class _AcceptingLightwalletd extends service_grpc.CompactTxStreamerServiceBase {
   _AcceptingLightwalletd({this.chainHeight = 1});
 
@@ -2046,8 +2048,14 @@ class _AcceptingLightwalletd extends service_grpc.CompactTxStreamerServiceBase {
   Future<service.LightdInfo> getLightdInfo(
     grpc.ServiceCall call,
     service.Empty request,
-  ) async =>
-      service.LightdInfo(chainName: 'main', blockHeight: Int64(chainHeight));
+  ) async => service.LightdInfo(
+    chainName: 'main',
+    blockHeight: Int64(chainHeight),
+    // The send path refuses a server without the branch of its tip.
+    consensusBranchId: chainHeight >= _nu6_3ActivationHeight
+        ? '37a5165b'
+        : '5437f330',
+  );
 
   @override
   Future<service.BlockID> getLatestBlock(

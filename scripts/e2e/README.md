@@ -180,3 +180,19 @@ card is raised the way a real deep link raises it. It then answers the card
 through Review and broadcasts a real regtest transaction. It needs only the
 three defines `run_mobile_e2e` already injects; no payment-link or deeplink
 define applies.
+
+## One-step pool moves
+
+```bash
+# Move a whole balance to Ironwood through the app's own screens, on a real chain.
+scripts/e2e/flutter-macos-one-step-migration.sh orchard
+scripts/e2e/flutter-macos-one-step-migration.sh sapling
+
+# More than one transaction, and a simulator.
+E2E_NOTE_COUNT=70 scripts/e2e/flutter-macos-one-step-migration.sh orchard
+FLUTTER_DEVICE=<udid> VIZOR_FORM_FACTOR=mobile \
+  scripts/e2e/flutter-macos-one-step-migration.sh sapling
+```
+
+The Sapling chain runs without a withdrawal pause; `scripts/sapling-regtest`
+covers the pause in Rust.
