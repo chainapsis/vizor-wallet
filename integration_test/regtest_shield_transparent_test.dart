@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -14,12 +13,11 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'support/desktop_activity_flow.dart';
+import 'support/regtest_rpc_client.dart';
+import 'support/transparent_deposit_flow.dart';
 
 final _network = kZcashDefaultNetworkName;
-const _driverUrl = String.fromEnvironment(
-  'ZCASH_E2E_DRIVER_URL',
-  defaultValue: 'http://127.0.0.1:39068',
-);
+const _rpc = RegtestRpcClient(log: _log);
 const _password = 'Vizor123!';
 const _transparentFundingAmount = '0.75';
 final _transparentFundingZatoshi = BigInt.from(75_000_000);
@@ -34,111 +32,111 @@ void main() {
 
   testWidgets(
     'creates a wallet, detects transparent funds, shields them, and shows history',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-
-      _log('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await _createFirstWallet(tester);
-      final accountUuid = await _accountUuidAtOrder(0);
-      final transparentAddress = await _transparentAddressForAccount(
-        accountUuid,
-      );
-      expect(transparentAddress, startsWith('t'));
-      _log('created account $accountUuid transparent=$transparentAddress');
-
-      final fundingTxid = await _fundConfirmed(
-        transparentAddress,
-        _transparentFundingAmount,
-      );
-      _log('external confirmed transparent funding txid=$fundingTxid');
-
-      await _waitForBalance(
-        tester,
-        transparent:
-            'Transparent: ${_formatBalance(_transparentFundingZatoshi)} '
-            '$_currencyTicker',
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForShieldBalanceUi(tester);
-
-      final dbPath = await getWalletDbPath();
-      final shieldStatus = await rust_sync.getShieldTransparentStatus(
-        dbPath: dbPath,
-        network: _network,
-        accountUuid: accountUuid,
-      );
-      expect(shieldStatus.canShield, isTrue);
-      expect(shieldStatus.shieldedZatoshi, greaterThan(BigInt.zero));
-      final expectedShielded = shieldStatus.shieldedZatoshi;
-      _log(
-        'shield status fee=${shieldStatus.feeZatoshi} '
-        'shielded=$expectedShielded',
-      );
-
-      await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
-      await tester.pump(const Duration(milliseconds: 100));
-      if (tester.any(find.text('Shielding...'))) {
-        _log('shielding loading state observed');
-      }
-
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: accountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: true,
-        timeout: const Duration(minutes: 4),
-      );
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'In progress',
-        timeout: const Duration(minutes: 2),
-      );
-
-      await _mineRegtestBlocks(10);
-      await _waitForHistoryEntry(
-        tester,
-        accountUuid: accountUuid,
-        txKind: 'shielded',
-        displayAmount: expectedShielded,
-        pending: false,
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForBalance(
-        tester,
-        shielded: _formatBalance(expectedShielded),
-        timeout: const Duration(minutes: 5),
-      );
-      await _waitForTransparentBalanceCleared(tester);
-
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'home_desktop_activity',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'Completed',
-        timeout: const Duration(minutes: 2),
-      );
-      await _openActivity(tester);
-      await _expectAnyActivityRow(
-        tester,
-        rowKeyPrefix: 'activity_screen',
-        title: 'Shielded',
-        amount: _formatActivity(expectedShielded),
-        status: 'Completed',
-        timeout: const Duration(minutes: 2),
-      );
-    },
+    runRegtestShieldTransparentTest,
     timeout: const Timeout(Duration(minutes: 15)),
+  );
+}
+
+Future<void> runRegtestShieldTransparentTest(WidgetTester tester) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+
+  _log('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await _createFirstWallet(tester);
+  final accountUuid = await _accountUuidAtOrder(0);
+  final transparentAddress = await _transparentAddressForAccount(accountUuid);
+  expect(transparentAddress, startsWith('t'));
+  _log('created account $accountUuid transparent=$transparentAddress');
+
+  final fundingTxid = await _fundConfirmed(
+    transparentAddress,
+    _transparentFundingAmount,
+  );
+  _log('external confirmed transparent funding txid=$fundingTxid');
+
+  await _waitForBalance(
+    tester,
+    transparent:
+        'Transparent: ${_formatBalance(_transparentFundingZatoshi)} '
+        '$_currencyTicker',
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForShieldBalanceUi(tester);
+
+  final dbPath = await getWalletDbPath();
+  final shieldStatus = await rust_sync.getShieldTransparentStatus(
+    dbPath: dbPath,
+    network: _network,
+    accountUuid: accountUuid,
+  );
+  expect(shieldStatus.canShield, isTrue);
+  expect(shieldStatus.shieldedZatoshi, greaterThan(BigInt.zero));
+  final expectedShielded = shieldStatus.shieldedZatoshi;
+  _log(
+    'shield status fee=${shieldStatus.feeZatoshi} '
+    'shielded=$expectedShielded',
+  );
+
+  await _tapWidget(tester, const ValueKey('home_shield_balance_button'));
+  await tester.pump(const Duration(milliseconds: 100));
+  if (tester.any(find.text('Shielding...'))) {
+    _log('shielding loading state observed');
+  }
+
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: accountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: true,
+    timeout: const Duration(minutes: 4),
+  );
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Shielding',
+    amount: _formatActivity(expectedShielded),
+    status: 'In progress',
+    timeout: const Duration(minutes: 2),
+  );
+
+  await _rpc.mineViaDriver(10);
+  await _waitForHistoryEntry(
+    tester,
+    accountUuid: accountUuid,
+    txKind: 'shielded',
+    displayAmount: expectedShielded,
+    pending: false,
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForBalance(
+    tester,
+    shielded: _formatBalance(expectedShielded),
+    timeout: const Duration(minutes: 5),
+  );
+  await _waitForTransparentBalanceCleared(tester);
+
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'home_desktop_activity',
+    title: 'Shielded',
+    amount: _formatActivity(expectedShielded),
+    status: 'Completed',
+    timeout: const Duration(minutes: 2),
+  );
+  await _openActivity(tester);
+  await _expectAnyActivityRow(
+    tester,
+    rowKeyPrefix: 'activity_screen',
+    title: 'Shielded',
+    amount: _formatActivity(expectedShielded),
+    status: 'Completed',
+    timeout: const Duration(minutes: 2),
   );
 }
 
@@ -183,7 +181,7 @@ Future<String> _transparentAddressForAccount(String accountUuid) async {
 
 Future<String> _fundConfirmed(String address, String amount) async {
   _log('requesting confirmed transparent funding of $amount $_currencyTicker');
-  final response = await _postDriver('/fund-confirmed', {
+  final response = await _rpc.postDriver('/fund-confirmed', {
     'address': address,
     'amount': amount,
     'confirmations': 10,
@@ -191,39 +189,6 @@ Future<String> _fundConfirmed(String address, String amount) async {
   final txid = response['txid'] as String? ?? '';
   if (txid.isEmpty) fail('E2E driver did not return a txid.');
   return txid;
-}
-
-Future<void> _mineRegtestBlocks(int blocks) async {
-  _log('requesting external mining of $blocks regtest blocks');
-  await _postDriver('/mine', {'blocks': blocks});
-}
-
-Future<Map<String, Object?>> _postDriver(
-  String path,
-  Map<String, Object?> payload, {
-  Duration timeout = const Duration(minutes: 2),
-}) async {
-  final client = HttpClient();
-  try {
-    final request = await client
-        .postUrl(Uri.parse('$_driverUrl$path'))
-        .timeout(timeout);
-    final bodyBytes = utf8.encode(jsonEncode(payload));
-    request.headers.contentType = ContentType.json;
-    request.contentLength = bodyBytes.length;
-    request.add(bodyBytes);
-
-    final response = await request.close().timeout(timeout);
-    final body = await utf8.decoder.bind(response).join().timeout(timeout);
-    if (response.statusCode != HttpStatus.ok) {
-      throw StateError(
-        'E2E driver $path failed: HTTP ${response.statusCode}\n$body',
-      );
-    }
-    return jsonDecode(body) as Map<String, Object?>;
-  } finally {
-    client.close(force: true);
-  }
 }
 
 Future<String> _accountUuidAtOrder(int order) async {
@@ -268,9 +233,12 @@ Future<void> _waitForShieldBalanceUi(WidgetTester tester) async {
     () {
       final button = find.byKey(const ValueKey('home_shield_balance_button'));
       return tester.any(button) &&
-          tester.any(
-            find.descendant(of: button, matching: find.text('Shield now')),
-          );
+          (tester.any(
+                find.descendant(of: button, matching: find.text('Shield')),
+              ) ||
+              tester.any(
+                find.descendant(of: button, matching: find.text('Shield now')),
+              ));
     },
     description: 'shield balance action to render',
     timeout: const Duration(minutes: 2),
@@ -365,17 +333,12 @@ Future<void> _waitForBalance(
     _log('shielded balance matched: $shielded');
   }
   if (transparent != null) {
-    await _pumpUntil(
+    await waitForConfirmedTransparentBalance(
       tester,
-      () => _keyedTextEquals(
-        tester,
-        const ValueKey('home_transparent_balance_text'),
-        transparent,
-      ),
-      description: 'transparent balance to show $transparent',
+      rpc: _rpc,
+      expected: transparent,
       timeout: timeout,
     );
-    _log('transparent balance matched: $transparent');
   }
 }
 

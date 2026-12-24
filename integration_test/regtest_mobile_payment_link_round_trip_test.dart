@@ -49,266 +49,259 @@ void main() {
 
   testWidgets(
     'creates, opens, and claims a Gift Card between two mobile accounts',
-    (tester) async {
-      addTearDown(() async {
-        await Clipboard.setData(const ClipboardData(text: ''));
-        await cleanupE2eWalletState();
-        await cleanupMobileE2ePaymentLinkClaimWallets();
-      });
-      await cleanupE2eWalletState();
-      await cleanupMobileE2ePaymentLinkClaimWallets();
-
-      logE2e('pumping app for the mobile payment-link round trip');
-      await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
-
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _senderMnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: true,
-      );
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-      final senderUuid = await accountUuidAtOrder(0);
-      // The card fee quote only runs once the funds are spendable, so the
-      // amount step's Continue would stay disabled without this.
-      await _waitForSpendableAtLeast(
-        tester,
-        accountUuid: senderUuid,
-        spendable: BigInt.from(125_000_000),
-      );
-
-      await _openGiftCardsFromSettings(tester);
-      final (link, giftAmountZatoshi) = await _createGiftCard(
-        tester,
-        sourceAccountUuid: senderUuid,
-      );
-      final fundingAmountZatoshi = giftAmountZatoshi + BigInt.from(10000);
-      expect(link.network, mobileE2eNetwork);
-      expect(link.amountZatoshi, giftAmountZatoshi);
-      expect(link.presentation?.artworkId, _giftArtworkId);
-      expect(link.presentation?.message, _giftMessage);
-
-      final pendingFunding = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: senderUuid,
-        txKind: 'sent',
-        amount: fundingAmountZatoshi,
-        pending: true,
-      );
-      await mineRegtestBlocks(kPaymentLinkShareConfirmationTarget);
-      final minedFunding = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: senderUuid,
-        txKind: 'sent',
-        amount: fundingAmountZatoshi,
-        pending: false,
-        txid: pendingFunding.txidHex,
-      );
-
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_mobile_ready_home_button'),
-      );
-      await _leaveGiftCards(tester);
-
-      await openAddAccountFlow(tester);
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _receiverMnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: false,
-      );
-      final receiverUuid = await accountUuidAtOrder(1);
-      final receiverStartingBalance = await _readAccountBalance(receiverUuid);
-
-      var operations = _paymentLinkOperations(tester);
-      await Clipboard.setData(ClipboardData(text: link.toUri().toString()));
-      await _openGiftCardsFromSettings(tester);
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_links_mobile_redeem_button'),
-      );
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_mobile_paste_button'),
-        timeout: const Duration(minutes: 1),
-      );
-
-      // One confirmation in: the card is held behind the six-confirmation
-      // gate, so the claim action must not be offered yet.
-      await pumpUntil(
-        tester,
-        () => tester.any(
-          find.textContaining(testL10n.paymentLinkClaimWaitingDescription),
-        ),
-        description: 'the received card to wait for claim confirmations',
-        timeout: const Duration(minutes: 2),
-      );
-      expect(
-        find.byKey(const ValueKey('payment_link_mobile_claim_button')),
-        findsNothing,
-      );
-
-      await mineRegtestBlocks(
-        kPaymentLinkClaimConfirmationTarget -
-            kPaymentLinkShareConfirmationTarget,
-      );
-      await pumpUntil(
-        tester,
-        () => tester.any(
-          find.byKey(const ValueKey('payment_link_mobile_claim_button')),
-        ),
-        description: 'the claim action after claim confirmations',
-        timeout: const Duration(minutes: 3),
-      );
-      await _revealGiftMessage(tester);
-      expect(find.text(_giftMessage), findsOneWidget);
-
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_mobile_claim_button'),
-      );
-      await tapAppButton(
-        tester,
-        const ValueKey('payment_link_claim_account_confirm'),
-      );
-      // Claiming leaves the Gift Cards route on mobile.
-      await waitForHome(tester);
-
-      final receivingRecord = await _waitForReceivedRecord(
-        tester,
-        operations,
-        address: link.address,
-        status: PaymentLinkReceivedStatus.receiving,
-        description: 'the claim to persist as Receiving',
-      );
-      expect(receivingRecord.claimTxids, isNotEmpty);
-      expect(
-        receivingRecord.claimLink?.toUri().toString(),
-        link.toUri().toString(),
-      );
-
-      final pendingClaim = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: receiverUuid,
-        txKind: 'receiving',
-        amount: giftAmountZatoshi,
-        pending: true,
-      );
-      expect(pendingClaim.txidHex, isNot(minedFunding.txidHex));
-
-      // Receipt display completes at one confirmation; recovery must still
-      // retain the claim secret until six confirmed blocks have been scanned.
-      await mineRegtestBlocks(kPaymentLinkReceiptConfirmationTarget);
-      final minedClaim = await _waitForHistoryTransaction(
-        tester,
-        accountUuid: receiverUuid,
-        txKind: 'received',
-        amount: giftAmountZatoshi,
-        pending: false,
-        txid: pendingClaim.txidHex,
-      );
-      expect(minedClaim.txidHex, isNot(minedFunding.txidHex));
-
-      final receivedRecord = await _waitForReceivedRecord(
-        tester,
-        operations,
-        address: link.address,
-        status: PaymentLinkReceivedStatus.received,
-        description: 'the mined claim to settle as Received',
-      );
-      expect(receivedRecord.claimLink, isNotNull);
-
-      await _openGiftCardsFromSettings(tester);
-      await tapWidget(
-        tester,
-        const ValueKey('payment_links_mobile_received_tab'),
-      );
-      final receivedRow = find.byKey(
-        ValueKey('payment_link_mobile_received_${link.address}'),
-      );
-      await pumpUntil(
-        tester,
-        () => tester.any(
-          find.descendant(of: receivedRow, matching: find.text('Received')),
-        ),
-        description: 'the received row to read Received',
-        timeout: const Duration(minutes: 2),
-      );
-      await _leaveGiftCards(tester);
-
-      // Recreate the Flutter app and provider state from the persisted wallet
-      // at one confirmation. This is a bootstrap restart within the E2E
-      // process, not an OS process relaunch.
-      final oldContainer = ProviderScope.containerOf(
-        tester.element(find.byType(ZcashWalletApp)),
-      );
-      await oldContainer
-          .read(paymentLinkClaimCoordinatorProvider)
-          .quiesceAndDrain();
-      oldContainer.read(appSecurityProvider.notifier).lock();
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-      await stopRustWorkForCleanup();
-      await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
-      await enterPasscode(tester, mobileE2ePasscode);
-      await waitForHome(tester);
-      operations = _paymentLinkOperations(tester);
-      for (var attempt = 0; attempt < 3; attempt++) {
-        final restored = (await operations.inspectReceivedLinkClaims(
-          await operations.loadReceivedLinkRecoveries(),
-        )).singleWhere((record) => record.address == link.address);
-        expect(restored.status, PaymentLinkReceivedStatus.received);
-        expect(restored.claimLink, isNotNull);
-        expect(restored.claimSubmittedAt, receivedRecord.claimSubmittedAt);
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await _openGiftCardsFromSettings(tester);
-      await tapWidget(
-        tester,
-        const ValueKey('payment_links_mobile_received_tab'),
-      );
-      expect(
-        find.descendant(of: receivedRow, matching: find.text('Received')),
-        findsOneWidget,
-      );
-      await _leaveGiftCards(tester);
-      logE2e('one-confirmation receipt survived app bootstrap restart');
-
-      // Receipt display is already complete; spendability and recovery cleanup
-      // still wait for six confirmations.
-      await mineRegtestBlocks(
-        _walletSpendableConfirmationTarget -
-            kPaymentLinkReceiptConfirmationTarget,
-      );
-      await _waitForReceivedRecord(
-        tester,
-        operations,
-        address: link.address,
-        status: PaymentLinkReceivedStatus.received,
-        requireFinalized: true,
-        description: 'claim recovery cleanup after six confirmations',
-      );
-
-      final expectedTotal = receiverStartingBalance.total + giftAmountZatoshi;
-      await _waitForAccountBalance(
-        tester,
-        accountUuid: receiverUuid,
-        total: expectedTotal,
-        spendable: receiverStartingBalance.spendable + giftAmountZatoshi,
-      );
-      await openHomeTab(tester);
-      final expectedBalanceText = ZecAmount.fromZatoshi(
-        expectedTotal,
-      ).compactBalance.amountText;
-      await waitForShieldedBalance(
-        tester,
-        '$expectedBalanceText $mobileE2eTicker',
-      );
-      logE2e('mobile payment-link round trip completed');
-    },
+    runRegtestMobilePaymentLinkRoundTripTest,
     timeout: const Timeout(Duration(minutes: 15)),
   );
+}
+
+Future<void> runRegtestMobilePaymentLinkRoundTripTest(
+  WidgetTester tester,
+) async {
+  addTearDown(() async {
+    await Clipboard.setData(const ClipboardData(text: ''));
+    await cleanupE2eWalletState();
+    await cleanupMobileE2ePaymentLinkClaimWallets();
+  });
+  await cleanupE2eWalletState();
+  await cleanupMobileE2ePaymentLinkClaimWallets();
+
+  logE2e('pumping app for the mobile payment-link round trip');
+  await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
+
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _senderMnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: true,
+  );
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+  final senderUuid = await accountUuidAtOrder(0);
+  // The card fee quote only runs once the funds are spendable, so the
+  // amount step's Continue would stay disabled without this.
+  await _waitForSpendableAtLeast(
+    tester,
+    accountUuid: senderUuid,
+    spendable: BigInt.from(125_000_000),
+  );
+
+  await _openGiftCardsFromSettings(tester);
+  final (link, giftAmountZatoshi) = await _createGiftCard(
+    tester,
+    sourceAccountUuid: senderUuid,
+  );
+  final fundingAmountZatoshi = giftAmountZatoshi + BigInt.from(10000);
+  expect(link.network, mobileE2eNetwork);
+  expect(link.amountZatoshi, giftAmountZatoshi);
+  expect(link.presentation?.artworkId, _giftArtworkId);
+  expect(link.presentation?.message, _giftMessage);
+
+  final pendingFunding = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: senderUuid,
+    txKind: 'sent',
+    amount: fundingAmountZatoshi,
+    pending: true,
+  );
+  await mineRegtestBlocks(kPaymentLinkShareConfirmationTarget);
+  final minedFunding = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: senderUuid,
+    txKind: 'sent',
+    amount: fundingAmountZatoshi,
+    pending: false,
+    txid: pendingFunding.txidHex,
+  );
+
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_mobile_ready_home_button'),
+  );
+  await _leaveGiftCards(tester);
+
+  await openAddAccountFlow(tester);
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _receiverMnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: false,
+  );
+  final receiverUuid = await accountUuidAtOrder(1);
+  final receiverStartingBalance = await _readAccountBalance(receiverUuid);
+
+  var operations = _paymentLinkOperations(tester);
+  await Clipboard.setData(ClipboardData(text: link.toUri().toString()));
+  await _openGiftCardsFromSettings(tester);
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_links_mobile_redeem_button'),
+  );
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_mobile_paste_button'),
+    timeout: const Duration(minutes: 1),
+  );
+
+  // One confirmation in: the card is held behind the six-confirmation
+  // gate, so the claim action must not be offered yet.
+  await pumpUntil(
+    tester,
+    () => tester.any(
+      find.textContaining(testL10n.paymentLinkClaimWaitingDescription),
+    ),
+    description: 'the received card to wait for claim confirmations',
+    timeout: const Duration(minutes: 2),
+  );
+  expect(
+    find.byKey(const ValueKey('payment_link_mobile_claim_button')),
+    findsNothing,
+  );
+
+  await mineRegtestBlocks(
+    kPaymentLinkClaimConfirmationTarget - kPaymentLinkShareConfirmationTarget,
+  );
+  await pumpUntil(
+    tester,
+    () => tester.any(
+      find.byKey(const ValueKey('payment_link_mobile_claim_button')),
+    ),
+    description: 'the claim action after claim confirmations',
+    timeout: const Duration(minutes: 3),
+  );
+  await _revealGiftMessage(tester);
+  expect(find.text(_giftMessage), findsOneWidget);
+
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_mobile_claim_button'),
+  );
+  await tapAppButton(
+    tester,
+    const ValueKey('payment_link_claim_account_confirm'),
+  );
+  // Claiming leaves the Gift Cards route on mobile.
+  await waitForHome(tester);
+
+  final receivingRecord = await _waitForReceivedRecord(
+    tester,
+    operations,
+    address: link.address,
+    status: PaymentLinkReceivedStatus.receiving,
+    description: 'the claim to persist as Receiving',
+  );
+  expect(receivingRecord.claimTxids, isNotEmpty);
+  expect(
+    receivingRecord.claimLink?.toUri().toString(),
+    link.toUri().toString(),
+  );
+
+  final pendingClaim = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: receiverUuid,
+    txKind: 'receiving',
+    amount: giftAmountZatoshi,
+    pending: true,
+  );
+  expect(pendingClaim.txidHex, isNot(minedFunding.txidHex));
+
+  // Receipt display completes at one confirmation; recovery must still
+  // retain the claim secret until six confirmed blocks have been scanned.
+  await mineRegtestBlocks(kPaymentLinkReceiptConfirmationTarget);
+  final minedClaim = await _waitForHistoryTransaction(
+    tester,
+    accountUuid: receiverUuid,
+    txKind: 'received',
+    amount: giftAmountZatoshi,
+    pending: false,
+    txid: pendingClaim.txidHex,
+  );
+  expect(minedClaim.txidHex, isNot(minedFunding.txidHex));
+
+  final receivedRecord = await _waitForReceivedRecord(
+    tester,
+    operations,
+    address: link.address,
+    status: PaymentLinkReceivedStatus.received,
+    description: 'the mined claim to settle as Received',
+  );
+  expect(receivedRecord.claimLink, isNotNull);
+
+  await _openGiftCardsFromSettings(tester);
+  await tapWidget(tester, const ValueKey('payment_links_mobile_received_tab'));
+  final receivedRow = find.byKey(
+    ValueKey('payment_link_mobile_received_${link.address}'),
+  );
+  await pumpUntil(
+    tester,
+    () => tester.any(
+      find.descendant(of: receivedRow, matching: find.text('Received')),
+    ),
+    description: 'the received row to read Received',
+    timeout: const Duration(minutes: 2),
+  );
+  await _leaveGiftCards(tester);
+
+  // Recreate the Flutter app and provider state from the persisted wallet
+  // at one confirmation. This is a bootstrap restart within the E2E
+  // process, not an OS process relaunch.
+  final oldContainer = ProviderScope.containerOf(
+    tester.element(find.byType(ZcashWalletApp)),
+  );
+  await oldContainer
+      .read(paymentLinkClaimCoordinatorProvider)
+      .quiesceAndDrain();
+  oldContainer.read(appSecurityProvider.notifier).lock();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+  await stopRustWorkForCleanup();
+  await tester.pumpWidget(await buildGiftCardAmountRegtestApp());
+  await enterPasscode(tester, mobileE2ePasscode);
+  await waitForHome(tester);
+  operations = _paymentLinkOperations(tester);
+  for (var attempt = 0; attempt < 3; attempt++) {
+    final restored = (await operations.inspectReceivedLinkClaims(
+      await operations.loadReceivedLinkRecoveries(),
+    )).singleWhere((record) => record.address == link.address);
+    expect(restored.status, PaymentLinkReceivedStatus.received);
+    expect(restored.claimLink, isNotNull);
+    expect(restored.claimSubmittedAt, receivedRecord.claimSubmittedAt);
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await _openGiftCardsFromSettings(tester);
+  await tapWidget(tester, const ValueKey('payment_links_mobile_received_tab'));
+  expect(
+    find.descendant(of: receivedRow, matching: find.text('Received')),
+    findsOneWidget,
+  );
+  await _leaveGiftCards(tester);
+  logE2e('one-confirmation receipt survived app bootstrap restart');
+
+  // Receipt display is already complete; spendability and recovery cleanup
+  // still wait for six confirmations.
+  await mineRegtestBlocks(
+    _walletSpendableConfirmationTarget - kPaymentLinkReceiptConfirmationTarget,
+  );
+  await _waitForReceivedRecord(
+    tester,
+    operations,
+    address: link.address,
+    status: PaymentLinkReceivedStatus.received,
+    requireFinalized: true,
+    description: 'claim recovery cleanup after six confirmations',
+  );
+
+  final expectedTotal = receiverStartingBalance.total + giftAmountZatoshi;
+  await _waitForAccountBalance(
+    tester,
+    accountUuid: receiverUuid,
+    total: expectedTotal,
+    spendable: receiverStartingBalance.spendable + giftAmountZatoshi,
+  );
+  await openHomeTab(tester);
+  final expectedBalanceText = ZecAmount.fromZatoshi(
+    expectedTotal,
+  ).compactBalance.amountText;
+  await waitForShieldedBalance(tester, '$expectedBalanceText $mobileE2eTicker');
+  logE2e('mobile payment-link round trip completed');
 }
 
 PaymentLinkOperations _paymentLinkOperations(WidgetTester tester) {
@@ -319,9 +312,8 @@ PaymentLinkOperations _paymentLinkOperations(WidgetTester tester) {
 
 /// Home tab → Settings tab → My Gift Cards.
 Future<void> _openGiftCardsFromSettings(WidgetTester tester) async {
-  await tapUntilVisible(
+  await openSettingsTab(
     tester,
-    trigger: find.bySemanticsLabel('Settings'),
     outcome: find.byKey(const ValueKey('mobile_settings_gift_cards_row')),
     description: 'the settings tab',
     timeout: const Duration(minutes: 1),

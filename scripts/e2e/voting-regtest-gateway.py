@@ -158,7 +158,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return
         if self.command == "POST" and parsed.path == "/mine-for-home-sync" and self.enable_zcash_mining:
             read_request_body(self.rfile, self.headers)
-            scripts = Path(__file__).resolve().parents[1] / "ironwood-regtest"
+            scripts = Path(__file__).resolve().parents[1] / "nu7-regtest"
             subprocess.run([str(scripts / "mine.sh"), "20"], check=True, timeout=90, capture_output=True)
             height = subprocess.check_output([str(scripts / "rpc.sh"), "getblockcount"], timeout=30)
             self._json(200, {"height": int(height)})

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="$ROOT_DIR/docker-compose.zcash-nu7-regtest.yml"
+COMPOSE_FILE="$ROOT_DIR/docker/regtest/compose.zebra.yml"
 STATE_DIR="$ROOT_DIR/.nu7-regtest"
 CONFIG_DIR="${NU7_REGTEST_RUN_DIR:-$STATE_DIR}"
 export NU7_REGTEST_ZEBRA_CONFIG="$CONFIG_DIR/zebrad.toml"

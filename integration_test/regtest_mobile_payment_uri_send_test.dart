@@ -32,88 +32,90 @@ void main() {
 
   testWidgets(
     'opening a zcash: payment URI prefills and sends shielded funds on mobile',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        // The pasteboard outlives the app container, and this scenario
-        // leaves a mnemonic and an address on it.
-        await Clipboard.setData(const ClipboardData(text: ''));
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      logE2e('pumping app for the mobile payment-URI send');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _firstMnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: true,
-      );
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-
-      await openAddAccountFlow(tester);
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _secondMnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: false,
-      );
-
-      logE2e('copying second account shielded address');
-      final secondAddress = await copyShieldedAddress(tester);
-      expect(secondAddress, startsWith('uregtest1'));
-      final firstUuid = await accountUuidAtOrder(0);
-      final secondUuid = await accountUuidAtOrder(1);
-
-      await switchAccountTo(tester, firstUuid);
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-      await waitForMempoolObserver();
-
-      // The heart of this test: a zcash: URI must raise the payment-request
-      // card and be answered from it, not typed into the composer by hand.
-      await _sendViaPaymentUri(tester, secondAddress, _sendAmount);
-
-      await switchAccountTo(tester, secondUuid);
-      await waitForHistoryEntry(
-        tester,
-        accountUuid: secondUuid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-        pending: true,
-      );
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_home_activity_row_0'),
-        title: 'Receiving...',
-        amount: '+$_sendAmount $mobileE2eTicker',
-      );
-      logE2e('second account observed the incoming payment-URI transaction');
-
-      await mineRegtestBlocks(10);
-
-      await openHomeTab(tester);
-      await waitForShieldedBalance(tester, '$_sendAmount $mobileE2eTicker');
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_home_activity_row_0'),
-        title: 'Received',
-        amount: '+$_sendAmount $mobileE2eTicker',
-      );
-      logE2e('second account received the payment-URI funds');
-
-      await switchAccountTo(tester, firstUuid);
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_home_activity_row_0'),
-        title: 'Sent',
-        amount: '-$_sendAmount $mobileE2eTicker',
-      );
-      logE2e('first account sent activity matched');
-    },
+    runRegtestMobilePaymentUriSendTest,
     timeout: const Timeout(Duration(minutes: 12)),
   );
+}
+
+Future<void> runRegtestMobilePaymentUriSendTest(WidgetTester tester) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    // The pasteboard outlives the app container, and this scenario
+    // leaves a mnemonic and an address on it.
+    await Clipboard.setData(const ClipboardData(text: ''));
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  logE2e('pumping app for the mobile payment-URI send');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _firstMnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: true,
+  );
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+
+  await openAddAccountFlow(tester);
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _secondMnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: false,
+  );
+
+  logE2e('copying second account shielded address');
+  final secondAddress = await copyShieldedAddress(tester);
+  expect(secondAddress, startsWith('uregtest1'));
+  final firstUuid = await accountUuidAtOrder(0);
+  final secondUuid = await accountUuidAtOrder(1);
+
+  await switchAccountTo(tester, firstUuid);
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+  await waitForMempoolObserver();
+
+  // The heart of this test: a zcash: URI must raise the payment-request
+  // card and be answered from it, not typed into the composer by hand.
+  await _sendViaPaymentUri(tester, secondAddress, _sendAmount);
+
+  await switchAccountTo(tester, secondUuid);
+  await waitForHistoryEntry(
+    tester,
+    accountUuid: secondUuid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+    pending: true,
+  );
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_home_activity_row_0'),
+    title: 'Receiving...',
+    amount: '+$_sendAmount $mobileE2eTicker',
+  );
+  logE2e('second account observed the incoming payment-URI transaction');
+
+  await mineRegtestBlocks(10);
+
+  await openHomeTab(tester);
+  await waitForShieldedBalance(tester, '$_sendAmount $mobileE2eTicker');
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_home_activity_row_0'),
+    title: 'Received',
+    amount: '+$_sendAmount $mobileE2eTicker',
+  );
+  logE2e('second account received the payment-URI funds');
+
+  await switchAccountTo(tester, firstUuid);
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_home_activity_row_0'),
+    title: 'Sent',
+    amount: '$_sendAmount $mobileE2eTicker',
+  );
+  logE2e('first account sent activity matched');
 }
 
 /// Simulates the native side delivering a `zcash:` deep link, then asserts the

@@ -10,7 +10,6 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 pub const REGTEST_NETWORK: &str = "regtest";
-pub const LIGHTWALLETD_URL: &str = "http://127.0.0.1:9067";
 static REGTEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 pub struct SaplingParams {
@@ -32,52 +31,133 @@ pub fn exclusive_regtest() -> MutexGuard<'static, ()> {
     }
 }
 
-pub fn regtest_script(name: &str) -> PathBuf {
-    repo_root().join("scripts").join("regtest").join(name)
+pub fn lightwalletd_url() -> String {
+    let port: u16 = std::env::var("VIZOR_E2E_LWD_PORT")
+        .expect("launch this test via scripts/e2e/e2e_runner.py")
+        .parse()
+        .unwrap();
+    format!("http://127.0.0.1:{port}")
 }
 
-pub fn run_script(name: &str, args: &[&str]) -> String {
-    let output = Command::new(regtest_script(name))
+fn control(args: &[&str]) -> String {
+    let output = Command::new("python3")
+        .arg(repo_root().join("scripts/e2e/regtest_chain.py"))
         .args(args)
-        .current_dir(repo_root())
+        .stderr(std::process::Stdio::inherit())
         .output()
-        .unwrap_or_else(|e| panic!("failed to run {name}: {e}"));
-    if !output.status.success() {
-        panic!(
-            "{name} failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
+        .expect("run regtest control");
+    assert!(output.status.success(), "regtest control failed");
+    String::from_utf8(output.stdout).expect("regtest control output")
+}
+
+pub fn fund_spendable(address: &str, minimum: u64) -> Vec<String> {
+    control(&["fund", address, &minimum.to_string()])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn configure_upgrades() -> u32 {
+    let height: u32 = std::env::var("VIZOR_E2E_NU63")
+        .expect("launch this test via scripts/e2e/e2e_runner.py")
+        .parse()
+        .unwrap();
+    rust_lib_zcash_wallet::api::simple::configure_regtest_ironwood_activation_height(height)
+        .expect("configure regtest");
+    if let Ok(nu7_raw) = std::env::var("VIZOR_E2E_NU7") {
+        let nu7: u32 = nu7_raw.parse().expect("parse VIZOR_E2E_NU7");
+        if nu7 != u32::MAX {
+            rust_lib_zcash_wallet::api::simple::configure_regtest_nu7_activation_height(nu7)
+                .expect("configure regtest NU7");
+        }
     }
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
+    if let Ok(nu8_raw) = std::env::var("VIZOR_E2E_NU8") {
+        let nu8: u32 = nu8_raw.parse().expect("parse VIZOR_E2E_NU8");
+        if nu8 != u32::MAX {
+            let pq: u32 = std::env::var("VIZOR_E2E_PQ")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(nu8);
+            rust_lib_zcash_wallet::api::simple::configure_bonsai_regtest(nu8, pq)
+                .expect("configure regtest NU8/Bonsai");
+        }
+    }
+    height
 }
 
 pub fn ensure_regtest_up() {
-    if wallet_api::get_latest_block_height(LIGHTWALLETD_URL.into(), "regtest".into())
-        .map(|height| height > 0)
-        .unwrap_or(false)
-    {
-        return;
-    }
+    let height = configure_upgrades();
+    let chain = wallet_api::get_chain_upgrade_status(lightwalletd_url(), REGTEST_NETWORK.into())
+        .expect("check isolated chain");
+    assert_eq!(chain.nu6_3_activation_height, Some(u64::from(height)));
+    assert!(chain.ironwood_active_at_tip);
+}
 
-    run_script("up.sh", &[]);
+pub fn prepare_ironwood_chain() -> u32 {
+    assert!(matches!(
+        std::env::var("VIZOR_E2E_BACKEND").as_deref(),
+        Ok("zakura" | "zebra")
+    ));
+    let activation = configure_upgrades();
+    assert_eq!(
+        current_tip_height(),
+        2,
+        "expected a fresh pre-activation chain"
+    );
+    activation
+}
+
+pub fn fund_orchard(amount: u64, addresses: &[&str]) {
+    let status = Command::new(repo_root().join("scripts/nu7-regtest/fund-orchard.py"))
+        .arg("--funder")
+        .arg(std::env::var("VIZOR_E2E_ORCHARD_FUNDER").expect("missing Orchard signer"))
+        .arg("--amount-zatoshi")
+        .arg(amount.to_string())
+        .args(addresses)
+        .status()
+        .expect("fund pre-activation Orchard notes");
+    assert!(status.success(), "Orchard funding failed");
+}
+
+pub fn activate_ironwood(activation: u32) {
+    let tip = u32::try_from(current_tip_height()).unwrap();
+    assert!(tip < activation);
+    mine_blocks(activation - tip);
+    assert_eq!(current_tip_height(), u64::from(activation));
+}
+
+pub fn reorg_pending_claim(fork: u64, txids: &str) {
+    let height = fork.to_string();
+    let mut args = vec!["reorg-pending", height.as_str()];
+    args.extend(txids.split(','));
+    control(&args);
 }
 
 pub fn mine_blocks(blocks: u32) {
-    run_script("mine.sh", &[&blocks.to_string()]);
+    control(&["mine", &blocks.to_string()]);
 }
 
+// Exact payments use one external transaction, including on Zebra, where
+// ordinary spendable funding may produce multiple coinbase outputs.
 pub fn fund_wallet(unified_address: &str, amount_zec: &str) -> String {
-    run_script("fund-wallet.sh", &[unified_address, amount_zec, "10"])
+    control(&["fund-exact", unified_address, amount_zec])
+        .trim()
+        .to_owned()
 }
 
 pub fn current_tip_height() -> u64 {
-    wallet_api::get_latest_block_height(LIGHTWALLETD_URL.into(), "regtest".into())
+    wallet_api::get_latest_block_height(lightwalletd_url(), "regtest".into())
         .expect("failed to fetch regtest chain tip")
 }
 
+pub fn default_birthday() -> u64 {
+    // Isolated chains mine a bootstrap block before funding. Use its tree
+    // state so the wallet never needs a synthetic genesis response.
+    2
+}
+
 pub fn create_wallet(account_name: &str) -> (TempDir, wallet_api::WalletCreationResult) {
-    create_wallet_with_birthday(account_name, Some(1))
+    create_wallet_with_birthday(account_name, Some(default_birthday()))
 }
 
 pub fn create_wallet_with_birthday(
@@ -148,7 +228,7 @@ pub fn list_accounts(db_path: &Path) -> Vec<wallet_api::AccountInfo> {
 pub fn sync_wallet(db_path: &Path) {
     sync_api::run_full_sync_blocking(
         path_str(db_path),
-        LIGHTWALLETD_URL.into(),
+        lightwalletd_url(),
         REGTEST_NETWORK.into(),
         1,
     )
@@ -278,7 +358,7 @@ pub fn execute_send(
 
     sync_api::execute_proposal(
         path_str(db_path),
-        LIGHTWALLETD_URL.into(),
+        lightwalletd_url(),
         proposal.proposal_id,
         send_flow_id.into(),
         sender_mnemonic.as_bytes().to_vec(),
@@ -287,6 +367,28 @@ pub fn execute_send(
     )
     .expect("execute_proposal")
     .txids
+}
+
+pub fn assert_confirmed_receives(history: &[sync_api::TransactionInfo], txids: &[String]) {
+    assert!(!txids.is_empty(), "funding should return transaction IDs");
+    assert_eq!(
+        positive_history_count(history),
+        txids.len(),
+        "unexpected incoming transactions"
+    );
+    for txid in txids {
+        let id = zcash_protocol::TxId::from_hex(txid).expect("funding transaction ID");
+        let history_id = hex::encode(id.as_ref());
+        let tx = history
+            .iter()
+            .find(|tx| tx.txid_hex == history_id)
+            .expect("funding transaction missing from wallet history");
+        assert!(tx.mined_height > 0 && tx.account_balance_delta > 0);
+        println!(
+            "confirmed receive {txid} at height {}: {} zatoshi",
+            tx.mined_height, tx.account_balance_delta
+        );
+    }
 }
 
 pub fn positive_history_count(history: &[sync_api::TransactionInfo]) -> usize {

@@ -73,12 +73,22 @@ final giftCardTrackingBackendProvider = Provider<GiftCardTrackingBackend>(
   (ref) => RustGiftCardTrackingBackend(ref),
 );
 
+final giftCardTrackingTimingProvider = Provider(
+  (ref) => const (
+    pollInterval: Duration(seconds: 30),
+    minRefreshInterval: defaultGiftCardMinRefreshInterval,
+  ),
+);
+
 final giftCardTrackingServiceProvider = Provider((ref) {
   var foreground = true;
   var disposed = false;
   final service = GiftCardTrackingService(
     store: ref.read(paymentLinkRecoveryStoreProvider),
     backend: ref.read(giftCardTrackingBackendProvider),
+    minRefreshInterval: ref
+        .read(giftCardTrackingTimingProvider)
+        .minRefreshInterval,
     network: () => ref.read(rpcEndpointFailoverProvider).current.networkName,
     allowed: () =>
         !disposed &&

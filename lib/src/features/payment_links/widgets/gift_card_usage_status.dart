@@ -40,7 +40,8 @@ class _GiftCardTrackingScopeState extends ConsumerState<GiftCardTrackingScope> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
     _lifecycle = AppLifecycleListener(onResume: _refresh);
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    final timing = ref.read(giftCardTrackingTimingProvider);
+    _timer = Timer.periodic(timing.pollInterval, (_) => _refresh());
   }
 
   @override

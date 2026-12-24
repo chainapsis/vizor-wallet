@@ -18,90 +18,91 @@ void main() {
 
   testWidgets(
     'keeps a 50-card group whose accepted broadcast response was lost',
-    (tester) async {
-      var preparedForRestart = false;
-      final proxy = RegtestLightwalletdProxy(log: e2eLog);
-      await proxy.start();
-      addTearDown(proxy.stop);
-      addTearDown(() async {
-        if (preparedForRestart) return;
-        await cleanupDesktopRegtestWallet();
-        await cleanupRegtestPaymentLinkClaimWallets();
-        await deletePaymentLinkBatchRestartManifest();
-      });
-
-      await cleanupDesktopRegtestWallet();
-      await cleanupRegtestPaymentLinkClaimWallets();
-      await deletePaymentLinkBatchRestartManifest();
-      await configurePaymentLinkRegtestProxyPrimary();
-
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-      await importDesktopRegtestWallet(tester);
-      final accountUuid = await firstDesktopRegtestAccountUuid();
-      await waitForForegroundSyncIdle(tester);
-      await waitForPaymentLinkAccountBalance(
-        tester,
-        accountUuid: accountUuid,
-        total: BigInt.from(125_000_000),
-        spendable: BigInt.from(125_000_000),
-      );
-
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ZcashWalletApp)),
-      );
-      final draft = await container
-          .read(paymentLinkBatchOperationsProvider)
-          .prepareBatch(
-            count: 50,
-            amountZatoshi: BigInt.from(1_000_000),
-            sourceAccountUuid: accountUuid,
-            presentation: const PaymentLinkPresentation(artworkId: 'ruby'),
-          );
-
-      // The node receives the transaction, but the app never learns it did.
-      proxy.dropNextAcceptedSendResponse();
-      final result = await container
-          .read(paymentLinkBatchOperationsProvider)
-          .fundBatch(draft);
-      expect(proxy.droppedAcceptedResponseCount, 1);
-      expect(result.broadcastAccepted, isFalse);
-      expect(result.txids.split(','), hasLength(1));
-      await _waitForMempoolTxid(tester, result.txids);
-
-      final members =
-          (await container
-                  .read(paymentLinkOperationsProvider)
-                  .loadCreatedLinkRecoveries())
-              .where((record) => record.batchId == draft.id)
-              .toList();
-      expect(members, hasLength(50));
-      expect(members.map((record) => record.fundingTxids).toSet(), {
-        result.txids,
-      });
-
-      await openPaymentLinksFromSettings(tester);
-      await pumpUntil(
-        tester,
-        () =>
-            tester.any(find.byKey(ValueKey('payment_link_batch_${draft.id}'))),
-        description: 'group row before restart',
-      );
-
-      await writePaymentLinkBatchRestartManifest(
-        PaymentLinkBatchRestartManifest(
-          senderAccountUuid: accountUuid,
-          batchId: draft.id,
-          fundingTxid: result.txids,
-          addresses: [for (final link in draft.links) link.address],
-        ),
-      );
-      preparedForRestart = true;
-      e2eLog(
-        'batch restart prepared: 50 cards, lost broadcast response, '
-        'txid=${result.txids}',
-      );
-    },
+    runRegtestPaymentLinkBatchRestartPrepareTest,
     timeout: const Timeout(Duration(minutes: 15)),
+  );
+}
+
+Future<void> runRegtestPaymentLinkBatchRestartPrepareTest(
+  WidgetTester tester,
+) async {
+  var preparedForRestart = false;
+  final proxy = RegtestLightwalletdProxy(log: e2eLog);
+  await proxy.start();
+  addTearDown(proxy.stop);
+  addTearDown(() async {
+    if (preparedForRestart) return;
+    await cleanupDesktopRegtestWallet();
+    await cleanupRegtestPaymentLinkClaimWallets();
+    await deletePaymentLinkBatchRestartManifest();
+  });
+
+  await cleanupDesktopRegtestWallet();
+  await cleanupRegtestPaymentLinkClaimWallets();
+  await deletePaymentLinkBatchRestartManifest();
+  await configurePaymentLinkRegtestProxyPrimary();
+
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+  await importDesktopRegtestWallet(tester);
+  final accountUuid = await firstDesktopRegtestAccountUuid();
+  await waitForForegroundSyncIdle(tester);
+  await waitForPaymentLinkAccountBalance(
+    tester,
+    accountUuid: accountUuid,
+    total: BigInt.from(125_000_000),
+    spendable: BigInt.from(125_000_000),
+  );
+
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(ZcashWalletApp)),
+  );
+  final draft = await container
+      .read(paymentLinkBatchOperationsProvider)
+      .prepareBatch(
+        count: 50,
+        amountZatoshi: BigInt.from(1_000_000),
+        sourceAccountUuid: accountUuid,
+        presentation: const PaymentLinkPresentation(artworkId: 'ruby'),
+      );
+
+  // The node receives the transaction, but the app never learns it did.
+  proxy.dropNextAcceptedSendResponse();
+  final result = await container
+      .read(paymentLinkBatchOperationsProvider)
+      .fundBatch(draft);
+  expect(proxy.droppedAcceptedResponseCount, 1);
+  expect(result.broadcastAccepted, isFalse);
+  expect(result.txids.split(','), hasLength(1));
+  await _waitForMempoolTxid(tester, result.txids);
+
+  final members =
+      (await container
+              .read(paymentLinkOperationsProvider)
+              .loadCreatedLinkRecoveries())
+          .where((record) => record.batchId == draft.id)
+          .toList();
+  expect(members, hasLength(50));
+  expect(members.map((record) => record.fundingTxids).toSet(), {result.txids});
+
+  await openPaymentLinksFromSettings(tester);
+  await pumpUntil(
+    tester,
+    () => tester.any(find.byKey(ValueKey('payment_link_batch_${draft.id}'))),
+    description: 'group row before restart',
+  );
+
+  await writePaymentLinkBatchRestartManifest(
+    PaymentLinkBatchRestartManifest(
+      senderAccountUuid: accountUuid,
+      batchId: draft.id,
+      fundingTxid: result.txids,
+      addresses: [for (final link in draft.links) link.address],
+    ),
+  );
+  preparedForRestart = true;
+  e2eLog(
+    'batch restart prepared: 50 cards, lost broadcast response, '
+    'txid=${result.txids}',
   );
 }
 

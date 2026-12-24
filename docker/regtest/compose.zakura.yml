@@ -1,0 +1,25 @@
+services:
+  zakura:
+    image: zakuracore/zakura:1.10.2@sha256:e5e128082b2eaadd486fdd76651e3ed18f2b4cafa9a4a5efa7c938eab698215f
+    command: ["zakurad", "start"]
+    environment:
+      CONFIG_FILE_PATH: /config/zakurad.toml
+    volumes:
+      - ${ZAKURA_REGTEST_CONFIG:-./zakura.toml}:/config/zakurad.toml:ro
+    ports:
+      - "127.0.0.1::18232"
+  lightwalletd:
+    image: ghcr.io/zcashlabs/thus-spoke-zakura-lightwalletd@sha256:ac78a456daee0bb98ceced333f5b8a2526b18b436ef90dc6033eef1686a92270
+    user: "0:0"
+    command: [
+      "--no-tls-very-insecure", "--grpc-bind-addr", "0.0.0.0:9067",
+      "--rpchost", "zakura", "--rpcport", "18232", "--rpcuser", "unused",
+      "--rpcpassword", "unused", "--data-dir", "/var/lib/lightwalletd",
+      "--log-file", "/dev/stdout"
+    ]
+    ports:
+      - "127.0.0.1:${ZAKURA_REGTEST_LIGHTWALLETD_PORT:-0}:9067"
+    volumes:
+      - lightwalletd-data:/var/lib/lightwalletd
+volumes:
+  lightwalletd-data:

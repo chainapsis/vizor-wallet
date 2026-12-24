@@ -7,10 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/app.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/l10n/l10n.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
+import 'package:zcash_wallet/src/core/widgets/app_toast.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
+import 'package:zcash_wallet/src/features/payment_links/widgets/gift_card_usage_status.dart';
 import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_card_selector_rail.dart';
+import 'package:zcash_wallet/src/features/payment_links/widgets/payment_link_desktop_views.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_received_store.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_transaction_matching.dart';
@@ -19,11 +23,15 @@ import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'desktop_regtest_flow.dart';
+import 'regtest_progress.dart';
 
 const paymentLinkRegtestNetwork = 'regtest';
 const paymentLinkRegtestLightwalletdUrl = String.fromEnvironment(
   'ZCASH_E2E_LIGHTWALLETD_URL',
-  defaultValue: 'http://127.0.0.1:9067',
+  // In the suite, the no-override Gift Card phases start the fault proxy.
+  defaultValue: bool.hasEnvironment('ZCASH_E2E_CONTROL_URL')
+      ? paymentLinkRegtestProxyUrl
+      : 'http://127.0.0.1:9067',
 );
 const paymentLinkRegtestZcashdRpcUrl = String.fromEnvironment(
   'ZCASH_E2E_ZCASHD_RPC_URL',
@@ -200,27 +208,25 @@ Future<VizorPaymentLink> createPaymentLinkForRegtest(
     tester,
     const ValueKey('payment_link_confirm_create_button'),
   );
-  final copyButton = find.byKey(
-    const ValueKey('payment_link_copy_link_button'),
-  );
-  await pumpUntil(
-    tester,
-    () => tester.any(copyButton),
-    description: 'payment-link copy action after broadcast acceptance',
-    timeout: const Duration(minutes: 2),
-  );
-  await tapAppButton(tester, const ValueKey('payment_link_copy_link_button'));
-  final rawLink = await readPaymentLinkFromClipboard();
-  final link = VizorPaymentLink.parse(rawLink);
+  final link = (await copyPaymentLinkForRegtest(tester)).link;
   expect(link.network, paymentLinkRegtestNetwork);
   expect(link.presentation?.artworkId, artworkId);
   expect(link.presentation?.message, message);
   final operations = ProviderScope.containerOf(
     tester.element(find.byType(ZcashWalletApp)),
   ).read(paymentLinkOperationsProvider);
-  final recovery = (await operations.loadCreatedLinkRecoveries()).singleWhere(
-    (record) => link.hasSameCanonicalPayload(record.link),
+  final status = tester.widget<GiftCardUsageStatusView>(
+    find.descendant(
+      of: find.byType(PaymentLinkReadyDesktopView),
+      matching: find.byType(GiftCardUsageStatusView),
+    ),
   );
+  final recovery = (await operations.loadCreatedLinkRecoveries()).singleWhere(
+    (record) => record.link.address == status.address,
+  );
+  if (!link.hasSameCanonicalPayload(recovery.link)) {
+    fail('The copied link does not match the displayed Gift Card.');
+  }
   await tapPaymentLinkText(tester, 'Return home');
   return link.withResolvedMetadata(
     address: recovery.link.address,
@@ -290,7 +296,7 @@ Future<List<PaymentLinkReceivedRecord>> waitForReceivedRecords(
     } catch (error) {
       lastError = error;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
   fail(
@@ -315,7 +321,7 @@ Future<rust_sync.TransactionInfo> waitForPaymentLinkHistoryTransaction(
   Object? lastError;
   while (DateTime.now().isBefore(deadline)) {
     try {
-      last = await rust_sync.getTransactionHistory(
+      last = await readRegtestHistory(
         dbPath: dbPath,
         network: paymentLinkRegtestNetwork,
         limit: 50,
@@ -334,7 +340,7 @@ Future<rust_sync.TransactionInfo> waitForPaymentLinkHistoryTransaction(
     } catch (error) {
       lastError = error;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
   final history = last
@@ -379,7 +385,7 @@ Future<rust_sync.WalletBalance> waitForPaymentLinkAccountBalance(
     } catch (_) {
       // The foreground sync can briefly own the wallet connection.
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
   fail(
@@ -390,21 +396,36 @@ Future<rust_sync.WalletBalance> waitForPaymentLinkAccountBalance(
 
 var _regtestChainVerified = false;
 
-/// Fails before any destructive RPC (`generate`, `invalidateblock`,
-/// `prioritisetransaction`) when the node on the RPC port is not regtest.
+const _regtestGenesisHash =
+    '029f11d80ef9765602235e1bc9727e3eb6ba20839319f761fee920d63401e327';
+
+/// Reject destructive RPCs when the node on the RPC port is not regtest.
 Future<void> ensurePaymentLinkRegtestChain() async {
   if (_regtestChainVerified) return;
+  final rpcUri = Uri.parse(paymentLinkRegtestZcashdRpcUrl);
+  if (rpcUri.host != '127.0.0.1' && rpcUri.host != 'localhost') {
+    fail('Refusing to drive non-loopback RPC $paymentLinkRegtestZcashdRpcUrl.');
+  }
   final info = await paymentLinkZcashdRpc<Map<String, Object?>>(
     'getblockchaininfo',
   );
   final chain = info['chain'];
-  if (chain != paymentLinkRegtestNetwork) {
-    fail(
-      'Refusing to drive $paymentLinkRegtestZcashdRpcUrl: getblockchaininfo '
-      'reported chain "$chain", not $paymentLinkRegtestNetwork.',
-    );
+  if (chain == paymentLinkRegtestNetwork) {
+    _regtestChainVerified = true;
+    return;
   }
-  _regtestChainVerified = true;
+  // Zakura and Zebra regtest nodes report chain="test" with the regtest genesis.
+  if (chain == 'test') {
+    final genesis = await paymentLinkZcashdRpc<String>('getblockhash', [0]);
+    if (genesis == _regtestGenesisHash) {
+      _regtestChainVerified = true;
+      return;
+    }
+  }
+  fail(
+    'Refusing to drive $paymentLinkRegtestZcashdRpcUrl: getblockchaininfo '
+    'reported chain "$chain", not $paymentLinkRegtestNetwork.',
+  );
 }
 
 Future<void> minePaymentLinkRegtestBlocks(int blocks) async {
@@ -513,15 +534,56 @@ Future<void> tapPaymentLinkText(WidgetTester tester, String text) async {
   await tester.pump(const Duration(milliseconds: 250));
 }
 
-Future<String> readPaymentLinkFromClipboard() async {
-  final data = await Clipboard.getData(Clipboard.kTextPlain);
-  final rawLink = data?.text?.trim() ?? '';
-  try {
-    VizorPaymentLink.parse(rawLink);
-  } on FormatException {
-    fail('The clipboard did not contain a Vizor payment link.');
+/// The app verifies the address, writes the clipboard and saves sharing
+/// status asynchronously. Only read the clipboard after this tap succeeds.
+Future<({VizorPaymentLink link, bool isV3})> copyPaymentLinkForRegtest(
+  WidgetTester tester,
+) async {
+  const key = ValueKey('payment_link_copy_link_button');
+  final button = find.byKey(key);
+  await pumpUntil(
+    tester,
+    () => tester.any(button),
+    description: 'payment-link copy action after broadcast acceptance',
+    timeout: const Duration(minutes: 2),
+  );
+  expect(button, findsOneWidget);
+  final strings = tester.element(button).l10n;
+  final results = {
+    strings.paymentLinkLinkCopied,
+    strings.paymentLinkLinkCopyFailed,
+    strings.paymentLinkLinkCopiedStatusFailed,
+  };
+  final feedback = find.byWidgetPredicate(
+    (widget) => widget is AppToast && results.contains(widget.message),
+  );
+  // The previous card's toast can still be animating out.
+  final clock = tester.binding.clock.stopwatch()..start();
+  while (tester.any(feedback)) {
+    if (clock.elapsed >= const Duration(seconds: 5)) {
+      fail('Previous Gift Card copy feedback did not clear.');
+    }
+    await pumpRegtestFrame(tester);
   }
-  return rawLink;
+  await tapAppButton(tester, key);
+  clock.reset();
+  while (!tester.any(feedback)) {
+    if (clock.elapsed >= const Duration(seconds: 30)) {
+      fail('Timed out waiting for Gift Card copy feedback.');
+    }
+    await pumpRegtestFrame(tester);
+  }
+  final result = tester.widget<AppToast>(feedback).message;
+  if (result != strings.paymentLinkLinkCopied) fail(result);
+
+  final data = await Clipboard.getData(Clipboard.kTextPlain);
+  final raw = data?.text?.trim() ?? '';
+  try {
+    final link = VizorPaymentLink.parse(raw);
+    return (link: link, isV3: Uri.parse(raw).fragment.startsWith('v3='));
+  } on FormatException {
+    fail('Gift Card copy succeeded but the clipboard contained no valid link.');
+  }
 }
 
 Future<Directory> paymentLinkClaimWalletDirectory(VizorPaymentLink link) {

@@ -142,7 +142,7 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey('mobile_import_birthday_height')),
-      '1',
+      '2',
     );
     await settle(tester, const Duration(milliseconds: 400));
     await shot('04b_import_birthday_height');

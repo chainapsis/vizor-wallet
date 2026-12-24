@@ -24,81 +24,83 @@ void main() {
 
   testWidgets(
     'shows mempool receives in the mobile activity before mining',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      logE2e('pumping app');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      await importWalletViaPaste(
-        tester,
-        mnemonic: _mnemonic,
-        birthdayHeight: 1,
-        isFirstWallet: true,
-      );
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-      await waitForMempoolObserver();
-
-      logE2e('copying first account shielded address');
-      final address = await copyShieldedAddress(tester);
-      expect(address, startsWith('uregtest1'));
-      final accountUuid = await accountUuidAtOrder(0);
-
-      final txid = await fundUnmined(address, '0.25');
-      logE2e('external unmined funding txid=$txid');
-      await waitForHistoryTx(
-        tester,
-        accountUuid: accountUuid,
-        txidHex: txid,
-        txKind: 'receiving',
-        displayAmount: BigInt.from(25_000_000),
-      );
-      // The activity tab fetches fresh history on open; assert the
-      // pending receive there first, then the home recent row (which
-      // updates via the mempool refresh follow-ups).
-      await openActivityTab(tester);
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_activity_row_0'),
-        title: 'Receiving...',
-        amount: '+0.25 $mobileE2eTicker',
-      );
-      await openHomeTab(tester);
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_home_activity_row_0'),
-        title: 'Receiving...',
-        amount: '+0.25 $mobileE2eTicker',
-      );
-
-      await mineRegtestBlocks(10);
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_home_activity_row_0'),
-        title: 'Received',
-        amount: '+0.25 $mobileE2eTicker',
-      );
-      expectNoActivityRow(
-        tester,
-        rowKeyPrefix: 'mobile_home_activity',
-        title: 'Receiving...',
-        amount: '+0.25 $mobileE2eTicker',
-      );
-      await openActivityTab(tester);
-      await expectActivityRow(
-        tester,
-        const ValueKey('mobile_activity_row_0'),
-        title: 'Received',
-        amount: '+0.25 $mobileE2eTicker',
-      );
-      await waitForShieldedBalance2(tester, '1.50 $mobileE2eTicker');
-    },
+    runRegtestMobileMempoolReceiveTest,
     timeout: const Timeout(Duration(minutes: 10)),
   );
+}
+
+Future<void> runRegtestMobileMempoolReceiveTest(WidgetTester tester) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  logE2e('pumping app');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  await importWalletViaPaste(
+    tester,
+    mnemonic: _mnemonic,
+    birthdayHeight: 1,
+    isFirstWallet: true,
+  );
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+  await waitForMempoolObserver();
+
+  logE2e('copying first account shielded address');
+  final address = await copyShieldedAddress(tester);
+  expect(address, startsWith('uregtest1'));
+  final accountUuid = await accountUuidAtOrder(0);
+
+  final txid = await fundUnmined(address, '0.25');
+  logE2e('external unmined funding txid=$txid');
+  await waitForHistoryTx(
+    tester,
+    accountUuid: accountUuid,
+    txidHex: txid,
+    txKind: 'receiving',
+    displayAmount: BigInt.from(25_000_000),
+  );
+  // The activity tab fetches fresh history on open; assert the
+  // pending receive there first, then the home recent row (which
+  // updates via the mempool refresh follow-ups).
+  await openActivityTab(tester);
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_activity_row_0'),
+    title: 'Receiving...',
+    amount: '+0.25 $mobileE2eTicker',
+  );
+  await openHomeTab(tester);
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_home_activity_row_0'),
+    title: 'Receiving...',
+    amount: '+0.25 $mobileE2eTicker',
+  );
+
+  await mineRegtestBlocks(10);
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_home_activity_row_0'),
+    title: 'Received',
+    amount: '+0.25 $mobileE2eTicker',
+  );
+  expectNoActivityRow(
+    tester,
+    rowKeyPrefix: 'mobile_home_activity',
+    title: 'Receiving...',
+    amount: '+0.25 $mobileE2eTicker',
+  );
+  await openActivityTab(tester);
+  await expectActivityRow(
+    tester,
+    const ValueKey('mobile_activity_row_0'),
+    title: 'Received',
+    amount: '+0.25 $mobileE2eTicker',
+  );
+  await waitForShieldedBalance2(tester, '1.50 $mobileE2eTicker');
 }
 
 /// Balance check that first returns to the home tab.

@@ -52,7 +52,7 @@ void main() {
     await importWalletViaPaste(
       tester,
       mnemonic: _mnemonic,
-      birthdayHeight: 1,
+      birthdayHeight: 2,
       isFirstWallet: true,
     );
     await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');

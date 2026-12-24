@@ -40,85 +40,77 @@ void main() {
 
   testWidgets(
     'does not fallback from an unavailable custom endpoint',
-    (tester) async {
-      addTearDown(() async {
-        await _cleanupE2eWalletState();
-      });
-
-      await _cleanupE2eWalletState();
-      await _configureUnavailableCustomPrimary();
-
-      _log('pumping app with intentionally unavailable custom endpoint');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      _log('opening import flow');
-      await _tapButton(
-        tester,
-        const ValueKey('welcome_import_wallet_button'),
-      );
-      await _tapButton(
-        tester,
-        const ValueKey('desktop_import_secret_passphrase_card'),
-      );
-
-      _log('entering mnemonic');
-      await _enterText(
-        tester,
-        const ValueKey('import_mnemonic_first_word_field'),
-        _mnemonic,
-      );
-      await _tapButton(tester, const ValueKey('import_secret_submit_button'));
-
-      _log('skipping birthday');
-      await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
-      await _tapButton(
-        tester,
-        const ValueKey('unknown_birthday_confirm_button'),
-      );
-
-      _log('setting password');
-      await finishDesktopAccountCustomisation(tester);
-      await _enterText(
-        tester,
-        const ValueKey('set_password_password_field'),
-        _password,
-      );
-      await _enterText(
-        tester,
-        const ValueKey('set_password_confirm_field'),
-        _password,
-      );
-      await _tapButton(tester, const ValueKey('set_password_submit_button'));
-
-
-      await _pumpUntil(
-        tester,
-        () =>
-            tester.any(find.text(_networkFailure)) ||
-            tester.any(find.text(_endpointFailure)) ||
-            tester.any(find.text(_genericFailure)),
-        description: 'sync failure notice without fallback',
-        timeout: const Duration(seconds: 60),
-      );
-
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(ZcashWalletApp)),
-      );
-      final failoverState = container.read(rpcEndpointFailoverProvider);
-      expect(tester.any(find.text(_fallbackToast)), isFalse);
-      expect(failoverState.isUsingFallback, isFalse);
-      expect(
-        failoverState.current.effectivePresetId,
-        kCustomRpcEndpointPresetId,
-      );
-      expect(
-        failoverState.current.normalizedLightwalletdUrl,
-        _unavailableCustomEndpoint,
-      );
-      _log('custom endpoint failed without fallback toast');
-    },
+    runRegtestCustomEndpointNoFallbackTest,
     timeout: const Timeout(Duration(minutes: 3)),
   );
+}
+
+Future<void> runRegtestCustomEndpointNoFallbackTest(WidgetTester tester) async {
+  addTearDown(() async {
+    await _cleanupE2eWalletState();
+  });
+
+  await _cleanupE2eWalletState();
+  await _configureUnavailableCustomPrimary();
+
+  _log('pumping app with intentionally unavailable custom endpoint');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  _log('opening import flow');
+  await _tapButton(tester, const ValueKey('welcome_import_wallet_button'));
+  await _tapButton(
+    tester,
+    const ValueKey('desktop_import_secret_passphrase_card'),
+  );
+
+  _log('entering mnemonic');
+  await _enterText(
+    tester,
+    const ValueKey('import_mnemonic_first_word_field'),
+    _mnemonic,
+  );
+  await _tapButton(tester, const ValueKey('import_secret_submit_button'));
+
+  _log('skipping birthday');
+  await _tapButton(tester, const ValueKey('import_birthday_skip_button'));
+  await _tapButton(tester, const ValueKey('unknown_birthday_confirm_button'));
+
+  _log('setting password');
+  await finishDesktopAccountCustomisation(tester);
+  await _enterText(
+    tester,
+    const ValueKey('set_password_password_field'),
+    _password,
+  );
+  await _enterText(
+    tester,
+    const ValueKey('set_password_confirm_field'),
+    _password,
+  );
+  await _tapButton(tester, const ValueKey('set_password_submit_button'));
+
+  await _pumpUntil(
+    tester,
+    () =>
+        tester.any(find.text(_networkFailure)) ||
+        tester.any(find.text(_endpointFailure)) ||
+        tester.any(find.text(_genericFailure)),
+    description: 'sync failure notice without fallback',
+    timeout: const Duration(seconds: 60),
+  );
+
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(ZcashWalletApp)),
+  );
+  final failoverState = container.read(rpcEndpointFailoverProvider);
+  expect(tester.any(find.text(_fallbackToast)), isFalse);
+  expect(failoverState.isUsingFallback, isFalse);
+  expect(failoverState.current.effectivePresetId, kCustomRpcEndpointPresetId);
+  expect(
+    failoverState.current.normalizedLightwalletdUrl,
+    _unavailableCustomEndpoint,
+  );
+  _log('custom endpoint failed without fallback toast');
 }
 
 Future<void> _configureUnavailableCustomPrimary() async {

@@ -47,6 +47,11 @@ void main() {
 
       await postDriver('/activate', const {});
       await _waitForIronwoodSync(tester, container);
+      await tapWidget(
+        tester,
+        const ValueKey('mobile_home_ironwood_migration_required_pill'),
+        timeout: const Duration(minutes: 2),
+      );
       await openMobilePrivateMigrationOptions(tester);
       await startMobilePrivateMigration(tester);
 
@@ -63,6 +68,8 @@ void main() {
       expect(started.pendingTxCount, 0);
       expect(started.signedChildPcztCount, greaterThanOrEqualTo(2));
 
+      // Let the foreground split reach Zebra before pausing and mining.
+      await waitForNativeBackgroundMempoolSize(1);
       await pauseFlutterAndQuiesceMigrationForNativeOutboxTicks(
         tester,
         container,

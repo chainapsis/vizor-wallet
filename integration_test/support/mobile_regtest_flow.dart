@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/core/config/network_config.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/ios_native_tab_bar.dart';
 import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_paths.dart';
@@ -25,6 +26,8 @@ import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
+
+import 'regtest_progress.dart';
 
 const mobileE2ePasscode = '111111';
 const mobileIronwoodE2eMnemonic =
@@ -49,6 +52,11 @@ const mobileE2eZcashdRpcUrl = String.fromEnvironment(
 const _zcashdRpcUser = 'zcash';
 const _zcashdRpcPassword = 'zcash';
 const _accountsKey = 'zcash_accounts';
+
+/// Runtime override set by `regtest_mobile_suite_runner_test.dart` so Zakura
+/// and Zebra runs start after the bootstrap block (height 2) without changing
+/// standalone mobile test signatures.
+int? mobileRegtestBirthdayHeightOverride;
 
 void logE2e(String message) {
   debugPrint('[mobile-$mobileE2eNetwork-e2e] $message');
@@ -90,7 +98,7 @@ Future<void> pumpUntil(
     } catch (e) {
       lastError = e;
     }
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     polls++;
     if (polls % 25 == 0) {
@@ -406,9 +414,11 @@ Future<void> importPassphraseViaPaste(
   await tapAppButton(tester, const ValueKey('mobile_import_review_continue'));
   // Block height is a real text field on the system keyboard.
   await tapWidget(tester, const ValueKey('mobile_import_birthday_mode_height'));
+  final effectiveBirthday =
+      mobileRegtestBirthdayHeightOverride ?? birthdayHeight;
   await tester.enterText(
     find.byKey(const ValueKey('mobile_import_birthday_height')),
-    '$birthdayHeight',
+    '$effectiveBirthday',
   );
   await tester.pump();
   await tapAppButton(
@@ -711,11 +721,55 @@ Future<void> sendViaWizard(
   await waitForHome(tester);
 }
 
+/// Switches the mobile bottom tab bar to the destination matching [label]
+/// (e.g. 'Home', 'Activity', 'Settings') and waits for [outcome].
+///
+/// Supports both Flutter bottom tabs and iOS 26+ native `UITabBar`
+/// (`IosNativeTabBar`), where UIKit owns the tab buttons outside Flutter's
+/// widget tree.
+Future<void> selectMobileTab(
+  WidgetTester tester, {
+  required String label,
+  required Finder outcome,
+  required String description,
+  Duration timeout = const Duration(minutes: 1),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  final flutterTab = find.bySemanticsLabel(label);
+  final nativeTabBar = find.byType(IosNativeTabBar);
+  var lastAttempt = DateTime.fromMillisecondsSinceEpoch(0);
+  while (!tester.any(outcome)) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Timed out waiting for $description');
+    }
+    if (DateTime.now().difference(lastAttempt) > const Duration(seconds: 2)) {
+      if (tester.any(flutterTab)) {
+        lastAttempt = DateTime.now();
+        await tester.tap(flutterTab.first, warnIfMissed: false);
+      } else if (tester.any(nativeTabBar)) {
+        final bar = tester.widget<IosNativeTabBar>(nativeTabBar.first);
+        final match = bar.configuration.items.where(
+          (item) => item.label == label,
+        );
+        if (match.isNotEmpty &&
+            !bar.configuration.hidden &&
+            bar.configuration.inputEnabled) {
+          lastAttempt = DateTime.now();
+          bar.configuration.onSelect(match.first.id);
+        }
+      }
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  logE2e('reached $description');
+}
+
 /// Switches the tab shell to the Activity tab and waits for rows.
 Future<void> openActivityTab(WidgetTester tester) async {
-  await tapUntilVisible(
+  await selectMobileTab(
     tester,
-    trigger: find.bySemanticsLabel('Activity'),
+    label: 'Activity',
     outcome: _mobileActivityTransactionRows(),
     description: 'activity rows to render',
     timeout: const Duration(minutes: 1),
@@ -723,12 +777,28 @@ Future<void> openActivityTab(WidgetTester tester) async {
 }
 
 Future<void> openHomeTab(WidgetTester tester) async {
-  await tapUntilVisible(
+  await selectMobileTab(
     tester,
-    trigger: find.bySemanticsLabel('Home'),
+    label: 'Home',
     outcome: find.byKey(const ValueKey('mobile_home_shielded_balance')),
     description: 'home tab to render',
     timeout: const Duration(minutes: 1),
+  );
+}
+
+Future<void> openSettingsTab(
+  WidgetTester tester, {
+  Finder? outcome,
+  String description = 'settings tab',
+  Duration timeout = const Duration(minutes: 1),
+}) async {
+  await selectMobileTab(
+    tester,
+    label: 'Settings',
+    outcome:
+        outcome ?? find.byKey(const ValueKey('mobile_settings_account_card')),
+    description: description,
+    timeout: timeout,
   );
 }
 
@@ -1157,7 +1227,7 @@ Future<void> waitForHistoryEntry(
 
   while (DateTime.now().isBefore(deadline)) {
     try {
-      final history = await rust_sync.getTransactionHistory(
+      final history = await readRegtestHistory(
         dbPath: dbPath,
         network: mobileE2eNetwork,
         limit: 20,
@@ -1184,7 +1254,7 @@ Future<void> waitForHistoryEntry(
       lastError = e;
     }
 
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 
@@ -1357,7 +1427,7 @@ Future<void> waitForHistoryTx(
 
   while (DateTime.now().isBefore(deadline)) {
     try {
-      final history = await rust_sync.getTransactionHistory(
+      final history = await readRegtestHistory(
         dbPath: dbPath,
         network: mobileE2eNetwork,
         limit: 20,
@@ -1380,7 +1450,7 @@ Future<void> waitForHistoryTx(
       lastError = e;
     }
 
-    await tester.pump(const Duration(milliseconds: 100));
+    await pumpRegtestFrame(tester);
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 

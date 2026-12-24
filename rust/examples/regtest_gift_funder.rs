@@ -9,16 +9,23 @@ const NETWORK: &str = "regtest";
 const MNEMONIC: &str = "winter shiver fetch refuse absurd mail pistol eight market lounge manual roast miracle ethics found child scare curve congress renew salute pig better used";
 
 fn run(args: &[String]) -> Result<serde_json::Value, String> {
+    let height = |key| {
+        std::env::var(key).map_err(|e| e.to_string())?
+            .parse::<u32>().map_err(|e| e.to_string())
+    };
+    let activation = height("NU7_REGTEST_NU63_HEIGHT")?;
+    simple::configure_regtest_ironwood_activation_height(activation)?;
+    simple::configure_regtest_nu7_activation_height(height("NU7_REGTEST_NU7_HEIGHT")?)?;
     match args {
         [command, db] if command == "prepare" => {
             if Path::new(db).exists() {
                 return Err("Funder DB already exists; reset the Gift E2E chain first".into());
             }
             let account = wallet::import_wallet(
-                MNEMONIC.into(), String::new(), Some(1), NETWORK.into(),
+                MNEMONIC.into(), String::new(), Some(2), NETWORK.into(),
                 db.clone(), Some("Gift E2E funder".into()),
             )?;
-            sync::update_chain_tip(db.clone(), NETWORK.into(), 1)?;
+            sync::update_chain_tip(db.clone(), NETWORK.into(), 2)?;
             let mut addresses = vec![account.unified_address];
             // Three independently spendable notes: one per native scenario.
             for _ in 1..3 {
@@ -28,13 +35,11 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
             }
             Ok(json!({"addresses": addresses}))
         }
-        [command, db, activation, url, destination, amount] if command == "fund" => {
-            let activation = activation.parse::<u32>().map_err(|e| e.to_string())?;
+        [command, db, url, destination, amount] if command == "fund" => {
             let amount = amount.parse::<u64>().map_err(|e| e.to_string())?;
             if amount == 0 || !Path::new(db).is_file() {
                 return Err("Funding requires a prepared DB and positive amount".into());
             }
-            simple::configure_regtest_ironwood_activation_height(activation)?;
             let tip = wallet::get_latest_block_height(url.clone(), NETWORK.into())?;
             if tip < u64::from(activation) {
                 return Err("Gift funding requires an active Ironwood chain".into());
@@ -60,7 +65,7 @@ fn run(args: &[String]) -> Result<serde_json::Value, String> {
             }
             Ok(json!({"txids": result.txids}))
         }
-        _ => Err("Usage: regtest_gift_funder prepare <db> | fund <db> <activation> <lightwalletd-url> <address> <zatoshi>".into()),
+        _ => Err("Usage: regtest_gift_funder prepare <db> | fund <db> <lightwalletd-url> <address> <zatoshi>".into()),
     }
 }
 

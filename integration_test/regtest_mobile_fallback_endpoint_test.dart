@@ -30,71 +30,70 @@ void main() {
 
   testWidgets(
     'falls back when the primary endpoint dies before sync on mobile',
-    (tester) async {
-      tolerateRenderOverflows();
-      addTearDown(() async {
-        await cleanupE2eWalletState();
-      });
-      await cleanupE2eWalletState();
-
-      final proxy = RegtestLightwalletdProxy(log: logE2e);
-      await proxy.start();
-      addTearDown(proxy.stop);
-      await _configureProxyPresetPrimary();
-
-      logE2e('pumping app with healthy primary endpoint proxy');
-      await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
-
-      // Import up to the birthday step against the healthy proxy, then
-      // make it unavailable right before the import (and first sync)
-      // kicks off.
-      await tapWidget(tester, const ValueKey('mobile_welcome_import'));
-      await tapWidget(tester, const ValueKey('mobile_import_passphrase'));
-      await _pasteAndContinueToBirthday(tester);
-      await tapWidget(
-        tester,
-        const ValueKey('mobile_import_birthday_mode_height'),
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('mobile_import_birthday_height')),
-        '1',
-      );
-      await tester.pump();
-      logE2e('making primary proxy unavailable before import completes');
-      proxy.setDown();
-      await tapAppButton(
-        tester,
-        const ValueKey('mobile_import_birthday_continue'),
-        timeout: const Duration(minutes: 1),
-      );
-
-      await tapAppButton(
-        tester,
-        const ValueKey('mobile_customise_account_continue'),
-        timeout: const Duration(minutes: 2),
-      );
-      await enterPasscode(tester, mobileE2ePasscode);
-      await enterPasscode(tester, mobileE2ePasscode);
-      await tapWidget(
-        tester,
-        const ValueKey('mobile_biometrics_not_now'),
-        timeout: const Duration(seconds: 90),
-      );
-      await waitForHome(tester);
-
-      await pumpUntil(
-        tester,
-        () => tester.any(find.text(_fallbackToast)),
-        description: 'fallback endpoint toast during sync',
-        timeout: const Duration(seconds: 60),
-      );
-      logE2e('fallback toast appeared during sync');
-
-      await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
-      logE2e('shielded balance synced through fallback');
-    },
+    runRegtestMobileFallbackEndpointTest,
     timeout: const Timeout(Duration(minutes: 6)),
   );
+}
+
+Future<void> runRegtestMobileFallbackEndpointTest(WidgetTester tester) async {
+  tolerateRenderOverflows();
+  addTearDown(() async {
+    await cleanupE2eWalletState();
+  });
+  await cleanupE2eWalletState();
+
+  final proxy = RegtestLightwalletdProxy(log: logE2e);
+  await proxy.start();
+  addTearDown(proxy.stop);
+  await _configureProxyPresetPrimary();
+
+  logE2e('pumping app with healthy primary endpoint proxy');
+  await tester.pumpWidget(await buildBootstrappedZcashWalletApp());
+
+  // Import up to the birthday step against the healthy proxy, then
+  // make it unavailable right before the import (and first sync)
+  // kicks off.
+  await tapWidget(tester, const ValueKey('mobile_welcome_import'));
+  await tapWidget(tester, const ValueKey('mobile_import_passphrase'));
+  await _pasteAndContinueToBirthday(tester);
+  await tapWidget(tester, const ValueKey('mobile_import_birthday_mode_height'));
+  await tester.enterText(
+    find.byKey(const ValueKey('mobile_import_birthday_height')),
+    '${mobileRegtestBirthdayHeightOverride ?? 1}',
+  );
+  await tester.pump();
+  logE2e('making primary proxy unavailable before import completes');
+  proxy.setDown();
+  await tapAppButton(
+    tester,
+    const ValueKey('mobile_import_birthday_continue'),
+    timeout: const Duration(minutes: 1),
+  );
+
+  await tapAppButton(
+    tester,
+    const ValueKey('mobile_customise_account_continue'),
+    timeout: const Duration(minutes: 2),
+  );
+  await enterPasscode(tester, mobileE2ePasscode);
+  await enterPasscode(tester, mobileE2ePasscode);
+  await tapWidget(
+    tester,
+    const ValueKey('mobile_biometrics_not_now'),
+    timeout: const Duration(seconds: 90),
+  );
+  await waitForHome(tester);
+
+  await pumpUntil(
+    tester,
+    () => tester.any(find.text(_fallbackToast)),
+    description: 'fallback endpoint toast during sync',
+    timeout: const Duration(seconds: 60),
+  );
+  logE2e('fallback toast appeared during sync');
+
+  await waitForShieldedBalance(tester, '1.25 $mobileE2eTicker');
+  logE2e('shielded balance synced through fallback');
 }
 
 Future<void> _pasteAndContinueToBirthday(WidgetTester tester) async {

@@ -1,0 +1,34 @@
+[network]
+network = "Regtest"
+listen_addr = "0.0.0.0:18233"
+p2p_stack = "legacy"
+cache_dir = false
+initial_testnet_peers = []
+
+[network.testnet_parameters.activation_heights]
+"NU6.2" = 1
+"NU6.3" = 2
+
+[[network.testnet_parameters.lockbox_disbursements]]
+address = "t2RnBRiqrN1nW4ecZs1Fj3WWjNdnSs4kiX8"
+amount = 0
+
+[rpc]
+listen_addr = "0.0.0.0:18232"
+enable_cookie_auth = false
+parallel_cpu_threads = 1
+
+[sync]
+parallel_cpu_threads = 1
+
+[state]
+ephemeral = false
+cache_dir = "/home/zebra/.cache/zakura"
+should_backup_non_finalized_state = true
+
+[mempool]
+debug_enable_at_height = 0
+
+[mining]
+internal_miner = false
+miner_address = "tmLomwDqZSUb1Mvsfpjtmt4cLBA7c9tGssX"
