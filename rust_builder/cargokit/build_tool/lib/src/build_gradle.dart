@@ -1,8 +1,10 @@
 /// This is copied from Cargokit (which is the official way to use it currently)
 /// Details: https://fzyzcjy.github.io/flutter_rust_bridge/manual/integrate/builtin
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as path;
 
@@ -60,12 +62,11 @@ class BuildGradle {
           final srcFile = File(lib.path);
           final dstPath = path.join(outputDir, lib.finalFileName);
           final dstFile = File(dstPath);
-          final stampFile = File(
-            path.join(
-              targetTempDir,
-              'gradle_stamp_${abi}_${lib.finalFileName}',
-            ),
-          );
+          // Profile and release share Cargo's output but have separate JNI copies.
+          final destination = path.normalize(dstFile.absolute.path);
+          final stampKey = sha256.convert(utf8.encode(destination));
+          final stampFile =
+              File(path.join(targetTempDir, 'gradle_stamp_$stampKey'));
           final srcStat = srcFile.statSync();
           final expectedStamp =
               '${lib.path}|${srcStat.size}|${srcStat.modified.microsecondsSinceEpoch}';

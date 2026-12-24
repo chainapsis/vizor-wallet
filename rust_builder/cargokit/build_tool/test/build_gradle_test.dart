@@ -28,15 +28,44 @@ void main() {
     file.writeAsStringSync(content);
   }
 
-  void sync(List<Target> targets) {
+  void sync(List<Target> targets, {String mode = 'debug'}) {
     BuildGradle.syncJniLibs(
       artifacts: {
         for (final target in targets)
           target: [Artifact(path: source(target).path, finalFileName: library)],
       },
-      jniLibsDir: path.join(root.path, 'jniLibs', 'debug'),
+      jniLibsDir: path.join(root.path, 'jniLibs', mode),
       targetTempDir: path.join(root.path, 'cargo'),
     );
+  }
+
+  for (final (first, second) in [
+    ('release', 'profile'),
+    ('profile', 'release'),
+  ]) {
+    test('refreshes a same-size library in $second after rebuilding $first',
+        () {
+      final src = source(arm);
+      final firstCopy = output('arm64-v8a', mode: first);
+      final secondCopy = output('arm64-v8a', mode: second);
+      seed(src, 'old');
+      src.setLastModifiedSync(DateTime.utc(2024));
+      sync([arm], mode: first);
+      sync([arm], mode: second);
+
+      seed(src, 'new');
+      src.setLastModifiedSync(DateTime.utc(2025));
+      sync([arm], mode: first);
+      expect(firstCopy.readAsStringSync(), 'new');
+      expect(secondCopy.readAsStringSync(), 'old');
+
+      firstCopy.setLastModifiedSync(DateTime.utc(2020));
+      final before = firstCopy.lastModifiedSync();
+      sync([arm], mode: second);
+      expect(secondCopy.readAsStringSync(), 'new');
+      sync([arm], mode: first);
+      expect(firstCopy.lastModifiedSync(), before);
+    });
   }
 
   test('switching ABIs removes only this library from the current variant', () {
