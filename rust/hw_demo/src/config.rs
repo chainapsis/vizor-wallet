@@ -63,7 +63,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Hinoki prover and verifier",
         real: true,
-        detail: "zakura-halo2-proofs and its gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
+        detail: "zakura-hinoki and its Halo 2 gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
     },
     Part {
         name: "Bonsai signature",

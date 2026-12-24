@@ -77,7 +77,7 @@ impl Flow {
 }
 
 /// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v8.json";
+pub const STATE_FILE: &str = "hw-demo-state-v9.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

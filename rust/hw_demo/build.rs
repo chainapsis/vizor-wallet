@@ -26,6 +26,7 @@ fn main() {
                 "zakura-orchard"
                     | "zakura-halo2-proofs"
                     | "zakura-halo2-gadgets"
+                    | "zakura-hinoki"
                     | "zpq-blake2-160"
             )
         {

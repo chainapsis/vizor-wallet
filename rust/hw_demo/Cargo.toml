@@ -29,10 +29,10 @@ std = [
 # The circuit pins live in the root manifest's [patch.crates-io]; see
 # rust/hw_demo/README.md before bumping them.
 [dependencies]
-orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.2", default-features = false, features = ["backend-halo2", "hardware-wallet", "wallet"] }
+orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.4", default-features = false, features = ["backend-halo2", "hardware-wallet", "wallet"] }
 zpq-blake2-160 = { version = "=0.4.0", default-features = false, features = ["sign", "v2"] }
 blake2b_simd = { version = "1", default-features = false }
-zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.2", default-features = false, features = ["alloc"] }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.4", default-features = false, features = ["alloc"] }
 zip32 = { version = "0.2", default-features = false }
 hex = { version = "0.4", default-features = false, features = ["alloc", "serde"] }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
