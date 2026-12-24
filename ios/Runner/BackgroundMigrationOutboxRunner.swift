@@ -1,7 +1,6 @@
 import Foundation
 
 struct BackgroundMigrationOutboxRunnerDependencies {
-  var route = NativeLightwalletdRoute.direct
   var latestBlockHeight:
     (
       String,
@@ -14,25 +13,26 @@ struct BackgroundMigrationOutboxRunnerDependencies {
       BackgroundMigrationCancellation
     ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError>
 
-  /// For a background wake.
-  static let live = connecting(over: .direct)
+  /// For a background wake, which can go on after the user opens Vizor.
+  static let live = connecting { NativeAppVisibility.shared.route }
   /// For a run the open app asks for.
-  static let foreground = connecting(over: .appSetting)
+  static let foreground = connecting { .appSetting }
 
-  private static func connecting(over route: NativeLightwalletdRoute) -> Self {
+  private static func connecting(
+    over route: @escaping () -> NativeLightwalletdRoute
+  ) -> Self {
     Self(
-      route: route,
       latestBlockHeight: { endpoint, cancellation in
         NativeLightwalletdClient.latestBlockHeight(
           endpoint: endpoint,
-          route: route,
+          route: route(),
           cancellation: cancellation
         )
       },
       sendTransaction: { endpoint, rawTransaction, cancellation in
         NativeLightwalletdClient.sendTransaction(
           endpoint: endpoint,
-          route: route,
+          route: route(),
           rawTransaction: rawTransaction,
           cancellation: cancellation
         )

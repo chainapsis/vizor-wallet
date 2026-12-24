@@ -880,8 +880,10 @@ a sync's large block download (below).
   foreground's client, so routing that lane through the policy would only
   convert it into failures on a Tor wallet. The mobile settings card
   discloses this. Nothing in the foreground may use the pinned opener: the
-  native requests in `rust/src/ffi.rs` serve both, so a caller in the open app
-  passes `NativeLightwalletdRoute.appSetting`, as `runOutboxOnceNow` does.
+  native requests in `rust/src/ffi.rs` serve both. A caller in the open app
+  passes `NativeLightwalletdRoute.appSetting`, as `runOutboxOnceNow` does, and
+  background work asks `NativeAppVisibility.route` for each request, since the
+  user can open Vizor while it runs.
 - **The saved route may be stricter than the enforced route, never laxer.**
   The saved preference is all a fresh launch has to go on, so a toggle
   persists in whichever order keeps this true at every intermediate point:

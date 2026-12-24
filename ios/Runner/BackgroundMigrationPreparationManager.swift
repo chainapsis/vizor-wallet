@@ -1111,11 +1111,6 @@ final class BackgroundMigrationPreparationManager {
     stateLock.withPreparationLock { appIsActive }
   }
 
-  /// The task starts in the open app and goes on without it.
-  private var requestRoute: NativeLightwalletdRoute {
-    isAppActive ? .appSetting : .direct
-  }
-
   func handoffPendingRequestForForegroundLaunch() {
     notificationCoordinator.clearDeliveredSummary()
     pruneForegroundContinuationScopes()
@@ -1993,7 +1988,7 @@ final class BackgroundMigrationPreparationManager {
       let tip: UInt64
       switch NativeLightwalletdClient.latestBlockHeight(
         endpoint: manifest.lightwalletdUrl,
-        route: requestRoute,
+        route: NativeAppVisibility.shared.route,
         cancellation: cancellation
       ) {
       case .success(let height):
@@ -2141,7 +2136,7 @@ final class BackgroundMigrationPreparationManager {
     let privatePreference = BackgroundMigrationPrivateRecovery.isEnabled()
     let first = NativeLightwalletdClient.transaction(
       endpoint: endpoint,
-      route: requestRoute,
+      route: NativeAppVisibility.shared.route,
       dbPath: dbPath,
       network: network,
       privatePreference: privatePreference,
@@ -2155,7 +2150,7 @@ final class BackgroundMigrationPreparationManager {
     }
     let second = NativeLightwalletdClient.transaction(
       endpoint: endpoint,
-      route: requestRoute,
+      route: NativeAppVisibility.shared.route,
       dbPath: dbPath,
       network: network,
       privatePreference: privatePreference,

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 final class BackgroundMigrationCancellation: @unchecked Sendable {
   private let condition = NSCondition()
@@ -136,6 +137,47 @@ enum NativeLightwalletdRoute {
   case appSetting
 
   fileprivate var followsAppRoute: Bool { self == .appSetting }
+}
+
+/// Whether Vizor is in the background, for code off the main thread. An app
+/// that is only inactive, as under Notification Center, is still open.
+final class NativeAppVisibility: @unchecked Sendable {
+  static let shared = NativeAppVisibility()
+
+  private let lock = NSLock()
+  // Open until known otherwise, so nothing goes out directly by mistake.
+  private var inBackground = false
+  private var observers: [NSObjectProtocol] = []
+
+  /// Call once, on the main thread, at launch.
+  func start(
+    inBackground: Bool,
+    center: NotificationCenter = .default
+  ) {
+    set(inBackground)
+    observers = [
+      (UIApplication.didEnterBackgroundNotification, true),
+      (UIApplication.willEnterForegroundNotification, false),
+    ].map { name, value in
+      center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+        self?.set(value)
+      }
+    }
+  }
+
+  /// The route of a request made now by work that may outlive the open app.
+  /// Ask for each request: the user can open or leave Vizor between two.
+  var route: NativeLightwalletdRoute {
+    lock.lock()
+    defer { lock.unlock() }
+    return inBackground ? .direct : .appSetting
+  }
+
+  private func set(_ value: Bool) {
+    lock.lock()
+    inBackground = value
+    lock.unlock()
+  }
 }
 
 enum NativeLightwalletdClient {

@@ -16,6 +16,7 @@ final class BackgroundMigrationCancellation: @unchecked Sendable {
 enum NativeLightwalletdError: Error, Equatable { case cancelled, timedOut }
 struct NativeLightwalletdSendResponse { let errorCode: Int32; let errorMessage: String }
 enum NativeLightwalletdRoute { case direct, appSetting }
+final class NativeAppVisibility { static let shared = NativeAppVisibility(); var route: NativeLightwalletdRoute { .direct } }
 enum NativeLightwalletdClient {
   static func latestBlockHeight(endpoint: String, route: NativeLightwalletdRoute, cancellation: BackgroundMigrationCancellation) -> Result<UInt64, NativeLightwalletdError> { fatalError("Inject transport in tests") }
   static func sendTransaction(endpoint: String, route: NativeLightwalletdRoute, rawTransaction: Data, cancellation: BackgroundMigrationCancellation) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> { fatalError("Inject transport in tests") }
