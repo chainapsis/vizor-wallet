@@ -96,3 +96,8 @@ Future<void> _openIronwoodReleaseNotes() async {
     mode: LaunchMode.externalApplication,
   );
 }
+
+/// Returns to the step below, or opens [location] when this one was opened
+/// without it.
+void _backToStep(BuildContext context, String location) =>
+    context.canPop() ? context.pop() : context.go(location);

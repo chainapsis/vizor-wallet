@@ -228,6 +228,56 @@ class MobilePageRoute<T> extends PageRoute<T> {
   }
 }
 
+/// Replaces a page's content the way opening a page does, for a step that has
+/// no route of its own. Give each step's [child] its own key.
+class MobilePageSwitcher extends StatelessWidget {
+  const MobilePageSwitcher({required this.child, super.key});
+
+  /// How long the new content takes to arrive.
+  static const duration = MobilePageRoute._enterDuration;
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: duration,
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [
+          for (final page in previous) IgnorePointer(child: page),
+          ?current,
+        ],
+      ),
+      transitionBuilder: (child, animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) {
+          // The page that leaves lies still under the one that arrives.
+          final t = animation.status == AnimationStatus.reverse
+              ? 1.0
+              : animation.value;
+          return Transform.scale(
+            scale: reduceMotion
+                ? 1
+                : lerpDouble(
+                    MobilePageRoute._enterScale,
+                    1,
+                    MobilePageRoute._curve.transform(t),
+                  )!,
+            child: Opacity(
+              opacity: MobilePageRoute._fadeCurve.transform(t),
+              child: child,
+            ),
+          );
+        },
+      ),
+      child: child,
+    );
+  }
+}
+
 class _MobileTransition extends StatefulWidget {
   const _MobileTransition({
     required this.transition,
