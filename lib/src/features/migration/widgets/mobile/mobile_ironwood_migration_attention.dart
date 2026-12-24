@@ -90,13 +90,14 @@ class MobileIronwoodMigrationAttentionSheetBody extends StatelessWidget {
   }
 }
 
-class MobileIronwoodMigrationBanner extends StatefulWidget {
+class MobileIronwoodMigrationBanner extends StatelessWidget {
   const MobileIronwoodMigrationBanner({
     required this.inProgress,
     required this.attentionKind,
     required this.actionNeededCount,
     required this.remainingText,
     required this.onTap,
+    this.startLabel,
     this.preparing = false,
     this.waitingForConfirmation = false,
     super.key,
@@ -108,17 +109,98 @@ class MobileIronwoodMigrationBanner extends StatefulWidget {
   final MobileIronwoodMigrationAttentionKind? attentionKind;
   final int actionNeededCount;
   final String? remainingText;
+
+  /// What the banner says before the first step, unless it is the usual.
+  final String? startLabel;
   final VoidCallback onTap;
 
   bool get actionNeeded => attentionKind != null;
 
   @override
-  State<MobileIronwoodMigrationBanner> createState() =>
-      _MobileIronwoodMigrationBannerState();
+  Widget build(BuildContext context) {
+    final label = actionNeeded
+        ? switch (attentionKind!) {
+            MobileIronwoodMigrationAttentionKind.signature =>
+              context.l10n.migrationMobileBannerSignature(actionNeededCount),
+            MobileIronwoodMigrationAttentionKind.continueMigration =>
+              context.l10n.migrationMobileAttentionContinueTitle,
+            MobileIronwoodMigrationAttentionKind.proof =>
+              context.l10n.migrationMobileBannerProof,
+            MobileIronwoodMigrationAttentionKind.lateBroadcast =>
+              context.l10n.migrationMobileBannerLate,
+            MobileIronwoodMigrationAttentionKind.upgradeStopped =>
+              context.l10n.commonMigrationStopped,
+          }
+        : inProgress
+        ? preparing
+              ? context.l10n.migrationNextActionDetailPreparing
+              : waitingForConfirmation
+              ? context.l10n.commonWaitingForConfirmation
+              : remainingText == null
+              ? context.l10n.migrationStatusDefaultButton
+              : context.l10n.migrationMobileBannerRemaining(remainingText!)
+        : startLabel ?? context.l10n.commonMigrateToIronwood;
+    final stopped =
+        attentionKind == MobileIronwoodMigrationAttentionKind.upgradeStopped;
+    return MobileMigrationBanner(
+      tapKey: const ValueKey('mobile_home_ironwood_migration_banner'),
+      label: label,
+      mark: stopped
+          ? MobileMigrationBannerMark.warning
+          : actionNeeded
+          ? null
+          : inProgress
+          ? MobileMigrationBannerMark.loader
+          : MobileMigrationBannerMark.pulse,
+      background: actionNeeded
+          ? null
+          : Image.asset(
+              'assets/illustrations/'
+              'ironwood_migration_home_card_background.webp',
+              key: const ValueKey(
+                'mobile_home_ironwood_migration_banner_background',
+              ),
+              fit: BoxFit.fill,
+            ),
+      highlighted: actionNeeded && !stopped,
+      onTap: onTap,
+    );
+  }
 }
 
-class _MobileIronwoodMigrationBannerState
-    extends State<MobileIronwoodMigrationBanner>
+/// What stands before a migration banner's label.
+enum MobileMigrationBannerMark { pulse, loader, warning }
+
+/// Home's way into a migration, whichever pool it leaves.
+class MobileMigrationBanner extends StatefulWidget {
+  const MobileMigrationBanner({
+    required this.tapKey,
+    required this.label,
+    required this.mark,
+    required this.onTap,
+    this.background,
+    this.highlighted = false,
+    super.key,
+  });
+
+  final Key tapKey;
+  final String label;
+  final MobileMigrationBannerMark? mark;
+
+  /// The picture that fades in behind the label.
+  final Widget? background;
+
+  /// Green, for a step that waits for the user.
+  final bool highlighted;
+
+  /// Null when there is nothing to open.
+  final VoidCallback? onTap;
+
+  @override
+  State<MobileMigrationBanner> createState() => _MobileMigrationBannerState();
+}
+
+class _MobileMigrationBannerState extends State<MobileMigrationBanner>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -138,19 +220,14 @@ class _MobileIronwoodMigrationBannerState
   }
 
   @override
-  void didUpdateWidget(covariant MobileIronwoodMigrationBanner oldWidget) {
+  void didUpdateWidget(covariant MobileMigrationBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.inProgress != widget.inProgress ||
-        oldWidget.attentionKind != widget.attentionKind ||
-        oldWidget.actionNeededCount != widget.actionNeededCount) {
-      _syncAnimation();
-    }
+    if (oldWidget.mark != widget.mark) _syncAnimation();
   }
 
   void _syncAnimation() {
     final animate =
-        !widget.inProgress &&
-        !widget.actionNeeded &&
+        widget.mark == MobileMigrationBannerMark.pulse &&
         !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
     if (animate) {
       if (!_controller.isAnimating) _controller.repeat();
@@ -170,48 +247,22 @@ class _MobileIronwoodMigrationBannerState
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final label = widget.actionNeeded
-        ? switch (widget.attentionKind!) {
-            MobileIronwoodMigrationAttentionKind.signature =>
-              context.l10n.migrationMobileBannerSignature(
-                widget.actionNeededCount,
-              ),
-            MobileIronwoodMigrationAttentionKind.continueMigration =>
-              context.l10n.migrationMobileAttentionContinueTitle,
-            MobileIronwoodMigrationAttentionKind.proof =>
-              context.l10n.migrationMobileBannerProof,
-            MobileIronwoodMigrationAttentionKind.lateBroadcast =>
-              context.l10n.migrationMobileBannerLate,
-            MobileIronwoodMigrationAttentionKind.upgradeStopped =>
-              context.l10n.commonMigrationStopped,
-          }
-        : widget.inProgress
-        ? widget.preparing
-              ? context.l10n.migrationNextActionDetailPreparing
-              : widget.waitingForConfirmation
-              ? context.l10n.commonWaitingForConfirmation
-              : widget.remainingText == null
-              ? context.l10n.migrationStatusDefaultButton
-              : context.l10n.migrationMobileBannerRemaining(
-                  widget.remainingText!,
-                )
-        : context.l10n.commonMigrateToIronwood;
+    final label = widget.label;
+    final mark = widget.mark;
+    final background = widget.background;
     final contentColor = colors.text.homeCard;
-    final stopped =
-        widget.attentionKind ==
-        MobileIronwoodMigrationAttentionKind.upgradeStopped;
     return Semantics(
-      button: true,
+      button: widget.onTap != null,
       label: label,
       child: GestureDetector(
-        key: const ValueKey('mobile_home_ironwood_migration_banner'),
+        key: widget.tapKey,
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Container(
-          height: 52,
+          constraints: const BoxConstraints(minHeight: 52),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: widget.actionNeeded && !stopped
+            color: widget.highlighted
                 ? const Color(0xFF00A460)
                 : colors.background.homeCard,
             borderRadius: BorderRadius.circular(AppRadii.medium),
@@ -220,9 +271,8 @@ class _MobileIronwoodMigrationBannerState
             ),
           ),
           child: Stack(
-            fit: StackFit.expand,
             children: [
-              if (!widget.actionNeeded)
+              if (background != null)
                 Positioned.fill(
                   child: ShaderMask(
                     key: const ValueKey(
@@ -232,21 +282,18 @@ class _MobileIronwoodMigrationBannerState
                     shaderCallback: (bounds) => const LinearGradient(
                       colors: [Color(0x0DFFFFFF), Color(0x8CFFFFFF)],
                     ).createShader(bounds),
-                    child: Image.asset(
-                      'assets/illustrations/'
-                      'ironwood_migration_home_card_background.webp',
-                      key: const ValueKey(
-                        'mobile_home_ironwood_migration_banner_background',
-                      ),
-                      fit: BoxFit.fill,
-                    ),
+                    child: background,
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+              Container(
+                constraints: const BoxConstraints(minHeight: 50),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: AppSpacing.xs,
+                ),
                 child: Row(
                   children: [
-                    if (stopped) ...[
+                    if (mark == MobileMigrationBannerMark.warning) ...[
                       AppIcon(
                         AppIcons.warning,
                         key: const ValueKey(
@@ -257,8 +304,9 @@ class _MobileIronwoodMigrationBannerState
                       ),
                       const SizedBox(width: AppSpacing.xs),
                     ],
-                    if (!widget.actionNeeded) ...[
-                      if (widget.inProgress)
+                    if (mark == MobileMigrationBannerMark.loader ||
+                        mark == MobileMigrationBannerMark.pulse) ...[
+                      if (mark == MobileMigrationBannerMark.loader)
                         AppIcon(
                           AppIcons.loader,
                           key: const ValueKey(
@@ -345,7 +393,7 @@ class _MobileIronwoodMigrationBannerState
                           },
                         ),
                       SizedBox(
-                        width: widget.inProgress
+                        width: mark == MobileMigrationBannerMark.loader
                             ? AppSpacing.xxs
                             : AppSpacing.sm,
                       ),
@@ -353,19 +401,19 @@ class _MobileIronwoodMigrationBannerState
                     Expanded(
                       child: Text(
                         label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: AppTypography.labelLarge.copyWith(
                           color: contentColor,
                         ),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    AppIcon(
-                      AppIcons.chevronForward,
-                      size: 20,
-                      color: contentColor,
-                    ),
+                    if (widget.onTap != null) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      AppIcon(
+                        AppIcons.chevronForward,
+                        size: 20,
+                        color: contentColor,
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
@@ -45,6 +46,7 @@ import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/mobile_ironwood_migration_attention_state.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_activity_store.dart';
@@ -363,6 +365,10 @@ Widget _app(
       GoRoute(
         path: '/migration/intro',
         builder: (_, _) => const Text('migration intro route'),
+      ),
+      GoRoute(
+        path: poolMigrationTestCrossing.introRoute,
+        builder: (_, _) => const Text('sapling intro route'),
       ),
       GoRoute(
         path: '/migration/complete',
@@ -1781,6 +1787,42 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('3 ZEC', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('opens the move out of Sapling, next to the one out of Orchard', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        _syncedState(orchardBalance: BigInt.from(211200000)),
+        migrationCta: IronwoodHomeMigrationCtaState.start(
+          network: 'main',
+          accountUuid: 'account-1',
+        ),
+        overrides: [
+          poolMigrationOfferProvider(
+            poolMigrationTestCrossing,
+          ).overrideWithValue(
+            PoolMigrationOffer.of(poolMigrationTestPlan([300004000])),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final sapling = find.text('Migrate 3.00004 ZEC from Sapling');
+    expect(
+      tester.getTopLeft(sapling).dy,
+      lessThan(
+        tester.getTopLeft(find.text('Migrate 2.112 ZEC from Orchard')).dy,
+      ),
+    );
+    await tester.ensureVisible(sapling);
+    await tester.tap(sapling);
+    await tester.pumpAndSettle();
+    expect(find.text('sapling intro route'), findsOneWidget);
   });
 
   testWidgets('shows the Ironwood home card state without hiding actions', (

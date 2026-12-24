@@ -25,6 +25,7 @@ import '../../features/home/widgets/mobile/shield/mobile_shield_backdrop.dart';
 import '../../features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
 import '../../features/keystone/widgets/mobile_keystone_pczt_signing_flow.dart';
 import 'external_action_guard_hold.dart';
+import '../../features/migration/models/pool_crossing.dart';
 import '../../features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import '../../features/migration/models/mobile_ironwood_migration_status_entry.dart';
 import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
@@ -792,6 +793,22 @@ List<RouteBase> _walletRoutes() {
         child: const MobileIronwoodMigrationCompleteScreen(),
       ),
     ),
+    for (final crossing in PoolCrossing.values) ...[
+      GoRoute(
+        path: crossing.introRoute,
+        pageBuilder: (context, state) => _mobilePage(
+          key: state.pageKey,
+          child: MobilePoolMigrationIntroScreen(crossing: crossing),
+        ),
+      ),
+      GoRoute(
+        path: crossing.reviewRoute,
+        pageBuilder: (context, state) => _mobilePage(
+          key: state.pageKey,
+          child: MobilePoolMigrationReviewScreen(crossing: crossing),
+        ),
+      ),
+    ],
     GoRoute(
       path: '/migration/private/status',
       pageBuilder: (context, state) {

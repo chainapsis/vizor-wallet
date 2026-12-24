@@ -1371,6 +1371,10 @@ change. The subsections below this list carry the detailed rules.
   A pop during entry reverses that entry without jumping to a slide. A route
   outside it (onboarding, the Gift Card claim) installs
   `MobileScrollEdgeFades(color: window, bottomHeight: AppSpacing.xl)` itself.
+- A step that replaces its page's whole content without a route of its own (a
+  migration that was sent) goes through `MobilePageSwitcher`, which plays the
+  same entrance. Steps a user goes back through are pushed, never `go`ne to:
+  Back then slides out and the edge swipe works.
 - Onboarding steps enter instantly: `_mobileOnboardingPage` uses
   `MobilePageTransition.onboarding`. Back slides out over 400ms (fades under
   Reduce Motion); a back swipe stays opaque and follows the finger, then
@@ -1422,6 +1426,18 @@ change. The subsections below this list carry the detailed rules.
   applies it. Adding or editing an item (a custom source or server) opens a
   further sheet, so no sheet mixes a list with a form. Vote config is the
   example (`mobile_voting_config_settings_sheet.dart`).
+
+**Pool migrations**
+
+- Every migration shares its steps, buttons and layouts; what sets one apart is
+  its scene. A `PoolCrossing` has one 16:9 picture with the pool the funds leave
+  on the left and the one they reach on the right. The picture is the
+  introduction's diagram (`PoolMigrationScene`), its strip backs Home's banner,
+  and its right side ends the flow (`PoolMigrationArrival`).
+- The introduction says what is happening in a heading, one line and one
+  paragraph. After it the screens show state, not explanations.
+- A note on what a move makes public names the facts (the amount, the time) on
+  the inverse card: dark on a light page, light on a dark one.
 
 **Surfaces, cards and lists**
 

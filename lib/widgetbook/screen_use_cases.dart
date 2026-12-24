@@ -37,6 +37,7 @@ import '../src/features/voting/screens/voting_polls_screen.dart';
 import '../src/providers/voting/voting_home_entry_provider.dart';
 import '../src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:go_router/go_router.dart';
@@ -4101,6 +4102,7 @@ Widget _buildMobileHomeUseCase({
   NetworkPrivacyState? networkPrivacyState,
   Map<String, ReceivedSpendableWait>? receivedSpendableWaits,
   bool quantumSafe = false,
+  List<Override> overrides = const [],
 }) {
   final harness = _MobileHomeHarness(
     adaptive: adaptive,
@@ -4112,6 +4114,7 @@ Widget _buildMobileHomeUseCase({
   );
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
         bonsaiHardwareEnabledProvider.overrideWithValue(true),
         bonsaiReceiveAddressProvider.overrideWith2(
@@ -4257,6 +4260,43 @@ Widget buildDesktopVotingPollsUseCase(BuildContext context) =>
       ),
     );
 
+/// Home, or [child] in its place, with a synced software account.
+Widget buildHomeCaptureScope({
+  Widget? child,
+  bool leavesOrchard = false,
+  List<Override> overrides = const [],
+}) {
+  final sync = _homeSyncedState(
+    orchardBalance: leavesOrchard ? BigInt.from(14_323_000_000) : null,
+    ironwoodBalance: leavesOrchard ? null : BigInt.from(1_250_000_000),
+    recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3)],
+  );
+  final migrationCta = leavesOrchard
+      ? IronwoodHomeMigrationCtaState.start(
+          network: 'main',
+          accountUuid: _accountsDesignState.activeAccountUuid!,
+          status: _previewMigrationStatus(kIronwoodMigrationReadyPhase),
+        )
+      : const IronwoodHomeMigrationCtaState.hidden();
+  return kAppFormFactor == AppFormFactor.mobile
+      ? _buildMobileHomeUseCase(
+          accountState: _accountsDesignState,
+          syncState: sync,
+          migrationCta: migrationCta,
+          votingVisible: false,
+          previewChild: child,
+          overrides: overrides,
+        )
+      : _buildDesktopHomeUseCase(
+          accountState: _accountsDesignState,
+          syncState: sync,
+          migrationCta: migrationCta,
+          swapEnabled: true,
+          previewChild: child,
+          overrides: overrides,
+        );
+}
+
 /// Deterministic account/providers for full-screen signing captures.
 Widget buildKeystoneSigningCaptureScope({required Widget child}) =>
     _buildDesktopHomeUseCase(
@@ -4285,9 +4325,11 @@ Widget _buildDesktopHomeUseCase({
   Widget? sendScreen,
   bool quantumSafe = false,
   bool? swapEnabled,
+  List<Override> overrides = const [],
 }) {
   return ProviderScope(
     overrides: [
+      ...overrides,
       if (quantumSafe && accountState.activeAccount?.isKeystone == true) ...[
         bonsaiHardwareEnabledProvider.overrideWithValue(true),
         bonsaiReceiveAddressProvider.overrideWith2(
