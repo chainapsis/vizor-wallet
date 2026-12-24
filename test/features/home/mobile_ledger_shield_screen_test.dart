@@ -37,6 +37,39 @@ void main() {
   tearDownAll(RustLib.dispose);
   setUp(api.reset);
 
+  testWidgets('queued signed Ledger shield stays pending on mobile', (
+    tester,
+  ) async {
+    final operations = _SigningOperations()
+      ..broadcastStatus = 'pending_broadcast';
+    var closed = false;
+    await _mountSigning(
+      tester,
+      operations,
+      (_) async => [7, 8, 9],
+      onClose: () => closed = true,
+    );
+    operations.checkpointed.complete();
+    operations.broadcasted.complete();
+    await _until(tester, () => operations.successfulBroadcasts == 1);
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      tester.widget<MobileShieldScene>(find.byType(MobileShieldScene)).phase,
+      MobileShieldPhase.pending,
+    );
+    expect(find.text('Shielding queued'), findsOneWidget);
+    expect(
+      find.textContaining('will retry automatically during sync'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Check Activity'), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+    await tester.tap(find.text('Back to wallet'));
+    await _until(tester, () => closed);
+    expect(operations.checkpointCalls, 1);
+    expect(operations.broadcastCalls, 1);
+  });
+
   testWidgets('saving stays in step 3 until the broadcast begins', (
     tester,
   ) async {
@@ -534,6 +567,7 @@ class _SigningOperations extends _Operations {
   final broadcasted = Completer<void>();
   int checkpointCalls = 0, broadcastCalls = 0, successfulBroadcasts = 0;
   bool failNextBroadcast = false;
+  String broadcastStatus = 'broadcasted';
   List<LedgerSignedOperationMetadata> pending = [];
   LedgerSignedOperationMetadata? recoverAfterFirstBroadcast;
   @override
@@ -570,7 +604,7 @@ class _SigningOperations extends _Operations {
     return LedgerSignedOperationBroadcastResult(
       operationId: operationId,
       txid: 'preview-shield',
-      status: 'broadcasted',
+      status: broadcastStatus,
       requiresAck: false,
     );
   }

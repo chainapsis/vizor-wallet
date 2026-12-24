@@ -271,6 +271,7 @@ fn a_receipt_a_reorg_moved_is_placed_again() {
         &address,
         500_000,
         None,
+        None,
     )
     .unwrap();
     super::super::execute(

@@ -22,8 +22,8 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_bonsai.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart'
     show LedgerBonsaiPaymentEvent, LedgerBonsaiPaymentStep;
-import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/spendable_wait_provider.dart';
+import 'package:zcash_wallet/src/providers/pending_activity_evidence_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 
@@ -141,6 +141,7 @@ bool _sendStatusTerminal(WidgetTester tester) {
 
 Widget _ledgerApp({required MobileSendBroadcastRunner broadcastRunner}) {
   return ProviderScope(
+    overrides: [syncProvider.overrideWith(FakeSyncNotifier.new)],
     child: MaterialApp(
       localizationsDelegates: appLocalizationsDelegates,
       home: AppTheme(
@@ -610,6 +611,48 @@ void main() {
       expect(find.text(testL10n.sendStatusLedgerReviewAndHold), findsNothing);
       expect(_sendStatusTerminal(tester), isFalse);
       expect(_statusRouteCanPop(tester), isFalse);
+    },
+  );
+
+  testWidgets(
+    'queued signed Ledger payment expiry finishes the mobile receipt',
+    (tester) async {
+      await tester.pumpWidget(
+        _ledgerApp(
+          broadcastRunner: _runner(
+            Future.value(
+              const SendBroadcastOutcome(
+                phase: SendBroadcastPhase.pendingBroadcast,
+                proposalConsumed: true,
+                txid: 'recipient',
+                paymentTxid: 'recipient',
+                activityTxid: 'recipient',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final evidence = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+        listen: false,
+      ).read(pendingActivityEvidenceProvider.notifier);
+      evidence.expireLedgerPayment(
+        'another-account',
+        'recipient',
+        LedgerPaymentExpiry.expired,
+      );
+      await tester.pump();
+      expect(_sendStatusTerminal(tester), isFalse);
+      evidence.expireLedgerPayment(
+        'account-1',
+        'recipient',
+        LedgerPaymentExpiry.expired,
+      );
+      await tester.pumpAndSettle();
+      expect(_sendStatusTerminal(tester), isTrue);
+      expect(find.text(testL10n.sendBroadcastHardwareExpired), findsOneWidget);
+      expect(find.text(testL10n.sendStatusMobileNothingSent), findsNothing);
     },
   );
 

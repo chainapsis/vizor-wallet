@@ -8,6 +8,9 @@ import '../../ledger/services/ledger_failure_guidance.dart';
 import '../../../../main.dart' show log;
 import '../../../core/layout/app_layout.dart';
 import '../../../core/layout/mobile/app_mobile_sheet.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_modal_card.dart';
 import '../../../core/widgets/app_pane_modal_overlay.dart';
 import '../../../core/zcash/broadcast_notice_text.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
@@ -106,6 +109,7 @@ class _LedgerShieldSigningOverlayState
   String? _accountUuid;
   String? _operationId;
   bool _operationCheckpointed = false;
+  bool _queued = false;
   bool _momentStarted = false;
   bool _momentComplete = false;
   late final BigInt _initialAmount;
@@ -124,7 +128,7 @@ class _LedgerShieldSigningOverlayState
   late final LedgerOperationCanceller _cancelLedgerOperation;
 
   bool get _isBroadcasting =>
-      _phase == LedgerSigningModalPhase.broadcasting ||
+      (_phase == LedgerSigningModalPhase.broadcasting && !_queued) ||
       _phase == LedgerSigningModalPhase.saving;
 
   @override
@@ -149,7 +153,7 @@ class _LedgerShieldSigningOverlayState
 
   @override
   void dispose() {
-    final shouldCancelDevice = !_cancelled && !_isBroadcasting;
+    final shouldCancelDevice = !_cancelled && !_isBroadcasting && !_queued;
     _cancelled = true;
     unawaited(_shieldSession?.close());
     if (shouldCancelDevice) {
@@ -468,6 +472,12 @@ class _LedgerShieldSigningOverlayState
         log('LedgerShieldConfirm: refreshAfterSend failed: $e');
       }
       if (!mounted) return false;
+      if (result.status == 'pending_broadcast') {
+        // Recovery owns this signed round. Do not start another round or
+        // ask the user to sign again while it is waiting for submission.
+        setState(() => _queued = true);
+        return false;
+      }
       if (result.status != 'broadcasted') {
         setState(() {
           _phase = LedgerSigningModalPhase.failed;
@@ -722,7 +732,7 @@ class _LedgerShieldSigningOverlayState
   Future<void> _cancelToHome() async {
     if (!mounted || _isBroadcasting || _cancelled) return;
     setState(() => _cancelled = true);
-    await _cancelLedgerOperationSafely();
+    if (!_queued) await _cancelLedgerOperationSafely();
     final released = await _shieldSession?.close() ?? true;
     if (!mounted) return;
     if (!released) {
@@ -748,7 +758,15 @@ class _LedgerShieldSigningOverlayState
   @override
   Widget build(BuildContext context) {
     final canLeave = !_cancelled && (_momentComplete || !_isBroadcasting);
-    final broadcasting = _phase == LedgerSigningModalPhase.broadcasting;
+    final broadcasting =
+        !_queued && _phase == LedgerSigningModalPhase.broadcasting;
+    final backToWallet = _queued
+        ? AppButton(
+            onPressed: canLeave ? () => unawaited(_cancelToHome()) : null,
+            expand: true,
+            child: Text(context.l10n.commonBackToWallet),
+          )
+        : null;
     final upgradeHold = _errorHold == NetworkUpgradeHold.hold;
     final modal = LedgerSigningModal(
       cancelling: _cancelled,
@@ -803,9 +821,11 @@ class _LedgerShieldSigningOverlayState
               navigation: _helpNavigation,
               child: MobileShieldScene(
                 backdrop: widget.mobileBackdrop,
-                animateHardware: true,
+                animateHardware: !_queued,
                 phase: !_momentStarted
                     ? MobileShieldPhase.review
+                    : _queued
+                    ? MobileShieldPhase.pending
                     : _momentComplete
                     ? MobileShieldPhase.succeeded
                     : _phase == LedgerSigningModalPhase.failed
@@ -826,12 +846,22 @@ class _LedgerShieldSigningOverlayState
                 showResultAmount: _shieldedTotalKnown,
                 title: !_momentStarted
                     ? context.l10n.homeShieldBalanceTitle
+                    : _queued
+                    ? context.l10n.homeShieldQueuedTitle
                     : _momentComplete
                     ? context.l10n.commonShieldedSuccessfully
                     : broadcasting
                     ? context.l10n.homeShieldingBalance
                     : context.l10n.homeLedgerShieldTitle,
-                focusChild: _momentStarted && !_momentComplete && !broadcasting
+                body: _queued
+                    ? context.l10n.broadcastNoticeRetryingLocally
+                    : null,
+                footer: backToWallet,
+                focusChild:
+                    _momentStarted &&
+                        !_momentComplete &&
+                        !broadcasting &&
+                        !_queued
                     ? LedgerInlinePresentation(
                         closeLabel: _phase == LedgerSigningModalPhase.failed
                             ? context.l10n.commonClose
@@ -876,7 +906,32 @@ class _LedgerShieldSigningOverlayState
       children: [
         AppPaneModalOverlay(
           onDismiss: _isBroadcasting ? () {} : () => unawaited(_cancelToHome()),
-          child: modal,
+          child: backToWallet == null
+              ? modal
+              : AppModalCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context.l10n.homeShieldQueuedTitle,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.labelLarge.copyWith(
+                          color: context.colors.text.primary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        context.l10n.broadcastNoticeRetryingLocally,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: context.colors.text.secondary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      backToWallet,
+                    ],
+                  ),
+                ),
         ),
         if (_showSaplingParamsPrompt)
           Positioned.fill(

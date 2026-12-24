@@ -474,7 +474,13 @@ pub(crate) async fn sign_request(
         let Some(leg) = &r.tex else {
             return Ok(None);
         };
-        let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
+        let b = tex::payment_bytes(
+            path,
+            r.account,
+            leg,
+            &tex::funding(signed, height, leg)?,
+            height,
+        )?;
         return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
             .map(Some)
             .map_err(Into::into);
@@ -619,17 +625,15 @@ pub(crate) async fn finish(
 ) -> Result<send::ExecuteProposalResult, WalletFailure> {
     let claim = claim_execution(path, handle, flow)?.ok_or("Proposal not found")?;
     claim
-        .authorize(url, move |path, r, db, _, height| {
+        .authorize(url, move |path, r, db, _, height, pczt| {
             keystone(db, r.account)?;
-            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             signing_checks::inputs(path, r, &pczt)?;
             let payment = match (&r.tex, &payment) {
                 (Some(leg), Some(signed_b)) => {
                     use super::super::pczt::{
                         combine_pczts, ensure_signed_pczt_matches_base, finalize_and_extract,
                     };
-                    let a = tex::funding(&signed, height)?;
+                    let a = tex::funding(&signed, height, leg)?;
                     // Rebuilt, so a signed leg B with other effects is refused.
                     let b = tex::payment_bytes(path, r.account, leg, &a, height)?;
                     ensure_signed_pczt_matches_base(&b, signed_b)?;

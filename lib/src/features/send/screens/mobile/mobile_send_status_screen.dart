@@ -91,6 +91,7 @@ class _MobileSendStatusScreenState
   String? _statusMessage;
   String? _error;
   NetworkUpgradeHold? _errorHold;
+  bool _recoveryExpired = false;
 
   /// Captured in [initState] so [dispose] can release the flag without reading
   /// from `ref` after the element is gone.
@@ -236,17 +237,35 @@ class _MobileSendStatusScreenState
         account: widget.args.proposalAccountUuid,
         paymentTxid: outcome.paymentTxid,
         activityTxid: outcome.activityTxid,
+        ledger: widget.ledger != null,
       );
-      ref.listenManual(sendPaymentObserved(payment), (_, observed) {
-        if (!observed ||
+      ref.listenManual(sendPaymentStatus(payment), (_, status) {
+        if (status == SendPaymentStatus.pending ||
             !mounted ||
             _phase != _MobileSendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          _phase = _MobileSendStatusPhase.succeeded;
+          final success = status == SendPaymentStatus.observed;
+          _phase = success
+              ? _MobileSendStatusPhase.succeeded
+              : _MobileSendStatusPhase.failed;
+          if (!success) {
+            _error = switch (status) {
+              SendPaymentStatus.fundingOnly =>
+                context.l10n.sendBroadcastDependentIncomplete,
+              SendPaymentStatus.refused =>
+                context.l10n.sendBroadcastLedgerRejected,
+              SendPaymentStatus.expiredUnmined =>
+                context.l10n.commonTransactionExpired,
+              _ => context.l10n.sendBroadcastHardwareExpired,
+            };
+            _recoveryExpired = true;
+          }
           _statusMessage = null;
-          unawaited(AppHaptics.sendSuccess());
+          unawaited(
+            success ? AppHaptics.sendSuccess() : AppHaptics.sendFailure(),
+          );
         });
         _sendStatusTerminal.markTerminal();
       }, fireImmediately: true);
@@ -391,6 +410,7 @@ class _MobileSendStatusScreenState
         _sendAgainSubtitle ?? context.l10n.sendStatusMobileConfirmSoon,
       _MobileSendStatusPhase.failed =>
         (_canRetryBroadcast ||
+                _recoveryExpired ||
                 (widget.ledgerReview && _errorHold == null && _error != null))
             ? (_error ?? context.l10n.sendStatusRetryAfterSync)
             : _errorHold == NetworkUpgradeHold.hold

@@ -548,7 +548,7 @@ fn payments_and_swap_deposits_leave_sapling_out() {
             let short = fee(max.amount_zatoshi + 1).unwrap_err().to_string();
             assert!(short.contains("Insufficient"), "{short}");
 
-            let send = |amount| propose_send(db_path, NET, account, "send", &to, amount, None);
+            let send = |amount| propose_send(db_path, NET, account, "send", &to, amount, None, None);
             let short = send(max.amount_zatoshi + 1).err().unwrap().to_string();
             assert!(short.contains("Insufficient"), "{short}");
             let sent = send(max.amount_zatoshi).unwrap();

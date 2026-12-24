@@ -23,17 +23,34 @@ on that ID from two reviewed operators. Custom endpoints, testnet and regtest
 use the selected server alone. RPC metadata cannot prove rule compatibility.
 The selected ID stays local to the payment and its announced next upgrade
 bounds expiry. The three-block relay margin counts from the later of the
-wallet's target and the server's next block. Hardware requires a known ID.
-A reviewed Quantum-Safe request must still match the live branch and fit
-its expiry window. Vizor checks the
+wallet's target and the server's next block. Keystone requires a known ID. Ledger can use the exact ID
+with firmware that supports [compatible branches](https://github.com/valargroup/app-zcash/pull/41).
+Older firmware may reject the request. Vizor never substitutes a known ID to
+obtain a signature. The Ledger mainnet restriction for PQ transparent payments
+still applies.
+
+With a server selected, software and Ledger Vault proposals use its live
+payment branch before reserving inputs, including automatic funding.
+Keystone requires a recognized branch at proposal time. A reviewed
+Quantum-Safe request must still match the live branch and fit its expiry
+window. Vizor checks the
 selected server before showing a Keystone signing QR and checks again when
 the signed reply returns. If the branch changes while the QR is in flight,
 Vizor refuses submission. This cannot revoke a signature held outside Vizor.
 
 Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
-original bytes pending for retry. Vizor never rewrites a signed transaction
-to follow a new ID.
+original bytes pending for retry. Vizor shows a signed Ledger send as pending
+and keeps its inputs reserved so the user knows not to send it again.
+Once a Ledger payment expires, recovery stops retrying it even if the
+branch still differs. If wallet history takes over recovery, the open receipt
+also follows the recipient transaction's expiry in that account. A mined funding round
+remains recorded as a partial payment. Vizor never rewrites a signed
+transaction to follow a new ID.
+
+Vault recovery reads supported transaction formats with their original
+branch IDs and checks the computed transaction IDs against the stored
+receipts. Reading history does not authorize a new payment.
 
 For scheduled migration parts and denomination stages, the foreground wallet
 records a broadcast attempt only after the route and branch checks succeed.
@@ -163,12 +180,21 @@ Sends use the later of the live target and the proposal target. Shielding
 checks the wallet and live targets before probing peers, then rechecks the
 actual proposal under the wallet lock. Signed PCZTs use the actual branch and
 expiry of every unmined round. Before each submission, Vizor rechecks the
-remaining rounds on that connection. If the server accepts the TEX funding
-transaction and the next check fails in the same batch, Vizor reports partial
-success. A temporary lookup failure leaves both signed transactions in the
-wallet for sync to retry. If the payment expired or its branch permanently
-changed, only the funding transaction is stored. Discovery runs before
-the wallet reserves the SQLite writer for submission.
+remaining rounds on that connection. If a server rejects TEX funding with
+a finite expiry or loses its reply, the funding transaction can still mine.
+Vizor saves both signed rounds together as pending. Sync retries funding
+before the payment, skipping funding if it already mined. A failed local
+write leaves the Ledger checkpoint available for recovery. Keystone keeps
+the signed pair on the retry screen so the user can retry after sync without
+scanning the signatures again.
+
+After the server accepts TEX funding, Ledger keeps both signed rounds pending
+if the branch changes or the final server reply needed for storage cannot be
+confirmed, including when a block arrives between reads. Recovery can then
+submit the original payment without another signature. Other temporary lookup failures
+leave both signed rounds available for sync to retry. An expired payment
+leaves only funding stored. Discovery runs before the wallet reserves the
+SQLite writer for submission.
 
 ## Swaps and Gift Cards
 

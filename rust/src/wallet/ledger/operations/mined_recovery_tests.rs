@@ -3,7 +3,7 @@ use super::*;
 use crate::wallet::sync::{store_and_broadcast_signed_pczts, StoreAndBroadcastPcztsResult};
 use std::sync::{Arc, Mutex};
 use transparent::bundle::OutPoint;
-use zcash_primitives::transaction::Transaction;
+use zcash_primitives::transaction::{Transaction, TransactionBranch};
 
 struct Signed {
     proof: Vec<u8>,
@@ -22,9 +22,19 @@ impl Signed {
     }
 
     fn with_key(prevout: OutPoint, value: u64, key: secp256k1::SecretKey) -> Self {
-        let (proof, signature, _) = super::tests::signed_pczt_with_input(200, key, prevout, value);
+        Self::on_branch(prevout, value, key, None)
+    }
+
+    fn on_branch(
+        prevout: OutPoint,
+        value: u64,
+        key: secp256k1::SecretKey,
+        branch: Option<TransactionBranch>,
+    ) -> Self {
+        let (proof, signature, _) =
+            super::tests::signed_pczt_on_branch(200, key, prevout, value, branch);
         let finalized = pczt::roles::spend_finalizer::SpendFinalizer::new(
-            pczt::Pczt::parse(&signature).unwrap(),
+            crate::wallet::sync::parse_payment_pczt(&signature).unwrap(),
         )
         .finalize_spends()
         .unwrap();
@@ -205,6 +215,10 @@ impl Wallet {
     /// funding output, so the broadcast authorization check accepts the
     /// signed inputs, as it does for a wallet's own hardware-signed spends.
     fn funded(batch: bool) -> Self {
+        Self::funded_on_branch(batch, None)
+    }
+
+    fn funded_on_branch(batch: bool, branch: Option<TransactionBranch>) -> Self {
         use secrecy::ExposeSecret as _;
         use transparent::{
             address::TransparentAddress, bundle::TxOut, keys::NonHardenedChildIndex,
@@ -267,14 +281,15 @@ impl Wallet {
             .unwrap()
             .is_some());
         drop(db);
-        let first = Signed::with_key(funding, 1_000_000, key);
+        let first = Signed::on_branch(funding, 1_000_000, key, branch);
         let mut signed = vec![first];
         if batch {
             // Chained: the second spends the first's output to the same key.
-            signed.push(Signed::with_key(
+            signed.push(Signed::on_branch(
                 OutPoint::new(*signed[0].tx.txid().as_ref(), 0),
                 990_000,
                 key,
+                branch,
             ));
         }
         Self {
@@ -345,6 +360,9 @@ impl Wallet {
 #[derive(Clone)]
 struct Lightwalletd {
     tip: u64,
+    // Override only GetLightdInfo, independently of any cached GetLatestBlock.
+    branch: Arc<Mutex<Option<u32>>>,
+    info_heights: Arc<Mutex<Vec<u64>>>,
     /// Tips served before [`Self::tip`], one per request.
     next_tips: Arc<Mutex<Vec<u64>>>,
     probe_writer: Arc<Mutex<Option<String>>>,
@@ -410,6 +428,14 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                     }
                 };
                 if req.uri().path().ends_with("/GetLightdInfo") {
+                    let height = {
+                        let mut heights = this.info_heights.lock().unwrap();
+                        if heights.is_empty() {
+                            height
+                        } else {
+                            heights.remove(0)
+                        }
+                    };
                     let consensus_branch_id = u32::try_from(height)
                         .ok()
                         .filter(|&h| h > 0)
@@ -418,7 +444,10 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                                 &WalletNetwork::Regtest,
                                 zcash_protocol::consensus::BlockHeight::from_u32(h),
                             );
-                            format!("{:08x}", u32::from(branch))
+                            format!(
+                                "{:08x}",
+                                this.branch.lock().unwrap().unwrap_or(u32::from(branch))
+                            )
                         })
                         .unwrap_or_default();
                     zcash_client_backend::proto::service::LightdInfo {
@@ -499,6 +528,8 @@ async fn server(
     let url = format!("http://{}", listener.local_addr().unwrap());
     let service = Lightwalletd {
         tip,
+        branch: Default::default(),
+        info_heights: Default::default(),
         next_tips: Default::default(),
         probe_writer: Default::default(),
         block_submission: Default::default(),
@@ -697,6 +728,93 @@ async fn an_unobserved_transaction_still_expires_normally() {
     );
     assert_eq!(*service.calls.lock().unwrap(), ["tip"]);
     handle.abort();
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn changed_branch_does_not_keep_expired_ledger_payments_pending() {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    for mined_funding in [false, true] {
+        let wallet = Wallet::funded_on_branch(mined_funding, Some(branch));
+        if mined_funding {
+            wallet.store(0, Some(&wallet.signed[0].raw), Some(201));
+        }
+        wallet.checkpoint("changed", "send");
+        let pending = CapturingLwd::start_for_bonsai(205).await;
+        *pending.pq_branch.lock().unwrap() = branch.raw() + 1;
+        let recover = |url| {
+            broadcast(
+                &wallet.path,
+                url,
+                WalletNetwork::Regtest,
+                "changed",
+                None,
+                None,
+            )
+        };
+        let mismatch = recover(&pending.url).await.unwrap();
+        assert_eq!(mismatch.status, "pending_broadcast");
+        assert!(!mismatch.requires_ack);
+        assert_eq!(mismatch.txid.split(',').count(), wallet.signed.len());
+        assert_eq!(pending.count("/SendTransaction"), 0);
+        let operations = || list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
+        assert_eq!(operations()[0].state, STATE_SIGNED_PENDING_BROADCAST);
+        assert_eq!(
+            operations()[0].txid.as_deref(),
+            Some(mismatch.txid.as_str())
+        );
+
+        let expiry = u32::from(wallet.signed[0].tx.expiry_height());
+        let expired = CapturingLwd::start_for_bonsai(expiry.into()).await;
+        *expired.pq_branch.lock().unwrap() = branch.raw() + 1;
+        let result = recover(&expired.url).await.unwrap();
+        assert_eq!(
+            result.status,
+            if mined_funding {
+                "partial_broadcast"
+            } else {
+                "expired"
+            }
+        );
+        assert_eq!(expired.count("/SendTransaction"), 0);
+        assert_eq!(operations()[0].state, STATE_RESULT_PENDING_ACK);
+        acknowledge(&wallet.path, WalletNetwork::Regtest, "changed").unwrap();
+        assert!(operations().is_empty());
+    }
+
+    // A temporary mismatch must not consume the signature or require a new review.
+    let wallet = Wallet::funded_on_branch(false, Some(branch));
+    wallet.checkpoint("resume", "send");
+    let server = CapturingLwd::start_for_bonsai(205).await;
+    let retry = || {
+        broadcast(
+            &wallet.path,
+            &server.url,
+            WalletNetwork::Regtest,
+            "resume",
+            None,
+            None,
+        )
+    };
+    *server.pq_branch.lock().unwrap() = branch.raw() + 1;
+    let pending = retry().await.unwrap();
+    assert_eq!(pending.status, "pending_broadcast");
+    assert_eq!(server.count("/SendTransaction"), 0);
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let sent = retry().await.unwrap();
+    assert_eq!(sent.status, "broadcasted");
+    assert_eq!(sent.txid, pending.txid);
+    assert_eq!(server.count("/SendTransaction"), 1);
+    assert!(list(&wallet.path, WalletNetwork::Regtest, None)
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]
@@ -1913,6 +2031,302 @@ async fn keystone_keeps_the_signed_tex_pair_when_both_storage_paths_fail() {
     );
     proposal.assert_retained(&wallet, false);
     handle.abort();
+}
+
+#[tokio::test]
+async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    for kind in ["send", "swap_deposit"] {
+        let wallet = Wallet::funded(true);
+        wallet.checkpoint("tex", kind);
+        let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER refuse_payment BEFORE INSERT ON transactions WHEN NEW.txid = X'{}'
+         BEGIN SELECT RAISE(ABORT, 'forced payment storage failure'); END;",
+            hex::encode(wallet.signed[1].tx.txid().as_ref())
+        ))
+        .unwrap();
+        let (url, service, handle) = server(205, 18).await;
+        let network = WalletNetwork::Regtest;
+        let result = broadcast(&wallet.path, &url, network, "tex", None, None).await;
+        if kind == "send" {
+            let pending = result.unwrap();
+            assert_eq!(pending.status, "broadcast_unknown");
+            let queued = list(&wallet.path, network, None).unwrap();
+            assert_eq!(queued[0].txid.as_deref(), Some(pending.txid.as_str()));
+            assert!(!pending.requires_ack);
+            assert!(result_reports_storage_failure(
+                pending.message.as_deref(),
+                &pending.notices
+            ));
+        } else {
+            let failure = result.unwrap_err();
+            assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+            assert!(failure.message.contains("Do not send again"));
+        }
+        assert!(acknowledge(&wallet.path, network, "tex").is_err());
+        assert_eq!(
+            list(&wallet.path, network, None).unwrap()[0].state,
+            STATE_SIGNED_PENDING_BROADCAST
+        );
+        let stored: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1)",
+                [wallet.signed[0].tx.txid().as_ref()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !stored,
+            "the funding insert must roll back with the payment"
+        );
+        conn.execute_batch("DROP TRIGGER refuse_payment").unwrap();
+        wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+        *service.responses.lock().unwrap() = vec![0];
+        let result = broadcast(&wallet.path, &url, network, "tex", None, None)
+            .await
+            .unwrap();
+        assert_eq!(result.status, "broadcasted");
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+        );
+        handle.abort();
+    }
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test]
+async fn ledger_keeps_the_reviewed_recipient_when_a_block_arrives_during_signing() {
+    check_reviewed_recipient(206).await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+#[tokio::test]
+async fn ledger_keeps_the_reviewed_recipient_when_sync_is_ahead_of_the_submission() {
+    check_reviewed_recipient(204).await;
+}
+
+#[cfg(feature = "bonsai-hardware")]
+async fn check_reviewed_recipient(server_height: u64) {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+    use zcash_address::{ToAddress, ZcashAddress};
+    use zcash_client_backend::data_api::WalletRead;
+    use zcash_protocol::consensus::Parameters;
+
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let network = WalletNetwork::Regtest;
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let mut wallet = Wallet::funded_on_branch(false, Some(branch));
+    let db = crate::wallet::db::open_wallet_db_with_timeout(
+        &wallet.path,
+        network,
+        WALLET_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    let account = db.get_account_ids().unwrap()[0];
+    assert_eq!(db.chain_height().unwrap(), Some(205.into()));
+    drop(db);
+
+    // The SDK records the original TEX address only from the wallet's PCZT.
+    // Scanning the raw transaction can recover just its ordinary P2PKH script.
+    let signed = &mut wallet.signed[0];
+    let address = signed.tx.transparent_bundle().unwrap().vout[0]
+        .recipient_address()
+        .unwrap();
+    let transparent::address::TransparentAddress::PublicKeyHash(hash) = address else {
+        panic!("expected a P2PKH recipient");
+    };
+    let recipient = ZcashAddress::from_tex(network.network_type(), hash).encode();
+    let pczt = crate::wallet::sync::parse_payment_pczt(&signed.proof).unwrap();
+    signed.proof = pczt::roles::updater::Updater::new(pczt)
+        .update_global_with(|mut global| {
+            // SDK ProposalInfo encodes the sending account and original target.
+            global.set_proprietary(
+                "zcash_client_backend:proposal_info".into(),
+                postcard::to_allocvec(&(account, 200u32)).unwrap(),
+            );
+        })
+        .update_transparent_with(|mut bundle| {
+            bundle.update_output_with(0, |mut output| {
+                output.set_user_address(recipient.clone());
+                // The SDK encodes the external recipient variant as zero.
+                output.set_proprietary("zcash_client_backend:output_info".into(), vec![0]);
+                Ok(())
+            })
+        })
+        .unwrap()
+        .finish()
+        .serialize()
+        .unwrap();
+    wallet.checkpoint("changed-tip", "send");
+    // A new block requires fresh input evidence before submission. Keep
+    // the original wallet tip so storage still sees the height mismatch.
+    if server_height > 205 {
+        open_wallet_raw_conn_with_timeout(&wallet.path, WALLET_DB_BUSY_TIMEOUT)
+            .unwrap()
+            .execute(
+                "UPDATE transparent_received_outputs SET max_observed_unspent_height = ?1",
+                [server_height],
+            )
+            .unwrap();
+    }
+    let server = CapturingLwd::start_for_bonsai(server_height).await;
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let result = broadcast(
+        &wallet.path,
+        &server.url,
+        network,
+        "changed-tip",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(server.count("/SendTransaction"), 1);
+    let conn = open_wallet_raw_conn_with_timeout(&wallet.path, WALLET_DB_BUSY_TIMEOUT).unwrap();
+    let saved: Option<String> = conn
+        .query_row("SELECT to_address FROM sent_notes", [], |row| row.get(0))
+        .optional()
+        .unwrap()
+        .flatten();
+    assert_eq!(saved.as_deref(), Some(recipient.as_str()));
+    // Replay after sync recorded only the ordinary receiver, both before
+    // and after a block confirmed the transaction.
+    let scanned = ZcashAddress::from_transparent_p2pkh(network.network_type(), hash).encode();
+    for (operation, mined) in [("already-seen", false), ("already-mined", true)] {
+        conn.execute("UPDATE sent_notes SET to_address=?1", [&scanned])
+            .unwrap();
+        if mined {
+            conn.execute(
+                "UPDATE transactions SET mined_height=201 WHERE txid=?1",
+                [wallet.signed[0].tx.txid().as_ref()],
+            )
+            .unwrap();
+        }
+        wallet.checkpoint(operation, "send");
+        let before = server.count("/SendTransaction");
+        broadcast(&wallet.path, &server.url, network, operation, None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            server.count("/SendTransaction"),
+            before + usize::from(!mined)
+        );
+        let restored: String = conn
+            .query_row("SELECT to_address FROM sent_notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(restored, recipient);
+    }
+    let db = crate::wallet::db::open_wallet_db_with_timeout(
+        &wallet.path,
+        network,
+        WALLET_DB_BUSY_TIMEOUT,
+    )
+    .unwrap();
+    assert_eq!(
+        db.chain_height().unwrap().map(u32::from),
+        Some(205.max(server_height as u32))
+    );
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn ledger_retries_the_signed_tex_payment_when_the_storage_observation_goes_stale() {
+    use crate::wallet::network;
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let network = WalletNetwork::Regtest;
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let wallet = Wallet::funded_on_branch(true, Some(branch));
+    wallet.checkpoint("tex", "send");
+    let (url, service, handle) = server(205, 0).await;
+    *service.branch.lock().unwrap() = Some(branch.raw());
+    // Initial selection, funding selection and storage, then payment selection.
+    // A new block arrives just before the payment's storage observation.
+    *service.info_heights.lock().unwrap() = vec![205, 205, 205, 205, 206];
+    let retry = || broadcast(&wallet.path, &url, network, "tex", None, None);
+    let pending = retry().await.unwrap();
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone()]
+    );
+    assert_eq!(pending.status, "pending_broadcast");
+    assert!(!pending.requires_ack);
+    assert_eq!(
+        list(&wallet.path, network, None).unwrap()[0].state,
+        STATE_SIGNED_PENDING_BROADCAST
+    );
+
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    assert_eq!(
+        conn.execute(
+            "UPDATE transactions SET mined_height=205 WHERE txid=?1 AND raw=?2",
+            rusqlite::params![wallet.signed[0].tx.txid().as_ref(), &wallet.signed[0].raw],
+        )
+        .unwrap(),
+        1
+    );
+    let result = retry().await.unwrap();
+    assert_eq!(result.status, "broadcasted");
+    assert_eq!(result.txid, pending.txid);
+    assert_eq!(
+        *service.submitted.lock().unwrap(),
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
+    );
+    assert!(list(&wallet.path, network, None).unwrap().is_empty());
+    handle.abort();
+}
+
+#[cfg(feature = "bonsai-regtest")]
+#[tokio::test]
+async fn ledger_acknowledgement_keeps_both_tex_rounds_on_a_compatible_branch() {
+    use crate::wallet::{network, sync_engine::test_lwd::CapturingLwd};
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    network::configure_regtest_nu6_3_activation_height(2).unwrap();
+    network::configure_regtest_nu7_activation_height(2).unwrap();
+    network::configure_bonsai(2, 5).unwrap();
+    let branch = TransactionBranch::compatible_nu8(0x12345678).unwrap();
+    let wallet = Wallet::funded_on_branch(true, Some(branch));
+    wallet.checkpoint("tex", "send");
+    let server = CapturingLwd::start_for_bonsai_rejecting_at_tip(205, [5; 32]).await;
+    *server.pq_branch.lock().unwrap() = branch.raw();
+    let network = WalletNetwork::Regtest;
+    let result = broadcast(&wallet.path, &server.url, network, "tex", None, None)
+        .await
+        .unwrap();
+    assert_eq!(result.status, "broadcast_unknown");
+    assert_eq!(server.count("/SendTransaction"), 1);
+    acknowledge(&wallet.path, network, "tex").unwrap();
+    assert!(list(&wallet.path, network, None).unwrap().is_empty());
+    let retry = CapturingLwd::start_for_bonsai(205).await;
+    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(&retry.url)
+        .await
+        .unwrap();
+    for (id, count) in [(branch.raw() + 1, 0), (branch.raw(), 2)] {
+        *retry.pq_branch.lock().unwrap() = id;
+        crate::wallet::sync::resubmit_pending_transactions(
+            network,
+            &wallet.path,
+            &retry.url,
+            &mut client,
+            205,
+            &Default::default(),
+            || false,
+        )
+        .await;
+        assert_eq!(retry.count("/SendTransaction"), count);
+    }
 }
 
 #[tokio::test]

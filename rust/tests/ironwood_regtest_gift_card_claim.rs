@@ -141,6 +141,7 @@ fn gift_card_claims_at_two_confirmations_and_discards_the_card_ovk() {
         GIFT_ZATOSHI,
         None,
         None,
+        None,
     )
     .expect("propose ordinary control send");
     let control_result = execute(
@@ -271,6 +272,7 @@ fn fund_card(funder: &Wallet, funder_mnemonic: &str, card: &Wallet, flow: &str) 
         flow.into(),
         card.address.clone(),
         GIFT_ZATOSHI + CLAIM_FEE_RESERVE_ZATOSHI,
+        None,
         None,
         None,
     )

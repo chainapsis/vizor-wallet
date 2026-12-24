@@ -270,8 +270,11 @@ fn waiting_receipts(
     while let Some(row) = rows.next().map_err(error)? {
         let txid: Vec<u8> = row.get(0).map_err(error)?;
         let raw: Vec<u8> = row.get(2).map_err(error)?;
-        let tx =
-            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
+        let tx = zcash_client_backend::data_api::read_history_transaction(
+            &raw[..],
+            zcash_protocol::consensus::BranchId::Nu8,
+        )
+        .map_err(error)?;
         if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
             return Ok(Vec::new());
         }
@@ -873,18 +876,20 @@ async fn rebroadcast_pending(
             Some(isolated) => isolated,
             None => &mut *client,
         };
-        let live = match crate::wallet::sync_engine::get_latest_block(channel).await {
-            Ok(live) => live,
-            Err(e) => {
-                log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}");
-                continue;
-            }
-        };
-        if require_live_index(path, id, &live).is_err() {
+        let payment =
+            match crate::wallet::sync_engine::fresh_payment_target(channel, bonsai_network()).await
+            {
+                Ok(payment) => payment,
+                Err(e) => {
+                    log::warn!("Quantum-Safe: rebroadcast failed in transit: {e}");
+                    continue;
+                }
+            };
+        if require_live_index(path, id, payment.tip()).is_err() {
             continue;
         }
         let raw = match db
-            .pq_transparent_payment_for_broadcast(proposal, channel)
+            .pq_transparent_payment_for_broadcast_on_branch(proposal, payment.branch(), channel)
             .await
         {
             Ok(raw) => raw,
@@ -899,8 +904,11 @@ async fn rebroadcast_pending(
         {
             continue;
         }
-        let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-            .map_err(error)?;
+        let tx = zcash_client_backend::data_api::read_history_transaction(
+            raw.as_slice(),
+            zcash_protocol::consensus::BranchId::Nu8,
+        )
+        .map_err(error)?;
         let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
         conn.execute(
             "UPDATE ext_vizor_bonsai_payments SET txid=?2,last_attempt=unixepoch() WHERE proposal_id=?1",
@@ -1304,7 +1312,7 @@ fn plan(
     uuid: &str,
     to: &str,
     amount: Option<u64>,
-    reserve: Option<&str>,
+    reserve: Option<(&str, zcash_client_backend::proto::PaymentBranch)>,
     funding: Funding,
     max_scope: MaxScope,
 ) -> Result<(QuotedPayment, Option<u64>, usize), WalletFailure> {
@@ -1382,9 +1390,13 @@ fn plan(
             device,
             max_scope,
             |selected, payment_amount| {
-                payment::propose(
+                payment::propose_on_branch(
                     &bonsai_network(),
                     height,
+                    reserve.map(|(_, branch)| branch).unwrap_or_else(|| {
+                        zcash_protocol::consensus::BranchId::for_height(&bonsai_network(), height)
+                            .into()
+                    }),
                     selected,
                     &recipient,
                     payment_amount,
@@ -1437,7 +1449,7 @@ fn plan(
             .check_dust(quote.recipient_value)
             .map_err(|e| format!("Quantum-Safe payment: {e:?}"))?;
     }
-    let Some(flow) = reserve else {
+    let Some((flow, branch)) = reserve else {
         return Ok((quote, None, pq_count));
     };
     if flow.is_empty() {
@@ -1468,7 +1480,7 @@ fn plan(
         .map_err(error)?;
     let leg = match tex {
         Some((to, fee)) => {
-            let leg = tex::reserve(&mut db, id, to, quote.recipient_value, fee)?;
+            let leg = tex::reserve(&mut db, id, to, quote.recipient_value, fee, branch)?;
             write_conn
                 .execute(
                     "UPDATE ext_vizor_bonsai_payments SET ephemeral=?2 WHERE proposal_id=?1",
@@ -1484,9 +1496,10 @@ fn plan(
                 address: leg.ephemeral,
             };
             // Funding::Pq inputs return change to a spent key, so leg A takes no caller change.
-            quote.pczt = payment::propose(
+            quote.pczt = payment::propose_on_branch(
                 &bonsai_network(),
                 height,
+                branch,
                 &source.selected,
                 &ephemeral,
                 PaymentAmount::Exact(funded),
@@ -1527,9 +1540,10 @@ fn plan(
         let (durable, payment, index) = db
             .reserve_legacy_change_for_review(id, |address| {
                 let invalid = || PqTransparentWalletError::InvalidSigningRequest;
-                let payment = payment::propose(
+                let payment = payment::propose_on_branch(
                     &bonsai_network(),
                     height,
+                    branch,
                     &source.selected,
                     &recipient,
                     PaymentAmount::Exact(quote.recipient_value),
@@ -1702,6 +1716,59 @@ pub(crate) fn quote_pq_coins(
     Ok(u32::try_from(count).map_err(error)?)
 }
 
+/// Select the payment branch before reserving inputs. A reviewed envelope
+/// cannot change its ID or expiry after the user sees the proposal.
+pub(crate) fn propose_for_pool(
+    path: &str,
+    uuid: &str,
+    to: &str,
+    amount: u64,
+    flow: &str,
+    pool: &str,
+    url: Option<&str>,
+) -> Result<send::ProposalResult, WalletFailure> {
+    let payment = payment_branch(path, uuid, url)?;
+    if pool == "ironwood" {
+        return shielded::propose_on_branch(path, uuid, to, amount, flow, payment);
+    }
+    let funding = match pool {
+        "transparent" => Funding::Legacy,
+        "quantum_safe_only" => Funding::Pq,
+        _ => Funding::Automatic,
+    };
+    propose_with_source(path, uuid, to, amount, flow, funding, payment)
+}
+
+fn payment_branch(
+    path: &str,
+    uuid: &str,
+    url: Option<&str>,
+) -> Result<zcash_client_backend::proto::PaymentBranch, String> {
+    let Some(url) = url else {
+        return Ok(zcash_protocol::consensus::BranchId::Nu8.into());
+    };
+    let network = bonsai_network();
+    let runtime = tokio::runtime::Runtime::new().map_err(error)?;
+    let live = runtime
+        .block_on(crate::wallet::sync_engine::resolve_send_network(
+            url,
+            network,
+            |_| false,
+        ))
+        .map_err(error)?;
+    #[cfg(feature = "bonsai-hardware")]
+    if keystone::is_keystone(
+        &open_wallet_db_for_read(path, network)?,
+        keys::parse_account_uuid(uuid)?,
+    )? {
+        live.payment.require_device_support().map_err(error)?;
+    }
+    #[cfg(not(feature = "bonsai-hardware"))]
+    let _ = (path, uuid);
+    Ok(live.payment)
+}
+
+#[cfg(test)]
 pub(crate) fn propose_pq(
     path: &str,
     uuid: &str,
@@ -1709,8 +1776,17 @@ pub(crate) fn propose_pq(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    propose_with_source(path, uuid, to, amount, flow, Funding::Pq)
+    propose_with_source(
+        path,
+        uuid,
+        to,
+        amount,
+        flow,
+        Funding::Pq,
+        zcash_protocol::consensus::BranchId::Nu8.into(),
+    )
 }
+#[cfg(test)]
 pub(crate) fn propose(
     path: &str,
     uuid: &str,
@@ -1718,9 +1794,18 @@ pub(crate) fn propose(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    propose_with_source(path, uuid, to, amount, flow, Funding::Automatic)
+    propose_with_source(
+        path,
+        uuid,
+        to,
+        amount,
+        flow,
+        Funding::Automatic,
+        zcash_protocol::consensus::BranchId::Nu8.into(),
+    )
 }
 
+#[cfg(test)]
 pub(crate) fn propose_transparent(
     path: &str,
     uuid: &str,
@@ -1728,7 +1813,15 @@ pub(crate) fn propose_transparent(
     amount: u64,
     flow: &str,
 ) -> Result<send::ProposalResult, WalletFailure> {
-    propose_with_source(path, uuid, to, amount, flow, Funding::Legacy)
+    propose_with_source(
+        path,
+        uuid,
+        to,
+        amount,
+        flow,
+        Funding::Legacy,
+        zcash_protocol::consensus::BranchId::Nu8.into(),
+    )
 }
 
 fn propose_with_source(
@@ -1738,6 +1831,7 @@ fn propose_with_source(
     amount: u64,
     flow: &str,
     funding: Funding,
+    payment: zcash_client_backend::proto::PaymentBranch,
 ) -> Result<send::ProposalResult, WalletFailure> {
     with_wallet_db_write_lock("bonsai.propose", || {
         let (q, id, _) = plan(
@@ -1745,7 +1839,7 @@ fn propose_with_source(
             uuid,
             to,
             Some(amount),
-            Some(flow),
+            Some((flow, payment)),
             funding,
             MaxScope::Signable,
         )?;
@@ -1894,11 +1988,12 @@ async fn checked_for_broadcast(
 ) -> Result<Vec<u8>, String> {
     let deadline = tokio::time::Instant::now() + BROADCAST_CHECK_WAIT;
     loop {
-        let before = crate::wallet::sync_engine::get_latest_block(client)
+        let payment = crate::wallet::sync_engine::fresh_payment_target(client, bonsai_network())
             .await
             .map_err(error)?;
+        let before = payment.tip().clone();
         let failure = match open_wallet_db_for_read(path, bonsai_network())?
-            .pq_transparent_payment_for_broadcast(proposal, client)
+            .pq_transparent_payment_for_broadcast_on_branch(proposal, payment.branch(), client)
             .await
         {
             Ok(raw) => {
@@ -1940,11 +2035,9 @@ impl ExecutionClaim {
     ) -> Result<send::ExecuteProposalResult, String> {
         let network = self.request.network;
         let seed = load_seed(network, self.request.account)?;
-        self.authorize(url, move |path, r, db, index, height| {
+        self.authorize(url, move |path, r, db, index, height, mut pczt| {
             software_account(db, r.account)?;
             let seed_fingerprint = verify_seed(db, r.account, &seed)?;
-            let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
             // ZIP 374 signers trust the coins claimed by the PCZT.
             pczt.verify_spent_coins(&r.funding)
                 .map_err(|e| format!("Invalid proposal: {e:?}"))?;
@@ -1985,7 +2078,7 @@ impl ExecutionClaim {
             .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
             let payment = match &r.tex {
                 Some(leg) => {
-                    let funding = tex::funding(&pczt.serialize(), height)?;
+                    let funding = tex::funding(&pczt.serialize(), height, leg)?;
                     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
                     let b = tex::payment_pczt(&mut db, r.account, leg, &funding, height)?;
                     Some(tex::sign(b, &usk, leg)?)
@@ -2006,6 +2099,7 @@ impl ExecutionClaim {
             &WalletDatabase,
             zip32::AccountId,
             BlockHeight,
+            Pczt,
         ) -> Result<Signed, String>,
     ) -> Result<send::ExecuteProposalResult, String> {
         self.authorize_with_channel(url, BroadcastChannel::Reuse, sign)
@@ -2022,6 +2116,7 @@ impl ExecutionClaim {
             &WalletDatabase,
             zip32::AccountId,
             BlockHeight,
+            Pczt,
         ) -> Result<Signed, String>,
     ) -> Result<send::ExecuteProposalResult, String> {
         let network = self.request.network;
@@ -2080,16 +2175,14 @@ pub(crate) async fn execute_ledger(
         .authorize_with_channel(
             url,
             BroadcastChannel::Reconnect,
-            move |path, r, db, _, height| {
+            move |path, r, db, _, height, mut pczt| {
                 if ledger::account_index(db, r.account)?.is_none() {
                     return Err("This account is not a Ledger account".into());
                 }
-                let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-                    .map_err(|e| format!("Invalid proposal: {e:?}"))?;
                 signing_checks::inputs(path, r, &pczt)?;
                 let payment = r.tex.as_ref().map(|leg| {
                     move |a: &Pczt| {
-                        let a = tex::funding(&a.serialize(), height)?;
+                        let a = tex::funding(&a.serialize(), height, leg)?;
                         tex::payment_bytes(path, r.account, leg, &a, height)
                     }
                 });
@@ -2167,6 +2260,7 @@ async fn execute_in_context(
         &WalletDatabase,
         zip32::AccountId,
         BlockHeight,
+        Pczt,
     ) -> Result<Signed, String>,
     on_drop: &mut Option<RequestState>,
 ) -> Result<send::ExecuteProposalResult, String> {
@@ -2214,10 +2308,10 @@ async fn execute_in_context(
         }
         // The durable request was already reviewed. A new ID or a shorter
         // expiry needs a new quote, never a rewrite of its signing bytes.
-        let reviewed =
-            Pczt::parse(&r.envelope, &r.network, height).map_err(|_| "Invalid reviewed payment")?;
+        let reviewed = Pczt::parse_on_branch(&r.envelope, &r.network, height, payment.branch())
+            .map_err(|_| "Invalid reviewed payment")?;
         check_reviewed_payment(&reviewed, &payment)?;
-        let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
+        let (signed_pczt, signed_payment) = sign(path, r, &db, index, height, reviewed)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;
             let mut db = open_wallet_db_for_read(path, bonsai_network())?;
@@ -2227,11 +2321,13 @@ async fn execute_in_context(
                 proposal_locks::mark_retain_until_expiry(path, lock.owner)?;
             }
             // Store leg B before leg A counts as signed, so a signed leg A always has it.
-            let payment_txid = if let Some(b) = &payment {
-                let txid =
-                    Transaction::read(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                        .map_err(error)?
-                        .txid();
+            let payment_txid = if let Some(b) = &signed_payment {
+                let txid = zcash_client_backend::data_api::read_history_transaction(
+                    b.as_slice(),
+                    zcash_protocol::consensus::BranchId::Nu8,
+                )
+                .map_err(error)?
+                .txid();
                 open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
                     .execute(
                         "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",
@@ -2242,8 +2338,13 @@ async fn execute_in_context(
             } else {
                 None
             };
-            db.store_signed_pq_transparent_payment(r.durable_id, &signed_pczt, &r.funding)
-                .map_err(error)?;
+            db.store_signed_pq_transparent_payment_on_branch(
+                r.durable_id,
+                payment.branch(),
+                &signed_pczt,
+                &r.funding,
+            )
+            .map_err(error)?;
             // Extraction creates a binding signature. Always use the first bytes
             // committed by the SDK, including on this initial network attempt.
             let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -2254,9 +2355,11 @@ async fn execute_in_context(
                     |row| row.get(0),
                 )
                 .map_err(error)?;
-            let signed =
-                Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                    .map_err(error)?;
+            let signed = zcash_client_backend::data_api::read_history_transaction(
+                raw.as_slice(),
+                zcash_protocol::consensus::BranchId::Nu8,
+            )
+            .map_err(error)?;
             // The IDs describe the stored signatures even when neither transaction
             // has reached the network. Only the broadcast count tracks acceptance.
             let txids = match payment_txid {
