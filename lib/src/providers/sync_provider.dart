@@ -310,6 +310,7 @@ class SyncState {
   bool get _paymentCheckPending =>
       transparentCheck == rust_sync.PaymentCheck.checking ||
       swapCheck == rust_sync.PaymentCheck.checking ||
+      swapCheck == rust_sync.PaymentCheck.filterBehind ||
       (swapCheck == rust_sync.PaymentCheck.filterRefresh &&
           !awaitingSwapFilter) ||
       (transparentPrivate &&
@@ -1554,6 +1555,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   int? _swapFilterScanned;
   SyncProgressEvent? _filterProgress;
 
+  // A published head can catch up without another block. This retry is
+  // independent of the full receiver round's holds and of chain polling.
+  Timer? _swapFilterRetry;
+  // stopSync preserves the completed balance. A late read must not
+  // restart network work until a new sync actually starts.
+  bool _swapFilterStepsStopped = false;
+  static const _filterRetrySeconds = [5, 10, 20, 30];
+  int _filterRetryIndex = 0;
+
   /// Completes when the round or filter step in flight ends, with a round's
   /// failure or null (see [awaitSwapRecovery]).
   Completer<Object?> _swapRecoveryRoundEnd = Completer<Object?>();
@@ -1644,10 +1654,51 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       canRunAppProcessWork(isInForeground: _isInForeground) &&
       _getActiveAccountUuid() != null;
 
+  void _cancelSwapFilterRetry() {
+    _swapFilterRetry?.cancel();
+    _swapFilterRetry = null;
+    _filterRetryIndex = 0;
+  }
+
+  bool get _needsSwapFilterRetry {
+    final current = state.value;
+    return current != null &&
+        current.swapCheck == rust_sync.PaymentCheck.filterBehind &&
+        !_swapFilterStepsStopped &&
+        current.isSyncedToTip &&
+        current.accountUuid == _getActiveAccountUuid() &&
+        !_isSyncing &&
+        !_requiresUnlock &&
+        _walletMutationPauseCount == 0 &&
+        canRunAppProcessWork(isInForeground: _isInForeground);
+  }
+
+  /// Called after applying a balance. Repeated reads of the same gap
+  /// neither postpone the timer nor restart its backoff.
+  void _updateSwapFilterRetry() {
+    if (!_needsSwapFilterRetry) {
+      _cancelSwapFilterRetry();
+      return;
+    }
+    if (_swapFilterRetry != null) return;
+    final delay = Duration(seconds: _filterRetrySeconds[_filterRetryIndex]);
+    _swapFilterRetry = Timer(delay, () {
+      _swapFilterRetry = null;
+      if (!ref.mounted || !_needsSwapFilterRetry) return;
+      // An owed or running round reads filters and refreshes the balance
+      // itself. Never shorten a round's hold to serve this retry.
+      if (_startSwapFilterStep(null) &&
+          _filterRetryIndex < _filterRetrySeconds.length - 1) {
+        _filterRetryIndex++;
+      }
+    });
+  }
+
   /// Starts a filter step when no round is owed or running, and reports
-  /// whether it did.
-  bool _startSwapFilterStep(SyncProgressEvent progress) {
-    if (_swapRecoveryRequested != _swapRecoveryServed ||
+  /// whether it did. A same-tip retry has no new completion to defer.
+  bool _startSwapFilterStep(SyncProgressEvent? progress) {
+    if (_swapFilterStepsStopped ||
+        _swapRecoveryRequested != _swapRecoveryServed ||
         _swapRecoveryWorkDue ||
         _swapUnwatched ||
         !_swapRecoverySlotFree) {
@@ -1666,8 +1717,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// whether a round is due, as a filter hit makes one.
   Future<void> _driveSwapFilterStep(
     int generation,
-    SyncProgressEvent progress,
+    SyncProgressEvent? progress,
   ) async {
+    final scanned = _swapFilterScanned;
     try {
       final step = await _trackedWalletCall(
         _existingWalletDbPathResolver,
@@ -1701,12 +1753,30 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       _swapRecoveryRoundEnd = Completer<Object?>();
       ended.complete(null);
     }
-    if (current) {
-      unawaited(_checkSwapRecoveryWork());
-    }
     // A filter can establish coverage without a lookup or a new receipt.
     // Release the slot before waiting for progress and its balance read.
-    unawaited(_finishFilterProgress(progress, generation));
+    if (progress != null) {
+      unawaited(_finishFilterProgress(progress, generation));
+    } else if (current) {
+      unawaited(_refreshPendingSwapCheck(generation));
+    }
+    if (!current) return;
+    // Replay only a scan that finished while this retry owned the slot.
+    // A completion during the status read can start its own step.
+    final missed = _lastForegroundSyncProgress;
+    final sync = _syncGen;
+    final requests = _swapRecoveryRequested;
+    await _checkSwapRecoveryWork();
+    if (progress == null &&
+        missed != null &&
+        missed.isComplete &&
+        missed.scannedHeight > (scanned ?? -1) &&
+        ref.mounted &&
+        sync == _syncGen &&
+        generation == _swapRecoveryGeneration &&
+        requests == _swapRecoveryRequested) {
+      _startSwapFilterStep(missed);
+    }
   }
 
   Future<void> _finishFilterProgress(
@@ -2082,6 +2152,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Cancels the running round's network work and invalidates a worker still
   /// resolving its wallet path, without waiting for it.
   void _cancelSwapRecoveryRound() {
+    _cancelSwapFilterRetry();
     ++_swapRecoveryGeneration;
     rust_swap.cancelSwapRecovery();
   }
@@ -2533,6 +2604,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     required bool switching,
   }) {
     _switchLabelTimer?.cancel();
+    _cancelSwapFilterRetry();
     ++_balanceReadVersion;
     _authoritativeBalanceRecovery = null;
     // Rounds do the active account's work first (Rust reads the account
@@ -2761,6 +2833,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _queuedSyncStart = null;
     ++_progressEventVersion;
     _authoritativeBalanceRecovery = null;
+    _cancelSwapFilterRetry();
+    _swapFilterStepsStopped = false;
     _isSyncing = true;
     _activeSyncForegroundEpoch = _foregroundEpoch;
     _activeSyncStartedInForeground = _isInForeground;
@@ -3404,6 +3478,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   }
 
   void stopSync() {
+    _swapFilterStepsStopped = true;
+    _cancelSwapFilterRetry();
     _resumeTipCheckPending = false;
     _newBlockCheckPending = false;
     _queuedSyncStart = null;
@@ -3641,6 +3717,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _swapRecoveryGeneration++;
     _swapRecoveryWorkDue = false;
     _recheckSwapWatch();
+    _cancelSwapFilterRetry();
     _swapFilterScanned = null;
     // The applied policy belonged to the wallet just reset; a replacement
     // wallet reports its own.
@@ -4963,6 +5040,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       _isSyncing = false;
       // A sync running when an account was added scanned its history too.
       _accountAddedSinceSyncStart = false;
+      _updateSwapFilterRetry();
       _startPolling();
       if (!useFetchedBalance) {
         unawaited(_ensureAuthoritativeBalanceRecovery());
@@ -5026,6 +5104,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         syncComplete: syncComplete,
       ),
     );
+    if (balance != null) _updateSwapFilterRetry();
   }
 
   // ======================== Balance Refresh ========================
@@ -5746,6 +5825,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             )
           : next,
     );
+    _updateSwapFilterRetry();
     if (balance != null) {
       _markBalanceReadCommitted(sequence);
       _persistBalanceSnapshot(

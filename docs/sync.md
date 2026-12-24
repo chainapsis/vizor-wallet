@@ -243,8 +243,7 @@ the same block height. A last known transparent zero stays visible. A missing
 swap payment or refund can affect the shielded balance.
 A successful retry can leave the amount unchanged, so a pending check still
 needs a refresh in that case. A memo or receipt details update by itself
-doesn't affect the status. These indicators don't change spending authority,
-network requests or retry timing.
+doesn't affect the status. These indicators don't change spending authority.
 
 When switching between existing accounts from a synced wallet, the label
 and block height stay steady for up to two seconds while the incoming balance
@@ -255,12 +254,18 @@ doesn't apply to an initial scan or an account still being imported.
 
 A healthy private swap filter can trail the scanned tip without keeping
 “Checking balance…” on screen. After a successful filter read for this
-wallet, account and server, the usual synced label allows one or two
-unpublished blocks, or three if the marker advanced from the previous
+wallet, account and server, the usual synced label allows up to three
+unpublished blocks, or four or five if the marker advanced from the previous
 successful read. A stored marker alone cannot establish this after launch.
 A new block can finish scanning before its filter step. The completion
 keeps the previous healthy appearance during that step and the step
 requests a fresh balance even if the amounts are unchanged.
+
+When a successful read at the scanned tip confirms a larger gap and there
+is no other swap work, the balance reports `FilterBehind`. The app shows
+“Checking balance…” and [rechecks the filter](near-swap-receiving.md#filter-step)
+without waiting for a block. An old marker, a failed request or a queued
+payment cannot trigger this retry.
 
 This allowance applies only to the filter gap. A queued lookup, an unfinished
 restore, a payment waiting for admission, or a transparent check still has

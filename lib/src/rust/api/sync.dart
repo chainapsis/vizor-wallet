@@ -3724,6 +3724,9 @@ enum PaymentCheck {
   /// The last successful filter check covered the preceding scan.
   /// A new check is needed before settling this block.
   filterRefresh,
+
+  /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+  filterBehind,
 }
 
 /// Positive, scanned evidence for a Gift Card's shielded inputs. This reads
