@@ -237,24 +237,27 @@ class _MobileSendStatusScreenState
         account: widget.args.proposalAccountUuid,
         paymentTxid: outcome.paymentTxid,
         activityTxid: outcome.activityTxid,
+        ledger: widget.ledger != null,
       );
       ref.listenManual(sendPaymentStatus(payment), (_, status) {
-        if (status == LedgerPaymentStatus.pending ||
+        if (status == SendPaymentStatus.pending ||
             !mounted ||
             _phase != _MobileSendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          final success = status == LedgerPaymentStatus.observed;
+          final success = status == SendPaymentStatus.observed;
           _phase = success
               ? _MobileSendStatusPhase.succeeded
               : _MobileSendStatusPhase.failed;
           if (!success) {
             _error = switch (status) {
-              LedgerPaymentStatus.fundingOnly =>
+              SendPaymentStatus.fundingOnly =>
                 context.l10n.sendBroadcastDependentIncomplete,
-              LedgerPaymentStatus.refused =>
+              SendPaymentStatus.refused =>
                 context.l10n.sendBroadcastLedgerRejected,
+              SendPaymentStatus.expiredUnmined =>
+                context.l10n.commonTransactionExpired,
               _ => context.l10n.sendBroadcastHardwareExpired,
             };
             _recoveryExpired = true;

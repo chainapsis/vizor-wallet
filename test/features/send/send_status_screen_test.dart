@@ -1388,6 +1388,47 @@ void main() {
     expect(find.textContaining('Transaction 2 of 2'), findsNothing);
   });
 
+  testWidgets('queued Ledger receipt follows expiry in wallet history', (
+    tester,
+  ) async {
+    final args = _reviewArgs();
+    final operations = _FakeLedgerSignedOperationService()
+      ..broadcastStatus = 'pending_broadcast'
+      ..broadcastTxid = _txid;
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        args,
+        ledger: LedgerBroadcastArgs(
+          reviewArgs: args,
+          operationId: 'send:test-account:test-send-flow',
+        ),
+        isHardware: true,
+        ledgerOperationService: operations,
+      ),
+    );
+    await tester.pump();
+    await _flushBroadcast(tester);
+    final sync =
+        ProviderScope.containerOf(
+              tester.element(find.byType(MaterialApp)),
+              listen: false,
+            ).read(syncProvider.notifier)
+            as _FakeSyncNotifier;
+    sync.reportPayment(BigInt.zero, expired: true, txid: _secondTxid);
+    await tester.pump();
+    expect(_sendStatusTerminal(tester), isFalse);
+    sync.reportPayment(BigInt.zero);
+    await tester.pump();
+    expect(_sendStatusTerminal(tester), isFalse);
+    sync.reportPayment(BigInt.zero, expired: true);
+    await _flushBroadcast(tester);
+    expect(_sendStatusTerminal(tester), isTrue);
+    expect(find.text(testL10n.commonTransactionExpired), findsOneWidget);
+    expect(find.text('Sent successfully'), findsNothing);
+    expect(operations.broadcasts, hasLength(1));
+  });
+
   testWidgets('queued signed Ledger receipt finishes only on its own expiry', (
     tester,
   ) async {
@@ -2233,14 +2274,18 @@ class _FakeAccountNotifier extends AccountNotifier {
 }
 
 class _FakeSyncNotifier extends SyncNotifier {
-  void reportPayment(BigInt height) {
+  void reportPayment(
+    BigInt height, {
+    bool expired = false,
+    String txid = _txid,
+  }) {
     state = AsyncData(
       state.requireValue.copyWith(
         recentTransactions: [
           TransactionInfo(
-            txidHex: _txid,
+            txidHex: txid,
             minedHeight: height,
-            expiredUnmined: false,
+            expiredUnmined: expired,
             accountBalanceDelta: 0,
             fee: BigInt.zero,
             feeState: TransactionFeeState.known,

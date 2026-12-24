@@ -334,15 +334,16 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
         account: widget.args.proposalAccountUuid,
         paymentTxid: outcome.paymentTxid,
         activityTxid: outcome.activityTxid,
+        ledger: widget.ledger != null,
       );
       ref.listenManual(sendPaymentStatus(payment), (_, status) {
-        if (status == LedgerPaymentStatus.pending ||
+        if (status == SendPaymentStatus.pending ||
             !mounted ||
             _phase != _SendStatusPhase.pendingBroadcast) {
           return;
         }
         setState(() {
-          final success = status == LedgerPaymentStatus.observed;
+          final success = status == SendPaymentStatus.observed;
           _phase = success
               ? _SendStatusPhase.succeeded
               : _SendStatusPhase.failed;
@@ -350,10 +351,12 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
             _txid = outcome.paymentTxid ?? _txid;
           } else {
             _error = switch (status) {
-              LedgerPaymentStatus.fundingOnly =>
+              SendPaymentStatus.fundingOnly =>
                 context.l10n.sendBroadcastDependentIncomplete,
-              LedgerPaymentStatus.refused =>
+              SendPaymentStatus.refused =>
                 context.l10n.sendBroadcastLedgerRejected,
+              SendPaymentStatus.expiredUnmined =>
+                context.l10n.commonTransactionExpired,
               _ => context.l10n.sendBroadcastHardwareExpired,
             };
             _txid = null;
@@ -622,7 +625,8 @@ class _SendStatusScreenState extends ConsumerState<SendStatusScreen> {
                             : isConsolidation
                             ? ReviewInfoRow(
                                 label: context.l10n.commonTo,
-                                value: context.l10n.sendConsolidateYourOwnWallet,
+                                value:
+                                    context.l10n.sendConsolidateYourOwnWallet,
                                 leading: const ReviewInfoIconCircle(
                                   iconName: AppIcons.wallet,
                                 ),

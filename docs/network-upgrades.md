@@ -42,8 +42,9 @@ Before submitting or retrying a stored payment, Vizor checks the signed NU8
 or unfamiliar ID on the connection that will send it. A mismatch leaves the
 original bytes pending for retry. Vizor shows a signed Ledger send as pending
 and keeps its inputs reserved so the user knows not to send it again.
-Once a Ledger payment expires, recovery
-stops retrying it even if the branch still differs. A mined funding round
+Once a Ledger payment expires, recovery stops retrying it even if the
+branch still differs. If wallet history takes over recovery, the open receipt
+also follows the recipient transaction's expiry in that account. A mined funding round
 remains recorded as a partial payment. Vizor never rewrites a signed
 transaction to follow a new ID.
 

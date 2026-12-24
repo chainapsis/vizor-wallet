@@ -3,43 +3,49 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../providers/pending_activity_evidence_provider.dart';
 import '../../../providers/sync_provider.dart';
 
-enum LedgerPaymentStatus { pending, observed, expired, fundingOnly, refused }
+enum SendPaymentStatus {
+  pending,
+  observed,
+  expired,
+  fundingOnly,
+  refused,
+  expiredUnmined,
+}
 
-/// Whether the network has a queued payment, so its receipt can turn into
-/// success. A signed transaction is in local history before it is submitted, so
-/// only a mempool observation of [paymentTxid] or a mined height counts.
-/// [activityTxid] names the Activity row with the payment's mined height.
+/// A local transaction can exist before submission. Only observing the
+/// recipient payment or mining it completes a pending receipt. A Vault TEX
+/// payment reports its mined height on the funding transaction's Activity row.
 final sendPaymentStatus = Provider.autoDispose
     .family<
-      LedgerPaymentStatus,
-      ({String account, String? paymentTxid, String? activityTxid})
+      SendPaymentStatus,
+      ({String account, String? paymentTxid, String? activityTxid, bool ledger})
     >((ref, payment) {
-      final (:account, :paymentTxid, :activityTxid) = payment;
+      final (:account, :paymentTxid, :activityTxid, :ledger) = payment;
       final evidence = ref.watch(pendingActivityEvidenceProvider);
-      if (paymentTxid != null &&
-          evidence.observedAt.containsKey((
-            account,
-            activityTxidKey(paymentTxid),
-          ))) {
-        return LedgerPaymentStatus.observed;
+      final key = paymentTxid == null
+          ? null
+          : (account, activityTxidKey(paymentTxid));
+      if (key != null && evidence.observedAt.containsKey(key)) {
+        return SendPaymentStatus.observed;
       }
-      if (paymentTxid != null) {
-        final key = (account, activityTxidKey(paymentTxid));
-        switch (evidence.ledgerExpiries[key]) {
-          case LedgerPaymentExpiry.expired: return LedgerPaymentStatus.expired;
-          case LedgerPaymentExpiry.fundingOnly: return LedgerPaymentStatus.fundingOnly;
-          case LedgerPaymentExpiry.refused: return LedgerPaymentStatus.refused;
-          case null: break;
+
+      final sync = ref.watch(syncProvider).value;
+      if (activityTxid != null && sync != null && sync.accountUuid == account) {
+        final row = activityTxidKey(activityTxid);
+        for (final tx in sync.recentTransactions) {
+          if (activityTxidKey(tx.txidHex) != row) continue;
+          if (tx.minedHeight > BigInt.zero) return SendPaymentStatus.observed;
+          // Recovery can hand an uncertain send to wallet history before expiry.
+          // Never infer recipient expiry from a separate funding transaction.
+          if (ledger && key?.$2 == row && tx.expiredUnmined) {
+            return SendPaymentStatus.expiredUnmined;
+          }
         }
       }
-      if (activityTxid == null) return LedgerPaymentStatus.pending;
-      final row = activityTxidKey(activityTxid);
-      final sync = ref.watch(syncProvider).value;
-      return sync != null &&
-          sync.accountUuid == account &&
-          sync.recentTransactions.any(
-            (tx) =>
-                tx.minedHeight > BigInt.zero &&
-                activityTxidKey(tx.txidHex) == row,
-          ) ? LedgerPaymentStatus.observed : LedgerPaymentStatus.pending;
+      return switch (evidence.ledgerExpiries[key]) {
+        LedgerPaymentExpiry.refused => SendPaymentStatus.refused,
+        LedgerPaymentExpiry.expired => SendPaymentStatus.expired,
+        LedgerPaymentExpiry.fundingOnly => SendPaymentStatus.fundingOnly,
+        null => SendPaymentStatus.pending,
+      };
     });
