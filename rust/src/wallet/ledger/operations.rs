@@ -381,29 +381,23 @@ pub(crate) async fn broadcast(
     .await;
 
     let outcome = match result {
-        // A changed branch can return. Keep the signed checkpoint retryable
-        // until submission, just as when storage could not keep both TEX rounds.
-        Ok(result)
-            if result.status
+        Ok(result) => {
+            // If storage lost the pair after an uncertain funding submission,
+            // the signed checkpoint is still responsible for the payment.
+            let pending = result.status
                 == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
                 || (result.total_count == 2
                     && result.status == "broadcast_unknown"
-                    && result_reports_storage_failure(
-                        result.message.as_deref(),
-                        &result.notices,
-                    )) =>
-        {
-            if stored.kind.requires_ack() {
+                    && result_reports_storage_failure(result.message.as_deref(), &result.notices));
+            if pending && stored.kind.requires_ack() {
                 // Deposit callers need a durable result before saving metadata.
                 Err(WalletFailure::coded(
                     FailureCode::RetryAfterRecovery,
                     result.message.unwrap_or_default(),
                 ))
-            } else if result.status
-                == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST
-            {
-                // Keep the signed operation retryable, but record its txids
-                // so recovery can finish an open receipt on a final refusal.
+            } else {
+                // Record both IDs even while retryable. A final refusal after
+                // restart must still identify the recipient's open receipt.
                 apply_broadcast_outcome(
                     db_path,
                     network,
@@ -413,30 +407,11 @@ pub(crate) async fn broadcast(
                     &result.status,
                     result.message.as_deref(),
                     &result.notices,
+                    pending,
                 )
                 .map_err(WalletFailure::from)
-            } else {
-                Ok(BroadcastResult {
-                    operation_id: operation_id.to_string(),
-                    txid: result.txids,
-                    status: result.status,
-                    message: result.message,
-                    notices: result.notices,
-                    requires_ack: false,
-                })
             }
         }
-        Ok(result) => apply_broadcast_outcome(
-            db_path,
-            network,
-            operation_id,
-            stored.kind,
-            &result.txids,
-            &result.status,
-            result.message.as_deref(),
-            &result.notices,
-        )
-        .map_err(WalletFailure::from),
         Err(error) => {
             if record_broadcast_failure(db_path, network, operation_id, &error)? {
                 Err(WalletFailure::coded(
@@ -595,9 +570,9 @@ fn apply_broadcast_outcome(
     status: &str,
     message: Option<&str>,
     notices: &[BroadcastNotice],
+    pending: bool,
 ) -> Result<BroadcastResult, String> {
     let clean_terminal = status == "broadcasted" && !kind.requires_ack();
-    let pending = status == crate::wallet::sync::StoreAndBroadcastPcztsResult::PENDING_BROADCAST;
     let notices_json = broadcast_notice::notices_to_json(notices)?;
     let network = network_name(network);
     let now = now_ms()?;
@@ -1623,6 +1598,7 @@ mod tests {
             "broadcasted",
             None,
             &[],
+            false,
         )
         .unwrap();
         assert!(result.requires_ack);
@@ -1648,6 +1624,7 @@ mod tests {
             "broadcasted",
             None,
             &[],
+            false,
         )
         .unwrap();
         assert!(result.requires_ack);
@@ -1667,6 +1644,7 @@ mod tests {
             "broadcasted",
             None,
             &[],
+            false,
         )
         .unwrap();
         assert!(!result.requires_ack);
@@ -1692,6 +1670,7 @@ mod tests {
             "partial_broadcast",
             message.as_deref(),
             &notices,
+            false,
         )
         .unwrap();
         assert_eq!(result.notices, notices);

@@ -2053,6 +2053,8 @@ async fn ambiguous_tex_funding_keeps_the_checkpoint_if_payment_storage_fails() {
         if kind == "send" {
             let pending = result.unwrap();
             assert_eq!(pending.status, "broadcast_unknown");
+            let queued = list(&wallet.path, network, None).unwrap();
+            assert_eq!(queued[0].txid.as_deref(), Some(pending.txid.as_str()));
             assert!(!pending.requires_ack);
             assert!(result_reports_storage_failure(
                 pending.message.as_deref(),
@@ -2163,6 +2165,17 @@ async fn check_reviewed_recipient(server_height: u64) {
         .serialize()
         .unwrap();
     wallet.checkpoint("changed-tip", "send");
+    // A new block requires fresh input evidence before submission. Keep
+    // the original wallet tip so storage still sees the height mismatch.
+    if server_height > 205 {
+        open_wallet_raw_conn_with_timeout(&wallet.path, WALLET_DB_BUSY_TIMEOUT)
+            .unwrap()
+            .execute(
+                "UPDATE transparent_received_outputs SET max_observed_unspent_height = ?1",
+                [server_height],
+            )
+            .unwrap();
+    }
     let server = CapturingLwd::start_for_bonsai(server_height).await;
     *server.pq_branch.lock().unwrap() = branch.raw();
     let result = broadcast(
