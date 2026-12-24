@@ -2492,8 +2492,10 @@ void main() {
       WidgetTester tester,
       HardwareSignerKind signer, {
       Future<List<int>>? approval,
+      Completer<void>? saving,
     }) async {
-      final service = _FakeLedgerSignedOperationService();
+      final service = _FakeLedgerSignedOperationService()
+        ..checkpointGate = saving;
       await _setDesktopViewport(tester);
       await tester.pumpWidget(
         _harness(
@@ -2564,6 +2566,24 @@ void main() {
         expect(find.text('host-review'), findsOneWidget);
       });
     }
+
+    testWidgets('keeps the notes of a Ledger transaction it is saving', (
+      tester,
+    ) async {
+      final saving = Completer<void>();
+      final service = await pump(
+        tester,
+        HardwareSignerKind.ledger,
+        saving: saving,
+      );
+      expect(service.checkpoints, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      saving.complete();
+      await _flushRealAsync(tester);
+      expect(rustApi.discardCalls, isEmpty);
+      expect(cancelled, 0);
+      expect(signed, isEmpty);
+    });
 
     testWidgets('leaves a new transaction to that flow', (tester) async {
       rustApi.createPcztError = StateError('proposal not found');

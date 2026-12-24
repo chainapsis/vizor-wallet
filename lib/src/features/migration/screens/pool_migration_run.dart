@@ -240,7 +240,10 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       Object? signed;
       if (signer != null) {
         signed = await signOnDevice(signer, args);
-        if (!mounted || signed == null) {
+        // Closed with this page, the signer released the notes itself, or kept
+        // them for a Ledger transaction it was saving.
+        if (!mounted) return;
+        if (signed == null) {
           await release();
           _end(PoolMigrationPhase.review);
           return;

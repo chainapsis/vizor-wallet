@@ -377,6 +377,21 @@ void main() {
         expect(harness.location, '/home');
       });
 
+      testWidgets('leaves the notes to a ${signer.name} signer that closes', (
+        tester,
+      ) async {
+        await open(tester, signer: signer);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump();
+        expect(signing(tester), isNotNull);
+        harness.router.go('/home');
+        await tester.pumpAndSettle();
+        // Once, by the signer.
+        expect(harness.discarded, [BigInt.one]);
+        expect(harness.payloads, isEmpty);
+      });
+
       testWidgets('returns to a new review when ${signer.name} is cancelled', (
         tester,
       ) async {
