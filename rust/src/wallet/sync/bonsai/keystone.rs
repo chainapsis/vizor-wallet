@@ -180,8 +180,7 @@ pub(crate) fn signing_time(
     if !is_keystone(&db, r.account)? {
         return Ok(None);
     }
-    let pczt = Pczt::parse(&r.envelope, &bonsai_network(), target(&db)?)
-        .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+    let pczt = r.reviewed_payment(target(&db)?)?;
     let pq = pczt.pq_transparent().inputs().len();
     let size = signing_sizes(&pczt).ok_or("Invalid Keystone proposal")?;
     Ok(Some(SigningTime {
@@ -450,9 +449,6 @@ pub(crate) async fn sign_request(
     let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, wallet_network)
         .await
         .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
-    payment
-        .require_device_support()
-        .map_err(|e| WalletFailure::coded(FailureCode::PaymentBranchChanged, error(e)))?;
     // Cancellation or another signing session may have consumed the proposal during RPC.
     let r = REQUESTS
         .lock()
@@ -464,12 +460,7 @@ pub(crate) async fn sign_request(
     let _scope = crate::wallet::network::enter_pq_network(r.network);
     let db = open_wallet_db_for_read(path, bonsai_network())?;
     let height = target(&db)?;
-    let parse = || {
-        Pczt::parse(&r.envelope, &bonsai_network(), height)
-            .map_err(|e| format!("Invalid proposal: {e:?}"))
-    };
-    let mut pczt = parse()?;
-    check_reviewed_payment(&pczt, &payment)?;
+    let mut pczt = r.checked_payment(height, &payment)?;
     if let Some(signed) = signed {
         let Some(leg) = &r.tex else {
             return Ok(None);
@@ -547,7 +538,7 @@ pub(crate) async fn sign_request(
             .map_err(|e| format!("Invalid proposal: {e:?}"))?;
         }
         if !signs(&pczt, false) {
-            pczt = parse()?;
+            pczt = r.reviewed_payment(height)?;
         }
     }
     // Reserved transparent-only proposals already have fixed inputs and outputs.
@@ -642,16 +633,16 @@ pub(crate) async fn finish(
                 (None, None) => None,
                 _ => return Err("Keystone reply does not match the payment".into()),
             };
+            let mut reply = Pczt::parse_on_branch(&signed, &r.network, height, r.branch)
+                .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
             if !pczt.has_shielded_activity() {
                 return Ok((signed, payment));
             }
             // Prove after signing to keep the proof out of both QRs.
-            let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
-                .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
-            signed
+            reply
                 .prove(super::super::pczt::ironwood_orchard_proving_key())
                 .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-            Ok((signed.serialize(), payment))
+            Ok((reply.serialize(), payment))
         })
         .await
         .map_err(|e| {

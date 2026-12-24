@@ -1582,7 +1582,10 @@ async fn automatic_software_funding_uses_the_reviewed_branch_until_submission() 
         )
         .await;
         if change {
-            assert!(result.is_err());
+            assert_eq!(
+                result.err().as_deref(),
+                Some("Payment branch changed. Review a new payment.")
+            );
             assert_eq!(server.count("/SendTransaction"), 0);
         } else {
             assert_eq!(result.unwrap().status, "broadcasted");
