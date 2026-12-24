@@ -6206,10 +6206,6 @@
       }
     }
   },
-  "migrationMobileCanLeave": "You can leave this screen.",
-  "@migrationMobileCanLeave": {
-    "description": "First line on the mobile migration progress screens saying the user may leave the screen."
-  },
   "migrationMobileCompleteBody": "Migration completed successfully and you can spend your funds as usual.",
   "@migrationMobileCompleteBody": {
     "description": "Body of the migration complete screen."
@@ -6280,14 +6276,6 @@
   "migrationMobileIntroTitle": "Zcash Network Update",
   "@migrationMobileIntroTitle": {
     "description": "Title-case top bar title of the first mobile Ironwood migration screen, which announces the network update."
-  },
-  "migrationMobileKeepOpenUnlocked": "Keep Vizor open & unlocked.",
-  "@migrationMobileKeepOpenUnlocked": {
-    "description": "[security] First line on the mobile migration progress screen telling the user to keep the app open and unlocked so a step needing input can proceed."
-  },
-  "migrationMobileKeepRunning": "But keep Vizor open & running.",
-  "@migrationMobileKeepRunning": {
-    "description": "[security] Second line on the mobile migration progress screens telling the user to keep the app open and running so the migration continues."
   },
   "migrationMobileKeystoneConfirmPrepSemantics": "Confirm migration preparation with Keystone",
   "@migrationMobileKeystoneConfirmPrepSemantics": {
@@ -6550,47 +6538,6 @@
   "@migrationMobileOptionsTitleRest": {
     "description": "Title-case heading of the migration options screen when part of the balance has already been migrated and the rest remains."
   },
-  "migrationMobilePartConfirming": "Confirming · {count}/{target}",
-  "@migrationMobilePartConfirming": {
-    "description": "Status of a migration part waiting for network confirmations. {count} is the confirmations so far and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartLabel": "Part {number}",
-  "@migrationMobilePartLabel": {
-    "description": "Label of one migration part (one transaction of the split migration) in the progress list. {number} starts at 1.",
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartProgress": "{part} progress {percent}%",
-  "@migrationMobilePartProgress": {
-    "description": "Screen reader label of a migration part's progress bar. {part} is the part label such as Part 2; {percent} is a whole number.",
-    "placeholders": {
-      "part": {
-        "type": "String"
-      },
-      "percent": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobilePartQueued": "Queued",
-  "@migrationMobilePartQueued": {
-    "description": "Status of a migration part that is waiting for its turn and has no time estimate yet."
-  },
-  "migrationMobilePartsPlaceholder": "Migration parts will appear as transactions are prepared.",
-  "@migrationMobilePartsPlaceholder": {
-    "description": "Placeholder on the mobile migration progress screen while the list of migration parts is empty."
-  },
   "migrationMobilePrepAdvancing": "Preparing the next transactions. Keep Vizor open.",
   "@migrationMobilePrepAdvancing": {
     "description": "[security] Text inside the preparation ring while the next preparation transactions are being made; the app must stay open."
@@ -6642,10 +6589,6 @@
   "migrationMobilePrepSyncingWallet": "Syncing your wallet…",
   "@migrationMobilePrepSyncingWallet": {
     "description": "Text inside the preparation ring while the wallet syncs before preparation continues."
-  },
-  "migrationMobilePreparingBody": "Preparing your balance for migration. This step usually takes 10-20 mins.",
-  "@migrationMobilePreparingBody": {
-    "description": "Subtitle on the mobile migration preparation status screen while the balance is split into parts."
   },
   "migrationMobilePreparingTitle": "Preparing your migration",
   "@migrationMobilePreparingTitle": {
@@ -6753,21 +6696,9 @@
   "@migrationMobileRecovering": {
     "description": "Label of the Recover button while the migration is being rebuilt."
   },
-  "migrationMobileRecoveryRequired": "Migration recovery required.",
-  "@migrationMobileRecoveryRequired": {
-    "description": "First line on the mobile migration progress screen when saved transactions must be rebuilt."
-  },
   "migrationMobileResuming": "Resuming...",
   "@migrationMobileResuming": {
     "description": "Label of the action button on the migration progress screen while a paused migration resumes."
-  },
-  "migrationMobileRetryAutomatically": "Vizor will retry automatically.",
-  "@migrationMobileRetryAutomatically": {
-    "description": "Second line on the mobile migration progress screen saying the app retries on its own."
-  },
-  "migrationMobileSavedTxError": "Two saved transactions couldn't be reopened.",
-  "@migrationMobileSavedTxError": {
-    "description": "Second line on the mobile migration progress screen explaining why recovery is required."
   },
   "migrationMobileScheduleChange": "Change",
   "@migrationMobileScheduleChange": {
@@ -6863,10 +6794,6 @@
   "@migrationMobileScheduleUnavailableBody": {
     "description": "Body of the error state of the migration schedule screen."
   },
-  "migrationMobileSpendableBalance": "Currently spendable balance",
-  "@migrationMobileSpendableBalance": {
-    "description": "Label of the row showing the balance that can be spent right now while a migration is running."
-  },
   "migrationMobileStartErrorFallback": "Try again when you are ready.",
   "@migrationMobileStartErrorFallback": {
     "description": "Body of the error state of the private migration preparation screen when there is no specific error message."
@@ -6891,24 +6818,6 @@
   "@migrationMobileStartReadyBody": {
     "description": "[security] Body explaining that the user will sign the preparation transactions and all migration batches in one Keystone signing step."
   },
-  "migrationMobileStatusNotesCount": "{count} notes",
-  "@migrationMobileStatusNotesCount": {
-    "description": "Muted number of notes (migration parts) after the word Migration in the heading row of the progress screens.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileStatusNotesTitle": "Migration {notes}",
-  "@migrationMobileStatusNotesTitle": {
-    "description": "Heading row above the migration parts. {notes} is the muted note count such as '3 notes' and can be moved anywhere.",
-    "placeholders": {
-      "notes": {
-        "type": "String"
-      }
-    }
-  },
   "migrationMobileSyncingProgress": "Syncing the migration progress.",
   "@migrationMobileSyncingProgress": {
     "description": "Message under the loading indicator while the migration progress is syncing."
@@ -6920,30 +6829,6 @@
   "migrationMobileViewSchedule": "View schedule",
   "@migrationMobileViewSchedule": {
     "description": "Small button and its screen reader label that opens the migration schedule."
-  },
-  "migrationMobileWaitAutoStart": "Migration will start automatically once note split is complete.",
-  "@migrationMobileWaitAutoStart": {
-    "description": "Note under the note split card for software accounts: the migration starts by itself."
-  },
-  "migrationMobileWaitBlocks": "{count}/{target} blocks",
-  "@migrationMobileWaitBlocks": {
-    "description": "Progress of the confirmation wait. {count} is confirmed blocks and {target} the number needed.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "target": {
-        "type": "int"
-      }
-    }
-  },
-  "migrationMobileWaitConfirmation": "Wait for confirmation",
-  "@migrationMobileWaitConfirmation": {
-    "description": "Second step of the note split card: wait for blocks to confirm the split."
-  },
-  "migrationMobileWaitKeystoneAgain": "Another Keystone approval will be needed after these confirmations.",
-  "@migrationMobileWaitKeystoneAgain": {
-    "description": "Note under the note split card for Keystone accounts: another signing on the device is required afterwards."
   },
   "migrationMobileWaitLoopCaption": "Repeat several times,\nwaiting could take 2–10\nhours",
   "@migrationMobileWaitLoopCaption": {
@@ -6972,23 +6857,6 @@
     "placeholders": {
       "highlight": {
         "type": "String"
-      }
-    }
-  },
-  "migrationMobileWaitNoteSplit": "Note Split",
-  "@migrationMobileWaitNoteSplit": {
-    "description": "Title-case heading of the card on the preparation screen that shows the note split steps."
-  },
-  "migrationMobileWaitSafeBlock": "Waiting for a safe block to continue.",
-  "@migrationMobileWaitSafeBlock": {
-    "description": "First line on the mobile migration progress screen while the next step waits for a block that is safe to use."
-  },
-  "migrationMobileWaitSplitInto": "Split Notes into {count} Migration Parts",
-  "@migrationMobileWaitSplitInto": {
-    "description": "Title-case first step of the note split card. {count} is the number of migration parts.",
-    "placeholders": {
-      "count": {
-        "type": "int"
       }
     }
   },

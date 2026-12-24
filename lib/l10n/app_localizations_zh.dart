@@ -4535,9 +4535,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileCanLeave => '你可以离开此页面。';
-
-  @override
   String get migrationMobileCompleteBody => '迁移已成功完成，你可以像往常一样使用资金。';
 
   @override
@@ -4584,12 +4581,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobileIntroTitle => 'Zcash 网络升级';
-
-  @override
-  String get migrationMobileKeepOpenUnlocked => '请保持 Vizor 打开且处于解锁状态。';
-
-  @override
-  String get migrationMobileKeepRunning => '但请保持 Vizor 打开并运行。';
 
   @override
   String get migrationMobileKeystoneConfirmPrepSemantics =>
@@ -4792,27 +4783,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileOptionsTitleRest => '如何迁移剩余部分';
 
   @override
-  String migrationMobilePartConfirming(int count, int target) {
-    return '确认中 · $count/$target';
-  }
-
-  @override
-  String migrationMobilePartLabel(int number) {
-    return '第 $number 部分';
-  }
-
-  @override
-  String migrationMobilePartProgress(String part, int percent) {
-    return '$part进度 $percent%';
-  }
-
-  @override
-  String get migrationMobilePartQueued => '排队中';
-
-  @override
-  String get migrationMobilePartsPlaceholder => '随着交易准备就绪，迁移部分将显示在此处。';
-
-  @override
   String get migrationMobilePrepAdvancing => '正在准备下一批交易。请保持 Vizor 打开。';
 
   @override
@@ -4852,9 +4822,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobilePrepSyncingWallet => '正在同步你的钱包…';
-
-  @override
-  String get migrationMobilePreparingBody => '正在为迁移准备你的余额。此步骤通常需要 10-20 分钟。';
 
   @override
   String get migrationMobilePreparingTitle => '正在准备迁移';
@@ -4937,16 +4904,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileRecovering => '正在恢复...';
 
   @override
-  String get migrationMobileRecoveryRequired => '需要恢复迁移。';
-
-  @override
   String get migrationMobileResuming => '正在恢复...';
-
-  @override
-  String get migrationMobileRetryAutomatically => 'Vizor 将自动重试。';
-
-  @override
-  String get migrationMobileSavedTxError => '无法重新打开两笔已保存的交易。';
 
   @override
   String get migrationMobileScheduleChange => '找零';
@@ -5009,9 +4967,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Vizor 无法加载最新时间表。你已保存的迁移状态保持不变。';
 
   @override
-  String get migrationMobileSpendableBalance => '当前可花费余额';
-
-  @override
   String get migrationMobileStartErrorFallback => '方便时请重试。';
 
   @override
@@ -5030,16 +4985,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationMobileStartReadyBody => '继续后，使用 Keystone 一并签署准备交易和迁移批次。';
 
   @override
-  String migrationMobileStatusNotesCount(int count) {
-    return '$count 个票据';
-  }
-
-  @override
-  String migrationMobileStatusNotesTitle(String notes) {
-    return '迁移 $notes';
-  }
-
-  @override
   String get migrationMobileSyncingProgress => '正在同步迁移进度。';
 
   @override
@@ -5047,20 +4992,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get migrationMobileViewSchedule => '查看时间表';
-
-  @override
-  String get migrationMobileWaitAutoStart => '票据拆分完成后，迁移将自动开始。';
-
-  @override
-  String migrationMobileWaitBlocks(int count, int target) {
-    return '$count/$target 个区块';
-  }
-
-  @override
-  String get migrationMobileWaitConfirmation => '等待确认';
-
-  @override
-  String get migrationMobileWaitKeystoneAgain => '这些确认完成后，还需要再次在 Keystone 上批准。';
 
   @override
   String get migrationMobileWaitLoopCaption => '需重复多次，\n等待可能需要 2–10\n小时';
@@ -5079,17 +5010,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String migrationMobileWaitLoopWaitLine(String highlight) {
     return '$highlight签名窗口';
-  }
-
-  @override
-  String get migrationMobileWaitNoteSplit => '票据拆分';
-
-  @override
-  String get migrationMobileWaitSafeBlock => '正在等待安全区块以继续。';
-
-  @override
-  String migrationMobileWaitSplitInto(int count) {
-    return '将票据拆分为 $count 个迁移部分';
   }
 
   @override

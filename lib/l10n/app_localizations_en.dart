@@ -4864,9 +4864,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get migrationMobileCanLeave => 'You can leave this screen.';
-
-  @override
   String get migrationMobileCompleteBody =>
       'Migration completed successfully and you can spend your funds as usual.';
 
@@ -4918,12 +4915,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobileIntroTitle => 'Zcash Network Update';
-
-  @override
-  String get migrationMobileKeepOpenUnlocked => 'Keep Vizor open & unlocked.';
-
-  @override
-  String get migrationMobileKeepRunning => 'But keep Vizor open & running.';
 
   @override
   String get migrationMobileKeystoneConfirmPrepSemantics =>
@@ -5145,28 +5136,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationMobileOptionsTitleRest => 'How to Move the Rest';
 
   @override
-  String migrationMobilePartConfirming(int count, int target) {
-    return 'Confirming · $count/$target';
-  }
-
-  @override
-  String migrationMobilePartLabel(int number) {
-    return 'Part $number';
-  }
-
-  @override
-  String migrationMobilePartProgress(String part, int percent) {
-    return '$part progress $percent%';
-  }
-
-  @override
-  String get migrationMobilePartQueued => 'Queued';
-
-  @override
-  String get migrationMobilePartsPlaceholder =>
-      'Migration parts will appear as transactions are prepared.';
-
-  @override
   String get migrationMobilePrepAdvancing =>
       'Preparing the next transactions. Keep Vizor open.';
 
@@ -5212,10 +5181,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobilePrepSyncingWallet => 'Syncing your wallet…';
-
-  @override
-  String get migrationMobilePreparingBody =>
-      'Preparing your balance for migration. This step usually takes 10-20 mins.';
 
   @override
   String get migrationMobilePreparingTitle => 'Preparing your migration';
@@ -5306,18 +5271,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get migrationMobileRecovering => 'Recovering...';
 
   @override
-  String get migrationMobileRecoveryRequired => 'Migration recovery required.';
-
-  @override
   String get migrationMobileResuming => 'Resuming...';
-
-  @override
-  String get migrationMobileRetryAutomatically =>
-      'Vizor will retry automatically.';
-
-  @override
-  String get migrationMobileSavedTxError =>
-      'Two saved transactions couldn\'t be reopened.';
 
   @override
   String get migrationMobileScheduleChange => 'Change';
@@ -5381,9 +5335,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Vizor couldn\'t load the latest schedule. Your saved migration state is unchanged.';
 
   @override
-  String get migrationMobileSpendableBalance => 'Currently spendable balance';
-
-  @override
   String get migrationMobileStartErrorFallback =>
       'Try again when you are ready.';
 
@@ -5408,16 +5359,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Continue to sign the preparation transactions and migration batches together with Keystone.';
 
   @override
-  String migrationMobileStatusNotesCount(int count) {
-    return '$count notes';
-  }
-
-  @override
-  String migrationMobileStatusNotesTitle(String notes) {
-    return 'Migration $notes';
-  }
-
-  @override
   String get migrationMobileSyncingProgress =>
       'Syncing the migration progress.';
 
@@ -5426,22 +5367,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get migrationMobileViewSchedule => 'View schedule';
-
-  @override
-  String get migrationMobileWaitAutoStart =>
-      'Migration will start automatically once note split is complete.';
-
-  @override
-  String migrationMobileWaitBlocks(int count, int target) {
-    return '$count/$target blocks';
-  }
-
-  @override
-  String get migrationMobileWaitConfirmation => 'Wait for confirmation';
-
-  @override
-  String get migrationMobileWaitKeystoneAgain =>
-      'Another Keystone approval will be needed after these confirmations.';
 
   @override
   String get migrationMobileWaitLoopCaption =>
@@ -5461,18 +5386,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String migrationMobileWaitLoopWaitLine(String highlight) {
     return '$highlight for the window';
-  }
-
-  @override
-  String get migrationMobileWaitNoteSplit => 'Note Split';
-
-  @override
-  String get migrationMobileWaitSafeBlock =>
-      'Waiting for a safe block to continue.';
-
-  @override
-  String migrationMobileWaitSplitInto(int count) {
-    return 'Split Notes into $count Migration Parts';
   }
 
   @override
