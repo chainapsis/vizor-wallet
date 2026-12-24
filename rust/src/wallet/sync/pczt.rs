@@ -2951,7 +2951,13 @@ pub(super) async fn ensure_pczt_submission_unexpired(
     tip_scope: TipRequestScope,
     ledger: bool,
     unmined: &[&Transaction],
-) -> Result<(u64, Option<zcash_client_backend::proto::service::LightdInfo>), PcztSubmissionError> {
+) -> Result<
+    (
+        u64,
+        Option<zcash_client_backend::proto::service::LightdInfo>,
+    ),
+    PcztSubmissionError,
+> {
     let resolved = crate::wallet::sync_engine::resolve_send_network_with_client(
         &mut CompactTxStreamerClient::new(transport.clone()),
         lightwalletd_url,

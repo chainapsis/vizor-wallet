@@ -1540,9 +1540,10 @@ fn plan(
         let (durable, payment, index) = db
             .reserve_legacy_change_for_review(id, |address| {
                 let invalid = || PqTransparentWalletError::InvalidSigningRequest;
-                let payment = payment::propose(
+                let payment = payment::propose_on_branch(
                     &bonsai_network(),
                     height,
+                    branch,
                     &source.selected,
                     &recipient,
                     PaymentAmount::Exact(quote.recipient_value),
@@ -2307,8 +2308,8 @@ async fn execute_in_context(
         }
         // The durable request was already reviewed. A new ID or a shorter
         // expiry needs a new quote, never a rewrite of its signing bytes.
-        let reviewed =
-            Pczt::parse_on_branch(&r.envelope, &r.network, height, payment.branch()).map_err(|_| "Invalid reviewed payment")?;
+        let reviewed = Pczt::parse_on_branch(&r.envelope, &r.network, height, payment.branch())
+            .map_err(|_| "Invalid reviewed payment")?;
         check_reviewed_payment(&reviewed, &payment)?;
         let (signed_pczt, signed_payment) = sign(path, r, &db, index, height, reviewed)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
@@ -2321,10 +2322,12 @@ async fn execute_in_context(
             }
             // Store leg B before leg A counts as signed, so a signed leg A always has it.
             let payment_txid = if let Some(b) = &signed_payment {
-                let txid =
-                    zcash_client_backend::data_api::read_history_transaction(b.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                        .map_err(error)?
-                        .txid();
+                let txid = zcash_client_backend::data_api::read_history_transaction(
+                    b.as_slice(),
+                    zcash_protocol::consensus::BranchId::Nu8,
+                )
+                .map_err(error)?
+                .txid();
                 open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?
                     .execute(
                         "UPDATE ext_vizor_bonsai_payments SET payment_tx=?2,payment_txid=?3 WHERE proposal_id=?1",
@@ -2335,8 +2338,13 @@ async fn execute_in_context(
             } else {
                 None
             };
-            db.store_signed_pq_transparent_payment_on_branch(r.durable_id, payment.branch(), &signed_pczt, &r.funding)
-                .map_err(error)?;
+            db.store_signed_pq_transparent_payment_on_branch(
+                r.durable_id,
+                payment.branch(),
+                &signed_pczt,
+                &r.funding,
+            )
+            .map_err(error)?;
             // Extraction creates a binding signature. Always use the first bytes
             // committed by the SDK, including on this initial network attempt.
             let conn = open_wallet_raw_conn_with_timeout(path, READ_DB_BUSY_TIMEOUT)?;
@@ -2347,9 +2355,11 @@ async fn execute_in_context(
                     |row| row.get(0),
                 )
                 .map_err(error)?;
-            let signed =
-                zcash_client_backend::data_api::read_history_transaction(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
-                    .map_err(error)?;
+            let signed = zcash_client_backend::data_api::read_history_transaction(
+                raw.as_slice(),
+                zcash_protocol::consensus::BranchId::Nu8,
+            )
+            .map_err(error)?;
             // The IDs describe the stored signatures even when neither transaction
             // has reached the network. Only the broadcast count tracks acceptance.
             let txids = match payment_txid {

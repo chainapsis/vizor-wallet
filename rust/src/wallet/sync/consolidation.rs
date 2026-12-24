@@ -2980,7 +2980,7 @@ mod tests {
         let max_err = super::super::send::estimate_send_max(&db_path, net, &acct, &taddr, None).err().unwrap();
         assert!(max_err.message.starts_with("TX_LIMIT_EXCEEDED:actions_required=66:actions_max=64:") && max_err.message.contains(":consolidatable=true "));
         assert!(super::super::send::estimate_fee(&db_path, net, &acct, &taddr, 6_200_000, None).unwrap_err().message.starts_with("TX_LIMIT_EXCEEDED:"));
-        assert!(super::super::send::propose_send(&db_path, net, &acct, "flow-oversized", &taddr, 6_200_000, None).err().unwrap().message.starts_with("TX_LIMIT_EXCEEDED:"));
+        assert!(super::super::send::propose_send(&db_path, net, &acct, "flow-oversized", &taddr, 6_200_000, None, None).err().unwrap().message.starts_with("TX_LIMIT_EXCEEDED:"));
 
         // Hardware proposal locks 16 notes and discards cleanly; stale tip (>= 40 blocks behind) is rejected.
         let prop = propose_consolidation_batch(&db_path, net, &acct, "flow-hw-1", 0, Some(status.target_notes_max)).unwrap();
