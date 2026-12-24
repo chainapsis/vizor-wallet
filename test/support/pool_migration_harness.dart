@@ -53,6 +53,9 @@ class PoolMigrationHarness {
   BigInt? unmovable;
   bool privacyMode = false;
 
+  /// The banner's pulse keeps a test from settling, so motion is off.
+  bool reduceMotion = true;
+
   /// Thrown by the next plan read or proposal.
   Object? reviewError;
   Object? proposeError;
@@ -166,9 +169,10 @@ class PoolMigrationHarness {
         child: MaterialApp.router(
           routerConfig: router,
           localizationsDelegates: appLocalizationsDelegates,
-          // The banner's pulse would keep a test from settling.
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: reduceMotion),
             child: AppTheme(data: AppThemeData.light, child: child!),
           ),
         ),

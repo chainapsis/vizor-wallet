@@ -60,9 +60,7 @@ class MobilePoolMigrationIntroScreen extends ConsumerWidget {
                     height: 50,
                     onPressed: () {
                       unawaited(AppHaptics.action());
-                      // Replaced, not covered: Back from a finished move
-                      // must not find this page again.
-                      context.go(crossing.reviewRoute);
+                      unawaited(context.push(crossing.reviewRoute));
                     },
                     child: Text(l10n.onboardingNext),
                   ),
@@ -152,67 +150,110 @@ class _MobilePoolMigrationReviewScreenState
   }
 
   @override
-  void runEnded() => unawaited(
-    phase == PoolMigrationPhase.sent
-        ? AppHaptics.sendSuccess()
-        : AppHaptics.sendFailure(),
-  );
+  void runEnded() {
+    // The sent page plays its own, with its effect.
+    if (phase != PoolMigrationPhase.sent) unawaited(AppHaptics.sendFailure());
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final review = watchReview(l10n);
     void goHome() => context.go('/home');
-    if (phase == PoolMigrationPhase.sent) {
-      return _MobileIronwoodMigrationBackScope(
-        onFallback: goHome,
-        child: _MobilePoolMigrationArrivalPage(
-          crossing: crossing,
-          amount: review.amount,
-          onDone: goHome,
-        ),
-      );
-    }
+    final sent = phase == PoolMigrationPhase.sent;
     final leave = moving
         ? null
-        : stuck
+        : sent || stuck
         ? goHome
-        : () => context.go(crossing.introRoute);
+        : () => _backToStep(context, crossing.introRoute);
     return _MobileIronwoodMigrationBackScope(
       onFallback: leave,
-      child: _MobileImmediateReviewLayout(
-        amount: review.amount,
-        fee: review.fee,
-        completion: review.completion,
-        tradeoffTitle: l10n.poolMigrationPublicTitle,
-        tradeoff: review.tradeoff,
-        message: review.message,
-        backLabel: stuck ? null : l10n.commonBack,
-        onBack: leave,
-        confirmKey: const ValueKey('pool_migration_confirm'),
-        confirmLabel: switch (review.action) {
-          PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
-          PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
-          PoolMigrationAction.move =>
-            moving
-                ? '${l10n.commonSending}${review.step}'
-                : l10n.migrationReviewStart,
-          PoolMigrationAction.leave => l10n.commonReturnHome,
-        },
-        warns: false,
-        busy: moving,
-        onConfirm: review.onAction,
+      pops: !sent && !stuck,
+      child: MobilePageSwitcher(
+        child: sent
+            ? _MobilePoolMigrationSentPage(
+                key: const ValueKey('pool_migration_submitted'),
+                crossing: crossing,
+                amount: review.amount,
+                onDone: goHome,
+              )
+            : _reviewPage(l10n, review, leave),
       ),
     );
   }
+
+  Widget _reviewPage(
+    AppLocalizations l10n,
+    PoolMigrationReview review,
+    VoidCallback? leave,
+  ) => _MobileImmediateReviewLayout(
+    amount: review.amount,
+    fee: review.fee,
+    completion: review.completion,
+    tradeoffTitle: l10n.poolMigrationPublicTitle,
+    tradeoff: review.tradeoff,
+    message: review.message,
+    backLabel: stuck ? null : l10n.commonBack,
+    onBack: leave,
+    confirmKey: const ValueKey('pool_migration_confirm'),
+    confirmLabel: switch (review.action) {
+      PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
+      PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
+      PoolMigrationAction.move =>
+        moving
+            ? '${l10n.commonSending}${review.step}'
+            : l10n.migrationReviewStart,
+      PoolMigrationAction.leave => l10n.commonReturnHome,
+    },
+    warns: false,
+    busy: moving,
+    onConfirm: review.onAction,
+  );
+}
+
+/// The spinner of the review's button, turning into Send's success effect once
+/// the page has arrived.
+class _MigrationSentBadge extends StatefulWidget {
+  const _MigrationSentBadge();
+
+  @override
+  State<_MigrationSentBadge> createState() => _MigrationSentBadgeState();
+}
+
+class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
+  Timer? _arrival;
+  var _arrived = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _arrival = Timer(MobilePageSwitcher.duration, () {
+      unawaited(AppHaptics.sendSuccess());
+      setState(() => _arrived = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _arrival?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MobileTransactionProgressBadge(
+    phase: _arrived || MediaQuery.disableAnimationsOf(context)
+        ? MobileTransactionProgressPhase.succeeded
+        : MobileTransactionProgressPhase.inProgress,
+  );
 }
 
 /// The move is out.
-class _MobilePoolMigrationArrivalPage extends StatelessWidget {
-  const _MobilePoolMigrationArrivalPage({
+class _MobilePoolMigrationSentPage extends StatelessWidget {
+  const _MobilePoolMigrationSentPage({
     required this.crossing,
     required this.amount,
     required this.onDone,
+    super.key,
   });
 
   final PoolCrossing crossing;
@@ -239,17 +280,10 @@ class _MobilePoolMigrationArrivalPage extends StatelessWidget {
                 kMobileFooterGap,
               ),
               child: Column(
-                key: const ValueKey('pool_migration_submitted'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: AppIcon(
-                      AppIcons.checkCircle,
-                      size: 40,
-                      color: colors.icon.success,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.s),
+                  const Center(child: _MigrationSentBadge()),
+                  const SizedBox(height: AppSpacing.md),
                   Text(
                     l10n.migrationMobileFastSubmittedTitle,
                     textAlign: TextAlign.center,

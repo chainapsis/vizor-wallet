@@ -1371,6 +1371,10 @@ change. The subsections below this list carry the detailed rules.
   A pop during entry reverses that entry without jumping to a slide. A route
   outside it (onboarding, the Gift Card claim) installs
   `MobileScrollEdgeFades(color: window, bottomHeight: AppSpacing.xl)` itself.
+- A step that replaces its page's whole content without a route of its own (a
+  migration that was sent) goes through `MobilePageSwitcher`, which plays the
+  same entrance. Steps a user goes back through are pushed, never `go`ne to:
+  Back then slides out and the edge swipe works.
 - Onboarding steps enter instantly: `_mobileOnboardingPage` uses
   `MobilePageTransition.onboarding`. Back slides out over 400ms (fades under
   Reduce Motion); a back swipe stays opaque and follows the finger, then
