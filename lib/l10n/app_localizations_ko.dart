@@ -601,10 +601,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get activityTitleMigrated => 'Ironwood‍로 마‍이‍그‍레‍이‍션‍됨';
 
   @override
-  String get activityTitleMigrating => '마‍이‍그‍레‍이‍션 중...';
+  String get activityTitleMigrating => 'Ironwood 마‍이‍그‍레‍이‍션 중...';
 
   @override
-  String get activityTitleMigratingVerb => '마‍이‍그‍레‍이‍션 중';
+  String get activityTitleMigratingVerb => 'Ironwood 마‍이‍그‍레‍이‍션 중';
 
   @override
   String get activityTitleMigrationFailed => '마‍이‍그‍레‍이‍션 실‍패';
