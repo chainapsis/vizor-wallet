@@ -965,7 +965,9 @@ while an executed denomination preparation waits for confirmations.
 - Post-send: `refreshAfterSend()` for immediate pending TX display
 - Friendly error messages via `_friendlyError()` pattern matching
 
-**Sapling is closing.** Nothing but a pool migration spends or shows it:
+**Sapling is closing.** Nothing but a pool migration spends or shows it. Read
+[docs/sapling-migration.md](docs/sapling-migration.md) before changing the
+migration, a send's pools or a shown balance:
 
 - Ordinary sends, Max, fees, donations and Gift Cards take their pools from
   `ordinary_send_spend_pools`, which leaves Sapling out. So does a swap deposit
