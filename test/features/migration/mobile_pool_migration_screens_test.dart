@@ -5,12 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
+import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/mobile/mobile_transaction_progress_screen.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
     show MobileSaplingParamsSheet;
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart';
+import 'package:zcash_wallet/src/providers/account_models.dart';
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 
 import '../../support/app_test_fonts.dart';
@@ -271,6 +274,143 @@ void main() {
       harness.router.go(route);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: route);
+    }
+  });
+
+  group('a move out of Orchard', () {
+    const orchard = PoolCrossing.orchardToIronwood;
+
+    setUp(() {
+      rust.harness = harness = PoolMigrationHarness(
+        crossing: orchard,
+        intro: const SizedBox(),
+        review: (broadcast) => MobilePoolMigrationReviewScreen(
+          crossing: orchard,
+          broadcast: broadcast,
+        ),
+      );
+    });
+
+    testWidgets('points to the more private way', (tester) async {
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('Privacy trade-off'), findsOneWidget);
+      expect(
+        find.textContaining('Consider choosing a Private Migration option.'),
+        findsOneWidget,
+      );
+      expect(find.text('Continue anyway'), findsOneWidget);
+      await tester.tap(find.text('Consider another option'));
+      await tester.pumpAndSettle();
+      expect(harness.location, orchard.optionsRoute);
+    });
+
+    testWidgets('keeps the trade-off readable in the dark', (tester) async {
+      harness.theme = AppThemeData.dark;
+      await pump(tester, location: orchard.reviewRoute);
+      final colors = AppThemeData.dark.colors;
+      expect(
+        tester.widget<Text>(find.text('Privacy trade-off')).style?.color,
+        colors.text.inverse,
+      );
+      final card = find.byKey(
+        const ValueKey('mobile_ironwood_fast_privacy_card'),
+      );
+      expect(tester.getSize(card).height, 189);
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(of: card, matching: find.byType(DecoratedBox)),
+          )
+          .decoration;
+      expect((decoration as BoxDecoration).color, colors.background.inverse);
+    });
+
+    testWidgets('masks the amount and keeps the fee in privacy mode', (
+      tester,
+    ) async {
+      harness
+        ..privacyMode = true
+        ..plan = poolMigrationTestPlan([14222504000], crossing: orchard);
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('•••••• ZEC'), findsOneWidget);
+      expect(find.text('0.00004 ZEC'), findsOneWidget);
+      expect(find.textContaining('your •••••• ZEC and timing'), findsOneWidget);
+      expect(find.textContaining('142.2'), findsNothing);
+    });
+
+    testWidgets('shows the exact amount and how long it takes', (tester) async {
+      harness.plan = poolMigrationTestPlan([14222504000], crossing: orchard);
+      await pump(tester, location: orchard.reviewRoute);
+      expect(find.text('142.225 ZEC'), findsOneWidget);
+      expect(find.text('~4 mins'), findsOneWidget);
+    });
+
+    testWidgets('Back returns to the options', (tester) async {
+      await pump(tester, location: orchard.reviewRoute);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(harness.location, orchard.optionsRoute);
+    });
+
+    for (final signer in HardwareSignerKind.values) {
+      final args = SendReviewArgs(
+        proposalId: BigInt.one,
+        sendFlowId: 'flow',
+        proposalAccountUuid: 'account',
+        address: '',
+        addressType: 'unified',
+        amountZatoshi: BigInt.one,
+        feeZatoshi: BigInt.one,
+        needsSaplingParams: false,
+      );
+      Object payload() => switch (signer) {
+        HardwareSignerKind.keystone => KeystoneBroadcastArgs(
+          reviewArgs: args,
+          pcztWithProofs: const [],
+          pcztWithSignatures: const [],
+        ),
+        HardwareSignerKind.ledger => LedgerBroadcastArgs(
+          reviewArgs: args,
+          operationId: 'operation',
+        ),
+      };
+
+      testWidgets('has a ${signer.name} sign each transaction', (tester) async {
+        harness
+          ..signer = signer
+          ..plan = poolMigrationTestPlan([300, 200], crossing: orchard)
+          ..signatures = [payload(), payload()]
+          ..outcomes = [
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+            PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+          ];
+        await pump(tester, location: orchard.reviewRoute);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(harness.signed.map((args) => args.sendFlowId), [
+          'flow-1',
+          'flow-2',
+        ]);
+        expect(harness.payloads, harness.signatures);
+        expect(harness.discarded, isEmpty);
+        expect(find.text('Migration submitted'), findsOneWidget);
+        expect(find.byType(MobileTransactionProgressScreen), findsOneWidget);
+      });
+
+      testWidgets('returns to a new review when ${signer.name} is cancelled', (
+        tester,
+      ) async {
+        harness
+          ..signer = signer
+          ..signatures = [null];
+        await pump(tester, location: orchard.reviewRoute);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(harness.payloads, isEmpty);
+        expect(harness.discarded, [BigInt.one]);
+        expect(harness.reviews, 2);
+        expect(find.text('Review Migration Plan'), findsOneWidget);
+        expect(tester.widget<AppButton>(confirm).onPressed, isNotNull);
+      });
     }
   });
 }

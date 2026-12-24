@@ -1,7 +1,7 @@
 fn prepared_refs_from_denomination_split(
-    direct_refs: &[super::migration::PreparedOrchardNoteRef],
+    direct_refs: &[scheduled::PreparedOrchardNoteRef],
     stages: &[CreatedDenominationStagePczt],
-) -> Vec<super::migration::PreparedOrchardNoteRef> {
+) -> Vec<scheduled::PreparedOrchardNoteRef> {
     let mut prepared_refs = direct_refs.to_vec();
     prepared_refs.extend(stages
         .iter()
@@ -10,9 +10,9 @@ fn prepared_refs_from_denomination_split(
                 .outputs
                 .iter()
                 .filter(|output| {
-                    output.kind == super::migration::DenominationStageOutputKind::Migration
+                    output.kind == scheduled::DenominationStageOutputKind::Migration
                 })
-                .map(|output| super::migration::PreparedOrchardNoteRef {
+                .map(|output| scheduled::PreparedOrchardNoteRef {
                     txid_hex: stage.expected_txid_hex.clone(),
                     output_index: output.output_index,
                     value_zatoshi: output.value_zatoshi,
@@ -34,7 +34,7 @@ fn prepared_refs_from_denomination_split(
 fn signed_denomination_stage_inserts(
     stages: &[CreatedDenominationStagePczt],
     signed_by_id: &HashMap<String, Vec<pczt::roles::signer::SpendAuthSignature>>,
-) -> Result<Vec<super::migration::DenominationStageInsert>, String> {
+) -> Result<Vec<scheduled::DenominationStageInsert>, String> {
     stages
         .iter()
         .enumerate()
@@ -60,7 +60,7 @@ fn signed_denomination_stage_inserts(
                 }
                 Some(extracted.raw_tx)
             };
-            Ok(super::migration::DenominationStageInsert {
+            Ok(scheduled::DenominationStageInsert {
                 stage_index: u32::try_from(stage_index)
                     .map_err(|_| "Denomination stage index overflow".to_string())?,
                 base_pczt: stage.base_pczt.clone(),
@@ -72,9 +72,9 @@ fn signed_denomination_stage_inserts(
                 expiry_height: stage.expiry_height,
                 fee_zatoshi: stage.fee_zatoshi,
                 status: if stage.deferred {
-                    super::migration::DenominationStageStatus::AwaitingInputs
+                    scheduled::DenominationStageStatus::AwaitingInputs
                 } else {
-                    super::migration::DenominationStageStatus::Pending
+                    scheduled::DenominationStageStatus::Pending
                 },
                 inputs: stage.inputs.clone(),
                 outputs: stage.outputs.clone(),
@@ -243,8 +243,8 @@ fn create_padded_orchard_denomination_pczts(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
-    migration_timing_policy: super::migration::MigrationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+    migration_timing_policy: scheduled::MigrationTimingPolicy,
     target_values_zatoshi: Option<&[u64]>,
 ) -> Result<Option<CreatedPaddedDenominationPczts>, String> {
     let mut db = open_wallet_db(db_path, network)?;
@@ -265,7 +265,7 @@ fn create_padded_orchard_denomination_pczts(
     let memo = MemoBytes::empty();
 
     let (target_height, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
+        .get_target_and_anchor_heights(scheduled::trusted_anchor_confirmations())
         .map_err(|e| format!("Failed to read anchor height: {e}"))?
         .ok_or("Wallet must sync before preparing denominations")?;
     let fee_rule = ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height));
@@ -283,7 +283,7 @@ fn create_padded_orchard_denomination_pczts(
         .collect::<Result<Vec<_>, String>>()?;
     let input_refs = orchard_notes
         .iter()
-        .map(|received| super::migration::DenominationStageInputRef {
+        .map(|received| scheduled::DenominationStageInputRef {
             txid_hex: format!("{}", received.txid()),
             output_index: received.output_index() as u32,
             value_zatoshi: u64::from(
@@ -318,19 +318,19 @@ fn create_padded_orchard_denomination_pczts(
             std::iter::empty::<usize>(),
             0,
             0,
-            super::migration::DENOMINATION_SPLIT_ACTIONS,
+            scheduled::DENOMINATION_SPLIT_ACTIONS,
             0,
         )
         .map_err(|e| format!("Failed to estimate padded denomination fee: {e}"))?;
     let padded_plan = match target_values_zatoshi {
-        Some(target_values) => super::migration::plan_padded_denominations_for_targets(
+        Some(target_values) => scheduled::plan_padded_denominations_for_targets(
             &input_values,
             target_values,
             u64::from(split_fee),
             u64::from(migration_fee_estimate),
             MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI,
         )?,
-        None => super::migration::plan_padded_denominations_without_refinement(
+        None => scheduled::plan_padded_denominations_without_refinement(
             &input_values,
             u64::from(split_fee),
             u64::from(migration_fee_estimate),
@@ -343,7 +343,7 @@ fn create_padded_orchard_denomination_pczts(
         .iter()
         .map(|stage| stage.layer_index)
         .collect::<Vec<_>>();
-    let scheduled_heights = super::migration::planned_preparation_scheduled_heights(
+    let scheduled_heights = scheduled::planned_preparation_scheduled_heights(
         network,
         preparation_timing_policy,
         migration_timing_policy,
@@ -355,7 +355,7 @@ fn create_padded_orchard_denomination_pczts(
     let padded_bundle_padding = BundlePadding {
         bundle_required: false,
         pad_to_minimum: Some(
-            u8::try_from(super::migration::DENOMINATION_SPLIT_ACTIONS)
+            u8::try_from(scheduled::DENOMINATION_SPLIT_ACTIONS)
                 .map_err(|_| "Padded denomination action count exceeds u8".to_string())?,
         ),
     };
@@ -381,7 +381,7 @@ fn create_padded_orchard_denomination_pczts(
             .get(direct.input_index)
             .ok_or("Direct migration input reference is out of range")?
             .clone();
-        direct_prepared_refs.push(super::migration::PreparedOrchardNoteRef {
+        direct_prepared_refs.push(scheduled::PreparedOrchardNoteRef {
             txid_hex: prepared_ref.txid_hex.clone(),
             output_index: prepared_ref.output_index,
             value_zatoshi: prepared_ref.value_zatoshi,
@@ -404,14 +404,14 @@ fn create_padded_orchard_denomination_pczts(
             .get(stage_index)
             .ok_or("Migration preparation schedule is missing a stage")?;
         let expiry_height =
-            super::migration::zip318_canonical_migration_expiry_height(&network, scheduled_height)?;
+            scheduled::zip318_canonical_migration_expiry_height(&network, scheduled_height)?;
         let mut stage_notes = Vec::new();
         let mut stage_input_refs = Vec::new();
         let mut root_inputs = Vec::new();
         let mut deferred = false;
         for input in &stage_plan.inputs {
             match input {
-                super::migration::SplitStageInput::Original {
+                scheduled::SplitStageInput::Original {
                     input_index,
                     value_zatoshi,
                 } => {
@@ -430,7 +430,7 @@ fn create_padded_orchard_denomination_pczts(
                     root_inputs.push((*note, witness.clone()));
                     stage_input_refs.push(input_ref.clone());
                 }
-                super::migration::SplitStageInput::Prior {
+                scheduled::SplitStageInput::Prior {
                     stage_index: prior_stage_index,
                     output_index,
                     value_zatoshi,
@@ -445,7 +445,7 @@ fn create_padded_orchard_denomination_pczts(
                         );
                     }
                     stage_notes.push(prior.note);
-                    stage_input_refs.push(super::migration::DenominationStageInputRef {
+                    stage_input_refs.push(scheduled::DenominationStageInputRef {
                         txid_hex: prior.txid_hex.clone(),
                         output_index: prior.output_index,
                         value_zatoshi: prior.value_zatoshi,
@@ -510,11 +510,11 @@ fn create_padded_orchard_denomination_pczts(
             .orchard
             .as_ref()
             .ok_or("Padded denomination PCZT missing Orchard bundle")?;
-        if orchard_bundle.actions().len() != super::migration::DENOMINATION_SPLIT_ACTIONS {
+        if orchard_bundle.actions().len() != scheduled::DENOMINATION_SPLIT_ACTIONS {
             return Err(format!(
                 "Padded denomination stage built {} actions instead of {}",
                 orchard_bundle.actions().len(),
-                super::migration::DENOMINATION_SPLIT_ACTIONS
+                scheduled::DENOMINATION_SPLIT_ACTIONS
             ));
         }
 
@@ -552,14 +552,14 @@ fn create_padded_orchard_denomination_pczts(
             .enumerate()
         {
             let kind = match terminal.kind {
-                super::migration::SplitTerminalKind::Migration => {
-                    super::migration::DenominationStageOutputKind::Migration
+                scheduled::SplitTerminalKind::Migration => {
+                    scheduled::DenominationStageOutputKind::Migration
                 }
-                super::migration::SplitTerminalKind::OrchardChange => {
-                    super::migration::DenominationStageOutputKind::Change
+                scheduled::SplitTerminalKind::OrchardChange => {
+                    scheduled::DenominationStageOutputKind::Change
                 }
-                super::migration::SplitTerminalKind::Continuation => {
-                    super::migration::DenominationStageOutputKind::Continuation
+                scheduled::SplitTerminalKind::Continuation => {
+                    scheduled::DenominationStageOutputKind::Continuation
                 }
             };
             let part_index = terminal
@@ -569,7 +569,7 @@ fn create_padded_orchard_denomination_pczts(
                         .map_err(|_| "Migration denomination part index exceeds u32".to_string())
                 })
                 .transpose()?;
-            stage_output_refs.push(super::migration::DenominationStageOutputRef {
+            stage_output_refs.push(scheduled::DenominationStageOutputRef {
                 output_index: *output_index,
                 value_zatoshi: *value_zatoshi,
                 note_version: 2,
@@ -587,7 +587,7 @@ fn create_padded_orchard_denomination_pczts(
                 predicted.clone(),
             );
             if let Some(part_index) = terminal.part_index {
-                if terminal.kind != super::migration::SplitTerminalKind::Migration {
+                if terminal.kind != scheduled::SplitTerminalKind::Migration {
                     return Err(
                         "Only migration outputs may carry a migration part index".to_string()
                     );

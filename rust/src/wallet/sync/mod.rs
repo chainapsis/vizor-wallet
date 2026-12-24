@@ -28,8 +28,6 @@ pub(crate) mod consolidation;
 pub(crate) mod payment_link;
 pub(crate) use payment_link::{payment_link_resubmit_exclusions, payment_link_spend_evidence};
 pub(crate) mod hardware_authority;
-mod migration;
-mod migration_wallet_ops;
 mod pczt;
 #[cfg(test)]
 pub(crate) use pczt::record_creation_of_fallback_round;
@@ -60,7 +58,7 @@ pub use crate::wallet::addresses::{
 // reachable from anywhere in the crate but not re-exported to
 // downstream consumers, which matches the pre-refactor surface
 // exactly).
-pub(crate) use migration::{
+pub(crate) use pool_migration::scheduled::{
     configure_fast_testnet_migration, delete_account_migration_rows_with_tx,
     denomination_confirmations_required, migration_preparation_snapshot_read_only,
     migration_status, observable_denomination_transaction_ids, proof_retry_height,
@@ -95,20 +93,20 @@ pub(crate) use proposal_locks::recover_previous_process as recover_orphaned_send
 #[cfg(test)]
 pub(crate) use send::await_shieldable_coins;
 pub(crate) use send::estimate_send_max;
+pub(crate) use send::get_orchard_migration_private_plan;
 pub(crate) use send::{
     abandon_orchard_migration, advance_orchard_migration_preparation_for_run,
     complete_orchard_migration_batch_pczt, complete_orchard_migration_denominations_pczt,
-    complete_orchard_migration_immediate_pczt, complete_orchard_migration_single_qr_pczt,
-    create_or_resume_private_migration_draft, discard_all_keystone_migration_requests,
-    discard_keystone_migration_request, discard_keystone_migration_requests_for_account,
-    keystone_migration_proof_status, migrate_orchard_to_ironwood,
-    migrate_orchard_to_ironwood_immediately, orchard_migration_proof_readiness,
+    complete_orchard_migration_single_qr_pczt, create_or_resume_private_migration_draft,
+    discard_all_keystone_migration_requests, discard_keystone_migration_request,
+    discard_keystone_migration_requests_for_account, keystone_migration_proof_status,
+    migrate_orchard_to_ironwood, orchard_migration_proof_readiness,
     orchard_migration_proof_readiness_at_scanned_height,
     orchard_migration_proof_readiness_read_only, prepare_orchard_migration_batch_pczt,
-    prepare_orchard_migration_denominations_pczt, prepare_orchard_migration_immediate_pczt,
-    prepare_orchard_migration_single_qr_pczt, retain_migration_anchor_checkpoints_before_scan,
+    prepare_orchard_migration_denominations_pczt, prepare_orchard_migration_single_qr_pczt,
+    retain_migration_anchor_checkpoints_before_scan,
     retain_prepared_note_anchor_checkpoints_after_scan, retire_unbroadcast_orchard_migration,
-    KeystoneSignedMigrationMessage, OrchardMigrationImmediatePlan,
+    KeystoneSignedMigrationMessage,
 };
 pub use send::{
     broadcast_due_orchard_migration_transactions, broadcast_one_due_orchard_migration_transaction,
@@ -124,7 +122,6 @@ pub(crate) use send::{
     estimate_send_max_for_purpose, estimate_shielded_fee, propose_payment_link_batch,
     propose_send_for_purpose, SendPurpose,
 };
-pub(crate) use send::{get_orchard_migration_immediate_plan, get_orchard_migration_private_plan};
 // Internal-only re-export for `sync_engine::run_sync_impl`'s
 // auto-resubmit pass. Not part of the `wallet::sync` public surface.
 pub(crate) use send::migration_anchor_retention_required;

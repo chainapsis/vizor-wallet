@@ -1024,6 +1024,32 @@ void main() {
     },
   );
 
+  testWidgets('a pool migration makes its own new transaction', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        args: SendReviewArgs(
+          proposalId: BigInt.one,
+          sendFlowId: 'flow',
+          proposalAccountUuid: 'account-1',
+          address: '',
+          addressType: 'unified',
+          amountZatoshi: BigInt.from(100),
+          feeZatoshi: BigInt.one,
+          needsSaplingParams: false,
+          flowKind: SendFlowKind.poolMigration,
+        ),
+        operationService: _FakeOperationService(),
+        signer: (_) async => throw StateError(_hostRejected),
+      ),
+    );
+    await tester.tap(find.text('Open signing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create new transaction'));
+    await tester.pumpAndSettle();
+    expect(find.text('new send'), findsNothing);
+    expect(find.text('Open signing'), findsOneWidget);
+  });
+
   testWidgets(
     'new transaction waits for proposal release before opening send',
     (tester) async {

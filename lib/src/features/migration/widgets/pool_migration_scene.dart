@@ -60,9 +60,9 @@ class PoolMigrationScene extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: aspectRatio,
                   child: _TravellingLight(
-                    path: crossing.scene.light,
+                    path: crossing.scene!.light,
                     child: Image.asset(
-                      crossing.scene.picture,
+                      crossing.scene!.picture,
                       fit: BoxFit.cover,
                       excludeFromSemantics: true,
                     ),

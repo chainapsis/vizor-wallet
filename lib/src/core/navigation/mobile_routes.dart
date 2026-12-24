@@ -32,7 +32,6 @@ import '../../features/migration/screens/ironwood_migration_flow_screen.dart'
     show
         MobileIronwoodMigrationKeystoneCombinedSignEntry,
         MobileIronwoodMigrationKeystoneCombinedSignScreen,
-        MobileIronwoodMigrationKeystoneImmediateSignScreen,
         MobileIronwoodMigrationKeystoneBatchSignScreen,
         MobileIronwoodMigrationKeystoneDenominationSignEntry,
         MobileIronwoodMigrationKeystoneDenominationSignScreen;
@@ -763,7 +762,7 @@ List<RouteBase> _walletRoutes() {
         key: state.pageKey,
         child: MobileIronwoodMigrationFlowScreen(
           step: MobileIronwoodMigrationStep.notifications,
-          previewPrivatePlan: switch (state.extra) {
+          approvedPlan: switch (state.extra) {
             rust_sync.OrchardMigrationPrivatePlan plan => plan,
             _ => null,
           },
@@ -793,7 +792,7 @@ List<RouteBase> _walletRoutes() {
         child: const MobileIronwoodMigrationCompleteScreen(),
       ),
     ),
-    for (final crossing in PoolCrossing.values) ...[
+    for (final crossing in PoolCrossing.introduced)
       GoRoute(
         path: crossing.introRoute,
         pageBuilder: (context, state) => _mobilePage(
@@ -801,6 +800,7 @@ List<RouteBase> _walletRoutes() {
           child: MobilePoolMigrationIntroScreen(crossing: crossing),
         ),
       ),
+    for (final crossing in PoolCrossing.values)
       GoRoute(
         path: crossing.reviewRoute,
         pageBuilder: (context, state) => _mobilePage(
@@ -808,7 +808,6 @@ List<RouteBase> _walletRoutes() {
           child: MobilePoolMigrationReviewScreen(crossing: crossing),
         ),
       ),
-    ],
     GoRoute(
       path: '/migration/private/status',
       pageBuilder: (context, state) {
@@ -890,30 +889,6 @@ List<RouteBase> _walletRoutes() {
       ),
     ),
     GoRoute(
-      path: '/migration/immediate/keystone/sign',
-      redirect: (_, state) =>
-          state.extra is rust_sync.OrchardMigrationImmediatePlan
-          ? null
-          : '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: MobileIronwoodMigrationKeystoneImmediateSignScreen(
-          approvedPlan: state.extra! as rust_sync.OrchardMigrationImmediatePlan,
-        ),
-      ),
-    ),
-    // Immediate migration skips notification setup and opens its review
-    // directly from the production option picker.
-    GoRoute(
-      path: '/migration/fast/review',
-      pageBuilder: (context, state) => _mobilePage(
-        key: state.pageKey,
-        child: const MobileIronwoodMigrationFlowScreen(
-          step: MobileIronwoodMigrationStep.fastReview,
-        ),
-      ),
-    ),
-    GoRoute(
       path: '/about',
       pageBuilder: (context, state) =>
           _mobilePage(key: state.pageKey, child: const MobileAboutScreen()),
@@ -948,7 +923,9 @@ MobilePage<dynamic> _mobilePage({
 String? _redirectUnsupportedPrivateMigration(
   BuildContext context,
   GoRouterState state,
-) => supportsPrivateMobileIronwoodMigration() ? null : '/migration/fast/review';
+) => supportsPrivateMobileIronwoodMigration()
+    ? null
+    : PoolCrossing.orchardToIronwood.reviewRoute;
 
 class _MobileTab {
   const _MobileTab({

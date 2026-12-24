@@ -26,62 +26,6 @@ class IronwoodMigrationKeystoneCombinedSignScreen extends StatelessWidget {
   }
 }
 
-class IronwoodMigrationKeystoneImmediateSignScreen extends StatelessWidget {
-  const IronwoodMigrationKeystoneImmediateSignScreen({
-    required this.approvedPlan,
-    this.previewRequest,
-    this.previewUrParts = const [],
-    this.previewStartScanning = false,
-    super.key,
-  });
-
-  final rust_sync.OrchardMigrationImmediatePlan approvedPlan;
-  final rust_sync.KeystoneMigrationSigningRequest? previewRequest;
-  final List<String> previewUrParts;
-  final bool previewStartScanning;
-
-  @override
-  Widget build(BuildContext context) {
-    return _IronwoodMigrationKeystonePrivateSignScreen(
-      step: _KeystonePrivateSignStep.immediate,
-      approvedSchedule: const [],
-      approvedImmediatePlan: approvedPlan,
-      previewRequest: previewRequest,
-      previewUrParts: previewUrParts,
-      previewStartScanning: previewStartScanning,
-    );
-  }
-}
-
-class MobileIronwoodMigrationKeystoneImmediateSignScreen
-    extends StatelessWidget {
-  const MobileIronwoodMigrationKeystoneImmediateSignScreen({
-    required this.approvedPlan,
-    this.previewRequest,
-    this.previewUrParts = const [],
-    this.previewStartScanning = false,
-    super.key,
-  });
-
-  final rust_sync.OrchardMigrationImmediatePlan approvedPlan;
-  final rust_sync.KeystoneMigrationSigningRequest? previewRequest;
-  final List<String> previewUrParts;
-  final bool previewStartScanning;
-
-  @override
-  Widget build(BuildContext context) {
-    return _IronwoodMigrationKeystonePrivateSignScreen(
-      step: _KeystonePrivateSignStep.immediate,
-      approvedSchedule: const [],
-      approvedImmediatePlan: approvedPlan,
-      mobileLayout: true,
-      previewRequest: previewRequest,
-      previewUrParts: previewUrParts,
-      previewStartScanning: previewStartScanning,
-    );
-  }
-}
-
 class MobileIronwoodMigrationKeystoneCombinedSignScreen
     extends StatelessWidget {
   const MobileIronwoodMigrationKeystoneCombinedSignScreen({
@@ -227,7 +171,6 @@ class _IronwoodMigrationKeystonePrivateSignScreen
   const _IronwoodMigrationKeystonePrivateSignScreen({
     required this.step,
     required this.approvedSchedule,
-    this.approvedImmediatePlan,
     this.mobileLayout = false,
     this.initialRequest,
     this.initialAccountUuid,
@@ -238,7 +181,6 @@ class _IronwoodMigrationKeystonePrivateSignScreen
 
   final _KeystonePrivateSignStep step;
   final List<rust_sync.MigrationScheduledTransfer> approvedSchedule;
-  final rust_sync.OrchardMigrationImmediatePlan? approvedImmediatePlan;
   final bool mobileLayout;
   final rust_sync.KeystoneMigrationSigningRequest? initialRequest;
   final String? initialAccountUuid;
@@ -251,7 +193,7 @@ class _IronwoodMigrationKeystonePrivateSignScreen
       _IronwoodMigrationKeystonePrivateSignScreenState();
 }
 
-enum _KeystonePrivateSignStep { immediate, combined, denominations, batch }
+enum _KeystonePrivateSignStep { combined, denominations, batch }
 
 class MobileIronwoodKeystoneScanHelpBody extends StatelessWidget {
   const MobileIronwoodKeystoneScanHelpBody({
@@ -313,14 +255,12 @@ class MobileIronwoodKeystoneScanHelpBody extends StatelessWidget {
 
 extension _KeystonePrivateSignStepCopy on _KeystonePrivateSignStep {
   String get logName => switch (this) {
-    _KeystonePrivateSignStep.immediate => 'immediate',
     _KeystonePrivateSignStep.combined => 'combined',
     _KeystonePrivateSignStep.denominations => 'denominations',
     _KeystonePrivateSignStep.batch => 'batch',
   };
 
   String toolbarLabel(AppLocalizations l10n) => switch (this) {
-    _KeystonePrivateSignStep.immediate => l10n.migrationBackOptions,
     _KeystonePrivateSignStep.combined => l10n.migrationKeystoneToolbarReview,
     _KeystonePrivateSignStep.denominations =>
       l10n.migrationKeystoneToolbarReview,
@@ -328,30 +268,19 @@ extension _KeystonePrivateSignStepCopy on _KeystonePrivateSignStep {
   };
 
   String get previousRoute => switch (this) {
-    _KeystonePrivateSignStep.immediate => '/migration/immediate/review',
     _KeystonePrivateSignStep.combined => '/migration/private/review',
     _KeystonePrivateSignStep.denominations => '/migration/private/review',
     _KeystonePrivateSignStep.batch => '/migration/private/status',
   };
 
   String previousButtonLabel(AppLocalizations l10n) => switch (this) {
-    _KeystonePrivateSignStep.immediate => l10n.migrationKeystoneBackToReview,
     _KeystonePrivateSignStep.combined => l10n.migrationKeystoneBackToReview,
     _KeystonePrivateSignStep.denominations =>
       l10n.migrationKeystoneBackToReview,
     _KeystonePrivateSignStep.batch => l10n.migrationKeystoneBackToStatus,
   };
 
-  String qrTitle(AppLocalizations l10n) => switch (this) {
-    _KeystonePrivateSignStep.immediate => l10n.migrationKeystoneConfirmTitle,
-    _KeystonePrivateSignStep.combined => l10n.migrationKeystoneSignMigration,
-    _KeystonePrivateSignStep.denominations =>
-      l10n.migrationKeystoneSignPrivateSplit,
-    _KeystonePrivateSignStep.batch => l10n.migrationKeystoneSignBatch,
-  };
-
   String qrBody(AppLocalizations l10n) => switch (this) {
-    _KeystonePrivateSignStep.immediate => l10n.migrationKeystoneQrBodyImmediate,
     _KeystonePrivateSignStep.combined => l10n.migrationKeystoneQrBodyCombined,
     _KeystonePrivateSignStep.denominations => l10n.migrationKeystoneQrBodyRound,
     _KeystonePrivateSignStep.batch => l10n.migrationKeystoneQrBodyRound,
@@ -361,16 +290,8 @@ extension _KeystonePrivateSignStepCopy on _KeystonePrivateSignStep {
     IronwoodMigrationService service, {
     required String accountUuid,
     required List<rust_sync.MigrationScheduledTransfer> approvedSchedule,
-    rust_sync.OrchardMigrationImmediatePlan? approvedImmediatePlan,
   }) {
     return switch (this) {
-      _KeystonePrivateSignStep.immediate =>
-        service.prepareKeystoneImmediateMigrationRequest(
-          accountUuid: accountUuid,
-          approvedPlan:
-              approvedImmediatePlan ??
-              (throw StateError('Immediate migration plan is missing.')),
-        ),
       _KeystonePrivateSignStep.combined =>
         service.prepareKeystoneSingleQrPrivateMigration(
           accountUuid: accountUuid,
@@ -394,12 +315,6 @@ extension _KeystonePrivateSignStepCopy on _KeystonePrivateSignStep {
     required List<rust_sync.MigrationScheduledTransfer> approvedSchedule,
   }) {
     return switch (this) {
-      _KeystonePrivateSignStep.immediate =>
-        service.completeKeystoneImmediateMigrationRequest(
-          accountUuid: accountUuid,
-          requestId: requestId,
-          signedMessages: signedMessages,
-        ),
       _KeystonePrivateSignStep.combined =>
         service.completeKeystoneSingleQrPrivateMigration(
           accountUuid: accountUuid,
@@ -432,7 +347,7 @@ enum _KeystoneDenominationSignStage {
   failed,
 }
 
-// Every step this screen drives — combined, immediate, denomination, batch,
+// Every step this screen drives — combined, denomination, batch,
 // desktop or mobile — is an animated migration QR the device is reading, or a
 // scan of the signed result coming back. The hold covers the whole screen so
 // no card lands between the two halves of a round.
@@ -597,7 +512,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
             _migrationService,
             accountUuid: accountUuid,
             approvedSchedule: widget.approvedSchedule,
-            approvedImmediatePlan: widget.approvedImmediatePlan,
           );
       requestIdToDiscard = request.requestId;
       if (!mounted || epoch != _requestEpoch) {
@@ -966,21 +880,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
         });
         return;
       }
-      if (widget.step == _KeystonePrivateSignStep.immediate &&
-          await _immediateRequestWasConsumed(request.requestId)) {
-        if (!mounted) return;
-        setState(() {
-          _stage = _KeystoneDenominationSignStage.failed;
-          _request = null;
-          _pendingSignedMessages = null;
-          _decoding = false;
-          // Rust drops a request held for the upgrade; say why.
-          _error =
-              networkUpgradeHoldMessage(context.l10n, e) ??
-              context.l10n.migrationKeystoneRequestUnusable;
-        });
-        return;
-      }
       if (!mounted) return;
       setState(() {
         _stage = request.messages.isEmpty
@@ -990,20 +889,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
         _decoding = false;
         _error = ironwoodMigrationKeystoneSigningErrorMessage(context.l10n, e);
       });
-    }
-  }
-
-  Future<bool> _immediateRequestWasConsumed(String requestId) async {
-    try {
-      await _migrationService.keystoneProofStatus(requestId: requestId);
-      return false;
-    } catch (e, st) {
-      if (_keystoneMigrationRequestMissingError(e)) return true;
-      log(
-        'IronwoodMigrationKeystoneSign(${widget.step.logName}): '
-        'failed to determine whether completion consumed the request: $e\n$st',
-      );
-      return false;
     }
   }
 
@@ -1037,7 +922,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
 
   bool _isKeystoneRequestCommitted(rust_sync.MigrationStatus status) {
     return switch (widget.step) {
-      _KeystonePrivateSignStep.immediate => false,
       _KeystonePrivateSignStep.combined => status.activeRunId != null,
       _KeystonePrivateSignStep.denominations => status.activeRunId != null,
       _KeystonePrivateSignStep.batch =>
@@ -1050,24 +934,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
   }
 
   Future<void> _finishCommittedRequest(String accountUuid) async {
-    if (widget.step == _KeystonePrivateSignStep.immediate) {
-      try {
-        await ref.read(syncProvider.notifier).refreshAfterSend();
-      } catch (_) {
-        // The normal sync loop will reconcile an accepted transaction.
-      }
-      if (!mounted) return;
-      _stopProofPolling();
-      _requestCompleted = true;
-      _pendingSignedMessages = null;
-      if (widget.mobileLayout) {
-        // Mobile lands on home, which reads the migration CTA and the
-        // post-migration state directly.
-        _invalidateIronwoodMigrationStatusState(ref);
-      }
-      context.go('/home');
-      return;
-    }
     final coordinator = ref.read(ironwoodMigrationCoordinatorProvider.notifier);
     coordinator.clearChildProofBatchPermit(accountUuid);
     if (widget.step == _KeystonePrivateSignStep.combined ||
@@ -1109,23 +975,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
         'discard error: $e\n$st',
       );
     }
-  }
-
-  Future<void> _retryRequest() async {
-    if (_cancelling) return;
-    final requestId = _request?.requestId;
-    final accountUuid = _accountUuid;
-    setState(() {
-      _stage = _KeystoneDenominationSignStage.preparing;
-      _error = null;
-      _proofStatus = null;
-      _pendingSignedMessages = null;
-    });
-    if (requestId != null && accountUuid != null) {
-      await _discardRequest(accountUuid, requestId);
-    }
-    if (!mounted) return;
-    await _prepareRequest();
   }
 
   Future<bool> _returnToReview({bool navigate = true}) {
@@ -1209,7 +1058,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
       }
     });
     final previousRoute = switch ((widget.mobileLayout, widget.step)) {
-      (true, _KeystonePrivateSignStep.immediate) => '/migration/fast/review',
       (true, _KeystonePrivateSignStep.combined) => '/migration/options',
       (true, _KeystonePrivateSignStep.denominations) =>
         '/migration/private/status',
@@ -1275,9 +1123,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
 
   Widget _buildScreen(BuildContext context) {
     if (widget.mobileLayout) return _buildMobileScreen(context);
-    if (widget.step == _KeystonePrivateSignStep.immediate) {
-      return _buildImmediateDesktopScreen(context);
-    }
 
     return _IronwoodMigrationFrame(
       toolbar: _keystoneDenominationToolbar(
@@ -1308,79 +1153,6 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           ),
         },
       ),
-    );
-  }
-
-  Widget _buildImmediateDesktopScreen(BuildContext context) {
-    final showingScanner =
-        _stage == _KeystoneDenominationSignStage.scanning ||
-        _stage == _KeystoneDenominationSignStage.waitingForProofs ||
-        _stage == _KeystoneDenominationSignStage.completing;
-    final proofFailed = ironwoodMigrationKeystoneProofFailed(_proofStatus);
-    final modalPhase = switch (_stage) {
-      _KeystoneDenominationSignStage.preparing =>
-        KeystoneSigningModalPhase.preparing,
-      _KeystoneDenominationSignStage.showQr when proofFailed =>
-        KeystoneSigningModalPhase.failed,
-      _KeystoneDenominationSignStage.showQr => KeystoneSigningModalPhase.ready,
-      _KeystoneDenominationSignStage.failed => KeystoneSigningModalPhase.failed,
-      _ => null,
-    };
-    final ready =
-        _stage == _KeystoneDenominationSignStage.showQr && !proofFailed;
-    final failed =
-        _stage == _KeystoneDenominationSignStage.failed || proofFailed;
-
-    return _IronwoodMigrationFrame(
-      toolbar: _keystoneDenominationToolbar(
-        label: context.l10n.migrationFlowTitle,
-        onBack: () => unawaited(_returnToReview()),
-      ),
-      disableSidebarActions: true,
-      overlay: modalPhase == null
-          ? null
-          : AppPaneModalOverlay(
-              onDismiss: () => unawaited(_returnToReview()),
-              child: KeystoneSigningModal(
-                key: const ValueKey(
-                  'ironwood_immediate_keystone_signing_modal',
-                ),
-                phase: modalPhase,
-                urParts: _urParts,
-                error: _error,
-                title: context.l10n.migrationKeystoneConfirmTitle,
-                subtitle: context.l10n.commonScanWithYourKeystone,
-                instruction: failed
-                    ? null
-                    : context.l10n.commonKeystoneAfterScan,
-                primaryLabel: failed
-                    ? context.l10n.commonTryAgain
-                    : ready
-                    ? context.l10n.commonGetSignature
-                    : context.l10n.commonPreparing,
-                onPrimary: failed
-                    ? () => unawaited(_retryRequest())
-                    : ready && _urParts.isNotEmpty
-                    ? () {
-                        setState(() {
-                          _stage = _KeystoneDenominationSignStage.scanning;
-                          _error = null;
-                          _decoding = false;
-                        });
-                      }
-                    : null,
-                secondaryLabel: context.l10n.commonCancel,
-                onSecondary: () => unawaited(_returnToReview()),
-              ),
-            ),
-      child: showingScanner
-          ? SizedBox(width: 520, child: _buildScannerContent(context))
-          : IgnorePointer(
-              child: _IronwoodMigrationImmediateReviewContent(
-                data: _fallbackMigrationFlowData(),
-                previewPlan: widget.approvedImmediatePlan,
-              ),
-            ),
     );
   }
 
@@ -1769,9 +1541,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
             const SizedBox(height: AppSpacing.xxs),
           ],
           Text(
-            widget.step == _KeystonePrivateSignStep.immediate
-                ? widget.step.qrTitle(context.l10n)
-                : context.l10n.migrationKeystoneScanRequest,
+            context.l10n.migrationKeystoneScanRequest,
             textAlign: TextAlign.center,
             style: AppTypography.headlineLarge.copyWith(
               color: colors.text.accent,
@@ -1859,11 +1629,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
     final waitingForProofs =
         _stage == _KeystoneDenominationSignStage.waitingForProofs;
     return Padding(
-      padding: EdgeInsets.only(
-        top: widget.step == _KeystonePrivateSignStep.immediate
-            ? 80
-            : AppSpacing.xl,
-      ),
+      padding: EdgeInsets.only(top: AppSpacing.xl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1878,9 +1644,7 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
             const SizedBox(height: AppSpacing.xxs),
           ],
           Text(
-            widget.step == _KeystonePrivateSignStep.immediate
-                ? context.l10n.commonScanQrCode
-                : context.l10n.migrationKeystoneScanSignature,
+            context.l10n.migrationKeystoneScanSignature,
             textAlign: TextAlign.center,
             style: AppTypography.headlineLarge.copyWith(
               color: colors.text.accent,
@@ -1890,26 +1654,20 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
           SizedBox(
             width: 360,
             child: Text(
-              widget.step == _KeystonePrivateSignStep.immediate &&
-                      !completing &&
-                      !waitingForProofs
-                  ? context.l10n.commonPrepareYourKeystoneWallet
-                  : completing
+              completing
                   ? context.l10n.migrationKeystoneApplyingToPlan
                   : waitingForProofs
                   ? context.l10n.migrationKeystoneWaitingForProofsLong
                   : context.l10n.migrationKeystoneScanNewQr,
               textAlign: TextAlign.center,
-              style:
-                  (widget.step == _KeystonePrivateSignStep.immediate
-                          ? AppTypography.bodyMedium
-                          : AppTypography.bodyMediumStrong)
-                      .copyWith(color: colors.text.accent),
+              style: AppTypography.bodyMediumStrong.copyWith(
+                color: colors.text.accent,
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.base),
           if (widget.previewRequest != null)
-            const _ImmediateKeystoneScannerPreviewCard()
+            const _KeystoneScannerPreviewCard()
           else
             KeystoneQrScannerCard(
               expectedUrType: _keystoneMigrationSignBatchResultUrType,
@@ -1980,8 +1738,8 @@ class _IronwoodMigrationKeystonePrivateSignScreenState
   }
 }
 
-class _ImmediateKeystoneScannerPreviewCard extends StatelessWidget {
-  const _ImmediateKeystoneScannerPreviewCard();
+class _KeystoneScannerPreviewCard extends StatelessWidget {
+  const _KeystoneScannerPreviewCard();
 
   @override
   Widget build(BuildContext context) {
@@ -2251,12 +2009,6 @@ bool _keystoneMigrationProofStillPendingError(Object error) {
       (lower.contains('pending') ||
           lower.contains('not ready') ||
           lower.contains('still'));
-}
-
-bool _keystoneMigrationRequestMissingError(Object error) {
-  final lower = error.toString().toLowerCase();
-  return lower.contains('request') &&
-      (lower.contains('not found') || lower.contains('already used'));
 }
 
 @visibleForTesting

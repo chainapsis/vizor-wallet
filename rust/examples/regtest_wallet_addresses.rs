@@ -1,6 +1,11 @@
-use rust_lib_zcash_wallet::api::{sync, wallet};
+use rust_lib_zcash_wallet::{
+    api::{sync, wallet},
+    wallet::{keys, network::WalletNetwork},
+};
+use secrecy::ExposeSecret;
 use serde_json::json;
 use zcash_address::{ConversionError, ToAddress, TryFromAddress, ZcashAddress};
+use zcash_keys::keys::UnifiedSpendingKey;
 use zcash_protocol::consensus::NetworkType;
 
 struct P2pkhBytes([u8; 20]);
@@ -31,6 +36,7 @@ fn main() {
         .unwrap_or(1);
     assert!(address_count > 0, "address count must be positive");
 
+    let sapling_address = sapling_address(&mnemonic);
     let tempdir = tempfile::tempdir().expect("tempdir");
     let db_path = tempdir.path().join("zcash_wallet.db");
     let db_path = db_path.to_str().expect("utf-8 db path").to_string();
@@ -75,8 +81,23 @@ fn main() {
             "unifiedAddresses": unified_addresses,
             "transparentAddress": transparent_address,
             "texAddress": tex_address,
+            "saplingAddress": sapling_address,
         })
     );
+}
+
+/// The app never shows a Sapling address, so derive one from the seed.
+fn sapling_address(mnemonic: &str) -> String {
+    let seed = keys::mnemonic_to_seed(mnemonic).expect("seed");
+    let ufvk = UnifiedSpendingKey::from_seed(
+        &WalletNetwork::Regtest,
+        seed.expose_secret(),
+        zip32::AccountId::ZERO,
+    )
+    .expect("spending key")
+    .to_unified_full_viewing_key();
+    let address = ufvk.sapling().expect("Sapling key").default_address().1;
+    ZcashAddress::from_sapling(NetworkType::Regtest, address.to_bytes()).encode()
 }
 
 fn tex_address_for_transparent(transparent_address: &str) -> String {

@@ -1988,6 +1988,7 @@ final class BackgroundMigrationPreparationManager {
       let tip: UInt64
       switch NativeLightwalletdClient.latestBlockHeight(
         endpoint: manifest.lightwalletdUrl,
+        route: NativeAppVisibility.shared.route,
         cancellation: cancellation
       ) {
       case .success(let height):
@@ -2135,6 +2136,7 @@ final class BackgroundMigrationPreparationManager {
     let privatePreference = BackgroundMigrationPrivateRecovery.isEnabled()
     let first = NativeLightwalletdClient.transaction(
       endpoint: endpoint,
+      route: NativeAppVisibility.shared.route,
       dbPath: dbPath,
       network: network,
       privatePreference: privatePreference,
@@ -2148,6 +2150,7 @@ final class BackgroundMigrationPreparationManager {
     }
     let second = NativeLightwalletdClient.transaction(
       endpoint: endpoint,
+      route: NativeAppVisibility.shared.route,
       dbPath: dbPath,
       network: network,
       privatePreference: privatePreference,

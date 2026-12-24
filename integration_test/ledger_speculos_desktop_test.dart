@@ -21,12 +21,13 @@ import 'package:zcash_wallet/src/features/address_book/providers/address_book_pr
 import 'package:zcash_wallet/src/features/home/widgets/ledger_shield_signing_overlay.dart';
 import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_account_service.dart';
-import 'package:zcash_wallet/src/features/ledger/services/ledger_immediate_migration_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_access_recovery_modal.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_signing_modal.dart';
 import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
+import 'package:zcash_wallet/src/features/migration/services/pool_migration_service.dart';
 import 'package:zcash_wallet/src/features/onboarding/import/import_birthday_estimator.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
@@ -54,13 +55,13 @@ import 'package:zcash_wallet/src/providers/rpc_endpoint_failover_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/providers/zec_price_change_provider.dart';
 import 'package:zcash_wallet/src/rust/api/ledger.dart' as rust_ledger;
+import 'package:zcash_wallet/src/rust/api/pool_migration.dart' as rust_pool;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/api/wallet.dart' as rust_wallet;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
-import 'package:zcash_wallet/src/features/migration/services/ironwood_migration_service.dart';
 import 'package:zcash_wallet/src/features/payment_links/models/vizor_payment_link.dart';
 import 'package:zcash_wallet/src/features/payment_links/screens/payment_links_screen.dart';
 import 'package:zcash_wallet/src/features/payment_links/services/payment_link_recovery_store.dart';
@@ -919,23 +920,45 @@ Future<void> _migrateOrchardImmediately(_Fixture fixture) async {
   await container.read(accountProvider.future);
 
   final plan = await container
-      .read(ironwoodMigrationServiceProvider)
-      .immediatePlan(network: 'main', accountUuid: accountUuid);
-  expect(plan, isNotNull);
+      .read(poolMigrationServiceProvider)
+      .readPlan(accountUuid, PoolCrossing.orchardToIronwood);
+  final batch = plan.batches.single;
+  const sendFlowId = 'ledger-speculos-migration';
+  final proposal = await rust_pool.proposePoolMigrationBatch(
+    dbPath: dbPath,
+    network: 'main',
+    accountUuid: accountUuid,
+    crossing: plan.crossing.id,
+    sendFlowId: sendFlowId,
+    approvedInputZatoshi: batch.inputZatoshi,
+    approvedFeeZatoshi: batch.feeZatoshi,
+  );
+  expect(proposal.needsSaplingParams, isFalse);
+  final pczt = await rust_sync.createPcztFromProposal(
+    dbPath: dbPath,
+    lightwalletdUrl: lightwalletd.url,
+    network: 'main',
+    proposalId: proposal.proposalId,
+    sendFlowId: sendFlowId,
+  );
   final approval = approveNextSpeculosReview(fixture.signingApiUrl);
-  final migration = container
-      .read(ledgerImmediateMigrationServiceProvider)
-      .migrate(
-        accountUuid: accountUuid,
-        approvedPlan: plan!,
-        cancellation: LedgerImmediateMigrationCancellation(),
-        onPhaseChanged: (_) {},
-      );
+  final signing = container.read(ledgerPcztSignerProvider)(
+    accountUuid,
+    await rust_sync.redactPcztForSigner(pcztBytes: pczt),
+  );
   await _chooseUsbForHeadlessSigning(container);
   expect(await approval, isTrue);
-  final result = await migration;
-  expect(result.broadcastedCount, 1);
-  expect(result.migratedZatoshi, plan.migratedZatoshi);
+  final operations = container.read(ledgerSignedOperationServiceProvider);
+  const operationId = 'send:$accountUuid:$sendFlowId';
+  await operations.checkpoint(
+    operationId: operationId,
+    accountUuid: accountUuid,
+    kind: LedgerSignedOperationKind.send,
+    pcztWithProofsBytes: await rust_sync.addProofsToPczt(pcztBytes: pczt),
+    pcztWithSignaturesBytes: await signing,
+  );
+  final result = await operations.broadcast(operationId: operationId);
+  expect(result.status, 'broadcasted', reason: result.message);
   expect(lightwalletd.sendTransactionCount, 1);
 }
 
@@ -2287,6 +2310,8 @@ class _TrackingLedgerSignedOperationService
   }
 }
 
+const _nu6_3ActivationHeight = 3428143;
+
 class _AcceptingLightwalletd extends service_grpc.CompactTxStreamerServiceBase {
   _AcceptingLightwalletd({this.chainHeight = 1});
 
@@ -2315,8 +2340,14 @@ class _AcceptingLightwalletd extends service_grpc.CompactTxStreamerServiceBase {
   Future<service.LightdInfo> getLightdInfo(
     grpc.ServiceCall call,
     service.Empty request,
-  ) async =>
-      service.LightdInfo(chainName: 'main', blockHeight: Int64(chainHeight));
+  ) async => service.LightdInfo(
+    chainName: 'main',
+    blockHeight: Int64(chainHeight),
+    // The send path refuses a server without the branch of its tip.
+    consensusBranchId: chainHeight >= _nu6_3ActivationHeight
+        ? '37a5165b'
+        : '5437f330',
+  );
 
   @override
   Future<service.BlockID> getLatestBlock(

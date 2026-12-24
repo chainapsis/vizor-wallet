@@ -10,8 +10,6 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     as frb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
-import 'package:zcash_wallet/src/features/keystone/widgets/keystone_qr_painter.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/swap_feature_config.dart';
@@ -22,14 +20,12 @@ import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/core/widgets/app_carousel.dart';
 import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/core/zcash/network_upgrade_hold.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/migration/services/ironwood_migration_service.dart';
-import 'package:zcash_wallet/src/features/ledger/ledger_capability.dart';
-import 'package:zcash_wallet/src/features/ledger/services/ledger_immediate_migration_service.dart';
-import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/network_upgrade_window_provider.dart';
 import 'package:zcash_wallet/src/providers/privacy_mode_provider.dart';
@@ -473,9 +469,7 @@ void main() {
     expect(find.widgetWithText(AppButton, 'Start migration'), findsOneWidget);
   });
 
-  testWidgets('immediate selection opens the explicit privacy warning', (
-    tester,
-  ) async {
+  testWidgets('immediate selection opens its review', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1440, 900);
     addTearDown(tester.view.resetPhysicalSize);
@@ -488,9 +482,7 @@ void main() {
     await tester.tap(find.text('Select & review'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(find.text('Privacy trade-off'), findsOneWidget);
-    expect(find.widgetWithText(AppButton, 'Authorise anyway'), findsOneWidget);
+    expect(find.text('immediate-review-route'), findsOneWidget);
   });
 
   testWidgets('offers Immediate migration to Keystone accounts', (
@@ -518,30 +510,19 @@ void main() {
     await tester.tap(find.text('Immediate'));
     await tester.tap(find.text('Select & review'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppButton, 'Authorise anyway'), findsOneWidget);
-    expect(find.text('Privacy trade-off'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(AppButton, 'Authorise anyway'));
-    await tester.pumpAndSettle();
-    expect(find.text('keystone-immediate-sign-route:9990000'), findsOneWidget);
+    expect(find.text('immediate-review-route'), findsOneWidget);
   });
 
-  testWidgets('Ledger offers only Immediate migration and signs with Ledger', (
-    tester,
-  ) async {
+  testWidgets('Ledger offers only Immediate migration', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1440, 900);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final signature = Completer<List<LedgerVotingSignature>>();
     await tester.pumpWidget(
       _migrationOptionsHarness(
         activeAccountIsHardware: true,
         activeHardwareSignerKind: HardwareSignerKind.ledger,
-        ledgerImmediateMigrationService: _ledgerImmediateMigrationService(
-          signature: signature.future,
-        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -558,136 +539,7 @@ void main() {
 
     await tester.tap(find.text('Select & review'));
     await tester.pumpAndSettle();
-    expect(find.text('Review Migration Plan'), findsOneWidget);
-    expect(find.widgetWithText(AppButton, 'Back'), findsOneWidget);
-    expect(
-      find.textContaining(
-        'Private migration is not available for Ledger accounts.',
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.widgetWithText(AppButton, 'Authorise anyway'));
-    await tester.pump();
-
-    expect(
-      find.byKey(const ValueKey('ledger_immediate_migration_signing_overlay')),
-      findsOneWidget,
-    );
-    expect(find.textContaining('keystone-immediate-sign-route'), findsNothing);
-
-    signature.complete(const [
-      LedgerVotingSignature(
-        pool: 0,
-        actionIndex: 0,
-        signature: _ledgerMigrationSignature,
-      ),
-    ]);
-    await tester.pumpAndSettle();
-    expect(find.text('home'), findsOneWidget);
-  });
-
-  testWidgets('Ledger Immediate migration asks an older app for an update', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1440, 900);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final discarded = <String>[];
-    await tester.pumpWidget(
-      _migrationOptionsHarness(
-        activeAccountIsHardware: true,
-        activeHardwareSignerKind: HardwareSignerKind.ledger,
-        ledgerImmediateMigrationService: _ledgerImmediateMigrationService(
-          signature: Future.value(const [
-            LedgerVotingSignature(
-              pool: 0,
-              actionIndex: 0,
-              signature: _ledgerMigrationSignature,
-            ),
-          ]),
-          firstSigningError: StateError(ledgerAppUpdateRequiredError),
-          discardedRequests: discarded,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Select & review'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(AppButton, 'Authorise anyway'));
-    await tester.pumpAndSettle();
-
-    expect(find.text(testL10n.ledgerAppUpdateRequiredTitle), findsOneWidget);
-    expect(find.text(ledgerAppUpdateRequiredError), findsOneWidget);
-    expect(discarded, ['ledger-immediate-request']);
-
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
-    expect(find.text('home'), findsOneWidget);
-  });
-
-  testWidgets('Immediate review reports an unavailable plan', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1440, 900);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    await tester.pumpWidget(
-      _migrationOptionsHarness(
-        initialLocation: '/migration/immediate/review',
-        useImmediatePreview: false,
-        migrationService: _immediatePlanService(() async => null),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text(
-        'No spendable Orchard balance is available for Immediate migration.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.widgetWithText(AppButton, 'Unavailable'), findsOneWidget);
-  });
-
-  testWidgets('Immediate review retries a failed plan calculation', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1440, 900);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    var callCount = 0;
-    var failPlan = true;
-    await tester.pumpWidget(
-      _migrationOptionsHarness(
-        initialLocation: '/migration/immediate/review',
-        useImmediatePreview: false,
-        migrationService: _immediatePlanService(() async {
-          callCount++;
-          if (failPlan) throw Exception('plan failed');
-          return _immediatePlan();
-        }),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text(
-        "Couldn't calculate the Immediate migration plan. Sync and try again.",
-      ),
-      findsOneWidget,
-    );
-    failPlan = false;
-    await tester.tap(find.widgetWithText(AppButton, 'Retry calculation'));
-    await tester.pumpAndSettle();
-
-    expect(callCount, greaterThanOrEqualTo(2));
-    expect(find.widgetWithText(AppButton, 'Authorise anyway'), findsOneWidget);
-    expect(find.text('0.0999 ZEC'), findsOneWidget);
+    expect(find.text('immediate-review-route'), findsOneWidget);
   });
 
   testWidgets('private review keeps analyzing visible for minimum duration', (
@@ -1164,81 +1016,6 @@ void main() {
 
     expect(message, networkUpgradeHoldText(testL10n));
   });
-
-  testWidgets(
-    'desktop immediate migration uses the shared signing QR display',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1440, 900);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appBootstrapProvider.overrideWithValue(
-              _bootstrapFor(activeAccountIsHardware: true),
-            ),
-            syncProvider.overrideWith(
-              () => _FakeSyncNotifier(_syncedSyncState),
-            ),
-            swapFeatureEnabledProvider.overrideWithValue(true),
-            ironwoodHomeMigrationPresentationProvider.overrideWithValue(
-              const IronwoodHomeMigrationCtaState.hidden(),
-            ),
-          ],
-          child: AppTheme(
-            data: AppThemeData.light,
-            child: MaterialApp.router(
-              localizationsDelegates: appLocalizationsDelegates,
-              routerConfig: GoRouter(
-                initialLocation: '/migration/immediate/keystone/sign',
-                routes: [
-                  GoRoute(
-                    path: '/migration/immediate/keystone/sign',
-                    builder: (_, _) =>
-                        IronwoodMigrationKeystoneImmediateSignScreen(
-                          approvedPlan: _immediatePlan(),
-                          previewRequest:
-                              rust_sync.KeystoneMigrationSigningRequest(
-                                requestId: 'preview-request',
-                                messages: [
-                                  rust_sync.KeystoneMigrationMessage(
-                                    id: 'preview-transaction',
-                                    redactedPczt: Uint8List.fromList([1]),
-                                    expectedSignatureCount: 1,
-                                  ),
-                                ],
-                                signingBatchLimit: 1,
-                              ),
-                          previewUrParts: const [
-                            'UR:ZCASH-SIGN-BATCH/FIRST',
-                            'UR:ZCASH-SIGN-BATCH/SECOND',
-                          ],
-                        ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      final qr = find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.painter is KeystoneQrPainter,
-      );
-      expect(tester.getSize(qr).width, greaterThan(264));
-      QrImage frame() =>
-          // ignore: invalid_use_of_protected_member
-          (tester.widget<CustomPaint>(qr).painter! as KeystoneQrPainter).frame;
-      final first = frame();
-      await tester.pump(const Duration(milliseconds: 199));
-      expect(frame(), same(first));
-      await tester.pump(const Duration(milliseconds: 1));
-      expect(frame(), isNot(same(first)));
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 
   testWidgets(
     'desktop Keystone scanner back returns to the current request QR',
@@ -4317,8 +4094,6 @@ void main() {
       ],
     );
     var stopCount = 0;
-    var stopped = false;
-    var planRequestCount = 0;
     await tester.pumpWidget(
       _migrationEntryHarness(
         ctaState: IronwoodHomeMigrationCtaState.resume(
@@ -4327,17 +4102,10 @@ void main() {
           status: status,
         ),
         initialLocation: '/migration/private/schedule',
-        realImmediateReviewRoute: true,
-        migrationService: _immediatePlanService(() async {
-          expect(stopped, isTrue);
-          planRequestCount += 1;
-          return _immediatePlan();
-        }),
         onStop: ({required accountUuid, required runId}) async {
           expect(accountUuid, 'account-1');
           expect(runId, 'run-1');
           stopCount += 1;
-          stopped = true;
         },
       ),
     );
@@ -4396,12 +4164,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(stopCount, 1);
-    expect(planRequestCount, 1);
-    expect(
-      find.byKey(const ValueKey('ironwood_migration_immediate_review_screen')),
-      findsOneWidget,
-    );
-    expect(find.text('0.0999 ZEC'), findsOneWidget);
+    expect(find.text('immediate-review-route'), findsOneWidget);
   });
 
   testWidgets(
@@ -4634,7 +4397,6 @@ void main() {
           _migrationPart(0, 10_000_000, rust_sync.MigrationPartState.scheduled),
         ],
       );
-      var planRequestCount = 0;
       await tester.pumpWidget(
         _migrationEntryHarness(
           ctaState: IronwoodHomeMigrationCtaState.resume(
@@ -4643,11 +4405,6 @@ void main() {
             status: status,
           ),
           initialLocation: '/migration/private/schedule',
-          realImmediateReviewRoute: true,
-          migrationService: _immediatePlanService(() async {
-            planRequestCount += 1;
-            return _immediatePlan();
-          }),
           onStop: ({required accountUuid, required runId}) async {
             throw StateError('stop failed');
           },
@@ -4672,7 +4429,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(planRequestCount, 0);
       expect(
         find.byKey(const ValueKey('ironwood_migration_manage_modal')),
         findsOneWidget,
@@ -4681,12 +4437,7 @@ void main() {
         find.text('The migration could not be updated. Please try again.'),
         findsOneWidget,
       );
-      expect(
-        find.byKey(
-          const ValueKey('ironwood_migration_immediate_review_screen'),
-        ),
-        findsNothing,
-      );
+      expect(find.text('immediate-review-route'), findsNothing);
     },
   );
 
@@ -5803,7 +5554,7 @@ void main() {
       _expectNoDoubledDenomination();
     });
 
-    testWidgets('reviews mask the amount to migrate but keep the fee', (
+    testWidgets('the private review masks the amount to migrate', (
       tester,
     ) async {
       useDesktopView(tester);
@@ -5826,29 +5577,6 @@ void main() {
       expect(find.text('Amount to migrate'), findsOneWidget);
       expect(find.text('••••••\nZEC'), findsOneWidget);
       expect(find.textContaining('0.1'), findsNothing);
-      _expectNoDoubledDenomination();
-
-      await remount(
-        tester,
-        _migrationOptionsHarness(
-          initialLocation: '/migration/immediate/review',
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('0.0999 ZEC'), findsOneWidget);
-      expect(find.text('~0.0001 ZEC'), findsOneWidget);
-
-      await remount(
-        tester,
-        _migrationOptionsHarness(
-          initialLocation: '/migration/immediate/review',
-          privacyModeEnabled: true,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(_countOutsideSidebar(find.text('•••••• ZEC')), 1);
-      expect(find.text('0.0999 ZEC'), findsNothing);
-      expect(find.text('~0.0001 ZEC'), findsOneWidget);
       _expectNoDoubledDenomination();
     });
 
@@ -6370,13 +6098,11 @@ Widget _migrationOptionsHarness({
   rust_sync.MigrationStatus? coordinatorStatus,
   Duration analyzingMinimumDuration = Duration.zero,
   bool disableAnimations = true,
-  bool useImmediatePreview = true,
   bool usePrivatePreview = true,
   TextScaler textScaler = TextScaler.noScaling,
   rust_sync.KeystoneMigrationSigningRequest? previewCombinedSigningRequest,
   List<String> previewCombinedSigningUrParts = const [],
   rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan,
-  LedgerImmediateMigrationService? ledgerImmediateMigrationService,
   bool privacyModeEnabled = false,
   IronwoodHomeMigrationCtaState? presentationCta,
   rust_sync.MigrationStatus? statusRoutePreview,
@@ -6425,23 +6151,8 @@ Widget _migrationOptionsHarness({
         ),
       ),
       GoRoute(
-        path: '/migration/immediate/review',
-        builder: (_, _) => IronwoodMigrationFlowScreen(
-          step: IronwoodMigrationFlowStep.immediateReview,
-          previewData: IronwoodMigrationFlowData(
-            amountZatoshi: BigInt.from(10_000_000),
-            accountName: 'Account 1',
-            profilePictureId: kDefaultProfilePictureId,
-          ),
-          previewImmediatePlan: useImmediatePreview ? _immediatePlan() : null,
-        ),
-      ),
-      GoRoute(
-        path: '/migration/immediate/keystone/sign',
-        builder: (_, state) {
-          final plan = state.extra! as rust_sync.OrchardMigrationImmediatePlan;
-          return Text('keystone-immediate-sign-route:${plan.migratedZatoshi}');
-        },
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const Text('immediate-review-route'),
       ),
       GoRoute(
         path: '/migration/private/status',
@@ -6559,10 +6270,6 @@ Widget _migrationOptionsHarness({
       ],
       if (migrationService != null)
         ironwoodMigrationServiceProvider.overrideWithValue(migrationService),
-      if (ledgerImmediateMigrationService != null)
-        ledgerImmediateMigrationServiceProvider.overrideWithValue(
-          ledgerImmediateMigrationService,
-        ),
       if (presentationCta != null)
         ironwoodHomeMigrationPresentationProvider.overrideWithValue(
           presentationCta,
@@ -6969,7 +6676,6 @@ Widget _migrationEntryHarness({
   Future<IronwoodHomeMigrationCtaState>? routeCtaFuture,
   Object? routeError,
   bool realStatusRoute = false,
-  bool realImmediateReviewRoute = false,
   rust_sync.MigrationStatus? routeStatus,
   OrchardMigrationStatusGetter? statusGetter,
   IronwoodMigrationService? migrationService,
@@ -7020,12 +6726,8 @@ Widget _migrationEntryHarness({
         builder: (_, _) => const Text('keystone-batch-sign-route'),
       ),
       GoRoute(
-        path: '/migration/immediate/review',
-        builder: (_, _) => realImmediateReviewRoute
-            ? const IronwoodMigrationFlowScreen(
-                step: IronwoodMigrationFlowStep.immediateReview,
-              )
-            : const Text('immediate-review-route'),
+        path: PoolCrossing.orchardToIronwood.reviewRoute,
+        builder: (_, _) => const Text('immediate-review-route'),
       ),
       GoRoute(path: '/home', builder: (_, _) => const Text('home-route')),
     ],
@@ -7373,153 +7075,6 @@ rust_sync.OrchardMigrationPrivatePlan _privatePlan({
         blocksPerReferenceBlock: 1,
       ),
     ],
-  );
-}
-
-rust_sync.OrchardMigrationImmediatePlan _immediatePlan() {
-  return rust_sync.OrchardMigrationImmediatePlan(
-    totalInputZatoshi: BigInt.from(10_000_000),
-    feeZatoshi: BigInt.from(10_000),
-    migratedZatoshi: BigInt.from(9_990_000),
-    inputNoteCount: 1,
-  );
-}
-
-LedgerImmediateMigrationService _ledgerImmediateMigrationService({
-  required Future<List<LedgerVotingSignature>> signature,
-  Object? firstSigningError,
-  List<String>? discardedRequests,
-}) {
-  var signings = 0;
-  return LedgerImmediateMigrationService(
-    prepare: ({required accountUuid, required approvedPlan}) async {
-      return rust_sync.KeystoneMigrationSigningRequest(
-        requestId: 'ledger-immediate-request',
-        messages: [
-          rust_sync.KeystoneMigrationMessage(
-            id: 'ledger-immediate-message',
-            redactedPczt: Uint8List.fromList([1, 2, 3]),
-            expectedSignatureCount: 1,
-          ),
-        ],
-        signingBatchLimit: 1,
-      );
-    },
-    signPczt: (_, _) async {
-      if (signings++ == 0 && firstSigningError != null) throw firstSigningError;
-      return signature;
-    },
-    loadProofStatus: ({required requestId}) async {
-      return const rust_sync.KeystoneMigrationProofStatus(
-        readyCount: 1,
-        totalCount: 1,
-        isReady: true,
-        isFailed: false,
-      );
-    },
-    complete:
-        ({
-          required accountUuid,
-          required requestId,
-          required signedMessages,
-        }) async {
-          return rust_sync.IronwoodMigrationResult(
-            txids: 'ledger-migration-txid',
-            status: 'broadcasting',
-            broadcastedCount: 1,
-            totalCount: 1,
-            feeZatoshi: BigInt.from(10_000),
-            migratedZatoshi: BigInt.from(9_990_000),
-          );
-        },
-    discard: ({required accountUuid, required requestId}) async {
-      discardedRequests?.add(requestId);
-    },
-  );
-}
-
-const _ledgerMigrationSignature = <int>[
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-  1,
-];
-
-IronwoodMigrationService _immediatePlanService(
-  Future<rust_sync.OrchardMigrationImmediatePlan?> Function() getPlan,
-) {
-  return IronwoodMigrationService(
-    getWalletDbPath: () async => '/tmp/wallet.db',
-    getStatus:
-        ({required dbPath, required network, required accountUuid}) async =>
-            _migrationStatus(),
-    getPrivatePlan:
-        ({required dbPath, required network, required accountUuid}) async =>
-            _privatePlan(),
-    getImmediatePlan:
-        ({required dbPath, required network, required accountUuid}) =>
-            getPlan(),
-    secureStore: AppSecureStore.testing(storage: const FlutterSecureStorage()),
   );
 }
 

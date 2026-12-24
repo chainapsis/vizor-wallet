@@ -17,6 +17,7 @@ if [[ "${#scenarios[@]}" -eq 0 ]]; then
     a_part_that_misses_the_upgrade_returns_its_input_when_the_run_stops
     an_immediate_migration_is_held_at_the_upgrade_and_sent_after_it
     a_missed_immediate_migration_returns_its_inputs_after_the_upgrade
+    a_keystone_account_moves_every_note_in_two_signed_transactions
   )
 fi
 

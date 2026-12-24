@@ -4,58 +4,26 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
   const MobileIronwoodMigrationFlowScreen({
     required this.step,
     this.previewData,
-    this.previewPrivatePlan,
-    this.previewImmediatePlan,
-    this.previewStatus,
-    this.previewParts,
-    this.previewSurface,
+    this.approvedPlan,
     this.privateMigrationSupported,
     super.key,
   });
 
   final MobileIronwoodMigrationStep step;
   final IronwoodMigrationFlowData? previewData;
-  final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
-  final rust_sync.MigrationStatus? previewStatus;
-  final List<MobileIronwoodMigrationPartPresentation>? previewParts;
-  final MobileIronwoodMigrationPreviewSurface? previewSurface;
+  final rust_sync.OrchardMigrationPrivatePlan? approvedPlan;
   final bool? privateMigrationSupported;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final preview = previewData;
-    if (preview != null) {
-      final surface = previewSurface;
-      if (surface != null) {
-        return _MobileIronwoodMigrationPreviewSurface(
-          surface: surface,
-          data: preview,
-        );
-      }
-      return _MobileIronwoodMigrationContent(
-        step: step,
-        data: preview,
-        previewMode: true,
-        previewPrivatePlan: previewPrivatePlan,
-        previewImmediatePlan: previewImmediatePlan,
-        previewParts: previewParts,
-        privateMigrationSupported: privateMigrationSupported,
-        status: previewStatus,
-      );
-    }
-
-    final data = ref.watch(ironwoodMigrationFlowDataProvider);
+    final data = previewData ?? ref.watch(ironwoodMigrationFlowDataProvider);
     if (data == null) return const _MobileMigrationRedirectHome();
     return _MobileIronwoodMigrationContent(
       step: step,
       data: data,
-      previewMode: false,
-      previewPrivatePlan: previewPrivatePlan,
-      previewImmediatePlan: previewImmediatePlan,
-      previewParts: previewParts,
+      previewMode: previewData != null,
+      approvedPlan: approvedPlan,
       privateMigrationSupported: privateMigrationSupported,
-      status: null,
     );
   }
 }
@@ -65,21 +33,15 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
     required this.step,
     required this.data,
     required this.previewMode,
-    required this.previewPrivatePlan,
-    required this.previewImmediatePlan,
-    required this.previewParts,
+    required this.approvedPlan,
     required this.privateMigrationSupported,
-    this.status,
   });
 
   final MobileIronwoodMigrationStep step;
   final IronwoodMigrationFlowData data;
   final bool previewMode;
-  final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
-  final List<MobileIronwoodMigrationPartPresentation>? previewParts;
+  final rust_sync.OrchardMigrationPrivatePlan? approvedPlan;
   final bool? privateMigrationSupported;
-  final rust_sync.MigrationStatus? status;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -98,9 +60,10 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
           MobileIronwoodMigrationStep.notifications => true,
           _ => false,
         }) {
-      return const _MobileMigrationRedirectTo('/migration/fast/review');
+      return _MobileMigrationRedirectTo(
+        PoolCrossing.orchardToIronwood.reviewRoute,
+      );
     }
-    final isHardware = !previewMode && (activeAccount?.isKeystone ?? false);
     return switch (step) {
       MobileIronwoodMigrationStep.intro => _MobileMigrationIntro(
         data: data,
@@ -123,26 +86,7 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
             ),
       ),
       MobileIronwoodMigrationStep.notifications =>
-        _MobileMigrationNotificationPermissionScreen(
-          privatePlan: previewPrivatePlan,
-        ),
-      MobileIronwoodMigrationStep.fastReview => _MobileMigrationFastReview(
-        data: data,
-        privacyModeEnabled: privacyModeEnabled,
-        previewPlan: previewImmediatePlan,
-      ),
-      MobileIronwoodMigrationStep.preparing => _MobileMigrationPreparing(
-        data: data,
-        status: status,
-        previewPlan: previewPrivatePlan,
-        isHardware: isHardware,
-      ),
-      MobileIronwoodMigrationStep.migrating => _MobileMigrationMigrating(
-        data: data,
-        status: status,
-        previewPlan: previewPrivatePlan,
-        previewParts: previewParts,
-      ),
+        _MobileMigrationNotificationPermissionScreen(privatePlan: approvedPlan),
     };
   }
 }
@@ -274,7 +218,7 @@ class MobileIronwoodMigrationPrivateStatusScreen extends ConsumerWidget {
         if (!_hasRenderableMobileMigrationStatus(status)) {
           return const _MobileMigrationLoadingScreen();
         }
-        return _MobileMigrationLiveStatus(
+        return _MobileMigrationStatusView(
           data: data,
           status: status,
           isHardware: isHardware,
@@ -290,7 +234,7 @@ bool _hasRenderableMobileMigrationStatus(rust_sync.MigrationStatus status) {
       status.targetValuesZatoshi.isNotEmpty;
 }
 
-/// Whether the redesigned mobile status screen has a presentation for [phase].
+/// Whether the mobile status screen has a presentation for [phase].
 ///
 /// A `false` here redirects the user home, so the list stays deliberately
 /// over-inclusive: `awaiting_denomination_signature` and `paused` are
@@ -310,25 +254,4 @@ bool _hasMobileMigrationStatusDesign(String phase) {
       phase == kIronwoodMigrationFailedRecoverablePhase ||
       phase == kIronwoodMigrationStoppedByUpgradePhase ||
       phase == kIronwoodMigrationCompletePhase;
-}
-
-class _MobileMigrationLiveStatus extends StatelessWidget {
-  const _MobileMigrationLiveStatus({
-    required this.data,
-    required this.status,
-    required this.isHardware,
-  });
-
-  final IronwoodMigrationFlowData data;
-  final rust_sync.MigrationStatus status;
-  final bool isHardware;
-
-  @override
-  Widget build(BuildContext context) {
-    return _MobileMigrationRedesignedStatus(
-      data: data,
-      status: status,
-      isHardware: isHardware,
-    );
-  }
 }

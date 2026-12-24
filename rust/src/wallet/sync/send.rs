@@ -74,7 +74,7 @@ use zcash_client_backend::{
         DustOutputPolicy, SplitPolicy, TransactionBalance,
     },
     proposal::{Proposal, ProposalError, ShieldedInputs},
-    wallet::{LockOwner, Note, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
+    wallet::{Note, OutputRef, OvkPolicy, ReceivedNote, WalletTransparentOutput},
     zip321::{Payment, TransactionRequest},
 };
 use zcash_client_sqlite::{
@@ -120,15 +120,17 @@ use crate::wallet::{confirmations_policy, payment_link_claim_confirmations_polic
 mod gift_card_input;
 use super::broadcast_notice::BroadcastNotice;
 use super::hardware_authority::{CATCH_UP_POLL, CATCH_UP_WAIT};
-use super::migration::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
-use super::migration_wallet_ops::{
+use super::pool_migration::scheduled;
+use super::pool_migration::wallet_ops::{
     migration_locked_input_policy, select_spendable_orchard_v2_notes,
 };
+use super::pool_migration::PoolCrossing;
 use super::{
     consume_stored_proposal, finish_stored_proposal, open_readonly_conn, open_wallet_db,
     open_wallet_db_for_read, stored_proposal_lock, wallet_target_height, StoredOvkPolicy,
     StoredProposal, WalletDatabase, PROPOSAL_STORE,
 };
+use scheduled::MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI;
 
 /// Selects the confirmation and outgoing viewing key policies for a send.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,107 +354,6 @@ fn shielding_expiry_for_proposal<P: Parameters>(
         .max(send_proposal_lock_expiry(network, min_target_height)))
 }
 
-fn immediate_migration_lock_expiry(
-    network: WalletNetwork,
-    target_height: BlockHeight,
-) -> Result<BlockHeight, String> {
-    super::migration::zip318_canonical_migration_expiry_height(&network, u32::from(target_height))
-        .map(BlockHeight::from_u32)
-}
-
-struct ImmediateMigrationInputLock {
-    db_path: String,
-    network: WalletNetwork,
-    owner: LockOwner,
-    outputs: Vec<OutputRef>,
-    active: bool,
-    retain_on_drop: bool,
-}
-
-impl ImmediateMigrationInputLock {
-    fn new(
-        db_path: &str,
-        network: WalletNetwork,
-        owner: LockOwner,
-        outputs: Vec<OutputRef>,
-    ) -> Self {
-        Self {
-            db_path: db_path.to_string(),
-            network,
-            owner,
-            outputs,
-            active: true,
-            retain_on_drop: false,
-        }
-    }
-
-    fn mark_broadcast_started(&mut self) -> Result<(), String> {
-        super::proposal_locks::mark_retain_until_expiry(&self.db_path, self.owner)?;
-        self.retain_on_drop = true;
-        Ok(())
-    }
-
-    fn release(&mut self) -> Result<(), String> {
-        if !self.active {
-            return Ok(());
-        }
-        // A definite rejection or successful local store makes it safe to
-        // retry release from Drop if this explicit attempt fails.
-        self.retain_on_drop = false;
-        with_wallet_db_write_lock("send.immediate_migration.unlock", || {
-            let mut db = open_wallet_db(&self.db_path, self.network)?;
-            for output in &self.outputs {
-                db.unlock_output(output, self.owner)
-                    .map_err(|e| format!("Unlock Immediate migration input: {e}"))?;
-            }
-            Ok::<(), String>(())
-        })?;
-        super::proposal_locks::remove(&self.db_path, self.owner)?;
-        self.active = false;
-        Ok(())
-    }
-
-    fn retain_until_expiry(&mut self) {
-        if !self.retain_on_drop {
-            // Best effort: the transaction may already be on the network, so
-            // an ambiguity outcome must not surface as a new failure.
-            if let Err(error) =
-                super::proposal_locks::mark_retain_until_expiry(&self.db_path, self.owner)
-            {
-                log::warn!(
-                    "Immediate migration failed to retain its input lock for the \
-                     ambiguous broadcast window: {error}"
-                );
-            }
-        }
-        self.retain_on_drop = true;
-        self.active = false;
-    }
-}
-
-impl Drop for ImmediateMigrationInputLock {
-    fn drop(&mut self) {
-        if self.retain_on_drop {
-            return;
-        }
-        if let Err(error) = self.release() {
-            log::warn!(
-                "Immediate migration failed to release reserved inputs; \
-                 height-based expiry will recover them: {error}"
-            );
-        }
-    }
-}
-
-struct BuiltImmediateMigration {
-    base_pczt: Vec<u8>,
-    target_height: u32,
-    orchard_spend_action_indices: Vec<usize>,
-    fee_zatoshi: u64,
-    migrated_zatoshi: u64,
-    input_lock: ImmediateMigrationInputLock,
-}
-
 #[derive(Clone, Copy)]
 struct MigrationBroadcastPolicy<'a> {
     max_per_step: Option<usize>,
@@ -590,7 +491,7 @@ fn one_due_migration_result(advance: MigrationBroadcastAdvance) -> IronwoodMigra
 }
 
 fn accepted_migration_processing_failure_result(
-    totals_before: &super::migration::PendingMigrationTotals,
+    totals_before: &scheduled::PendingMigrationTotals,
     accepted_txids: Vec<String>,
     error: String,
     fallback_total_count: u32,
@@ -604,7 +505,7 @@ fn accepted_migration_processing_failure_result(
     MigrationBroadcastAdvance {
         result: IronwoodMigrationResult {
             txids: totals_before.txids.join(","),
-            status: super::migration::PHASE_BROADCAST_SCHEDULED.to_string(),
+            status: scheduled::PHASE_BROADCAST_SCHEDULED.to_string(),
             // This operation result represents network acceptance even when
             // the durable row could not yet be updated.
             broadcasted_count: totals_before
@@ -617,14 +518,6 @@ fn accepted_migration_processing_failure_result(
         },
         accepted_txids,
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct OrchardMigrationImmediatePlan {
-    pub total_input_zatoshi: u64,
-    pub fee_zatoshi: u64,
-    pub migrated_zatoshi: u64,
-    pub input_note_count: u32,
 }
 
 impl IronwoodMigrationResult {
@@ -653,8 +546,8 @@ impl IronwoodMigrationResult {
         account_uuid: &str,
         pending_password: &[u8],
         pending_salt_base64: &str,
-    ) -> Result<Option<super::migration::MigrationOutboxBatch>, String> {
-        super::migration::export_scheduled_migration_outbox(
+    ) -> Result<Option<scheduled::MigrationOutboxBatch>, String> {
+        scheduled::export_scheduled_migration_outbox(
             db_path,
             account_uuid,
             network,
@@ -748,7 +641,7 @@ pub(crate) struct OrchardMigrationPrivatePlan {
     /// The latest that height can be, with every preparation delay drawn at
     /// its maximum; the upgrade gate uses it.
     pub latest_proof_ready_height: Option<u32>,
-    pub scheduled_transfers: Vec<super::migration::MigrationScheduleEntry>,
+    pub scheduled_transfers: Vec<scheduled::MigrationScheduleEntry>,
     /// The wallet's next height when the plan was estimated.
     pub target_height: u32,
 }
@@ -807,9 +700,6 @@ static KEYSTONE_MIGRATION_REQUESTS: OnceLock<Mutex<HashMap<String, StoredMigrati
     OnceLock::new();
 static KEYSTONE_SINGLE_QR_MIGRATION_REQUESTS: OnceLock<
     Mutex<HashMap<String, StoredSingleQrMigrationPczt>>,
-> = OnceLock::new();
-static KEYSTONE_IMMEDIATE_MIGRATION_REQUESTS: OnceLock<
-    Mutex<HashMap<String, StoredImmediateMigrationPczt>>,
 > = OnceLock::new();
 
 pub(super) struct RetainAllNotes;
@@ -902,59 +792,22 @@ impl Zip317FeeRule for ConservativeZip317FeeRule {
     }
 }
 
-pub(super) fn canonical_migration_fee_zatoshi(
-    network: WalletNetwork,
-    target_height: u32,
-) -> Result<u64, String> {
-    ConservativeZip317FeeRule::for_target(&network, BlockHeight::from_u32(target_height))
-        .fee_required(
-            &network,
-            BlockHeight::from_u32(target_height),
-            std::iter::empty::<TransparentInputSize>(),
-            std::iter::empty::<usize>(),
-            0,
-            0,
-            MIGRATION_ORCHARD_ACTION_COUNT,
-            MIGRATION_IRONWOOD_ACTION_COUNT,
-        )
-        .map(u64::from)
-        .map_err(|e| format!("Calculate canonical migration fee: {e}"))
-}
-
-/// Prior releases signed the same three-action migration shape at 5,000
-/// zatoshis/action even on NU7. Preserve those signatures; only new construction
-/// must use the current canonical fee. Other fee amounts remain invalid.
-pub(super) fn stored_migration_fee_is_supported(
-    network: WalletNetwork,
-    target_height: u32,
-    fee_zatoshi: u64,
-) -> Result<bool, String> {
-    let canonical = canonical_migration_fee_zatoshi(network, target_height)?;
-    let legacy = (MIGRATION_ORCHARD_ACTION_COUNT + MIGRATION_IRONWOOD_ACTION_COUNT) as u64
-        * crate::wallet::fees::LEGACY_MARGINAL_FEE;
-    Ok(fee_zatoshi == canonical || fee_zatoshi == legacy)
-}
-
 fn pending_migration_policy_rebuild_message(
     db_path: &str,
     network: WalletNetwork,
     run_id: &str,
     chain_tip_height: u32,
 ) -> Result<Option<String>, String> {
+    let source = scheduled::run_crossing(db_path, run_id)?.source_name();
     // Signed parts keep the policy of their own target, even after the tip moves.
-    let stale_fee_count =
-        super::migration::noncanonical_unconfirmed_fee_count(db_path, run_id, network)?;
+    let stale_fee_count = scheduled::noncanonical_unconfirmed_fee_count(db_path, run_id, network)?;
     // Old-branch parts held for an upgrade wait for the stop, even when they
     // already need signatures. Repricing them first would retire the run as a
     // generic fee failure before the scan can report stopped_by_upgrade.
     let stale_fee_count = if stale_fee_count == 0
-        && !super::migration::network_upgrade_holds_broadcasts(
-            db_path,
-            network,
-            run_id,
-            chain_tip_height,
-        )? {
-        super::migration::resigning_parts_with_changed_fee_count(
+        && !scheduled::network_upgrade_holds_broadcasts(db_path, network, run_id, chain_tip_height)?
+    {
+        scheduled::resigning_parts_with_changed_fee_count(
             db_path,
             run_id,
             network,
@@ -965,15 +818,15 @@ fn pending_migration_policy_rebuild_message(
     };
     if stale_fee_count > 0 {
         return Ok(Some(format!(
-            "{stale_fee_count} migration transaction(s) use an outdated canonical fee. Review and approve a fresh schedule for the remaining Orchard balance."
+            "{stale_fee_count} migration transaction(s) use an outdated canonical fee. Review and approve a fresh schedule for the remaining {source} balance."
         )));
     }
 
     let externally_spent =
-        super::migration::scheduled_inputs_spent_by_mined_transactions(db_path, run_id)?;
+        scheduled::scheduled_inputs_spent_by_mined_transactions(db_path, run_id)?;
     if !externally_spent.is_empty() {
         return Ok(Some(format!(
-            "{} scheduled migration input(s) were spent outside this run. Review and approve a revised schedule for the remaining Orchard balance.",
+            "{} scheduled migration input(s) were spent outside this run. Review and approve a revised schedule for the remaining {source} balance.",
             externally_spent.len()
         )));
     }
@@ -1000,8 +853,8 @@ fn retry_store_then_pending_migration_policy_rebuild_message(
         pending_password,
         pending_salt_base64,
     )?;
-    super::migration::reconcile_run_pending_confirmations(db_path, run_id)?;
-    let still_missing = super::migration::broadcasted_pending_txs_missing_local_identity(
+    scheduled::reconcile_run_pending_confirmations(db_path, run_id)?;
+    let still_missing = scheduled::broadcasted_pending_txs_missing_local_identity(
         db_path,
         run_id,
         pending_password,
@@ -1433,9 +1286,9 @@ fn propose_request(
         ),
         _ => None,
     };
-    let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
+    let migration_locks = scheduled::locked_migration_note_refs(db_path, account_uuid)?;
     let orchard_reserved_for_migration =
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
     let limits = super::tx_limits::tx_limits_for_account(db, account_id)?;
     let spend_policy = request.spend_policy(orchard_reserved_for_migration);
     let propose = |transaction_request: TransactionRequest, tx_version: Option<TxVersion>| {
@@ -1537,7 +1390,7 @@ pub(crate) fn estimate_send_max_for_purpose(
     // version: the version (and its fee shape) is decided when the PCZT is
     // created, so the quote stays aligned with what `propose_send` can build.
     let orchard_reserved_for_migration =
-        super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
+        scheduled::migration_reserves_orchard_inputs(db_path, account_uuid, network)?;
     let spend_pools = ordinary_send_spend_pools(orchard_reserved_for_migration);
     let proposal = build_send_max_proposal(
         &mut db,
@@ -1557,7 +1410,7 @@ pub(crate) fn estimate_send_max_for_purpose(
     // hold the quote to the pass-1 proposal that `propose_send` makes for it.
     let proposed_tx_version =
         proposed_tx_version_for_wallet_db(&db, network, "estimating send-max")?;
-    let migration_locks = super::migration::locked_migration_note_refs(db_path, account_uuid)?;
+    let migration_locks = scheduled::locked_migration_note_refs(db_path, account_uuid)?;
     let spend_policy = ordinary_send_spend_policy(orchard_reserved_for_migration);
     realizable_send_max(quote, |amount_zatoshi| {
         let proposed = select_send_proposal(
@@ -1941,7 +1794,10 @@ fn create_shield_transparent_pczt_for_live_context(
         );
         let expiry_height = resolved
             .map(|live| {
-                checked_internal_transfer_expiry(live, BlockHeight::from(proposal.min_target_height()))
+                checked_internal_transfer_expiry(
+                    live,
+                    BlockHeight::from(proposal.min_target_height()),
+                )
             })
             .transpose()?;
         let lock_expiry = expiry_height.unwrap_or_else(|| {
@@ -2356,20 +2212,50 @@ pub(crate) async fn migrate_orchard_to_ironwood(
     seed: SecretVec<u8>,
     pending_password: zeroize::Zeroizing<Vec<u8>>,
     pending_salt_base64: &str,
-    approved_schedule: Vec<super::migration::MigrationScheduleEntry>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+) -> Result<IronwoodMigrationResult, String> {
+    start_or_advance_software_migration(
+        PoolCrossing::OrchardToIronwood,
+        db_path,
+        lightwalletd_url,
+        network,
+        account_uuid,
+        seed,
+        pending_password,
+        pending_salt_base64,
+        approved_schedule,
+        preparation_timing_policy,
+    )
+    .await
+}
+
+/// Starts a scheduled run over `crossing`, or moves the one in progress along.
+#[allow(clippy::too_many_arguments)]
+async fn start_or_advance_software_migration(
+    crossing: PoolCrossing,
+    db_path: &str,
+    lightwalletd_url: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    seed: SecretVec<u8>,
+    pending_password: zeroize::Zeroizing<Vec<u8>>,
+    pending_salt_base64: &str,
+    approved_schedule: Vec<scheduled::MigrationScheduleEntry>,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
 ) -> Result<IronwoodMigrationResult, String> {
     let migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
 
-    let active_run = super::migration::active_migration_run(db_path, account_uuid, network)?;
+    let active_run =
+        scheduled::active_migration_run_over(db_path, account_uuid, network, crossing)?;
     if active_run.is_none()
-        && super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)?
+        && scheduled::migration_recovery_is_pending(db_path, account_uuid, network)?
     {
         return Err("Ironwood migration recovery is still pending".to_string());
     }
     let draft_run = if let Some(run) = active_run {
-        if run.phase == super::migration::PHASE_AWAITING_PREPARATION
-            || run.phase == super::migration::PHASE_AWAITING_DENOMINATION_SIGNATURE
+        if run.phase == scheduled::PHASE_AWAITING_PREPARATION
+            || run.phase == scheduled::PHASE_AWAITING_DENOMINATION_SIGNATURE
         {
             Some(run)
         } else {
@@ -2405,17 +2291,11 @@ pub(crate) async fn migrate_orchard_to_ironwood(
                         )?
                     {
                         drop(seed);
-                        super::migration::retire_run_for_rebuild(
-                            db_path,
-                            network,
-                            &run.run_id,
-                            &message,
-                        )?;
-                        let totals =
-                            super::migration::pending_totals_for_run(db_path, &run.run_id)?;
+                        scheduled::retire_run_for_rebuild(db_path, network, &run.run_id, &message)?;
+                        let totals = scheduled::pending_totals_for_run(db_path, &run.run_id)?;
                         let result = migration_result_from_pending_totals(
                             totals,
-                            super::migration::PHASE_FAILED_TERMINAL,
+                            scheduled::PHASE_FAILED_TERMINAL,
                             Some(message),
                             run.target_values_zatoshi.len() as u32,
                             run.target_values_zatoshi.iter().sum(),
@@ -2423,13 +2303,12 @@ pub(crate) async fn migrate_orchard_to_ironwood(
                         drop(migration_guard);
                         return Ok(result);
                     }
-                    super::migration::mark_expired_pending_parts_for_resign(
+                    scheduled::mark_expired_pending_parts_for_resign(
                         db_path,
                         &run.run_id,
                         chain_tip_height,
                     )?;
-                    let recoveries =
-                        super::migration::pending_parts_needing_resign(db_path, &run.run_id)?;
+                    let recoveries = scheduled::pending_parts_needing_resign(db_path, &run.run_id)?;
                     if recoveries.is_empty() {
                         drop(seed);
                     } else {
@@ -2446,7 +2325,7 @@ pub(crate) async fn migrate_orchard_to_ironwood(
                             pending_salt_base64,
                         )?;
                     }
-                    if super::migration::signed_child_pczt_count(db_path, &run.run_id)? > 0 {
+                    if scheduled::signed_child_pczt_count(db_path, &run.run_id)? > 0 {
                         let finalized = finalize_presigned_migration_children(
                             db_path,
                             network,
@@ -2485,9 +2364,9 @@ pub(crate) async fn migrate_orchard_to_ironwood(
     } else {
         None
     };
-    super::migration::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
+    scheduled::ensure_migration_can_start_at_wallet_tip(db_path, network)?;
     if let Some(run) = &draft_run {
-        super::migration::refresh_draft_schedule_for_upgrade(
+        scheduled::refresh_draft_schedule_for_upgrade(
             db_path,
             &run.run_id,
             network,
@@ -2496,46 +2375,38 @@ pub(crate) async fn migrate_orchard_to_ironwood(
     }
 
     let signing_schedule = match &draft_run {
-        Some(run) => super::migration::approved_schedule_for_run(db_path, &run.run_id)?,
+        Some(run) => scheduled::approved_schedule_for_run(db_path, &run.run_id)?,
         None => approved_schedule.clone(),
     };
     let (preparation_policy_for_build, migration_policy_for_build) = match &draft_run {
         Some(run) => (
-            super::migration::preparation_timing_policy_for_run(db_path, &run.run_id)?,
-            super::migration::timing_policy_for_run(db_path, &run.run_id, network)?,
+            scheduled::preparation_timing_policy_for_run(db_path, &run.run_id)?,
+            scheduled::timing_policy_for_run(db_path, &run.run_id, network)?,
         ),
         None => (
             preparation_timing_policy,
-            super::migration::configured_timing_policy(network),
+            scheduled::configured_timing_policy(network),
         ),
     };
-    ensure_first_part_precedes_upgrade_hold(
-        db_path,
-        network,
-        account_uuid,
-        preparation_policy_for_build,
-        &signing_schedule,
-    )?;
-    let target_values_zatoshi =
-        migration_target_values_for_request(draft_run.as_ref(), Some(&signing_schedule))?;
-    let prepared = with_wallet_db_write_lock("send.migration.create_denominations", move || {
-        prepare_software_migration_run(
+    let prepared = prepare_software_run(
+        crossing,
+        SoftwareRunRequest {
             db_path,
             network,
             account_uuid,
             seed,
-            &signing_schedule,
-            target_values_zatoshi.as_deref(),
-            preparation_policy_for_build,
-            migration_policy_for_build,
-        )
-    })?;
+            draft_run: draft_run.as_ref(),
+            schedule: &signing_schedule,
+            preparation_timing_policy: preparation_policy_for_build,
+            migration_timing_policy: migration_policy_for_build,
+        },
+    )?;
 
     let Some(prepared) = prepared else {
-        return Err(
-            "Create migration denominations failed: insufficient spendable Orchard funds"
-                .to_string(),
-        );
+        return Err(format!(
+            "Create migration denominations failed: insufficient spendable {} funds",
+            crossing.source_name()
+        ));
     };
 
     let PreparedSoftwareMigrationRun {
@@ -2550,7 +2421,7 @@ pub(crate) async fn migrate_orchard_to_ironwood(
         .map_err(|_| "Migration output count exceeds u32".to_string())?;
     let has_denomination_stages = !denomination_stages.is_empty();
     let run_id = if let Some(draft) = draft_run {
-        super::migration::finalize_private_migration_draft(
+        scheduled::finalize_private_migration_draft(
             db_path,
             &draft.run_id,
             account_uuid,
@@ -2564,7 +2435,8 @@ pub(crate) async fn migrate_orchard_to_ironwood(
         )?;
         draft.run_id
     } else {
-        super::migration::create_run_with_staged_denominations_and_signed_children(
+        scheduled::create_run(
+            crossing,
             db_path,
             account_uuid,
             network,
@@ -2637,325 +2509,8 @@ pub(crate) async fn migrate_orchard_to_ironwood(
     ))
 }
 
-fn build_orchard_migration_immediate_pczt(
-    db_path: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-    approved_plan: OrchardMigrationImmediatePlan,
-) -> Result<BuiltImmediateMigration, String> {
-    let (
-        base_pczt,
-        target_height,
-        orchard_spend_action_indices,
-        fee_zatoshi,
-        migrated_zatoshi,
-        input_lock_owner,
-        locked_outputs,
-    ) = with_wallet_db_write_lock("send.immediate_migration.build", || {
-        let mut db = open_wallet_db(db_path, network)?;
-        let account_id = parse_account_uuid(account_uuid)?;
-        let account = db
-            .get_account(account_id)
-            .map_err(|e| format!("{e}"))?
-            .ok_or("Account not found")?;
-        let ufvk = account
-            .ufvk()
-            .ok_or("Account cannot create an Immediate migration")?;
-        let account_derivation = account.source().key_derivation();
-        let orchard_fvk = ufvk
-            .orchard()
-            .cloned()
-            .ok_or("Orchard viewing key not available")?;
-        let recipient = orchard_fvk.address_at(0u32, orchard::keys::Scope::Internal);
-        let internal_ovk = Some(orchard_fvk.to_ovk(orchard::keys::Scope::Internal));
-        let (target_height, anchor_height) = db
-            .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-            .map_err(|e| format!("Failed to read anchor height: {e}"))?
-            .ok_or("Wallet must sync before migrating")?;
-        let signed_target_height = u32::from(BlockHeight::from(target_height));
-        // Held like scheduled parts: sent this close to an upgrade, it could
-        // miss the last old-branch block and keep its inputs spent for weeks.
-        network_upgrade::ensure_migration_can_start(&network, signed_target_height)?;
-        let orchard_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?
-            .into_iter()
-            .map(|note| {
-                db.get_spendable_note(
-                    note.txid(),
-                    ShieldedPool::Orchard,
-                    note.output_index() as u32,
-                    target_height,
-                    LockFilter::Policy(&LockedInputPolicy::Exclude),
-                )
-                .map_err(|e| format!("Revalidate Immediate migration input: {e}"))
-                .map(|spendable| spendable.map(|_| note))
-            })
-            .collect::<Result<Vec<_>, String>>()?
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        let valued_notes = orchard_notes
-            .into_iter()
-            .map(|note| {
-                let value = note
-                    .note_value()
-                    .map(u64::from)
-                    .map_err(|e| format!("{e}"))?;
-                Ok((note, value))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        let plan = immediate_migration_plan_for_values(
-            network,
-            target_height.into(),
-            valued_notes.iter().map(|(_, value)| *value),
-        )?
-        .ok_or("No spendable Orchard notes are available for Immediate migration".to_string())?;
-        if plan != approved_plan {
-            return Err(
-                "Immediate migration plan changed. Review the updated amount and fee.".to_string(),
-            );
-        }
-        let orchard_notes = valued_notes
-            .into_iter()
-            .filter_map(|(note, value)| (value > 0).then_some(note))
-            .collect::<Vec<_>>();
-        if orchard_notes.is_empty() {
-            return Err(
-                "No spendable Orchard notes are available for Immediate migration".to_string(),
-            );
-        }
-        let locked_outputs = orchard_notes
-            .iter()
-            .map(|note| {
-                OutputRef::new(
-                    *note.txid(),
-                    PoolType::Shielded(ShieldedPool::Orchard),
-                    note.output_index() as u32,
-                )
-            })
-            .collect::<Vec<_>>();
-        let (orchard_anchor, orchard_inputs) =
-            migration_orchard_witnesses(&mut db, network, anchor_height, &orchard_notes)?;
-        let fee_rule =
-            ConservativeZip317FeeRule::for_target(&network, BlockHeight::from(target_height));
-        let make_builder = |amount: Zatoshis| {
-            let mut builder = migration_child_builder(
-                network,
-                BlockHeight::from(target_height),
-                BlockHeight::from(target_height),
-                orchard_anchor,
-            )?;
-            for (note, merkle_path) in &orchard_inputs {
-                builder
-                    .add_orchard_spend::<<ConservativeZip317FeeRule as FeeRule>::Error>(
-                        orchard_fvk.clone(),
-                        *note,
-                        merkle_path.clone(),
-                    )
-                    .map_err(|e| format!("Add Immediate Orchard spend failed: {e}"))?;
-            }
-            builder
-                .add_ironwood_output::<<ConservativeZip317FeeRule as FeeRule>::Error>(
-                    internal_ovk.clone(),
-                    recipient,
-                    amount,
-                    MemoBytes::empty(),
-                )
-                .map_err(|e| format!("Add Immediate Ironwood output failed: {e}"))?;
-            Ok::<_, String>(builder)
-        };
-        let minimum = Zatoshis::from_u64(MIN_IRONWOOD_MIGRATION_OUTPUT_ZATOSHI)
-            .map_err(|_| "Bad Immediate migration minimum output")?;
-        let fee = make_builder(minimum)?
-            .get_fee(&fee_rule)
-            .map_err(|e| format!("Estimate Immediate migration fee failed: {e}"))?;
-        if u64::from(fee) != plan.fee_zatoshi {
-            return Err("Immediate migration fee changed while building".to_string());
-        }
-        let amount = Zatoshis::from_u64(plan.migrated_zatoshi)
-            .map_err(|_| "Bad Immediate migration output amount")?;
-        let built = pczt_from_build_result(
-            make_builder(amount)?
-                .build_for_pczt(voting_crypto_deps::rand::rngs::OsRng, &fee_rule)
-                .map_err(|e| format!("Build Immediate migration PCZT failed: {e}"))?,
-            network,
-            account_derivation,
-            orchard_inputs.len(),
-            0,
-        )?;
-        let input_lock_owner = LockOwner::random(&mut voting_crypto_deps::rand::rngs::OsRng);
-        let lock_expiry_height =
-            immediate_migration_lock_expiry(network, BlockHeight::from(target_height))?;
-        // Persist the owner and output references before taking the DB locks,
-        // exactly like ephemeral send-proposal locks. A Keystone Immediate
-        // migration holds this lock across a QR signing session; if the
-        // process dies before completion, the next process must release these
-        // inputs instead of leaving them locked until the ZIP 318 canonical
-        // expiry (weeks away).
-        super::proposal_locks::persist(
-            db_path,
-            input_lock_owner,
-            &locked_outputs,
-            lock_expiry_height,
-        )?;
-        if let Err(error) = db.lock_outputs(&locked_outputs, input_lock_owner, lock_expiry_height) {
-            let cleanup = super::proposal_locks::remove(db_path, input_lock_owner);
-            return Err(match cleanup {
-                Ok(()) => format!("Lock Immediate migration inputs: {error:?}"),
-                Err(cleanup_error) => format!(
-                    "Lock Immediate migration inputs: {error:?}; \
-                     also failed to remove recovery rows: {cleanup_error}"
-                ),
-            });
-        }
-        Ok::<_, String>((
-            built.bytes,
-            signed_target_height,
-            built.orchard_spend_action_indices,
-            plan.fee_zatoshi,
-            plan.migrated_zatoshi,
-            input_lock_owner,
-            locked_outputs,
-        ))
-    })?;
-    Ok(BuiltImmediateMigration {
-        base_pczt,
-        target_height,
-        orchard_spend_action_indices,
-        fee_zatoshi,
-        migrated_zatoshi,
-        input_lock: ImmediateMigrationInputLock::new(
-            db_path,
-            network,
-            input_lock_owner,
-            locked_outputs,
-        ),
-    })
-}
-
-/// Performs the user-selected Immediate migration as one foreground
-/// Orchard-to-Ironwood transaction. Unlike the privacy migration this does
-/// not create denomination stages, a migration run, or scheduled children.
-pub(crate) async fn migrate_orchard_to_ironwood_immediately(
-    db_path: &str,
-    lightwalletd_url: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-    seed: SecretVec<u8>,
-    approved_plan: OrchardMigrationImmediatePlan,
-) -> Result<IronwoodMigrationResult, String> {
-    let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    if super::migration::migration_reserves_orchard_inputs(db_path, account_uuid, network)? {
-        return Err("An Ironwood migration is already in progress for this account".to_string());
-    }
-    let BuiltImmediateMigration {
-        base_pczt,
-        target_height,
-        orchard_spend_action_indices,
-        fee_zatoshi,
-        migrated_zatoshi,
-        mut input_lock,
-    } = build_orchard_migration_immediate_pczt(db_path, network, account_uuid, approved_plan)?;
-    let usk = derive_migration_usk(db_path, network, account_uuid, seed)?;
-    let signed =
-        sign_orchard_migration_pczt_with_usk(&base_pczt, &orchard_spend_action_indices, &usk)?;
-    let sigs = super::pczt::extract_required_compact_sigs_from_signed_pczt(&base_pczt, &signed)?;
-    super::pczt::preflight_orchard_spend_auth_signatures(&base_pczt, &sigs)?;
-    let proofed = super::pczt::add_proofs_to_pczt(&base_pczt, None, None)?;
-    let extracted = super::pczt::apply_sigs_and_extract(&proofed, &sigs, None, None)?;
-    // The build judged the hold at the wallet's tip, which can trail the
-    // server's. Dropping the input lock on refusal releases the inputs.
-    if upgrade_holds_transaction_at_live_tip(db_path, lightwalletd_url, network, target_height)
-        .await?
-    {
-        return Err(network_upgrade::START_HOLD_MESSAGE.to_string());
-    }
-    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(lightwalletd_url)
-        .await
-        .map_err(|e| format!("Connect to lightwalletd for Immediate migration failed: {e}"))?;
-    // From this point a cancelled future or terminated process cannot prove
-    // that lightwalletd rejected the transaction. Persist the conservative
-    // restart policy before starting SendTransaction.
-    input_lock.mark_broadcast_started()?;
-    let response = match crate::wallet::sync_engine::send_transaction_with_status(
-        &mut client,
-        &extracted.raw_tx,
-    )
-    .await
-    {
-        Ok(response) => response,
-        // A gRPC status after SendTransaction starts is ambiguous: the server
-        // may have accepted and relayed the transaction before the response
-        // was lost. Preserve the transaction locally, or retain the generic
-        // input lock when local storage also fails. Only an explicit
-        // SendResponse rejection below is a definite failure.
-        Err(status) => {
-            let storage_message = match decrypt_and_store_migration_tx(
-                db_path,
-                network,
-                &extracted.raw_tx,
-            ) {
-                Ok(()) => {
-                    if let Err(error) = input_lock.release() {
-                        log::warn!(
-                            "Immediate migration stored after ambiguous broadcast but input \
-                             unlock failed: {error}"
-                        );
-                    }
-                    "The transaction was stored locally and will retry automatically during sync."
-                        .to_string()
-                }
-                Err(error) => {
-                    input_lock.retain_until_expiry();
-                    format!("Local tracking also failed: {error}")
-                }
-            };
-            return Ok(IronwoodMigrationResult {
-                txids: extracted.txid.to_string(),
-                status: CreatedBroadcastResult::PENDING_BROADCAST.to_string(),
-                broadcasted_count: 0,
-                total_count: 1,
-                message: Some(format!(
-                    "The Immediate migration broadcast response was unavailable ({status}) and \
-                     may already be on the network. {storage_message}"
-                )),
-                fee_zatoshi,
-                migrated_zatoshi,
-            });
-        }
-    };
-    if let Some(error) = super::broadcast::send_response_rejection_error(&response) {
-        return match input_lock.release() {
-            Ok(()) => Err(error),
-            Err(release_error) => Err(format!(
-                "{error}; additionally failed to release Immediate migration inputs: \
-                 {release_error}"
-            )),
-        };
-    }
-    let storage_error = decrypt_and_store_migration_tx(db_path, network, &extracted.raw_tx).err();
-    if storage_error.is_some() {
-        input_lock.retain_until_expiry();
-    } else if let Err(error) = input_lock.release() {
-        log::warn!("Immediate migration stored but input unlock failed: {error}");
-    }
-
-    Ok(IronwoodMigrationResult {
-        txids: extracted.txid.to_string(),
-        status: super::migration::PHASE_BROADCASTING.to_string(),
-        broadcasted_count: 1,
-        total_count: 1,
-        message: storage_error.map(|error| {
-            format!(
-                "The Immediate migration was accepted, but local tracking failed: {error}. Sync will recover the transaction."
-            )
-        }),
-        fee_zatoshi,
-        migrated_zatoshi,
-    })
-}
-
 fn validate_unbroadcast_migration_recovery_candidates(
-    candidates: &[super::migration::UnbroadcastMigrationRecoveryCandidate],
+    candidates: &[scheduled::UnbroadcastMigrationRecoveryCandidate],
     chain_tip_height: u32,
 ) -> Result<(), String> {
     for candidate in candidates {
@@ -2986,13 +2541,13 @@ pub(crate) async fn retire_unbroadcast_orchard_migration(
     expected_run_id: &str,
 ) -> Result<(), String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    super::migration::backfill_unbroadcast_migration_creation_evidence(
+    scheduled::backfill_unbroadcast_migration_creation_evidence(
         db_path,
         account_uuid,
         network,
         expected_run_id,
     )?;
-    let candidates = super::migration::unbroadcast_migration_recovery_candidates(
+    let candidates = scheduled::unbroadcast_migration_recovery_candidates(
         db_path,
         account_uuid,
         network,
@@ -3048,7 +2603,7 @@ pub(crate) async fn retire_unbroadcast_orchard_migration(
     )
     .await?;
 
-    super::migration::retire_run_for_rebuild(
+    scheduled::retire_run_for_rebuild(
         db_path,
         network,
         expected_run_id,
@@ -3067,7 +2622,7 @@ async fn verify_unbroadcast_migration_txids_absent<P, R>(
     reader: &mut sync_engine::enhancement::status::RoutedStatusReader<P, R>,
     status_db: &super::WalletDatabase,
     gate: &sync_engine::TransparentLookupGate,
-    candidates: &[super::migration::UnbroadcastMigrationRecoveryCandidate],
+    candidates: &[scheduled::UnbroadcastMigrationRecoveryCandidate],
     txids: &[TxId],
     chain_tip_height: u32,
 ) -> Result<(), String>
@@ -3121,7 +2676,7 @@ async fn reconcile_scheduled_migration_txs_before_abandon(
     account_uuid: &str,
     expected_run_id: &str,
     native_attempted_txids: &[String],
-) -> Result<super::migration::StopEvidence, String> {
+) -> Result<scheduled::StopEvidence, String> {
     let mut chain = LightwalletdStopChain {
         url: lightwalletd_url,
         network,
@@ -3145,8 +2700,8 @@ async fn reconcile_migration_stop_candidates(
     account_uuid: &str,
     expected_run_id: &str,
     native_attempted_txids: &[String],
-) -> Result<super::migration::StopEvidence, String> {
-    let candidates = super::migration::scheduled_migration_stop_candidates(
+) -> Result<scheduled::StopEvidence, String> {
+    let candidates = scheduled::scheduled_migration_stop_candidates(
         db_path,
         account_uuid,
         network,
@@ -3158,20 +2713,19 @@ async fn reconcile_migration_stop_candidates(
         .collect::<HashSet<_>>();
     let has_known_or_legacy_attempt = candidates.iter().any(|candidate| {
         native_attempted_txids.contains(&candidate.txid_hex.to_ascii_lowercase())
-            || candidate.attempt_state
-                != super::migration::MigrationBroadcastAttemptState::NotAttempted
+            || candidate.attempt_state != scheduled::MigrationBroadcastAttemptState::NotAttempted
     });
     // The caller has quiesced native work, while ActiveIronwoodMigration
     // excludes foreground work. A durable "never attempted" marker therefore
     // makes an item safe to discard without any network dependency.
     if !has_known_or_legacy_attempt {
-        return Ok(super::migration::StopEvidence::default());
+        return Ok(scheduled::StopEvidence::default());
     }
 
     // Only a legacy row without a durable attempt marker needs the chain tip,
     // to tell whether its broadcast height was reached.
     let needs_chain_tip = candidates.iter().any(|candidate| {
-        candidate.attempt_state == super::migration::MigrationBroadcastAttemptState::UnknownLegacy
+        candidate.attempt_state == scheduled::MigrationBroadcastAttemptState::UnknownLegacy
             && !native_attempted_txids.contains(&candidate.txid_hex.to_ascii_lowercase())
     });
     let chain_tip_height = if needs_chain_tip {
@@ -3191,7 +2745,7 @@ async fn reconcile_migration_stop_candidates(
         })
         .collect::<Vec<_>>();
     if attempted_candidates.is_empty() {
-        return Ok(super::migration::StopEvidence::default());
+        return Ok(scheduled::StopEvidence::default());
     }
 
     // Stop never asks a server about these transaction IDs: they are the
@@ -3201,10 +2755,10 @@ async fn reconcile_migration_stop_candidates(
     // `classify_migration_stop_candidate`.
     let fully_scanned = wallet_fully_scanned_block(db_path, network)?;
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-    let chain_tip_height = super::migration::wallet_chain_tip(&conn)?;
+    let chain_tip_height = scheduled::wallet_chain_tip(&conn)?;
     let mut decisions = Vec::with_capacity(attempted_candidates.len());
     for candidate in attempted_candidates {
-        let holds_inputs = super::migration::stop_candidate_holds_inputs(
+        let holds_inputs = scheduled::stop_candidate_holds_inputs(
             &conn,
             &candidate.txid_hex,
             candidate.expiry_height,
@@ -3237,7 +2791,7 @@ async fn reconcile_migration_stop_candidates(
     // branch the scan never saw. The current chain's hash at the scanned
     // height commits to every block below it. The request names only that
     // height, which sync traffic already reveals.
-    let mut evidence = super::migration::StopEvidence::default();
+    let mut evidence = scheduled::StopEvidence::default();
     if let Some((scanned_height, scanned_hash)) = fully_scanned {
         let discards = decisions
             .iter()
@@ -3259,7 +2813,7 @@ async fn reconcile_migration_stop_candidates(
     evidence.tracked = decisions
         .into_iter()
         .filter(|(_, disposition)| *disposition == MigrationStopDisposition::Tracked)
-        .map(|(candidate, _)| super::migration::TrackedStopTransaction {
+        .map(|(candidate, _)| scheduled::TrackedStopTransaction {
             kind: candidate.kind,
             txid_hex: candidate.txid_hex,
             expiry_height: candidate.expiry_height,
@@ -3337,7 +2891,7 @@ impl MigrationStopChain for LightwalletdStopChain<'_> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum MigrationStopDisposition {
     /// The wallet's records already treat the transaction's inputs as spent
-    /// (see `migration::stop_evidence_holds_inputs`), so abandoning the run
+    /// (see `scheduled::stop_evidence_holds_inputs`), so abandoning the run
     /// cannot release them early. The abandon transaction rechecks this.
     Tracked,
     /// No local record holds the inputs, and the wallet has fully scanned
@@ -3390,15 +2944,15 @@ fn wallet_fully_scanned_block(
 /// `chain_tip_height` is `None` when no legacy row needs it. A legacy row
 /// without a tip is then treated as attempted, which fails closed.
 fn migration_stop_candidate_requires_reconciliation(
-    candidate: &super::migration::MigrationStopCandidate,
+    candidate: &scheduled::MigrationStopCandidate,
     native_attempted: bool,
     chain_tip_height: Option<u32>,
 ) -> bool {
     native_attempted
         || match candidate.attempt_state {
-            super::migration::MigrationBroadcastAttemptState::NotAttempted => false,
-            super::migration::MigrationBroadcastAttemptState::Attempted => true,
-            super::migration::MigrationBroadcastAttemptState::UnknownLegacy => {
+            scheduled::MigrationBroadcastAttemptState::NotAttempted => false,
+            scheduled::MigrationBroadcastAttemptState::Attempted => true,
+            scheduled::MigrationBroadcastAttemptState::UnknownLegacy => {
                 chain_tip_height.is_none_or(|tip| candidate.broadcast_height <= tip)
             }
         }
@@ -3422,7 +2976,7 @@ pub(crate) async fn abandon_orchard_migration(
         native_attempted_txids,
     )
     .await?;
-    super::migration::abandon_run(db_path, account_uuid, network, expected_run_id, &evidence)?;
+    scheduled::abandon_run(db_path, account_uuid, network, expected_run_id, &evidence)?;
     discard_keystone_migration_requests_for_run(account_uuid, network, expected_run_id)
 }
 
@@ -3435,10 +2989,10 @@ async fn prepare_orchard_migration_outbox(
     pending_salt_base64: &str,
 ) -> Result<IronwoodMigrationResult, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let Some(run) = super::migration::active_migration_run(db_path, account_uuid, network)? else {
+    let Some(run) = scheduled::active_migration_run(db_path, account_uuid, network)? else {
         return Ok(IronwoodMigrationResult {
             txids: String::new(),
-            status: super::migration::PHASE_COMPLETE.to_string(),
+            status: scheduled::PHASE_COMPLETE.to_string(),
             broadcasted_count: 0,
             total_count: 0,
             message: None,
@@ -3474,26 +3028,23 @@ async fn prepare_orchard_migration_outbox(
         pending_password,
         pending_salt_base64,
     )? {
-        super::migration::retire_run_for_rebuild(db_path, network, &run.run_id, &message)?;
-        let totals = super::migration::pending_totals_for_run(db_path, &run.run_id)?;
+        scheduled::retire_run_for_rebuild(db_path, network, &run.run_id, &message)?;
+        let totals = scheduled::pending_totals_for_run(db_path, &run.run_id)?;
         return Ok(migration_result_from_pending_totals(
             totals,
-            super::migration::PHASE_FAILED_TERMINAL,
+            scheduled::PHASE_FAILED_TERMINAL,
             Some(message),
             run.target_values_zatoshi.len() as u32,
             run.target_values_zatoshi.iter().sum(),
         ));
     }
-    let expired_count = super::migration::mark_expired_pending_parts_for_resign(
-        db_path,
-        &run.run_id,
-        chain_tip_height,
-    )?;
+    let expired_count =
+        scheduled::mark_expired_pending_parts_for_resign(db_path, &run.run_id, chain_tip_height)?;
     if expired_count > 0 {
-        let totals = super::migration::pending_totals_for_run(db_path, &run.run_id)?;
+        let totals = scheduled::pending_totals_for_run(db_path, &run.run_id)?;
         return Ok(migration_result_from_pending_totals(
             totals,
-            super::migration::PHASE_READY_TO_MIGRATE,
+            scheduled::PHASE_READY_TO_MIGRATE,
             Some(format!(
                 "{expired_count} migration transaction(s) need fresh signatures before outbox export."
             )),
@@ -3502,7 +3053,7 @@ async fn prepare_orchard_migration_outbox(
         ));
     }
 
-    if super::migration::signed_child_pczt_count(db_path, &run.run_id)? > 0
+    if scheduled::signed_child_pczt_count(db_path, &run.run_id)? > 0
         && run_may_finalize_presigned_migration_children(&run)
     {
         finalize_presigned_migration_children(
@@ -3516,9 +3067,9 @@ async fn prepare_orchard_migration_outbox(
         )?;
     }
 
-    let totals = super::migration::pending_totals_for_run(db_path, &run.run_id)?;
-    let status = super::migration::run_phase(db_path, &run.run_id)?;
-    let message = if super::migration::signed_child_pczt_count(db_path, &run.run_id)? > 0 {
+    let totals = scheduled::pending_totals_for_run(db_path, &run.run_id)?;
+    let status = scheduled::run_phase(db_path, &run.run_id)?;
+    let message = if scheduled::signed_child_pczt_count(db_path, &run.run_id)? > 0 {
         "Migration proofs will continue when the next anchor is ready."
     } else if totals.total_count > 0 {
         "Migration transactions are prepared for the Swift outbox."
@@ -3538,11 +3089,11 @@ pub(crate) fn orchard_migration_proof_readiness(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    status: &super::migration::MigrationStatus,
+    status: &scheduled::MigrationStatus,
 ) -> Result<Option<bool>, String> {
     if !matches!(
         status.phase.as_str(),
-        super::migration::PHASE_READY_TO_MIGRATE | super::migration::PHASE_BROADCAST_SCHEDULED
+        scheduled::PHASE_READY_TO_MIGRATE | scheduled::PHASE_BROADCAST_SCHEDULED
     ) || status.signed_child_pczt_count == 0
     {
         return Ok(None);
@@ -3551,7 +3102,7 @@ pub(crate) fn orchard_migration_proof_readiness(
         .active_run_id
         .as_deref()
         .ok_or("Signed migration proof status has no active run")?;
-    let Some(next_proof_height) = super::migration::proof_retry_height(db_path, run_id)? else {
+    let Some(next_proof_height) = scheduled::proof_retry_height(db_path, run_id)? else {
         return Ok(Some(false));
     };
     let scanned_height = current_migration_scanned_height(db_path, network)?;
@@ -3571,12 +3122,12 @@ pub(crate) fn orchard_migration_proof_readiness_at_scanned_height(
     db_path: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    status: &super::migration::MigrationStatus,
+    status: &scheduled::MigrationStatus,
     scanned_height: u32,
 ) -> Result<Option<bool>, String> {
     if !matches!(
         status.phase.as_str(),
-        super::migration::PHASE_READY_TO_MIGRATE | super::migration::PHASE_BROADCAST_SCHEDULED
+        scheduled::PHASE_READY_TO_MIGRATE | scheduled::PHASE_BROADCAST_SCHEDULED
     ) || status.signed_child_pczt_count == 0
     {
         return Ok(None);
@@ -3585,24 +3136,25 @@ pub(crate) fn orchard_migration_proof_readiness_at_scanned_height(
         .active_run_id
         .as_deref()
         .ok_or("Signed migration proof status has no active run")?;
-    let Some(next_proof_height) = super::migration::proof_retry_height(db_path, run_id)? else {
+    let Some(next_proof_height) = scheduled::proof_retry_height(db_path, run_id)? else {
         return Ok(Some(false));
     };
     if next_proof_height > scanned_height {
         return Ok(Some(false));
     }
-    let timing_policy = super::migration::timing_policy_for_run(db_path, run_id, network)?;
-    let candidates = super::migration::signed_child_proof_candidates_for_run(db_path, run_id)?;
+    let timing_policy = scheduled::timing_policy_for_run(db_path, run_id, network)?;
+    let candidates = scheduled::signed_child_proof_candidates_for_run(db_path, run_id)?;
     if candidates.is_empty() {
         return Ok(Some(false));
     }
+    let crossing = scheduled::run_crossing(db_path, run_id)?;
     any_migration_proof_candidate_ready(&candidates, |candidate| {
-        orchard_witness_is_available_for_prepared_note(
+        part_can_be_proved(
+            crossing,
             db_path,
             network,
             account_uuid,
-            &candidate.selected_note,
-            candidate.anchor_boundary_height,
+            candidate,
             timing_policy,
         )
     })
@@ -3615,7 +3167,7 @@ pub(crate) fn orchard_migration_proof_readiness_read_only(
     account_uuid: &str,
     expected_run_id: &str,
 ) -> Result<bool, String> {
-    let Some(snapshot) = super::migration::migration_proof_snapshot_read_only(
+    let Some(snapshot) = scheduled::migration_proof_snapshot_read_only(
         db_path,
         account_uuid,
         network,
@@ -3627,8 +3179,7 @@ pub(crate) fn orchard_migration_proof_readiness_read_only(
     let Some(next_proof_height) = snapshot.next_proof_height else {
         return Ok(false);
     };
-    let candidates =
-        super::migration::signed_child_proof_candidates_for_run(db_path, expected_run_id)?;
+    let candidates = scheduled::signed_child_proof_candidates_for_run(db_path, expected_run_id)?;
     if candidates.is_empty() {
         return Ok(false);
     }
@@ -3637,12 +3188,12 @@ pub(crate) fn orchard_migration_proof_readiness_read_only(
         return Ok(false);
     }
     any_migration_proof_candidate_ready(&candidates, |candidate| {
-        orchard_witness_is_available_for_prepared_note(
+        part_can_be_proved(
+            snapshot.crossing,
             db_path,
             network,
             account_uuid,
-            &candidate.selected_note,
-            candidate.anchor_boundary_height,
+            candidate,
             snapshot.timing_policy,
         )
     })
@@ -3688,14 +3239,14 @@ pub(crate) async fn advance_orchard_migration_preparation_for_run(
     cancel: &AtomicBool,
 ) -> Result<IronwoodMigrationResult, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let Some(run) = super::migration::active_migration_run(db_path, account_uuid, network)? else {
+    let Some(run) = scheduled::active_migration_run(db_path, account_uuid, network)? else {
         return Err("Ironwood migration preparation has no active run".to_string());
     };
     if run.run_id != expected_run_id {
         return Err("Ironwood migration preparation run changed".to_string());
     }
 
-    if run.phase != super::migration::PHASE_WAITING_DENOM_CONFIRMATIONS {
+    if run.phase != scheduled::PHASE_WAITING_DENOM_CONFIRMATIONS {
         return Ok(IronwoodMigrationResult {
             txids: String::new(),
             status: run.phase.clone(),
@@ -3721,19 +3272,18 @@ pub(crate) async fn advance_orchard_migration_preparation_for_run(
     {
         StagedDenominationAdvance::Waiting(result) => Ok(result),
         StagedDenominationAdvance::Ready => {
-            let timing_policy =
-                super::migration::timing_policy_for_run(db_path, &run.run_id, network)?;
-            let proof_ready_height = super::migration::prepared_notes_proof_ready_height(
+            let timing_policy = scheduled::timing_policy_for_run(db_path, &run.run_id, network)?;
+            let proof_ready_height = scheduled::prepared_notes_proof_ready_height(
                 db_path,
                 &run.run_id,
                 network,
                 timing_policy,
             )?
             .ok_or("Prepared denomination notes are missing their mined height")?;
-            super::migration::set_proof_retry_height(db_path, &run.run_id, proof_ready_height)?;
+            scheduled::set_proof_retry_height(db_path, &run.run_id, proof_ready_height)?;
             Ok(IronwoodMigrationResult {
                 txids: String::new(),
-                status: super::migration::PHASE_READY_TO_MIGRATE.to_string(),
+                status: scheduled::PHASE_READY_TO_MIGRATE.to_string(),
                 broadcasted_count: 0,
                 total_count: run.target_values_zatoshi.len() as u32,
                 message: None,
@@ -3798,11 +3348,11 @@ async fn broadcast_due_orchard_migration_transactions_inner(
     policy: MigrationBroadcastPolicy<'_>,
 ) -> Result<MigrationBroadcastAdvance, String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let Some(run) = super::migration::active_migration_run(db_path, account_uuid, network)? else {
+    let Some(run) = scheduled::active_migration_run(db_path, account_uuid, network)? else {
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             IronwoodMigrationResult {
                 txids: String::new(),
-                status: super::migration::PHASE_COMPLETE.to_string(),
+                status: scheduled::PHASE_COMPLETE.to_string(),
                 broadcasted_count: 0,
                 total_count: 0,
                 message: None,
@@ -3822,11 +3372,11 @@ async fn broadcast_due_orchard_migration_transactions_inner(
     // broadcast height while another denomination branch is still advancing.
     // `due_scheduled_pending_count` / `due_pending_txs` also reconcile pending
     // confirmations so a mined-but-still-scheduled head cannot block later parts.
-    super::migration::reconcile_denomination_stage_chain_state(db_path, &run.run_id)?;
+    scheduled::reconcile_denomination_stage_chain_state(db_path, &run.run_id)?;
     let chain_tip_height =
         u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
             .map_err(|_| "Migration chain tip exceeds u32".to_string())?;
-    if super::migration::due_scheduled_pending_count(db_path, &run.run_id, chain_tip_height)? > 0 {
+    if scheduled::due_scheduled_pending_count(db_path, &run.run_id, chain_tip_height)? > 0 {
         return broadcast_due_scheduled_migration_txs(
             db_path,
             lightwalletd_url,
@@ -3859,7 +3409,7 @@ async fn broadcast_due_orchard_migration_transactions_inner(
         StagedDenominationAdvance::Ready => {}
     }
 
-    let signed_child_count = super::migration::signed_child_pczt_count(db_path, &run.run_id)?;
+    let signed_child_count = scheduled::signed_child_pczt_count(db_path, &run.run_id)?;
     if signed_child_count > 0 {
         if !run_may_finalize_presigned_migration_children(&run) {
             return Ok(MigrationBroadcastAdvance::without_acceptance(
@@ -3902,7 +3452,7 @@ async fn broadcast_due_orchard_migration_transactions_inner(
     .await
 }
 
-include!("send/ironwood_migration.rs");
+include!("send/scheduled_migration.rs");
 
 pub(super) fn parse_txid_hex(txid_hex: &str) -> Result<TxId, String> {
     let bytes = hex::decode(txid_hex).map_err(|e| format!("Bad migration txid hex: {e}"))?;
@@ -3911,545 +3461,6 @@ pub(super) fn parse_txid_hex(txid_hex: &str) -> Result<TxId, String> {
         .map_err(|_| "Migration txid must be 32 bytes".to_string())?;
     bytes.reverse();
     Ok(TxId::from_bytes(bytes))
-}
-
-fn nu6_3_activation_height_u32(network: WalletNetwork) -> Result<u32, String> {
-    network
-        .activation_height(consensus::NetworkUpgrade::Nu6_3)
-        .map(u32::from)
-        .ok_or("NU6.3 activation height unavailable".to_string())
-}
-
-fn orchard_witnesses(
-    db: &mut WalletDatabase,
-    anchor_height: BlockHeight,
-    orchard_notes: &[ReceivedNote<ReceivedNoteId, orchard::Note>],
-) -> Result<
-    (
-        orchard::Anchor,
-        Vec<(orchard::Note, orchard::tree::MerklePath)>,
-    ),
-    String,
-> {
-    type WitnessError = WalletError<
-        (),
-        commitment_tree::Error,
-        (),
-        <ConservativeZip317FeeRule as FeeRule>::Error,
-        (),
-        ReceivedNoteId,
-    >;
-
-    let result: Result<_, WitnessError> = db.with_orchard_tree_mut(|orchard_tree| {
-        let anchor = orchard_tree
-            .root_at_checkpoint_id(&anchor_height)?
-            .ok_or(ProposalError::AnchorNotFound(anchor_height))?
-            .into();
-
-        let inputs = orchard_notes
-            .iter()
-            .map(|selected| {
-                orchard_tree
-                    .witness_at_checkpoint_id_caching(
-                        selected.note_commitment_tree_position(),
-                        &anchor_height,
-                    )
-                    .and_then(|witness| {
-                        witness.ok_or(ShardTreeError::Query(QueryError::CheckpointPruned))
-                    })
-                    .map(|merkle_path| (*selected.note(), merkle_path.into()))
-                    .map_err(WalletError::from)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        Ok((anchor, inputs))
-    });
-    result.map_err(|e| format!("Read Orchard witnesses: {e:?}"))
-}
-
-fn orchard_witness_is_available(
-    db: &mut WalletDatabase,
-    anchor_height: BlockHeight,
-    orchard_note: &ReceivedNote<ReceivedNoteId, orchard::Note>,
-) -> Result<bool, String> {
-    type WitnessError = WalletError<
-        (),
-        commitment_tree::Error,
-        (),
-        <ConservativeZip317FeeRule as FeeRule>::Error,
-        (),
-        ReceivedNoteId,
-    >;
-
-    let result: Result<bool, WitnessError> = db.with_orchard_tree_mut(|orchard_tree| {
-        if orchard_tree
-            .root_at_checkpoint_id(&anchor_height)?
-            .is_none()
-        {
-            return Ok(false);
-        }
-        orchard_tree
-            .witness_at_checkpoint_id(orchard_note.note_commitment_tree_position(), &anchor_height)
-            .map(|witness| witness.is_some())
-            .map_err(WalletError::from)
-    });
-    result.map_err(|e| format!("Read Orchard witnesses: {e:?}"))
-}
-
-fn migration_orchard_witnesses(
-    db: &mut WalletDatabase,
-    network: WalletNetwork,
-    anchor_boundary_height: BlockHeight,
-    orchard_notes: &[ReceivedNote<ReceivedNoteId, orchard::Note>],
-) -> Result<
-    (
-        orchard::Anchor,
-        Vec<(orchard::Note, orchard::tree::MerklePath)>,
-    ),
-    String,
-> {
-    if network != WalletNetwork::Regtest {
-        return orchard_witnesses(db, anchor_boundary_height, orchard_notes);
-    }
-
-    let newest_note_height = orchard_notes
-        .iter()
-        .filter_map(|note| note.mined_height())
-        .map(u32::from)
-        .max()
-        .ok_or("Prepared migration note mined height unavailable")?;
-    let boundary = u32::from(anchor_boundary_height);
-    let oldest_candidate = boundary
-        .saturating_sub(super::migration::ZIP318_ANCHOR_AGE_CAP)
-        .max(newest_note_height);
-    let mut last_error = None;
-
-    for checkpoint in (oldest_candidate..=boundary).rev() {
-        match orchard_witnesses(db, BlockHeight::from(checkpoint), orchard_notes) {
-            Ok(result) => return Ok(result),
-            Err(error) if is_orchard_witness_not_ready_error(&error) => {
-                last_error = Some(error);
-            }
-            Err(error) => return Err(error),
-        }
-    }
-
-    Err(last_error.unwrap_or_else(|| {
-        "Read Orchard witnesses: no regtest checkpoint at or before anchor boundary".to_string()
-    }))
-}
-
-fn orchard_checkpoint_heights(db: &mut WalletDatabase) -> Result<Vec<u32>, String> {
-    let result: Result<Vec<u32>, ShardTreeError<commitment_tree::Error>> = db
-        .with_orchard_tree_mut(|tree| {
-            let checkpoint_count = tree
-                .store()
-                .checkpoint_count()
-                .map_err(ShardTreeError::Storage)?;
-            let mut heights = Vec::with_capacity(checkpoint_count);
-            tree.store()
-                .for_each_checkpoint(checkpoint_count, |height, _| {
-                    heights.push(u32::from(*height));
-                    Ok(())
-                })
-                .map_err(ShardTreeError::Storage)?;
-            Ok(heights)
-        });
-    result.map_err(|e| format!("Read Orchard checkpoint heights: {e:?}"))
-}
-
-fn representative_orchard_checkpoint(
-    checkpoint_heights: &[u32],
-    logical_boundary_height: u32,
-    note_mined_height: u32,
-) -> Option<u32> {
-    checkpoint_heights
-        .iter()
-        .copied()
-        .filter(|height| *height >= note_mined_height && *height <= logical_boundary_height)
-        .max()
-}
-
-fn migration_anchor_retention_boundary(
-    network: WalletNetwork,
-    timing_policy: super::migration::MigrationTimingPolicy,
-    anchor_height: u32,
-    note_mined_height: u32,
-) -> Option<u32> {
-    super::migration::zip318_anchor_boundary_at_or_before_with_policy(
-        network,
-        timing_policy,
-        anchor_height,
-    )
-    .filter(|boundary| *boundary >= note_mined_height)
-}
-
-fn migration_anchor_checkpoints_to_retain(
-    network: WalletNetwork,
-    timing_policy: super::migration::MigrationTimingPolicy,
-    anchor_height: u32,
-    note_mined_height: u32,
-    nu6_3_activation_height: u32,
-    checkpoint_heights: &[u32],
-) -> BTreeSet<u32> {
-    let Some(latest_boundary) = migration_anchor_retention_boundary(
-        network,
-        timing_policy,
-        anchor_height,
-        note_mined_height,
-    ) else {
-        return BTreeSet::new();
-    };
-    let first_eligible_boundary = super::migration::zip318_anchor_candidate_boundaries_with_policy(
-        network,
-        timing_policy,
-        anchor_height,
-        note_mined_height,
-        nu6_3_activation_height,
-    )
-    .into_iter()
-    .next();
-
-    std::iter::once(latest_boundary)
-        .chain(first_eligible_boundary)
-        .filter_map(|boundary| {
-            representative_orchard_checkpoint(checkpoint_heights, boundary, note_mined_height)
-        })
-        .collect()
-}
-
-fn available_orchard_anchor_candidates(
-    logical_boundaries: &[u32],
-    checkpoint_heights: &[u32],
-    note_mined_height: u32,
-) -> Vec<(u32, u32)> {
-    let mut seen_checkpoints = BTreeSet::new();
-    logical_boundaries
-        .iter()
-        .filter_map(|boundary| {
-            let checkpoint = representative_orchard_checkpoint(
-                checkpoint_heights,
-                *boundary,
-                note_mined_height,
-            )?;
-            // Several empty ZIP 318 buckets can share one Orchard root. Treat
-            // that root as one cohort instead of multiplying its draw weight
-            // and per-cohort allowance under different logical heights.
-            seen_checkpoints
-                .insert(checkpoint)
-                .then_some((*boundary, checkpoint))
-        })
-        .collect()
-}
-
-fn retain_orchard_checkpoint(
-    db: &mut WalletDatabase,
-    checkpoint_height: u32,
-) -> Result<(), String> {
-    let result: Result<(), ShardTreeError<commitment_tree::Error>> =
-        db.with_orchard_tree_mut(|tree| tree.ensure_retained(BlockHeight::from(checkpoint_height)));
-    result.map_err(|e| format!("Retain Orchard migration checkpoint: {e:?}"))
-}
-
-fn retained_orchard_checkpoint_heights(db: &mut WalletDatabase) -> Result<BTreeSet<u32>, String> {
-    let result: Result<BTreeSet<u32>, ShardTreeError<commitment_tree::Error>> = db
-        .with_orchard_tree_mut(|tree| {
-            tree.store()
-                .retained_checkpoints()
-                .map(|heights| heights.into_iter().map(u32::from).collect())
-                .map_err(ShardTreeError::Storage)
-        });
-    result.map_err(|e| format!("Read retained Orchard checkpoints: {e:?}"))
-}
-
-fn release_orchard_checkpoint(
-    db: &mut WalletDatabase,
-    checkpoint_height: u32,
-) -> Result<(), String> {
-    let result: Result<(), ShardTreeError<commitment_tree::Error>> =
-        db.with_orchard_tree_mut(|tree| {
-            tree.remove_retained_checkpoint(&BlockHeight::from(checkpoint_height))
-        });
-    result.map_err(|e| format!("Release Orchard migration checkpoint: {e:?}"))
-}
-
-fn checkpoint_representatives_for_scan(
-    checkpoint_heights: &[u32],
-    activation_height: u32,
-    frontier_height: u32,
-    batch_end: u32,
-    grid: zcash_protocol::zip318::AnchorGrid,
-) -> BTreeSet<u32> {
-    if frontier_height >= batch_end {
-        return BTreeSet::new();
-    }
-
-    let first_eligible_height = frontier_height.max(activation_height.saturating_add(1));
-    let mut representatives = BTreeSet::new();
-    let mut boundary = grid.boundary_at_or_above(BlockHeight::from_u32(first_eligible_height));
-    while u32::from(boundary) < batch_end {
-        representatives.extend(representative_orchard_checkpoint(
-            checkpoint_heights,
-            u32::from(boundary),
-            0,
-        ));
-        boundary = grid.boundary_after(boundary);
-    }
-    representatives
-}
-
-pub(crate) fn retain_migration_anchor_checkpoints_before_scan(
-    db_path: &str,
-    network: WalletNetwork,
-    db: &mut WalletDatabase,
-    frontier_height: u32,
-    batch_end: u32,
-    incoming_checkpoint_heights: &BTreeSet<u32>,
-) -> Result<usize, String> {
-    let candidates = super::migration::prepared_anchor_retention_candidates(db_path, network)?;
-    if candidates.is_empty() {
-        return Ok(0);
-    }
-
-    let mut run_policies = BTreeMap::new();
-    for candidate in candidates {
-        run_policies
-            .entry(candidate.run_id)
-            .or_insert(candidate.timing_policy);
-    }
-
-    let mut checkpoint_heights = orchard_checkpoint_heights(db)?
-        .into_iter()
-        .collect::<BTreeSet<_>>();
-    // `update_tree` inserts the downloaded tree state as a checkpoint before
-    // adding the batch. It can become the representative of an otherwise
-    // empty migration boundary and must be protected from the same batch's
-    // pruning.
-    checkpoint_heights.insert(frontier_height);
-    checkpoint_heights.extend(incoming_checkpoint_heights);
-    let checkpoint_heights = checkpoint_heights.into_iter().collect::<Vec<_>>();
-    let activation_height = nu6_3_activation_height_u32(network)?;
-    let retained_before_maintenance = retained_orchard_checkpoint_heights(db)?;
-    let mut desired_references =
-        super::migration::migration_anchor_retention_references(db_path, network)?;
-
-    for (run_id, timing_policy) in run_policies {
-        for checkpoint_height in checkpoint_representatives_for_scan(
-            &checkpoint_heights,
-            activation_height,
-            frontier_height,
-            batch_end,
-            super::migration::anchor_grid(network, timing_policy),
-        ) {
-            desired_references.insert((run_id.clone(), checkpoint_height));
-        }
-    }
-
-    // Keep the current owners alongside the speculative batch references. A
-    // crash before the scan commits can therefore only leave extra pins; the
-    // next post-scan reconciliation releases anything no longer needed.
-    let released = super::migration::stage_migration_anchor_retention_references(
-        db_path,
-        network,
-        &desired_references,
-        &retained_before_maintenance,
-    )?;
-    // Reapply every ledger-backed pin, not only the ones projected for this
-    // batch. This repairs a process interruption after ownership was staged
-    // but before `ensure_retained` reached the tree store.
-    let desired_heights = desired_references
-        .iter()
-        .map(|(_, checkpoint_height)| *checkpoint_height)
-        .collect::<BTreeSet<_>>();
-    for checkpoint_height in &desired_heights {
-        retain_orchard_checkpoint(db, *checkpoint_height)?;
-    }
-    for checkpoint_height in &released {
-        release_orchard_checkpoint(db, *checkpoint_height)?;
-    }
-    super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
-    Ok(desired_heights.len())
-}
-
-pub(crate) fn migration_anchor_retention_required(
-    db_path: &str,
-    network: WalletNetwork,
-) -> Result<bool, String> {
-    let has_candidates =
-        !super::migration::prepared_anchor_retention_candidates(db_path, network)?.is_empty();
-    Ok(has_candidates
-        || super::migration::migration_anchor_retention_references_exist(db_path, network)?)
-}
-
-pub(crate) fn retain_prepared_note_anchor_checkpoints_after_scan(
-    db_path: &str,
-    network: WalletNetwork,
-    db: &mut WalletDatabase,
-) -> Result<usize, String> {
-    // This is deliberately a sync maintenance operation rather than part of a
-    // migration status read. Keep both the newest observed bucket and the first
-    // bucket currently eligible for ZIP 318 selection. The newest bucket ages
-    // into eligibility on the next boundary; retaining only that bucket would
-    // release the non-boundary checkpoint the current proof path still needs.
-    let candidates = super::migration::prepared_anchor_retention_candidates(db_path, network)?;
-    let retained_before_maintenance = retained_orchard_checkpoint_heights(db)?;
-    let mut desired_references = BTreeSet::new();
-    if candidates.is_empty() {
-        let released = super::migration::stage_migration_anchor_retention_references(
-            db_path,
-            network,
-            &desired_references,
-            &retained_before_maintenance,
-        )?;
-        for checkpoint_height in &released {
-            release_orchard_checkpoint(db, *checkpoint_height)?;
-        }
-        super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
-        return Ok(0);
-    }
-    let Some((_, anchor_height)) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-        .map_err(|e| format!("Read migration anchor retention height: {e}"))?
-    else {
-        return Ok(0);
-    };
-    let anchor_height = u32::from(anchor_height);
-    let checkpoint_heights = orchard_checkpoint_heights(db)?;
-    let nu6_3_activation_height = nu6_3_activation_height_u32(network)?;
-    let mut candidates_by_account = HashMap::<String, Vec<_>>::new();
-    for candidate in candidates {
-        candidates_by_account
-            .entry(candidate.account_uuid.clone())
-            .or_default()
-            .push(candidate);
-    }
-
-    let mut checkpoints_to_retain = BTreeSet::new();
-    for (account_uuid, candidates) in candidates_by_account {
-        let account_id = parse_account_uuid(&account_uuid)?;
-        db.get_account(account_id)
-            .map_err(|e| format!("{e}"))?
-            .ok_or("Migration anchor retention account not found")?;
-        let available_notes =
-            select_spendable_orchard_v2_notes(db, account_id, BlockHeight::from(anchor_height))?;
-        for candidate in candidates {
-            let Some(selected) = available_notes.iter().find(|selected| {
-                format!("{}", selected.txid()).eq_ignore_ascii_case(&candidate.note.txid_hex)
-                    && selected.output_index() as u32 == candidate.note.output_index
-            }) else {
-                continue;
-            };
-            if selected.note().version() != orchard::note::NoteVersion::V2 {
-                return Err("Prepared note revalidated as non-V2 Orchard".to_string());
-            }
-            let selected_value: Zatoshis = selected
-                .note()
-                .value()
-                .inner()
-                .try_into()
-                .map_err(|e| format!("Prepared note value invalid: {e}"))?;
-            if u64::from(selected_value) != candidate.note.value_zatoshi {
-                return Err("Prepared note value changed during anchor retention".to_string());
-            }
-            let mined_height = selected
-                .mined_height()
-                .map(u32::from)
-                .ok_or("Prepared migration note mined height unavailable")?;
-            let checkpoints = migration_anchor_checkpoints_to_retain(
-                network,
-                candidate.timing_policy,
-                anchor_height,
-                mined_height,
-                nu6_3_activation_height,
-                &checkpoint_heights,
-            );
-            for checkpoint_height in checkpoints {
-                checkpoints_to_retain.insert(checkpoint_height);
-                desired_references.insert((candidate.run_id.clone(), checkpoint_height));
-            }
-        }
-    }
-
-    // Stage ownership before mutating the tree. If the process is interrupted,
-    // the next sync can finish both newly requested retention and stale release
-    // without losing track of either checkpoint.
-    let released = super::migration::stage_migration_anchor_retention_references(
-        db_path,
-        network,
-        &desired_references,
-        &retained_before_maintenance,
-    )?;
-    for checkpoint_height in &checkpoints_to_retain {
-        retain_orchard_checkpoint(db, *checkpoint_height)?;
-    }
-    for checkpoint_height in &released {
-        release_orchard_checkpoint(db, *checkpoint_height)?;
-    }
-    super::migration::finish_migration_anchor_retention_releases(db_path, network, &released)?;
-    Ok(checkpoints_to_retain.len())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn make_orchard_split_builder_with_padding(
-    network: WalletNetwork,
-    target_height: u32,
-    expiry_height: u32,
-    orchard_anchor: orchard::Anchor,
-    orchard_inputs: &[(orchard::Note, orchard::tree::MerklePath)],
-    orchard_fvk: &orchard::keys::FullViewingKey,
-    internal_ovk: Option<orchard::keys::OutgoingViewingKey>,
-    recipient: orchard::Address,
-    outputs: &[u64],
-    memo: &MemoBytes,
-    bundle_padding: BundlePadding,
-) -> Result<Builder<WalletNetwork, ()>, String> {
-    let mut builder = Builder::new(
-        network,
-        BlockHeight::from(target_height),
-        BuildConfig::Standard {
-            sapling_anchor: None,
-            orchard_anchor: Some(orchard_anchor),
-            ironwood_anchor: Some(orchard::Anchor::empty_tree()),
-            // A denomination stage is an ordinary private Orchard-to-Orchard split;
-            // keep it padded like regular sends.
-            orchard_padding: bundle_padding,
-            ironwood_padding: BundlePadding::DEFAULT,
-        },
-    )
-    .with_expiry_height(BlockHeight::from(expiry_height));
-
-    if network.is_nu_active(
-        zcash_protocol::consensus::NetworkUpgrade::Nu6_3,
-        BlockHeight::from(target_height),
-    ) {
-        builder
-            .propose_version::<<ConservativeZip317FeeRule as FeeRule>::Error>(TxVersion::V6)
-            .map_err(|e| format!("Use V6 for Orchard denomination split PCZT: {e:?}"))?;
-    }
-
-    for (note, merkle_path) in orchard_inputs {
-        builder
-            .add_orchard_spend::<<ConservativeZip317FeeRule as FeeRule>::Error>(
-                orchard_fvk.clone(),
-                *note,
-                merkle_path.clone(),
-            )
-            .map_err(|e| format!("Add Orchard denomination spend failed: {e}"))?;
-    }
-
-    for value in outputs {
-        builder
-            .add_orchard_change_output::<<ConservativeZip317FeeRule as FeeRule>::Error>(
-                orchard_fvk.clone(),
-                internal_ovk.clone(),
-                recipient,
-                Zatoshis::from_u64(*value).map_err(|_| "Bad denomination output value")?,
-                memo.clone(),
-            )
-            .map_err(|e| format!("Add Orchard denomination output failed: {e}"))?;
-    }
-
-    Ok(builder)
 }
 
 struct ActiveIronwoodMigration {
@@ -4964,7 +3975,7 @@ fn propose_send_with_reserved_notes(
     account_id: AccountUuid,
     request: TransactionRequest,
     reserved: &BTreeSet<ReceivedNoteId>,
-    migration_locks: &BTreeSet<(String, u32)>,
+    migration_locks: &BTreeSet<OutputRef>,
     spend_policy: &SpendPolicy,
     proposed_tx_version: Option<TxVersion>,
     confirmations_policy: ConfirmationsPolicy,
@@ -5034,7 +4045,7 @@ fn select_send_proposal(
     account_id: AccountUuid,
     request: TransactionRequest,
     reserved: &BTreeSet<ReceivedNoteId>,
-    migration_locks: &BTreeSet<(String, u32)>,
+    migration_locks: &BTreeSet<OutputRef>,
     spend_policy: &SpendPolicy,
     proposed_tx_version: Option<TxVersion>,
     confirmations_policy: ConfirmationsPolicy,
@@ -5105,9 +4116,7 @@ fn select_send_proposal(
 
 /// Never Sapling: the pool is closing, so its notes leave only through
 /// [`super::pool_migration`], and no shown balance counts them.
-pub(super) fn ordinary_send_spend_pools(
-    orchard_reserved_for_migration: bool,
-) -> Vec<ShieldedPool> {
+pub(super) fn ordinary_send_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
     if orchard_reserved_for_migration {
         vec![ShieldedPool::Ironwood]
     } else {
@@ -5261,7 +4270,7 @@ where
 pub(super) struct ReservedInputSource<'a, I: InputSource> {
     pub(super) inner: &'a I,
     pub(super) reserved: &'a BTreeSet<I::NoteRef>,
-    pub(super) migration_locks: &'a BTreeSet<(String, u32)>,
+    pub(super) migration_locks: &'a BTreeSet<OutputRef>,
     pub(super) transparent_allowlist: Option<&'a HashSet<OutPoint>>,
 }
 
@@ -5274,32 +4283,64 @@ impl<I: InputSource> ReservedInputSource<'_, I> {
         merged
     }
 
-    fn note_is_locked<N>(&self, note: &ReceivedNote<I::NoteRef, N>) -> bool {
-        let key = (
-            format!("{}", note.txid()).to_lowercase(),
-            note.output_index() as u32,
-        );
-        self.migration_locks.contains(&key)
+    fn note_is_locked<N>(&self, pool: ShieldedPool, note: &ReceivedNote<I::NoteRef, N>) -> bool {
+        self.migration_locks.contains(&OutputRef::new(
+            *note.txid(),
+            PoolType::Shielded(pool),
+            u32::from(note.output_index()),
+        ))
     }
 
     fn append_migration_locked_note_ids<N>(
         &self,
+        pool: ShieldedPool,
         notes: &[ReceivedNote<I::NoteRef, N>],
         locked: &mut Vec<I::NoteRef>,
     ) {
         locked.extend(
             notes
                 .iter()
-                .filter(|note| self.note_is_locked(note))
+                .filter(|note| self.note_is_locked(pool, note))
                 .map(|note| *note.internal_note_id()),
         );
     }
 
     fn migration_locked_note_ids(&self, notes: &ReceivedNotes<I::NoteRef>) -> Vec<I::NoteRef> {
         let mut locked = vec![];
-        self.append_migration_locked_note_ids(notes.orchard(), &mut locked);
-        self.append_migration_locked_note_ids(notes.ironwood(), &mut locked);
+        self.append_migration_locked_note_ids(ShieldedPool::Sapling, notes.sapling(), &mut locked);
+        self.append_migration_locked_note_ids(ShieldedPool::Orchard, notes.orchard(), &mut locked);
+        self.append_migration_locked_note_ids(
+            ShieldedPool::Ironwood,
+            notes.ironwood(),
+            &mut locked,
+        );
         locked
+    }
+
+    fn without_migration_locked(
+        &self,
+        notes: ReceivedNotes<I::NoteRef>,
+    ) -> ReceivedNotes<I::NoteRef> {
+        ReceivedNotes::new(
+            notes
+                .sapling()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Sapling, note))
+                .cloned()
+                .collect(),
+            notes
+                .orchard()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Orchard, note))
+                .cloned()
+                .collect(),
+            notes
+                .ironwood()
+                .iter()
+                .filter(|note| !self.note_is_locked(ShieldedPool::Ironwood, note))
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -5326,7 +4367,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             .inner
             .get_spendable_note(txid, protocol, index, target_height, lock_filter)?
             .filter(|note| !self.reserved.contains(note.internal_note_id()))
-            .filter(|note| !self.note_is_locked(note)))
+            .filter(|note| !self.note_is_locked(protocol, note)))
     }
 
     fn select_spendable_notes(
@@ -5348,21 +4389,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             &self.merged_excludes(exclude),
             lock_filter,
         )?;
-        Ok(ReceivedNotes::new(
-            selected.sapling().to_vec(),
-            selected
-                .orchard()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-            selected
-                .ironwood()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-        ))
+        Ok(self.without_migration_locked(selected))
     }
 
     fn select_spendable_notes_for_consolidation(
@@ -5416,21 +4443,7 @@ impl<I: InputSource> InputSource for ReservedInputSource<'_, I> {
             &self.merged_excludes(exclude),
             lock_filter,
         )?;
-        Ok(ReceivedNotes::new(
-            selected.sapling().to_vec(),
-            selected
-                .orchard()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-            selected
-                .ironwood()
-                .iter()
-                .filter(|note| !self.note_is_locked(note))
-                .cloned()
-                .collect(),
-        ))
+        Ok(self.without_migration_locked(selected))
     }
 
     fn get_account_metadata(
@@ -5868,306 +4881,13 @@ fn ensure_transparent_shielding_pczt_targets_expected_pool(
 }
 
 fn same_prepared_note_without_nullifier(
-    lhs: &super::migration::PreparedOrchardNoteRef,
-    rhs: &super::migration::PreparedOrchardNoteRef,
+    lhs: &scheduled::PreparedOrchardNoteRef,
+    rhs: &scheduled::PreparedOrchardNoteRef,
 ) -> bool {
     lhs.txid_hex.eq_ignore_ascii_case(&rhs.txid_hex)
         && lhs.output_index == rhs.output_index
         && lhs.value_zatoshi == rhs.value_zatoshi
         && lhs.note_version == rhs.note_version
-}
-
-fn orchard_anchor_and_witnesses_for_denomination_inputs(
-    db_path: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-    inputs: &[super::migration::DenominationStageInputRef],
-) -> Result<Option<(orchard::Anchor, Vec<(String, orchard::tree::MerklePath)>)>, String> {
-    if inputs.is_empty() {
-        return Err("Denomination stage has no inputs".to_string());
-    }
-
-    let mut db = open_wallet_db(db_path, network)?;
-    let account_id = parse_account_uuid(account_uuid)?;
-    let account = db
-        .get_account(account_id)
-        .map_err(|e| format!("{e}"))?
-        .ok_or("Account not found")?;
-    let orchard_fvk = account
-        .ufvk()
-        .and_then(|ufvk| ufvk.orchard().cloned())
-        .ok_or("Orchard viewing key not available")?;
-    let (_, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-        .map_err(|e| format!("Failed to read anchor height: {e}"))?
-        .ok_or("Wallet must sync before finalizing a denomination stage")?;
-    // Select at the trusted anchor rather than through `get_spendable_note`.
-    // The latter intentionally hides a note once any unexpired local
-    // transaction spends it. After a reorg we need to reprove the same signed
-    // effecting data, so the old unmined authorization must not hide the
-    // stage-owned input from recovery.
-    let available_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?;
-
-    let mut selected_notes = Vec::with_capacity(inputs.len());
-    let mut nullifiers = Vec::with_capacity(inputs.len());
-    for input in inputs {
-        if input.note_version != 2 {
-            return Err("Denomination stage input is not an Orchard V2 note".to_string());
-        }
-        let Some(selected) = available_notes.iter().find(|selected| {
-            format!("{}", selected.txid()).eq_ignore_ascii_case(&input.txid_hex)
-                && selected.output_index() as u32 == input.output_index
-        }) else {
-            return Ok(None);
-        };
-        let orchard_note = *selected.note();
-        if orchard_note.version() != orchard::note::NoteVersion::V2 {
-            return Err("Denomination stage input revalidated as non-V2 Orchard".to_string());
-        }
-        let selected_value: Zatoshis = orchard_note
-            .value()
-            .inner()
-            .try_into()
-            .map_err(|e| format!("Denomination stage input value invalid: {e}"))?;
-        if u64::from(selected_value) != input.value_zatoshi {
-            return Err("Denomination stage input value changed during revalidation".to_string());
-        }
-        let nullifier_hex = hex::encode(orchard_note.nullifier(&orchard_fvk).to_bytes());
-        let expected_nullifier = input
-            .nullifier_hex
-            .as_deref()
-            .ok_or("Denomination stage input nullifier is missing")?;
-        if !nullifier_hex.eq_ignore_ascii_case(expected_nullifier) {
-            return Err(
-                "Denomination stage input nullifier changed during revalidation".to_string(),
-            );
-        }
-        nullifiers.push(nullifier_hex);
-        selected_notes.push(ReceivedNote::from_parts(
-            *selected.internal_note_id(),
-            *selected.txid(),
-            selected.output_index(),
-            orchard_note,
-            selected.spending_key_scope(),
-            selected.note_commitment_tree_position(),
-            selected.mined_height(),
-            selected.max_shielding_input_height(),
-        ));
-    }
-
-    let (anchor, witnesses) = orchard_witnesses(&mut db, anchor_height, &selected_notes)?;
-    if witnesses.len() != nullifiers.len() {
-        return Err("Denomination stage witness count changed".to_string());
-    }
-    Ok(Some((
-        anchor,
-        nullifiers
-            .into_iter()
-            .zip(witnesses.into_iter().map(|(_, witness)| witness))
-            .collect(),
-    )))
-}
-
-fn orchard_anchor_and_witness_for_prepared_note(
-    db_path: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
-    preferred_anchor_boundary_height: Option<u32>,
-    timing_policy: super::migration::MigrationTimingPolicy,
-) -> Result<Option<(u32, orchard::Anchor, orchard::tree::MerklePath)>, String> {
-    if note_ref.note_version != 2 {
-        return Err("Prepared migration note is not an Orchard V2 note".to_string());
-    }
-
-    let mut db = open_wallet_db(db_path, network)?;
-    let account_id = parse_account_uuid(account_uuid)?;
-    db.get_account(account_id)
-        .map_err(|e| format!("{e}"))?
-        .ok_or("Account not found")?;
-
-    let (_, anchor_height) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-        .map_err(|e| format!("Failed to read anchor height: {e}"))?
-        .ok_or("Wallet must sync before finalizing migration")?;
-    let available_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?;
-    let Some(selected) = available_notes.iter().find(|selected| {
-        format!("{}", selected.txid()).eq_ignore_ascii_case(&note_ref.txid_hex)
-            && selected.output_index() as u32 == note_ref.output_index
-    }) else {
-        return Ok(None);
-    };
-    let orchard_note = *selected.note();
-    if orchard_note.version() != orchard::note::NoteVersion::V2 {
-        return Err("Prepared note revalidated as non-V2 Orchard".to_string());
-    }
-    let selected_value: Zatoshis = orchard_note
-        .value()
-        .inner()
-        .try_into()
-        .map_err(|e| format!("Prepared note value invalid: {e}"))?;
-    if u64::from(selected_value) != note_ref.value_zatoshi {
-        return Err("Prepared note value changed during revalidation".to_string());
-    }
-    let anchor_height_u32 = u32::from(anchor_height);
-    let nu6_3_activation_height = nu6_3_activation_height_u32(network)?;
-    let mined_height = selected
-        .mined_height()
-        .ok_or("Prepared migration note mined height unavailable")?;
-    let mined_height = u32::from(mined_height);
-    let checkpoint_heights = orchard_checkpoint_heights(&mut db)?;
-    let policy_candidates = super::migration::zip318_anchor_candidate_boundaries_with_policy(
-        network,
-        timing_policy,
-        anchor_height_u32,
-        mined_height,
-        nu6_3_activation_height,
-    );
-    let available_anchor_candidates =
-        available_orchard_anchor_candidates(&policy_candidates, &checkpoint_heights, mined_height);
-    let orchard_selected = ReceivedNote::from_parts(
-        *selected.internal_note_id(),
-        *selected.txid(),
-        selected.output_index(),
-        orchard_note,
-        selected.spending_key_scope(),
-        selected.note_commitment_tree_position(),
-        selected.mined_height(),
-        selected.max_shielding_input_height(),
-    );
-    let preferred = preferred_anchor_boundary_height.filter(|boundary| {
-        super::migration::zip318_anchor_boundary_is_candidate_with_policy(
-            network,
-            timing_policy,
-            *boundary,
-            anchor_height_u32,
-            mined_height,
-            nu6_3_activation_height,
-        ) && available_anchor_candidates
-            .iter()
-            .any(|(candidate, _)| candidate == boundary)
-    });
-    let mut witnessable_candidates = Vec::new();
-    for (anchor_boundary_height, checkpoint_height) in available_anchor_candidates {
-        let (orchard_anchor, mut orchard_inputs) = match migration_orchard_witnesses(
-            &mut db,
-            network,
-            BlockHeight::from(checkpoint_height),
-            std::slice::from_ref(&orchard_selected),
-        ) {
-            Ok(result) => result,
-            Err(error) if is_orchard_witness_not_ready_error(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        let (_, witness) = orchard_inputs
-            .pop()
-            .ok_or("Prepared migration note witness missing")?;
-        witnessable_candidates.push((anchor_boundary_height, orchard_anchor, witness));
-    }
-    let witnessable_boundaries = witnessable_candidates
-        .iter()
-        .map(|(boundary, _, _)| *boundary)
-        .collect::<Vec<_>>();
-    let selected_boundary = preferred
-        .filter(|boundary| witnessable_boundaries.contains(boundary))
-        .or_else(|| {
-            super::migration::zip318_draw_anchor_boundary_from_available_with_policy(
-                network,
-                timing_policy,
-                anchor_height_u32,
-                &witnessable_boundaries,
-            )
-        });
-    let Some(selected_boundary) = selected_boundary else {
-        return Ok(None);
-    };
-    let selected_index = witnessable_candidates
-        .iter()
-        .position(|(boundary, _, _)| *boundary == selected_boundary)
-        .ok_or("Selected Orchard migration witness disappeared")?;
-    Ok(Some(witnessable_candidates.swap_remove(selected_index)))
-}
-
-fn orchard_witness_is_available_for_prepared_note(
-    db_path: &str,
-    network: WalletNetwork,
-    account_uuid: &str,
-    note_ref: &super::migration::PreparedOrchardNoteRef,
-    preferred_anchor_boundary_height: Option<u32>,
-    timing_policy: super::migration::MigrationTimingPolicy,
-) -> Result<bool, String> {
-    if note_ref.note_version != 2 {
-        return Err("Prepared migration note is not an Orchard V2 note".to_string());
-    }
-
-    // Status polling must stay read-only: unlike proof finalization this path
-    // neither retains checkpoints nor caches witness nodes.
-    let mut db = open_wallet_db_readonly_with_timeout(db_path, network, READ_DB_BUSY_TIMEOUT)?;
-    let account_id = parse_account_uuid(account_uuid)?;
-    db.get_account(account_id)
-        .map_err(|e| format!("{e}"))?
-        .ok_or("Account not found")?;
-
-    let Some((_, anchor_height)) = db
-        .get_target_and_anchor_heights(super::migration::trusted_anchor_confirmations())
-        .map_err(|e| format!("Failed to read anchor height: {e}"))?
-    else {
-        return Ok(false);
-    };
-    let available_notes = select_spendable_orchard_v2_notes(&db, account_id, anchor_height)?;
-    let Some(selected) = available_notes.iter().find(|selected| {
-        format!("{}", selected.txid()).eq_ignore_ascii_case(&note_ref.txid_hex)
-            && selected.output_index() as u32 == note_ref.output_index
-    }) else {
-        return Ok(false);
-    };
-    let orchard_note = *selected.note();
-    if orchard_note.version() != orchard::note::NoteVersion::V2 {
-        return Err("Prepared note revalidated as non-V2 Orchard".to_string());
-    }
-    let selected_value: Zatoshis = orchard_note
-        .value()
-        .inner()
-        .try_into()
-        .map_err(|e| format!("Prepared note value invalid: {e}"))?;
-    if u64::from(selected_value) != note_ref.value_zatoshi {
-        return Err("Prepared note value changed during revalidation".to_string());
-    }
-
-    let anchor_height_u32 = u32::from(anchor_height);
-    let mined_height = selected
-        .mined_height()
-        .ok_or("Prepared migration note mined height unavailable")?;
-    let mined_height = u32::from(mined_height);
-    let checkpoint_heights = orchard_checkpoint_heights(&mut db)?;
-    let policy_candidates = super::migration::zip318_anchor_candidate_boundaries_with_policy(
-        network,
-        timing_policy,
-        anchor_height_u32,
-        mined_height,
-        nu6_3_activation_height_u32(network)?,
-    );
-    let mut available_anchor_candidates =
-        available_orchard_anchor_candidates(&policy_candidates, &checkpoint_heights, mined_height);
-    if let Some(preferred) = preferred_anchor_boundary_height {
-        if let Some(index) = available_anchor_candidates
-            .iter()
-            .position(|(boundary, _)| *boundary == preferred)
-        {
-            available_anchor_candidates.swap(0, index);
-        }
-    }
-
-    for (_, checkpoint_height) in available_anchor_candidates {
-        match orchard_witness_is_available(&mut db, BlockHeight::from(checkpoint_height), selected)
-        {
-            Ok(true) => return Ok(true),
-            Ok(false) => {}
-            Err(error) if is_orchard_witness_not_ready_error(&error) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(false)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6177,20 +4897,17 @@ fn rebuild_expired_software_migration_parts(
     account_uuid: &str,
     run_id: &str,
     chain_tip_height: u32,
-    recoveries: Vec<super::migration::PendingMigrationPartRecovery>,
+    recoveries: Vec<scheduled::PendingMigrationPartRecovery>,
     usk: &UnifiedSpendingKey,
     pending_password: &[u8],
     pending_salt_base64: &str,
 ) -> Result<(), String> {
-    let retained_message_ids = super::migration::signed_child_message_ids_by_part(db_path, run_id)?;
-    let timing_policy = super::migration::timing_policy_for_run(db_path, run_id, network)?;
-    let generation = super::migration::ensure_rebuild_schedule_generation(
-        db_path,
-        run_id,
-        network,
-        chain_tip_height,
-    )?
-    .ok_or("Migration rebuild schedule generation is missing its recovery parts")?;
+    let crossing = scheduled::run_crossing(db_path, run_id)?;
+    let retained_message_ids = scheduled::signed_child_message_ids_by_part(db_path, run_id)?;
+    let timing_policy = scheduled::timing_policy_for_run(db_path, run_id, network)?;
+    let generation =
+        scheduled::ensure_rebuild_schedule_generation(db_path, run_id, network, chain_tip_height)?
+            .ok_or("Migration rebuild schedule generation is missing its recovery parts")?;
     let mut replacements = Vec::with_capacity(recoveries.len());
     let mut replacement_children = Vec::with_capacity(recoveries.len());
 
@@ -6200,7 +4917,8 @@ fn rebuild_expired_software_migration_parts(
             .get(&recovery.old_txid_hex.to_ascii_lowercase())
             .copied()
             .ok_or("Migration rebuild schedule omitted a recovery part")?;
-        let created = create_orchard_to_ironwood_pczt_from_note(
+        let created = build_replacement_part(
+            crossing,
             db_path,
             network,
             account_uuid,
@@ -6208,9 +4926,8 @@ fn rebuild_expired_software_migration_parts(
             &recovery.selected_note,
             (index + 1) as u32,
             schedule_block_offset,
-            Some(generation.origin_height),
+            generation.origin_height,
             timing_policy,
-            true,
         )?
         .ok_or("Expired migration funding note is not spendable at a canonical anchor")?;
         if created.migrated_zatoshi != recovery.value_zatoshi {
@@ -6222,33 +4939,22 @@ fn rebuild_expired_software_migration_parts(
             );
         }
 
-        let signed_pczt = sign_orchard_migration_pczt_with_usk(
-            &created.base_pczt,
-            &created.orchard_spend_action_indices,
-            usk,
-        )?;
-        let sigs = super::pczt::extract_required_compact_sigs_from_signed_pczt(
-            &created.base_pczt,
-            &signed_pczt,
-        )?;
-        super::pczt::preflight_orchard_spend_auth_signatures(&created.base_pczt, &sigs)?;
-        let proofed = super::pczt::add_proofs_to_pczt(&created.base_pczt, None, None)?;
-        let extracted = super::pczt::apply_sigs_and_extract(&proofed, &sigs, None, None)?;
+        let resigned = sign_and_prove_part(crossing, &created, usk)?;
         let retained_message_id = retained_message_ids
             .get(&recovery.part_index)
             .ok_or("Retained migration signature record is missing for expired part")?;
-        let metadata = super::migration::PendingMigrationTxMetadata {
+        let metadata = scheduled::PendingMigrationTxMetadata {
             tx_kind: "migration".to_string(),
             funding_account_uuid: account_uuid.to_string(),
             selected_note: recovery.selected_note.clone(),
         };
 
-        replacements.push(super::migration::PendingMigrationTxReplacement {
+        replacements.push(scheduled::PendingMigrationTxReplacement {
             old_txid_hex: recovery.old_txid_hex,
-            replacement: super::migration::PendingMigrationTxInsert {
+            replacement: scheduled::PendingMigrationTxInsert {
                 part_index: recovery.part_index,
-                txid_hex: extracted.txid.to_string(),
-                raw_tx: extracted.raw_tx,
+                txid_hex: resigned.txid.to_string(),
+                raw_tx: resigned.raw_tx,
                 target_height: created.target_height,
                 anchor_boundary_height: created.anchor_boundary_height,
                 expiry_height: created.expiry_height,
@@ -6259,11 +4965,11 @@ fn rebuild_expired_software_migration_parts(
                 metadata: metadata.clone(),
             },
         });
-        replacement_children.push(super::migration::SignedMigrationPcztInsert {
+        replacement_children.push(scheduled::SignedMigrationPcztInsert {
             message_id: retained_message_id.clone(),
             child_index: recovery.part_index,
-            base_pczt: created.base_pczt,
-            sigs,
+            base_pczt: resigned.base_pczt,
+            sigs: resigned.sigs,
             target_height: created.target_height,
             anchor_boundary_height: created.anchor_boundary_height,
             expiry_height: created.expiry_height,
@@ -6275,7 +4981,7 @@ fn rebuild_expired_software_migration_parts(
         });
     }
 
-    super::migration::replace_resigned_pending_parts(
+    scheduled::replace_resigned_pending_parts(
         db_path,
         run_id,
         network,
@@ -6296,56 +5002,52 @@ fn finalize_presigned_migration_children(
     pending_salt_base64: &str,
     policy: MigrationBroadcastPolicy<'_>,
 ) -> Result<usize, String> {
-    if super::migration::signed_child_pczt_count(db_path, run_id)? == 0 {
+    if scheduled::signed_child_pczt_count(db_path, run_id)? == 0 {
         return Ok(0);
     }
+    let crossing = scheduled::run_crossing(db_path, run_id)?;
     let next_height = u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
         .map_err(|_| "Migration chain tip exceeds u32".to_string())?
         .saturating_add(1);
     let legacy_count =
-        super::migration::legacy_expiry_signed_child_count(db_path, network, run_id, next_height)?;
+        scheduled::legacy_expiry_signed_child_count(db_path, network, run_id, next_height)?;
     if legacy_count > 0 {
         let message = format!(
-            "{legacy_count} migration transaction(s) were signed by an earlier version of Vizor with an outdated expiry. Review and approve a fresh schedule for the remaining Orchard balance."
+            "{legacy_count} migration transaction(s) were signed by an earlier version of Vizor with an outdated expiry. Review and approve a fresh schedule for the remaining {} balance.",
+            crossing.source_name()
         );
-        super::migration::retire_run_for_rebuild(db_path, network, run_id, &message)?;
+        scheduled::retire_run_for_rebuild(db_path, network, run_id, &message)?;
         return Err(message);
     }
     // Keystone persists one bounded QR batch at a time while the run remains
     // ready_to_migrate. Do not promote the first batch and move the run to
     // broadcast_scheduled before every remaining batch has been signed.
-    if !super::migration::migration_part_assignment_complete(db_path, run_id)? {
+    if !scheduled::migration_part_assignment_complete(db_path, run_id)? {
         return Ok(0);
     }
     if !prepared_note_spend_metadata_is_available(db_path, run_id)? {
-        let timing_policy = super::migration::timing_policy_for_run(db_path, run_id, network)?;
-        if let Some(retry_height) = super::migration::prepared_notes_proof_ready_height(
-            db_path,
-            run_id,
-            network,
-            timing_policy,
-        )? {
-            super::migration::set_proof_retry_height(db_path, run_id, retry_height)?;
+        let timing_policy = scheduled::timing_policy_for_run(db_path, run_id, network)?;
+        if let Some(retry_height) =
+            scheduled::prepared_notes_proof_ready_height(db_path, run_id, network, timing_policy)?
+        {
+            scheduled::set_proof_retry_height(db_path, run_id, retry_height)?;
         }
         return Ok(0);
     }
 
-    let timing_policy = super::migration::timing_policy_for_run(db_path, run_id, network)?;
+    let timing_policy = scheduled::timing_policy_for_run(db_path, run_id, network)?;
     // Persist the first proof-ready height only when unset so later
     // next-anchor retries are not rewritten before the one-time rebase.
-    if super::migration::proof_retry_height(db_path, run_id)?.is_none() {
-        if let Some(ready_height) = super::migration::prepared_notes_proof_ready_height(
-            db_path,
-            run_id,
-            network,
-            timing_policy,
-        )? {
-            super::migration::set_proof_retry_height(db_path, run_id, ready_height)?;
+    if scheduled::proof_retry_height(db_path, run_id)?.is_none() {
+        if let Some(ready_height) =
+            scheduled::prepared_notes_proof_ready_height(db_path, run_id, network, timing_policy)?
+        {
+            scheduled::set_proof_retry_height(db_path, run_id, ready_height)?;
         }
     }
     let current_scanned_height = current_migration_scanned_height(db_path, network)?;
 
-    let signed_children = super::migration::signed_child_pczts_for_run(
+    let signed_children = scheduled::signed_child_pczts_for_run(
         db_path,
         run_id,
         pending_password,
@@ -6354,20 +5056,14 @@ fn finalize_presigned_migration_children(
     if signed_children.is_empty() {
         return Ok(0);
     }
-    let current_prepared = super::migration::prepared_notes_for_run(db_path, run_id)?;
-    let already_pending = super::migration::pending_migration_note_outpoints(db_path, run_id)?;
+    let current_prepared = scheduled::prepared_notes_for_run(db_path, run_id)?;
+    let already_pending = scheduled::pending_migration_note_outpoints(db_path, run_id)?;
     let signed_child_count = signed_children.len();
-    let mut durable_retry_height = super::migration::next_anchor_retry_height_after(
-        network,
-        timing_policy,
-        current_scanned_height,
-    )?;
-    if let Some(ready_height) = super::migration::prepared_notes_proof_ready_height(
-        db_path,
-        run_id,
-        network,
-        timing_policy,
-    )? {
+    let mut durable_retry_height =
+        scheduled::next_anchor_retry_height_after(network, timing_policy, current_scanned_height)?;
+    if let Some(ready_height) =
+        scheduled::prepared_notes_proof_ready_height(db_path, run_id, network, timing_policy)?
+    {
         durable_retry_height = durable_retry_height.max(ready_height);
     }
     let proof_limit = policy.proof_limit(signed_child_count);
@@ -6392,72 +5088,40 @@ fn finalize_presigned_migration_children(
             .iter()
             .find(|note| same_prepared_note_without_nullifier(note, &child.selected_note))
             .ok_or("Prepared migration notes changed before child finalization")?;
-        let Some((anchor_boundary_height, orchard_anchor, orchard_witness)) =
-            (match orchard_anchor_and_witness_for_prepared_note(
-                db_path,
-                network,
-                account_uuid,
-                current_note,
-                child.anchor_boundary_height,
-                timing_policy,
-            ) {
-                Ok(result) => result,
-                Err(e) if is_orchard_witness_not_ready_error(&e) => {
-                    deferred_child_seen = true;
-                    continue;
-                }
-                Err(e) => return Err(e),
-            })
+        let Some(proved) = prove_signed_part(
+            crossing,
+            db_path,
+            network,
+            account_uuid,
+            &child,
+            current_note,
+            timing_policy,
+        )?
         else {
             deferred_child_seen = true;
             continue;
         };
-        let current_note_nullifier_hex = current_note
-            .nullifier_hex
-            .as_deref()
-            .ok_or("Prepared migration note nullifier unavailable")?;
-
-        // Set the real anchor/witness on the base before proving — Orchard
-        // proofs depend on the real anchor. The stored spend-authorization
-        // signatures are anchor-independent (the ZIP-244 spend-auth sighash does
-        // not commit to the anchor), so we apply them directly onto the proofed
-        // base via the compact path instead of re-anchoring a full signed PCZT.
-        let base_pczt = super::pczt::set_orchard_anchor_and_witness(
-            &child.base_pczt,
-            orchard_anchor,
-            &orchard_witness,
-            current_note_nullifier_hex,
-        )?;
-        log::debug!(
-            "migration: proving child {}/{} for run {}",
-            child_index + 1,
-            signed_child_count,
-            run_id,
-        );
-        let pczt_with_proofs = super::pczt::add_proofs_to_pczt(&base_pczt, None, None)?;
-        let extracted =
-            super::pczt::apply_sigs_and_extract(&pczt_with_proofs, &child.sigs, None, None)?;
         log::debug!(
             "migration: proved child {}/{} for run {} as {} from {}:{}",
             child_index + 1,
             signed_child_count,
             run_id,
-            extracted.txid,
+            proved.txid,
             current_note.txid_hex,
             current_note.output_index,
         );
-        let pending_insert = super::migration::PendingMigrationTxInsert {
+        let pending_insert = scheduled::PendingMigrationTxInsert {
             part_index: child.child_index,
-            txid_hex: extracted.txid.to_string(),
-            raw_tx: extracted.raw_tx,
+            txid_hex: proved.txid.to_string(),
+            raw_tx: proved.raw_tx,
             target_height: child.target_height,
-            anchor_boundary_height: Some(anchor_boundary_height),
+            anchor_boundary_height: Some(proved.anchor_boundary_height),
             expiry_height: child.expiry_height,
             scheduled_height: child.scheduled_height,
             value_zatoshi: child.value_zatoshi,
             fee_zatoshi: child.fee_zatoshi,
             selected_note: current_note.clone(),
-            metadata: super::migration::PendingMigrationTxMetadata {
+            metadata: scheduled::PendingMigrationTxMetadata {
                 tx_kind: child.metadata.tx_kind,
                 funding_account_uuid: child.metadata.funding_account_uuid,
                 selected_note: current_note.clone(),
@@ -6477,7 +5141,7 @@ fn finalize_presigned_migration_children(
         // Persist each completed proof independently so an OS expiration loses
         // at most the proof that is currently in flight. At the batch boundary,
         // advance the retry height atomically with the final persisted proof.
-        super::migration::promote_signed_child_pczts_to_pending_txs(
+        scheduled::promote_signed_child_pczts_to_pending_txs(
             db_path,
             run_id,
             vec![pending_insert],
@@ -6489,25 +5153,22 @@ fn finalize_presigned_migration_children(
         finalized_count = next_finalized_count;
     }
 
-    let remaining_signed_child_count = super::migration::signed_child_pczt_count(db_path, run_id)?;
+    let remaining_signed_child_count = scheduled::signed_child_pczt_count(db_path, run_id)?;
     if remaining_signed_child_count > 0 && !policy.is_cancelled() {
-        let mut retry_height = super::migration::next_anchor_retry_height_after(
+        let mut retry_height = scheduled::next_anchor_retry_height_after(
             network,
             timing_policy,
             current_migration_scanned_height(db_path, network)?,
         )?;
-        if let Some(ready_height) = super::migration::prepared_notes_proof_ready_height(
-            db_path,
-            run_id,
-            network,
-            timing_policy,
-        )? {
+        if let Some(ready_height) =
+            scheduled::prepared_notes_proof_ready_height(db_path, run_id, network, timing_policy)?
+        {
             retry_height = retry_height.max(ready_height);
         }
         if deferred_child_seen && !stopped_at_proof_limit {
             defer_presigned_proof_until(db_path, run_id, retry_height)?;
         } else if finalized_count > 0 || stopped_at_proof_limit {
-            super::migration::set_proof_retry_height(db_path, run_id, retry_height)?;
+            scheduled::set_proof_retry_height(db_path, run_id, retry_height)?;
         }
     }
 
@@ -6525,7 +5186,7 @@ fn finalize_ready_denomination_stages(
 ) -> Result<usize, String> {
     let stages = {
         let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-        super::migration::denomination_stages_for_run(
+        scheduled::denomination_stages_for_run(
             &conn,
             run_id,
             pending_password,
@@ -6538,13 +5199,13 @@ fn finalize_ready_denomination_stages(
 
     let awaiting_count = stages
         .iter()
-        .filter(|stage| stage.status == super::migration::DenominationStageStatus::AwaitingInputs)
+        .filter(|stage| stage.status == scheduled::DenominationStageStatus::AwaitingInputs)
         .count();
     let proof_limit = policy.proof_limit(awaiting_count);
     let mut promoted_count = 0usize;
     for stage in stages
         .iter()
-        .filter(|stage| stage.status == super::migration::DenominationStageStatus::AwaitingInputs)
+        .filter(|stage| stage.status == scheduled::DenominationStageStatus::AwaitingInputs)
     {
         if policy.is_cancelled() || promoted_count >= proof_limit {
             break;
@@ -6583,7 +5244,7 @@ fn finalize_ready_denomination_stages(
         }
 
         let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-        super::migration::promote_awaiting_denomination_stage(
+        scheduled::promote_awaiting_denomination_stage(
             &conn,
             run_id,
             stage.stage_index,
@@ -6604,16 +5265,10 @@ fn expired_denomination_stage_count(
     run_id: &str,
     observed_height: u32,
 ) -> Result<u32, String> {
-    let expired_unbroadcast = super::migration::expired_unbroadcast_denomination_stage_count(
-        conn,
-        run_id,
-        observed_height,
-    )?;
-    let expired_broadcasted = super::migration::expired_broadcasted_denomination_stage_count(
-        conn,
-        run_id,
-        observed_height,
-    )?;
+    let expired_unbroadcast =
+        scheduled::expired_unbroadcast_denomination_stage_count(conn, run_id, observed_height)?;
+    let expired_broadcasted =
+        scheduled::expired_broadcasted_denomination_stage_count(conn, run_id, observed_height)?;
     let expired_count = expired_unbroadcast
         .checked_add(expired_broadcasted)
         .ok_or("Expired migration preparation count overflow")?;
@@ -6639,11 +5294,11 @@ fn retire_expired_denomination_run(
     let message = format!(
         "{expired_count} migration preparation transaction(s) expired before confirmation. Restart migration to rebuild the preparation schedule with fresh expiry heights."
     );
-    super::migration::retire_run_for_rebuild(db_path, network, run_id, &message)?;
+    scheduled::retire_run_for_rebuild(db_path, network, run_id, &message)?;
     Ok(Some(CreatedBroadcastResult {
         broadcast_failure_kind: None,
         txids: String::new(),
-        status: super::migration::PHASE_FAILED_TERMINAL,
+        status: scheduled::PHASE_FAILED_TERMINAL,
         broadcasted_count: 0,
         total_count: expired_count,
         message: Some(message),
@@ -6659,8 +5314,8 @@ enum DenominationStageBroadcastReadiness {
 }
 
 fn denomination_stage_broadcast_readiness(
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
-    stage: &super::migration::PendingRawDenominationStage,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+    stage: &scheduled::PendingRawDenominationStage,
     chain_tip_height: u32,
 ) -> DenominationStageBroadcastReadiness {
     // Preparation stages created before canonical expiries were introduced
@@ -6669,7 +5324,7 @@ fn denomination_stage_broadcast_readiness(
     // for an expiry scan that deliberately excludes zero-expiry stages.
     if stage.expiry_height > 0 && stage.expiry_height <= chain_tip_height {
         DenominationStageBroadcastReadiness::AwaitingExpiryScan
-    } else if preparation_timing_policy == super::migration::PreparationTimingPolicy::Immediate
+    } else if preparation_timing_policy == scheduled::PreparationTimingPolicy::Immediate
         || stage.effective_broadcast_height() <= chain_tip_height
     {
         DenominationStageBroadcastReadiness::Ready
@@ -6713,7 +5368,7 @@ async fn broadcast_pending_denomination_stages(
     }
     let (pending, expired_at_known_tip, stage_count) = {
         let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-        let pending = super::migration::pending_raw_denomination_stages(
+        let pending = scheduled::pending_raw_denomination_stages(
             &conn,
             run_id,
             pending_password,
@@ -6721,7 +5376,7 @@ async fn broadcast_pending_denomination_stages(
         )?;
         let expired_at_known_tip =
             expired_denomination_stage_count(&conn, run_id, known_chain_tip_height)?;
-        let stage_count = super::migration::denomination_stage_status_counts(&conn, run_id)?.total;
+        let stage_count = scheduled::denomination_stage_status_counts(&conn, run_id)?.total;
         (pending, expired_at_known_tip, stage_count)
     };
     let txids = pending
@@ -6738,8 +5393,7 @@ async fn broadcast_pending_denomination_stages(
     if pending.is_empty() {
         return Ok(None);
     }
-    let preparation_timing_policy =
-        super::migration::preparation_timing_policy_for_run(db_path, run_id)?;
+    let preparation_timing_policy = scheduled::preparation_timing_policy_for_run(db_path, run_id)?;
     let total_count = u32::try_from(pending.len())
         .map_err(|_| "Pending denomination stage count exceeds u32".to_string())?;
     if !pending.iter().any(|stage| {
@@ -6789,12 +5443,7 @@ async fn broadcast_pending_denomination_stages(
             stage_count,
         )));
     }
-    if super::migration::network_upgrade_holds_broadcasts(
-        db_path,
-        network,
-        run_id,
-        chain_tip_height,
-    )? {
+    if scheduled::network_upgrade_holds_broadcasts(db_path, network, run_id, chain_tip_height)? {
         return Ok(Some(CreatedBroadcastResult {
             broadcast_failure_kind: None,
             txids,
@@ -6818,7 +5467,7 @@ async fn broadcast_pending_denomination_stages(
 
     let mut broadcasted_count = 0u32;
     let broadcast_limit =
-        if preparation_timing_policy == super::migration::PreparationTimingPolicy::Zip318Spaced {
+        if preparation_timing_policy == scheduled::PreparationTimingPolicy::Zip318Spaced {
             1
         } else {
             policy.limit(due.len())
@@ -6827,7 +5476,7 @@ async fn broadcast_pending_denomination_stages(
         let stage_was_overdue = stage.effective_broadcast_height() < chain_tip_height;
         let result =
             submit_migration_transaction(lightwalletd_url, network, &stage.raw_tx, policy, || {
-                super::migration::mark_denomination_broadcast_attempted(
+                scheduled::mark_denomination_broadcast_attempted(
                     db_path,
                     run_id,
                     &stage.expected_txid_hex,
@@ -6842,7 +5491,7 @@ async fn broadcast_pending_denomination_stages(
             MigrationSubmission::BranchChanged(e) => Some(e),
             MigrationSubmission::Failed(e) => {
                 if migration_broadcast_failure_requires_rebuild(&e) {
-                    super::migration::clear_denomination_broadcast_attempted(
+                    scheduled::clear_denomination_broadcast_attempted(
                         db_path,
                         run_id,
                         &stage.expected_txid_hex,
@@ -6893,15 +5542,11 @@ async fn broadcast_pending_denomination_stages(
         let tx = conn
             .unchecked_transaction()
             .map_err(|e| format!("Begin migration denomination broadcast transition: {e}"))?;
-        super::migration::mark_denomination_stage_broadcasted(
-            &tx,
-            run_id,
-            &stage.expected_txid_hex,
-        )?;
-        if preparation_timing_policy == super::migration::PreparationTimingPolicy::Zip318Spaced
+        scheduled::mark_denomination_stage_broadcasted(&tx, run_id, &stage.expected_txid_hex)?;
+        if preparation_timing_policy == scheduled::PreparationTimingPolicy::Zip318Spaced
             && stage_was_overdue
         {
-            super::migration::rerandomize_remaining_preparation_broadcast_heights(
+            scheduled::rerandomize_remaining_preparation_broadcast_heights(
                 &tx,
                 run_id,
                 network,
@@ -6926,7 +5571,7 @@ async fn broadcast_pending_denomination_stages(
         status: if broadcasted_count == 0 {
             CreatedBroadcastResult::PENDING_BROADCAST
         } else {
-            super::migration::PHASE_WAITING_DENOM_CONFIRMATIONS
+            scheduled::PHASE_WAITING_DENOM_CONFIRMATIONS
         },
         broadcasted_count,
         total_count,
@@ -6934,8 +5579,7 @@ async fn broadcast_pending_denomination_stages(
             "Background migration stopped before the next denomination broadcast.".to_string()
         } else if broadcasted_count < total_count
             && (policy.max_per_step.is_some()
-                || preparation_timing_policy
-                    == super::migration::PreparationTimingPolicy::Zip318Spaced)
+                || preparation_timing_policy == scheduled::PreparationTimingPolicy::Zip318Spaced)
         {
             "One denomination stage was submitted. Remaining stages will continue on later migration advances."
                 .to_string()
@@ -6962,12 +5606,12 @@ async fn broadcast_due_scheduled_migration_txs(
     fallback_migrated_zatoshi: u64,
     policy: MigrationBroadcastPolicy<'_>,
 ) -> Result<MigrationBroadcastAdvance, String> {
-    let totals_before = super::migration::pending_totals_for_run(db_path, run_id)?;
+    let totals_before = scheduled::pending_totals_for_run(db_path, run_id)?;
     if totals_before.total_count == 0 {
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals_before,
-                super::migration::PHASE_READY_TO_MIGRATE,
+                scheduled::PHASE_READY_TO_MIGRATE,
                 Some("No signed migration transactions are scheduled yet.".to_string()),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
@@ -6975,6 +5619,8 @@ async fn broadcast_due_scheduled_migration_txs(
         ));
     }
 
+    // Read before anything is sent: retiring a rejected part must not depend on it.
+    let source = scheduled::run_crossing(db_path, run_id)?.source_name();
     let chain_tip_height =
         u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
             .map_err(|_| "Migration chain tip exceeds u32".to_string())?;
@@ -6991,11 +5637,11 @@ async fn broadcast_due_scheduled_migration_txs(
         pending_password,
         pending_salt_base64,
     )? {
-        super::migration::retire_run_for_rebuild(db_path, network, run_id, &message)?;
+        scheduled::retire_run_for_rebuild(db_path, network, run_id, &message)?;
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals_before,
-                super::migration::PHASE_FAILED_TERMINAL,
+                scheduled::PHASE_FAILED_TERMINAL,
                 Some(message),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
@@ -7010,7 +5656,7 @@ async fn broadcast_due_scheduled_migration_txs(
     let hold_tip_height = match live_chain_tip_height(lightwalletd_url).await {
         Ok(live) => chain_tip_height.max(live),
         Err(e) => {
-            let status = super::migration::run_phase(db_path, run_id)?;
+            let status = scheduled::run_phase(db_path, run_id)?;
             return Ok(MigrationBroadcastAdvance::without_acceptance(
                 migration_result_from_pending_totals(
                     totals_before,
@@ -7022,13 +5668,8 @@ async fn broadcast_due_scheduled_migration_txs(
             ));
         }
     };
-    if super::migration::network_upgrade_holds_broadcasts(
-        db_path,
-        network,
-        run_id,
-        hold_tip_height,
-    )? {
-        let status = super::migration::run_phase(db_path, run_id)?;
+    if scheduled::network_upgrade_holds_broadcasts(db_path, network, run_id, hold_tip_height)? {
+        let status = scheduled::run_phase(db_path, run_id)?;
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals_before,
@@ -7040,16 +5681,16 @@ async fn broadcast_due_scheduled_migration_txs(
         ));
     }
     let expired_count =
-        super::migration::expired_unconfirmed_pending_count(db_path, run_id, chain_tip_height)?;
+        scheduled::expired_unconfirmed_pending_count(db_path, run_id, chain_tip_height)?;
     if expired_count > 0 {
         let message = format!(
             "{expired_count} migration transaction(s) expired before confirmation. Re-sign the affected denomination(s) with fresh anchors and expiry heights."
         );
-        super::migration::mark_expired_pending_parts_for_resign(db_path, run_id, chain_tip_height)?;
+        scheduled::mark_expired_pending_parts_for_resign(db_path, run_id, chain_tip_height)?;
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals_before,
-                super::migration::PHASE_READY_TO_MIGRATE,
+                scheduled::PHASE_READY_TO_MIGRATE,
                 Some(message),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
@@ -7057,17 +5698,17 @@ async fn broadcast_due_scheduled_migration_txs(
         ));
     }
     let noncanonical_due_count =
-        super::migration::mark_due_parts_with_noncanonical_broadcast_height_for_resign(
+        scheduled::mark_due_parts_with_noncanonical_broadcast_height_for_resign(
             db_path,
             run_id,
             chain_tip_height,
         )?;
     if noncanonical_due_count > 0 {
-        let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
+        let totals = scheduled::pending_totals_for_run(db_path, run_id)?;
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals,
-                super::migration::PHASE_READY_TO_MIGRATE,
+                scheduled::PHASE_READY_TO_MIGRATE,
                 Some(format!(
                     "{noncanonical_due_count} migration transaction(s) crossed a ZIP 318 expiry boundary and need fresh signatures."
                 )),
@@ -7076,7 +5717,7 @@ async fn broadcast_due_scheduled_migration_txs(
             ),
         ));
     }
-    let due = super::migration::due_pending_txs(
+    let due = scheduled::due_pending_txs(
         db_path,
         run_id,
         chain_tip_height,
@@ -7084,9 +5725,9 @@ async fn broadcast_due_scheduled_migration_txs(
         pending_salt_base64,
     )?;
     if due.is_empty() {
-        let status = super::migration::run_phase(db_path, run_id)?;
-        let message = if status == super::migration::PHASE_BROADCAST_SCHEDULED
-            && super::migration::next_scheduled_height(db_path, run_id)?.is_none()
+        let status = scheduled::run_phase(db_path, run_id)?;
+        let message = if status == scheduled::PHASE_BROADCAST_SCHEDULED
+            && scheduled::next_scheduled_height(db_path, run_id)?.is_none()
         {
             "Migration is waiting to prepare the next transaction."
         } else {
@@ -7106,7 +5747,7 @@ async fn broadcast_due_scheduled_migration_txs(
         return Ok(MigrationBroadcastAdvance::without_acceptance(
             migration_result_from_pending_totals(
                 totals_before,
-                super::migration::PHASE_BROADCAST_SCHEDULED,
+                scheduled::PHASE_BROADCAST_SCHEDULED,
                 Some(MIGRATION_BROADCAST_STOPPED.to_string()),
                 fallback_total_count,
                 fallback_migrated_zatoshi,
@@ -7114,7 +5755,7 @@ async fn broadcast_due_scheduled_migration_txs(
         ));
     }
 
-    super::migration::mark_run_phase(db_path, run_id, super::migration::PHASE_BROADCASTING, None)?;
+    scheduled::mark_run_phase(db_path, run_id, scheduled::PHASE_BROADCASTING, None)?;
     let mut accepted_txids = Vec::new();
     let mut cancelled = false;
     for pending in due.into_iter().take(policy.limit(usize::MAX)) {
@@ -7123,20 +5764,14 @@ async fn broadcast_due_scheduled_migration_txs(
             network,
             &pending.raw_tx,
             policy,
-            || {
-                super::migration::mark_pending_broadcast_attempted(
-                    db_path,
-                    run_id,
-                    &pending.txid_hex,
-                )
-            },
+            || scheduled::mark_pending_broadcast_attempted(db_path, run_id, &pending.txid_hex),
         )
         .await?;
         if matches!(result, MigrationSubmission::Cancelled) {
-            super::migration::mark_run_phase(
+            scheduled::mark_run_phase(
                 db_path,
                 run_id,
-                super::migration::PHASE_BROADCAST_SCHEDULED,
+                scheduled::PHASE_BROADCAST_SCHEDULED,
                 Some(MIGRATION_BROADCAST_STOPPED),
             )?;
             cancelled = true;
@@ -7169,14 +5804,14 @@ async fn broadcast_due_scheduled_migration_txs(
                 pending.txid_hex
             );
             if let Some(live_tip) = rebuild_tip {
-                if super::migration::stop_run_if_network_upgrade_invalidated(
+                if scheduled::stop_run_if_network_upgrade_invalidated(
                     db_path, network, run_id, live_tip,
                 )? {
-                    let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
+                    let totals = scheduled::pending_totals_for_run(db_path, run_id)?;
                     return Ok(MigrationBroadcastAdvance::without_acceptance(
                         migration_result_from_pending_totals(
                             totals,
-                            super::migration::PHASE_STOPPED_BY_UPGRADE,
+                            scheduled::PHASE_STOPPED_BY_UPGRADE,
                             Some(network_upgrade::MIGRATION_STOP_MESSAGE.to_string()),
                             fallback_total_count,
                             fallback_migrated_zatoshi,
@@ -7189,37 +5824,32 @@ async fn broadcast_due_scheduled_migration_txs(
                     "was rejected by the network"
                 };
                 let rebuild_message = format!(
-                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining Orchard balance. Error: {e}",
+                    "Migration transaction {} {reason}. Review and approve a fresh schedule for the remaining {source} balance. Error: {e}",
                     pending.txid_hex
                 );
-                super::migration::retire_run_for_rebuild(
-                    db_path,
-                    network,
-                    run_id,
-                    &rebuild_message,
-                )?;
-                let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
+                scheduled::retire_run_for_rebuild(db_path, network, run_id, &rebuild_message)?;
+                let totals = scheduled::pending_totals_for_run(db_path, run_id)?;
                 return Ok(MigrationBroadcastAdvance::without_acceptance(
                     migration_result_from_pending_totals(
                         totals,
-                        super::migration::PHASE_FAILED_TERMINAL,
+                        scheduled::PHASE_FAILED_TERMINAL,
                         Some(rebuild_message),
                         fallback_total_count,
                         fallback_migrated_zatoshi,
                     ),
                 ));
             }
-            super::migration::mark_run_phase(
+            scheduled::mark_run_phase(
                 db_path,
                 run_id,
-                super::migration::PHASE_FAILED_RECOVERABLE,
+                scheduled::PHASE_FAILED_RECOVERABLE,
                 Some(&message),
             )?;
-            let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
+            let totals = scheduled::pending_totals_for_run(db_path, run_id)?;
             return Ok(MigrationBroadcastAdvance::without_acceptance(
                 migration_result_from_pending_totals(
                     totals,
-                    super::migration::PHASE_FAILED_RECOVERABLE,
+                    scheduled::PHASE_FAILED_RECOVERABLE,
                     Some(message),
                     fallback_total_count,
                     fallback_migrated_zatoshi,
@@ -7252,15 +5882,13 @@ async fn broadcast_due_scheduled_migration_txs(
             .map_or(chain_tip_height, |floor| chain_tip_height.max(floor));
         if let Some(mut result) = recorded {
             if policy.reschedule_wallet_overdue {
-                if let Err(error) =
-                    super::migration::reschedule_wallet_overdue_pending_txs_after_accepted(
-                        db_path,
-                        network,
-                        wallet_overdue_redraw_tip,
-                        run_id,
-                        &pending.txid_hex,
-                    )
-                {
+                if let Err(error) = scheduled::reschedule_wallet_overdue_pending_txs_after_accepted(
+                    db_path,
+                    network,
+                    wallet_overdue_redraw_tip,
+                    run_id,
+                    &pending.txid_hex,
+                ) {
                     let message = format!(
                         "{} Additionally failed to reschedule other overdue transfers: {error}",
                         result.message.take().unwrap_or_default()
@@ -7275,18 +5903,13 @@ async fn broadcast_due_scheduled_migration_txs(
             });
         }
         let reschedule_result = if policy.reschedule_wallet_overdue {
-            super::migration::reschedule_wallet_overdue_pending_txs(
+            scheduled::reschedule_wallet_overdue_pending_txs(
                 db_path,
                 network,
                 wallet_overdue_redraw_tip,
             )
         } else {
-            super::migration::reschedule_overdue_pending_txs(
-                db_path,
-                run_id,
-                network,
-                chain_tip_height,
-            )
+            scheduled::reschedule_overdue_pending_txs(db_path, run_id, network, chain_tip_height)
         };
         if let Err(error) = reschedule_result {
             return Ok(accepted_migration_processing_failure_result(
@@ -7303,9 +5926,9 @@ async fn broadcast_due_scheduled_migration_txs(
 
     let post_broadcast_state = (|| {
         Ok::<_, String>((
-            super::migration::pending_totals_for_run(db_path, run_id)?,
-            super::migration::scheduled_pending_count(db_path, run_id)?,
-            super::migration::run_phase(db_path, run_id)?,
+            scheduled::pending_totals_for_run(db_path, run_id)?,
+            scheduled::scheduled_pending_count(db_path, run_id)?,
+            scheduled::run_phase(db_path, run_id)?,
         ))
     })();
     let (totals, scheduled_remaining, status) = match post_broadcast_state {
@@ -7348,7 +5971,7 @@ fn scheduled_broadcast_message(
         MIGRATION_BROADCAST_STOPPED
     } else if more_scheduled {
         "Due migration transactions were submitted. More are scheduled."
-    } else if status == super::migration::PHASE_BROADCAST_SCHEDULED {
+    } else if status == scheduled::PHASE_BROADCAST_SCHEDULED {
         "Due migration transactions were submitted. More proofs remain to prepare."
     } else {
         "Migration transactions were broadcast on the saved schedule."
@@ -7357,24 +5980,6 @@ fn scheduled_broadcast_message(
 
 fn migration_broadcast_failure_requires_rebuild(error: &str) -> bool {
     error.starts_with("Broadcast rejected:")
-}
-
-/// Whether the upgrade holds a transaction for `signed_target_height`, judged
-/// just before sending at the later of the wallet's and the server's tip.
-/// Fails closed while the server's tip cannot be read.
-async fn upgrade_holds_transaction_at_live_tip(
-    db_path: &str,
-    lightwalletd_url: &str,
-    network: WalletNetwork,
-    signed_target_height: u32,
-) -> Result<bool, String> {
-    let server_tip_height = live_chain_tip_height(lightwalletd_url).await?;
-    super::migration::network_upgrade_holds_transaction_at(
-        db_path,
-        network,
-        signed_target_height,
-        server_tip_height,
-    )
 }
 
 /// The server's tip, read fresh for an upgrade hold: a cached tip can predate
@@ -7441,23 +6046,18 @@ fn reconcile_orchard_migration_outbox_receipt(
     accepted_raw_transaction: Option<Vec<u8>>,
 ) -> Result<(), String> {
     let _migration_guard = ActiveIronwoodMigration::acquire(db_path, account_uuid)?;
-    let state = super::migration::migration_outbox_tx_state(
-        db_path,
-        account_uuid,
-        network,
-        run_id,
-        txid_hex,
-    )?;
+    let state =
+        scheduled::migration_outbox_tx_state(db_path, account_uuid, network, run_id, txid_hex)?;
     // The upgrade already ended this run. Stored accepted bytes that were
     // never mined would keep their input spent until expiry; a mined part
     // reaches the wallet through the scan instead.
-    if state.run_phase == super::migration::PHASE_STOPPED_BY_UPGRADE {
+    if state.run_phase == scheduled::PHASE_STOPPED_BY_UPGRADE {
         return Ok(());
     }
     match outcome {
         "accepted" | "acceptedEquivalent" => {
-            if state.run_phase == super::migration::PHASE_FAILED_TERMINAL
-                || state.run_phase == super::migration::PHASE_ABANDONED
+            if state.run_phase == scheduled::PHASE_FAILED_TERMINAL
+                || state.run_phase == scheduled::PHASE_ABANDONED
             {
                 return Err(
                     "Migration outbox receipt cannot accept a retired migration run".to_string(),
@@ -7483,14 +6083,14 @@ fn reconcile_orchard_migration_outbox_receipt(
             let schedule_updates = schedule_updates
                 .into_iter()
                 .map(|(item_id, scheduled_height, schedule_start_height)| {
-                    super::migration::MigrationOutboxScheduleUpdate {
+                    scheduled::MigrationOutboxScheduleUpdate {
                         item_id,
                         scheduled_height,
                         schedule_start_height,
                     }
                 })
                 .collect::<Vec<_>>();
-            super::migration::apply_accepted_migration_outbox_receipt(
+            scheduled::apply_accepted_migration_outbox_receipt(
                 db_path,
                 account_uuid,
                 network,
@@ -7504,10 +6104,10 @@ fn reconcile_orchard_migration_outbox_receipt(
             if !schedule_updates.is_empty() {
                 return Err("Rejected migration outbox receipt cannot update schedules".to_string());
             }
-            if state.run_phase == super::migration::PHASE_FAILED_TERMINAL {
+            if state.run_phase == scheduled::PHASE_FAILED_TERMINAL {
                 return Ok(());
             }
-            if super::migration::stop_run_if_network_upgrade_invalidated(
+            if scheduled::stop_run_if_network_upgrade_invalidated(
                 db_path,
                 network,
                 run_id,
@@ -7523,7 +6123,7 @@ fn reconcile_orchard_migration_outbox_receipt(
                 .unwrap_or_else(|| {
                     format!("Swift outbox rejected migration transaction {txid_hex}")
                 });
-            super::migration::retire_run_for_rebuild(db_path, network, run_id, &message)
+            scheduled::retire_run_for_rebuild(db_path, network, run_id, &message)
         }
         "expired" => {
             if !schedule_updates.is_empty() {
@@ -7544,11 +6144,8 @@ fn reconcile_orchard_migration_outbox_receipt(
                     state.status
                 ));
             }
-            let updated = super::migration::mark_expired_pending_parts_for_resign(
-                db_path,
-                run_id,
-                remote_height,
-            )?;
+            let updated =
+                scheduled::mark_expired_pending_parts_for_resign(db_path, run_id, remote_height)?;
             if updated == 0 {
                 return Err(
                     "Migration outbox expiry receipt did not find an expired transaction"
@@ -7561,10 +6158,8 @@ fn reconcile_orchard_migration_outbox_receipt(
             if !schedule_updates.is_empty() {
                 return Err("Migration outbox re-sign receipt cannot update schedules".to_string());
             }
-            let canonical_expiry = super::migration::zip318_canonical_migration_expiry_height(
-                &network,
-                remote_height,
-            )?;
+            let canonical_expiry =
+                scheduled::zip318_canonical_migration_expiry_height(&network, remote_height)?;
             if state.expiry_height == canonical_expiry {
                 return Err(
                     "Migration outbox re-sign receipt still has canonical expiry at the broadcast height"
@@ -7580,12 +6175,11 @@ fn reconcile_orchard_migration_outbox_receipt(
                     state.status
                 ));
             }
-            let updated =
-                super::migration::mark_due_parts_with_noncanonical_broadcast_height_for_resign(
-                    db_path,
-                    run_id,
-                    remote_height,
-                )?;
+            let updated = scheduled::mark_due_parts_with_noncanonical_broadcast_height_for_resign(
+                db_path,
+                run_id,
+                remote_height,
+            )?;
             if updated == 0 {
                 return Err(
                     "Migration outbox re-sign receipt did not find a due noncanonical transaction"
@@ -7610,7 +6204,7 @@ fn record_accepted_scheduled_migration_tx<F>(
     db_path: &str,
     network: WalletNetwork,
     run_id: &str,
-    pending: &super::migration::DuePendingMigrationTx,
+    pending: &scheduled::DuePendingMigrationTx,
     fallback_total_count: u32,
     fallback_migrated_zatoshi: u64,
     store_tx: F,
@@ -7625,10 +6219,10 @@ where
         // Network accepted: promote out of `scheduled` so due selection cannot
         // HOL-block later parts as "Due now". Local store is retried separately
         // from the encrypted pending raw (see retry_store_broadcasted…).
-        super::migration::mark_pending_broadcasted(db_path, run_id, &pending.txid_hex)?;
-        let phase = super::migration::run_phase(db_path, run_id)?;
-        super::migration::mark_run_phase(db_path, run_id, &phase, Some(&message))?;
-        let totals = super::migration::pending_totals_for_run(db_path, run_id)?;
+        scheduled::mark_pending_broadcasted(db_path, run_id, &pending.txid_hex)?;
+        let phase = scheduled::run_phase(db_path, run_id)?;
+        scheduled::mark_run_phase(db_path, run_id, &phase, Some(&message))?;
+        let totals = scheduled::pending_totals_for_run(db_path, run_id)?;
         let result = migration_result_from_pending_totals(
             totals,
             &phase,
@@ -7641,7 +6235,7 @@ where
         return Ok(Some(result));
     }
 
-    super::migration::mark_pending_broadcasted(db_path, run_id, &pending.txid_hex)?;
+    scheduled::mark_pending_broadcasted(db_path, run_id, &pending.txid_hex)?;
     Ok(None)
 }
 
@@ -7660,7 +6254,7 @@ fn retry_store_broadcasted_migration_txs_missing_local(
     pending_password: &[u8],
     pending_salt_base64: &str,
 ) -> Result<u32, String> {
-    let missing = super::migration::broadcasted_pending_txs_missing_local_identity(
+    let missing = scheduled::broadcasted_pending_txs_missing_local_identity(
         db_path,
         run_id,
         pending_password,
@@ -7689,18 +6283,18 @@ fn retry_store_broadcasted_migration_txs_missing_local(
         }
     }
     if stored > 0 {
-        let phase = super::migration::run_phase(db_path, run_id)?;
-        super::migration::mark_run_phase(db_path, run_id, &phase, None)?;
+        let phase = scheduled::run_phase(db_path, run_id)?;
+        scheduled::mark_run_phase(db_path, run_id, &phase, None)?;
     }
     if let Some(message) = last_failure.as_deref() {
-        let phase = super::migration::run_phase(db_path, run_id)?;
-        super::migration::mark_run_phase(db_path, run_id, &phase, Some(message))?;
+        let phase = scheduled::run_phase(db_path, run_id)?;
+        scheduled::mark_run_phase(db_path, run_id, &phase, Some(message))?;
     }
     Ok(stored)
 }
 
 fn migration_result_from_pending_totals(
-    totals: super::migration::PendingMigrationTotals,
+    totals: scheduled::PendingMigrationTotals,
     status: &str,
     message: Option<String>,
     fallback_total_count: u32,
@@ -8532,6 +7126,9 @@ impl OutputProver for NoOpOutputProver {
 }
 
 #[cfg(test)]
+mod migration_engine_tests;
+
+#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
@@ -8670,7 +7267,7 @@ mod tip_request_scope_tests {
 
     #[test]
     fn cancelled_scheduled_broadcast_reports_the_stop() {
-        let scheduled = super::super::migration::PHASE_BROADCAST_SCHEDULED;
+        let scheduled = super::super::pool_migration::scheduled::PHASE_BROADCAST_SCHEDULED;
         for more_scheduled in [false, true] {
             assert_eq!(
                 scheduled_broadcast_message(true, more_scheduled, scheduled),

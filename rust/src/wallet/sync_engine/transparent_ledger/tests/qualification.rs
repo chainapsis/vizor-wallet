@@ -952,6 +952,7 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
         // With the preference off: the wallet's durable policy withholds it.
         let code = crate::ffi::zcash_lightwalletd_observe_transaction(
             url.as_ptr(),
+            false,
             wallet_path.as_ptr(),
             network.as_ptr(),
             false,
@@ -1223,6 +1224,7 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
         };
         let code = crate::ffi::observe_public_transaction(
             &url,
+            false,
             &wallet_path,
             MAIN,
             selected,

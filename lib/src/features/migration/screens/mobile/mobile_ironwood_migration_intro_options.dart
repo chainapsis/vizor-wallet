@@ -106,7 +106,7 @@ class _MobileMigrationIntro extends StatelessWidget {
                       ),
                       expand: true,
                       height: 50,
-                      onPressed: () => context.go('/migration/how-it-works'),
+                      onPressed: () => context.push('/migration/how-it-works'),
                       child: Text(context.l10n.onboardingNext),
                     ),
                   ],
@@ -126,9 +126,9 @@ class _MobileMigrationHowItWorks extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _MobileIronwoodMigrationBackScope(
-      onFallback: () => context.go('/migration/intro'),
+      onFallback: () => _backToStep(context, '/migration/intro'),
       child: _MobileMigrationStepScaffold(
-        onBack: () => context.go('/migration/intro'),
+        onBack: () => _backToStep(context, '/migration/intro'),
         navTitle: context.l10n.migrationMobileHowItWorksNavTitle,
         topGap: 31,
         childGap: 32,
@@ -136,7 +136,7 @@ class _MobileMigrationHowItWorks extends StatelessWidget {
         bottom: _MobileMigrationPrimaryButton(
           key: const ValueKey('mobile_ironwood_steps_continue_button'),
           label: context.l10n.commonContinue,
-          onPressed: () => context.go('/migration/options'),
+          onPressed: () => context.push('/migration/options'),
         ),
         child: const _MobileMigrationProcessCard(),
       ),
@@ -195,7 +195,7 @@ class _MobileMigrationOptionsState
   Future<void> _continue() async {
     if (_isContinuing) return;
     if (_selectedOption == _MobileMigrationOption.immediate) {
-      context.go('/migration/fast/review');
+      unawaited(context.push(PoolCrossing.orchardToIronwood.reviewRoute));
       return;
     }
 
@@ -246,9 +246,9 @@ class _MobileMigrationOptionsState
       context.l10n,
       ref.watch(blockSpacingProvider).fromTip(tipHeight ?? 0),
     );
-    final backLocation = widget.movingRest
-        ? '/migration/private/status'
-        : '/migration/how-it-works';
+    void back() => widget.movingRest
+        ? context.go('/migration/private/status')
+        : _backToStep(context, '/migration/how-it-works');
     final l10n = context.l10n;
     final restAmount = hideIfPrivacyMode(
       ZecAmount.fromZatoshi(
@@ -259,9 +259,9 @@ class _MobileMigrationOptionsState
     return _MobileIronwoodMigrationBackScope(
       // The in-flight step saves a migration draft and then routes on. Leaving
       // in the middle would strand that work on a screen the user has left.
-      onFallback: _isContinuing ? null : () => context.go(backLocation),
+      onFallback: _isContinuing ? null : back,
       child: _MobileMigrationStepScaffold(
-        onBack: _isContinuing ? () {} : () => context.go(backLocation),
+        onBack: _isContinuing ? () {} : back,
         navTitle: l10n.migrationMobileOptionsNavTitle,
         topGap: 91,
         childGap: 24,

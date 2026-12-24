@@ -19,7 +19,7 @@ fn init_fee_status_fixture_at(db_path: &str, target_height: u32) {
     )
     .unwrap();
     assert_eq!(
-        super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
+        super::super::super::send::fee_policy_target(db_path, WalletNetwork::Test).unwrap(),
         target_height
     );
 }
@@ -38,8 +38,8 @@ fn terminal_phases_sql_lists_the_terminal_phases() {
 #[test]
 fn every_run_phase_writer_leaves_ended_runs_alone() {
     for (file, source) in [
-        ("migration.rs", include_str!("../migration.rs")),
-        ("migration/schema.rs", include_str!("schema.rs")),
+        ("scheduled.rs", include_str!("../scheduled.rs")),
+        ("scheduled/schema.rs", include_str!("schema.rs")),
     ] {
         let mut writers = 0;
         for (offset, _) in source.match_indices("SET phase") {
@@ -929,12 +929,12 @@ fn reservation_snapshot_keeps_false_terminal_visible_during_recovery() {
         PHASE_BROADCAST_SCHEDULED
     );
 
-    assert!(migration_reserves_orchard_inputs_in_snapshot(
-        &snapshot,
-        "account-1",
-        WalletNetwork::Test,
-    )
-    .unwrap());
+    let reserves = |crossing| {
+        migration_reserves_source_in_snapshot(&snapshot, "account-1", WalletNetwork::Test, crossing)
+            .unwrap()
+    };
+    assert!(reserves(PoolCrossing::OrchardToIronwood));
+    assert!(!reserves(PoolCrossing::SaplingToIronwood));
     snapshot.commit().unwrap();
 }
 
@@ -8300,7 +8300,7 @@ fn confirmation_reconciliation_completes_run_and_releases_locks() {
 
     crate::wallet::network::configure_regtest_nu6_3_activation_height(2).unwrap();
     let mut wallet = TestBuilder::new()
-        .with_network(super::super::transactions::private_shielding_tests::regtest())
+        .with_network(super::super::super::transactions::private_shielding_tests::regtest())
         .with_data_store_factory(TestDbFactory::file_backed())
         .with_block_cache(BlockCache::new())
         .with_account_from_sapling_activation(BlockHash([0; 32]))
@@ -11535,35 +11535,6 @@ fn a_saved_schedule_without_a_spacing_was_drawn_at_one_block() {
             .unwrap_err(),
         network_upgrade::STALE_SCHEDULE_MESSAGE
     );
-}
-
-#[test]
-fn an_upgrade_hold_check_uses_the_later_of_the_wallet_and_server_tips() {
-    let temp_dir = tempfile::tempdir().unwrap();
-    let db_path = temp_dir.path().join("wallet.db");
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    ensure_schema(&conn).unwrap();
-    let wallet_tip = TEST_NU7_ACTIVATION_HEIGHT - 20;
-    conn.execute_batch(&format!(
-        "CREATE TABLE scan_queue (block_range_end INTEGER NOT NULL);
-         INSERT INTO scan_queue (block_range_end) VALUES ({});",
-        wallet_tip + 1
-    ))
-    .unwrap();
-    drop(conn);
-    let held = |server_tip: u32| {
-        network_upgrade_holds_transaction_at(
-            &db_path.to_string_lossy(),
-            WalletNetwork::Test,
-            wallet_tip + 1,
-            server_tip,
-        )
-        .unwrap()
-    };
-
-    assert!(!held(wallet_tip - 5));
-    // Signing outlasted the wallet's last sync and the server is in the hold.
-    assert!(held(TEST_NU7_ACTIVATION_HEIGHT - 5));
 }
 
 #[test]

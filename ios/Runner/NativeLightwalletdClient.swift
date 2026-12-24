@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 final class BackgroundMigrationCancellation: @unchecked Sendable {
   private let condition = NSCondition()
@@ -126,6 +127,59 @@ private final class NativeLightwalletdTransactionRequestResult:
   }
 }
 
+/// How a native request reaches lightwalletd.
+enum NativeLightwalletdRoute {
+  /// A pass while Vizor is closed. It has no Tor to use, so it connects
+  /// directly, as Settings says.
+  case direct
+  /// A request while Vizor is open: the route the user chose, and nothing at
+  /// all while Tor is on but down.
+  case appSetting
+
+  fileprivate var followsAppRoute: Bool { self == .appSetting }
+}
+
+/// Whether Vizor is in the background, for code off the main thread. An app
+/// that is only inactive, as under Notification Center, is still open.
+final class NativeAppVisibility: @unchecked Sendable {
+  static let shared = NativeAppVisibility()
+
+  private let lock = NSLock()
+  // Open until known otherwise, so nothing goes out directly by mistake.
+  private var inBackground = false
+  private var observers: [NSObjectProtocol] = []
+
+  /// Call once, on the main thread, at launch.
+  func start(
+    inBackground: Bool,
+    center: NotificationCenter = .default
+  ) {
+    set(inBackground)
+    observers = [
+      (UIApplication.didEnterBackgroundNotification, true),
+      (UIApplication.willEnterForegroundNotification, false),
+    ].map { name, value in
+      center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+        self?.set(value)
+      }
+    }
+  }
+
+  /// The route of a request made now by work that may outlive the open app.
+  /// Ask for each request: the user can open or leave Vizor between two.
+  var route: NativeLightwalletdRoute {
+    lock.lock()
+    defer { lock.unlock() }
+    return inBackground ? .direct : .appSetting
+  }
+
+  private func set(_ value: Bool) {
+    lock.lock()
+    inBackground = value
+    lock.unlock()
+  }
+}
+
 enum NativeLightwalletdClient {
   private static let latestBlockPath =
     "/cash.z.wallet.sdk.rpc.CompactTxStreamer/GetLatestBlock"
@@ -136,6 +190,7 @@ enum NativeLightwalletdClient {
 
   static func latestBlockHeight(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     cancellation: BackgroundMigrationCancellation
   ) -> Result<UInt64, NativeLightwalletdError> {
     guard rpcURL(endpoint: endpoint, methodPath: latestBlockPath) != nil else {
@@ -148,6 +203,7 @@ enum NativeLightwalletdClient {
     let code = endpoint.withCString {
       zcash_lightwalletd_latest_block_height(
         $0,
+        route.followsAppRoute,
         &height,
         cancellation.lightwalletdCancellationHandle
       )
@@ -192,6 +248,7 @@ enum NativeLightwalletdClient {
   /// private queries preference: under private recovery it sends nothing.
   static func transaction(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     dbPath: String,
     network: String,
     privatePreference: Bool,
@@ -219,6 +276,7 @@ enum NativeLightwalletdClient {
           network.withCString { networkPointer in
             zcash_lightwalletd_observe_transaction(
               endpointPointer,
+              route.followsAppRoute,
               dbPathPointer,
               networkPointer,
               privatePreference,
@@ -280,6 +338,7 @@ enum NativeLightwalletdClient {
 
   static func sendTransaction(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     rawTransaction: Data,
     cancellation: BackgroundMigrationCancellation
   ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> {
@@ -298,6 +357,7 @@ enum NativeLightwalletdClient {
         responseErrorMessage.withUnsafeMutableBufferPointer { messagePointer in
           zcash_lightwalletd_send_transaction(
             endpointPointer,
+            route.followsAppRoute,
             transactionPointer.bindMemory(to: UInt8.self).baseAddress,
             UInt(rawTransaction.count),
             &responseErrorCode,

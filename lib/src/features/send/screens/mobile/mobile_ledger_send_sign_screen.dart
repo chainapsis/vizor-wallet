@@ -608,7 +608,12 @@ class _MobileLedgerSendSignScreenState
     if (!mounted) return;
     if (released) {
       ref.read(sendStatusRoutePayloadProvider.notifier).clear();
-      context.go('/send');
+      // A migration makes its own new transaction.
+      if (widget.args.flowKind == SendFlowKind.poolMigration) {
+        context.pop();
+      } else {
+        context.go('/send');
+      }
       return;
     }
     final failure = _failure;

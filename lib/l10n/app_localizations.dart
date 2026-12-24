@@ -7190,12 +7190,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t continue migration. Try again.'**
   String get migrationErrorContinue;
 
-  /// [security] Error shown when the transaction could not be prepared for signing on Keystone.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t prepare Keystone signing.'**
-  String get migrationErrorKeystonePrepare;
-
   /// Error shown when a Ledger account tries the private migration, which needs batched signing the Ledger flow does not support.
   ///
   /// In en, this message translates to:
@@ -7428,18 +7422,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fees (estimate)'**
   String get migrationImmediateFees;
-
-  /// Message shown when there is no spendable Orchard balance to move with the one-step migration.
-  ///
-  /// In en, this message translates to:
-  /// **'No spendable Orchard balance is available for Immediate migration.'**
-  String get migrationImmediateNoBalance;
-
-  /// Error shown when the plan for the one-step ("Immediate") migration could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration plan. Sync and try again.'**
-  String get migrationImmediatePlanFailed;
 
   /// Button that recalculates the one-step migration plan after a failure.
   ///
@@ -7681,12 +7663,6 @@ abstract class AppLocalizations {
   /// **'Scan this request with Keystone to sign the preparation transactions and migration batches together.'**
   String get migrationKeystoneQrBodyCombined;
 
-  /// [security] Instruction under the request QR: scan it with Keystone to confirm the migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan the QR code with your Keystone wallet to confirm migration.'**
-  String get migrationKeystoneQrBodyImmediate;
-
   /// [security] Instruction under the request QR: after signing, Keystone shows a new signed QR code.
   ///
   /// In en, this message translates to:
@@ -7710,12 +7686,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Request QR'**
   String get migrationKeystoneRequestQr;
-
-  /// [security] Error: the Keystone signing request is no longer valid and must be prepared again.
-  ///
-  /// In en, this message translates to:
-  /// **'This Keystone signing request can no longer be used. Prepare it again.'**
-  String get migrationKeystoneRequestUnusable;
 
   /// Label showing which signing round (QR) is on screen, for example "Round 1 of 3".
   ///
@@ -7764,24 +7734,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan Keystone signature'**
   String get migrationKeystoneScanSignature;
-
-  /// [security] Title of the Keystone signing step that signs one batch of Ironwood migration transfers.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign Ironwood batch'**
-  String get migrationKeystoneSignBatch;
-
-  /// [security] Title of the Keystone signing step that signs the whole migration.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign migration'**
-  String get migrationKeystoneSignMigration;
-
-  /// [security] Title of the Keystone signing step that signs the note-splitting transactions.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign private split'**
-  String get migrationKeystoneSignPrivateSplit;
 
   /// Label under the request QR: it signs all the listed transactions; {transactions} is a count such as "3 transactions".
   ///
@@ -7854,54 +7806,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This signed QR is from another round. Go back, scan the current request with Keystone, then scan its new signed QR.'**
   String get migrationKeystoneWrongRound;
-
-  /// Error shown when the signed migration transaction could not be sent to the network.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction could not be broadcast.'**
-  String get migrationLedgerBroadcast;
-
-  /// [security] Error shown when the Ledger is not reachable; asks the user to connect, unlock and open the Zcash app.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect and unlock your Ledger, then open the Zcash app.'**
-  String get migrationLedgerConnect;
-
-  /// Error shown when the migration with a Ledger failed for an unknown reason.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration could not be completed.'**
-  String get migrationLedgerFailed;
-
-  /// Title of the Ledger signing dialog after the migration failed.
-  ///
-  /// In en, this message translates to:
-  /// **'Ledger migration failed'**
-  String get migrationLedgerFailedTitle;
-
-  /// Error shown when the migration amount or fee changed while the Ledger was signing.
-  ///
-  /// In en, this message translates to:
-  /// **'The amount or fee changed. Return and review the updated plan.'**
-  String get migrationLedgerPlanChanged;
-
-  /// Error shown when the local proofs for the Ledger migration could not be prepared.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor could not finish preparing migration proofs.'**
-  String get migrationLedgerProofs;
-
-  /// [security] Error shown when the user rejected the migration transaction on the Ledger device.
-  ///
-  /// In en, this message translates to:
-  /// **'The migration transaction was rejected on your Ledger.'**
-  String get migrationLedgerRejected;
-
-  /// Title of the mobile screen where the migration is signed with a Ledger.
-  ///
-  /// In en, this message translates to:
-  /// **'Migrate with Ledger'**
-  String get migrationLedgerTitle;
 
   /// Line on the legacy migration screen; {amount} is a ZEC amount, possibly starting with "~".
   ///
@@ -8137,12 +8041,6 @@ abstract class AppLocalizations {
   /// **'{completed}/{total} Batch'**
   String migrationMobileBatchProgress(int completed, int total);
 
-  /// First line on the mobile migration progress screens saying the user may leave the screen.
-  ///
-  /// In en, this message translates to:
-  /// **'You can leave this screen.'**
-  String get migrationMobileCanLeave;
-
   /// Body of the migration complete screen.
   ///
   /// In en, this message translates to:
@@ -8173,18 +8071,6 @@ abstract class AppLocalizations {
   /// **'Your migration credentials need to be restored before continuing.'**
   String get migrationMobileCredentialsRestore;
 
-  /// Error under the Immediate migration review when the plan or fee could not be calculated.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t calculate the Immediate migration fee. Sync and try again.'**
-  String get migrationMobileFastPlanError;
-
-  /// Placeholder value of the amount and fee rows on the Immediate migration review when no plan could be made.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get migrationMobileFastPlanUnavailable;
-
   /// Last sentence of the privacy warning card suggesting the Private migration option.
   ///
   /// In en, this message translates to:
@@ -8203,23 +8089,11 @@ abstract class AppLocalizations {
   /// **'{amount} is on its way to Ironwood.'**
   String migrationMobileFastSubmittedBody(String amount);
 
-  /// Warning on the Immediate migration success screen when the network accepted the transaction but storing it on the device failed. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'The network accepted this migration, but Vizor couldn\'t record it on this device. Sync will recover it.'**
-  String get migrationMobileFastSubmittedNotTracked;
-
   /// Heading of the success screen after the Immediate migration was broadcast.
   ///
   /// In en, this message translates to:
   /// **'Migration submitted'**
   String get migrationMobileFastSubmittedTitle;
-
-  /// Warning on the Immediate migration success screen when the broadcast response was lost, so the transaction may or may not be on the network. Raw details follow on the next line.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor couldn\'t confirm that the network received this migration. It may already be on the network, so don\'t start it again until sync shows the result.'**
-  String get migrationMobileFastSubmittedUnconfirmed;
 
   /// Title-case top bar title of the mobile Immediate (fast) migration success screen.
   ///
@@ -8250,18 +8124,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Zcash Network Update'**
   String get migrationMobileIntroTitle;
-
-  /// [security] First line on the mobile migration progress screen telling the user to keep the app open and unlocked so a step needing input can proceed.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep Vizor open & unlocked.'**
-  String get migrationMobileKeepOpenUnlocked;
-
-  /// [security] Second line on the mobile migration progress screens telling the user to keep the app open and running so the migration continues.
-  ///
-  /// In en, this message translates to:
-  /// **'But keep Vizor open & running.'**
-  String get migrationMobileKeepRunning;
 
   /// [security] Screen reader label of the Keystone request screen for the preparation (note split) signing round.
   ///
@@ -8605,36 +8467,6 @@ abstract class AppLocalizations {
   /// **'How to Move the Rest'**
   String get migrationMobileOptionsTitleRest;
 
-  /// Status of a migration part waiting for network confirmations. {count} is the confirmations so far and {target} the number needed.
-  ///
-  /// In en, this message translates to:
-  /// **'Confirming · {count}/{target}'**
-  String migrationMobilePartConfirming(int count, int target);
-
-  /// Label of one migration part (one transaction of the split migration) in the progress list. {number} starts at 1.
-  ///
-  /// In en, this message translates to:
-  /// **'Part {number}'**
-  String migrationMobilePartLabel(int number);
-
-  /// Screen reader label of a migration part's progress bar. {part} is the part label such as Part 2; {percent} is a whole number.
-  ///
-  /// In en, this message translates to:
-  /// **'{part} progress {percent}%'**
-  String migrationMobilePartProgress(String part, int percent);
-
-  /// Status of a migration part that is waiting for its turn and has no time estimate yet.
-  ///
-  /// In en, this message translates to:
-  /// **'Queued'**
-  String get migrationMobilePartQueued;
-
-  /// Placeholder on the mobile migration progress screen while the list of migration parts is empty.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration parts will appear as transactions are prepared.'**
-  String get migrationMobilePartsPlaceholder;
-
   /// [security] Text inside the preparation ring while the next preparation transactions are being made; the app must stay open.
   ///
   /// In en, this message translates to:
@@ -8712,12 +8544,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Syncing your wallet…'**
   String get migrationMobilePrepSyncingWallet;
-
-  /// Subtitle on the mobile migration preparation status screen while the balance is split into parts.
-  ///
-  /// In en, this message translates to:
-  /// **'Preparing your balance for migration. This step usually takes 10-20 mins.'**
-  String get migrationMobilePreparingBody;
 
   /// Top bar title of the mobile private migration preparation screen.
   ///
@@ -8863,29 +8689,11 @@ abstract class AppLocalizations {
   /// **'Recovering...'**
   String get migrationMobileRecovering;
 
-  /// First line on the mobile migration progress screen when saved transactions must be rebuilt.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration recovery required.'**
-  String get migrationMobileRecoveryRequired;
-
   /// Label of the action button on the migration progress screen while a paused migration resumes.
   ///
   /// In en, this message translates to:
   /// **'Resuming...'**
   String get migrationMobileResuming;
-
-  /// Second line on the mobile migration progress screen saying the app retries on its own.
-  ///
-  /// In en, this message translates to:
-  /// **'Vizor will retry automatically.'**
-  String get migrationMobileRetryAutomatically;
-
-  /// Second line on the mobile migration progress screen explaining why recovery is required.
-  ///
-  /// In en, this message translates to:
-  /// **'Two saved transactions couldn\'t be reopened.'**
-  String get migrationMobileSavedTxError;
 
   /// Label of a split output that is change returned to the wallet, in the preparation schedule.
   ///
@@ -8989,12 +8797,6 @@ abstract class AppLocalizations {
   /// **'Vizor couldn\'t load the latest schedule. Your saved migration state is unchanged.'**
   String get migrationMobileScheduleUnavailableBody;
 
-  /// Label of the row showing the balance that can be spent right now while a migration is running.
-  ///
-  /// In en, this message translates to:
-  /// **'Currently spendable balance'**
-  String get migrationMobileSpendableBalance;
-
   /// Body of the error state of the private migration preparation screen when there is no specific error message.
   ///
   /// In en, this message translates to:
@@ -9031,18 +8833,6 @@ abstract class AppLocalizations {
   /// **'Continue to sign the preparation transactions and migration batches together with Keystone.'**
   String get migrationMobileStartReadyBody;
 
-  /// Muted number of notes (migration parts) after the word Migration in the heading row of the progress screens.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} notes'**
-  String migrationMobileStatusNotesCount(int count);
-
-  /// Heading row above the migration parts. {notes} is the muted note count such as '3 notes' and can be moved anywhere.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration {notes}'**
-  String migrationMobileStatusNotesTitle(String notes);
-
   /// Message under the loading indicator while the migration progress is syncing.
   ///
   /// In en, this message translates to:
@@ -9060,30 +8850,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View schedule'**
   String get migrationMobileViewSchedule;
-
-  /// Note under the note split card for software accounts: the migration starts by itself.
-  ///
-  /// In en, this message translates to:
-  /// **'Migration will start automatically once note split is complete.'**
-  String get migrationMobileWaitAutoStart;
-
-  /// Progress of the confirmation wait. {count} is confirmed blocks and {target} the number needed.
-  ///
-  /// In en, this message translates to:
-  /// **'{count}/{target} blocks'**
-  String migrationMobileWaitBlocks(int count, int target);
-
-  /// Second step of the note split card: wait for blocks to confirm the split.
-  ///
-  /// In en, this message translates to:
-  /// **'Wait for confirmation'**
-  String get migrationMobileWaitConfirmation;
-
-  /// Note under the note split card for Keystone accounts: another signing on the device is required afterwards.
-  ///
-  /// In en, this message translates to:
-  /// **'Another Keystone approval will be needed after these confirmations.'**
-  String get migrationMobileWaitKeystoneAgain;
 
   /// Caption in the middle of the animated loop that explains the sign-and-wait cycle; the line breaks are intentional and the dash is an en dash.
   ///
@@ -9114,24 +8880,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{highlight} for the window'**
   String migrationMobileWaitLoopWaitLine(String highlight);
-
-  /// Title-case heading of the card on the preparation screen that shows the note split steps.
-  ///
-  /// In en, this message translates to:
-  /// **'Note Split'**
-  String get migrationMobileWaitNoteSplit;
-
-  /// First line on the mobile migration progress screen while the next step waits for a block that is safe to use.
-  ///
-  /// In en, this message translates to:
-  /// **'Waiting for a safe block to continue.'**
-  String get migrationMobileWaitSafeBlock;
-
-  /// Title-case first step of the note split card. {count} is the number of migration parts.
-  ///
-  /// In en, this message translates to:
-  /// **'Split Notes into {count} Migration Parts'**
-  String migrationMobileWaitSplitInto(int count);
 
   /// Ring sub-caption: every note has been migrated.
   ///

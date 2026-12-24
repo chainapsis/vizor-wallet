@@ -722,11 +722,10 @@ rust/src/
 ├── ffi.rs              # Thin, read-only C adapter for iOS Ironwood migration
 │                        # inspection and observable preparation-txid listing.
 ├── migration_preparation.rs
-│                       # Platform-neutral mobile preparation core. Android JNI
-│                       # uses its operation lifecycle, preparation-only sync,
-│                       # inspect/advance, cancellation, and foreground-sync
-│                       # exclusion. iOS C FFI exposes only read-only inspect,
-│                       # proof-readiness, and observable txid reads.
+│                       # Platform-neutral mobile preparation core. iOS C FFI
+│                       # exposes only read-only inspect, proof-readiness, and
+│                       # observable txid reads. The operation lifecycle,
+│                       # preparation-only sync and advance have no caller.
 │                       # Located outside api/ to avoid FRB codegen picking it up.
 ├── wallet/
 │   ├── mod.rs          # pub mod keys, sync, sync_engine, keystone
@@ -750,6 +749,13 @@ rust/src/
 │   │                    #   store_and_broadcast_pczts_with_compact_signatures_for_proposal
 │   │                    #   (see "Hardware Wallet (Keystone) Send Flow" above for
 │   │                    #   the broadcast-before-store and Sapling-params invariants)
+│   │   ├── pool_migration/  # Moves from one shielded pool to another:
+│   │   │                #   crossing.rs (which pools), one_step.rs (all at
+│   │   │                #   once), scheduled.rs (runs in parts over time),
+│   │   │                #   wallet_ops.rs (what a run reads and locks)
+│   │   └── send/scheduled_migration.rs
+│   │                    # Builds, proves and sends a scheduled run's
+│   │                    # transactions; included into send.rs
 │   ├── sync_engine.rs  # run_sync_inner() — retry wrapper (3 retries, 2/4/8s backoff)
 │   │                    # run_sync_impl() — single sync attempt
 │   │                    # MemoryBlockSource (BlockSource trait impl)
@@ -777,15 +783,9 @@ Normal wallet sync has one path: Dart calls `start_full_sync()` through
 `DESIRED_SYNC_MODE`, `SYNC_CANCEL`, and `SYNC_RUNNING` belong to that foreground
 path.
 
-iOS and Android intentionally have different preparation contracts:
+iOS follows preparation in the background; Android does not:
 
 ```
-Android IronwoodMigrationPreparationWorker
-    → JNI adapter
-    → begin preparation operation
-    → preparation-only Rust full sync / inspect / advance
-    → end preparation operation
-
 Swift BackgroundMigrationPreparationManager
     → submit user-visible BGContinuedProcessingTask
     → read-only C FFI inspect / observable preparation txids
@@ -815,9 +815,8 @@ Swift BackgroundMigrationPreparationManager
   pass is reported as pause-and-re-arm, never as failure. Foreground reentry
   owns the wallet sync, denomination advance, and submission of a fresh
   read-only task for the next wave.
-- Android keeps its WorkManager foreground worker and native preparation path.
-  The worker may run the existing mode-2 full sync, inspect proof readiness,
-  advance denomination preparation, and enqueue a continuation.
+- Android has no background migration worker. A migration there advances only
+  while the app is open.
 - `rust/src/migration_preparation.rs` owns the mobile preparation operation's
   cancel token and desired mode. Foreground `cancelFullSync()` does not cancel
   that operation; the paths share `SYNC_RUNNING` while the sync engine is active
@@ -880,7 +879,11 @@ a sync's large block download (below).
   product decision. A background pass never brings Tor up or borrows the
   foreground's client, so routing that lane through the policy would only
   convert it into failures on a Tor wallet. The mobile settings card
-  discloses this. Nothing in the foreground may use the pinned opener.
+  discloses this. Nothing in the foreground may use the pinned opener: the
+  native requests in `rust/src/ffi.rs` serve both. A caller in the open app
+  passes `NativeLightwalletdRoute.appSetting`, as `runOutboxOnceNow` does, and
+  background work asks `NativeAppVisibility.route` for each request, since the
+  user can open Vizor while it runs.
 - **The saved route may be stricter than the enforced route, never laxer.**
   The saved preference is all a fresh launch has to go on, so a toggle
   persists in whichever order keeps this true at every intermediate point:
@@ -891,7 +894,6 @@ a sync's large block download (below).
 
 Key files:
 - `rust/src/migration_preparation.rs` — shared mobile preparation core
-- `rust/src/android_jni.rs` — Android preparation execution adapter
 - `rust/src/ffi.rs` — iOS read-only inspection and query adapter
 - `ios/Runner/zcash_sync.h` — matching C header
 - `ios/Runner/BackgroundMigrationPreparationManager.swift` — continued-task
@@ -976,11 +978,19 @@ migration, a send's pools or a shown balance:
 - No shown balance counts it: `spendable`, `locked` and `total` from
   `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
   the Home banner and the migration screens name Sapling funds.
-- Moving funds out of a closing pool lives in
-  `rust/src/wallet/sync/pool_migration.rs` and, in Dart, behind `PoolCrossing`.
-  It shows through the layouts of the one-step Ironwood migration, so a change
-  there affects both. Another pool is a new `PoolCrossing` value, not new
-  screens.
+
+**One-step pool migration.** Moving a whole balance at once, out of Sapling or
+Orchard, is one path: `rust/src/wallet/sync/pool_migration/one_step.rs` and, in Dart,
+`PoolCrossing`, `PoolMigrationRun` and the pool migration screens.
+
+- A move is one ordinary stored proposal, and more only when the notes exceed a
+  send's limits or the time Sapling proofs take. Fee, expiry, device signing,
+  broadcast, storage and input locks are the send code's; add no second path.
+- A hardware account signs each transaction with the signer of a send: the
+  phone's signing pages, or `SendReviewScreen.signer` over the desktop review.
+  `hardware_can_sign` in Rust says which source pools a device can sign.
+- A scheduled migration keeps its pool to itself until it ends or is stopped.
+- Another pool is a new `PoolCrossing` value in Rust and Dart, not new screens.
 
 ### Ledger Device-App Limits
 

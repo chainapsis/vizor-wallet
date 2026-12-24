@@ -67,8 +67,8 @@ final poolMigrationOfferProvider =
           : PoolMigrationOffer.of(plan, paused: pause != null);
     });
 
-/// What a hardware account holds in the source pool. No device signs a spend
-/// from one, so the funds can only be named, not moved.
+/// What a hardware account holds in a source pool that no device signs a spend
+/// from, so the funds can only be named, not moved.
 final unmovablePoolBalanceProvider = Provider.family<BigInt?, PoolCrossing>((
   ref,
   crossing,

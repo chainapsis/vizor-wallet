@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use zcash_client_backend::data_api::{
     anchor_retention::AnchorRetentionInterval, wallet::ConfirmationsPolicy,
 };
+use zcash_client_backend::wallet::OutputRef;
 use zeroize::Zeroizing;
 
 use crate::wallet::db::{
@@ -21,8 +22,10 @@ use crate::wallet::secret_payload;
 use zcash_primitives::transaction::{Transaction, TxVersion};
 use zcash_protocol::consensus::{BlockHeight, BranchId, NetworkUpgrade, Parameters};
 use zcash_protocol::zip318::{AnchorBucketInterval, AnchorGrid, BlockSpacing};
+use zcash_protocol::ShieldedPool;
 
-use super::READ_DB_BUSY_TIMEOUT;
+use super::super::READ_DB_BUSY_TIMEOUT;
+use super::PoolCrossing;
 
 #[allow(dead_code)]
 mod preparation_plan;
@@ -50,8 +53,8 @@ pub(crate) use stages::{
 };
 use stages::{STAGES_TABLE, STAGE_INPUTS_TABLE, STAGE_OUTPUTS_TABLE};
 
-include!("migration/policy.rs");
-include!("migration/preparation_policy.rs");
+include!("scheduled/policy.rs");
+include!("scheduled/preparation_policy.rs");
 
 const RUNS_TABLE: &str = "vizor_migration_runs";
 const PREPARED_NOTES_TABLE: &str = "vizor_migration_prepared_notes";
@@ -139,8 +142,11 @@ const TERMINAL_PHASES: [&str; 4] = [
 const TERMINAL_PHASES_SQL: &str =
     "'complete', 'failed_terminal', 'stopped_by_upgrade', 'abandoned'";
 
-include!("migration/denomination_policy.rs");
+include!("scheduled/denomination_policy.rs");
 
+/// A note one part of a run moves. It is of the run's source pool; the name
+/// and the version, which is 2 for Orchard, date from when that was always
+/// Orchard.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct PreparedOrchardNoteRef {
     pub txid_hex: String,
@@ -218,7 +224,9 @@ pub(crate) struct SignedMigrationPcztInsert {
     /// The produced spend-authorization signatures for this child, persisted in
     /// place of a full signed PCZT (the "signatures-only" round-trip). Stored
     /// encrypted as a compact blob; the wallet re-applies them onto the
-    /// re-proofed base at finalization time.
+    /// re-proofed base at finalization time. The type holds only Orchard and
+    /// Ironwood signatures. A source it cannot hold keeps its signatures in
+    /// `base_pczt` and leaves this empty.
     pub sigs: Vec<pczt::roles::signer::SpendAuthSignature>,
     pub target_height: u32,
     pub anchor_boundary_height: Option<u32>,
@@ -529,23 +537,52 @@ fn migration_status_with_projection_height(
     ironwood_pending: u64,
     projection_scanned_height: Option<u32>,
 ) -> Result<MigrationStatus, String> {
+    migration_status_over(
+        PoolCrossing::OrchardToIronwood,
+        db_path,
+        network,
+        account_uuid,
+        orchard_spendable,
+        orchard_pending,
+        ironwood_spendable,
+        ironwood_pending,
+        projection_scanned_height,
+    )
+}
+
+/// The status of moving the account's funds over `crossing`. A run over
+/// another crossing does not show here. The phases keep the names Orchard gave
+/// them, whatever the source pool.
+#[allow(clippy::too_many_arguments)]
+fn migration_status_over(
+    crossing: PoolCrossing,
+    db_path: &str,
+    network: WalletNetwork,
+    account_uuid: &str,
+    source_spendable: u64,
+    source_pending: u64,
+    ironwood_spendable: u64,
+    ironwood_pending: u64,
+    projection_scanned_height: Option<u32>,
+) -> Result<MigrationStatus, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
 
-    if let Some(run) = active_run(&conn, account_uuid, network)? {
+    if let Some(run) = active_run_over(&conn, account_uuid, network, crossing)? {
         let current_scanned_height = projection_scanned_height
             .map(Ok)
             .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
         return status_for_run(&conn, run, current_scanned_height);
     }
 
-    let orchard_migratable = orchard_spendable > 0
-        && orchard_balance_can_create_migration_output(
-            orchard_spendable,
+    let source_migratable = source_spendable > 0
+        && balance_can_start_run(
+            crossing,
+            source_spendable,
             network,
-            super::send::fee_policy_target(db_path, network)?,
+            super::super::send::fee_policy_target(db_path, network)?,
         )?;
-    if orchard_pending > 0 || orchard_migratable {
-        if let Some(run) = latest_run(&conn, account_uuid, network)?
+    if source_pending > 0 || source_migratable {
+        if let Some(run) = latest_run(&conn, account_uuid, network, crossing)?
             .filter(|run| run.phase == PHASE_STOPPED_BY_UPGRADE)
         {
             let current_scanned_height = projection_scanned_height
@@ -563,8 +600,8 @@ fn migration_status_with_projection_height(
             return Ok(status);
         }
     }
-    if orchard_pending == 0 && !orchard_migratable {
-        if let Some(run) = latest_completed_run(&conn, account_uuid, network)? {
+    if source_pending == 0 && !source_migratable {
+        if let Some(run) = latest_completed_run(&conn, account_uuid, network, crossing)? {
             let current_scanned_height = projection_scanned_height
                 .map(Ok)
                 .unwrap_or_else(|| migration_projection_scanned_height(db_path, network))?;
@@ -581,9 +618,9 @@ fn migration_status_with_projection_height(
         0,
         wallet_next_height(&conn)?,
     );
-    let phase = if orchard_pending > 0 {
+    let phase = if source_pending > 0 {
         PHASE_WAITING_FOR_SPENDABLE_ORCHARD
-    } else if orchard_migratable {
+    } else if source_migratable {
         PHASE_READY_TO_PREPARE
     } else if ironwood_spendable > 0 {
         PHASE_COMPLETE
@@ -630,7 +667,7 @@ fn migration_projection_scanned_height(
     db_path: &str,
     network: WalletNetwork,
 ) -> Result<u32, String> {
-    super::get_sync_progress(db_path, network).and_then(|progress| {
+    super::super::get_sync_progress(db_path, network).and_then(|progress| {
         u32::try_from(progress.scanned_height)
             .map_err(|_| "Migration scanned height exceeds u32".to_string())
     })
@@ -689,6 +726,21 @@ pub(crate) fn reconcile_denomination_run(db_path: &str, run_id: &str) -> Result<
 
     let progress = denomination_split_progress_for_run(&conn, run_id)?;
     Ok(progress.total_count == 0 || progress.completed_count == progress.total_count)
+}
+
+/// Whether a new run over `crossing` would move anything of a balance.
+fn balance_can_start_run(
+    crossing: PoolCrossing,
+    source_spendable: u64,
+    network: WalletNetwork,
+    target_height: u32,
+) -> Result<bool, String> {
+    match crossing {
+        PoolCrossing::OrchardToIronwood => {
+            orchard_balance_can_create_migration_output(source_spendable, network, target_height)
+        }
+        PoolCrossing::SaplingToIronwood => Err(crossing.no_scheduled_run()),
+    }
 }
 
 fn orchard_balance_can_create_migration_output(
@@ -810,6 +862,28 @@ pub(crate) fn active_migration_run(
     active_run(&conn, account_uuid, network)
 }
 
+/// [`active_migration_run`] for a flow that starts or resumes a run over
+/// `crossing`. Refuses while a run over another crossing is in progress.
+pub(crate) fn active_migration_run_over(
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+) -> Result<Option<ActiveRun>, String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    let Some(run) = active_run(&conn, account_uuid, network)? else {
+        return Ok(None);
+    };
+    if run_crossing_with_conn(&conn, &run.run_id)? != crossing {
+        return Err(already_active_message(&run.run_id));
+    }
+    Ok(Some(run))
+}
+
+fn already_active_message(run_id: &str) -> String {
+    format!("Migration already active: {run_id}")
+}
+
 /// Lists denomination transactions that have been materialized and can
 /// therefore be observed through lightwalletd without decrypting wallet data.
 pub(crate) fn observable_denomination_transaction_ids(
@@ -852,6 +926,7 @@ pub(crate) struct ReadOnlyMigrationPreparationSnapshot {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ReadOnlyMigrationProofSnapshot {
+    pub crossing: PoolCrossing,
     pub next_proof_height: Option<u32>,
     pub timing_policy: MigrationTimingPolicy,
 }
@@ -964,6 +1039,7 @@ pub(crate) fn migration_proof_snapshot_read_only(
         _ => return Ok(None),
     };
     Ok(Some(ReadOnlyMigrationProofSnapshot {
+        crossing: run_crossing_with_conn(&conn, expected_run_id)?,
         next_proof_height,
         timing_policy: MigrationTimingPolicy::from_str(&timing_policy)?,
     }))
@@ -971,6 +1047,7 @@ pub(crate) fn migration_proof_snapshot_read_only(
 
 /// Returns whether Orchard inputs remain reserved by either an active
 /// migration or a false-terminal run awaiting explicit post-sync recovery.
+/// A run that empties another pool leaves Orchard spendable.
 ///
 /// This is a read-only, fail-closed gate for any operation that could select
 /// those inputs before recovery has restored their generic wallet locks.
@@ -979,31 +1056,63 @@ pub(crate) fn migration_reserves_orchard_inputs(
     account_uuid: &str,
     network: WalletNetwork,
 ) -> Result<bool, String> {
+    migration_reserves_source(
+        db_path,
+        account_uuid,
+        network,
+        PoolCrossing::OrchardToIronwood,
+    )
+}
+
+/// Whether a scheduled run over `crossing` still has a claim on the source
+/// pool's notes, so nothing else may spend them.
+pub(crate) fn migration_reserves_source(
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+) -> Result<bool, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Begin migration reservation snapshot: {e}"))?;
-    let reserved = migration_reserves_orchard_inputs_in_snapshot(&tx, account_uuid, network)?;
+    let reserved = migration_reserves_source_in_snapshot(&tx, account_uuid, network, crossing)?;
     tx.commit()
         .map_err(|e| format!("Close migration reservation snapshot: {e}"))?;
     Ok(reserved)
 }
 
-fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
-    uuid::Uuid::parse_str(account_uuid).map_or(
-        std::borrow::Cow::Borrowed(account_uuid),
-        |uuid| std::borrow::Cow::Owned(uuid.hyphenated().to_string()),
-    )
-}
-
-fn migration_reserves_orchard_inputs_in_snapshot(
-    conn: &rusqlite::Connection,
+/// Whether a run that ended by mistake still has to resume, over any crossing.
+/// It takes the account's place back, so nothing may start before it.
+pub(crate) fn migration_recovery_is_pending(
+    db_path: &str,
     account_uuid: &str,
     network: WalletNetwork,
 ) -> Result<bool, String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    if !table_exists(&conn, RUNS_TABLE)? {
+        return Ok(false);
+    }
+    Ok(latest_idempotent_broadcast_failure(&conn, account_uuid, network)?.is_some())
+}
+
+fn canonical_account_uuid_key(account_uuid: &str) -> std::borrow::Cow<'_, str> {
+    uuid::Uuid::parse_str(account_uuid).map_or(std::borrow::Cow::Borrowed(account_uuid), |uuid| {
+        std::borrow::Cow::Owned(uuid.hyphenated().to_string())
+    })
+}
+
+fn migration_reserves_source_in_snapshot(
+    conn: &rusqlite::Connection,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+) -> Result<bool, String> {
     let account_uuid = canonical_account_uuid_key(account_uuid);
-    Ok(active_run(conn, &account_uuid, network)?.is_some()
-        || latest_idempotent_broadcast_failure(conn, &account_uuid, network)?.is_some())
+    Ok(
+        active_run_over(conn, &account_uuid, network, crossing)?.is_some()
+            || idempotent_broadcast_failure_over(conn, &account_uuid, network, crossing)?.is_some(),
+    )
 }
 
 fn migration_phase_releases_wallet_locks(phase: &str) -> bool {
@@ -1014,10 +1123,17 @@ fn wallet_lock_reconciliation_is_stable(applied_release: bool, current_release: 
     applied_release == current_release
 }
 
+/// What a run's wallet locks should be: held or released, on which notes.
+struct WalletLockSnapshot {
+    release: bool,
+    pool: ShieldedPool,
+    candidates: Vec<(String, u32)>,
+}
+
 fn wallet_lock_reconciliation_snapshot(
     db_path: &str,
     run_id: &str,
-) -> Result<Option<(bool, Vec<(String, u32)>)>, String> {
+) -> Result<Option<WalletLockSnapshot>, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
     #[cfg(test)]
@@ -1038,10 +1154,11 @@ fn wallet_lock_reconciliation_snapshot(
         .map_err(|e| format!("Read migration phase for wallet-lock reconciliation: {e}"))?;
     phase
         .map(|phase| {
-            Ok((
-                migration_phase_releases_wallet_locks(&phase),
-                wallet_lock_candidates_with_conn(&conn, run_id)?,
-            ))
+            Ok(WalletLockSnapshot {
+                release: migration_phase_releases_wallet_locks(&phase),
+                pool: run_crossing_with_conn(&conn, run_id)?.source(),
+                candidates: wallet_lock_candidates_with_conn(&conn, run_id)?,
+            })
         })
         .transpose()
 }
@@ -1121,42 +1238,40 @@ fn reconcile_wallet_locks_for_run_inner(
     // The phase-changing paths also call this function, so a transition that
     // begins after the final check supplies the matching final reconciliation.
     for _ in 0..8 {
-        let Some((release_locks, candidates)) =
-            wallet_lock_reconciliation_snapshot(db_path, run_id)?
+        let Some(WalletLockSnapshot {
+            release: release_locks,
+            pool,
+            candidates,
+        }) = wallet_lock_reconciliation_snapshot(db_path, run_id)?
         else {
             return Ok(true);
         };
         let completed = if release_locks {
-            super::migration_wallet_ops::unlock_orchard_migration_outputs(
+            super::wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
+                pool,
                 &candidates,
             )?;
             true
         } else {
-            super::migration_wallet_ops::ensure_orchard_migration_locks(
-                db_path,
-                network,
-                run_id,
-                &candidates,
-            )?
+            super::wallet_ops::ensure_migration_locks(db_path, network, run_id, pool, &candidates)?
         };
 
-        let Some((current_release_locks, _)) =
-            wallet_lock_reconciliation_snapshot(db_path, run_id)?
-        else {
+        let Some(current) = wallet_lock_reconciliation_snapshot(db_path, run_id)? else {
             // If the run was deleted concurrently, remove any owner-scoped
             // locks that this pass may just have created.
-            super::migration_wallet_ops::unlock_orchard_migration_outputs(
+            super::wallet_ops::unlock_migration_outputs(
                 db_path,
                 network,
                 run_id,
+                pool,
                 &candidates,
             )?;
             return Ok(true);
         };
-        if wallet_lock_reconciliation_is_stable(release_locks, current_release_locks) {
+        if wallet_lock_reconciliation_is_stable(release_locks, current.release) {
             return Ok(completed);
         }
     }
@@ -1206,10 +1321,12 @@ pub(crate) fn reconcile_wallet_locks_after_sync(
     // A rejection can stop a run before the scan reaches the upgrade; parts
     // mined before it still need confirming for the stopped run's receipt.
     for account_uuid in &account_uuids {
-        if let Some(run) = latest_run(&conn, account_uuid, network)?
-            .filter(|run| run.phase == PHASE_STOPPED_BY_UPGRADE)
-        {
-            reconcile_run_confirmations(&conn, &run.run_id)?;
+        for crossing in PoolCrossing::ALL {
+            if let Some(run) = latest_run(&conn, account_uuid, network, crossing)?
+                .filter(|run| run.phase == PHASE_STOPPED_BY_UPGRADE)
+            {
+                reconcile_run_confirmations(&conn, &run.run_id)?;
+            }
         }
     }
     drop(conn);
@@ -1295,6 +1412,77 @@ pub(crate) fn timing_policy_for_run(
     timing_policy_for_run_with_conn(&conn, run_id, network)
 }
 
+struct NewRun<'a> {
+    run_id: &'a str,
+    account_uuid: &'a str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+    db_path: &'a str,
+    phase: &'a str,
+    target_values_json: &'a str,
+    timing_policy: MigrationTimingPolicy,
+    schedule_json: &'a str,
+    preparation_timing_policy: PreparationTimingPolicy,
+}
+
+/// Saves a new run unless the account already has one in progress over any
+/// crossing. The iOS outbox and the background credential are kept per account
+/// and bound to one run, so a second run would lose its own.
+///
+/// The insert comes first so the transaction holds the write lock before it
+/// reads; reading first would fail instead of wait while sync writes.
+fn insert_run_with_tx(tx: &rusqlite::Transaction<'_>, run: NewRun<'_>) -> Result<(), String> {
+    let account_uuid = canonical_account_uuid_key(run.account_uuid);
+    tx.execute(
+        &format!(
+            "INSERT INTO {RUNS_TABLE}
+             (run_id, account_uuid, network, db_fingerprint, phase, created_at_ms,
+              updated_at_ms, target_values_json, timing_policy, schedule_json,
+              preparation_timing_policy, crossing)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10, ?11)"
+        ),
+        params![
+            run.run_id,
+            account_uuid.as_ref(),
+            network_name(run.network),
+            run.db_path,
+            run.phase,
+            now_ms()?,
+            run.target_values_json,
+            run.timing_policy.as_str(),
+            run.schedule_json,
+            run.preparation_timing_policy.as_str(),
+            run.crossing.as_str(),
+        ],
+    )
+    .map_err(|e| format!("Create migration run: {e}"))?;
+    match other_active_run(tx, &account_uuid, run.network, run.run_id)? {
+        Some(other) => Err(already_active_message(&other)),
+        None => Ok(()),
+    }
+}
+
+fn other_active_run(
+    conn: &rusqlite::Connection,
+    account_uuid: &str,
+    network: WalletNetwork,
+    run_id: &str,
+) -> Result<Option<String>, String> {
+    conn.query_row(
+        &format!(
+            "SELECT run_id FROM {RUNS_TABLE}
+             WHERE account_uuid = ?1 AND network = ?2 AND run_id != ?3
+               AND phase NOT IN ('{PHASE_NO_ORCHARD_FUNDS}', {TERMINAL_PHASES_SQL})
+             LIMIT 1"
+        ),
+        params![account_uuid, network_name(network), run_id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| format!("Check for another migration run: {e}"))
+}
+
+/// [`create_run`] for Orchard funds.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn create_run_with_staged_denominations_and_signed_children(
     db_path: &str,
@@ -1309,8 +1497,44 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
     password: &[u8],
     salt_base64: &str,
 ) -> Result<String, String> {
+    create_run(
+        PoolCrossing::OrchardToIronwood,
+        db_path,
+        account_uuid,
+        network,
+        plan,
+        prepared_notes,
+        signed_children,
+        denomination_stages,
+        approved_schedule,
+        preparation_timing_policy,
+        password,
+        salt_base64,
+    )
+}
+
+/// Saves a signed run and locks the notes it moves. Without denomination
+/// stages it starts ready to migrate.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn create_run(
+    crossing: PoolCrossing,
+    db_path: &str,
+    account_uuid: &str,
+    network: WalletNetwork,
+    plan: &DenominationPlan,
+    prepared_notes: &[PreparedOrchardNoteRef],
+    signed_children: Vec<SignedMigrationPcztInsert>,
+    denomination_stages: Vec<DenominationStageInsert>,
+    approved_schedule: Option<&[MigrationScheduleEntry]>,
+    preparation_timing_policy: PreparationTimingPolicy,
+    password: &[u8],
+    salt_base64: &str,
+) -> Result<String, String> {
     if denomination_stages.is_empty() && prepared_notes.is_empty() {
         return Err("Migration run has no prepared funding notes".to_string());
+    }
+    if !denomination_stages.is_empty() && !crossing.has_preparation_stage() {
+        return Err(format!("{} has no preparation stage", crossing.as_str()));
     }
     // Preserve the complete initial candidate set outside the custom
     // migration tables. If generic lock reconciliation succeeds and a later
@@ -1331,11 +1555,10 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
     if let Some(run) = active_run(&conn, account_uuid, network)? {
-        return Err(format!("Migration already active: {}", run.run_id));
+        return Err(already_active_message(&run.run_id));
     }
 
     let run_id = new_run_id(account_uuid);
-    let now = now_ms()?;
     let target_values_json = serde_json::to_string(&plan.migration_outputs)
         .map_err(|e| format!("Encode migration targets: {e}"))?;
     let timing_policy = configured_timing_policy(network);
@@ -1362,28 +1585,21 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Begin staged migration run: {e}"))?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {RUNS_TABLE}
-             (run_id, account_uuid, network, db_fingerprint, phase, created_at_ms,
-              updated_at_ms, target_values_json, timing_policy, schedule_json,
-              preparation_timing_policy)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10)"
-        ),
-        params![
-            run_id,
-            canonical_account_uuid_key(account_uuid).as_ref(),
-            network_name(network),
+    insert_run_with_tx(
+        &tx,
+        NewRun {
+            run_id: &run_id,
+            account_uuid,
+            network,
+            crossing,
             db_path,
-            initial_phase,
-            now,
-            target_values_json,
-            timing_policy.as_str(),
-            schedule_json,
-            preparation_timing_policy.as_str(),
-        ],
-    )
-    .map_err(|e| format!("Create staged migration run: {e}"))?;
+            phase: initial_phase,
+            target_values_json: &target_values_json,
+            timing_policy,
+            schedule_json: &schedule_json,
+            preparation_timing_policy,
+        },
+    )?;
     insert_prepared_notes_with_tx(&tx, &run_id, prepared_notes, true)?;
     insert_denomination_stages_with_tx(&tx, &run_id, denomination_stages, password, salt_base64)?;
     insert_signed_child_pczts_with_tx(
@@ -1400,10 +1616,11 @@ pub(crate) fn create_run_with_staged_denominations_and_signed_children(
         return Err(cleanup_failed_created_run(
             error,
             || {
-                super::migration_wallet_ops::unlock_orchard_migration_outputs(
+                super::wallet_ops::unlock_migration_outputs(
                     db_path,
                     network,
                     &run_id,
+                    crossing.source(),
                     &initial_wallet_lock_candidates,
                 )
             },
@@ -1435,7 +1652,9 @@ pub(crate) fn create_or_resume_private_migration_draft(
         .unchecked_transaction()
         .map_err(|e| format!("Begin private migration draft creation: {e}"))?;
     if let Some(run) = active_run(&tx, account_uuid, network)? {
-        if is_private_migration_draft_phase(&run.phase) {
+        if is_private_migration_draft_phase(&run.phase)
+            && run_crossing_with_conn(&tx, &run.run_id)? == PoolCrossing::OrchardToIronwood
+        {
             if run.target_values_zatoshi != target_values_zatoshi {
                 return Err(
                     "Saved private migration plan no longer matches this balance".to_string(),
@@ -1451,7 +1670,7 @@ pub(crate) fn create_or_resume_private_migration_draft(
                 .map_err(|e| format!("Commit private migration draft schedule: {e}"))?;
             return Ok(run.run_id);
         }
-        return Err(format!("Migration already active: {}", run.run_id));
+        return Err(already_active_message(&run.run_id));
     }
     if latest_idempotent_broadcast_failure(&tx, account_uuid, network)?.is_some() {
         return Err("Migration recovery must complete before creating another run".to_string());
@@ -1467,33 +1686,25 @@ pub(crate) fn create_or_resume_private_migration_draft(
         next_height,
     )?;
     let run_id = new_run_id(account_uuid);
-    let now = now_ms()?;
     let target_values_json = serde_json::to_string(target_values_zatoshi)
         .map_err(|e| format!("Encode Keystone migration targets: {e}"))?;
     let schedule_json = serde_json::to_string(approved_schedule)
         .map_err(|e| format!("Encode Keystone migration schedule: {e}"))?;
-    tx.execute(
-        &format!(
-            "INSERT INTO {RUNS_TABLE}
-             (run_id, account_uuid, network, db_fingerprint, phase, created_at_ms,
-              updated_at_ms, target_values_json, timing_policy, schedule_json,
-              preparation_timing_policy)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, ?8, ?9, ?10)"
-        ),
-        params![
-            run_id,
-            canonical_account_uuid_key(account_uuid).as_ref(),
-            network_name(network),
+    insert_run_with_tx(
+        &tx,
+        NewRun {
+            run_id: &run_id,
+            account_uuid,
+            network,
+            crossing: PoolCrossing::OrchardToIronwood,
             db_path,
-            PHASE_AWAITING_PREPARATION,
-            now,
-            target_values_json,
-            timing_policy.as_str(),
-            schedule_json,
-            preparation_timing_policy.as_str(),
-        ],
-    )
-    .map_err(|e| format!("Create private migration draft: {e}"))?;
+            phase: PHASE_AWAITING_PREPARATION,
+            target_values_json: &target_values_json,
+            timing_policy,
+            schedule_json: &schedule_json,
+            preparation_timing_policy,
+        },
+    )?;
     tx.commit()
         .map_err(|e| format!("Commit private migration draft creation: {e}"))?;
     Ok(run_id)
@@ -1782,6 +1993,7 @@ pub(crate) fn prepared_notes_for_run(
         .map_err(|e| format!("Read prepared notes: {e}"))
 }
 
+/// The notes of Orchard runs whose tree checkpoints must outlive pruning.
 pub(crate) fn prepared_anchor_retention_candidates(
     db_path: &str,
     network: WalletNetwork,
@@ -1798,6 +2010,7 @@ pub(crate) fn prepared_anchor_retention_candidates(
              WHERE r.network = ?1
                AND r.phase IN (?2, ?3, ?4, ?5, ?6, ?7)
                AND p.note_version = 2
+               AND r.crossing = ?8
              ORDER BY r.account_uuid, p.txid_hex, p.output_index"
         ))
         .map_err(|e| format!("Prepare migration anchor retention query: {e}"))?;
@@ -1815,6 +2028,7 @@ pub(crate) fn prepared_anchor_retention_candidates(
                 PHASE_BROADCASTING,
                 PHASE_FAILED_RECOVERABLE,
                 PHASE_PAUSED,
+                PoolCrossing::OrchardToIronwood.as_str(),
             ],
             |row| {
                 Ok((
@@ -3355,7 +3569,7 @@ fn reconcile_denomination_stage_chain_state_with_rng<R: RngCore + CryptoRng + ?S
         let chain_tip_height = if let Some(height) = recovery_chain_tip_height {
             height
         } else {
-            u32::try_from(super::get_sync_progress(db_path, network)?.chain_tip_height)
+            u32::try_from(super::super::get_sync_progress(db_path, network)?.chain_tip_height)
                 .map_err(|_| "Migration chain tip exceeds u32".to_string())?
         };
         Some((network, chain_tip_height))
@@ -3469,7 +3683,7 @@ pub(crate) fn export_scheduled_migration_outbox(
     password: &[u8],
     salt_base64: &str,
 ) -> Result<Option<MigrationOutboxBatch>, String> {
-    if let Ok(progress) = super::get_sync_progress(db_path, network) {
+    if let Ok(progress) = super::super::get_sync_progress(db_path, network) {
         if let Ok(chain_tip_height) = u32::try_from(progress.chain_tip_height) {
             if let Some(run) = active_migration_run(db_path, account_uuid, network)? {
                 // Parts the upgrade holds wait for its stop, not new signatures.
@@ -4825,10 +5039,11 @@ pub(crate) fn noncanonical_unconfirmed_fee_count(
             Ok((row.get::<_, u32>(0)?, row.get::<_, u64>(1)?))
         })
         .map_err(|e| format!("Query migration fee policies: {e}"))?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
     let mut count = 0;
     for row in rows {
         let (target, fee) = row.map_err(|e| format!("Read migration fee policy: {e}"))?;
-        if !super::send::stored_migration_fee_is_supported(network, target, fee)? {
+        if !super::super::send::saved_part_fee_is_supported(crossing, network, target, fee)? {
             count += 1;
         }
     }
@@ -4846,9 +5061,10 @@ pub(crate) fn resigning_parts_with_changed_fee_count(
     let target = chain_tip_height
         .checked_add(1)
         .ok_or("Migration target height overflow")?;
-    let new_fee = super::send::canonical_migration_fee_zatoshi(network, target)?;
     let mut conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
+    let new_fee = super::super::send::part_fee_zatoshi(crossing, network, target)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("Begin migration replacement fee check: {e}"))?;
@@ -4897,9 +5113,11 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
 ) -> Result<Vec<PreparedOrchardNoteRef>, String> {
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
     ensure_schema(&conn)?;
+    let crossing = run_crossing_with_conn(&conn, run_id)?;
+    let tables = super::wallet_ops::received_note_tables(crossing)?;
     if !table_exists(&conn, "transactions")?
-        || !table_exists(&conn, "orchard_received_notes")?
-        || !table_exists(&conn, "orchard_received_note_spends")?
+        || !table_exists(&conn, tables.received)?
+        || !table_exists(&conn, tables.spends)?
     {
         return Ok(Vec::new());
     }
@@ -4935,29 +5153,13 @@ pub(crate) fn scheduled_inputs_spent_by_mined_transactions(
         let expected_spend_txids = txid_blob_variants(&expected_spend_txid)?;
         let mut mined_spend_exists = false;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            let mut spend_stmt = conn
-                .prepare_cached(
-                    "SELECT spend_tx.txid
-                     FROM orchard_received_notes note
-                     INNER JOIN transactions source_tx
-                         ON source_tx.id_tx = note.transaction_id
-                     INNER JOIN orchard_received_note_spends spend
-                         ON spend.orchard_received_note_id = note.id
-                     INNER JOIN transactions spend_tx
-                         ON spend_tx.id_tx = spend.transaction_id
-                     WHERE source_tx.txid = ?1
-                       AND note.action_index = ?2
-                       AND note.value = ?3
-                       AND spend_tx.mined_height IS NOT NULL",
-                )
-                .map_err(|e| format!("Prepare scheduled migration input spend query: {e}"))?;
-            let mined_spend_txids = spend_stmt
-                .query_map(params![txid_blob, output_index, value_zatoshi], |row| {
-                    row.get::<_, Vec<u8>>(0)
-                })
-                .map_err(|e| format!("Check scheduled migration input spend: {e}"))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("Read scheduled migration input spend: {e}"))?;
+            let mined_spend_txids = super::wallet_ops::mined_spends_of_note(
+                &conn,
+                crossing,
+                &txid_blob,
+                output_index,
+                value_zatoshi,
+            )?;
             mined_spend_exists = mined_spend_txids
                 .iter()
                 .any(|spend_txid| !expected_spend_txids.contains(spend_txid));
@@ -5011,26 +5213,6 @@ pub(crate) fn retire_run_for_rebuild(
         .map_err(|e| format!("Commit migration rebuild transition: {e}"))?;
     drop(conn);
     reconcile_wallet_locks_for_run(db_path, network, run_id)
-}
-
-/// [`network_upgrade::holds_transaction`] at the later of the wallet's and
-/// the server's tip, for a transaction signed while the wallet kept syncing.
-pub(crate) fn network_upgrade_holds_transaction_at(
-    db_path: &str,
-    network: WalletNetwork,
-    signed_target_height: u32,
-    server_tip_height: u32,
-) -> Result<bool, String> {
-    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-    let chain_tip_height = wallet_tip(&conn)?
-        .unwrap_or(0)
-        .max(server_tip_height)
-        .max(signed_target_height.saturating_sub(1));
-    Ok(network_upgrade::holds_transaction(
-        &network,
-        signed_target_height,
-        chain_tip_height,
-    ))
 }
 
 /// [`network_upgrade::ensure_migration_can_start`] for the wallet's next
@@ -5206,7 +5388,7 @@ fn network_upgrade_stops_run(
     )? {
         return Ok(None);
     }
-    let fully_scanned = super::open_wallet_db_for_read(db_path, network)?
+    let fully_scanned = super::super::open_wallet_db_for_read(db_path, network)?
         .block_fully_scanned()
         .map_err(|e| format!("Read fully scanned height for the network upgrade: {e}"))?;
     let Some(block) = fully_scanned else {
@@ -5349,7 +5531,7 @@ fn expire_unminable_transactions_outside_runs(
         return Ok(());
     }
     // Wait for the scan so a transaction mined before the upgrade is seen first.
-    let fully_scanned = super::open_wallet_db_for_read(db_path, network)?
+    let fully_scanned = super::super::open_wallet_db_for_read(db_path, network)?
         .block_fully_scanned()
         .map_err(|e| format!("Read fully scanned height for unminable transactions: {e}"))?;
     let Some(block) = fully_scanned else {
@@ -6464,10 +6646,11 @@ fn scheduled_broadcasts_for_run(
         .map_err(|e| format!("Read migration schedule: {e}"))
 }
 
+/// The notes the account's runs keep from every other spend.
 pub(crate) fn locked_migration_note_refs(
     db_path: &str,
     account_uuid: &str,
-) -> Result<BTreeSet<(String, u32)>, String> {
+) -> Result<BTreeSet<OutputRef>, String> {
     let account_uuid = canonical_account_uuid_key(account_uuid);
     let conn = open_readonly_conn_with_timeout(db_path, Some(READ_DB_BUSY_TIMEOUT))
         .map_err(|e| format!("Failed to check migration note locks: {e}"))?;
@@ -6475,10 +6658,15 @@ pub(crate) fn locked_migration_note_refs(
         return Ok(BTreeSet::new());
     }
 
+    let crossing = crossing_sql(&conn)?;
+    let lock_ref = |crossing: &str, txid_hex: &str, output_index: u32| {
+        let pool = PoolCrossing::from_stored(crossing)?.source();
+        super::wallet_ops::migration_output_ref(pool, txid_hex, output_index)
+    };
     let mut locks = {
         let mut stmt = conn
             .prepare_cached(&format!(
-                "SELECT lower(pn.txid_hex), pn.output_index
+                "SELECT pn.txid_hex, pn.output_index, {crossing}
                  FROM {PREPARED_NOTES_TABLE} pn
                  INNER JOIN {RUNS_TABLE} r ON r.run_id = pn.run_id
                  WHERE r.account_uuid = ?1
@@ -6488,29 +6676,41 @@ pub(crate) fn locked_migration_note_refs(
             .map_err(|e| format!("Prepare migration lock query: {e}"))?;
         let rows = stmt
             .query_map(params![account_uuid.as_ref()], |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })
             .map_err(|e| format!("Query migration locks: {e}"))?;
-        rows.collect::<Result<BTreeSet<_>, _>>()
-            .map_err(|e| format!("Read migration locks: {e}"))?
+        rows.map(|row| {
+            let (txid_hex, output_index, crossing) =
+                row.map_err(|e| format!("Read migration locks: {e}"))?;
+            lock_ref(&crossing, &txid_hex, output_index)
+        })
+        .collect::<Result<BTreeSet<_>, String>>()?
     };
 
-    let active_run_ids = {
+    let active_runs = {
         let mut stmt = conn
             .prepare_cached(&format!(
-                "SELECT run_id FROM {RUNS_TABLE}
+                "SELECT run_id, {crossing} FROM {RUNS_TABLE}
                  WHERE account_uuid = ?1
                    AND phase NOT IN ({TERMINAL_PHASES_SQL})"
             ))
             .map_err(|e| format!("Prepare staged migration lock query: {e}"))?;
         let rows = stmt
-            .query_map(params![account_uuid.as_ref()], |row| row.get::<_, String>(0))
+            .query_map(params![account_uuid.as_ref()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|e| format!("Query staged migration locks: {e}"))?;
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Read staged migration run locks: {e}"))?
     };
-    for run_id in active_run_ids {
-        locks.extend(locked_denomination_stage_input_outpoints(&conn, &run_id)?);
+    for (run_id, crossing) in active_runs {
+        for (txid_hex, output_index) in locked_denomination_stage_input_outpoints(&conn, &run_id)? {
+            locks.insert(lock_ref(&crossing, &txid_hex, output_index)?);
+        }
     }
     Ok(locks)
 }
@@ -7627,6 +7827,42 @@ fn denomination_stage_confirmation_count(
     }
 }
 
+/// The runs table's crossing as SQL. The read paths never upgrade the schema,
+/// so they can meet a database only an earlier build has written, where every
+/// run moves Orchard.
+fn crossing_sql(conn: &rusqlite::Connection) -> Result<&'static str, String> {
+    Ok(if table_column_exists(conn, RUNS_TABLE, "crossing")? {
+        "crossing"
+    } else {
+        "'orchard_to_ironwood'"
+    })
+}
+
+fn run_crossing_with_conn(
+    conn: &rusqlite::Connection,
+    run_id: &str,
+) -> Result<PoolCrossing, String> {
+    let crossing = conn
+        .query_row(
+            &format!(
+                "SELECT {} FROM {RUNS_TABLE} WHERE run_id = ?1",
+                crossing_sql(conn)?
+            ),
+            params![run_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|e| format!("Read migration run crossing: {e}"))?;
+    PoolCrossing::from_stored(&crossing)
+}
+
+/// The pools a run moves funds between.
+pub(crate) fn run_crossing(db_path: &str, run_id: &str) -> Result<PoolCrossing, String> {
+    let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
+    run_crossing_with_conn(&conn, run_id)
+}
+
+/// The account's run in progress, whichever pools it moves between. An
+/// account has at most one: see [`insert_run_with_tx`].
 fn active_run(
     conn: &rusqlite::Connection,
     account_uuid: &str,
@@ -7666,13 +7902,27 @@ fn active_run(
     .map_err(|e| format!("Read active migration run: {e}"))
 }
 
+/// [`active_run`] when it moves funds over `crossing`.
+fn active_run_over(
+    conn: &rusqlite::Connection,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
+) -> Result<Option<ActiveRun>, String> {
+    let Some(run) = active_run(conn, account_uuid, network)? else {
+        return Ok(None);
+    };
+    Ok((run_crossing_with_conn(conn, &run.run_id)? == crossing).then_some(run))
+}
+
 fn recover_latest_idempotent_broadcast_failure(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
 ) -> Result<(), String> {
+    let account_uuid = canonical_account_uuid_key(account_uuid);
     let Some((run_id, last_error)) =
-        latest_idempotent_broadcast_failure(conn, account_uuid, network)?
+        latest_idempotent_broadcast_failure(conn, &account_uuid, network)?
     else {
         return Ok(());
     };
@@ -7697,7 +7947,8 @@ fn recover_latest_idempotent_broadcast_failure(
             ],
         )
         .map_err(|e| format!("Restore migration after duplicate broadcast response: {e}"))?;
-    if recovered == 0 {
+    // Another run holds the account; this one waits, its funds still reserved.
+    if recovered == 0 || other_active_run(&tx, &account_uuid, network, &run_id)?.is_some() {
         tx.rollback()
             .map_err(|e| format!("Roll back stale migration broadcast recovery: {e}"))?;
         return Ok(());
@@ -7719,10 +7970,29 @@ fn recover_latest_idempotent_broadcast_failure(
     Ok(())
 }
 
+/// A run of the account that ended although the network had accepted its
+/// transaction, over any crossing.
 fn latest_idempotent_broadcast_failure(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
+) -> Result<Option<(String, String)>, String> {
+    for crossing in PoolCrossing::ALL {
+        let failure = idempotent_broadcast_failure_over(conn, account_uuid, network, crossing)?;
+        if failure.is_some() {
+            return Ok(failure);
+        }
+    }
+    Ok(None)
+}
+
+/// Looks at the latest run of one crossing, so a newer run over another does
+/// not hide it.
+fn idempotent_broadcast_failure_over(
+    conn: &rusqlite::Connection,
+    account_uuid: &str,
+    network: WalletNetwork,
+    crossing: PoolCrossing,
 ) -> Result<Option<(String, String)>, String> {
     if !table_exists(conn, PENDING_TXS_TABLE)? || !table_exists(conn, PREPARED_NOTES_TABLE)? {
         return Ok(None);
@@ -7733,14 +8003,16 @@ fn latest_idempotent_broadcast_failure(
             &format!(
                 "SELECT run_id, phase, last_error
                  FROM {RUNS_TABLE}
-                 WHERE account_uuid = ?1 AND network = ?2
+                 WHERE account_uuid = ?1 AND network = ?2 AND {} = ?3
                  ORDER BY created_at_ms DESC
-                 LIMIT 1"
+                 LIMIT 1",
+                crossing_sql(conn)?
             ),
             params![
-            canonical_account_uuid_key(account_uuid).as_ref(),
-            network_name(network)
-        ],
+                canonical_account_uuid_key(account_uuid).as_ref(),
+                network_name(network),
+                crossing.as_str(),
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -7755,7 +8027,7 @@ fn latest_idempotent_broadcast_failure(
         return Ok(None);
     };
     if phase != PHASE_FAILED_TERMINAL
-        || !super::broadcast::send_rejection_is_already_accepted(&last_error)
+        || !super::super::broadcast::send_rejection_is_already_accepted(&last_error)
     {
         return Ok(None);
     }
@@ -7786,6 +8058,7 @@ fn latest_run(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
+    crossing: PoolCrossing,
 ) -> Result<Option<ActiveRun>, String> {
     if !table_exists(conn, RUNS_TABLE)? {
         return Ok(None);
@@ -7795,13 +8068,15 @@ fn latest_run(
         &format!(
             "SELECT run_id, phase, target_values_json, last_error
              FROM {RUNS_TABLE}
-             WHERE account_uuid = ?1 AND network = ?2
+             WHERE account_uuid = ?1 AND network = ?2 AND {} = ?3
              ORDER BY created_at_ms DESC
-             LIMIT 1"
+             LIMIT 1",
+            crossing_sql(conn)?
         ),
         params![
             canonical_account_uuid_key(account_uuid).as_ref(),
-            network_name(network)
+            network_name(network),
+            crossing.as_str(),
         ],
         |row| {
             let target_values_json: String = row.get(2)?;
@@ -7822,6 +8097,7 @@ fn latest_completed_run(
     conn: &rusqlite::Connection,
     account_uuid: &str,
     network: WalletNetwork,
+    crossing: PoolCrossing,
 ) -> Result<Option<ActiveRun>, String> {
     if !table_exists(conn, RUNS_TABLE)? {
         return Ok(None);
@@ -7834,10 +8110,17 @@ fn latest_completed_run(
              WHERE account_uuid = ?1
                AND network = ?2
                AND phase = ?3
+               AND {} = ?4
              ORDER BY updated_at_ms DESC, created_at_ms DESC
-             LIMIT 1"
+             LIMIT 1",
+            crossing_sql(conn)?
         ),
-        params![account_uuid, network_name(network), PHASE_COMPLETE],
+        params![
+            account_uuid,
+            network_name(network),
+            PHASE_COMPLETE,
+            crossing.as_str(),
+        ],
         |row| {
             let target_values_json: String = row.get(2)?;
             let target_values_zatoshi =
@@ -8104,7 +8387,7 @@ fn migration_outputs_ready(
         txids
             .iter()
             .map(|hex| {
-                super::send::parse_txid_hex(hex)
+                super::super::send::parse_txid_hex(hex)
                     .map(|txid| rusqlite::types::Value::Blob(txid.as_ref().to_vec()))
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -8330,8 +8613,10 @@ fn confirmed_prepared_denomination_notes(
     conn: &rusqlite::Connection,
     run_id: &str,
 ) -> Result<Option<Vec<(String, u32, String, u32)>>, String> {
+    let crossing = run_crossing_with_conn(conn, run_id)?;
+    let tables = super::wallet_ops::received_note_tables(crossing)?;
     if !table_exists(conn, "transactions")?
-        || !table_exists(conn, "orchard_received_notes")?
+        || !table_exists(conn, tables.received)?
         || !table_exists(conn, PREPARED_NOTES_TABLE)?
     {
         return Ok(None);
@@ -8365,23 +8650,14 @@ fn confirmed_prepared_denomination_notes(
     for (txid_hex, output_index, value_zatoshi, note_version) in notes {
         let mut spendable_metadata = None;
         for txid_blob in txid_blob_variants(&txid_hex)? {
-            spendable_metadata = conn
-                .query_row(
-                    "SELECT lower(hex(n.nf)), t.mined_height
-                     FROM orchard_received_notes n
-                     INNER JOIN transactions t ON t.id_tx = n.transaction_id
-                     WHERE t.txid = ?1
-                       AND t.mined_height IS NOT NULL
-                       AND n.action_index = ?2
-                       AND n.value = ?3
-                       AND n.note_version = ?4
-                       AND n.nf IS NOT NULL
-                       AND n.commitment_tree_position IS NOT NULL",
-                    params![txid_blob, output_index, value_zatoshi, note_version],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?)),
-                )
-                .optional()
-                .map_err(|e| format!("Read prepared denomination note confirmation: {e}"))?;
+            spendable_metadata = super::wallet_ops::spend_metadata_of_note(
+                conn,
+                crossing,
+                &txid_blob,
+                output_index,
+                value_zatoshi,
+                note_version,
+            )?;
             if spendable_metadata.is_some() {
                 break;
             }
@@ -8799,9 +9075,9 @@ fn count_pending_with_status(
     u32::try_from(count).map_err(|_| "Migration count overflow".to_string())
 }
 
-include!("migration/schedule.rs");
+include!("scheduled/schedule.rs");
 
-include!("migration/schema.rs");
+include!("scheduled/schema.rs");
 
 fn now_ms() -> Result<i64, String> {
     let duration = SystemTime::now()
@@ -8826,5 +9102,7 @@ fn network_name(network: WalletNetwork) -> &'static str {
     }
 }
 
+#[cfg(test)]
+pub(in crate::wallet::sync) mod crossing_tests;
 #[cfg(test)]
 mod tests;

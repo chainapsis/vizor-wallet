@@ -150,6 +150,15 @@ class _MobilePoolMigrationReviewScreenState
   }
 
   @override
+  Future<Object?> signOnDevice(
+    HardwareSignerKind signer,
+    SendReviewArgs args,
+  ) => context.push<Object?>(switch (signer) {
+    HardwareSignerKind.keystone => '/send/keystone-sign',
+    HardwareSignerKind.ledger => '/send/ledger-sign',
+  }, extra: args);
+
+  @override
   void runEnded() {
     // The sent page plays its own, with its effect.
     if (phase != PoolMigrationPhase.sent) unawaited(AppHaptics.sendFailure());
@@ -165,7 +174,12 @@ class _MobilePoolMigrationReviewScreenState
         ? null
         : sent || stuck
         ? goHome
-        : () => _backToStep(context, crossing.introRoute);
+        : () => _backToStep(
+            context,
+            crossing.hasPrivateWay
+                ? crossing.optionsRoute
+                : crossing.introRoute,
+          );
     return _MobileIronwoodMigrationBackScope(
       onFallback: leave,
       pops: !sent && !stuck,
@@ -186,29 +200,46 @@ class _MobilePoolMigrationReviewScreenState
     AppLocalizations l10n,
     PoolMigrationReview review,
     VoidCallback? leave,
-  ) => _MobileImmediateReviewLayout(
-    amount: review.amount,
-    fee: review.fee,
-    completion: review.completion,
-    tradeoffTitle: l10n.poolMigrationPublicTitle,
-    tradeoff: review.tradeoff,
-    message: review.message,
-    backLabel: stuck ? null : l10n.commonBack,
-    onBack: leave,
-    confirmKey: const ValueKey('pool_migration_confirm'),
-    confirmLabel: switch (review.action) {
-      PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
-      PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
-      PoolMigrationAction.move =>
-        moving
-            ? '${l10n.commonSending}${review.step}'
-            : l10n.migrationReviewStart,
-      PoolMigrationAction.leave => l10n.commonReturnHome,
-    },
-    warns: false,
-    busy: moving,
-    onConfirm: review.onAction,
-  );
+  ) {
+    final privateWay = review.privateWay;
+    return _MobileImmediateReviewLayout(
+      amount: review.amount,
+      fee: review.fee,
+      completion: review.completion,
+      tradeoffTitle: review.tradeoffTitle,
+      tradeoff: review.tradeoff,
+      tradeoffNote: switch (privateWay) {
+        PoolMigrationPrivateWay.none => null,
+        PoolMigrationPrivateWay.offered =>
+          l10n.migrationMobileFastPrivacyConsiderPrivate,
+        PoolMigrationPrivateWay.unsupported =>
+          l10n.migrationMobileFastPrivacyLedger,
+      },
+      message: review.message,
+      backLabel: stuck
+          ? null
+          : privateWay == PoolMigrationPrivateWay.offered
+          ? l10n.migrationImmediateConsiderOther
+          : l10n.commonBack,
+      onBack: leave,
+      confirmKey: const ValueKey('pool_migration_confirm'),
+      confirmLabel: switch (review.action) {
+        PoolMigrationAction.wait => l10n.commonCalculatingEllipsis,
+        PoolMigrationAction.reload => l10n.migrationImmediateRetryCalculation,
+        PoolMigrationAction.move =>
+          moving
+              ? '${l10n.commonSending}${review.step}'
+              : crossing.hasPrivateWay
+              ? l10n.commonContinueAnyway
+              : l10n.migrationReviewStart,
+        PoolMigrationAction.leave => l10n.commonReturnHome,
+      },
+      warns:
+          crossing.hasPrivateWay && review.action == PoolMigrationAction.move,
+      busy: moving,
+      onConfirm: review.onAction,
+    );
+  }
 }
 
 /// The spinner of the review's button, turning into Send's success effect once
@@ -247,7 +278,8 @@ class _MigrationSentBadgeState extends State<_MigrationSentBadge> {
   );
 }
 
-/// The move is out.
+/// The move is out. A crossing with a scene ends in its picture, another on
+/// the page a payment ends on.
 class _MobilePoolMigrationSentPage extends StatelessWidget {
   const _MobilePoolMigrationSentPage({
     required this.crossing,
@@ -264,12 +296,26 @@ class _MobilePoolMigrationSentPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colors = context.colors;
+    final scene = crossing.scene;
+    if (scene == null) {
+      return MobileTransactionProgressScreen(
+        phase: MobileTransactionProgressPhase.succeeded,
+        successBadge: const _MigrationSentBadge(),
+        title: l10n.migrationMobileFastSubmittedTitle,
+        body: l10n.migrationMobileFastSubmittedBody(amount),
+        // The page's back scope decides.
+        canPop: true,
+        primaryActionKey: const ValueKey('pool_migration_done'),
+        primaryActionLabel: l10n.commonDone,
+        onPrimaryAction: onDone,
+      );
+    }
     return Scaffold(
       backgroundColor: colors.background.window,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: PoolMigrationArrival(scene: crossing.scene)),
+          Expanded(child: PoolMigrationArrival(scene: scene)),
           SafeArea(
             top: false,
             child: Padding(

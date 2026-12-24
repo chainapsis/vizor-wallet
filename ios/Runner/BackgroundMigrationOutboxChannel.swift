@@ -207,7 +207,7 @@ enum BackgroundMigrationOutboxChannel {
 
   static func runOnceNow(
     store: BackgroundMigrationOutboxStore = .shared,
-    dependencies: BackgroundMigrationOutboxRunnerDependencies = .live
+    dependencies: BackgroundMigrationOutboxRunnerDependencies = .foreground
   ) -> BackgroundMigrationOutboxRunResult {
     BackgroundMigrationOutboxRunner.runOnce(
       store: store,

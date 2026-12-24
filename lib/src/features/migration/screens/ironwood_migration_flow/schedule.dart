@@ -10,14 +10,12 @@ class IronwoodMigrationPreparationScheduleScreen extends StatelessWidget {
   const IronwoodMigrationPreparationScheduleScreen({
     this.previewStatus,
     this.previewOverlay,
-    this.previewImmediatePlan,
     this.previewCanStop = false,
     super.key,
   });
 
   final rust_sync.MigrationStatus? previewStatus;
   final IronwoodMigrationSchedulePreviewOverlay? previewOverlay;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final bool previewCanStop;
 
   @override
@@ -26,7 +24,6 @@ class IronwoodMigrationPreparationScheduleScreen extends StatelessWidget {
       preparation: true,
       previewStatus: previewStatus,
       previewOverlay: previewOverlay,
-      previewImmediatePlan: previewImmediatePlan,
       previewCanStop: previewCanStop,
     );
   }
@@ -36,14 +33,12 @@ class IronwoodMigrationScheduleScreen extends StatelessWidget {
   const IronwoodMigrationScheduleScreen({
     this.previewStatus,
     this.previewOverlay,
-    this.previewImmediatePlan,
     this.previewCanStop = false,
     super.key,
   });
 
   final rust_sync.MigrationStatus? previewStatus;
   final IronwoodMigrationSchedulePreviewOverlay? previewOverlay;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final bool previewCanStop;
 
   @override
@@ -52,7 +47,6 @@ class IronwoodMigrationScheduleScreen extends StatelessWidget {
       preparation: false,
       previewStatus: previewStatus,
       previewOverlay: previewOverlay,
-      previewImmediatePlan: previewImmediatePlan,
       previewCanStop: previewCanStop,
     );
   }
@@ -67,14 +61,12 @@ class _IronwoodMigrationScheduleRoute extends ConsumerStatefulWidget {
     required this.preparation,
     this.previewStatus,
     this.previewOverlay,
-    this.previewImmediatePlan,
     this.previewCanStop = false,
   });
 
   final bool preparation;
   final rust_sync.MigrationStatus? previewStatus;
   final IronwoodMigrationSchedulePreviewOverlay? previewOverlay;
-  final rust_sync.OrchardMigrationImmediatePlan? previewImmediatePlan;
   final bool previewCanStop;
 
   @override
@@ -182,8 +174,7 @@ class _IronwoodMigrationScheduleRouteState
       await coordinator.stop(accountUuid: request.accountUuid, runId: runId);
       if (!mounted) return;
       if (finishImmediately) {
-        ref.invalidate(ironwoodMigrationImmediatePlanProvider);
-        context.go('/migration/immediate/review');
+        context.go(PoolCrossing.orchardToIronwood.reviewRoute);
         return;
       }
       context.go('/home');

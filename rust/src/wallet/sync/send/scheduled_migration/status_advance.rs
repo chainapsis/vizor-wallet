@@ -10,10 +10,10 @@ fn is_orchard_witness_not_ready_error(error: &str) -> bool {
 }
 
 fn mark_prepared_notes_waiting(db_path: &str, run_id: &str) -> Result<(), String> {
-    super::migration::mark_run_phase(
+    scheduled::mark_run_phase(
         db_path,
         run_id,
-        super::migration::PHASE_READY_TO_MIGRATE,
+        scheduled::PHASE_READY_TO_MIGRATE,
         Some("Waiting for the anchor block needed to migrate prepared notes."),
     )
 }
@@ -28,12 +28,12 @@ fn defer_presigned_proof_until(
     run_id: &str,
     retry_height: u32,
 ) -> Result<(), String> {
-    super::migration::set_proof_retry_height(db_path, run_id, retry_height)?;
+    scheduled::set_proof_retry_height(db_path, run_id, retry_height)?;
     mark_prepared_notes_waiting(db_path, run_id)
 }
 
 fn prepared_note_spend_metadata_is_available(db_path: &str, run_id: &str) -> Result<bool, String> {
-    if super::migration::prepared_note_spend_metadata_available(db_path, run_id)? {
+    if scheduled::prepared_note_spend_metadata_available(db_path, run_id)? {
         return Ok(true);
     }
     mark_prepared_notes_waiting(db_path, run_id)?;
@@ -46,7 +46,7 @@ fn prepared_notes_not_spendable_result(
 ) -> IronwoodMigrationResult {
     IronwoodMigrationResult {
         txids: String::new(),
-        status: super::migration::PHASE_READY_TO_MIGRATE.to_string(),
+        status: scheduled::PHASE_READY_TO_MIGRATE.to_string(),
         broadcasted_count: 0,
         total_count,
         message: Some(
@@ -57,7 +57,7 @@ fn prepared_notes_not_spendable_result(
     }
 }
 
-fn cancelled_migration_result(run: &super::migration::ActiveRun) -> IronwoodMigrationResult {
+fn cancelled_migration_result(run: &scheduled::ActiveRun) -> IronwoodMigrationResult {
     IronwoodMigrationResult {
         txids: String::new(),
         status: run.phase.clone(),
@@ -79,10 +79,10 @@ fn reconcile_mined_denomination_stages(
     run_id: &str,
     pending_password: &[u8],
     pending_salt_base64: &str,
-) -> Result<Vec<super::migration::DenominationStage>, String> {
-    super::migration::reconcile_denomination_stage_chain_state(db_path, run_id)?;
+) -> Result<Vec<scheduled::DenominationStage>, String> {
+    scheduled::reconcile_denomination_stage_chain_state(db_path, run_id)?;
     let conn = open_wallet_raw_conn_with_timeout(db_path, READ_DB_BUSY_TIMEOUT)?;
-    let stages = super::migration::denomination_stages_for_run(
+    let stages = scheduled::denomination_stages_for_run(
         &conn,
         run_id,
         pending_password,
@@ -91,21 +91,21 @@ fn reconcile_mined_denomination_stages(
     let mut recovered_included_stage = false;
     for stage in stages
         .iter()
-        .filter(|stage| stage.status == super::migration::DenominationStageStatus::AwaitingInputs)
+        .filter(|stage| stage.status == scheduled::DenominationStageStatus::AwaitingInputs)
     {
         let Some(identity) =
-            super::migration::local_denomination_chain_identity(&conn, &stage.expected_txid_hex)?
+            scheduled::local_denomination_chain_identity(&conn, &stage.expected_txid_hex)?
         else {
             continue;
         };
-        let raw_tx = super::migration::local_transaction_raw(&conn, &stage.expected_txid_hex)?
+        let raw_tx = scheduled::local_transaction_raw(&conn, &stage.expected_txid_hex)?
             .ok_or_else(|| {
                 format!(
                     "Mined denomination stage {} is missing wallet transaction bytes",
                     stage.expected_txid_hex
                 )
             })?;
-        super::migration::promote_awaiting_denomination_stage(
+        scheduled::promote_awaiting_denomination_stage(
             &conn,
             run_id,
             stage.stage_index,
@@ -114,7 +114,7 @@ fn reconcile_mined_denomination_stages(
             pending_password,
             pending_salt_base64,
         )?;
-        super::migration::replace_denomination_stage_confirmation_identity(
+        scheduled::replace_denomination_stage_confirmation_identity(
             &conn,
             run_id,
             &stage.expected_txid_hex,
@@ -124,7 +124,7 @@ fn reconcile_mined_denomination_stages(
         recovered_included_stage = true;
     }
     if recovered_included_stage {
-        super::migration::denomination_stages_for_run(
+        scheduled::denomination_stages_for_run(
             &conn,
             run_id,
             pending_password,
@@ -140,11 +140,14 @@ async fn advance_staged_denomination_run(
     lightwalletd_url: &str,
     network: WalletNetwork,
     account_uuid: &str,
-    run: &super::migration::ActiveRun,
+    run: &scheduled::ActiveRun,
     pending_password: &[u8],
     pending_salt_base64: &str,
     policy: MigrationBroadcastPolicy<'_>,
 ) -> Result<StagedDenominationAdvance, String> {
+    if !scheduled::run_crossing(db_path, &run.run_id)?.has_preparation_stage() {
+        return Ok(StagedDenominationAdvance::Ready);
+    }
     let stages = reconcile_mined_denomination_stages(
         db_path,
         &run.run_id,
@@ -187,7 +190,7 @@ async fn advance_staged_denomination_run(
 
     if stages
         .iter()
-        .any(|stage| stage.status == super::migration::DenominationStageStatus::AwaitingInputs)
+        .any(|stage| stage.status == scheduled::DenominationStageStatus::AwaitingInputs)
     {
         if policy.is_cancelled() {
             return Ok(StagedDenominationAdvance::Waiting(
@@ -245,11 +248,11 @@ async fn advance_staged_denomination_run(
     }
 
     let denomination_ready =
-        super::migration::reconcile_denomination_run(db_path, &run.run_id)?;
+        scheduled::reconcile_denomination_run(db_path, &run.run_id)?;
     // Denomination outputs become lockable only after sync has discovered
     // them. Reconcile here, at that state transition, instead of making every
     // ordinary-send migration predicate perform a full lock write pass.
-    super::migration::reconcile_wallet_locks_for_run(db_path, network, &run.run_id)?;
+    scheduled::reconcile_wallet_locks_for_run(db_path, network, &run.run_id)?;
     if denomination_ready {
         return Ok(StagedDenominationAdvance::Ready);
     }
@@ -258,12 +261,12 @@ async fn advance_staged_denomination_run(
     ))
 }
 
-fn run_may_finalize_presigned_migration_children(run: &super::migration::ActiveRun) -> bool {
+fn run_may_finalize_presigned_migration_children(run: &scheduled::ActiveRun) -> bool {
     matches!(
         run.phase.as_str(),
-        super::migration::PHASE_WAITING_DENOM_CONFIRMATIONS
-            | super::migration::PHASE_READY_TO_MIGRATE
-            | super::migration::PHASE_BROADCAST_SCHEDULED
+        scheduled::PHASE_WAITING_DENOM_CONFIRMATIONS
+            | scheduled::PHASE_READY_TO_MIGRATE
+            | scheduled::PHASE_BROADCAST_SCHEDULED
     )
 }
 
@@ -307,10 +310,10 @@ fn prepare_software_migration_run(
     network: WalletNetwork,
     account_uuid: &str,
     seed: SecretVec<u8>,
-    approved_schedule: &[super::migration::MigrationScheduleEntry],
+    approved_schedule: &[scheduled::MigrationScheduleEntry],
     target_values_zatoshi: Option<&[u64]>,
-    preparation_timing_policy: super::migration::PreparationTimingPolicy,
-    migration_timing_policy: super::migration::MigrationTimingPolicy,
+    preparation_timing_policy: scheduled::PreparationTimingPolicy,
+    migration_timing_policy: scheduled::MigrationTimingPolicy,
 ) -> Result<Option<PreparedSoftwareMigrationRun>, String> {
     let usk = derive_migration_usk(db_path, network, account_uuid, seed)?;
     let Some(mut split) = create_padded_orchard_denomination_pczts(
@@ -358,7 +361,7 @@ fn prepare_software_migration_run(
         .enumerate()
         .map(|(index, predicted)| {
             let part_index = index as u32;
-            let block_offset = super::migration::schedule_block_offset_for_part(
+            let block_offset = scheduled::schedule_block_offset_for_part(
                 approved_schedule,
                 &split.plan.migration_outputs,
                 part_index,
@@ -395,7 +398,7 @@ fn prepare_software_migration_run(
             super::pczt::preflight_orchard_spend_auth_signatures(&child.base_pczt, &sigs)?;
             let mut selected_note = child.selected_note.clone();
             selected_note.nullifier_hex = None;
-            Ok(super::migration::SignedMigrationPcztInsert {
+            Ok(scheduled::SignedMigrationPcztInsert {
                 message_id: child.id.clone(),
                 child_index: child.part_index,
                 base_pczt: child.base_pczt.clone(),
@@ -407,7 +410,7 @@ fn prepare_software_migration_run(
                 value_zatoshi: child.migrated_zatoshi,
                 fee_zatoshi: child.fee_zatoshi,
                 selected_note: selected_note.clone(),
-                metadata: super::migration::PendingMigrationTxMetadata {
+                metadata: scheduled::PendingMigrationTxMetadata {
                     tx_kind: "migration".to_string(),
                     funding_account_uuid: account_uuid.to_string(),
                     selected_note,

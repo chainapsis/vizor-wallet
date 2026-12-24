@@ -43,8 +43,8 @@ resubmission during these checks prevents the next submission, including a
 retry. Once an attempt is recorded, an uncertain network response still
 requires reconciliation before its inputs can be released.
 
-Immediate migration (software and Keystone) and the iOS background migration
-outbox use compiled activation heights and skip the live branch ID check.
+The iOS background migration outbox uses compiled activation heights and skips
+the live branch ID check.
 
 The Post-quantum UI and automatic receipt discovery use the current tip.
 A transaction can target the activation block one block earlier. Discovery
@@ -116,8 +116,8 @@ Other layers read these rules rather than restating them:
 | Tip | Effect |
 | --- | --- |
 | up to `A − 12` | Normal. |
-| `A − 11` to `A − 2` | Migration parts and preparation stages are not broadcast. New Private and Immediate migrations, Keystone prepares and Keystone batch signing are refused. A Private run whose first part would land here is refused earlier. |
-| `A − 4` to `A − 2` | Sends, send-max, shielding, swap deposits and Gift Cards are also refused: their expiry, capped at `A − 1`, is too close for nodes to accept. Swaps that send ZEC and Gift Card creation stop before they start. |
+| `A − 11` to `A − 2` | Migration parts and preparation stages are not broadcast. New Private migrations, Keystone prepares and Keystone batch signing are refused. A Private run whose first part would land here is refused earlier. |
+| `A − 4` to `A − 2` | Sends, send-max, one-step migrations, shielding, swap deposits and Gift Cards are also refused: their expiry, capped at `A − 1`, is too close for nodes to accept. Swaps that send ZEC and Gift Card creation stop before they start. |
 | `A − 1` | New transactions target the new branch and are accepted again. Old-branch migration parts stay held, in the foreground and in the iOS outbox: a node that missed the upgrade stops here and would still accept them. |
 | once `A − 1` is scanned | Runs whose transactions are still unmined on the old branch end as `stopped_by_upgrade`. |
 
@@ -187,10 +187,9 @@ transactions that are not mined yet:
 - parts a later Keystone batch will sign for the run's schedule origin.
 
 **Hold.** `network_upgrade_holds_broadcasts` keeps parts and stages unsent
-from `A − 11`. Every first broadcast, Immediate ones included, judges the hold
-at the later of the wallet's tip and the server's, read fresh
-(`live_chain_tip_height`): a desktop that wakes near the upgrade can broadcast
-before sync catches up, and a cached tip can predate the sleep. While the
+from `A − 11`. Every first broadcast judges the hold at the later of the
+wallet's tip and the server's, read fresh (`live_chain_tip_height`): a desktop
+that wakes near the upgrade can broadcast before sync catches up, and a cached tip can predate the sleep. While the
 server's tip cannot be read, nothing is sent. While a run is held, the
 foreground does not mark its parts for new signatures, so a wallet catching up
 after activation leaves them for the stop.
@@ -223,8 +222,9 @@ Orchard funds remain, so the rest can move in a new run under the new branch.
 Writers that move a run forward skip a stopped one, so a part saved during the
 stop cannot undo it.
 
-**Start.** Software starts, Keystone prepares and batch signing, draft creation
-and Immediate builds call `ensure_migration_can_start`. A Private run is also
+**Start.** Software starts, Keystone prepares and batch signing and draft
+creation call `ensure_migration_can_start`. A one-step migration is a send and
+follows [its rules](#sends). A Private run is also
 refused when its first part might not leave before the hold, counting the
 longest wait for its proofs the preparation could draw
 (`ensure_first_part_precedes_upgrade_hold`): it would be held and stopped after

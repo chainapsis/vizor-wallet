@@ -24,8 +24,12 @@ void* zcash_lightwalletd_cancellation_create(void);
 void zcash_lightwalletd_cancellation_cancel(void* cancellation);
 void zcash_lightwalletd_cancellation_destroy(void* cancellation);
 
+/// The calls below that take follow_app_route connect the way the app does when
+/// it is true: over Tor when the user turned it on, and not at all while Tor is
+/// down. When it is false they connect directly, whatever the user chose.
 int32_t zcash_lightwalletd_latest_block_height(
     const char* lightwalletd_url,
+    bool follow_app_route,
     uint64_t* output,
     void* cancellation
 );
@@ -37,6 +41,7 @@ int32_t zcash_lightwalletd_latest_block_height(
 /// and leave output untouched.
 int32_t zcash_lightwalletd_observe_transaction(
     const char* lightwalletd_url,
+    bool follow_app_route,
     const char* db_path,
     const char* network,
     bool private_preference,
@@ -52,6 +57,7 @@ int32_t zcash_lightwalletd_observe_transaction(
 
 int32_t zcash_lightwalletd_send_transaction(
     const char* lightwalletd_url,
+    bool follow_app_route,
     const uint8_t* raw_transaction,
     uintptr_t raw_transaction_len,
     int32_t* response_error_code,
