@@ -125,6 +125,7 @@ class _PoolMigrationReviewScreenState
     extends ConsumerState<PoolMigrationReviewScreen>
     with PoolMigrationRun {
   Completer<bool>? _paramsPrompt;
+  ({SendReviewArgs args, Completer<Object?> signed})? _signing;
 
   @override
   PoolCrossing get crossing => widget.crossing;
@@ -147,12 +148,26 @@ class _PoolMigrationReviewScreenState
   }
 
   @override
+  Future<Object?> signOnDevice(HardwareSignerKind signer, SendReviewArgs args) {
+    final signed = Completer<Object?>();
+    setState(() => _signing = (args: args, signed: signed));
+    return signed.future;
+  }
+
+  void _endSigning(Object? payload) {
+    final signed = _signing?.signed;
+    setState(() => _signing = null);
+    signed?.complete(payload);
+  }
+
+  @override
   void runEnded() {
     if (phase == PoolMigrationPhase.sent) context.go('/home');
   }
 
   @override
   void dispose() {
+    _signing?.signed.complete(null);
     _paramsPrompt?.complete(false);
     super.dispose();
   }
@@ -161,11 +176,22 @@ class _PoolMigrationReviewScreenState
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final review = watchReview(l10n);
-    void leave() => context.go(stuck ? '/home' : crossing.introRoute);
-    return _IronwoodMigrationFrame(
+    final privateWay = review.privateWay;
+    void leave() => context.go(
+      stuck
+          ? '/home'
+          : crossing.hasPrivateWay
+          ? crossing.optionsRoute
+          : crossing.introRoute,
+    );
+    final page = _IronwoodMigrationFrame(
       toolbar: AppPaneToolbar(
         leading: AppBackLink(
-          label: stuck ? l10n.navHome : l10n.migrationBackAbout,
+          label: stuck
+              ? l10n.navHome
+              : crossing.hasPrivateWay
+              ? l10n.migrationBackOptions
+              : l10n.migrationBackAbout,
           onTap: leave,
         ),
       ),
@@ -182,10 +208,21 @@ class _PoolMigrationReviewScreenState
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
-        tradeoffTitle: l10n.poolMigrationPublicTitle,
+        tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
+        tradeoffNote: switch (privateWay) {
+          PoolMigrationPrivateWay.none => '',
+          PoolMigrationPrivateWay.offered =>
+            l10n.migrationImmediateTradeoffPrivate,
+          PoolMigrationPrivateWay.unsupported =>
+            l10n.migrationImmediateTradeoffLedger,
+        },
         message: review.message,
-        backLabel: stuck ? null : l10n.commonBack,
+        backLabel: stuck
+            ? null
+            : privateWay == PoolMigrationPrivateWay.offered
+            ? l10n.migrationImmediateConsiderOther
+            : l10n.commonBack,
         onBack: moving ? null : leave,
         confirmKey: const ValueKey('pool_migration_confirm'),
         confirmLabel: switch (review.action) {
@@ -194,13 +231,27 @@ class _PoolMigrationReviewScreenState
           PoolMigrationAction.move =>
             moving
                 ? '${l10n.migrationImmediateAuthorising}${review.step}'
+                : crossing.hasPrivateWay
+                ? l10n.migrationImmediateAuthoriseAnyway
                 : l10n.migrationReviewStart,
           PoolMigrationAction.leave => l10n.commonReturnHome,
         },
-        warns: false,
+        warns:
+            crossing.hasPrivateWay && review.action == PoolMigrationAction.move,
         busy: moving,
         onConfirm: review.onAction,
       ),
     );
+    final signing = _signing;
+    return signing == null
+        ? page
+        : SendReviewScreen.signer(
+            // Another transaction is another request to the device.
+            key: ValueKey(signing.args.sendFlowId),
+            args: signing.args,
+            hostReview: page,
+            onCancelled: () => _endSigning(null),
+            onSigned: _endSigning,
+          );
   }
 }

@@ -1166,7 +1166,7 @@ class _IronwoodMigrationOptionsContentState
                 context.go(
                   _selected == _MigrationMode.private
                       ? '/migration/private/review'
-                      : '/migration/immediate/review',
+                      : PoolCrossing.orchardToIronwood.reviewRoute,
                 );
               },
               height: 44,

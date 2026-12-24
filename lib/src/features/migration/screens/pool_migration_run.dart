@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../main.dart' show log;
 import '../../../core/formatting/zec_amount.dart';
 import '../../../core/l10n/l10n.dart';
+import '../../../providers/account_provider.dart';
 import '../../../providers/block_spacing_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../../send/services/send_flow.dart';
@@ -22,9 +23,20 @@ typedef PoolMigrationBroadcast =
       required WidgetRef ref,
       required AppLocalizations l10n,
       required SendReviewArgs args,
+      KeystoneBroadcastArgs? keystone,
+      LedgerBroadcastArgs? ledger,
       required Future<bool> Function() confirmSaplingParamsDownload,
       Future<bool> Function()? shouldAbort,
     });
+
+/// Whether the account can move the funds in parts over time instead.
+enum PoolMigrationPrivateWay {
+  none,
+  offered,
+
+  /// The crossing has one, but the account's device cannot sign it.
+  unsupported,
+}
 
 enum PoolMigrationPhase {
   /// Nothing was sent yet.
@@ -53,7 +65,9 @@ class PoolMigrationReview {
     required this.amount,
     required this.fee,
     required this.completion,
+    required this.tradeoffTitle,
     required this.tradeoff,
+    required this.privateWay,
     required this.message,
     required this.step,
     required this.action,
@@ -65,7 +79,9 @@ class PoolMigrationReview {
   final String completion;
 
   /// What the move gives away.
+  final String tradeoffTitle;
   final String tradeoff;
+  final PoolMigrationPrivateWay privateWay;
 
   /// Why the move cannot go on, or null.
   final String? message;
@@ -88,7 +104,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   PoolMigrationBroadcast get broadcast;
   Future<bool> confirmSaplingParamsDownload();
 
-  /// Called once, when the run stops while the screen is still open.
+  /// Has the account's device sign [args]. Returns the [KeystoneBroadcastArgs]
+  /// or [LedgerBroadcastArgs] to send, or null when the user cancelled.
+  Future<Object?> signOnDevice(HardwareSignerKind signer, SendReviewArgs args);
+
+  /// Called once, when the run stops while the screen is still open, unless
+  /// the user stopped it on the device.
   void runEnded() {}
 
   PoolMigrationPhase phase = PoolMigrationPhase.review;
@@ -133,6 +154,12 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final amount = plan == null || empty
         ? placeholder
         : poolMigrationAmountText(ref, plan.receivedZatoshi);
+    final isLedger = ref.watch(
+      accountProvider.select(
+        (state) => state.value?.activeAccount?.isLedger ?? false,
+      ),
+    );
+    final hasPrivateWay = crossing.hasPrivateWay;
     return PoolMigrationReview(
       amount: amount,
       fee: plan == null || empty
@@ -142,9 +169,22 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         l10n,
         ref.watch(blockSpacingProvider).fromTip(tip),
       ),
+      tradeoffTitle: hasPrivateWay
+          ? l10n.migrationImmediateTradeoffTitle
+          : l10n.poolMigrationPublicTitle,
       tradeoff: total > 1
           ? l10n.poolMigrationPublicBodyMany('$total')
+          : hasPrivateWay
+          ? l10n.migrationImmediateTradeoffBody(
+              amount,
+              l10n.migrationImmediateTradeoffHighlight,
+            )
           : l10n.poolMigrationPublicBody(amount),
+      privateWay: !hasPrivateWay
+          ? PoolMigrationPrivateWay.none
+          : isLedger
+          ? PoolMigrationPrivateWay.unsupported
+          : PoolMigrationPrivateWay.offered,
       message: switch (phase) {
         PoolMigrationPhase.queued => l10n.poolMigrationQueued,
         PoolMigrationPhase.paused => l10n.poolMigrationRefused(crossing.from),
@@ -177,6 +217,9 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final service = ref.read(poolMigrationServiceProvider);
     final sync = ref.read(syncProvider.notifier);
     final l10n = context.l10n;
+    final signer = ref
+        .read(accountProvider.notifier)
+        .hardwareSignerKindForAccount(plan.accountUuid);
     for (final batch in plan.batches) {
       final SendReviewArgs args;
       try {
@@ -194,10 +237,21 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         accountUuid: args.proposalAccountUuid,
       );
       if (!mounted) return release();
+      Object? signed;
+      if (signer != null) {
+        signed = await signOnDevice(signer, args);
+        if (!mounted || signed == null) {
+          await release();
+          _end(PoolMigrationPhase.review);
+          return;
+        }
+      }
       final outcome = await broadcast(
         ref: ref,
         l10n: l10n,
         args: args,
+        keystone: signed is KeystoneBroadcastArgs ? signed : null,
+        ledger: signed is LedgerBroadcastArgs ? signed : null,
         confirmSaplingParamsDownload: confirmSaplingParamsDownload,
         shouldAbort: () async => !mounted,
       );
@@ -236,9 +290,10 @@ mixin PoolMigrationRun<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       _reason = reason;
     });
     // What is left to move, and what it costs, may have changed.
-    if (phase == PoolMigrationPhase.failed) {
+    if (phase == PoolMigrationPhase.failed ||
+        phase == PoolMigrationPhase.review) {
       ref.invalidate(poolMigrationReviewPlanProvider(crossing));
     }
-    runEnded();
+    if (phase != PoolMigrationPhase.review) runEnded();
   }
 }

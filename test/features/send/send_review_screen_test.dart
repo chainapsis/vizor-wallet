@@ -367,7 +367,10 @@ void main() {
       expect(find.byType(KeystoneSigningModal), findsOneWidget);
 
       await tester.tap(
-        find.descendant(of: find.byType(KeystoneSigningModal), matching: find.text('Cancel')),
+        find.descendant(
+          of: find.byType(KeystoneSigningModal),
+          matching: find.text('Cancel'),
+        ),
       );
       await _flushRealAsync(tester);
       await tester.pumpAndSettle();
@@ -2476,6 +2479,103 @@ void main() {
     },
   );
 
+  group('the signer over another flow', () {
+    late List<Object> signed;
+    late int cancelled;
+
+    setUp(() {
+      signed = [];
+      cancelled = 0;
+    });
+
+    Future<_FakeLedgerSignedOperationService> pump(
+      WidgetTester tester,
+      HardwareSignerKind signer, {
+      Future<List<int>>? approval,
+    }) async {
+      final service = _FakeLedgerSignedOperationService();
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(
+            addressType: 'unified',
+            flowKind: SendFlowKind.poolMigration,
+          ),
+          bootstrap: _bootstrap(isHardware: true, hardwareSignerKind: signer),
+          ledgerOperationService: service,
+          ledgerSigner: (_) async => approval ?? _fakeSignatureBytes,
+          ledgerCanceller: () async {},
+          review: (args) => SendReviewScreen.signer(
+            args: args,
+            hostReview: const Text('host-review'),
+            onCancelled: () => cancelled++,
+            onSigned: signed.add,
+          ),
+        ),
+      );
+      await _flushRealAsync(tester);
+      expect(find.text('host-review'), findsOneWidget);
+      return service;
+    }
+
+    testWidgets('returns what a Keystone signed', (tester) async {
+      await pump(tester, HardwareSignerKind.keystone);
+      await tester.tap(find.text('Get signature'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('keystone-scan-route'));
+      await tester.pumpAndSettle();
+
+      final payload = signed.single as KeystoneBroadcastArgs;
+      expect(payload.pcztWithProofs.single, _fakeProofsBytes);
+      expect(payload.pcztWithSignatures.single, _fakeSignatureBytes);
+      expect(find.text('status-route'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(rustApi.discardCalls, isEmpty);
+      expect(cancelled, 0);
+    });
+
+    testWidgets('returns what a Ledger signed once it is saved', (
+      tester,
+    ) async {
+      final service = await pump(tester, HardwareSignerKind.ledger);
+      final payload = signed.single as LedgerBroadcastArgs;
+      expect(payload.operationId, service.checkpoints.single.operationId);
+      expect(find.text('status-route'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(rustApi.discardCalls, isEmpty);
+      expect(cancelled, 0);
+    });
+
+    for (final signer in HardwareSignerKind.values) {
+      testWidgets('releases the proposal when ${signer.name} is cancelled', (
+        tester,
+      ) async {
+        final approval = Completer<List<int>>();
+        addTearDown(() => approval.complete(_fakeSignatureBytes));
+        await pump(tester, signer, approval: approval.future);
+        await tester.tap(find.text('Cancel'));
+        await _flushRealAsync(tester);
+
+        expect(cancelled, 1);
+        expect(signed, isEmpty);
+        expect(rustApi.discardCalls, [(BigInt.one, 'test-send-flow')]);
+        expect(find.text('host-review'), findsOneWidget);
+      });
+    }
+
+    testWidgets('leaves a new transaction to that flow', (tester) async {
+      rustApi.createPcztError = StateError('proposal not found');
+      await pump(tester, HardwareSignerKind.ledger);
+      await tester.tap(find.text('Create new transaction'));
+      await _flushRealAsync(tester);
+
+      expect(cancelled, 1);
+      expect(find.text('send-route'), findsNothing);
+    });
+  });
+
   testWidgets('Ledger expired proposal requires a new transaction', (
     tester,
   ) async {
@@ -3436,6 +3536,7 @@ Widget _harness(
   bool productionReviewRoute = false,
   String initialLocation = '/send/review',
   bool useFallback = false,
+  Widget Function(SendReviewArgs args)? review,
 }) {
   final router = GoRouter(
     initialLocation: initialLocation == '/send/review'
@@ -3466,7 +3567,9 @@ Widget _harness(
                 sendFlowId: state.uri.queryParameters['flow'],
               )) {
                 SendReviewArgs resolved =>
-                  vault
+                  review != null
+                      ? review(resolved)
+                      : vault
                       ? QuantumVaultReviewRoute(args: resolved)
                       : SendReviewScreen(args: resolved),
                 _ => const Text('send-route'),

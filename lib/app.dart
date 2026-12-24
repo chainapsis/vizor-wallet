@@ -1584,36 +1584,16 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
       step: IronwoodMigrationFlowStep.review,
     ),
   ),
-  GoRoute(
-    path: '/migration/immediate/review',
-    builder: (_, _) => const IronwoodMigrationFlowScreen(
-      step: IronwoodMigrationFlowStep.immediateReview,
-    ),
-  ),
-  GoRoute(
-    path: '/migration/immediate/keystone/sign',
-    redirect: (_, state) =>
-        state.extra is rust_sync.OrchardMigrationImmediatePlan
-        ? null
-        : '/migration/immediate/review',
-    builder: (_, state) => IronwoodMigrationKeystoneImmediateSignScreen(
-      approvedPlan: state.extra! as rust_sync.OrchardMigrationImmediatePlan,
-    ),
-  ),
-  GoRoute(
-    path: '/migration/fast/review',
-    redirect: (_, _) => '/migration/immediate/review',
-  ),
-  for (final crossing in PoolCrossing.values) ...[
+  for (final crossing in PoolCrossing.introduced)
     GoRoute(
       path: crossing.introRoute,
       builder: (_, _) => PoolMigrationIntroScreen(crossing: crossing),
     ),
+  for (final crossing in PoolCrossing.values)
     GoRoute(
       path: crossing.reviewRoute,
       builder: (_, _) => PoolMigrationReviewScreen(crossing: crossing),
     ),
-  ],
   GoRoute(
     path: '/migration/private/status',
     builder: (_, _) => const IronwoodMigrationPrivateStatusScreen(),

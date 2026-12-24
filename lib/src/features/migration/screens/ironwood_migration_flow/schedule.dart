@@ -182,8 +182,7 @@ class _IronwoodMigrationScheduleRouteState
       await coordinator.stop(accountUuid: request.accountUuid, runId: runId);
       if (!mounted) return;
       if (finishImmediately) {
-        ref.invalidate(ironwoodMigrationImmediatePlanProvider);
-        context.go('/migration/immediate/review');
+        context.go(PoolCrossing.orchardToIronwood.reviewRoute);
         return;
       }
       context.go('/home');

@@ -33,6 +33,13 @@ class PoolCrossingScene {
 /// branching on a pool's name. A new crossing is a value here and in Rust's
 /// `PoolCrossing`.
 enum PoolCrossing {
+  orchardToIronwood(
+    id: 'orchard_to_ironwood',
+    sourcePool: 'orchard',
+    from: 'Orchard', // l10n-ignore: product name
+    routeBase: '/migration',
+    hasPrivateWay: true,
+  ),
   saplingToIronwood(
     id: 'sapling_to_ironwood',
     sourcePool: 'sapling',
@@ -66,9 +73,14 @@ enum PoolCrossing {
     required this.id,
     required this.sourcePool,
     required this.from,
-    required this.scene,
     required this.routeBase,
+    this.scene,
+    this.hasPrivateWay = false,
   });
+
+  /// The crossings Home offers with a banner and an introduction built from
+  /// their [scene]. Orchard's has its own of both.
+  static const introduced = [saplingToIronwood];
 
   /// Rust's name for the crossing.
   final String id;
@@ -79,22 +91,34 @@ enum PoolCrossing {
   /// The source pool's name, the same in every language.
   final String from;
 
-  final PoolCrossingScene scene;
+  final PoolCrossingScene? scene;
+
+  /// Whether the funds can also move in parts over time, which tells an
+  /// observer less than moving them at once.
+  final bool hasPrivateWay;
 
   final String routeBase;
   String get introRoute => '$routeBase/intro';
-  String get reviewRoute => '$routeBase/review';
+  String get optionsRoute => '$routeBase/options';
+  String get reviewRoute => switch (this) {
+    orchardToIronwood => '$routeBase/immediate/review',
+    saplingToIronwood => '$routeBase/review',
+  };
 
   /// The source pool's name in the diagram.
   String sourceLabel(AppLocalizations l10n) => switch (this) {
+    orchardToIronwood => l10n.migrationPoolOrchard,
     saplingToIronwood => l10n.migrationPoolSapling,
   };
 
-  /// What the introduction says under the picture.
+  /// What the introduction says under the picture. Only for [introduced].
   ({String title, String tagline, String body}) introduction(
     AppLocalizations l10n,
     String amount,
   ) => switch (this) {
+    orchardToIronwood => throw UnsupportedError(
+      'Orchard has an introduction of its own', // l10n-ignore: exception text
+    ),
     saplingToIronwood => (
       title: l10n.saplingMigrationTitle,
       tagline: l10n.saplingMigrationTagline,
@@ -103,16 +127,18 @@ enum PoolCrossing {
   };
 
   BigInt spendable(SyncState sync) => switch (this) {
+    orchardToIronwood => sync.orchardBalance,
     saplingToIronwood => sync.saplingBalance,
   };
 
   BigInt pending(SyncState sync) => switch (this) {
+    orchardToIronwood => sync.orchardPendingBalance,
     saplingToIronwood => sync.saplingPendingBalance,
   };
 
-  /// Whether [sync]'s account holds funds in a closing pool. Its shown balance
-  /// can be zero then, but it is not a wallet waiting for its first ZEC.
-  static bool holdsFunds(SyncState sync) => values.any(
+  /// Whether [sync]'s account holds funds that no shown balance counts. It can
+  /// show zero then, but it is not a wallet waiting for its first ZEC.
+  static bool holdsFunds(SyncState sync) => introduced.any(
     (crossing) =>
         crossing.spendable(sync) + crossing.pending(sync) > BigInt.zero,
   );

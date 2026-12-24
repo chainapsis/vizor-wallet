@@ -195,7 +195,7 @@ class _MobileMigrationOptionsState
   Future<void> _continue() async {
     if (_isContinuing) return;
     if (_selectedOption == _MobileMigrationOption.immediate) {
-      context.go('/migration/fast/review');
+      context.go(PoolCrossing.orchardToIronwood.reviewRoute);
       return;
     }
 

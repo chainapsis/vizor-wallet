@@ -98,7 +98,9 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
           MobileIronwoodMigrationStep.notifications => true,
           _ => false,
         }) {
-      return const _MobileMigrationRedirectTo('/migration/fast/review');
+      return _MobileMigrationRedirectTo(
+        PoolCrossing.orchardToIronwood.reviewRoute,
+      );
     }
     final isHardware = !previewMode && (activeAccount?.isKeystone ?? false);
     return switch (step) {

@@ -96,6 +96,8 @@ Widget _review(
     required WidgetRef ref,
     required AppLocalizations l10n,
     required SendReviewArgs args,
+    KeystoneBroadcastArgs? keystone,
+    LedgerBroadcastArgs? ledger,
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {

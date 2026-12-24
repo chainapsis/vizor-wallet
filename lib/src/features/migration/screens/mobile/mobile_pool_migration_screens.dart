@@ -152,6 +152,15 @@ class _MobilePoolMigrationReviewScreenState
   }
 
   @override
+  Future<Object?> signOnDevice(
+    HardwareSignerKind signer,
+    SendReviewArgs args,
+  ) => context.push<Object?>(switch (signer) {
+    HardwareSignerKind.keystone => '/send/keystone-sign',
+    HardwareSignerKind.ledger => '/send/ledger-sign',
+  }, extra: args);
+
+  @override
   void runEnded() => unawaited(
     phase == PoolMigrationPhase.sent
         ? AppHaptics.sendSuccess()
@@ -166,28 +175,49 @@ class _MobilePoolMigrationReviewScreenState
     if (phase == PoolMigrationPhase.sent) {
       return _MobileIronwoodMigrationBackScope(
         onFallback: goHome,
-        child: _MobilePoolMigrationArrivalPage(
-          crossing: crossing,
-          amount: review.amount,
-          onDone: goHome,
-        ),
+        child: crossing.scene == null
+            ? _MobileImmediateSubmittedPage(
+                amount: review.amount,
+                onDone: goHome,
+              )
+            : _MobilePoolMigrationArrivalPage(
+                crossing: crossing,
+                amount: review.amount,
+                onDone: goHome,
+              ),
       );
     }
     final leave = moving
         ? null
         : stuck
         ? goHome
-        : () => context.go(crossing.introRoute);
+        : () => context.go(
+            crossing.hasPrivateWay
+                ? crossing.optionsRoute
+                : crossing.introRoute,
+          );
+    final privateWay = review.privateWay;
     return _MobileIronwoodMigrationBackScope(
       onFallback: leave,
       child: _MobileImmediateReviewLayout(
         amount: review.amount,
         fee: review.fee,
         completion: review.completion,
-        tradeoffTitle: l10n.poolMigrationPublicTitle,
+        tradeoffTitle: review.tradeoffTitle,
         tradeoff: review.tradeoff,
+        tradeoffNote: switch (privateWay) {
+          PoolMigrationPrivateWay.none => null,
+          PoolMigrationPrivateWay.offered =>
+            l10n.migrationMobileFastPrivacyConsiderPrivate,
+          PoolMigrationPrivateWay.unsupported =>
+            l10n.migrationMobileFastPrivacyLedger,
+        },
         message: review.message,
-        backLabel: stuck ? null : l10n.commonBack,
+        backLabel: stuck
+            ? null
+            : privateWay == PoolMigrationPrivateWay.offered
+            ? l10n.migrationImmediateConsiderOther
+            : l10n.commonBack,
         onBack: leave,
         confirmKey: const ValueKey('pool_migration_confirm'),
         confirmLabel: switch (review.action) {
@@ -196,10 +226,13 @@ class _MobilePoolMigrationReviewScreenState
           PoolMigrationAction.move =>
             moving
                 ? '${l10n.commonSending}${review.step}'
+                : crossing.hasPrivateWay
+                ? l10n.commonContinueAnyway
                 : l10n.migrationReviewStart,
           PoolMigrationAction.leave => l10n.commonReturnHome,
         },
-        warns: false,
+        warns:
+            crossing.hasPrivateWay && review.action == PoolMigrationAction.move,
         busy: moving,
         onConfirm: review.onAction,
       ),
@@ -228,7 +261,7 @@ class _MobilePoolMigrationArrivalPage extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: PoolMigrationArrival(scene: crossing.scene)),
+          Expanded(child: PoolMigrationArrival(scene: crossing.scene!)),
           SafeArea(
             top: false,
             child: Padding(

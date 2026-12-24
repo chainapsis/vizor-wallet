@@ -26,8 +26,11 @@ import '../fakes/fake_sync_notifier.dart';
 const poolMigrationTestCrossing = PoolCrossing.saplingToIronwood;
 
 /// Batches of [zatoshi], each for a fee of 4,000.
-PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
-  crossing: poolMigrationTestCrossing,
+PoolMigrationPlan poolMigrationTestPlan(
+  List<int> zatoshi, {
+  PoolCrossing crossing = poolMigrationTestCrossing,
+}) => PoolMigrationPlan(
+  crossing: crossing,
   accountUuid: 'account',
   batches: [
     for (final value in zatoshi)
@@ -42,12 +45,25 @@ PoolMigrationPlan poolMigrationTestPlan(List<int> zatoshi) => PoolMigrationPlan(
 /// A page with what Home says, and the migration screens behind it, with no
 /// wallet.
 class PoolMigrationHarness {
-  PoolMigrationHarness({required this.intro, required this.review});
+  PoolMigrationHarness({
+    required this.intro,
+    required this.review,
+    this.crossing = poolMigrationTestCrossing,
+  });
 
+  final PoolCrossing crossing;
   final Widget intro;
   final Widget Function(PoolMigrationBroadcast broadcast) review;
 
-  PoolMigrationPlan plan = poolMigrationTestPlan([300004000]);
+  late PoolMigrationPlan plan = poolMigrationTestPlan([
+    300004000,
+  ], crossing: crossing);
+
+  /// The device that signs for the account.
+  HardwareSignerKind? signer;
+
+  /// What the phone's signing page answers, in order. One past the end stays.
+  List<Object?> signatures = [];
   bool paused = false;
   bool offered = true;
   BigInt? unmovable;
@@ -66,6 +82,10 @@ class PoolMigrationHarness {
   final proposed = <rust_pool.PoolMigrationBatch>[];
   final reportedPauses = <PoolPause>[];
   final discarded = <BigInt>[];
+
+  /// The transactions a device was asked to sign, and what was broadcast.
+  final signed = <SendReviewArgs>[];
+  final payloads = <Object?>[];
   var reviews = 0;
   var sent = 0;
   final paramsAnswer = <bool>[];
@@ -100,9 +120,12 @@ class PoolMigrationHarness {
     required WidgetRef ref,
     required AppLocalizations l10n,
     required SendReviewArgs args,
+    KeystoneBroadcastArgs? keystone,
+    LedgerBroadcastArgs? ledger,
     required Future<bool> Function() confirmSaplingParamsDownload,
     Future<bool> Function()? shouldAbort,
   }) async {
+    payloads.add(keystone ?? ledger);
     if (askForParams) paramsAnswer.add(await confirmSaplingParamsDownload());
     if (sent == outcomes.length) return Completer<Never>().future;
     return outcomes[sent++];
@@ -136,21 +159,30 @@ class PoolMigrationHarness {
             ),
           ),
         ),
+        GoRoute(path: crossing.introRoute, builder: (_, _) => intro),
+        if (crossing.hasPrivateWay)
+          GoRoute(
+            path: crossing.optionsRoute,
+            builder: (_, _) => const Text('options'),
+          ),
         GoRoute(
-          path: poolMigrationTestCrossing.introRoute,
-          builder: (_, _) => intro,
-        ),
-        GoRoute(
-          path: poolMigrationTestCrossing.reviewRoute,
+          path: crossing.reviewRoute,
           builder: (_, _) => review(broadcast),
         ),
+        for (final device in ['keystone', 'ledger'])
+          GoRoute(
+            path: '/send/$device-sign',
+            builder: (context, state) => _SignPage(this, device, state.extra!),
+          ),
       ],
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appBootstrapProvider.overrideWithValue(_bootstrap(privacyMode)),
+          appBootstrapProvider.overrideWithValue(
+            _bootstrap(privacyMode, signer),
+          ),
           syncProvider.overrideWith(() => sync),
           poolMigrationServiceProvider.overrideWithValue(_Service(this)),
           poolMigrationOfferProvider(poolMigrationTestCrossing).overrideWith(
@@ -179,6 +211,35 @@ class PoolMigrationHarness {
   }
 
   String get location => router.state.uri.path;
+}
+
+/// Stands in for the phone's signing pages.
+class _SignPage extends StatefulWidget {
+  const _SignPage(this.harness, this.device, this.args);
+
+  final PoolMigrationHarness harness;
+  final String device;
+  final Object args;
+
+  @override
+  State<_SignPage> createState() => _SignPageState();
+}
+
+class _SignPageState extends State<_SignPage> {
+  @override
+  void initState() {
+    super.initState();
+    final harness = widget.harness;
+    final index = harness.signed.length;
+    harness.signed.add(widget.args as SendReviewArgs);
+    if (index == harness.signatures.length) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => context.pop(harness.signatures[index]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Text('sign with ${widget.device}');
 }
 
 class _Service implements PoolMigrationService {
@@ -210,13 +271,13 @@ class _Service implements PoolMigrationService {
     harness.proposed.add(batch);
     return SendReviewArgs(
       proposalId: BigInt.from(harness.proposed.length),
-      sendFlowId: 'flow',
+      sendFlowId: 'flow-${harness.proposed.length}',
       proposalAccountUuid: plan.accountUuid,
       address: '',
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: true,
+      needsSaplingParams: plan.crossing == PoolCrossing.saplingToIronwood,
       flowKind: SendFlowKind.poolMigration,
     );
   }
@@ -247,22 +308,31 @@ class PoolMigrationRustApi extends Fake implements RustLibApi {
   }) async => harness.discarded.add(proposalId);
 }
 
-AppBootstrapState _bootstrap(bool privacyMode) => AppBootstrapState(
-  initialLocation: '/home',
-  initialAccountState: const AccountState(
-    accounts: [AccountInfo(uuid: 'account', name: 'Account', order: 0)],
-    activeAccountUuid: 'account',
-  ),
-  initialSyncSnapshot: AppSyncSnapshot.empty,
-  network: 'main',
-  rpcEndpointConfig: const RpcEndpointConfig(
-    networkName: 'main',
-    lightwalletdUrl: 'https://zec.example:443',
-    presetId: kCustomRpcEndpointPresetId,
-  ),
-  themeMode: ThemeMode.light,
-  privacyModeEnabled: privacyMode,
-  isPasswordConfigured: true,
-  isUnlocked: true,
-  passwordRotationRecoveryFailed: false,
-);
+AppBootstrapState _bootstrap(bool privacyMode, HardwareSignerKind? signer) =>
+    AppBootstrapState(
+      initialLocation: '/home',
+      initialAccountState: AccountState(
+        accounts: [
+          AccountInfo(
+            uuid: 'account',
+            name: 'Account',
+            order: 0,
+            isHardware: signer != null,
+            hardwareSignerKind: signer,
+          ),
+        ],
+        activeAccountUuid: 'account',
+      ),
+      initialSyncSnapshot: AppSyncSnapshot.empty,
+      network: 'main',
+      rpcEndpointConfig: const RpcEndpointConfig(
+        networkName: 'main',
+        lightwalletdUrl: 'https://zec.example:443',
+        presetId: kCustomRpcEndpointPresetId,
+      ),
+      themeMode: ThemeMode.light,
+      privacyModeEnabled: privacyMode,
+      isPasswordConfigured: true,
+      isUnlocked: true,
+      passwordRotationRecoveryFailed: false,
+    );

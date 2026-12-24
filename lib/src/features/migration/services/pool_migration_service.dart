@@ -104,7 +104,7 @@ class PoolMigrationService {
       addressType: 'unified',
       amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
       feeZatoshi: batch.feeZatoshi,
-      needsSaplingParams: true,
+      needsSaplingParams: proposal.needsSaplingParams,
       flowKind: SendFlowKind.poolMigration,
     );
   }
