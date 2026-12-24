@@ -303,7 +303,7 @@ class PaymentLinksMobileBody extends StatelessWidget {
       ),
       cardSelector: PaymentLinkCardSelectorRail(
         loop: true,
-        artworks: PaymentLinkCardArtwork.values,
+        artworks: PaymentLinkCardArtwork.selectableArtworks,
         selected: selectedArtwork,
         width: 393,
         itemWidth: 80,

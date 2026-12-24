@@ -137,8 +137,7 @@ mixin _PaymentLinksBatchCreation on ConsumerState<PaymentLinksScreen> {
       _batchPresentationDirty = false;
       _batchMixedArtworks = null;
       _batchSubmission = const _BatchNotSent();
-      _selectedArtwork = PaymentLinkCardArtwork
-          .values[Random().nextInt(PaymentLinkCardArtwork.values.length)];
+      _selectedArtwork = PaymentLinkCardArtwork.randomDefault();
       _page = PaymentLinksLocalPage.bulk;
       _showHelp = false;
     });

@@ -755,15 +755,7 @@ void main() {
       final artwork = tester
           .widget<PaymentLinkGiftCard>(find.byType(PaymentLinkGiftCard))
           .artwork;
-      expect(PaymentLinkCardArtwork.values, contains(artwork));
-      expect(
-        tester
-            .widget<PaymentLinkCardSelectorRail>(
-              find.byType(PaymentLinkCardSelectorRail),
-            )
-            .selected,
-        artwork,
-      );
+      expect(expectNewCardSelection(tester), artwork);
 
       for (final amount in ['0', '2']) {
         await tester.enterText(editor, amount);

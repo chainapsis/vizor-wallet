@@ -22,7 +22,8 @@ const _supportingValueShadows = <Shadow>[
   Shadow(color: Color(0x8C000000), offset: Offset(0, 1), blurRadius: 1),
 ];
 
-/// Built-in artwork choices for gift cards.
+/// All designs understood by saved cards and incoming links, including retired
+/// designs. Keep their names stable because they are also the protocol IDs.
 enum PaymentLinkCardArtwork {
   knight('payment_link_card_knight.webp'),
   chestLava('payment_link_card_chest_lava.webp'),
@@ -35,11 +36,46 @@ enum PaymentLinkCardArtwork {
   diamond('payment_link_card_diamond.webp'),
   ruby('payment_link_card_ruby.webp'),
   coin('payment_link_card_coin.webp'),
-  gift('payment_link_card_gift.webp');
+  gift('payment_link_card_gift.webp'),
+  christmasRide('payment_link_card_christmas_ride.webp'),
+  goldenOrnament('payment_link_card_golden_ornament.webp'),
+  snowAngel('payment_link_card_snow_angel.webp');
 
   const PaymentLinkCardArtwork(this.fileName);
 
   final String fileName;
+
+  /// Clear this list after the promotion. Keep the enum entries and assets
+  /// so existing cards continue to display their original designs.
+  static const featuredArtworks = <PaymentLinkCardArtwork>[
+    christmasRide,
+    goldenOrnament,
+    snowAngel,
+  ];
+
+  /// New cards only, in picker order. Mixed groups shuffle this entire list.
+  static const selectableArtworks = [
+    ...featuredArtworks,
+    knight,
+    chestLava,
+    chestCave,
+    dragon,
+    knightMagic,
+    gandalf,
+    rogueCat,
+    crystal,
+    diamond,
+    ruby,
+    coin,
+    gift,
+  ];
+
+  static PaymentLinkCardArtwork randomDefault() {
+    final choices = featuredArtworks.isEmpty
+        ? selectableArtworks
+        : featuredArtworks;
+    return choices[Random().nextInt(choices.length)];
+  }
 
   /// Name read aloud for the artwork.
   String semanticLabel(AppLocalizations l10n) => switch (this) {
@@ -55,6 +91,11 @@ enum PaymentLinkCardArtwork {
     PaymentLinkCardArtwork.coin => l10n.paymentLinkArtworkCoin,
     PaymentLinkCardArtwork.gift => l10n.paymentLinkArtworkGift,
     PaymentLinkCardArtwork.rogueCat => l10n.paymentLinkArtworkRogueCat,
+    PaymentLinkCardArtwork.christmasRide =>
+      l10n.paymentLinkArtworkChristmasRide,
+    PaymentLinkCardArtwork.goldenOrnament =>
+      l10n.paymentLinkArtworkGoldenOrnament,
+    PaymentLinkCardArtwork.snowAngel => l10n.paymentLinkArtworkSnowAngel,
   };
 
   String get assetPath => 'assets/illustrations/payment_links/$fileName';
@@ -78,7 +119,7 @@ List<PaymentLinkCardArtwork> paymentLinkMixedArtworks(
   final rng = random ?? Random();
   final artworks = <PaymentLinkCardArtwork>[];
   while (artworks.length < count) {
-    final round = [...PaymentLinkCardArtwork.values]..shuffle(rng);
+    final round = [...PaymentLinkCardArtwork.selectableArtworks]..shuffle(rng);
     if (artworks.isNotEmpty && round.first == artworks.last) {
       round.add(round.removeAt(0));
     }

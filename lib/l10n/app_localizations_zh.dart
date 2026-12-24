@@ -6812,6 +6812,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkChestLava => '熔岩洞穴中的宝箱';
 
   @override
+  String get paymentLinkArtworkChristmasRide => '圣诞骑行';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash 硬币';
 
   @override
@@ -6827,6 +6830,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkGift => '礼盒';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => '金色挂饰';
+
+  @override
   String get paymentLinkArtworkKnightMagic => '魔法骑士';
 
   @override
@@ -6834,6 +6840,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => '红宝石';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => '雪天使';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription => '领取结果尚未确认。请稍后再查看。';

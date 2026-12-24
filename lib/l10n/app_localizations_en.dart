@@ -7329,6 +7329,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentLinkArtworkChestLava => 'Chest in lava cave';
 
   @override
+  String get paymentLinkArtworkChristmasRide => 'Christmas ride';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash coin';
 
   @override
@@ -7344,6 +7347,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get paymentLinkArtworkGift => 'Gift box';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => 'Golden ornament';
+
+  @override
   String get paymentLinkArtworkKnightMagic => 'Magic knight';
 
   @override
@@ -7351,6 +7357,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => 'Ruby';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => 'Snow angel';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription =>

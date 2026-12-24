@@ -7229,6 +7229,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkArtworkChestLava => '용‍암 동‍굴‍의 상‍자';
 
   @override
+  String get paymentLinkArtworkChristmasRide => '크‍리‍스‍마‍스‍의 질‍주';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash 코‍인';
 
   @override
@@ -7244,6 +7247,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get paymentLinkArtworkGift => '선‍물 상‍자';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => '황‍금 오‍너‍먼‍트';
+
+  @override
   String get paymentLinkArtworkKnightMagic => '마‍법 기‍사';
 
   @override
@@ -7251,6 +7257,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => '루‍비';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => '눈 천‍사';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription =>

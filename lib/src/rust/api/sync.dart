@@ -3612,7 +3612,18 @@ class OrchardMigrationPrivatePlan {
 
 /// Outstanding payment discovery for this balance. A normal check can
 /// finish after the block scan. Only a failed check warrants a warning.
-enum PaymentCheck { checking, failed }
+enum PaymentCheck {
+  checking,
+  failed,
+
+  /// Swap filters are current with a slightly trailing publication.
+  /// Keep refreshing the balance without showing a payment check.
+  filterLag,
+
+  /// The last successful filter check covered the preceding scan.
+  /// A new check is needed before settling this block.
+  filterRefresh,
+}
 
 /// Positive, scanned evidence for a Gift Card's shielded inputs. This reads
 /// only the claim database; it never submits or retransmits a transaction.
