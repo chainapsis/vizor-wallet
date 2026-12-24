@@ -175,7 +175,7 @@ class SyncState {
   final rust_sync.VaultHomeBalance? homeHoldings;
 
   /// Shared presentation for Home, sidebar and the Vault overview. Preserve
-  /// independent Sapling and Orchard changes while replacing the Ironwood leg.
+  /// independent Orchard changes while replacing the Ironwood leg.
   ({BigInt shielded, BigInt ironwood, BigInt? transparent, BigInt? vault})
   get homeBalances {
     final rawIronwood = displayIronwoodBalance + displayIronwoodPendingBalance;
@@ -260,6 +260,10 @@ class SyncState {
   BigInt? get displayQuantumSafeBalance =>
       quantumSafeSnapshot?.spendable ??
       (hasQuantumSafeBalanceData ? quantumSafeBalance : null);
+
+  /// Sapling funds are shown and moved only by the pool migration, so neither
+  /// this nor [saplingPendingBalance] is part of any other balance here. A
+  /// cached balance fills both for display; a move waits for a live read.
   final BigInt saplingBalance;
   final BigInt orchardBalance;
   final BigInt ironwoodBalance;
@@ -423,7 +427,6 @@ class SyncState {
   /// Amount waiting for confirmations (e.g. change from a recently sent tx).
   BigInt get pendingBalance =>
       transparentPendingBalance +
-      saplingPendingBalance +
       orchardPendingBalance +
       ironwoodPendingBalance;
 
@@ -522,6 +525,8 @@ class SyncState {
       preservePaymentChecks: true,
       quantumSafeSnapshot: cached.quantumSafe,
       displaySpendableFreshness: SpendableBalanceFreshness.lastCompletedSync,
+      saplingBalance: balance.sapling,
+      saplingPendingBalance: balance.saplingPending,
       displaySpendableBalance: balance.spendable,
       displayIronwoodBalance: balance.ironwood,
       displayIronwoodPendingBalance: balance.ironwoodPending,
@@ -529,10 +534,8 @@ class SyncState {
       displayOrchardPendingBalance: balance.orchardPending,
       displayOrchardLockedBalance: balance.orchardLocked,
       displayShieldedBalance:
-          balance.sapling +
           balance.orchard +
           balance.ironwood +
-          balance.saplingPending +
           balance.orchardPending +
           balance.ironwoodPending,
       displayTotalBalance: balance.total,
@@ -688,10 +691,8 @@ class SyncState {
           ? displayShieldedBalance
           : balance == null
           ? null
-          : balance.sapling +
-                balance.orchard +
+          : balance.orchard +
                 balance.ironwood +
-                balance.saplingPending +
                 balance.orchardPending +
                 balance.ironwoodPending,
       recentTransactions: fetchedRecentTransactions,
@@ -822,10 +823,8 @@ class SyncState {
        displayTotalBalance = displayTotalBalance ?? totalBalance ?? BigInt.zero,
        displayShieldedBalance =
            displayShieldedBalance ??
-           (saplingBalance ?? BigInt.zero) +
-               (orchardBalance ?? BigInt.zero) +
+           (orchardBalance ?? BigInt.zero) +
                (ironwoodBalance ?? BigInt.zero) +
-               (saplingPendingBalance ?? BigInt.zero) +
                (orchardPendingBalance ?? BigInt.zero) +
                (ironwoodPendingBalance ?? BigInt.zero),
        totalBalance = totalBalance ?? BigInt.zero;
@@ -2888,10 +2887,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             ? scopedPrev?.displayShieldedBalance
             : scopedPrev == null
             ? null
-            : scopedPrev.saplingBalance +
-                  scopedPrev.orchardBalance +
+            : scopedPrev.orchardBalance +
                   scopedPrev.ironwoodBalance +
-                  scopedPrev.saplingPendingBalance +
                   scopedPrev.orchardPendingBalance +
                   scopedPrev.ironwoodPendingBalance,
         recentTransactions: scopedPrev?.recentTransactions ?? const [],
@@ -4932,10 +4929,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         displayShieldedBalance: preservePoolDisplay
             ? carriedPrev?.displayShieldedBalance
             : useFetchedBalance
-            ? (sapling ?? BigInt.zero) +
-                  (orchard ?? BigInt.zero) +
+            ? (orchard ?? BigInt.zero) +
                   (ironwood ?? BigInt.zero) +
-                  (saplingPending ?? BigInt.zero) +
                   (orchardPending ?? BigInt.zero) +
                   (ironwoodPending ?? BigInt.zero)
             : carriedPrev?.displayShieldedBalance,

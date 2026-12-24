@@ -52,6 +52,7 @@ class FakeSendApi {
 
   var validateCalls = 0;
   bool isLedger = false;
+  bool saplingClosed = false;
   var proposeCalls = 0;
   String? lastValidatedNetwork;
   final discarded = <BigInt>[];
@@ -128,6 +129,7 @@ class FakeSendApi {
     readNetworkName: () => networkName,
     proposeTransfer: proposeTransfer,
     discardProposal: discardProposal,
+    saplingClosed: () => saplingClosed,
   );
 }
 
@@ -284,6 +286,21 @@ void main() {
       0,
       reason: 'the address is unpayable here, so nothing is locked',
     );
+  });
+
+  test('a Sapling address is refused once the pool is closed', () async {
+    final api = FakeSendApi(addressType: 'sapling');
+    expect(await run(api), isA<PaymentRequestPrecheckReady>());
+
+    api
+      ..saplingClosed = true
+      ..proposeCalls = 0;
+    final result = await run(api);
+    expect(
+      (result as PaymentRequestPrecheckInvalidAddress).issue,
+      PaymentRequestCheckIssue.saplingClosed,
+    );
+    expect(api.proposeCalls, 0);
   });
 
   test('a validation call that throws is an invalid address', () async {

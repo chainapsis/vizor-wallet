@@ -997,11 +997,13 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// Sum of spendable shielded balances. Use this for "available to send".
+    /// Sum of the shielded balances an ordinary send can spend. Use this for
+    /// "available to send".
     pub spendable: u64,
-    /// Sum of owner-locked balances across all pools.
+    /// Sum of owner-locked balances. Like `spendable` and `total`, without
+    /// Sapling, which only a pool migration spends and shows.
     pub locked: u64,
-    /// Sum of spendable + locked + pending balances across all pools.
+    /// Sum of spendable + locked + pending balances, transparent included.
     pub total: u64,
     /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
@@ -1313,11 +1315,9 @@ pub fn get_balance(
                 TransparentStopReason::OptOutUnfinished
             }
         });
-        let spendable = b.sapling + b.orchard + b.ironwood;
-        let total_spendable = b.transparent + b.sapling + b.orchard + b.ironwood;
-        let locked = b.transparent_locked + b.sapling_locked + b.orchard_locked + b.ironwood_locked;
-        let pending =
-            b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
+        let spendable = b.orchard + b.ironwood;
+        let locked = b.transparent_locked + b.orchard_locked + b.ironwood_locked;
+        let pending = b.transparent_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
             transparent_check: if b.transparent_stop.is_some()
                 || pending_spendable.transparent_failed
@@ -1366,7 +1366,7 @@ pub fn get_balance(
             uneconomic_value: b.uneconomic_value,
             spendable,
             locked,
-            total: total_spendable + locked + pending,
+            total: b.transparent + spendable + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries

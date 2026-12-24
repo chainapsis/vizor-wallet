@@ -986,6 +986,35 @@ void main() {
     },
   );
 
+  testWidgets('a wallet with funds only in Sapling is not a new one', (
+    tester,
+  ) async {
+    // A refused move holds the notes, so no balance counts them for a while.
+    for (final (sapling, held) in [(0, 0), (300000000, 0), (0, 300000000)]) {
+      await tester.pumpWidget(
+        _app(
+          _syncedState().copyWith(saplingBalance: BigInt.from(sapling)),
+          showVoting: false,
+          overrides: [
+            poolMigrationOfferProvider(
+              poolMigrationTestCrossing,
+            ).overrideWithValue(
+              held == 0
+                  ? null
+                  : PoolMigrationOffer(amount: BigInt.from(held), plan: null),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile_home_send')),
+        sapling + held == 0 ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('hides the voting card when no actionable rounds are cached', (
     tester,
   ) async {

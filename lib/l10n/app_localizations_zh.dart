@@ -8642,7 +8642,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String saplingMigrationBody(String amount) {
-    return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停。资金转移前，你会先查看迁移计划。';
+    return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停，因此未计入你的余额。资金转移前，你会先查看迁移计划。';
   }
 
   @override
@@ -9440,6 +9440,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name（我）';
   }
+
+  @override
+  String get sendRecipientSaplingClosed => 'Sapling 地址无法再接收新资金';
 
   @override
   String get sendRecipientUnreadableRequestLink => '无法读取此收款链接';

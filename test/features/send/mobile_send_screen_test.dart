@@ -88,6 +88,8 @@ const _aliceContact = AddressBookContact(
 /// Zcash network — Rust reports it as not-valid plus `wrongNetwork`.
 const _otherNetworkAddress =
     'utest1testnetshieldedaddress00000000000000000000000000000000000000';
+const _saplingAddress =
+    'zs1saplingaddress000000000000000000000000000000000000000000000000000';
 const _otherShieldedAddress =
     'u1othershieldedaddress0000000000000000000000000000000000000000000000';
 
@@ -176,6 +178,13 @@ class _RustApiFake implements RustLibApi {
         isValid: false,
         addressType: 'unified',
         wrongNetwork: true,
+      );
+    }
+    if (address == _saplingAddress) {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'sapling',
+        wrongNetwork: false,
       );
     }
     if (address.startsWith('tex')) {
@@ -4181,6 +4190,31 @@ void main() {
     await _enterAddress(tester, _shieldedAddress);
     expect(find.text(testL10n.sendRecipientWrongNetwork), findsNothing);
   });
+
+  for (final closed in [false, true]) {
+    testWidgets('a Sapling address with the pool closed: $closed', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_app(postQuantumActive: closed));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mobile_send_address_field')));
+      await tester.pumpAndSettle();
+      await _enterAddress(tester, _saplingAddress);
+
+      expect(
+        find.text(testL10n.sendRecipientSaplingClosed),
+        closed ? findsOneWidget : findsNothing,
+      );
+      expect(
+        tester
+            .widget<AppButton>(
+              find.byKey(const ValueKey('mobile_send_continue')),
+            )
+            .onPressed,
+        closed ? isNull : isNotNull,
+      );
+    });
+  }
 
   testWidgets('recipient step names a matched saved contact', (tester) async {
     await tester.pumpWidget(

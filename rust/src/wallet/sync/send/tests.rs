@@ -1526,10 +1526,10 @@ fn active_migration_restricts_ordinary_sends_to_ironwood() {
 }
 
 #[test]
-fn ordinary_send_policy_keeps_all_shielded_pools_without_migration() {
+fn ordinary_send_policy_spends_orchard_and_ironwood_without_migration() {
     let policy = ordinary_send_spend_policy(false);
 
-    assert!(policy.permits_shielded(ShieldedPool::Sapling));
+    assert!(!policy.permits_shielded(ShieldedPool::Sapling));
     assert!(policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
     assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));

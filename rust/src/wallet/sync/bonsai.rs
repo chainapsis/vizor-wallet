@@ -600,7 +600,7 @@ pub(crate) fn should_route(
         return Ok(false);
     }
     let b = transactions::get_wallet_balance(path, network, uuid)?;
-    Ok(b.sapling + b.orchard + b.ironwood == 0)
+    Ok(b.orchard + b.ironwood == 0)
 }
 
 /// Runs Quantum-Safe discovery for account `uuid` over `client`, connected to

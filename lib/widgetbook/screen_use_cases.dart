@@ -4260,15 +4260,20 @@ Widget buildDesktopVotingPollsUseCase(BuildContext context) =>
       ),
     );
 
-/// Home, or [child] in its place, with a synced software account.
+/// Home, or [child] in its place, with a synced software account. With
+/// [saplingOnly] that is all it holds.
 Widget buildHomeCaptureScope({
   Widget? child,
   bool leavesOrchard = false,
+  BigInt? saplingOnly,
   List<Override> overrides = const [],
 }) {
   final sync = _homeSyncedState(
+    saplingBalance: saplingOnly,
     orchardBalance: leavesOrchard ? BigInt.from(14_323_000_000) : null,
-    ironwoodBalance: leavesOrchard ? null : BigInt.from(1_250_000_000),
+    ironwoodBalance: leavesOrchard || saplingOnly != null
+        ? null
+        : BigInt.from(1_250_000_000),
     recentTransactions: [_homeTx(1), _homeTx(2), _homeTx(3)],
   );
   final migrationCta = leavesOrchard
@@ -6278,6 +6283,7 @@ AppBootstrapState _homeBootstrap(AccountState accountState) {
 
 SyncState _homeSyncedState({
   String? accountUuid,
+  BigInt? saplingBalance,
   BigInt? orchardBalance,
   BigInt? ironwoodBalance,
   BigInt? transparentBalance,
@@ -6294,6 +6300,7 @@ SyncState _homeSyncedState({
     percentage: 1,
     scannedHeight: 3_428_143,
     chainTipHeight: 3_428_143,
+    saplingBalance: saplingBalance,
     orchardBalance: resolvedOrchardBalance,
     ironwoodBalance: resolvedIronwoodBalance,
     transparentBalance: resolvedTransparentBalance,

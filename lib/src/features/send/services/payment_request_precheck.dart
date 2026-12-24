@@ -220,6 +220,7 @@ class PaymentRequestPrecheck {
     this.spendableBalanceNow,
     this.isLedgerAccount,
     this.postQuantumAvailable,
+    this.saplingClosed,
   });
 
   final PaymentRequestValidateAddress validateAddress;
@@ -245,6 +246,7 @@ class PaymentRequestPrecheck {
   final PaymentRequestSpendableBalanceNow? spendableBalanceNow;
 
   final bool Function(String)? postQuantumAvailable;
+  final bool Function()? saplingClosed;
 
   BigInt? _spendableNow(BigInt? fallback, SendFunding funding) {
     // An unavailable live read must never fall back to the pre-await amount.
@@ -296,6 +298,7 @@ class PaymentRequestPrecheck {
             funding == SendFunding.shielded ||
             (accountUuid != null &&
                 (postQuantumAvailable?.call(accountUuid) ?? true)),
+        saplingClosed: saplingClosed?.call() ?? false,
       );
       if (issue != null) {
         return PaymentRequestPrecheckInvalidAddress(issue: issue);
@@ -532,6 +535,7 @@ final paymentRequestPrecheckProvider = Provider<PaymentRequestPrecheck>((ref) {
           ref.read(bonsaiHardwareEnabledProvider),
           networkName: ref.read(rpcEndpointProvider).networkName,
         ),
+    saplingClosed: () => ref.read(postQuantumActiveProvider),
     spendableBalanceNow: (funding) {
       final sync = ref.read(syncProvider).value;
       if (sync == null) return null;

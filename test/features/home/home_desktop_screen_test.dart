@@ -521,6 +521,31 @@ void main() {
     );
   });
 
+  testWidgets('a wallet with funds only in Sapling is not a new one', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          saplingBalance: BigInt.from(300000000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_receive_first_button')),
+      findsNothing,
+    );
+  });
+
   testWidgets('Send on a vault-only wallet opens the vault Send', (
     tester,
   ) async {
@@ -548,22 +573,20 @@ void main() {
     expect(extra, isNull);
   });
 
-  testWidgets('Send after migration with Sapling and vault funds opens the '
-      'ordinary Send', (tester) async {
+  testWidgets('Send with only Sapling and vault funds opens the vault Send', (
+    tester,
+  ) async {
     final extra = await _sendExtraFromHome(
       tester,
       SyncState(
         accountUuid: 'account-1',
         hasAccountScopedData: true,
         saplingBalance: BigInt.from(100000000),
-        spendableBalance: BigInt.from(100000000),
-        totalBalance: BigInt.from(100000000),
         quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
       ),
-      balancePresentation: IronwoodHomeBalancePresentationMode.ironwoodOnly,
     );
 
-    expect(extra, isNull);
+    expect((extra! as SendPrefillArgs).fromVault, isTrue);
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -2563,11 +2586,7 @@ class _EmptyLedgerSignedOperationService
 }
 
 /// Taps Home's Send for a quantum-safe account and returns the `/send` extra.
-Future<Object?> _sendExtraFromHome(
-  WidgetTester tester,
-  SyncState sync, {
-  IronwoodHomeBalancePresentationMode? balancePresentation,
-}) async {
+Future<Object?> _sendExtraFromHome(WidgetTester tester, SyncState sync) async {
   Object? extra;
   final router = GoRouter(
     initialLocation: '/home',
@@ -2584,13 +2603,7 @@ Future<Object?> _sendExtraFromHome(
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
-    _appHarness(
-      '/home',
-      router: router,
-      syncState: sync,
-      quantumSafe: true,
-      ironwoodHomeBalancePresentationMode: balancePresentation,
-    ),
+    _appHarness('/home', router: router, syncState: sync, quantumSafe: true),
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('home_desktop_send_button')));

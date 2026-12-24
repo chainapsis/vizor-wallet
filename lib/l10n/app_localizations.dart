@@ -15293,7 +15293,7 @@ abstract class AppLocalizations {
   /// [security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.
   ///
   /// In en, this message translates to:
-  /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon. You\'ll review the migration plan before any funds move.'**
+  /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
   String saplingMigrationBody(String amount);
 
   /// Line under saplingMigrationTitle.
@@ -16690,6 +16690,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name} (you)'**
   String sendRecipientOwnAccountName(String name);
+
+  /// Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling addresses can\'t receive new funds'**
+  String get sendRecipientSaplingClosed;
 
   /// [security] Error under the recipient field when a pasted zcash: payment link is not a valid address or request.
   ///

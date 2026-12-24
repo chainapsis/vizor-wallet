@@ -4652,6 +4652,12 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     mobile: true,
   ),
   FigmaCompareScenario(
+    id: 'pool-migration-home-sapling-only',
+    description: 'Home for an account whose only funds are in Sapling',
+    builder: buildPoolMigrationHomeSaplingOnlyUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
     id: 'pool-migration-home-paused',
     description: 'Home after a server refused the migration',
     builder: buildPoolMigrationHomePausedUseCase,

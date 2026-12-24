@@ -842,6 +842,7 @@ class _SendComposeBodyState extends ConsumerState<_SendComposeBody> {
                 ref.read(bonsaiHardwareEnabledProvider),
                 networkName: ref.read(rpcEndpointProvider).networkName,
               )),
+      saplingClosed: ref.read(postQuantumActiveProvider),
     );
   }
 
