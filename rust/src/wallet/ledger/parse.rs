@@ -19,14 +19,16 @@ use zcash_note_encryption::{
     try_note_decryption, try_output_recovery_with_ovk, try_output_recovery_with_pkd_esk, Domain,
 };
 use zcash_primitives::transaction::components::orchard::bundle_version_for_branch;
-use zcash_protocol::consensus::{BranchId, NetworkType};
+use zcash_protocol::consensus::BranchId;
+#[cfg(any(feature = "bonsai-hardware", test))]
+use zcash_protocol::consensus::NetworkType;
 use zcash_script::script::Evaluable;
 
 const V6_TX_VERSION: u32 = 6;
 
-use super::user_address::{
-    checked_user_address, checked_user_address_for_network, network_for_coin_type, UserAddress,
-};
+#[cfg(feature = "bonsai-hardware")]
+use super::user_address::checked_user_address_for_network;
+use super::user_address::{checked_user_address, network_for_coin_type, UserAddress};
 
 #[derive(Debug, Clone)]
 pub(super) struct Bip32Derivation {
@@ -149,7 +151,8 @@ pub(super) fn parse_pczt_with_viewing_key(
     }
 
     let global = parse_global(&pczt)?;
-    let network = network_for_coin_type(global.coin_type)?;
+    network_for_coin_type(global.coin_type)?;
+    let network = AddressNetwork::CoinType(global.coin_type);
     let branch = pczt
         .global()
         .transaction_branch()
@@ -472,12 +475,21 @@ fn needs_zero_value_signature(action: &orchard::pczt::Action) -> bool {
     spend.value().map(|value| value.inner()) == Some(0) && spend.spend_auth_sig().is_none()
 }
 
+// Ordinary PCZTs carry only a coin type, which Testnet and Regtest share.
+// Vault requests also know which wallet supplied the address.
+#[derive(Clone, Copy)]
+enum AddressNetwork {
+    CoinType(u32),
+    #[cfg(feature = "bonsai-hardware")]
+    Wallet(NetworkType),
+}
+
 fn convert_shielded_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
     pool: ValuePool,
     fallback_derivation: Option<&ShieldedDerivation>,
-    network: NetworkType,
+    network: AddressNetwork,
     viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<ShieldedBundle>, String> {
     if bundle.actions().is_empty() {
@@ -499,11 +511,15 @@ fn convert_shielded_bundle(
         .iter()
         .map(|action| -> Result<ShieldedAction, String> {
             let mut parsed = convert_shielded_action(action, fallback_derivation)?;
-            let address = match action.output().user_address() {
-                Some(original) => checked_user_address_for_network(
-                    original, Receiver::Orchard(parsed.recipient), network,
-                )?,
-                None => None,
+            let original = action.output().user_address().as_ref();
+            let paid = Receiver::Orchard(parsed.recipient);
+            let address = match network {
+                AddressNetwork::CoinType(coin) => checked_user_address(original, paid, coin)?,
+                #[cfg(feature = "bonsai-hardware")]
+                AddressNetwork::Wallet(wallet) => match original {
+                    Some(address) => checked_user_address_for_network(address, paid, wallet)?,
+                    None => None,
+                },
             };
             if parsed.value != 0 && address.is_some() {
                 if let Some((internal, ovk)) = &address_keys {
@@ -588,8 +604,14 @@ pub(super) fn shielding_bundle(
     };
     let branch = BranchId::try_from(global.consensus_branch_id).unwrap_or(BranchId::Nu8);
     let network = vault_network(global.coin_type)?;
-    let mut review = convert_ironwood_bundle(bundle, branch, Some(&path), network, None)?
-        .ok_or("Empty Ironwood bundle")?;
+    let mut review = convert_ironwood_bundle(
+        bundle,
+        branch,
+        Some(&path),
+        AddressNetwork::Wallet(network),
+        None,
+    )?
+    .ok_or("Empty Ironwood bundle")?;
     for item in &mut review.actions {
         if item.action.value > 0 {
             item.action.user_address = checked_user_address_for_network(
@@ -651,7 +673,7 @@ pub(super) fn ironwood_funding(
         &bundle,
         branch,
         Some(&path),
-        vault_network(global.coin_type)?,
+        AddressNetwork::Wallet(vault_network(global.coin_type)?),
         None,
     )?
     .ok_or_else(|| "Empty Ironwood bundle".into())
@@ -661,7 +683,7 @@ fn convert_ironwood_bundle(
     bundle: &orchard::pczt::Bundle,
     branch: BranchId,
     fallback_derivation: Option<&ShieldedDerivation>,
-    network: NetworkType,
+    network: AddressNetwork,
     viewing_key: Option<&FullViewingKey>,
 ) -> Result<Option<IronwoodBundle>, String> {
     let Some(shared) = convert_shielded_bundle(
@@ -904,7 +926,7 @@ mod tests {
                         bundle,
                         BranchId::Nu6_3,
                         None,
-                        vault_network(1).unwrap(),
+                        AddressNetwork::Wallet(vault_network(1).unwrap()),
                         None,
                     )
                     .map(|_| ())
@@ -977,7 +999,15 @@ mod tests {
         with_ovk: bool,
         bundle_type: orchard::builder::BundleType,
     ) -> Vec<u8> {
-        pczt_with_output_scope(version, memo, value, with_ovk, bundle_type, Scope::External)
+        pczt_with_output_scope(
+            version,
+            memo,
+            value,
+            with_ovk,
+            bundle_type,
+            Scope::External,
+            crate::wallet::network::WalletNetwork::Main,
+        )
     }
 
     fn pczt_with_output_scope(
@@ -987,6 +1017,7 @@ mod tests {
         with_ovk: bool,
         bundle_type: orchard::builder::BundleType,
         output_scope: Scope,
+        network: crate::wallet::network::WalletNetwork,
     ) -> Vec<u8> {
         use orchard::{
             builder::Builder,
@@ -998,7 +1029,7 @@ mod tests {
         use pczt::roles::{creator::Creator, io_finalizer::IoFinalizer};
         use voting_crypto_deps::rand::rngs::OsRng;
         use zcash_primitives::transaction::{builder::PcztParts, TxVersion};
-        use zcash_protocol::consensus::{BlockHeight, MainNetwork};
+        use zcash_protocol::consensus::{BlockHeight, NetworkConstants};
 
         let fvk = FullViewingKey::from(&SpendingKey::from_bytes([0x43; 32]).unwrap());
         let rho = Rho::from_bytes(&[1; 32]).into_option().unwrap();
@@ -1055,7 +1086,7 @@ mod tests {
         let (mut bundle, metadata) = builder.build_for_pczt(&mut OsRng).unwrap();
         let derivation = orchard::pczt::Zip32Derivation::parse(
             [0x22; 32],
-            vec![0x8000_0020, 0x8000_0085, 0x8000_0000],
+            vec![0x8000_0020, network.coin_type() | 0x8000_0000, 0x8000_0000],
         )
         .unwrap();
         bundle
@@ -1072,7 +1103,7 @@ mod tests {
             (Some(bundle), None)
         };
         let pczt = Creator::build_from_parts(PcztParts {
-            params: MainNetwork,
+            params: network,
             version: TxVersion::suggested_for_branch(branch),
             consensus_branch_id: branch,
             lock_time: 0,
@@ -1131,6 +1162,33 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_ledger_recognizes_regtest_shielded_addresses() {
+        use crate::wallet::network::WalletNetwork;
+        use zcash_address::unified::{Address, Encoding};
+
+        let (_, _, address) = Address::decode(&fixture_address(Scope::External)).unwrap();
+        let bytes = pczt_with_output_scope(
+            BundleVersion::ironwood_v3(),
+            b"",
+            90_000,
+            true,
+            orchard::builder::BundleType::UNPADDED,
+            Scope::External,
+            WalletNetwork::Regtest,
+        );
+        for network in [NetworkType::Regtest, NetworkType::Test, NetworkType::Main] {
+            let encoded = addressed_pczt(&bytes, &address.encode(&network));
+            let parsed = parse_pczt_with_viewing_key(&encoded, Some(&fixture_key()));
+            if network == NetworkType::Main {
+                assert!(parsed.unwrap_err().contains("wrong network"));
+            } else {
+                let bundle = parsed.unwrap().ironwood_bundle.unwrap();
+                assert!(bundle.actions[0].action.user_address.is_some());
+            }
+        }
+    }
+
+    #[test]
     fn entered_address_survives_redaction_and_only_a_verified_payment_is_extended() {
         let version = BundleVersion::ironwood_v3();
         let original = fixture_address(Scope::External);
@@ -1169,6 +1227,7 @@ mod tests {
                 true,
                 orchard::builder::BundleType::UNPADDED,
                 scope,
+                crate::wallet::network::WalletNetwork::Main,
             );
             let bytes = addressed_pczt(&bytes, &fixture_address(scope));
             let parsed = parse_pczt_with_viewing_key(&bytes, Some(&fixture_key())).unwrap();
