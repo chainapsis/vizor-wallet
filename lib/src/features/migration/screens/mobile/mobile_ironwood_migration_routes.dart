@@ -4,14 +4,14 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
   const MobileIronwoodMigrationFlowScreen({
     required this.step,
     this.previewData,
-    this.previewPrivatePlan,
+    this.approvedPlan,
     this.privateMigrationSupported,
     super.key,
   });
 
   final MobileIronwoodMigrationStep step;
   final IronwoodMigrationFlowData? previewData;
-  final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
+  final rust_sync.OrchardMigrationPrivatePlan? approvedPlan;
   final bool? privateMigrationSupported;
 
   @override
@@ -22,7 +22,7 @@ class MobileIronwoodMigrationFlowScreen extends ConsumerWidget {
       step: step,
       data: data,
       previewMode: previewData != null,
-      previewPrivatePlan: previewPrivatePlan,
+      approvedPlan: approvedPlan,
       privateMigrationSupported: privateMigrationSupported,
     );
   }
@@ -33,14 +33,14 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
     required this.step,
     required this.data,
     required this.previewMode,
-    required this.previewPrivatePlan,
+    required this.approvedPlan,
     required this.privateMigrationSupported,
   });
 
   final MobileIronwoodMigrationStep step;
   final IronwoodMigrationFlowData data;
   final bool previewMode;
-  final rust_sync.OrchardMigrationPrivatePlan? previewPrivatePlan;
+  final rust_sync.OrchardMigrationPrivatePlan? approvedPlan;
   final bool? privateMigrationSupported;
 
   @override
@@ -86,9 +86,7 @@ class _MobileIronwoodMigrationContent extends ConsumerWidget {
             ),
       ),
       MobileIronwoodMigrationStep.notifications =>
-        _MobileMigrationNotificationPermissionScreen(
-          privatePlan: previewPrivatePlan,
-        ),
+        _MobileMigrationNotificationPermissionScreen(privatePlan: approvedPlan),
     };
   }
 }
@@ -220,7 +218,7 @@ class MobileIronwoodMigrationPrivateStatusScreen extends ConsumerWidget {
         if (!_hasRenderableMobileMigrationStatus(status)) {
           return const _MobileMigrationLoadingScreen();
         }
-        return _MobileMigrationRedesignedStatus(
+        return _MobileMigrationStatusView(
           data: data,
           status: status,
           isHardware: isHardware,
@@ -236,7 +234,7 @@ bool _hasRenderableMobileMigrationStatus(rust_sync.MigrationStatus status) {
       status.targetValuesZatoshi.isNotEmpty;
 }
 
-/// Whether the redesigned mobile status screen has a presentation for [phase].
+/// Whether the mobile status screen has a presentation for [phase].
 ///
 /// A `false` here redirects the user home, so the list stays deliberately
 /// over-inclusive: `awaiting_denomination_signature` and `paused` are

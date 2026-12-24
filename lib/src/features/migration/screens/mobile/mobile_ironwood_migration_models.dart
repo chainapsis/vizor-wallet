@@ -2,9 +2,8 @@ part of 'mobile_ironwood_migration_flow_screen.dart';
 
 enum MobileIronwoodMigrationStep { intro, howItWorks, options, notifications }
 
-/// Static-first states for reviewing the mobile migration redesign without
-/// coupling Widgetbook to notification permissions, native background work,
-/// wallet sync, or Rust migration state.
+/// States Widgetbook can show without notification permissions, native
+/// background work, wallet sync, or Rust migration state.
 enum MobileIronwoodMigrationPreviewSurface {
   notificationsPrompt,
   notificationsConfirmation,

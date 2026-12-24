@@ -762,7 +762,7 @@ List<RouteBase> _walletRoutes() {
         key: state.pageKey,
         child: MobileIronwoodMigrationFlowScreen(
           step: MobileIronwoodMigrationStep.notifications,
-          previewPrivatePlan: switch (state.extra) {
+          approvedPlan: switch (state.extra) {
             rust_sync.OrchardMigrationPrivatePlan plan => plan,
             _ => null,
           },

@@ -428,7 +428,7 @@ class _MobileIronwoodMigrationStartScreenState
           '/migration/options',
         ),
       },
-      child: _MigrationPreviewPage(
+      child: _MigrationPage(
         navTitle: context.l10n.migrationMobilePreparingTitle,
         showBackButton: _phase == _MobileMigrationStartPhase.error,
         onBack: _phase == _MobileMigrationStartPhase.error
@@ -514,7 +514,7 @@ class _MobileMigrationStartPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _MigrationPreviewPage(
+    return _MigrationPage(
       navTitle: context.l10n.migrationMobilePreparingTitle,
       showBackButton: false,
       bottom: ready
@@ -525,7 +525,7 @@ class _MobileMigrationStartPreview extends StatelessWidget {
                   expand: true,
                   constrainContent: true,
                   height: 50,
-                  onPressed: _noopMigrationPreviewAction,
+                  onPressed: _noopMigrationAction,
                   leading: const AppIcon(AppIcons.qr, size: 20),
                   child: Text(context.l10n.commonContinue),
                 ),
@@ -535,7 +535,7 @@ class _MobileMigrationStartPreview extends StatelessWidget {
                   expand: true,
                   constrainContent: true,
                   height: 50,
-                  onPressed: _noopMigrationPreviewAction,
+                  onPressed: _noopMigrationAction,
                   child: Text(context.l10n.commonCancel),
                 ),
               ],

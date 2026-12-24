@@ -1,6 +1,6 @@
 part of 'mobile_ironwood_migration_flow_screen.dart';
 
-void _noopMigrationPreviewAction() {}
+void _noopMigrationAction() {}
 
 enum _MigrationBackdropGlow { positive, neutral }
 
@@ -13,60 +13,59 @@ class MobileIronwoodMigrationPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     return switch (surface) {
       MobileIronwoodMigrationPreviewSurface.notificationsPrompt =>
-        const _MigrationNotificationPromptPreview(),
+        const _MigrationNotificationPrompt(),
       MobileIronwoodMigrationPreviewSurface.notificationsConfirmation =>
-        const _MigrationNotificationPromptPreview(showConfirmation: true),
+        const _MigrationNotificationPrompt(showConfirmation: true),
       MobileIronwoodMigrationPreviewSurface.migrationStartLoading =>
         const _MobileMigrationStartPreview(),
       MobileIronwoodMigrationPreviewSurface.migrationStartKeystoneReady =>
         const _MobileMigrationStartPreview(ready: true),
       MobileIronwoodMigrationPreviewSurface.preparationActive =>
-        const _MigrationPreparationPreview(
+        const _MigrationPreparationView(
           state: _MigrationPreparationState.active,
         ),
       MobileIronwoodMigrationPreviewSurface.preparationPaused =>
-        _MigrationPreparationPreview(
+        _MigrationPreparationView(
           state: _MigrationPreparationState.paused,
-          onContinue: _noopMigrationPreviewAction,
+          onContinue: _noopMigrationAction,
         ),
       MobileIronwoodMigrationPreviewSurface.preparationPausedKeystone =>
-        _MigrationPreparationPreview(
+        _MigrationPreparationView(
           state: _MigrationPreparationState.paused,
           isKeystone: true,
           pausedMessage: context.l10n.migrationMobilePrepKeystoneSignature,
-          onContinue: _noopMigrationPreviewAction,
+          onContinue: _noopMigrationAction,
         ),
       MobileIronwoodMigrationPreviewSurface.preparationSyncing =>
-        const _MigrationPreparationPreview(
+        const _MigrationPreparationView(
           state: _MigrationPreparationState.syncing,
         ),
       MobileIronwoodMigrationPreviewSurface.syncing =>
-        const _MigrationProgressPreview(state: _MigrationProgressState.syncing),
+        const _MigrationProgressView(state: _MigrationProgressState.syncing),
       MobileIronwoodMigrationPreviewSurface.preparationCompleteModal =>
-        const _MigrationProgressPreview(
+        const _MigrationProgressView(
           state: _MigrationProgressState.waitingNotificationsOn,
           showPreparationCompleteModal: true,
         ),
       MobileIronwoodMigrationPreviewSurface.migrationWaitingNotificationsOn =>
-        const _MigrationProgressPreview(
+        const _MigrationProgressView(
           state: _MigrationProgressState.waitingNotificationsOn,
         ),
       MobileIronwoodMigrationPreviewSurface.migrationWaitingNotificationsOff =>
-        const _MigrationProgressPreview(
+        const _MigrationProgressView(
           state: _MigrationProgressState.waitingNotificationsOff,
         ),
       MobileIronwoodMigrationPreviewSurface.migrationNeedsInput =>
-        _MigrationProgressPreview(
+        _MigrationProgressView(
           state: _MigrationProgressState.needsInput,
           currentSigningPartIndices: {
-            for (var index = 0; index < _migrationPreviewPartsPerBatch; index++)
-              index,
+            for (var index = 0; index < _migrationPartsPerBatch; index++) index,
           },
           migratedAmountText: '777.888 ZEC', // l10n-ignore: preview fixture
           totalAmountText: '999.999 ZEC', // l10n-ignore: preview fixture
         ),
       MobileIronwoodMigrationPreviewSurface.migrationKeystoneSignAll =>
-        _MigrationProgressPreview(
+        _MigrationProgressView(
           state: _MigrationProgressState.needsInput,
           totalParts: 50,
           currentSigningPartIndices: {
@@ -79,7 +78,7 @@ class MobileIronwoodMigrationPreview extends StatelessWidget {
           actionBatchValue: '50 ZEC (100%)', // l10n-ignore: preview fixture
         ),
       MobileIronwoodMigrationPreviewSurface.migrationBroadcasting =>
-        _MigrationProgressPreview(
+        _MigrationProgressView(
           state: _MigrationProgressState.broadcasting,
           totalParts: 8,
           segmentValuesZatoshi: [
@@ -88,7 +87,7 @@ class MobileIronwoodMigrationPreview extends StatelessWidget {
           ],
         ),
       MobileIronwoodMigrationPreviewSurface.migrationComplete =>
-        const _MigrationCompletePreview(
+        const _MigrationCompleteView(
           amountText: '142.992 ZEC', // l10n-ignore: amount format
         ), // l10n-ignore: preview fixture
       MobileIronwoodMigrationPreviewSurface.homeAttention =>
@@ -100,8 +99,8 @@ class MobileIronwoodMigrationPreview extends StatelessWidget {
       MobileIronwoodMigrationPreviewSurface.migrationUpgradeStopped =>
         const _MigrationUpgradeStoppedView(
           stop: _previewUpgradeStop,
-          onMoveRemaining: _noopMigrationPreviewAction,
-          onBack: _noopMigrationPreviewAction,
+          onMoveRemaining: _noopMigrationAction,
+          onBack: _noopMigrationAction,
         ),
       MobileIronwoodMigrationPreviewSurface.homeAttentionUpgradeStopped =>
         const _MigrationHomeAttentionPreview(
@@ -118,8 +117,8 @@ class MobileIronwoodMigrationPreview extends StatelessWidget {
   }
 }
 
-class _MigrationPreviewPage extends StatelessWidget {
-  const _MigrationPreviewPage({
+class _MigrationPage extends StatelessWidget {
+  const _MigrationPage({
     required this.navTitle,
     required this.child,
     this.bottom,
@@ -196,7 +195,7 @@ class _MigrationPreviewPage extends StatelessWidget {
                   ),
                   foregroundColor: navForegroundColor,
                   onBack: showBackButton
-                      ? onBack ?? _noopMigrationPreviewAction
+                      ? onBack ?? _noopMigrationAction
                       : null,
                 ),
                 Expanded(
@@ -368,7 +367,7 @@ class _MobileMigrationNotificationPermissionScreenState
   Widget build(BuildContext context) {
     return _MobileIronwoodMigrationBackScope(
       onFallback: () => context.go('/migration/options'),
-      child: _MigrationNotificationPromptPreview(
+      child: _MigrationNotificationPrompt(
         busy: _busy,
         errorMessage: _continueFailed
             ? context.l10n.migrationMobileNotifyStillOff
@@ -383,8 +382,8 @@ class _MobileMigrationNotificationPermissionScreenState
 
 enum _NotificationConfirmationAction { allow, continueWithout }
 
-class _MigrationNotificationPromptPreview extends StatelessWidget {
-  const _MigrationNotificationPromptPreview({
+class _MigrationNotificationPrompt extends StatelessWidget {
+  const _MigrationNotificationPrompt({
     this.showConfirmation = false,
     this.onBack,
     this.onAllow,
@@ -402,7 +401,7 @@ class _MigrationNotificationPromptPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = _MigrationPreviewPage(
+    final base = _MigrationPage(
       navTitle: context.l10n.migrationMobileNotifyTitle,
       backgroundColor: const Color(0xFF007F49),
       navForegroundColor: const Color(0xFFFFFFFF),
@@ -421,7 +420,7 @@ class _MigrationNotificationPromptPreview extends StatelessWidget {
             const SizedBox(height: AppSpacing.s),
           ],
           AppButton(
-            key: const ValueKey('migration_preview_not_now'),
+            key: const ValueKey('mobile_ironwood_notifications_not_now'),
             variant: AppButtonVariant.ghost,
             expand: true,
             height: 50,
@@ -434,7 +433,7 @@ class _MigrationNotificationPromptPreview extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.s),
           AppButton(
-            key: const ValueKey('migration_preview_allow_notifications'),
+            key: const ValueKey('mobile_ironwood_notifications_allow'),
             variant: AppButtonVariant.primary,
             expand: true,
             constrainContent: true,
@@ -502,7 +501,7 @@ class _MigrationNotificationPromptPreview extends StatelessWidget {
       ),
     );
     if (!showConfirmation) return base;
-    return _MigrationModalPreview(
+    return _MigrationModal(
       background: base,
       child: _MigrationNotificationConfirmationContent(
         busy: busy,
@@ -611,7 +610,7 @@ class _MigrationNotificationIllustration extends StatelessWidget {
   }
 }
 
-/// Preparation preview states.
+/// Preparation states.
 ///
 /// `advancing` and `backgroundTracking` are both visually "working" states —
 /// they animate the ring exactly like `active` — but they answer a different
@@ -629,8 +628,8 @@ enum _MigrationPreparationState {
       this == active || this == advancing || this == backgroundTracking;
 }
 
-class _MigrationPreparationPreview extends StatelessWidget {
-  const _MigrationPreparationPreview({
+class _MigrationPreparationView extends StatelessWidget {
+  const _MigrationPreparationView({
     required this.state,
     this.isKeystone = false,
     this.pausedMessage,
@@ -656,7 +655,7 @@ class _MigrationPreparationPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paused = state == _MigrationPreparationState.paused;
-    return _MigrationPreviewPage(
+    return _MigrationPage(
       navTitle: context.l10n.migrationMobilePreparingTitle,
       onBack: onBack,
       contentGap: AppSpacing.base,
@@ -1110,7 +1109,7 @@ class _MigrationPreparationInfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _MigrationPreviewCard(
+    return _MigrationCard(
       child: Column(
         children: [
           _MigrationIconTextRow(
@@ -1138,10 +1137,10 @@ enum _MigrationProgressState {
   confirming,
 }
 
-const _migrationPreviewPartsPerBatch = 8;
+const _migrationPartsPerBatch = 8;
 
-class _MigrationProgressPreview extends StatelessWidget {
-  const _MigrationProgressPreview({
+class _MigrationProgressView extends StatelessWidget {
+  const _MigrationProgressView({
     required this.state,
     this.privacyModeEnabled = false,
     this.isHardware = false,
@@ -1218,14 +1217,14 @@ class _MigrationProgressPreview extends StatelessWidget {
         totalBatches ??
         math.max(
           1,
-          (math.max(1, totalParts) + _migrationPreviewPartsPerBatch - 1) ~/
-              _migrationPreviewPartsPerBatch,
+          (math.max(1, totalParts) + _migrationPartsPerBatch - 1) ~/
+              _migrationPartsPerBatch,
         );
     final resolvedCompletedBatches =
         completedBatches ??
         (resolvedCompletedParts >= totalParts
             ? resolvedTotalBatches
-            : resolvedCompletedParts ~/ _migrationPreviewPartsPerBatch);
+            : resolvedCompletedParts ~/ _migrationPartsPerBatch);
     final resolvedCompletedRingSegments =
         completedRingSegments ??
         {
@@ -1253,7 +1252,7 @@ class _MigrationProgressPreview extends StatelessWidget {
       _MigrationProgressState.needsInput => null,
       _ => _MigrationBackdropGlow.positive,
     };
-    final body = _MigrationPreviewPage(
+    final body = _MigrationPage(
       navTitle: context.l10n.migrationFlowTitle,
       onBack: onBack,
       contentGap: AppSpacing.md,
@@ -1324,7 +1323,7 @@ class _MigrationProgressPreview extends StatelessWidget {
             ),
     );
     if (!showPreparationCompleteModal) return body;
-    return _MigrationModalPreview(
+    return _MigrationModal(
       background: body,
       animateEntry: true,
       child: _PreparationCompleteModalBody(onDone: onPreparationCompleteDone),
@@ -2064,7 +2063,7 @@ class _MigrationNeedsInputCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
         ],
         if (batchLabel != null || batchValue != null) ...[
-          _MigrationPreviewCard(
+          _MigrationCard(
             child: _MigrationValueRow(
               icon: AppIcons.checkCircle,
               label: batchLabel ?? context.l10n.migrationMobileActionBatch(1),
@@ -2075,7 +2074,7 @@ class _MigrationNeedsInputCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
         ] else if (actionLabel == null) ...[
-          _MigrationPreviewCard(
+          _MigrationCard(
             child: _MigrationValueRow(
               icon: AppIcons.checkCircle,
               label: context.l10n.migrationMobileActionBatch(1),
@@ -2354,7 +2353,7 @@ class _MigrationCompleteSurfaceState
 
   @override
   Widget build(BuildContext context) {
-    return _MigrationCompletePreview(
+    return _MigrationCompleteView(
       amountText: hideAmountIfPrivacyMode(
         migrationCompletedAmountText(
           widget.status,
@@ -2464,7 +2463,7 @@ class _MigrationUpgradeStoppedView extends StatelessWidget {
         ],
       ),
     );
-    return _MigrationPreviewPage(
+    return _MigrationPage(
       navTitle: context.l10n.migrationFlowTitle,
       onBack: onBack,
       contentGap: AppSpacing.md,
@@ -2525,8 +2524,8 @@ class _MigrationUpgradeStoppedView extends StatelessWidget {
   }
 }
 
-class _MigrationCompletePreview extends StatelessWidget {
-  const _MigrationCompletePreview({required this.amountText, this.onDone});
+class _MigrationCompleteView extends StatelessWidget {
+  const _MigrationCompleteView({required this.amountText, this.onDone});
 
   /// Required, and never empty. A placeholder default here would be a sample
   /// amount rendered to a real user as their migration result; an empty one
@@ -2537,7 +2536,7 @@ class _MigrationCompletePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _MigrationPreviewPage(
+    return _MigrationPage(
       navTitle: context.l10n.migrationMobileCompleteTitle,
       onBack: onDone,
       backgroundColor: const Color(0xFF007F49),
@@ -2610,12 +2609,12 @@ class _MigrationHomeAttentionPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = _MigrationPreviewPage(
+    final background = _MigrationPage(
       navTitle: 'Wallet 1', // l10n-ignore: preview fixture
       contentGap: AppSpacing.md,
       child: Column(
         children: [
-          _MigrationPreviewCard(
+          _MigrationCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2670,7 +2669,7 @@ class _MigrationHomeAttentionPreview extends StatelessWidget {
       ),
     );
     if (!showModal) return background;
-    return _MigrationModalPreview(
+    return _MigrationModal(
       background: background,
       child: MobileIronwoodMigrationAttentionSheetBody(
         kind: kind,
@@ -2687,7 +2686,7 @@ class _MigrationKeystoneHelpPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = _MigrationPreviewPage(
+    final background = _MigrationPage(
       navTitle: context.l10n.commonStepOneOfTwo,
       bottom: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2743,15 +2742,15 @@ class _MigrationKeystoneHelpPreview extends StatelessWidget {
         ],
       ),
     );
-    return _MigrationModalPreview(
+    return _MigrationModal(
       background: background,
       child: MobileIronwoodKeystoneScanHelpBody(onConfirm: () {}),
     );
   }
 }
 
-class _MigrationModalPreview extends StatelessWidget {
-  const _MigrationModalPreview({
+class _MigrationModal extends StatelessWidget {
+  const _MigrationModal({
     required this.background,
     required this.child,
     this.animateEntry = false,
@@ -2767,7 +2766,7 @@ class _MigrationModalPreview extends StatelessWidget {
       title: '',
       showTitle: false,
       showClose: false,
-      onClose: _noopMigrationPreviewAction,
+      onClose: _noopMigrationAction,
       child: child,
     );
     return MobileModalOverlay(
@@ -2788,8 +2787,8 @@ class _MigrationModalPreview extends StatelessWidget {
   }
 }
 
-class _MigrationPreviewCard extends StatelessWidget {
-  const _MigrationPreviewCard({required this.child});
+class _MigrationCard extends StatelessWidget {
+  const _MigrationCard({required this.child});
 
   final Widget child;
 

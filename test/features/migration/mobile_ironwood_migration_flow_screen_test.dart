@@ -715,7 +715,7 @@ Widget _app({
     return MobileIronwoodMigrationFlowScreen(
       step: value,
       previewData: _data,
-      previewPrivatePlan: _plan,
+      approvedPlan: _plan,
       privateMigrationSupported: privateMigrationSupported,
     );
   }
@@ -834,7 +834,7 @@ Widget _productionApp({
         path: '/migration/private/notifications',
         builder: (_, state) => MobileIronwoodMigrationFlowScreen(
           step: MobileIronwoodMigrationStep.notifications,
-          previewPrivatePlan: switch (state.extra) {
+          approvedPlan: switch (state.extra) {
             rust_sync.OrchardMigrationPrivatePlan plan => plan,
             _ => privatePlan,
           },
