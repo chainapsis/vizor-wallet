@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../core/navigation/mobile_page.dart';
 import '../../../../core/navigation/mobile_sidebar_exit.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -32,6 +33,7 @@ import '../../../../core/widgets/app_icon.dart';
 import '../../../../core/widgets/app_profile_picture.dart';
 import '../../../../core/widgets/mobile/mobile_radio_card.dart';
 import '../../../../core/widgets/mobile/mobile_surface_card.dart';
+import '../../../../core/widgets/mobile/mobile_transaction_progress_screen.dart';
 import '../../../../providers/account_provider.dart';
 import '../../../../providers/block_spacing_provider.dart';
 import '../../../../providers/network_privacy_provider.dart';

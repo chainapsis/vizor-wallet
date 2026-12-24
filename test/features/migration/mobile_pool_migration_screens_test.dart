@@ -1,10 +1,13 @@
 @Tags(['mobile'])
 library;
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcash_wallet/src/core/navigation/mobile_page.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
+import 'package:zcash_wallet/src/core/widgets/mobile/mobile_transaction_progress_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/send/screens/mobile/mobile_send_screen.dart'
@@ -92,6 +95,65 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('keeps the introduction under the review until it is sent', (
+    tester,
+  ) async {
+    harness.outcomes = [
+      PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded),
+    ];
+    await pump(tester);
+    await tester.tap(find.text('Migrate 3.00004 ZEC from Sapling'));
+    await tester.pumpAndSettle();
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    bool swipes() => ModalRoute.of(
+      tester.element(find.byType(Scaffold).last),
+    )!.popGestureEnabled;
+    expect(harness.router.canPop(), isTrue);
+    expect(swipes(), isTrue);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Migration submitted'), findsOneWidget);
+    expect(swipes(), isFalse);
+  });
+
+  testWidgets('ends in the success effect once the page is in', (tester) async {
+    harness
+      ..reduceMotion = false
+      ..outcomes = [PoolMigrationHarness.outcome(SendBroadcastPhase.succeeded)];
+    final haptics = <String>[];
+    const channel = MethodChannel('com.zcash.wallet/haptics');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      haptics.add(call.method);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pump(tester, location: _crossing.reviewRoute);
+    await tester.tap(confirm);
+    await tester.pump();
+    final badge = find.byType(MobileTransactionProgressBadge);
+    MobileTransactionProgressPhase phase() =>
+        tester.widget<MobileTransactionProgressBadge>(badge).phase;
+
+    await tester.pump(MobilePageSwitcher.duration ~/ 2);
+    expect(find.text('Migration submitted'), findsOneWidget);
+    expect(phase(), MobileTransactionProgressPhase.inProgress);
+    expect(haptics, isNot(contains('sendSuccess')));
+
+    await tester.pump(MobilePageSwitcher.duration);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(phase(), MobileTransactionProgressPhase.succeeded);
+    expect(haptics.where((name) => name == 'sendSuccess'), hasLength(1));
+    expect(
+      find.byKey(const ValueKey('mobile_transaction_progress_success_ripple')),
+      findsOneWidget,
+    );
+    expect(find.text('Review Migration Plan'), findsNothing);
+    await tester.pumpAndSettle();
   });
 
   for (final (name, outcome) in [
