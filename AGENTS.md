@@ -872,7 +872,9 @@ a sync's large block download (below).
   product decision. A background pass never brings Tor up or borrows the
   foreground's client, so routing that lane through the policy would only
   convert it into failures on a Tor wallet. The mobile settings card
-  discloses this. Nothing in the foreground may use the pinned opener.
+  discloses this. Nothing in the foreground may use the pinned opener: the
+  native requests in `rust/src/ffi.rs` serve both, so a caller in the open app
+  passes `NativeLightwalletdRoute.appSetting`, as `runOutboxOnceNow` does.
 - **The saved route may be stricter than the enforced route, never laxer.**
   The saved preference is all a fresh launch has to go on, so a toggle
   persists in whichever order keeps this true at every intermediate point:

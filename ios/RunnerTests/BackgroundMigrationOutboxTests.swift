@@ -1859,6 +1859,12 @@ final class BackgroundMigrationOutboxTests: XCTestCase {
     XCTAssertNil(renotice)
   }
 
+  func testOnlyABackgroundWakeConnectsWithoutTheUsersRoute() {
+    XCTAssertEqual(BackgroundMigrationOutboxRunnerDependencies.live.route, .direct)
+    XCTAssertEqual(
+      BackgroundMigrationOutboxRunnerDependencies.foreground.route, .appSetting)
+  }
+
   func testRunnerRetriesAnUndeliveredUnverifiedProofReadyNotice() throws {
     let harness = try makeStoreHarness()
     defer { harness.cleanup() }

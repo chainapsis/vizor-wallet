@@ -15,9 +15,10 @@ final class BackgroundMigrationCancellation: @unchecked Sendable {
 }
 enum NativeLightwalletdError: Error, Equatable { case cancelled, timedOut }
 struct NativeLightwalletdSendResponse { let errorCode: Int32; let errorMessage: String }
+enum NativeLightwalletdRoute { case direct, appSetting }
 enum NativeLightwalletdClient {
-  static func latestBlockHeight(endpoint: String, cancellation: BackgroundMigrationCancellation) -> Result<UInt64, NativeLightwalletdError> { fatalError("Inject transport in tests") }
-  static func sendTransaction(endpoint: String, rawTransaction: Data, cancellation: BackgroundMigrationCancellation) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> { fatalError("Inject transport in tests") }
+  static func latestBlockHeight(endpoint: String, route: NativeLightwalletdRoute, cancellation: BackgroundMigrationCancellation) -> Result<UInt64, NativeLightwalletdError> { fatalError("Inject transport in tests") }
+  static func sendTransaction(endpoint: String, route: NativeLightwalletdRoute, rawTransaction: Data, cancellation: BackgroundMigrationCancellation) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> { fatalError("Inject transport in tests") }
 }
 // Stand in for the Rust C functions: no upgrade on the test network.
 func zcash_nu7_activation_height(_ network: UnsafePointer<CChar>) -> UInt64 { 0 }

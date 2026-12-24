@@ -1,6 +1,7 @@
 import Foundation
 
 struct BackgroundMigrationOutboxRunnerDependencies {
+  var route = NativeLightwalletdRoute.direct
   var latestBlockHeight:
     (
       String,
@@ -13,21 +14,31 @@ struct BackgroundMigrationOutboxRunnerDependencies {
       BackgroundMigrationCancellation
     ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError>
 
-  static let live = BackgroundMigrationOutboxRunnerDependencies(
-    latestBlockHeight: { endpoint, cancellation in
-      NativeLightwalletdClient.latestBlockHeight(
-        endpoint: endpoint,
-        cancellation: cancellation
-      )
-    },
-    sendTransaction: { endpoint, rawTransaction, cancellation in
-      NativeLightwalletdClient.sendTransaction(
-        endpoint: endpoint,
-        rawTransaction: rawTransaction,
-        cancellation: cancellation
-      )
-    }
-  )
+  /// For a background wake.
+  static let live = connecting(over: .direct)
+  /// For a run the open app asks for.
+  static let foreground = connecting(over: .appSetting)
+
+  private static func connecting(over route: NativeLightwalletdRoute) -> Self {
+    Self(
+      route: route,
+      latestBlockHeight: { endpoint, cancellation in
+        NativeLightwalletdClient.latestBlockHeight(
+          endpoint: endpoint,
+          route: route,
+          cancellation: cancellation
+        )
+      },
+      sendTransaction: { endpoint, rawTransaction, cancellation in
+        NativeLightwalletdClient.sendTransaction(
+          endpoint: endpoint,
+          route: route,
+          rawTransaction: rawTransaction,
+          cancellation: cancellation
+        )
+      }
+    )
+  }
 }
 
 enum BackgroundMigrationOutboxRunner {

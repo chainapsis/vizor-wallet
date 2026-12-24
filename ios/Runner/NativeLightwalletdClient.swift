@@ -126,6 +126,18 @@ private final class NativeLightwalletdTransactionRequestResult:
   }
 }
 
+/// How a native request reaches lightwalletd.
+enum NativeLightwalletdRoute {
+  /// A pass while Vizor is closed. It has no Tor to use, so it connects
+  /// directly, as Settings says.
+  case direct
+  /// A request while Vizor is open: the route the user chose, and nothing at
+  /// all while Tor is on but down.
+  case appSetting
+
+  fileprivate var followsAppRoute: Bool { self == .appSetting }
+}
+
 enum NativeLightwalletdClient {
   private static let latestBlockPath =
     "/cash.z.wallet.sdk.rpc.CompactTxStreamer/GetLatestBlock"
@@ -136,6 +148,7 @@ enum NativeLightwalletdClient {
 
   static func latestBlockHeight(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     cancellation: BackgroundMigrationCancellation
   ) -> Result<UInt64, NativeLightwalletdError> {
     guard rpcURL(endpoint: endpoint, methodPath: latestBlockPath) != nil else {
@@ -148,6 +161,7 @@ enum NativeLightwalletdClient {
     let code = endpoint.withCString {
       zcash_lightwalletd_latest_block_height(
         $0,
+        route.followsAppRoute,
         &height,
         cancellation.lightwalletdCancellationHandle
       )
@@ -192,6 +206,7 @@ enum NativeLightwalletdClient {
   /// private queries preference: under private recovery it sends nothing.
   static func transaction(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     dbPath: String,
     network: String,
     privatePreference: Bool,
@@ -219,6 +234,7 @@ enum NativeLightwalletdClient {
           network.withCString { networkPointer in
             zcash_lightwalletd_observe_transaction(
               endpointPointer,
+              route.followsAppRoute,
               dbPathPointer,
               networkPointer,
               privatePreference,
@@ -280,6 +296,7 @@ enum NativeLightwalletdClient {
 
   static func sendTransaction(
     endpoint: String,
+    route: NativeLightwalletdRoute,
     rawTransaction: Data,
     cancellation: BackgroundMigrationCancellation
   ) -> Result<NativeLightwalletdSendResponse, NativeLightwalletdError> {
@@ -298,6 +315,7 @@ enum NativeLightwalletdClient {
         responseErrorMessage.withUnsafeMutableBufferPointer { messagePointer in
           zcash_lightwalletd_send_transaction(
             endpointPointer,
+            route.followsAppRoute,
             transactionPointer.bindMemory(to: UInt8.self).baseAddress,
             UInt(rawTransaction.count),
             &responseErrorCode,
