@@ -507,54 +507,6 @@ class _MobileIronwoodMigrationStartScreenState
   }
 }
 
-class _MobileMigrationStartPreview extends StatelessWidget {
-  const _MobileMigrationStartPreview({this.ready = false});
-
-  final bool ready;
-
-  @override
-  Widget build(BuildContext context) {
-    return _MigrationPage(
-      navTitle: context.l10n.migrationMobilePreparingTitle,
-      showBackButton: false,
-      bottom: ready
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppButton(
-                  expand: true,
-                  constrainContent: true,
-                  height: 50,
-                  onPressed: _noopMigrationAction,
-                  leading: const AppIcon(AppIcons.qr, size: 20),
-                  child: Text(context.l10n.commonContinue),
-                ),
-                const SizedBox(height: AppSpacing.s),
-                AppButton(
-                  variant: AppButtonVariant.ghost,
-                  expand: true,
-                  constrainContent: true,
-                  height: 50,
-                  onPressed: _noopMigrationAction,
-                  child: Text(context.l10n.commonCancel),
-                ),
-              ],
-            )
-          : null,
-      child: Center(
-        child: SizedBox(
-          width: 320,
-          child: ready
-              ? const _MobileMigrationStartReadyContent()
-              : _MobileMigrationStartLoadingContent(
-                  message: context.l10n.migrationMobileStartMessagePreparing,
-                ),
-        ),
-      ),
-    );
-  }
-}
-
 class _MobileMigrationStartLoadingContent extends StatelessWidget {
   const _MobileMigrationStartLoadingContent({required this.message});
 
