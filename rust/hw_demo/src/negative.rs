@@ -307,7 +307,7 @@ pub(crate) fn tampered(
         prepared.registration.as_ref(),
     )?;
     demo.log_proven(step, "Attacker", "payment", &proven);
-    let amount = prepared.built.outputs[0].value().inner();
+    let amount = prepared.built[0].outputs[0].value().inner();
     let changed =
         demo.phone
             .payment_from(&demo.chain, prepared.inputs.clone(), mallory(), amount)?;

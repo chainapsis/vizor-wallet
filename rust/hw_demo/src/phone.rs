@@ -121,7 +121,7 @@ impl Notes {
         Ok(picked)
     }
 
-    /// The `count` smallest unspent notes, which a JoinSplit size test spends.
+    /// The `count` smallest unspent notes, the newest of equal ones first.
     pub fn smallest(&self, count: usize) -> Result<Vec<OwnedNote>, String> {
         let mut unspent: Vec<_> = self.unspent().cloned().collect();
         if unspent.len() < count {
@@ -130,7 +130,10 @@ impl Notes {
                 unspent.len()
             ));
         }
-        unspent.sort_by_key(|owned| (owned.note().value().inner(), owned.position));
+        unspent.sort_by_key(|owned| {
+            let newest_first = std::cmp::Reverse(owned.position);
+            (owned.note().value().inner(), newest_first)
+        });
         unspent.truncate(count);
         Ok(unspent)
     }
@@ -152,8 +155,8 @@ pub struct Built {
 /// A transaction built and waiting for its approval and proof.
 #[derive(Debug)]
 pub struct Prepared {
-    /// Its one JoinSplit.
-    pub built: Built,
+    /// Its JoinSplits.
+    pub built: Vec<Built>,
     /// The transaction, with no proof yet.
     pub tx: Transaction,
     /// Its SigHash, which the device computes too.
@@ -168,11 +171,11 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// Builds the transaction of `kind` with the JoinSplit `built`, at the chain's next
+    /// Builds the transaction of `kind` with the JoinSplits `built`, at the chain's next
     /// height.
     pub fn new(
         chain: &Chain,
-        built: Built,
+        built: Vec<Built>,
         inputs: Vec<OwnedNote>,
         kind: Kind,
         registration: Option<KeySwitchPath>,
@@ -182,7 +185,7 @@ impl Prepared {
             expiry_height: chain.height() + EXPIRY_DELTA,
             fee: FEE,
             kind,
-            joinsplits: vec![built.joinsplit.clone()],
+            joinsplits: built.iter().map(|built| built.joinsplit.clone()).collect(),
             anchor: anchor.notes,
             proofs: Vec::new(),
         };
@@ -198,17 +201,18 @@ impl Prepared {
 
     /// The request the device reviews.
     pub fn request(&self) -> Vec<u8> {
-        let outputs = self.built.outputs.iter().map(|note| {
+        let output = |note: &Note| {
             (
                 note.recipient(),
                 note.value().inner(),
                 *note.rseed().as_bytes(),
             )
+        };
+        let joinsplits = self.built.iter().map(|built| Draft {
+            inputs: built.inputs.clone(),
+            outputs: built.outputs.iter().map(output).collect(),
         });
-        let joinsplits = vec![Draft {
-            inputs: self.built.inputs.clone(),
-            outputs: outputs.collect(),
-        }];
+        let joinsplits = joinsplits.collect();
         let transaction = self.tx.encode();
         match self.tx.kind {
             Kind::KeySwitch { .. } => Request::KeySwitch {
@@ -230,32 +234,47 @@ impl Prepared {
         sk: &SpendingKey,
         circuits: &Circuits,
     ) -> Result<Proven, String> {
-        self.finish(
-            self.tx.kind.clone(),
+        self.finish(self.tx.kind.clone(), |witness| {
             circuits.prove_payment(
-                &self.built.witness,
+                witness,
                 SpendAuthorization::SpendingKey(sk),
                 &self.key_switch_root,
                 self.sighash,
-            )?,
-        )
+            )
+        })
     }
 
-    /// The transaction with `kind` and its JoinSplit's proof.
-    fn finish(&self, kind: Kind, (proof, millis): Timed) -> Result<Proven, String> {
-        let mut tx = self.tx.clone();
-        tx.kind = kind;
-        tx.proofs = vec![proof];
-        Ok(Proven { tx, millis })
+    /// The transaction with `kind` and each JoinSplit's proof from `prove`. It makes them
+    /// one after another, so a phone never holds more than one proof's memory.
+    fn finish(
+        &self,
+        kind: Kind,
+        prove: impl Fn(&Witness) -> Result<Timed, String>,
+    ) -> Result<Proven, String> {
+        let mut proven = Proven {
+            tx: self.tx.clone(),
+            millis: Vec::new(),
+            compile_millis: 0,
+        };
+        proven.tx.kind = kind;
+        for built in &self.built {
+            let timed = prove(&built.witness)?;
+            proven.tx.proofs.push(timed.proof);
+            proven.millis.push(timed.millis);
+            proven.compile_millis += timed.compile_millis;
+        }
+        Ok(proven)
     }
 }
 
-/// A transaction with its proof, and how long that took.
+/// A transaction with its proofs, and how long they took.
 pub struct Proven {
     /// The transaction.
     pub tx: Transaction,
-    /// Milliseconds to prove its JoinSplit.
-    pub millis: u64,
+    /// Milliseconds to prove each JoinSplit.
+    pub millis: Vec<u64>,
+    /// Milliseconds spent compiling the statement, if this was its first use.
+    pub compile_millis: u64,
 }
 
 /// The phone's wallet state.
@@ -360,7 +379,7 @@ impl Phone {
             commitment: self.commitment()?.to_bytes(),
             auth_proof: Vec::new(),
         };
-        Ok(Prepared::new(chain, built, inputs, kind, None))
+        Ok(Prepared::new(chain, vec![built], inputs, kind, None))
     }
 
     /// Builds a payment of `amount` to `recipient`, spending the newest notes first.
@@ -383,7 +402,6 @@ impl Phone {
         recipient: Address,
         amount: u64,
     ) -> Result<Prepared, String> {
-        let position = self.registration.ok_or("switch keys before paying")?;
         let fvk = self.fvk()?;
         let change = fvk.address_at(0u32, Scope::Internal);
         let rest = total(&inputs)
@@ -394,6 +412,40 @@ impl Phone {
             outputs.push((change, rest));
         }
         let built = build(&fvk, chain, &inputs, &outputs)?;
+        self.prepare(chain, vec![built], inputs)
+    }
+
+    /// Builds a payment to `recipient` of all that `inputs` hold but the fee, with a
+    /// JoinSplit for every [`LARGEST`] of them. Each JoinSplit pays the recipient what its
+    /// own notes hold and only the first releases the fee, so no value balance shows what
+    /// moves between them.
+    pub fn payment_of_all(
+        &self,
+        chain: &Chain,
+        inputs: Vec<OwnedNote>,
+        recipient: Address,
+    ) -> Result<Prepared, String> {
+        let fvk = self.fvk()?;
+        let mut fee = FEE;
+        let mut built = Vec::new();
+        for inputs in inputs.chunks(LARGEST) {
+            let amount = total(inputs)
+                .checked_sub(std::mem::take(&mut fee))
+                .ok_or("the first notes don't cover the fee")?;
+            built.push(build(&fvk, chain, inputs, &[(recipient, amount)])?);
+        }
+        self.prepare(chain, built, inputs)
+    }
+
+    /// The payment with the JoinSplits `built`, which spend `inputs`, and the path of this
+    /// wallet's key switch.
+    fn prepare(
+        &self,
+        chain: &Chain,
+        built: Vec<Built>,
+        inputs: Vec<OwnedNote>,
+    ) -> Result<Prepared, String> {
+        let position = self.registration.ok_or("switch keys before paying")?;
         let registration = chain
             .key_switch_path(position)
             .ok_or("no key switch at this position")?;
@@ -418,18 +470,13 @@ impl Phone {
             commitment: *prepared.tx.kind.commitment().ok_or("not a key switch")?,
             auth_proof,
         };
-        prepared.finish(
-            kind,
-            circuits.prove_validity(
-                &prepared.built.witness,
-                &self.extra()?,
-                &self.trapdoor()?,
-                prepared.sighash,
-            )?,
-        )
+        let (extra, trapdoor) = (self.extra()?, self.trapdoor()?);
+        prepared.finish(kind, |witness| {
+            circuits.prove_validity(witness, &extra, &trapdoor, prepared.sighash)
+        })
     }
 
-    /// Proves the JoinSplit of a payment that the device signed, with `path` as the
+    /// Proves each JoinSplit of a payment that the device signed, with `path` as the
     /// path of this wallet's key switch to `root`.
     pub fn prove_payment(
         &self,
@@ -448,15 +495,14 @@ impl Phone {
             signature: (signature.signature.as_slice().try_into())
                 .map_err(|_| "the Bonsai signature has the wrong length")?,
         };
-        prepared.finish(
-            Kind::Payment,
+        prepared.finish(Kind::Payment, |witness| {
             circuits.prove_payment(
-                &prepared.built.witness,
+                witness,
                 SpendAuthorization::HardwareWallet(&wallet),
                 root,
                 prepared.sighash,
-            )?,
-        )
+            )
+        })
     }
 }
 
@@ -465,7 +511,7 @@ pub fn total(notes: &[OwnedNote]) -> u64 {
     notes.iter().map(|owned| owned.note().value().inner()).sum()
 }
 
-/// The largest JoinSplit, which bounds how many notes one payment spends.
+/// The largest JoinSplit, which bounds how many notes a payment of one JoinSplit spends.
 pub const LARGEST: usize = JOINSPLIT_SIZES[JOINSPLIT_SIZES.len() - 1];
 
 /// Builds the smallest JoinSplit that holds `inputs` and `outputs`, at the current

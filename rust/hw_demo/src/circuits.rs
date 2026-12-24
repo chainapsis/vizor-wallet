@@ -29,8 +29,15 @@ pub enum Witness {
     Five(JoinSplitWitness<5>),
 }
 
-/// A proof's bytes, and how many milliseconds it took.
-pub type Timed = (Vec<u8>, u64);
+/// A proof, and how long it took.
+pub struct Timed {
+    /// Its bytes.
+    pub proof: Vec<u8>,
+    /// Milliseconds to prove.
+    pub millis: u64,
+    /// Milliseconds spent first on compiling the statement: zero after its first use.
+    pub compile_millis: u64,
+}
 
 /// Every statement of the demo.
 pub struct Circuits {
@@ -71,14 +78,12 @@ impl Circuits {
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
         match witness {
-            Witness::Two(witness) => {
-                let key = self.validity.0.get()?;
-                timed(|| key.prove(witness, extra, trapdoor, sighash))
-            }
-            Witness::Five(witness) => {
-                let key = self.validity.1.get()?;
-                timed(|| key.prove(witness, extra, trapdoor, sighash))
-            }
+            Witness::Two(witness) => timed(&self.validity.0, |key| {
+                key.prove(witness, extra, trapdoor, sighash)
+            }),
+            Witness::Five(witness) => timed(&self.validity.1, |key| {
+                key.prove(witness, extra, trapdoor, sighash)
+            }),
         }
     }
 
@@ -92,14 +97,12 @@ impl Circuits {
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
         match witness {
-            Witness::Two(witness) => {
-                let key = self.payment.0.get()?;
-                timed(|| key.prove(authorization, witness, root, sighash))
-            }
-            Witness::Five(witness) => {
-                let key = self.payment.1.get()?;
-                timed(|| key.prove(authorization, witness, root, sighash))
-            }
+            Witness::Two(witness) => timed(&self.payment.0, |key| {
+                key.prove(authorization, witness, root, sighash)
+            }),
+            Witness::Five(witness) => timed(&self.payment.1, |key| {
+                key.prove(authorization, witness, root, sighash)
+            }),
         }
     }
 
@@ -221,11 +224,21 @@ impl<K> Lazy<K> {
     }
 }
 
-/// Runs `prove` and times it.
-fn timed(prove: impl FnOnce() -> Result<Proof, String>) -> Result<Timed, String> {
+/// Runs `prove` with `key` and times it, apart from compiling the key on first use.
+fn timed<K>(
+    key: &Lazy<K>,
+    prove: impl FnOnce(&K) -> Result<Proof, String>,
+) -> Result<Timed, String> {
     let start = Instant::now();
-    let proof = prove()?;
-    Ok((proof.as_ref().to_vec(), start.elapsed().as_millis() as u64))
+    let key = key.get()?;
+    let compile_millis = start.elapsed().as_millis() as u64;
+    let start = Instant::now();
+    let proof = prove(key)?;
+    Ok(Timed {
+        proof: proof.as_ref().to_vec(),
+        millis: start.elapsed().as_millis() as u64,
+        compile_millis,
+    })
 }
 
 /// The public inputs of `joinsplit`, or `None` if it has another size or a value that

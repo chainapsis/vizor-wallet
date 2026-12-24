@@ -4,6 +4,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 use orchard::{
@@ -24,7 +25,7 @@ use crate::{
     device::{Signature, VirtualKeystone},
     phone::{self, Notes, Phone, Prepared, Proven},
     qr::QrKeystone,
-    tx::{hex_bytes, short, zec, Kind, Transaction, H32},
+    tx::{self, hex_bytes, short, zec, Kind, Transaction, H32},
     wire::{self, HardwareSigner, Response},
 };
 
@@ -76,8 +77,26 @@ impl Flow {
     }
 }
 
-/// The file the demo saves to. Its name changes whenever the format does.
-pub const STATE_FILE: &str = "hw-demo-state-v9.json";
+/// When the button of the transaction under way was pressed, and what its log's timing
+/// summary says so far.
+struct Clock {
+    started: Instant,
+    facts: Vec<(String, String)>,
+}
+
+impl Clock {
+    /// Starts now.
+    fn start() -> Self {
+        Self {
+            started: Instant::now(),
+            facts: Vec::new(),
+        }
+    }
+}
+
+/// The file the demo saves to. Its name changes whenever the format or the starting
+/// notes do.
+pub const STATE_FILE: &str = "hw-demo-state-v10.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,16 +161,22 @@ pub struct Demo {
     carol: Option<Carol>,
     log: Vec<LogEntry>,
     flow: Option<Flow>,
+    clock: Clock,
     circuits: &'static Circuits,
 }
 
-/// Starting balance of the hardware wallet.
+/// How many notes the hardware wallet starts with at its pre-switch address. The key
+/// switch spends one and makes one, so as many are left for one payment to spend.
+pub const STARTING_NOTES: usize = 20;
+/// The newest starting note, which the key switch and the payments from the newest notes
+/// spend. The others are [`SMALL_NOTE`]s.
 const STARTING_NOTE: u64 = 10 * ZATOSHIS;
 /// Alice's starting balance.
 const ALICE_STARTING_NOTE: u64 = 5 * ZATOSHIS;
 /// What Alice sends to the pre-switch address.
 pub const LATE_NOTE: u64 = 2 * ZATOSHIS;
-/// The value of each note Alice sends for a JoinSplit size test.
+/// The value of the other starting notes, and of each note Alice sends for a JoinSplit
+/// size test.
 const SMALL_NOTE: u64 = ZATOSHIS;
 
 impl Demo {
@@ -193,6 +218,7 @@ impl Demo {
             carol: saved.carol,
             log: saved.log,
             flow: None,
+            clock: Clock::start(),
             circuits,
         };
         // A restart drops a pairing that was waiting on a real Keystone.
@@ -205,6 +231,9 @@ impl Demo {
     /// Runs one action, logging any error, and saves, except after a frame of an
     /// unfinished reply, which changes nothing that a restart would keep.
     pub fn run(&mut self, action: &str) {
+        if self.flow.is_none() {
+            self.clock = Clock::start();
+        }
         if let Err(error) = self.dispatch(action) {
             self.note("Error", WALLET, &error, "error", Vec::new());
         }
@@ -241,16 +270,18 @@ impl Demo {
             }
             "alice_late_note" => self.alice_sends(),
             other if other.starts_with("small_notes:") || other.starts_with("pay_small:") => {
-                let (action, size) = other.split_once(':').expect("checked prefix");
-                let size = size
-                    .parse()
-                    .ok()
-                    .filter(|size| JOINSPLIT_SIZES.contains(size))
-                    .ok_or_else(|| format!("no JoinSplit takes {size} notes"))?;
-                if action == "small_notes" {
-                    self.alice_sends_small_notes(size)
-                } else {
-                    self.begin_payment_from_small_notes(size)
+                let (action, count) = other.split_once(':').expect("checked prefix");
+                let count = count.parse().map_err(|_| "not a number of notes")?;
+                match action {
+                    "small_notes" if JOINSPLIT_SIZES.contains(&count) => {
+                        self.alice_sends_small_notes(count)
+                    }
+                    "pay_small" if JOINSPLIT_SIZES.contains(&count) => self
+                        .begin_payment_from_small_notes(&format!("{count}x{count} payment"), count),
+                    "pay_small" if count == STARTING_NOTES => {
+                        self.begin_payment_from_small_notes(&format!("{count} note payment"), count)
+                    }
+                    _ => Err(format!("no button for {count} notes")),
                 }
             }
             "pair" if self.phone.keys.is_none() => self.begin_pairing(),
@@ -337,28 +368,24 @@ impl Demo {
             if device.parts().is_empty() {
                 let timing = device.timing();
                 let step = self.flow.as_ref().map_or("Setup", Flow::step).to_owned();
-                self.note(
-                    &step,
-                    WALLET,
-                    "Scanned the Keystone's reply",
-                    "info",
-                    vec![
-                        fact(
-                            "Request shown to the reply's first frame",
-                            millis(timing.wait.as_millis() as u64),
+                let facts = vec![
+                    fact(
+                        "Request shown to the reply's first frame",
+                        millis(timing.wait.as_millis() as u64),
+                    ),
+                    fact(
+                        "Scan back",
+                        format!(
+                            "{}, read {} of the {} frames shown, needs at least {}",
+                            millis(timing.scan.as_millis() as u64),
+                            timing.read,
+                            timing.shown,
+                            timing.needed
                         ),
-                        fact(
-                            "Scan back",
-                            format!(
-                                "{}, read {} of the {} frames shown, needs at least {}",
-                                millis(timing.scan.as_millis() as u64),
-                                timing.read,
-                                timing.shown,
-                                timing.needed
-                            ),
-                        ),
-                    ],
-                );
+                    ),
+                ];
+                self.clock.facts.extend(facts.clone());
+                self.note(&step, WALLET, "Scanned the Keystone's reply", "info", facts);
                 return self.phone_continue();
             }
         }
@@ -371,13 +398,16 @@ impl Demo {
         let request_bytes = wire::Request::Export.encode().len();
         let response_bytes = response.len();
         self.phone.accept_export(response)?;
-        let notes = [
-            new_note(self.phone.old_address()?, STARTING_NOTE)?,
-            new_note(
-                alice_fvk().address_at(0u32, Scope::External),
-                ALICE_STARTING_NOTE,
-            )?,
-        ];
+        let address = self.phone.old_address()?;
+        let mut notes = [SMALL_NOTE; STARTING_NOTES - 1]
+            .into_iter()
+            .chain([STARTING_NOTE])
+            .map(|value| new_note(address, value))
+            .collect::<Result<Vec<_>, _>>()?;
+        notes.push(new_note(
+            alice_fvk().address_at(0u32, Scope::External),
+            ALICE_STARTING_NOTE,
+        )?);
         let positions = self.chain.mint("Starting notes", &notes);
         self.phone.scan(&self.chain);
         self.alice.scan(&alice_fvk(), &self.chain);
@@ -385,7 +415,7 @@ impl Demo {
         self.note(
             "Setup",
             WALLET,
-            "Paired the Keystone over QR and found its starting note at the pre-switch address by trial decryption",
+            "Paired the Keystone over QR and found its starting notes at the pre-switch address by trial decryption",
             "info",
             vec![
                 fact("Request", format!("{request_bytes} B")),
@@ -395,15 +425,20 @@ impl Demo {
                 ),
                 fact("Bonsai public key", short(&public_key)),
                 fact(
-                    "Starting note",
-                    format!("{} at position {}", zec(STARTING_NOTE.into()), positions[0]),
+                    "Starting notes",
+                    format!(
+                        "{STARTING_NOTES} worth {} at positions {} to {}",
+                        zec(self.phone.notes.balance().into()),
+                        positions[0],
+                        positions[STARTING_NOTES - 1]
+                    ),
                 ),
                 fact(
                     "Alice's starting note",
                     format!(
                         "{} at position {}",
                         zec(ALICE_STARTING_NOTE.into()),
-                        positions[1]
+                        positions[STARTING_NOTES]
                     ),
                 ),
             ],
@@ -423,9 +458,8 @@ impl Demo {
             fact("Bonsai public key", short(&self.phone.keys()?.public_key)),
             fact("Spends", positions(&prepared)),
             fact("SigHash", short(&prepared.sighash)),
-            fact("Request", format!("{} B", request.len())),
+            self.show(request)?,
         ];
-        self.device.signer().send(request)?;
         self.note(
             "Key switch",
             WALLET,
@@ -443,17 +477,27 @@ impl Demo {
         self.show_payment(step, amount, prepared, tamper)
     }
 
-    /// Builds a payment to Bob that spends the `size` smallest notes, all they hold
-    /// but the fee, in one JoinSplit of that size, and sends it to the device.
-    fn begin_payment_from_small_notes(&mut self, size: usize) -> Result<(), String> {
-        let inputs = self.phone.notes.smallest(size)?;
-        let amount = phone::total(&inputs)
-            .checked_sub(FEE)
-            .ok_or("the notes don't cover the fee")?;
-        let prepared = self
-            .phone
-            .payment_from(&self.chain, inputs, bob(), amount)?;
-        self.show_payment(&format!("{size}x{size} payment"), amount, prepared, false)
+    /// Builds one payment to Bob that spends the `count` smallest notes, all they hold but
+    /// the fee, and sends it to the device.
+    fn begin_payment_from_small_notes(&mut self, step: &str, count: usize) -> Result<(), String> {
+        let inputs = self.phone.notes.smallest(count)?;
+        let amount = phone::total(&inputs).saturating_sub(FEE);
+        let prepared = self.phone.payment_of_all(&self.chain, inputs, bob())?;
+        self.show_payment(step, amount, prepared, false)
+    }
+
+    /// Shows the device `request`. Returns the request's size, which the timing summary
+    /// repeats.
+    fn show(&mut self, request: Vec<u8>) -> Result<(String, String), String> {
+        let mut size = format!("{} B", request.len());
+        self.device.signer().send(request)?;
+        if let Keystone::Qr(device) = &self.device {
+            size += &format!(" in {} QR frames", device.parts().len());
+        }
+        let size = fact("Request", size);
+        let shown = millis(self.clock.started.elapsed().as_millis() as u64);
+        self.clock.facts = vec![size.clone(), fact("Button to request shown", shown)];
+        Ok(size)
     }
 
     /// Sends a built payment of `amount` to Bob to the device.
@@ -465,19 +509,19 @@ impl Demo {
         tamper: bool,
     ) -> Result<(), String> {
         let request = prepared.request();
-        let size = prepared.built.joinsplit.size();
+        let sizes = prepared.tx.joinsplits.iter().map(tx::JoinSplit::size);
+        let sizes: Vec<_> = sizes.map(|size| format!("{size}x{size}")).collect();
         let facts = vec![
             fact(
                 "To",
                 format!("Bob {}", short(&bob().to_raw_address_bytes())),
             ),
             fact("Amount", zec(amount.into())),
-            fact("JoinSplit", format!("{size}x{size}")),
+            fact("JoinSplits", sizes.join(", ")),
             fact("Spends", positions(&prepared)),
             fact("SigHash", short(&prepared.sighash)),
-            fact("Request", format!("{} B", request.len())),
+            self.show(request)?,
         ];
-        self.device.signer().send(request)?;
         self.note(
             step,
             WALLET,
@@ -510,6 +554,9 @@ impl Demo {
             return Err("confirm on the Keystone itself".into());
         };
         let confirmed = device.confirm(self.circuits)?;
+        self.clock
+            .facts
+            .push(fact("Virtual Keystone's answer", millis(confirmed.millis)));
         self.note(
             &step,
             "Keystone",
@@ -553,7 +600,7 @@ impl Demo {
                     .phone
                     .prove_key_switch(&prepared, auth_proof, self.circuits)?;
                 self.log_proven("Key switch", WALLET, "validity", &proven);
-                if let Ok(receipt) = self.submit("Key switch", proven.tx) {
+                if let Some(receipt) = self.submit_timed("Key switch", proven) {
                     self.phone.registration = receipt.key_switch;
                     self.phone.switch_height = Some(receipt.height);
                 }
@@ -587,10 +634,34 @@ impl Demo {
                     self.circuits,
                 )?;
                 self.log_proven(&step, WALLET, "payment", &proven);
-                let _ = self.submit(&step, proven.tx);
+                self.submit_timed(&step, proven);
                 Ok(())
             }
         }
+    }
+
+    /// Submits what the device approved. If the node accepts it, logs how long each part
+    /// took since the button was pressed.
+    fn submit_timed(&mut self, step: &str, proven: Proven) -> Option<Receipt> {
+        let size = proven.tx.encode().len();
+        let receipt = self.submit(step, proven.tx).ok()?;
+        let total = self.clock.started.elapsed().as_millis() as u64;
+        let mut facts = std::mem::take(&mut self.clock.facts);
+        let proofs: Vec<_> = proven.millis.iter().copied().map(millis).collect();
+        facts.push(fact("Each proof", proofs.join(", ")));
+        facts.push(fact("All proofs", millis(proven.millis.iter().sum())));
+        if proven.compile_millis > 0 {
+            facts.push(fact(
+                "Compiling the statement, first use only",
+                millis(proven.compile_millis),
+            ));
+        }
+        let verified = receipt.checks.iter().map(|check| check.millis).sum();
+        facts.push(fact("Node verification", millis(verified)));
+        facts.push(fact("Transaction size", format!("{size} B")));
+        facts.push(fact("Button to accepted", millis(total)));
+        self.note(step, WALLET, "Timing summary", "ok", facts);
+        Some(receipt)
     }
 
     /// Alice, a software wallet, pays the hardware wallet at the address it gave out
@@ -614,7 +685,7 @@ impl Demo {
                 (fvk.address_at(0u32, Scope::Internal), change),
             ],
         )?;
-        let prepared = Prepared::new(&self.chain, built, inputs, Kind::Payment, None);
+        let prepared = Prepared::new(&self.chain, vec![built], inputs, Kind::Payment, None);
         self.note(
             STEP,
             "Alice",
@@ -658,7 +729,7 @@ impl Demo {
             std::slice::from_ref(&input),
             &vec![(address, SMALL_NOTE); size],
         )?;
-        let prepared = Prepared::new(&self.chain, built, vec![input], Kind::Payment, None);
+        let prepared = Prepared::new(&self.chain, vec![built], vec![input], Kind::Payment, None);
         self.note(
             &step,
             "Alice",
@@ -715,24 +786,25 @@ impl Demo {
         result
     }
 
-    /// Logs the JoinSplit proof that `actor` made.
+    /// Logs the JoinSplit proofs that `actor` made.
     fn log_proven(&mut self, step: &str, actor: &str, statement: &str, proven: &Proven) {
-        let size = proven.tx.joinsplits[0].size();
-        let proof = &proven.tx.proofs[0];
-        self.note(
-            step,
-            actor,
-            &format!("Made the {statement} proof"),
-            "ok",
-            vec![fact(
-                "JoinSplit",
-                format!(
-                    "{size}x{size}: {} B in {}",
-                    proof.len(),
-                    millis(proven.millis)
-                ),
-            )],
-        );
+        let proofs = proven.tx.joinsplits.iter().zip(&proven.tx.proofs);
+        let facts: Vec<_> = proofs
+            .zip(&proven.millis)
+            .enumerate()
+            .map(|(i, ((joinsplit, proof), took))| {
+                let size = joinsplit.size();
+                fact(
+                    &format!("JoinSplit {i}"),
+                    format!("{size}x{size}: {} B in {}", proof.len(), millis(*took)),
+                )
+            })
+            .collect();
+        let text = match facts.len() {
+            1 => format!("Made the {statement} proof"),
+            count => format!("Made {count} {statement} proofs, one after another"),
+        };
+        self.note(step, actor, &text, "ok", facts);
     }
 
     /// Appends a log entry.
@@ -855,6 +927,7 @@ impl Demo {
                 "alice_balance": zec(self.alice.balance().into()),
                 "unspent_notes": self.phone.notes.unspent().count(),
                 "sizes": JOINSPLIT_SIZES,
+                "starting_notes": STARTING_NOTES,
                 "bob": short(&bob().to_raw_address_bytes()),
             },
             "keystone": match &self.device {

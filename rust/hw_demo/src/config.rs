@@ -113,6 +113,6 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Starting funds",
         real: false,
-        detail: "The demo chain mints each wallet's first note, and Alice's funds for each JoinSplit size test, as encrypted outputs, standing in for funds from earlier transactions.",
+        detail: "The demo chain mints each wallet's starting notes, and Alice's funds for each JoinSplit size test, as encrypted outputs, standing in for funds from earlier transactions.",
     },
 ];

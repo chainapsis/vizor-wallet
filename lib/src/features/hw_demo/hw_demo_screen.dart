@@ -516,6 +516,7 @@ class _PhonePanel extends StatelessWidget {
     final paidBob = (snapshot['chain']['blocks'] as List).any(
       (block) => block['label'] == 'Payment 1',
     );
+    final many = wallet['starting_notes'] as int;
     final run = onAction;
     final steps = [
       (
@@ -592,6 +593,23 @@ class _PhonePanel extends StatelessWidget {
                   ? () => run(step.$3, step.$4)
                   : null,
             ),
+          const SizedBox(height: AppSpacing.sm),
+          _Title('Many notes'),
+          _ActionRow(
+            title: 'Pay Bob from $many notes',
+            detail:
+                'Right after the key switch, that\'s all $many notes from before it. One transaction of 5x5 JoinSplits, each paying Bob itself, and one Bonsai signature from the device. The log ends with a timing summary.',
+            label: 'Run',
+            onPressed:
+                switched &&
+                    (wallet['unspent_notes'] as int) >= many &&
+                    run != null
+                ? () => run(
+                    'pay_small:$many',
+                    '$walletName is building the payment',
+                  )
+                : null,
+          ),
           const SizedBox(height: AppSpacing.sm),
           _Title('JoinSplit sizes'),
           for (final size in (wallet['sizes'] as List).cast<int>()) ...[

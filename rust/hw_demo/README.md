@@ -10,9 +10,9 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v9.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v10.json` and survives restarts. Start over (top right) deletes it.
 
-The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. Then:
+The first open compiles the key switch authorization statement. Each JoinSplit statement compiles the first time a JoinSplit of its size needs it, which takes a few seconds. The wallet starts with 20 notes at its pre-switch address, 19 of 1 ZEC and one of 10. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, the trapdoor secret `s` and its Bonsai public key. Both derive `C`'s trapdoor `r` from `s` and that key, so a key switch to another Bonsai key would get its own `r`. The virtual Keystone answers at once.
 2. **Key switch.** The wallet builds the transaction and the Keystone panel shows it. Confirm. The device makes the key switch authorization proof, the wallet makes the validity proof, and the node verifies both and adds `C` to the key switch tree.
@@ -51,6 +51,26 @@ These are release builds. The Mac's times are from the headless test on the idle
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, which the firmware sets to 5 a second and the 2026-12-23 run measured at 2.6, and frames read over frames shown is the share the camera caught.
 
+## Twenty notes
+
+**Pay Bob from 20 notes** spends the 20 smallest notes in one transaction, with one Bonsai signature. Run it right after the key switch and that's all 20 the wallet started with: the key switch pays its fee from one of them and gets change back.
+
+The payment is four 5x5 JoinSplits. Each one pays Bob an output of his own, and only the first releases the fee. One output fed by all four would need value balances that show how much moved between them. The wallet proves them one after another, so its peak memory stays about what one 5x5 proof needs.
+
+The log's timing summary gives the request's size, each proof, the node's checks, the transaction's size and the time from the button to the node accepting it. A key switch and every other payment the device signs log the same. With the virtual Keystone on an M3 Ultra Mac Studio, all cores, medians of three runs on 2026-12-24:
+
+| | Key switch | 20 notes |
+| --- | --- | --- |
+| Request | 1,915 B, 14 QR frames | 17,612 B, 126 QR frames |
+| Reply, at least | 297 frames | 46 frames |
+| Each proof | 385 ms | 1.17 to 1.28 s |
+| All proofs | 385 ms | 4.86 s |
+| Node verification | 38 ms | 1.78 s |
+| Transaction | 131 KB | 347 KB |
+| Button to accepted | 1.77 s, 1.15 s of it compiling the statement | 15.3 s, 8.5 s of it compiling the statement |
+
+A statement compiles once per launch. A Keystone request holds at most 32 KB, so one payment can spend up to 35 notes in seven JoinSplits.
+
 ## JoinSplit sizes
 
 A JoinSplit spends N notes and makes N, at 2x2 or 5x5. The wallet uses the smallest one that holds its notes, padding with zero-value notes. So the key switch and an ordinary payment are 2x2.
@@ -80,7 +100,7 @@ In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device
 scripts/hw-demo/run-macos.sh --dart-define=VIZOR_E2E_QR_BRIDGE_DIR=$HOME/keystone-hwdemo-bridge
 ```
 
-This build speaks `HWKS` version 6, where pairing sends the trapdoor secret `s` instead of `r`. It needs firmware from commit `19bcbd604` on, which pins the same zakura-core/common commit. Images with version 5 or earlier refuse its requests. `e884bde10` pairs, but its key switch proofs use the older Hinoki and don't verify. The stored key record stays as it was, but an existing pairing has to be redone.
+This build speaks `HWKS` version 6, where pairing sends the trapdoor secret `s` instead of `r`. It needs firmware from commit `19bcbd604` on. That firmware pins an older zakura-core/common commit than the app. The device key, circuit description and request format are the same at both, and its code, run on a Mac, answered this app's pairing, key switch and 20 note payment with replies the node accepted. Images with version 5 or earlier refuse its requests. `e884bde10` pairs, but its key switch proofs use the older Hinoki and don't verify. The stored key record stays as it was, but an existing pairing has to be redone.
 
 The app writes each request's frames to `vizor_out.txt` there and reads the device's frames from `sim_out.txt`, so anything that writes a reply's UR frames there works. Without the bridge, "Scan reply" opens the camera. On a Mac with no camera, such as a Mac Studio, an iPhone nearby works as its Continuity Camera: `run-macos.sh` opts the app into it.
 
@@ -122,7 +142,7 @@ The wallet's proofs and the node's checks ran in the app's release build on the 
 cd rust && cargo test -p hw_demo --test flow -- --nocapture
 ```
 
-One test drives the same actions as the UI: pairing, the key switch, both payments, the late note, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs and switches through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
+One test drives the same actions as the UI: pairing, the key switch, two payments, the late note, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs, switches and pays from all 20 notes through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
 
 ## What's real
 
@@ -141,7 +161,7 @@ One test drives the same actions as the UI: pairing, the key switch, both paymen
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, a separate tree of key switches, the nullifier set, the anchors and the outputs, and runs the real verifiers |
 | Request format | Stand-in | A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and `rseed`, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided |
-| Starting funds | Stand-in | The demo chain mints each wallet's first note as an encrypted output |
+| Starting funds | Stand-in | The demo chain mints each wallet's starting notes as encrypted outputs |
 
 The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
 
