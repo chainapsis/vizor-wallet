@@ -544,6 +544,12 @@ abstract class AppLocalizations {
   /// **'Orchard balance'**
   String get activityBalanceOrchard;
 
+  /// Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling balance'**
+  String get activityBalanceSapling;
+
   /// Value of the From row of a mobile shielding receipt: the transparent balance the funds came from.
   ///
   /// In en, this message translates to:
@@ -4333,6 +4339,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recovery stopped'**
   String get homeTransparentRecoveryStopped;
+
+  /// Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update.
+  ///
+  /// In en, this message translates to:
+  /// **'This private query server couldn\'t be used. Choose another in Settings or update Vizor.'**
+  String get homeTransparentStopIncompatibleServer;
 
   /// [security] Why private transparent recovery stopped: earlier public records disagree.
   ///
@@ -9331,6 +9343,12 @@ abstract class AppLocalizations {
   /// **'Orchard Pool'**
   String get migrationPoolOrchard;
 
+  /// Name of the Sapling pool in the migration illustration.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling Pool'**
+  String get migrationPoolSapling;
+
   /// Progress label for confirmations received by the split transactions.
   ///
   /// In en, this message translates to:
@@ -12188,6 +12206,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Christmas ride'**
+  String get paymentLinkArtworkChristmasRide;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Zcash coin'**
   String get paymentLinkArtworkCoin;
 
@@ -12218,6 +12242,12 @@ abstract class AppLocalizations {
   /// Name of a built-in Gift Card artwork, read aloud by screen readers.
   ///
   /// In en, this message translates to:
+  /// **'Golden ornament'**
+  String get paymentLinkArtworkGoldenOrnament;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
   /// **'Magic knight'**
   String get paymentLinkArtworkKnightMagic;
 
@@ -12232,6 +12262,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ruby'**
   String get paymentLinkArtworkRuby;
+
+  /// Name of a built-in Gift Card artwork, read aloud by screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Snow angel'**
+  String get paymentLinkArtworkSnowAngel;
 
   /// Explanation shown while the result of claiming a received Gift Card is not yet confirmed.
   ///
@@ -14228,6 +14264,60 @@ abstract class AppLocalizations {
   /// **'This request link uses a feature Vizor doesn\'t support yet.'**
   String get paymentUriUnsupported;
 
+  /// Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrate {amount} from {from}'**
+  String poolMigrationBannerTitle(String amount, String from);
+
+  /// [security] Home banner, not tappable: these funds cannot be moved now, because the account is on a hardware wallet or a server just refused the transaction. {from} is the pool name, {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t move {amount} from {from}'**
+  String poolMigrationBlockedTitle(String amount, String from);
+
+  /// Shown on the migration review when the pool holds nothing that can be moved. {from} is the pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'There\'s nothing to migrate from {from} right now.'**
+  String poolMigrationNothing(String from);
+
+  /// [security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.'**
+  String poolMigrationPublicBody(String amount);
+
+  /// [security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.
+  ///
+  /// In en, this message translates to:
+  /// **'The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.'**
+  String poolMigrationPublicBodyMany(String count);
+
+  /// [security] Heading of the privacy note on the migration review.
+  ///
+  /// In en, this message translates to:
+  /// **'The amount you move is public'**
+  String get poolMigrationPublicTitle;
+
+  /// [security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself.
+  ///
+  /// In en, this message translates to:
+  /// **'Not confirmed yet. Vizor will keep trying.'**
+  String get poolMigrationQueued;
+
+  /// [security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'{from} withdrawals look paused.'**
+  String poolMigrationRefused(String from);
+
+  /// Home banner that opens the migration again after a server refused it. {from} is the pool name, {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry {amount} from {from}'**
+  String poolMigrationRetryTitle(String amount, String from);
+
   /// Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy.
   ///
   /// In en, this message translates to:
@@ -15199,6 +15289,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn’t load your transparent address. Try again in a moment.'**
   String get receiveTransparentAddressLoadFailed;
+
+  /// [security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You\'ll review the migration plan before any funds move.'**
+  String saplingMigrationBody(String amount);
+
+  /// Line under saplingMigrationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to Ironwood to keep using your funds.'**
+  String get saplingMigrationTagline;
+
+  /// Heading of the introduction to moving funds out of the Sapling pool.
+  ///
+  /// In en, this message translates to:
+  /// **'The Sapling pool is closing'**
+  String get saplingMigrationTitle;
 
   /// [security] Button that copies the seed phrase to the clipboard.
   ///
@@ -16582,6 +16690,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name} (you)'**
   String sendRecipientOwnAccountName(String name);
+
+  /// Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name.
+  ///
+  /// In en, this message translates to:
+  /// **'Sapling addresses can\'t receive new funds'**
+  String get sendRecipientSaplingClosed;
 
   /// [security] Error under the recipient field when a pasted zcash: payment link is not a valid address or request.
   ///

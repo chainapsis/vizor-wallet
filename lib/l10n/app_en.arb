@@ -324,6 +324,10 @@
   "@activityBalanceOrchard": {
     "description": "Value of the From row of a migration receipt."
   },
+  "activityBalanceSapling": "Sapling balance",
+  "@activityBalanceSapling": {
+    "description": "Names the older Sapling pool balance that a migration moved funds out of, on a transaction receipt."
+  },
   "activityBalanceTransparent": "Transparent balance",
   "@activityBalanceTransparent": {
     "description": "Value of the From row of a mobile shielding receipt: the transparent balance the funds came from."
@@ -3313,6 +3317,10 @@
   "homeTransparentRecoveryStopped": "Recovery stopped",
   "@homeTransparentRecoveryStopped": {
     "description": "Transparent balance row when private recovery stopped and no amount is known."
+  },
+  "homeTransparentStopIncompatibleServer": "This private query server couldn't be used. Choose another in Settings or update Vizor.",
+  "@homeTransparentStopIncompatibleServer": {
+    "description": "Home balance hint, Activity notice and receipt help when private recovery cannot use the selected server. The server or the app may need an update."
   },
   "homeTransparentStopLegacyDiscrepancy": "Earlier public records don't match private recovery. Turning off Private queries discards privately recovered records and looks up transparent funds publicly.",
   "@homeTransparentStopLegacyDiscrepancy": {
@@ -7237,6 +7245,10 @@
   "@migrationPoolOrchard": {
     "description": "Name of the Orchard pool in the migration illustration."
   },
+  "migrationPoolSapling": "Sapling Pool",
+  "@migrationPoolSapling": {
+    "description": "Name of the Sapling pool in the migration illustration."
+  },
   "migrationPreparationConfirmations": "{confirmed} of {target} confirmations",
   "@migrationPreparationConfirmations": {
     "description": "Progress label for confirmations received by the split transactions.",
@@ -9489,6 +9501,10 @@
   "@paymentLinkArtworkChestLava": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkChristmasRide": "Christmas ride",
+  "@paymentLinkArtworkChristmasRide": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkCoin": "Zcash coin",
   "@paymentLinkArtworkCoin": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9509,6 +9525,10 @@
   "@paymentLinkArtworkGift": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
+  "paymentLinkArtworkGoldenOrnament": "Golden ornament",
+  "@paymentLinkArtworkGoldenOrnament": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
   "paymentLinkArtworkKnightMagic": "Magic knight",
   "@paymentLinkArtworkKnightMagic": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
@@ -9519,6 +9539,10 @@
   },
   "paymentLinkArtworkRuby": "Ruby",
   "@paymentLinkArtworkRuby": {
+    "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
+  },
+  "paymentLinkArtworkSnowAngel": "Snow angel",
+  "@paymentLinkArtworkSnowAngel": {
     "description": "Name of a built-in Gift Card artwork, read aloud by screen readers."
   },
   "paymentLinkAvailabilityCheckingDescription": "Your claim result is not confirmed yet. Check again shortly.",
@@ -11091,6 +11115,86 @@
   "@paymentUriUnsupported": {
     "description": "Message shown when a payment request link or QR code asks for a feature Vizor does not support, such as several recipients."
   },
+  "poolMigrationBannerTitle": "Migrate {amount} from {from}",
+  "@poolMigrationBannerTitle": {
+    "description": "Home banner that opens the migration out of an older pool, on one line. {amount} is a ZEC amount with its ticker; {from} is the pool name, such as Sapling.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationBlockedTitle": "Can't move {amount} from {from}",
+  "@poolMigrationBlockedTitle": {
+    "description": "[security] Home banner, not tappable: these funds cannot be moved now, because the account is on a hardware wallet or a server just refused the transaction. {from} is the pool name, {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationNothing": "There's nothing to migrate from {from} right now.",
+  "@poolMigrationNothing": {
+    "description": "Shown on the migration review when the pool holds nothing that can be moved. {from} is the pool name.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicBody": "{amount} and the time of the move are visible on the blockchain and may be linked to your wallet.",
+  "@poolMigrationPublicBody": {
+    "description": "[security] Privacy note on the migration review, for one transaction. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicBodyMany": "The amounts and times of {count} transactions are visible on the blockchain and may be linked to your wallet.",
+  "@poolMigrationPublicBodyMany": {
+    "description": "[security] Privacy note on the migration review when the move takes several transactions. {count} is the number of transactions.",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationPublicTitle": "The amount you move is public",
+  "@poolMigrationPublicTitle": {
+    "description": "[security] Heading of the privacy note on the migration review."
+  },
+  "poolMigrationQueued": "Not confirmed yet. Vizor will keep trying.",
+  "@poolMigrationQueued": {
+    "description": "[security] Message on the migration review when a transaction was made but it is unknown whether the network has it. The wallet sends it again by itself."
+  },
+  "poolMigrationRefused": "{from} withdrawals look paused.",
+  "@poolMigrationRefused": {
+    "description": "[security] Message on the migration review after a server refused the transaction because the pool is paused. It is likely, not certain. {from} is the pool name.",
+    "placeholders": {
+      "from": {
+        "type": "String"
+      }
+    }
+  },
+  "poolMigrationRetryTitle": "Retry {amount} from {from}",
+  "@poolMigrationRetryTitle": {
+    "description": "Home banner that opens the migration again after a server refused it. {from} is the pool name, {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "from": {
+        "type": "String"
+      }
+    }
+  },
   "poolQuantumSafe": "Post-quantum",
   "@poolQuantumSafe": {
     "description": "Address or funds type label for a Bonsai post-quantum transparent receiver; does not imply transaction privacy."
@@ -11858,6 +11962,23 @@
   "receiveTransparentAddressLoadFailed": "Couldn’t load your transparent address. Try again in a moment.",
   "@receiveTransparentAddressLoadFailed": {
     "description": "Summary line of the inline Receive error when the transparent address could not be read; a technical details line follows."
+  },
+  "saplingMigrationBody": "Your {amount} is currently in Sapling. The pool no longer takes new funds, and withdrawals may be paused soon, so your balance leaves it out. You'll review the migration plan before any funds move.",
+  "@saplingMigrationBody": {
+    "description": "[security] Body of the introduction to moving funds out of the Sapling pool. Since NU8 nothing can enter the pool; a pause of withdrawals is proposed, not certain. {amount} includes the ticker.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "saplingMigrationTagline": "Move to Ironwood to keep using your funds.",
+  "@saplingMigrationTagline": {
+    "description": "Line under saplingMigrationTitle."
+  },
+  "saplingMigrationTitle": "The Sapling pool is closing",
+  "@saplingMigrationTitle": {
+    "description": "Heading of the introduction to moving funds out of the Sapling pool."
   },
   "secretPassphraseCopy": "Copy secret passphrase",
   "@secretPassphraseCopy": {
@@ -13006,6 +13127,10 @@
         "description": "Name of the matching account, or of the saved contact for that address."
       }
     }
+  },
+  "sendRecipientSaplingClosed": "Sapling addresses can't receive new funds",
+  "@sendRecipientSaplingClosed": {
+    "description": "Error under the recipient field, and on a payment request, for a Sapling address after the network upgrade that closed the Sapling pool to new funds. 'Sapling' is a Zcash pool name."
   },
   "sendRecipientUnreadableRequestLink": "This request link couldn't be read",
   "@sendRecipientUnreadableRequestLink": {

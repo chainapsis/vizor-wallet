@@ -1,0 +1,255 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../src/core/l10n/l10n.dart';
+import '../src/core/layout/app_form_factor.dart';
+import '../src/features/migration/models/pool_crossing.dart';
+import '../src/features/migration/providers/pool_migration_provider.dart';
+import '../src/core/widgets/app_button.dart';
+import '../src/features/migration/screens/ironwood_migration_flow_screen.dart';
+import '../src/features/migration/screens/mobile/mobile_ironwood_migration_flow_screen.dart';
+import '../src/features/migration/services/pool_migration_service.dart';
+import '../src/features/send/services/send_flow.dart';
+import '../src/rust/api/pool_migration.dart' as rust_pool;
+import 'screen_use_cases.dart' show buildHomeCaptureScope;
+
+const _crossing = PoolCrossing.saplingToIronwood;
+const _mobile = kAppFormFactor == AppFormFactor.mobile;
+
+/// 3.067 ZEC, in one transaction or three.
+PoolMigrationPlan _plan(int batches) => PoolMigrationPlan(
+  crossing: _crossing,
+  accountUuid: 'preview-account-1',
+  batches: [
+    for (final zatoshi
+        in batches == 1
+            ? const [306700000]
+            : const [250000000, 51200000, 5500000])
+      rust_pool.PoolMigrationBatch(
+        inputZatoshi: BigInt.from(zatoshi),
+        feeZatoshi: BigInt.from(6000),
+        noteCount: 4,
+      ),
+  ],
+);
+
+Widget buildPoolMigrationHomeUseCase(BuildContext context) => _scope();
+
+/// An account that has yet to leave Orchard as well.
+Widget buildPoolMigrationHomeBothUseCase(BuildContext context) =>
+    _scope(leavesOrchard: true);
+
+Widget buildPoolMigrationHomeSaplingOnlyUseCase(BuildContext context) =>
+    _scope(saplingOnly: true);
+
+Widget buildPoolMigrationHomePausedUseCase(BuildContext context) =>
+    _scope(paused: true);
+
+/// Funds that cannot move now: on a hardware account, or held by a transaction
+/// a server just refused.
+Widget buildPoolMigrationHomeBlockedUseCase(BuildContext context) =>
+    _scope(blocked: true);
+
+Widget buildPoolMigrationIntroUseCase(BuildContext context) => _scope(
+  screen: _mobile
+      ? const MobilePoolMigrationIntroScreen(crossing: _crossing)
+      : const PoolMigrationIntroScreen(crossing: _crossing),
+);
+
+Widget buildPoolMigrationReviewUseCase(BuildContext context) =>
+    _review(null, batches: 1);
+
+/// One that takes three transactions.
+Widget buildPoolMigrationReviewManyUseCase(BuildContext context) =>
+    _review(null);
+
+Widget buildPoolMigrationMovingUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.succeeded]);
+
+Widget buildPoolMigrationSentUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.succeeded], batches: 1);
+
+Widget buildPoolMigrationQueuedUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.pendingBroadcast], batches: 1);
+
+Widget buildPoolMigrationPausedUseCase(BuildContext context) => _review(
+  const [SendBroadcastPhase.pendingBroadcast],
+  batches: 1,
+  frozenPool: _crossing.sourcePool,
+);
+
+Widget buildPoolMigrationFailedUseCase(BuildContext context) =>
+    _review(const [SendBroadcastPhase.failed], batches: 1);
+
+/// The review, approved unless [outcomes] is null. Its transactions end as
+/// [outcomes] say; one past the end never finishes.
+Widget _review(
+  List<SendBroadcastPhase>? outcomes, {
+  int batches = 3,
+  String? frozenPool,
+}) {
+  var sent = 0;
+  Future<SendBroadcastOutcome> broadcast({
+    required WidgetRef ref,
+    required AppLocalizations l10n,
+    required SendReviewArgs args,
+    required Future<bool> Function() confirmSaplingParamsDownload,
+    Future<bool> Function()? shouldAbort,
+  }) async {
+    if (sent == outcomes!.length) return Completer<Never>().future;
+    final phase = outcomes[sent++];
+    return SendBroadcastOutcome(
+      phase: phase,
+      proposalConsumed: true,
+      frozenPool: phase == SendBroadcastPhase.pendingBroadcast
+          ? frozenPool
+          : null,
+    );
+  }
+
+  final screen = _mobile
+      ? MobilePoolMigrationReviewScreen(
+          crossing: _crossing,
+          broadcast: broadcast,
+        )
+      : PoolMigrationReviewScreen(crossing: _crossing, broadcast: broadcast);
+  return _scope(
+    batches: batches,
+    screen: outcomes == null ? screen : _Approve(child: screen),
+  );
+}
+
+/// Presses the review's button once there is a plan to approve.
+class _Approve extends StatefulWidget {
+  const _Approve({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Approve> createState() => _ApproveState();
+}
+
+class _ApproveState extends State<_Approve> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(_press);
+  }
+
+  void _press(Duration _) {
+    if (!mounted) return;
+    VoidCallback? onPressed;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is AppButton &&
+          widget.key == const ValueKey('pool_migration_confirm')) {
+        onPressed = widget.onPressed;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    if (onPressed case final press?) return press();
+    WidgetsBinding.instance
+      ..addPostFrameCallback(_press)
+      ..scheduleFrame();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+Widget _scope({
+  int batches = 1,
+  bool paused = false,
+  bool blocked = false,
+  bool leavesOrchard = false,
+  bool saplingOnly = false,
+  Widget? screen,
+}) => buildHomeCaptureScope(
+  child: screen == null ? null : _PreviewRouter(child: screen),
+  leavesOrchard: leavesOrchard,
+  saplingOnly: saplingOnly ? _plan(batches).inputZatoshi : null,
+  overrides: [
+    poolMigrationOfferProvider(_crossing).overrideWithValue(
+      blocked ? null : PoolMigrationOffer.of(_plan(batches), paused: paused),
+    ),
+    unmovablePoolBalanceProvider(
+      _crossing,
+    ).overrideWithValue(blocked ? BigInt.from(306700000) : null),
+    poolMigrationReviewPlanProvider(
+      _crossing,
+    ).overrideWith((_) async => _plan(batches)),
+    poolMigrationServiceProvider.overrideWithValue(const _PreviewService()),
+    poolPauseProvider(_crossing).overrideWith(() => _PreviewPause(_crossing)),
+  ],
+);
+
+class _PreviewService implements PoolMigrationService {
+  const _PreviewService();
+
+  @override
+  Future<PoolMigrationPlan> readPlan(String account, PoolCrossing crossing) =>
+      reviewPlan(account, crossing);
+
+  @override
+  Future<PoolMigrationPlan> reviewPlan(
+    String account,
+    PoolCrossing crossing,
+  ) async => _plan(1);
+
+  @override
+  Future<SendReviewArgs> proposeBatch(
+    PoolMigrationPlan plan,
+    rust_pool.PoolMigrationBatch batch,
+  ) async => SendReviewArgs(
+    proposalId: BigInt.one,
+    sendFlowId: 'preview',
+    proposalAccountUuid: plan.accountUuid,
+    address: '',
+    addressType: 'unified',
+    amountZatoshi: batch.inputZatoshi - batch.feeZatoshi,
+    feeZatoshi: batch.feeZatoshi,
+    needsSaplingParams: true,
+    flowKind: SendFlowKind.poolMigration,
+  );
+}
+
+class _PreviewPause extends PoolPauseNotifier {
+  _PreviewPause(super.crossing);
+
+  @override
+  Future<PoolPause?> build() async => null;
+
+  @override
+  Future<void> report(int height, String? txid) async {}
+}
+
+class _PreviewRouter extends StatefulWidget {
+  const _PreviewRouter({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PreviewRouter> createState() => _PreviewRouterState();
+}
+
+class _PreviewRouterState extends State<_PreviewRouter> {
+  late final GoRouter _router = GoRouter(
+    initialLocation: '/migration',
+    routes: [GoRoute(path: '/migration', builder: (_, _) => widget.child)],
+    errorBuilder: (_, state) => Center(child: Text('${state.uri}')),
+  );
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Router.withConfig(config: _router);
+}

@@ -39,10 +39,9 @@
 //! retry from a fresh watch set at most [`LIMITS`] times) within
 //! [`ACCOUNT_BUDGET`], and the run at most [`RUN_BUDGET`]. Whatever a pass
 //! found, more work waits for the next run, which the app starts after a sync
-//! that follows a new block. A lagging publication or an overloaded service
-//! names a delay; the account is skipped without traffic until it passes,
-//! then may retry at the same block. Such a retry visits only accounts whose
-//! service waits expired, so private content cannot unlock another pass.
+//! that follows a new block. Service delays and the backoff for an invalid
+//! pass skip the account without traffic until the deadline. A same-block
+//! retry visits only accounts whose deadlines expired.
 //! An interrupted retry stays due unless the service supplied a new delay.
 //! An account that cannot progress is held in memory
 //! for [`HOLD`] and skipped without traffic, as is a quarantined account.
@@ -75,6 +74,7 @@ use zcash_client_backend::data_api::{
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
 
 use super::enhancement::{may_raise, EnhancementPolicy};
+use super::retry_backoff::{BoundedBackoff, RetryAction};
 use super::SyncError;
 use crate::wallet::db::{with_wallet_db_write_lock, WalletDatabase};
 use crate::wallet::network::WalletNetwork;
@@ -106,6 +106,8 @@ const RUN_BUDGET: Duration = Duration::from_secs(180);
 const PASS_BACKSTOP: Duration = Duration::from_secs(pir::PASS_DEADLINE.as_secs() + 30);
 /// How long an account that cannot progress is skipped.
 const HOLD: Duration = Duration::from_secs(60 * 60);
+/// Allow a transient chain or target mismatch to settle before holding.
+const INVALID_BACKOFF: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(30)];
 
 /// What a source is asked about one account.
 #[derive(Clone, Copy)]
@@ -124,6 +126,10 @@ pub(crate) struct SourceRequest<'a> {
 pub(crate) enum SourceError {
     /// No private source is configured or reachable. Nothing was sent.
     Unavailable,
+    /// The adapter rejected a known unsupported server protocol.
+    IncompatibleServer,
+    /// The adapter rejected the pass for a possibly transient reason.
+    Invalid,
     /// The call failed. Earlier commits stay durable; the account is retried
     /// in a later run. It carries no detail: a private source's errors can
     /// name addresses, outpoints, or pages, and must not reach logs.
@@ -182,8 +188,7 @@ pub(crate) struct RunStats {
     pub(crate) stale_retries: usize,
     /// Candidate accounts promoted to private authority.
     pub(crate) promoted: usize,
-    /// Accounts skipped without a source call because the service asked the
-    /// wallet to wait (a lagging publication or a capacity refusal).
+    /// Accounts skipped without a source call until their retry deadline.
     pub(crate) waiting: usize,
     /// Quarantined accounts skipped.
     pub(crate) quarantined: usize,
@@ -206,10 +211,8 @@ pub(crate) enum RunOutcome {
 
 /// Why an account is held out of recovery for [`HOLD`].
 ///
-/// Holds live in memory only, so a restart retries a held account once. Only
-/// the library's own decisions and promotion hold an account: a run that
-/// stalls, however often, is asked again at the next block, so a reply that
-/// failed never changes when the account is asked next.
+/// Holds live in memory only, so a restart retries a held account once.
+/// Transient failures and stalls remain eligible for retry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HoldCause {
     /// The source withdrew a publication it had answered from.
@@ -223,6 +226,8 @@ pub(crate) enum HoldCause {
     /// A directory entry of the account failed on content three times, so the
     /// library no longer asks for it and the account cannot be covered.
     FailedEntries,
+    /// The adapter rejected the pass. A different server may be compatible.
+    IncompatibleServer,
 }
 
 /// The cause of `account`'s hold in the wallet at `db_path`, while it lasts.
@@ -231,8 +236,7 @@ pub(crate) fn recovery_hold(db_path: &str, account: AccountUuid) -> Option<HoldC
     hold_at(db_path, account, Instant::now())
 }
 
-/// One account's hold, and the time before which the service asked the
-/// wallet not to pass it again.
+/// One account's hold and its service or invalid-pass retry deadline.
 ///
 /// The wait lives in memory only, so a restart may pass the account sooner:
 /// an app start is something the service sees anyway.
@@ -240,6 +244,19 @@ pub(crate) fn recovery_hold(db_path: &str, account: AccountUuid) -> Option<HoldC
 struct Hold {
     held: Option<(HoldCause, Instant)>,
     not_before: Option<Instant>,
+    invalid_backoff: BoundedBackoff,
+}
+
+impl Hold {
+    fn set(&mut self, cause: HoldCause, now: Instant) {
+        self.held = Some((cause, now + HOLD));
+        // Only supersede an invalid-pass backoff. A service wait reported
+        // before settlement must survive an evidence hold.
+        if self.invalid_backoff.has_failures() {
+            self.invalid_backoff.reset();
+            self.not_before = None;
+        }
+    }
 }
 
 /// Holds by wallet path and account.
@@ -266,7 +283,23 @@ fn set_hold(db_path: &str, account: AccountUuid, cause: HoldCause, now: Instant)
     holds()
         .entry((db_path.to_owned(), account))
         .or_default()
-        .held = Some((cause, now + HOLD));
+        .set(cause, now);
+}
+
+fn record_invalid(db_path: &str, account: AccountUuid, now: Instant) {
+    let mut holds = holds();
+    let hold = holds.entry((db_path.to_owned(), account)).or_default();
+    match hold.invalid_backoff.record_failure(&INVALID_BACKOFF, now) {
+        RetryAction::RetryAt(deadline) => {
+            hold.held = None;
+            hold.not_before = Some(deadline);
+        }
+        RetryAction::Exhausted => {
+            // Exhaustion already reset the count, so set() will keep the deadline.
+            hold.not_before = None;
+            hold.set(HoldCause::IncompatibleServer, now);
+        }
+    }
 }
 
 /// Skips `account` until `now + delay`, the delay the service named.
@@ -277,8 +310,7 @@ fn set_not_before(db_path: &str, account: AccountUuid, now: Instant, delay: Dura
         .not_before = Some(now + delay);
 }
 
-/// Whether the service asked the wallet not to pass `account` before a time
-/// still to come.
+/// Whether the account's retry deadline is still to come.
 fn waiting_at(db_path: &str, account: AccountUuid, now: Instant) -> bool {
     holds()
         .get(&(db_path.to_owned(), account))
@@ -295,6 +327,21 @@ pub(crate) fn clear_holds(db_path: &str) {
     clear_recovery_tip(db_path);
 }
 
+/// The server selection is process-wide. Let affected wallets retry at the
+/// same tip, preserving unrelated evidence holds and service waits.
+pub(crate) fn clear_incompatible_server_holds() {
+    let mut tips = recovery_tips();
+    holds().retain(|(path, _), hold| {
+        if hold.invalid_backoff.has_failures()
+            || matches!(hold.held, Some((HoldCause::IncompatibleServer, _)))
+        {
+            tips.remove(path);
+            return false;
+        }
+        true
+    });
+}
+
 /// The chain tip of each wallet's last recovery run in this process.
 static RECOVERY_TIPS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
 
@@ -303,8 +350,7 @@ fn recovery_tips() -> MutexGuard<'static, HashMap<String, u64>> {
 }
 
 /// A new block permits every account to run. At the same block, only an
-/// expired service wait permits another pass; private content never creates
-/// that deadline.
+/// expired service wait or invalid-pass backoff permits another pass.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecoverySchedule {
     Block,
@@ -326,7 +372,7 @@ pub(crate) fn recovery_due(db_path: &str, tip: u64) -> bool {
     recovery_schedule(db_path, tip).is_some()
 }
 
-/// Whether a service deadline has expired for an account that is not held.
+/// Whether a retry deadline has expired for an account that is not held.
 /// Read by the app's tip poll so catch-up does not need another block.
 pub(crate) fn service_retry_due(db_path: &str) -> bool {
     let now = Instant::now();
@@ -337,7 +383,7 @@ pub(crate) fn service_retry_due(db_path: &str) -> bool {
     })
 }
 
-/// Takes an account's expired service deadline exactly once. Accounts with
+/// Takes an account's expired retry deadline exactly once. Accounts with
 /// no deadline must not gain a pass from another account's service retry.
 fn take_service_retry(db_path: &str, account: AccountUuid, now: Instant) -> bool {
     let mut holds = holds();
@@ -586,10 +632,35 @@ impl<S: RecoverySource> Run<'_, S> {
             if should_exit() {
                 return Ok(AccountOutcome::Stop(RunOutcome::Exited));
             }
+            // Only consecutive invalid passes count. Cancellation discards
+            // the attempt and leaves the previous result intact.
+            if !matches!(
+                answer,
+                Ok(Err(SourceError::Invalid
+                    | SourceError::IncompatibleServer
+                    | SourceError::Cancelled))
+            ) {
+                if let Some(hold) = holds().get_mut(&(self.db_path.to_owned(), account)) {
+                    hold.invalid_backoff.reset();
+                }
+            }
             let report = match answer {
                 Ok(Ok(report)) => report,
                 Ok(Err(SourceError::Unavailable)) => {
                     return Ok(AccountOutcome::Stop(RunOutcome::SourceUnavailable));
+                }
+                Ok(Err(SourceError::IncompatibleServer)) => {
+                    set_hold(
+                        self.db_path,
+                        account,
+                        HoldCause::IncompatibleServer,
+                        clock(),
+                    );
+                    return Ok(AccountOutcome::Skipped);
+                }
+                Ok(Err(SourceError::Invalid)) => {
+                    record_invalid(self.db_path, account, clock());
+                    return Ok(AccountOutcome::Skipped);
                 }
                 Ok(Err(SourceError::Failed)) => {
                     log::warn!("transparent ledger: source call failed");

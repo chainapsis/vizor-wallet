@@ -845,6 +845,25 @@ fn update_mempool_chain_tip(
     Ok(BlockHeight::from_u32(height_u32))
 }
 
+fn store_mempool_tx(db_path: &str, network: WalletNetwork, tx: &Transaction) -> Result<(), String> {
+    use crate::wallet::db::{open_mempool_wallet_db, with_wallet_db_write_lock};
+    use zcash_client_backend::data_api::wallet::decrypt_and_store_transaction;
+    use zcash_client_sqlite::error::SqliteClientError;
+
+    with_wallet_db_write_lock("mempool.store", || {
+        let mut db = open_mempool_wallet_db(db_path, network)?;
+        decrypt_and_store_transaction(&network, &mut db, tx, None).map_err(|err| match &err {
+            SqliteClientError::DbError(rusqlite::Error::SqliteFailure(code, _)) => {
+                format!(
+                    "Failed to decrypt/store transaction (SQLite {}): {err}",
+                    code.extended_code
+                )
+            }
+            _ => format!("Failed to decrypt/store transaction: {err}"),
+        })
+    })
+}
+
 /// Parse `raw_tx`, compute the txid, skip duplicate wallet-relevant
 /// observations and very recent unmatched observations, and emit a
 /// [`MempoolTxEvent`] only for wallet-relevant txs.
@@ -926,12 +945,7 @@ fn handle_mempool_tx<F>(
 
         if has_new_account {
             let store_started_at = Instant::now();
-            match crate::wallet::sync::decrypt_and_store_transaction(
-                db_path,
-                network,
-                &raw_tx.data,
-                None,
-            ) {
+            match store_mempool_tx(db_path, network, &tx) {
                 Ok(()) => {
                     stats.record_store(store_started_at.elapsed(), true);
                     emit_wallet_relevant_tx(
@@ -991,7 +1005,7 @@ fn handle_mempool_tx<F>(
     }
 
     let store_started_at = Instant::now();
-    match crate::wallet::sync::decrypt_and_store_transaction(db_path, network, &raw_tx.data, None) {
+    match store_mempool_tx(db_path, network, &tx) {
         Ok(()) => {
             stats.record_store(store_started_at.elapsed(), true);
             emit_wallet_relevant_tx(
@@ -1929,6 +1943,72 @@ mod tests {
         let mut data = Vec::new();
         tx.write(&mut data).unwrap();
         RawTransaction { data, height: 0 }
+    }
+
+    #[test]
+    fn inbound_store_survives_a_competing_balance_snapshot() {
+        use crate::wallet::{balance_cache, db::open_mempool_wallet_db};
+        use secrecy::SecretVec;
+        use zcash_client_backend::data_api::{
+            wallet::decrypt_and_store_transaction, Account as _, WalletWrite,
+        };
+        use zcash_client_sqlite::error::SqliteClientError;
+
+        crate::wallet::network::configure_regtest_nu6_3_activation_height(100).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db");
+        let path = path.to_str().unwrap();
+        let network = WalletNetwork::Regtest;
+        let (account, _) = crate::wallet::keys::init_db_and_create_account(
+            path,
+            network,
+            &SecretVec::new(vec![0; 32]),
+            Some(100),
+            "receiver",
+        )
+        .unwrap();
+        let mut db = open_mempool_wallet_db(path, network).unwrap();
+        let tip = BlockHeight::from_u32(110);
+        db.update_chain_tip(tip).unwrap();
+        let id = crate::wallet::keys::parse_account_uuid(&account).unwrap();
+        let recipient = db
+            .get_account(id)
+            .unwrap()
+            .unwrap()
+            .ufvk()
+            .unwrap()
+            .orchard()
+            .unwrap()
+            .address_at(0u32, orchard::keys::Scope::External);
+        let raw = ironwood_payment(recipient, 100_000);
+        let payment = zcash_client_backend::data_api::read_history_transaction(
+            &raw.data[..],
+            BranchId::Sapling,
+        )
+        .unwrap();
+
+        // Reproduce the store's read-before-write order. A separate connection
+        // tries to commit a display snapshot after the wallet has read the tip.
+        let snapshot_saved = db
+            .transactionally(|writer| -> Result<bool, SqliteClientError> {
+                assert_eq!(writer.chain_height()?, Some(tip));
+                let saved = balance_cache::save(path, "regtest", &account, "during").is_ok();
+                decrypt_and_store_transaction(&network, writer, &payment, None)?;
+                Ok(saved)
+            })
+            .unwrap();
+        assert!(!snapshot_saved);
+
+        let stored = lookup_known_pending_tx(path, payment.txid().as_ref()).unwrap();
+        assert!(stored.matched);
+        assert_eq!(stored.account_uuids, vec![account.clone()]);
+        balance_cache::save(path, "regtest", &account, "after").unwrap();
+        assert_eq!(
+            balance_cache::load(path, "regtest", &account)
+                .unwrap()
+                .as_deref(),
+            Some("after")
+        );
     }
 
     /// Mempool observation never discovers derived receiver payments, even for a registered key.

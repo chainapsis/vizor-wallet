@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/storage/wallet_balance_cache.dart';
+import 'package:zcash_wallet/src/features/migration/models/pool_crossing.dart';
 import 'package:zcash_wallet/src/providers/sync_failure.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
@@ -112,7 +113,44 @@ void main() {
       totalBalance: BigInt.from(208),
     );
 
-    expect(state.pendingBalance, BigInt.from(18));
+    expect(state.pendingBalance, BigInt.from(14));
+  });
+
+  test('shown balances leave Sapling out, live and restored', () {
+    // What a build that still spent Sapling saved.
+    final saved = _balance(
+      sapling: BigInt.from(500),
+      saplingPending: BigInt.from(50),
+      orchard: BigInt.from(40),
+      orchardLocked: BigInt.from(7),
+      ironwood: BigInt.from(30),
+      ironwoodPending: BigInt.from(3),
+      spendable: BigInt.from(570),
+      total: BigInt.from(630),
+    );
+    final restored = SyncState(accountUuid: 'account-a').withCachedBalance(
+      CachedWalletBalance.decode(
+        CachedWalletBalance(saved, DateTime.utc(2026)).encode(),
+      )!,
+    );
+    expect(restored.displaySpendableBalance, BigInt.from(70));
+    expect(restored.displayShieldedBalance, BigInt.from(73));
+    expect(restored.displayTotalBalance, BigInt.from(80));
+    // Home still knows about them, so it does not ask for a first ZEC.
+    expect(restored.hasBalanceData, isFalse);
+    expect(PoolCrossing.holdsFunds(restored), isTrue);
+
+    final live = SyncState(accountUuid: 'account-a').withFetchedAccountData(
+      balance: saved,
+      fetchedRecentTransactions: const [],
+      canShieldTransparentBalance: false,
+      shieldTransparentFee: BigInt.zero,
+      shieldTransparentAmount: BigInt.zero,
+      syncComplete: true,
+    );
+    expect(live.displayShieldedBalance, BigInt.from(73));
+    expect(live.homeBalances.shielded, BigInt.from(73));
+    expect(live.saplingBalance, BigInt.from(500));
   });
 
   test('display spendable defaults to the authoritative balance', () {
@@ -127,6 +165,31 @@ void main() {
   });
 
   group('persisted balance snapshot', () {
+    test(
+      'a restart rechecks server compatibility without restoring authority',
+      () {
+        final saved = CachedWalletBalance(
+          _balance(
+            orchard: BigInt.zero,
+            ironwood: BigInt.zero,
+            spendable: BigInt.zero,
+            total: BigInt.zero,
+            stop: rust_sync.TransparentStopReason.incompatibleServer,
+          ),
+          DateTime.utc(2026),
+        );
+        final state = SyncState().withCachedBalance(
+          CachedWalletBalance.decode(saved.encode())!,
+        );
+        expect(state.transparentStop, isNull);
+        expect(
+          state.transparentAuthority,
+          rust_sync.TransparentBalanceAuthority.unavailable,
+        );
+        expect(state.transparentPrivate, isTrue);
+      },
+    );
+
     SyncState restoreSnapshot() {
       final saved = CachedWalletBalance(
         _balance(
@@ -900,6 +963,8 @@ void main() {
 }
 
 rust_sync.WalletBalance _balance({
+  BigInt? sapling,
+  BigInt? saplingPending,
   required BigInt orchard,
   BigInt? orchardLocked,
   required BigInt ironwood,
@@ -909,14 +974,18 @@ rust_sync.WalletBalance _balance({
   required BigInt total,
   BigInt? pqTotal,
   BigInt? pqSpendable,
+  rust_sync.TransparentStopReason? stop,
   int tip = 0,
 }) {
   return rust_sync.WalletBalance(
     availability: rust_sync.WalletBalanceAvailability.available,
-    transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
-    transparentPrivate: false,
+    transparentAuthority: stop == null
+        ? rust_sync.TransparentBalanceAuthority.current
+        : rust_sync.TransparentBalanceAuthority.stopped,
+    transparentStop: stop,
+    transparentPrivate: stop != null,
     transparent: BigInt.zero,
-    sapling: BigInt.zero,
+    sapling: sapling ?? BigInt.zero,
     orchard: orchard,
     ironwood: ironwood,
     transparentLocked: BigInt.zero,
@@ -924,7 +993,7 @@ rust_sync.WalletBalance _balance({
     orchardLocked: orchardLocked ?? BigInt.zero,
     ironwoodLocked: BigInt.zero,
     transparentPending: BigInt.zero,
-    saplingPending: BigInt.zero,
+    saplingPending: saplingPending ?? BigInt.zero,
     orchardPending: orchardPending ?? BigInt.zero,
     ironwoodPending: ironwoodPending ?? BigInt.zero,
     changePendingConfirmation: BigInt.zero,

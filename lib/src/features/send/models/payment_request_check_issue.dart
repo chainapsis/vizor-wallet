@@ -19,6 +19,7 @@ import '../../../core/l10n/l10n.dart';
 /// status-line convention: one line, no trailing period.
 enum PaymentRequestCheckIssue {
   wrongNetworkAddress,
+  saplingClosed,
   vaultUnsupported,
   postQuantumUnavailable,
   unsupportedMemo,
@@ -36,6 +37,7 @@ enum PaymentRequestCheckIssue {
     postQuantumUnavailable => l10n.sendPostQuantumUnavailable,
     unsupportedMemo => l10n.sendQuantumSafeMemoUnsupported,
     wrongNetworkAddress => l10n.sendRecipientWrongNetwork,
+    saplingClosed => l10n.sendRecipientSaplingClosed,
     networkUpgradeHold => l10n.sendPaymentRequestCheckUpgradeHold,
     networkUpgradeScheduleChanged =>
       l10n.sendPaymentRequestCheckUpgradeScheduleChanged,

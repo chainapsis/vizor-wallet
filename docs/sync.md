@@ -153,6 +153,32 @@ Automatic retry: `run_sync_inner` wraps `run_sync_impl` with exponential backoff
 
 All sync log messages include `[Xs]` elapsed time from sync start (set once in `run_sync_inner`, consistent across retries). Errors are logged via `log` crate (forwarded to os_log subsystem `frb_user` by FRB `setup_default_user_utils()`). Log level set to `Info` to filter verbose rustls TLS logs. Rust logs are NOT visible in `flutter run` terminal — use `log stream --predicate 'subsystem == "frb_user"' --level info` in a separate terminal.
 
+### Private transparent recovery
+
+The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
+in memory per wallet and account. If PIR preflight detects a known server
+incompatibility, recovery enters a one-hour `IncompatibleServer` hold immediately.
+Other invalid passes (`SourceError::Invalid`) may reflect a temporary mismatch
+between the chain and the recovery target.
+
+- The first invalid pass delays the next attempt by 10 seconds. A second
+  consecutive invalid pass delays it by 30 seconds from that failure. A new
+  block cannot shorten either wait. Once a deadline passes, the tip poll can
+  retry the accounts whose waits expired even at the same height.
+- A third consecutive invalid pass clears the retry deadline and starts the
+  same one-hour hold. A successful pass, even one with work pending, resets
+  the count. Cancellation leaves it unchanged.
+
+During the hold, sync skips private transparent recovery for that account.
+When the hold expires, the account can participate in the next eligible run.
+Expiry alone does not trigger a retry at the same tip.
+
+Changing the selected private query server clears invalid-pass backoff and
+`IncompatibleServer` holds across wallets. Rust also forgets each affected
+wallet's last recovery tip, so the next sync can retry against the new server
+without waiting for another block. Unrelated evidence holds and waits requested
+by the service remain in effect.
+
 ### Post-quantum discovery
 
 Before reporting completion, Rust runs Quantum-Safe (post-quantum, PQ)
@@ -217,8 +243,35 @@ the same block height. A last known transparent zero stays visible. A missing
 swap payment or refund can affect the shielded balance.
 A successful retry can leave the amount unchanged, so a pending check still
 needs a refresh in that case. A memo or receipt details update by itself
-doesn't affect the status. These indicators don't change spending authority,
-network requests or retry timing.
+doesn't affect the status. These indicators don't change spending authority.
+
+When switching between existing accounts from a synced wallet, the label
+and block height stay steady for up to two seconds while the incoming balance
+loads. This covers both a first visit and an account restored from memory.
+A new switch starts its own deadline. A known payment check or failure is
+shown immediately. The delay never makes a cached amount spendable and
+doesn't apply to an initial scan or an account still being imported.
+
+A healthy private swap filter can trail the scanned tip without keeping
+“Checking balance…” on screen. After a successful filter read for this
+wallet, account and server, the usual synced label allows up to three
+unpublished blocks, or four or five if the marker advanced from the previous
+successful read. A stored marker alone cannot establish this after launch.
+A new block can finish scanning before its filter step. The completion
+keeps the previous healthy appearance during that step and the step
+requests a fresh balance even if the amounts are unchanged.
+
+When a successful read at the scanned tip confirms a larger gap and there
+is no other swap work, the balance reports `FilterBehind`. The app shows
+“Checking balance…” and [rechecks the filter](near-swap-receiving.md#filter-step)
+without waiting for a block. An old marker, a failed request or a queued
+payment cannot trigger this retry.
+
+This allowance applies only to the filter gap. A queued lookup, an unfinished
+restore, a payment waiting for admission, or a transparent check still has
+its own status. Recent swap payments can appear later. A failed receiver
+request keeps its warning until a fresh balance covers the missed range
+and the queue is clear, even when the server is only one block behind.
 
 ## Dart Sync Provider
 
@@ -271,6 +324,13 @@ network requests or retry timing.
   or account-switch refresh. Intermediate reads preserve spendable, pending, and
   holdings displays. `hasRecentTransactionsData` and `hasRecentTransactionsError`
   own the activity loading state.
+- Only a live private recovery pass can establish server compatibility.
+  `withCachedBalance` discards a cached `incompatibleServer` stop on restore.
+  When the server changes, `onWalletPirServerChanged` invalidates in-flight
+  balance reads and clears that stop from the current and remembered accounts
+  before sync resumes. In both cases, `_withoutServerStop` marks the transparent
+  balance as `lastKnown` if a prior amount exists or `unavailable` otherwise.
+  Clearing the stop never makes cached funds spendable.
 - For transfers between owned pools, Home, the sidebar and the Vault use
   `SyncState.homeBalances` for display only. If concurrent writes interrupt
   both read attempts, the affected rows keep their last consistent values and

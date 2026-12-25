@@ -30,6 +30,7 @@ void main() {
       addressType: type,
       vaultUnsupported: unsupported,
       available: available,
+      saplingClosed: true,
     );
     expect(issue('tex'), isNull);
     expect(issue('sapling'), PaymentRequestCheckIssue.vaultUnsupported);
@@ -42,5 +43,21 @@ void main() {
       issue('quantum_safe', available: false),
       PaymentRequestCheckIssue.postQuantumUnavailable,
     );
+  });
+  test('only a closed Sapling pool rules out an ordinary recipient', () {
+    PaymentRequestCheckIssue? issue(String type, {required bool closed}) =>
+        SendFunding.shielded.recipientIssue(
+          addressType: type,
+          vaultUnsupported: true,
+          available: true,
+          saplingClosed: closed,
+        );
+    expect(
+      issue('sapling', closed: true),
+      PaymentRequestCheckIssue.saplingClosed,
+    );
+    expect(issue('sapling', closed: false), isNull);
+    expect(issue('unified', closed: true), isNull);
+    expect(issue('transparent', closed: true), isNull);
   });
 }

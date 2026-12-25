@@ -17,7 +17,9 @@ use super::pir::{assert_private, BIRTHDAY, TOP};
 use super::qualification::disclosing;
 use super::shard_service::{noise, receive, script, spend, ShardService, ShardSpec, RECEIVED};
 use super::*;
-use crate::wallet::sync::{get_transaction_history, TransparentBalanceAuthority};
+use crate::wallet::sync::{
+    get_transaction_history, TransparentBalanceAuthority, TransparentStopReason,
+};
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
 
 use super::super::pir::test_transport;
@@ -439,14 +441,111 @@ fn a_service_on_another_schema_recovers_nothing() {
                 replace(
                     body,
                     shard::manifest::SCHEMA.as_bytes(),
-                    b"transparent-shard-v99",
+                    b"transparent-shard-v14",
                     &TAMPERED,
                 );
             }
         },
         &TAMPERED,
-        None,
+        Some(TransparentStopReason::IncompatibleServer),
     );
+}
+
+/// A legacy schema cannot cover a publication extending past its last
+/// supported height. Changing servers must unblock even a stationary tip.
+#[test]
+fn switching_servers_retries_incompatible_history_at_the_same_tip() {
+    use crate::api::pir_config::{apply_wallet_pir_server, selected_wallet_pir_server};
+    use zcash_protocol::consensus::{NetworkUpgrade, Parameters};
+
+    if crate::wallet::db::isolated_test(
+        module_path!(),
+        "switching_servers_retries_incompatible_history_at_the_same_tip",
+    ) {
+        return;
+    }
+    let (wallet, lwd, _runtime) = private_wallet();
+    let path = &wallet.path;
+    let account = keys::parse_account_uuid(&wallet.uuid).unwrap();
+    let balance = || get_wallet_balance(path, MAIN, &wallet.uuid).unwrap();
+    let old = "https://127.0.0.1:1";
+    assert!(apply_wallet_pir_server(Some(old.into())).unwrap());
+    let activation = MAIN.activation_height(NetworkUpgrade::Nu8).unwrap();
+    let legacy = ShardService::publish_v12(&publication(
+        wallet.address,
+        u64::from(u32::from(activation)),
+        0,
+        String::new(),
+    ));
+    let seam = test_transport::set_origin(path, selected_wallet_pir_server(), legacy.observer());
+    sync(path, &lwd).unwrap();
+    assert_unrecovered(
+        &wallet,
+        &lwd,
+        &seam.seam.observer.requests(),
+        Some(TransparentStopReason::IncompatibleServer),
+    );
+    assert_eq!(
+        balance().transparent_authority,
+        TransparentBalanceAuthority::Stopped
+    );
+    drop(seam);
+
+    assert!(!apply_wallet_pir_server(Some(format!("{old}/"))).unwrap());
+    assert_eq!(
+        recovery_hold(path, account),
+        Some(HoldCause::IncompatibleServer)
+    );
+    assert!(!recovery_due(path, u64::from(TOP)));
+    let now = Instant::now();
+    record_invalid("pending", account, now);
+    recovery_ran("pending", u64::from(TOP));
+    assert!(!recovery_due("pending", u64::from(TOP)));
+    let unrelated = [
+        ("failed", HoldCause::FailedEntries),
+        ("legacy", HoldCause::LegacyDiscrepancy),
+        (
+            "withdrawn",
+            HoldCause::Withdrawn(WithdrawnCause::Regression),
+        ),
+    ];
+    for (other, cause) in unrelated {
+        set_hold(other, account, cause, now);
+        set_not_before(other, account, now, Duration::from_secs(30));
+        recovery_ran(other, u64::from(TOP));
+    }
+    assert!(apply_wallet_pir_server(Some("https://127.0.0.1:2".into())).unwrap());
+    assert!(recovery_due("pending", u64::from(TOP)));
+    assert!(!holds().contains_key(&("pending".to_owned(), account)));
+    for (other, cause) in unrelated {
+        assert_eq!(recovery_hold(other, account), Some(cause));
+        assert!(waiting_at(other, account, now));
+        assert!(!recovery_due(other, u64::from(TOP)));
+    }
+    assert_eq!(balance().transparent_stop, None);
+    assert!(recovery_due(path, u64::from(TOP)));
+
+    let current = ShardService::publish(&publication(
+        wallet.address,
+        u64::from(TOP),
+        0,
+        String::new(),
+    ));
+    let seam = test_transport::set_origin(path, selected_wallet_pir_server(), current.observer());
+    sync(path, &lwd).unwrap();
+    assert!(seam
+        .seam
+        .observer
+        .requests()
+        .iter()
+        .any(|r| r.method == "POST"));
+    syncs(path, &lwd).unwrap();
+    assert_eq!(
+        balance().transparent_authority,
+        TransparentBalanceAuthority::Current
+    );
+    assert_eq!(balance().transparent, RECEIVED);
+    assert!(disclosing(&lwd).is_empty());
 }
 
 /// A truncated private query reply is not applied. (The account's few events

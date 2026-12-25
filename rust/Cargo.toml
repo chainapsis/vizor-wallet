@@ -371,6 +371,10 @@ required-features = ["regtest-tests"]
 name = "regtest_send"
 required-features = ["regtest-tests"]
 
+[[test]]
+name = "sapling_regtest_migration"
+required-features = ["regtest-tests"]
+
 [patch.crates-io]
 # Hardware-wallet key switch demo: zakura-core/common's key switch stack, plus two
 # changes only the demo needs; see rust/hw_demo/README.md. The wallet itself stays on

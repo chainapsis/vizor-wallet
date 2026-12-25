@@ -240,7 +240,9 @@ Future<void> _applyWalletPirServer(Ref ref, String? baseUrl) async {
   final sync = ref.read(syncProvider.notifier);
   final pause = await sync.pauseForWalletMutation();
   try {
-    await rust.applyWalletPirServer(baseUrl: baseUrl);
+    if (await rust.applyWalletPirServer(baseUrl: baseUrl)) {
+      sync.onWalletPirServerChanged();
+    }
   } finally {
     sync.resumeAfterWalletMutation(pause, forceRestart: true);
   }

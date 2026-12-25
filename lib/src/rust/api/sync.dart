@@ -2550,6 +2550,10 @@ class ExecuteProposalResult {
   /// Server rejection is distinct from a missing response, but is not finality.
   final String? broadcastFailureKind;
 
+  /// The pool the server's node refused the transaction for touching
+  /// because it is frozen: "sapling", "orchard" or "ironwood".
+  final String? frozenPool;
+
   const ExecuteProposalResult({
     required this.txids,
     required this.status,
@@ -2558,6 +2562,7 @@ class ExecuteProposalResult {
     this.message,
     required this.notices,
     this.broadcastFailureKind,
+    this.frozenPool,
   });
 
   @override
@@ -2568,7 +2573,8 @@ class ExecuteProposalResult {
       totalCount.hashCode ^
       message.hashCode ^
       notices.hashCode ^
-      broadcastFailureKind.hashCode;
+      broadcastFailureKind.hashCode ^
+      frozenPool.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2581,7 +2587,8 @@ class ExecuteProposalResult {
           totalCount == other.totalCount &&
           message == other.message &&
           notices == other.notices &&
-          broadcastFailureKind == other.broadcastFailureKind;
+          broadcastFailureKind == other.broadcastFailureKind &&
+          frozenPool == other.frozenPool;
 }
 
 /// One hardware broadcast's result. No API returns it; Dart builds it from a
@@ -3706,7 +3713,21 @@ class OrchardMigrationPrivatePlan {
 
 /// Outstanding payment discovery for this balance. A normal check can
 /// finish after the block scan. Only a failed check warrants a warning.
-enum PaymentCheck { checking, failed }
+enum PaymentCheck {
+  checking,
+  failed,
+
+  /// Swap filters are current with a slightly trailing publication.
+  /// Keep refreshing the balance without showing a payment check.
+  filterLag,
+
+  /// The last successful filter check covered the preceding scan.
+  /// A new check is needed before settling this block.
+  filterRefresh,
+
+  /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+  filterBehind,
+}
 
 /// Positive, scanned evidence for a Gift Card's shielded inputs. This reads
 /// only the claim database; it never submits or retransmits a transaction.
@@ -4361,6 +4382,9 @@ class TransactionInfo {
   /// remains available for Gift Cards; shielding and migration leave this unset.
   final String? activityPool;
 
+  /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+  final String? migrationSourcePool;
+
   /// Hidden TEX funding step matched by the existing history classifier.
   final String? fundingParentTxid;
 
@@ -4406,6 +4430,7 @@ class TransactionInfo {
     required this.displayAmount,
     required this.displayPool,
     this.activityPool,
+    this.migrationSourcePool,
     this.fundingParentTxid,
     this.fundingParentMinedHeight,
     this.fundingParentExpired,
@@ -4431,6 +4456,7 @@ class TransactionInfo {
       displayAmount.hashCode ^
       displayPool.hashCode ^
       activityPool.hashCode ^
+      migrationSourcePool.hashCode ^
       fundingParentTxid.hashCode ^
       fundingParentMinedHeight.hashCode ^
       fundingParentExpired.hashCode ^
@@ -4458,6 +4484,7 @@ class TransactionInfo {
           displayAmount == other.displayAmount &&
           displayPool == other.displayPool &&
           activityPool == other.activityPool &&
+          migrationSourcePool == other.migrationSourcePool &&
           fundingParentTxid == other.fundingParentTxid &&
           fundingParentMinedHeight == other.fundingParentMinedHeight &&
           fundingParentExpired == other.fundingParentExpired &&
@@ -4602,6 +4629,9 @@ enum TransparentStopReason {
   /// turning them off did not finish. Turning them off again restores public
   /// lookups.
   optOutUnfinished,
+
+  /// The selected private query server could not provide compatible history.
+  incompatibleServer,
 }
 
 class TxDataRequest {
@@ -4720,13 +4750,15 @@ class WalletBalance {
   /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
   final BigInt uneconomicValue;
 
-  /// Sum of spendable shielded balances. Use this for "available to send".
+  /// Sum of the shielded balances an ordinary send can spend. Use this for
+  /// "available to send".
   final BigInt spendable;
 
-  /// Sum of owner-locked balances across all pools.
+  /// Sum of owner-locked balances. Like `spendable` and `total`, without
+  /// Sapling, which only a pool migration spends and shows.
   final BigInt locked;
 
-  /// Sum of spendable + locked + pending balances across all pools.
+  /// Sum of spendable + locked + pending balances, transparent included.
   final BigInt total;
 
   /// The pending value that waits only on confirmations, by pool and

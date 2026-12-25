@@ -1,5 +1,6 @@
 //! Which of an account's shielded funds are waiting only on confirmations,
-//! and for how many more blocks.
+//! and for how many more blocks. Sapling funds are left out, since ordinary
+//! sends never spend them.
 //!
 //! The wallet summary reports pending value as totals. The app also says
 //! *when* that value can be spent, which needs each waiting note's
@@ -119,8 +120,7 @@ const SCANNED_PRIORITY: i64 = 10;
 /// mempool until it expires, so no wait is stated for it.
 const UNMINED_GRACE_BLOCKS: u32 = 2;
 
-const POOLS: [(&str, ShieldedPool); 3] = [
-    ("sapling", ShieldedPool::Sapling),
+const POOLS: [(&str, ShieldedPool); 2] = [
     ("orchard", ShieldedPool::Orchard),
     ("ironwood", ShieldedPool::Ironwood),
 ];
@@ -135,8 +135,7 @@ pub(super) fn for_balance(
     balance: &WalletBalance,
     exposure: &PendingUntrustedExposure,
 ) -> Result<Vec<PendingSpendable>, SqliteClientError> {
-    let shielded_pending =
-        balance.sapling_pending + balance.orchard_pending + balance.ironwood_pending;
+    let shielded_pending = balance.orchard_pending + balance.ironwood_pending;
     if shielded_pending == 0 {
         return Ok(Vec::new());
     }

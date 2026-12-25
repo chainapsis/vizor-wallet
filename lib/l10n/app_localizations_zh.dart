@@ -249,6 +249,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityBalanceOrchard => 'Orchard 余额';
 
   @override
+  String get activityBalanceSapling => 'Sapling 余额';
+
+  @override
   String get activityBalanceTransparent => '公开余额';
 
   @override
@@ -2387,6 +2390,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get homeTransparentRecoveryStopped => '恢复已停止';
+
+  @override
+  String get homeTransparentStopIncompatibleServer =>
+      '无法使用当前隐私查询服务器。请在设置中选择其他服务器，或更新 Vizor。';
 
   @override
   String get homeTransparentStopLegacyDiscrepancy =>
@@ -5280,6 +5287,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get migrationPoolOrchard => 'Orchard 资金池';
 
   @override
+  String get migrationPoolSapling => 'Sapling 资金池';
+
+  @override
   String migrationPreparationConfirmations(String confirmed, String target) {
     return '已确认 $confirmed/$target';
   }
@@ -6864,6 +6874,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkChestLava => '熔岩洞穴中的宝箱';
 
   @override
+  String get paymentLinkArtworkChristmasRide => '圣诞骑行';
+
+  @override
   String get paymentLinkArtworkCoin => 'Zcash 硬币';
 
   @override
@@ -6879,6 +6892,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentLinkArtworkGift => '礼盒';
 
   @override
+  String get paymentLinkArtworkGoldenOrnament => '金色挂饰';
+
+  @override
   String get paymentLinkArtworkKnightMagic => '魔法骑士';
 
   @override
@@ -6886,6 +6902,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get paymentLinkArtworkRuby => '红宝石';
+
+  @override
+  String get paymentLinkArtworkSnowAngel => '雪天使';
 
   @override
   String get paymentLinkAvailabilityCheckingDescription => '领取结果尚未确认。请稍后再查看。';
@@ -8026,6 +8045,47 @@ class AppLocalizationsZh extends AppLocalizations {
   String get paymentUriUnsupported => '此收款链接使用了 Vizor 尚不支持的功能。';
 
   @override
+  String poolMigrationBannerTitle(String amount, String from) {
+    return '迁移 $from 中的 $amount';
+  }
+
+  @override
+  String poolMigrationBlockedTitle(String amount, String from) {
+    return '$from 中的 $amount 暂时无法迁移';
+  }
+
+  @override
+  String poolMigrationNothing(String from) {
+    return '目前 $from 中没有可迁移的资金。';
+  }
+
+  @override
+  String poolMigrationPublicBody(String amount) {
+    return '$amount 和迁移时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String poolMigrationPublicBodyMany(String count) {
+    return '$count 笔交易的金额和时间会显示在区块链上，可能与你的钱包关联。';
+  }
+
+  @override
+  String get poolMigrationPublicTitle => '迁移金额会公开';
+
+  @override
+  String get poolMigrationQueued => '尚未确认，Vizor 会继续尝试。';
+
+  @override
+  String poolMigrationRefused(String from) {
+    return '$from 似乎已暂停转出。';
+  }
+
+  @override
+  String poolMigrationRetryTitle(String amount, String from) {
+    return '重试迁移 $from 中的 $amount';
+  }
+
+  @override
   String get poolQuantumSafe => 'Post-quantum';
 
   @override
@@ -8579,6 +8639,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get receiveTransparentAddressLoadFailed => '无法加载你的公开地址。请稍后重试。';
+
+  @override
+  String saplingMigrationBody(String amount) {
+    return '你的 $amount 目前在 Sapling 中。该资金池已不再接收新资金，转出也可能很快暂停，因此未计入你的余额。资金转移前，你会先查看迁移计划。';
+  }
+
+  @override
+  String get saplingMigrationTagline => '迁移到 Ironwood 即可继续使用。';
+
+  @override
+  String get saplingMigrationTitle => 'Sapling 资金池正在关闭';
 
   @override
   String get secretPassphraseCopy => '复制助记词';
@@ -9369,6 +9440,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String sendRecipientOwnAccountName(String name) {
     return '$name（我）';
   }
+
+  @override
+  String get sendRecipientSaplingClosed => 'Sapling 地址无法再接收新资金';
 
   @override
   String get sendRecipientUnreadableRequestLink => '无法读取此收款链接';

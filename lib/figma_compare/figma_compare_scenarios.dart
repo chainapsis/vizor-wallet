@@ -47,6 +47,7 @@ import '../widgetbook/payment_link_mobile_use_cases.dart';
 import '../widgetbook/payment_link_amount_currency_use_cases.dart';
 import '../widgetbook/payment_link_use_cases.dart';
 import '../widgetbook/payment_request_use_cases.dart';
+import '../widgetbook/pool_migration_use_cases.dart';
 import '../widgetbook/receive_use_cases.dart';
 import '../widgetbook/request_amount_use_cases.dart';
 import '../widgetbook/send_review_status_use_cases.dart';
@@ -4637,6 +4638,85 @@ const figmaCompareScenarios = <FigmaCompareScenario>[
     id: 'ironwood-migration-complete',
     description: 'Ironwood migration completion',
     builder: buildIronwoodMigrationCompleteUseCase,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-home',
+    description: 'Home with funds left in a closing pool',
+    builder: buildPoolMigrationHomeUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-home-both',
+    description: 'Home with funds left in Sapling and in Orchard',
+    builder: buildPoolMigrationHomeBothUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-home-sapling-only',
+    description: 'Home for an account whose only funds are in Sapling',
+    builder: buildPoolMigrationHomeSaplingOnlyUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-home-paused',
+    description: 'Home after a server refused the migration',
+    builder: buildPoolMigrationHomePausedUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-home-blocked',
+    description: 'Home while the funds in a closing pool cannot migrate',
+    builder: buildPoolMigrationHomeBlockedUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-intro',
+    description: 'Migration out of a closing pool: introduction',
+    builder: buildPoolMigrationIntroUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-review',
+    description: 'Migration out of a closing pool: review',
+    builder: buildPoolMigrationReviewUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-review-many',
+    description: 'Migration out of a closing pool in several transactions',
+    builder: buildPoolMigrationReviewManyUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-moving',
+    description: 'Migration sending its second transaction',
+    builder: buildPoolMigrationMovingUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-sent',
+    description: 'Migration submitted; desktop returns Home instead',
+    builder: buildPoolMigrationSentUseCase,
+    desktop: false,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-queued',
+    description: 'Migration no server took yet',
+    builder: buildPoolMigrationQueuedUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-paused',
+    description: 'Migration refused because the pool is paused',
+    builder: buildPoolMigrationPausedUseCase,
+    mobile: true,
+  ),
+  FigmaCompareScenario(
+    id: 'pool-migration-failed',
+    description: 'Migration that could not be made',
+    builder: buildPoolMigrationFailedUseCase,
+    mobile: true,
   ),
   FigmaCompareScenario(
     id: 'mobile-ironwood-migration-intro',

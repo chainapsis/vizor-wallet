@@ -965,6 +965,23 @@ while an executed denomination preparation waits for confirmations.
 - Post-send: `refreshAfterSend()` for immediate pending TX display
 - Friendly error messages via `_friendlyError()` pattern matching
 
+**Sapling is closing.** Nothing but a pool migration spends or shows it. Read
+[docs/sapling-migration.md](docs/sapling-migration.md) before changing the
+migration, a send's pools or a shown balance:
+
+- Ordinary sends, Max, fees, donations and Gift Cards take their pools from
+  `ordinary_send_spend_pools`, which leaves Sapling out. So does a swap deposit
+  from a hardware account or without a private refund address; any other swap
+  deposit, and a shielded vault deposit, spends Ironwood only.
+- No shown balance counts it: `spendable`, `locked` and `total` from
+  `get_balance`, the display fields of `SyncState`, and the spendable wait. Only
+  the Home banner and the migration screens name Sapling funds.
+- Moving funds out of a closing pool lives in
+  `rust/src/wallet/sync/pool_migration.rs` and, in Dart, behind `PoolCrossing`.
+  It shows through the layouts of the one-step Ironwood migration, so a change
+  there affects both. Another pool is a new `PoolCrossing` value, not new
+  screens.
+
 ### Ledger Device-App Limits
 
 Before changing a Ledger send, Gift Card, shielding, swap, or voting flow, read
@@ -1371,6 +1388,10 @@ change. The subsections below this list carry the detailed rules.
   A pop during entry reverses that entry without jumping to a slide. A route
   outside it (onboarding, the Gift Card claim) installs
   `MobileScrollEdgeFades(color: window, bottomHeight: AppSpacing.xl)` itself.
+- A step that replaces its page's whole content without a route of its own (a
+  migration that was sent) goes through `MobilePageSwitcher`, which plays the
+  same entrance. Steps a user goes back through are pushed, never `go`ne to:
+  Back then slides out and the edge swipe works.
 - Onboarding steps enter instantly: `_mobileOnboardingPage` uses
   `MobilePageTransition.onboarding`. Back slides out over 400ms (fades under
   Reduce Motion); a back swipe stays opaque and follows the finger, then
@@ -1422,6 +1443,18 @@ change. The subsections below this list carry the detailed rules.
   applies it. Adding or editing an item (a custom source or server) opens a
   further sheet, so no sheet mixes a list with a form. Vote config is the
   example (`mobile_voting_config_settings_sheet.dart`).
+
+**Pool migrations**
+
+- Every migration shares its steps, buttons and layouts; what sets one apart is
+  its scene. A `PoolCrossing` has one 16:9 picture with the pool the funds leave
+  on the left and the one they reach on the right. The picture is the
+  introduction's diagram (`PoolMigrationScene`), its strip backs Home's banner,
+  and its right side ends the flow (`PoolMigrationArrival`).
+- The introduction says what is happening in a heading, one line and one
+  paragraph. After it the screens show state, not explanations.
+- A note on what a move makes public names the facts (the amount, the time) on
+  the inverse card: dark on a light page, light on a dark one.
 
 **Surfaces, cards and lists**
 
@@ -1701,6 +1734,7 @@ private copy:
     - Other available targets: `regtest_send`, `regtest_import`, `regtest_multi_account`
     - Stop services: `./scripts/regtest/down.sh`
   - The one-shot runner streams the full test output to the terminal and also saves a copy to `.regtest-logs/regtest-rust-tests.log`.
+  - Moving Sapling funds needs a chain that can freeze the pool: `scripts/sapling-regtest/run-rust-test.sh` (Zebra 8, its own ports; see its README).
 - `scripts/regtest/` utilities:
   - `up.sh` — starts the Dockerized `zcashd + lightwalletd` regtest stack, waits for both services to become ready, and ensures the faucet state exists.
   - `down.sh` — stops the regtest Docker compose stack.

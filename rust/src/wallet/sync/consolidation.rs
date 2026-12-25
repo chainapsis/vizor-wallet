@@ -630,13 +630,9 @@ fn plan_multi_pool_status(
     })
 }
 
-/// Pools eligible for v1 note consolidation: Orchard and Ironwood only,
-/// excluding Orchard whenever migration reserves Orchard inputs.
+/// Pools eligible for v1 note consolidation: the ones an ordinary send spends.
 pub(crate) fn consolidation_spend_pools(orchard_reserved_for_migration: bool) -> Vec<ShieldedPool> {
     ordinary_send_spend_pools(orchard_reserved_for_migration)
-        .into_iter()
-        .filter(|pool| matches!(pool, ShieldedPool::Orchard | ShieldedPool::Ironwood))
-        .collect()
 }
 
 struct AuthoritativeSpendableNotes {

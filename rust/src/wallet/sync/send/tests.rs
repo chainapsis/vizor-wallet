@@ -1526,10 +1526,10 @@ fn active_migration_restricts_ordinary_sends_to_ironwood() {
 }
 
 #[test]
-fn ordinary_send_policy_keeps_all_shielded_pools_without_migration() {
+fn ordinary_send_policy_spends_orchard_and_ironwood_without_migration() {
     let policy = ordinary_send_spend_policy(false);
 
-    assert!(policy.permits_shielded(ShieldedPool::Sapling));
+    assert!(!policy.permits_shielded(ShieldedPool::Sapling));
     assert!(policy.permits_shielded(ShieldedPool::Orchard));
     assert!(policy.permits_shielded(ShieldedPool::Ironwood));
     assert_eq!(policy.note_selection(), NoteSelection::ProactiveConsolidation(ConsolidationOptions::proactive_default()));
@@ -4610,10 +4610,12 @@ fn execute_result_distinguishes_rejection_without_asserting_finality() {
             status: CreatedBroadcastResult::PARTIAL_BROADCAST,
             broadcasted_count: 1,
             total_count: 2,
-            message: None,
+            message: Some("the sapling pool is frozen from height 60".into()),
             notices: Vec::new(),
         }
         .into_execute_result();
+        // The refusal is reported beside the kind, which other flows act on.
+        assert_eq!(result.frozen_pool.as_deref(), Some("sapling"));
         assert_eq!(result.broadcast_failure_kind.as_deref(), Some(expected));
         assert_eq!(result.status, "partial_broadcast");
         assert_eq!(result.broadcasted_count, 1);

@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
+import 'package:zcash_wallet/src/core/formatting/sync_status_label.dart';
 import 'package:zcash_wallet/src/core/layout/app_process_work_policy.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_address_wait_provider.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_zec_staging_address_service.dart';
+import 'package:zcash_wallet/src/providers/account_initialization_provider.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
 import 'package:zcash_wallet/src/providers/app_security_provider.dart';
 import 'package:zcash_wallet/src/providers/chain_upgrade_provider.dart';
@@ -21,6 +23,8 @@ import 'package:zcash_wallet/src/providers/wallet_pir_server_provider.dart';
 import 'package:zcash_wallet/src/rust/api/one_time_ivk.dart' as rust_swap;
 import 'package:zcash_wallet/src/rust/api/sync.dart' as rust_sync;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
+
+import '../support/test_l10n.dart';
 
 const _first = 'account-1';
 const _second = 'account-2';
@@ -156,6 +160,7 @@ class _Api extends RustLibApi {
   final statusReads = <Completer<rust_swap.SwapRecoveryStatus>>[];
   final events = <String>[];
   final balanceReads = <String>[];
+  int balanceTip = 101;
   rust_sync.PaymentCheck? swapCheck;
   rust_sync.PaymentCheck? transparentCheck;
   bool unavailable = false;
@@ -397,7 +402,7 @@ class _Api extends RustLibApi {
       ironwoodPending: BigInt.zero,
       changePendingConfirmation: BigInt.zero,
       pendingSpendable: const [],
-      pendingSpendableTipHeight: 101,
+      pendingSpendableTipHeight: balanceTip,
       valuePendingSpendability: BigInt.zero,
       uneconomicValue: BigInt.zero,
       spendable: BigInt.one,
@@ -567,6 +572,7 @@ void main() {
     api.heldCancel = null;
     api.cancelFailure = null;
     api.events.clear();
+    api.balanceTip = 101;
     api.swapCheck = null;
     api.transparentCheck = null;
     api.unavailable = false;
@@ -728,6 +734,128 @@ void main() {
     await pumpEventQueue();
   }
 
+  group('account label', () {
+    SyncStatusKind label(_Sync sync) =>
+        SyncStatusLabel.from(testL10n, sync.state.requireValue).kind;
+
+    test(
+      'first visit and switch back keep the completed scan visible',
+      () async {
+        final sync = await atTip();
+        for (final id in [_second, _first]) {
+          await switchTo(sync, id);
+          final incoming = sync.state.requireValue;
+          expect(incoming.isUsingCompletedSpendableSnapshot, id == _first);
+          expect(incoming.hasBalanceData, id == _first);
+          expect(incoming.checkingPayments, isTrue);
+          expect(incoming.hasSettledSpendableBalance, isFalse);
+          expect(label(sync), SyncStatusKind.synced);
+          await sync.refreshAfterAccountSwitch();
+          expect(sync.state.requireValue.checkingPayments, isFalse);
+          expect(label(sync), SyncStatusKind.synced);
+          await releaseRound(_quiet);
+        }
+        expect(api.syncs, hasLength(1));
+        await settle(sync);
+      },
+    );
+
+    test('rapid switches restart the two-second delay', () async {
+      final sync = await atTip();
+      fakeAsync((time) {
+        void select(String id) {
+          (container.read(accountProvider.notifier) as _Account).activate(id);
+          sync.handleAccountSwitchForTesting(id);
+          time.flushMicrotasks();
+        }
+
+        select(_second);
+        time.elapse(const Duration(milliseconds: 200));
+        select(_first);
+        time.elapse(const Duration(milliseconds: 1999));
+        expect(label(sync), SyncStatusKind.synced);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(label(sync), SyncStatusKind.checkingBalance);
+      });
+      await settle(sync);
+    });
+
+    test('a payment check and warning bypass the delay', () async {
+      final sync = await atTip();
+      await switchTo(sync, _second);
+      api.swapCheck = rust_sync.PaymentCheck.checking;
+      await sync.refreshAfterAccountSwitch();
+      expect(label(sync), SyncStatusKind.checkingBalance);
+      api.transparentCheck = rust_sync.PaymentCheck.failed;
+      await sync.refreshAfterAccountSwitch();
+      expect(label(sync), SyncStatusKind.partial);
+      api.swapCheck = api.transparentCheck = null;
+      await releaseRound(_quiet);
+      await settle(sync);
+    });
+
+    test(
+      'returning to a cancelled filter step shows the pending check',
+      () async {
+        final sync = await atTip();
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.awaitingSwapFilter, isTrue);
+        await switchTo(sync, _second);
+        api.steps.single.completeError('Swap recovery was cancelled.');
+        api.swapCheck = null;
+        await pumpEventQueue();
+        await sync.refreshAfterAccountSwitch();
+        await releaseRound(_quiet);
+        expect(label(sync), SyncStatusKind.synced);
+
+        await switchTo(sync, _first);
+        expect(
+          sync.state.requireValue.swapCheck,
+          rust_sync.PaymentCheck.filterRefresh,
+        );
+        expect(label(sync), SyncStatusKind.checkingBalance);
+        await releaseRound(_quiet);
+        await settle(sync);
+      },
+    );
+
+    test('a pending import gets no delay', () async {
+      final sync = await atTip();
+      container
+          .read(accountInitializationProvider.notifier)
+          .register(_second, AccountInitializationKind.restored);
+      await switchTo(sync, _second);
+      expect(label(sync), SyncStatusKind.checkingBalance);
+      await releaseRound(_quiet);
+      await settle(sync);
+    });
+  });
+
+  // All wallet and network calls in these tests are controlled by the fixture.
+  void withClock(
+    void Function(FakeAsync time, T Function<T>(Future<T>) run) body,
+  ) {
+    fakeAsync((async) {
+      // Drives `work` on the fake clock until it completes.
+      T run<T>(Future<T> work) {
+        (T,)? result;
+        Object? error;
+        work.then((value) => result = (value,), onError: (e) => error = e);
+        for (var i = 0; result == null && error == null; i++) {
+          if (i > 100000) fail('the work never completed');
+          async.elapse(const Duration(milliseconds: 1));
+        }
+        if (error case final error?) throw error;
+        return result!.$1;
+      }
+
+      body(async, run);
+    });
+  }
+
   group('when rounds run', () {
     test('a bare poll and a completed sync start no round when none is '
         'owed', () async {
@@ -746,20 +874,7 @@ void main() {
     /// too, yet an idle wallet that owes nothing starts no round.
     test('an idle wallet at the tip starts no round in seven hours of '
         'polling', () {
-      fakeAsync((async) {
-        // Drives `work` on the fake clock until it completes.
-        T run<T>(Future<T> work) {
-          (T,)? result;
-          Object? error;
-          work.then((value) => result = (value,), onError: (e) => error = e);
-          for (var i = 0; result == null && error == null; i++) {
-            if (i > 100000) fail('the work never completed');
-            async.elapse(const Duration(milliseconds: 1));
-          }
-          if (error case final error?) throw error;
-          return result!.$1;
-        }
-
+      withClock((async, run) {
         final sync = run(atTip());
         final rounds = api.recoveries.length;
         final tips = _tipReads;
@@ -1575,6 +1690,254 @@ void main() {
       expect(api.steps, hasLength(1));
       return sync;
     }
+
+    test('a delayed publication clears within the same 66-second block', () {
+      withClock((time, run) {
+        final sync = run(atTip());
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        run(syncOnce(sync));
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        run(releaseStep());
+        SyncStatusKind label() =>
+            SyncStatusLabel.from(testL10n, sync.state.requireValue).kind;
+        expect(label(), SyncStatusKind.checkingBalance);
+        final reads = api.balanceReads.length;
+        final tips = _tipReads;
+        run(sync.checkTipForTesting());
+        time.elapse(const Duration(seconds: 4));
+        expect(api.steps, hasLength(1));
+        time.elapse(const Duration(seconds: 1));
+        expect(api.steps, hasLength(2));
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        run(releaseStep());
+        expect(api.balanceReads.length, greaterThan(reads));
+        expect(label(), SyncStatusKind.synced);
+        time.elapse(const Duration(seconds: 61));
+        expect(_tipReads - tips, greaterThanOrEqualTo(6));
+        expect(api.steps, hasLength(2));
+        expect(api.recoveries, hasLength(1));
+        expect(api.syncs, hasLength(2));
+        run(settle(sync));
+      });
+    });
+
+    test(
+      'a persistent gap backs off, then resets when the filter catches up',
+      () {
+        withClock((time, run) {
+          final sync = run(atTip());
+          api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+          api.holdSteps = true;
+          run(sync.refreshAfterSend());
+          for (final seconds in [5, 10, 20, 30, 30]) {
+            final steps = api.steps.length;
+            time.elapse(Duration(seconds: seconds - 1));
+            run(sync.refreshAfterSend());
+            expect(api.steps, hasLength(steps));
+            time.elapse(const Duration(seconds: 1));
+            expect(api.steps, hasLength(steps + 1));
+            time.elapse(const Duration(seconds: 35));
+            expect(api.steps, hasLength(steps + 1), reason: 'still running');
+            run(releaseStep());
+          }
+          api.swapCheck = rust_sync.PaymentCheck.filterLag;
+          run(sync.refreshAfterSend());
+          time.elapse(const Duration(minutes: 1));
+          expect(api.steps, hasLength(5));
+          api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+          run(sync.refreshAfterSend());
+          time.elapse(const Duration(seconds: 5));
+          expect(api.steps, hasLength(6));
+          api.swapCheck = rust_sync.PaymentCheck.checking;
+          run(releaseStep());
+          time.elapse(const Duration(minutes: 1));
+          expect(
+            api.steps,
+            hasLength(6),
+            reason: 'real work has its own schedule',
+          );
+          expect(sync.state.requireValue.checkingPayments, isTrue);
+          run(settle(sync));
+        });
+      },
+    );
+
+    test(
+      'a newer scan replaces a scheduled retry and keeps its own deadline',
+      () {
+        withClock((time, run) {
+          api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+          final sync = run(atTip());
+          time.elapse(const Duration(seconds: 4));
+          api.balanceTip = 102;
+          run(syncOnce(sync));
+          time.elapse(const Duration(seconds: 4));
+          expect(api.steps, hasLength(1));
+          time.elapse(const Duration(seconds: 1));
+          expect(api.steps, hasLength(2));
+          run(settle(sync));
+        });
+      },
+    );
+
+    test(
+      'a new block gets its step even while an idle retry holds the slot',
+      () {
+        withClock((time, run) {
+          api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+          final sync = run(atTip());
+          api.holdSteps = true;
+          time.elapse(const Duration(seconds: 5));
+          expect(api.steps, hasLength(1));
+          api.balanceTip = 102;
+          api.swapCheck = rust_sync.PaymentCheck.checking;
+          run(syncOnce(sync));
+          expect(api.steps, hasLength(1));
+          run(releaseStep());
+          expect(api.steps, hasLength(2));
+          api.swapCheck = null;
+          run(releaseStep());
+          expect(sync.state.requireValue.checkingPayments, isFalse);
+          run(settle(sync));
+        });
+      },
+    );
+
+    test('a late retry status read cannot duplicate a completed step', () {
+      withClock((time, run) {
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        final sync = run(atTip());
+        final read = Completer<rust_swap.SwapRecoveryStatus>();
+        api.heldWork = read;
+        time.elapse(const Duration(seconds: 5));
+        expect(api.steps, hasLength(1));
+        expect(api.heldWork, isNull);
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        run(syncOnce(sync));
+        expect(api.steps, hasLength(2));
+        read.complete(_settled);
+        time.elapse(const Duration(seconds: 30));
+        expect(api.steps, hasLength(2));
+        run(settle(sync));
+      });
+    });
+
+    for (final moved in [false, true]) {
+      test('stop prevents late retries and replay (new block: $moved)', () {
+        withClock((time, run) {
+          api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+          final sync = run(atTip());
+          api.holdSteps = true;
+          time.elapse(const Duration(seconds: 5));
+          expect(api.steps, hasLength(1));
+          if (moved) {
+            api.balanceTip = 102;
+            run(syncOnce(sync));
+          }
+          sync.stopSync();
+          run(releaseStep());
+          time.elapse(const Duration(minutes: 1));
+          expect(api.steps, hasLength(1));
+          api.holdSteps = false;
+          api.balanceTip++;
+          run(syncOnce(sync));
+          time.elapse(const Duration(seconds: 5));
+          expect(api.steps, hasLength(3), reason: 'a new scan enables retries');
+          run(settle(sync));
+        });
+      });
+    }
+
+    test('switching accounts cancels the previous retry deadline', () {
+      withClock((time, run) {
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        final sync = run(atTip());
+        time.elapse(const Duration(seconds: 4));
+        run(switchTo(sync, _second));
+        run(sync.refreshAfterAccountSwitch());
+        run(releaseRound(_quiet));
+        time.elapse(const Duration(seconds: 2));
+        expect(api.steps, isEmpty);
+        time.elapse(const Duration(seconds: 3));
+        expect(api.steps, hasLength(1));
+        run(settle(sync));
+      });
+    });
+
+    test('a hidden mobile wallet stops publication retries', () {
+      withClock((time, run) {
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        final sync = run(atTip());
+        sync.handleAppHideForTesting();
+        time.elapse(const Duration(minutes: 1));
+        expect(api.steps, isEmpty);
+        run(settle(sync));
+      });
+    }, tags: ['mobile']);
+
+    test('a filter retry cannot bypass a failed round hold', () {
+      withClock((time, run) {
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        final sync = run(atTip());
+        sync.requestSwapRecovery();
+        time.flushMicrotasks();
+        run(failRound());
+        time.elapse(const Duration(seconds: 6));
+        expect(api.steps, isEmpty);
+        expect(api.recoveries, hasLength(2));
+        run(settle(sync));
+      });
+    });
+
+    test(
+      'a short filter lag stays quiet and still refreshes when a step ends',
+      () async {
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        final sync = await atTip();
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(api.steps, hasLength(1));
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        final reads = api.balanceReads.length;
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        await releaseStep();
+        expect(api.balanceReads.length, greaterThan(reads));
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+
+        api.balanceTip = 103;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.swapCheck = rust_sync.PaymentCheck.checking;
+        await releaseStep();
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        await settle(sync);
+      },
+    );
+
+    test(
+      'an unavailable post-step balance cannot confirm a filter refresh',
+      () async {
+        api.swapCheck = rust_sync.PaymentCheck.filterLag;
+        final sync = await atTip();
+        api.holdSteps = true;
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await syncOnce(sync);
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        api.unavailable = true;
+        await releaseStep();
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        await settle(sync);
+      },
+    );
 
     test('one follows a completed sync that moved the scanned tip, only when '
         'no round is owed or running', () async {

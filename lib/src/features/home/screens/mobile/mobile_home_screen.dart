@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import '../../widgets/home_nu8_background.dart';
 import '../../../../providers/post_quantum_activation_provider.dart';
 import '../../widgets/home_keystone_address_setup.dart';
+import '../../../migration/models/pool_crossing.dart';
+import '../../../migration/widgets/pool_migration_home_cta.dart';
 import '../../widgets/post_quantum_home.dart';
 import '../../../quantum_safe/quantum_safe_navigation.dart';
 import '../../../../core/l10n/l10n.dart';
@@ -968,7 +970,8 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
     final hasBalance =
         shieldedBalance > BigInt.zero ||
         (transparentBalance.amount ?? BigInt.zero) > BigInt.zero ||
-        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero;
+        (homeQuantumSafeTotal(ref) ?? BigInt.zero) > BigInt.zero ||
+        PoolCrossing.holdsFunds(sync);
     final sendFromVault = homeSendsFromVault(ref, sync);
     final zecUsdUnitPrice = ref.watch(zecHomeUsdUnitPriceProvider);
     final fiatBalanceText = _mobileHomeFiatTextForZatoshi(
@@ -994,6 +997,12 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
               .read(accountProvider.notifier)
               .isKeystoneAccount(activeAccountUuid),
       blockSpacing: ref.watch(blockSpacingProvider),
+    );
+
+    final poolMigrationCtas = watchPoolMigrationHomeCtas(ref, context.l10n);
+    final remainingText = _mobileIronwoodRemainingAmountText(
+      sync,
+      privacyModeEnabled: privacyModeEnabled,
     );
 
     final uuid = activeAccountUuid;
@@ -1155,7 +1164,9 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: AppSpacing.sm),
-                  if (hasBalance || !sync.hasDisplayBalance)
+                  if (hasBalance ||
+                      poolMigrationCtas.isNotEmpty ||
+                      !sync.hasDisplayBalance)
                     _BalanceActions(
                       secondaryTint: secondaryTint,
                       onSend: sendDisabled
@@ -1206,7 +1217,7 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ).compactBalance.amountText,
               fiatBalanceText: shieldedFiatBalanceText,
               priceChange24hPct: priceChange24hPct,
-              transparentBalanceText: transparentBalance.text(
+              transparentBalanceText: transparentBalance.textWithTicker(
                 context.l10n,
                 (amount) =>
                     ZecAmount.fromZatoshi(amount).compactBalance.amountText,
@@ -1237,6 +1248,21 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
             const PostQuantumHomeBanner(),
             const _MobileSetupCarousel(),
             const _MobileVotingEntry(),
+            // First, as a closing pool leaves less time.
+            for (final cta in poolMigrationCtas) ...[
+              const SizedBox(height: AppSpacing.s),
+              MobileMigrationBanner(
+                tapKey: cta.key,
+                label: cta.label,
+                mark: cta.warns
+                    ? MobileMigrationBannerMark.warning
+                    : MobileMigrationBannerMark.pulse,
+                background: cta.background,
+                onTap: cta.route == null
+                    ? null
+                    : () => context.push(cta.route!),
+              ),
+            ],
             if (widget.ironwoodMigrationCta.visible) ...[
               const SizedBox(height: AppSpacing.s),
               MobileIronwoodMigrationBanner(
@@ -1251,10 +1277,13 @@ class _HomeContentState extends ConsumerState<_HomeContent> {
                     ),
                 attentionKind: migrationAttention?.kind,
                 actionNeededCount: migrationAttention?.count ?? 0,
-                remainingText: _mobileIronwoodRemainingAmountText(
-                  sync,
-                  privacyModeEnabled: privacyModeEnabled,
-                ),
+                startLabel: poolMigrationCtas.isEmpty || remainingText == null
+                    ? null
+                    : context.l10n.poolMigrationBannerTitle(
+                        '$remainingText ZEC', // l10n-ignore: amount format
+                        'Orchard', // l10n-ignore: product name
+                      ),
+                remainingText: remainingText,
                 onTap: () {
                   final target = migrationRequired
                       ? '/migration/intro'
@@ -2365,7 +2394,7 @@ class _MobileTransparentBalanceStrip extends StatelessWidget {
     final colors = context.colors;
     final hint = balanceHint;
     final displayedBalance = hideAmountIfPrivacyMode(
-      '$balanceText $kZcashDefaultCurrencyTicker',
+      balanceText,
       privacyModeEnabled: privacyModeEnabled,
     );
     final balanceLabel = Text(

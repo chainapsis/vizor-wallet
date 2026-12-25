@@ -104,6 +104,10 @@ enum SendFlowKind {
   /// Quantum-Safe address that starts and ends on the storage page.
   quantumSafeMoveIn,
   quantumSafeMoveOut,
+
+  /// One transaction of a move out of a closing pool. It has no recipient and
+  /// its own screens, which run it through [runSendBroadcast].
+  poolMigration,
 }
 
 /// Only show a source on Vault sends and explicit moves between balances.
@@ -123,7 +127,9 @@ String? reviewFundingSource(
 
 /// Where a send flow returns when it ends; ordinary sends go Home.
 String sendFlowExitLocation(SendFlowKind kind) => switch (kind) {
-  SendFlowKind.send || SendFlowKind.consolidation => '/home',
+  SendFlowKind.send ||
+  SendFlowKind.consolidation ||
+  SendFlowKind.poolMigration => '/home',
   SendFlowKind.donation => '/settings',
   SendFlowKind.quantumSafeMoveIn ||
   SendFlowKind.quantumSafeMoveOut => '/settings/quantum-safe-storage',
@@ -618,6 +624,11 @@ Future<SendReviewArgs> proposeSendTransferWith({
     ).pool,
     SendFlowKind.quantumSafeMoveIn ||
     SendFlowKind.quantumSafeMoveOut => fundingPool,
+    SendFlowKind.poolMigration => throw ArgumentError.value(
+      flowKind,
+      'flowKind',
+      'PoolMigrationService proposes these',
+    ),
   };
   final transactionAddress = target.transactionAddress;
   final proposal = await syncNotifier.runWithAuthoritativeSpendable(
@@ -954,6 +965,7 @@ class SendBroadcastOutcome {
     this.errorHold,
     this.canRetryBroadcast = false,
     this.activityTxid,
+    this.frozenPool,
   });
 
   final SendBroadcastPhase phase;
@@ -982,6 +994,10 @@ class SendBroadcastOutcome {
   /// that pays the recipient.
   final String? activityTxid;
   final String? statusMessage;
+
+  /// The pool a node refused the transaction for touching because it is
+  /// frozen. The transaction is saved and holds its inputs until it expires.
+  final String? frozenPool;
   final String? error;
 
   /// The upgrade hold [error] explains, so screens need not compare its text.
@@ -1313,6 +1329,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     String? paymentTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
+    String? frozenPool;
     // A Ledger reviews and signs a Quantum-Safe payment inside Rust, so it
     // arrives here without a hardware payload and runs like a software send.
     ledgerBonsai =
@@ -1708,6 +1725,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           ? null
           : _broadcastStatusMessage(l10n, result);
       broadcastMessageForFallback = result.message;
+      frozenPool = result.frozenPool;
     }
 
     final canReadProviders =
@@ -1716,6 +1734,8 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         ledger == null &&
         !broadcastComplete &&
         !broadcastExpired &&
+        // A freeze is the network's answer, not a fault of this server.
+        frozenPool == null &&
         broadcastMessageForFallback != null) {
       final switched = await ref
           .read(rpcEndpointFailoverProvider.notifier)
@@ -1798,6 +1818,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
           ? _firstTxid(txids)
           : paymentTxid,
       statusMessage: pendingStatusMessage,
+      frozenPool: frozenPool,
       error: broadcastExpired
           ? expiredHold?.message(l10n) ?? l10n.sendBroadcastHardwareExpired
           : null,

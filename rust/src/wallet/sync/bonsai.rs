@@ -53,6 +53,49 @@ fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Read both stores in one snapshot so moving a device key into the SDK cannot
+/// look like an empty account. Even spent or unscanned keys require discovery.
+#[cfg(feature = "bonsai-hardware")]
+pub(crate) fn has_receive_key(path: &str, id: AccountUuid) -> Result<bool, String> {
+    let mut conn = open_readonly_conn(path)?;
+    let tx = conn.transaction().map_err(error)?;
+    let uuid = id.expose_uuid();
+    let source: Option<String> = tx
+        .query_row(
+            "SELECT key_source FROM accounts WHERE uuid=?1",
+            [uuid],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(error)?
+        .flatten();
+    match keys::HardwareSignerKind::from_key_source(source.as_deref()) {
+        Some(keys::HardwareSignerKind::Ledger) => ledger::has_imported_receive_key(&tx, id),
+        Some(keys::HardwareSignerKind::Keystone) => {
+            let provisioned: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pq_transparent_keys k JOIN accounts a ON a.id=k.account_id
+                 WHERE a.uuid=?1 AND k.scope=0)",
+                [uuid],
+                |r| r.get(0),
+            ).map_err(error)?;
+            if provisioned
+                || !tx
+                    .table_exists(None, "ext_vizor_bonsai_device_keys")
+                    .map_err(error)?
+            {
+                return Ok(provisioned);
+            }
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ext_vizor_bonsai_device_keys WHERE account_uuid=?1)",
+                [uuid],
+                |r| r.get(0),
+            )
+            .map_err(error)
+        }
+        None => Ok(false),
+    }
+}
+
 /// Sync can also start from the key saved at import, before the SDK has a chain tip.
 pub(crate) fn has_pq_keys(
     conn: &rusqlite::Connection,
@@ -557,7 +600,7 @@ pub(crate) fn should_route(
         return Ok(false);
     }
     let b = transactions::get_wallet_balance(path, network, uuid)?;
-    Ok(b.sapling + b.orchard + b.ironwood == 0)
+    Ok(b.orchard + b.ironwood == 0)
 }
 
 /// Runs Quantum-Safe discovery for account `uuid` over `client`, connected to
@@ -2238,6 +2281,7 @@ async fn execute_in_context(
             message: Some(e),
             notices: vec![],
             broadcast_failure_kind: Some("unknown".into()),
+            frozen_pool: None,
         });
     }
     // Recheck session/account after signing and before the first network submission.
@@ -2296,6 +2340,10 @@ async fn execute_in_context(
         .into(),
         broadcasted_count,
         total_count,
+        frozen_pool: message
+            .as_deref()
+            .and_then(super::broadcast::frozen_pool)
+            .map(str::to_owned),
         message,
         notices: vec![],
         broadcast_failure_kind: failure_kind.map(str::to_owned),

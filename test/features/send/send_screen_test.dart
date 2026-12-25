@@ -2082,6 +2082,30 @@ void main() {
     );
   });
 
+  for (final closed in [false, true]) {
+    testWidgets('a Sapling address with the pool closed: $closed', (
+      tester,
+    ) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(_sendHarness(postQuantumActive: closed));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        _editableIn('send_address_field'),
+        _saplingAddress,
+      );
+      await tester.enterText(_editableIn('send_amount_field'), '0.5');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(testL10n.sendRecipientSaplingClosed),
+        closed ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('send_review_button')));
+      await tester.pumpAndSettle();
+      expect(rustApi.proposeSendCalls, closed ? 0 : 1);
+    });
+  }
+
   testWidgets('a malformed address keeps the plain invalid copy', (
     tester,
   ) async {
@@ -3039,6 +3063,13 @@ class _RustApiFake implements RustLibApi {
         wrongNetwork: false,
       );
     }
+    if (address == _saplingAddress) {
+      return const AddressValidationResult(
+        isValid: true,
+        addressType: 'sapling',
+        wrongNetwork: false,
+      );
+    }
     if (address == 'pq-test') {
       return const AddressValidationResult(
         isValid: true,
@@ -3148,6 +3179,7 @@ const _texAddress = 'tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte';
 const _otherNetworkAddress =
     'utest1testnetshieldedaddress0000000000000000000000000000000000000000000';
 const _malformedAddress = 'not-an-address';
+const _saplingAddress = 'zs1saplingaddress';
 
 PaymentRequestPrecheck _readyPrecheck() => PaymentRequestPrecheck(
   readNetworkName: () => kZcashDefaultNetworkName,

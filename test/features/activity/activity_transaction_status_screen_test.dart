@@ -1171,34 +1171,40 @@ void main() {
     });
   }
 
-  testWidgets('renders the Orchard to Ironwood migration receipt', (
-    tester,
-  ) async {
-    await _pumpScreen(
+  for (final (source, balance) in [
+    ('orchard', 'Orchard balance'),
+    ('sapling', 'Sapling balance'),
+  ]) {
+    testWidgets('renders the $source to Ironwood migration receipt', (
       tester,
-      args: ActivityTransactionStatusArgs(
-        txidHex: _txidHex,
-        txKind: 'migration',
-        initialTransaction: _transaction(
+    ) async {
+      await _pumpScreen(
+        tester,
+        args: ActivityTransactionStatusArgs(
+          txidHex: _txidHex,
           txKind: 'migration',
-          fee: BigInt.from(105000),
+          initialTransaction: _transaction(
+            txKind: 'migration',
+            migrationSourcePool: source,
+            fee: BigInt.from(105000),
+          ),
+          initialDetail: _detail(txKind: 'migration'),
         ),
-        initialDetail: _detail(txKind: 'migration'),
-      ),
-    );
+      );
 
-    expect(find.byType(ReceivedReceiptView), findsNothing);
-    expect(find.byType(SendStatusContentView), findsNothing);
-    expect(find.byType(ShieldedReceiptView), findsNothing);
-    expect(find.text('Migrated to Ironwood'), findsOneWidget);
-    expect(find.text('Amount migrated'), findsOneWidget);
-    expect(find.text('From'), findsOneWidget);
-    expect(find.text('Orchard balance'), findsOneWidget);
-    expect(find.text('To'), findsOneWidget);
-    expect(find.text('Ironwood balance'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('0.00105 ZEC'), findsOneWidget);
-  });
+      expect(find.byType(ReceivedReceiptView), findsNothing);
+      expect(find.byType(SendStatusContentView), findsNothing);
+      expect(find.byType(ShieldedReceiptView), findsNothing);
+      expect(find.text('Migrated to Ironwood'), findsOneWidget);
+      expect(find.text('Amount migrated'), findsOneWidget);
+      expect(find.text('From'), findsOneWidget);
+      expect(find.text(balance), findsOneWidget);
+      expect(find.text('To'), findsOneWidget);
+      expect(find.text('Ironwood balance'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('0.00105 ZEC'), findsOneWidget);
+    });
+  }
 
   testWidgets('renders a minimal fallback receipt for an unknown tx kind', (
     tester,
@@ -1771,6 +1777,7 @@ rust_sync.TransactionInfo _transaction({
   int accountBalanceDelta = 0,
   String displayPool = 'shielded',
   String? activityPool,
+  String? migrationSourcePool,
 }) {
   return rust_sync.TransactionInfo(
     txidHex: txidHex,
@@ -1789,6 +1796,7 @@ rust_sync.TransactionInfo _transaction({
     displayAmount: displayAmount ?? BigInt.from(12000000000),
     displayPool: displayPool,
     activityPool: activityPool,
+    migrationSourcePool: migrationSourcePool,
     createdTime: _blockTime,
   );
 }

@@ -14,6 +14,7 @@ import 'api/ledger.dart';
 import 'api/network_privacy.dart';
 import 'api/one_time_ivk.dart';
 import 'api/pir_config.dart';
+import 'api/pool_migration.dart';
 import 'api/secret.dart';
 import 'api/simple.dart';
 import 'api/sync.dart';
@@ -925,6 +926,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_list_pir_snapshot_endpoint_diagnostic_view(dynamic raw);
 
   @protected
+  List<PoolMigrationBatch> dco_decode_list_pool_migration_batch(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
 
   @protected
@@ -1342,6 +1346,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirSnapshotEndpointStatusView dco_decode_pir_snapshot_endpoint_status_view(
+    dynamic raw,
+  );
+
+  @protected
+  PoolMigrationBatch dco_decode_pool_migration_batch(dynamic raw);
+
+  @protected
+  PoolMigrationBatchProposal dco_decode_pool_migration_batch_proposal(
     dynamic raw,
   );
 
@@ -2790,6 +2802,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PoolMigrationBatch> sse_decode_list_pool_migration_batch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
 
   @protected
@@ -3311,6 +3328,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PirSnapshotEndpointStatusView sse_decode_pir_snapshot_endpoint_status_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PoolMigrationBatch sse_decode_pool_migration_batch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PoolMigrationBatchProposal sse_decode_pool_migration_batch_proposal(
     SseDeserializer deserializer,
   );
 
@@ -5102,6 +5129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_pool_migration_batch(
+    List<PoolMigrationBatch> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_loose(
     List<int> self,
     SseSerializer serializer,
@@ -5716,6 +5749,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pir_snapshot_endpoint_status_view(
     PirSnapshotEndpointStatusView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pool_migration_batch(
+    PoolMigrationBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_pool_migration_batch_proposal(
+    PoolMigrationBatchProposal self,
     SseSerializer serializer,
   );
 

@@ -931,6 +931,8 @@ pub enum TransparentStopReason {
     /// turning them off did not finish. Turning them off again restores public
     /// lookups.
     OptOutUnfinished,
+    /// The selected private query server could not provide compatible history.
+    IncompatibleServer,
 }
 
 /// Display-only totals from one validated ordinary and PQ read. Empty amounts
@@ -949,6 +951,14 @@ pub struct VaultHomeBalance {
 pub enum PaymentCheck {
     Checking,
     Failed,
+    /// Swap filters are current with a slightly trailing publication.
+    /// Keep refreshing the balance without showing a payment check.
+    FilterLag,
+    /// The last successful filter check covered the preceding scan.
+    /// A new check is needed before settling this block.
+    FilterRefresh,
+    /// No pending lookup. Retry the verified publication gap even at an unchanged tip.
+    FilterBehind,
 }
 
 pub struct WalletBalance {
@@ -989,11 +999,13 @@ pub struct WalletBalance {
     pub value_pending_spendability: u64,
     /// Notes at or below the ZIP-317 marginal fee, excluded from normal spendability.
     pub uneconomic_value: u64,
-    /// Sum of spendable shielded balances. Use this for "available to send".
+    /// Sum of the shielded balances an ordinary send can spend. Use this for
+    /// "available to send".
     pub spendable: u64,
-    /// Sum of owner-locked balances across all pools.
+    /// Sum of owner-locked balances. Like `spendable` and `total`, without
+    /// Sapling, which only a pool migration spends and shows.
     pub locked: u64,
-    /// Sum of spendable + locked + pending balances across all pools.
+    /// Sum of spendable + locked + pending balances, transparent included.
     pub total: u64,
     /// The pending value that waits only on confirmations, by pool and
     /// transaction, read in the same snapshot as the amounts above. Empty
@@ -1298,15 +1310,16 @@ pub fn get_balance(
             }
             wallet_sync::TransparentStopReason::Withdrawn => TransparentStopReason::Withdrawn,
             wallet_sync::TransparentStopReason::Stalled => TransparentStopReason::Stalled,
+            wallet_sync::TransparentStopReason::IncompatibleServer => {
+                TransparentStopReason::IncompatibleServer
+            }
             wallet_sync::TransparentStopReason::OptOutUnfinished => {
                 TransparentStopReason::OptOutUnfinished
             }
         });
-        let spendable = b.sapling + b.orchard + b.ironwood;
-        let total_spendable = b.transparent + b.sapling + b.orchard + b.ironwood;
-        let locked = b.transparent_locked + b.sapling_locked + b.orchard_locked + b.ironwood_locked;
-        let pending =
-            b.transparent_pending + b.sapling_pending + b.orchard_pending + b.ironwood_pending;
+        let spendable = b.orchard + b.ironwood;
+        let locked = b.transparent_locked + b.orchard_locked + b.ironwood_locked;
+        let pending = b.transparent_pending + b.orchard_pending + b.ironwood_pending;
         Ok(WalletBalance {
             transparent_check: if b.transparent_stop.is_some()
                 || pending_spendable.transparent_failed
@@ -1324,7 +1337,12 @@ pub fn get_balance(
             } else if pending_spendable.swap_checking {
                 Some(PaymentCheck::Checking)
             } else {
-                None
+                use crate::wallet::sync_engine::payment_checks::FilterStatus;
+                pending_spendable.swap_filter.map(|status| match status {
+                    FilterStatus::Trailing => PaymentCheck::FilterLag,
+                    FilterStatus::Refreshing => PaymentCheck::FilterRefresh,
+                    FilterStatus::Behind => PaymentCheck::FilterBehind,
+                })
             },
             vault_home,
             quantum_safe_total: quantum.map(|v: (u64, u64)| v.0),
@@ -1351,7 +1369,7 @@ pub fn get_balance(
             uneconomic_value: b.uneconomic_value,
             spendable,
             locked,
-            total: total_spendable + locked + pending,
+            total: b.transparent + spendable + locked + pending,
             pending_spendable_tip_height: pending_spendable.tip_height,
             pending_spendable: pending_spendable
                 .entries
@@ -1442,6 +1460,9 @@ pub struct ExecuteProposalResult {
     pub notices: Vec<BroadcastNotice>,
     /// Server rejection is distinct from a missing response, but is not finality.
     pub broadcast_failure_kind: Option<String>,
+    /// The pool the server's node refused the transaction for touching
+    /// because it is frozen: "sapling", "orchard" or "ironwood".
+    pub frozen_pool: Option<String>,
 }
 
 /// One sentence of a broadcast result's English `message`. The result's
@@ -2438,6 +2459,7 @@ pub fn execute_proposal(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
 }
@@ -2480,6 +2502,7 @@ pub fn execute_proposal_with_macos_stored_mnemonic(
             message: r.message,
             notices: api_broadcast_notices(r.notices),
             broadcast_failure_kind: r.broadcast_failure_kind,
+            frozen_pool: r.frozen_pool,
         })
     })
 }
@@ -3972,6 +3995,8 @@ pub struct TransactionInfo {
     /// Exact output pool for ordinary Activity labels. The legacy display pool
     /// remains available for Gift Cards; shielding and migration leave this unset.
     pub activity_pool: Option<String>,
+    /// The pool a `migration` moved funds out of: "orchard" or "sapling".
+    pub migration_source_pool: Option<String>,
     /// Hidden TEX funding step matched by the existing history classifier.
     pub funding_parent_txid: Option<String>,
     /// Zero means unmined; absent means no matched funding dependency.
@@ -4244,6 +4269,7 @@ fn api_transaction_info(t: wallet_sync::TransactionInfo) -> TransactionInfo {
         display_amount: t.display_amount,
         display_pool: t.display_pool,
         activity_pool: t.activity_pool,
+        migration_source_pool: t.migration_source_pool,
         funding_parent_txid: t.funding_parent_txid,
         funding_parent_mined_height: t.funding_parent_mined_height,
         funding_parent_expired: t.funding_parent_expired,
@@ -5150,6 +5176,7 @@ pub fn bonsai_keystone_finish(
                 message: r.message,
                 notices: api_broadcast_notices(r.notices),
                 broadcast_failure_kind: r.broadcast_failure_kind,
+                frozen_pool: r.frozen_pool,
             })
         }
         #[cfg(not(feature = "bonsai-hardware"))]

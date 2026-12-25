@@ -1,4 +1,5 @@
 import 'package:zcash_wallet/src/providers/post_quantum_activation_provider.dart';
+import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,6 +30,7 @@ import 'package:zcash_wallet/src/features/settings/screens/settings_screen.dart'
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signed_operation_service.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/migration/screens/ironwood_migration_flow_screen.dart';
 import 'package:zcash_wallet/src/features/pay/screens/pay_screen.dart';
@@ -519,6 +521,31 @@ void main() {
     );
   });
 
+  testWidgets('a wallet with funds only in Sapling is not a new one', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _appHarness(
+        '/home',
+        syncState: SyncState(
+          accountUuid: 'account-1',
+          hasAccountScopedData: true,
+          saplingBalance: BigInt.from(300000000),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('home_desktop_send_button')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home_desktop_receive_first_button')),
+      findsNothing,
+    );
+  });
+
   testWidgets('Send on a vault-only wallet opens the vault Send', (
     tester,
   ) async {
@@ -546,22 +573,20 @@ void main() {
     expect(extra, isNull);
   });
 
-  testWidgets('Send after migration with Sapling and vault funds opens the '
-      'ordinary Send', (tester) async {
+  testWidgets('Send with only Sapling and vault funds opens the vault Send', (
+    tester,
+  ) async {
     final extra = await _sendExtraFromHome(
       tester,
       SyncState(
         accountUuid: 'account-1',
         hasAccountScopedData: true,
         saplingBalance: BigInt.from(100000000),
-        spendableBalance: BigInt.from(100000000),
-        totalBalance: BigInt.from(100000000),
         quantumSafeSnapshot: _vaultOnlySyncState.quantumSafeSnapshot,
       ),
-      balancePresentation: IronwoodHomeBalancePresentationMode.ironwoodOnly,
     );
 
-    expect(extra, isNull);
+    expect((extra! as SendPrefillArgs).fromVault, isTrue);
   });
 
   testWidgets('home desktop send action opens send screen', (tester) async {
@@ -697,6 +722,67 @@ void main() {
 
     expect(find.byType(ReceiveScreen), findsOneWidget);
   });
+
+  for (final leavesOrchard in [false, true]) {
+    testWidgets('home desktop opens a move out of Sapling under the card'
+        '${leavesOrchard ? ', with the one out of Orchard inside' : ''}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _appHarness(
+          '/home',
+          ironwoodHomeMigrationCtaState: leavesOrchard
+              ? const IronwoodHomeMigrationCtaState.start(
+                  network: 'main',
+                  accountUuid: 'account-1',
+                )
+              : const IronwoodHomeMigrationCtaState.hidden(),
+          syncState: SyncState(
+            accountUuid: 'account-1',
+            hasAccountScopedData: true,
+            orchardBalance: BigInt.from(14_312_000_000),
+            spendableBalance: BigInt.from(14_312_000_000),
+            totalBalance: BigInt.from(14_312_000_000),
+          ),
+          overrides: [
+            poolMigrationOfferProvider(
+              poolMigrationTestCrossing,
+            ).overrideWithValue(
+              PoolMigrationOffer.of(poolMigrationTestPlan([300004000])),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final orchard = find.byKey(
+        const ValueKey('home_desktop_ironwood_migration_cta_button'),
+      );
+      final sapling = find.byKey(
+        const ValueKey('pool_migration_banner_sapling_to_ironwood'),
+      );
+      expect(orchard, leavesOrchard ? findsOneWidget : findsNothing);
+      expect(find.text('Migrate 3.00004 ZEC from Sapling'), findsOneWidget);
+      expect(tester.getSize(sapling), const Size(396, 52));
+      if (leavesOrchard) {
+        expect(tester.getSize(orchard), const Size(364, 52));
+        expect(
+          tester.getTopLeft(orchard).dy,
+          lessThan(tester.getTopLeft(sapling).dy),
+        );
+        expect(find.text('Migrate 143.12 ZEC from Orchard'), findsOneWidget);
+      }
+      for (final action in ['send', 'receive', 'pay']) {
+        expect(
+          find.byKey(ValueKey('home_desktop_${action}_button')),
+          findsOneWidget,
+        );
+      }
+
+      await tester.tap(sapling);
+      await _pumpUntilPresent(tester, find.byType(PoolMigrationIntroScreen));
+    });
+  }
 
   testWidgets(
     'home desktop enables wallet actions but keeps shielding disabled while migration is required',
@@ -1365,7 +1451,11 @@ void main() {
 
   group('the private check notice speaks only for the rows Home shows', () {
     // Seven receives, newest last; Home shows the newest five.
-    Future<void> pumpWith(WidgetTester tester, Set<int> waiting) async {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<int> waiting, {
+      rust_sync.TransparentStopReason? stop,
+    }) async {
       await tester.pumpWidget(
         _appHarness(
           '/home',
@@ -1374,6 +1464,10 @@ void main() {
           syncState: SyncState(
             accountUuid: 'account-1',
             hasAccountScopedData: true,
+            transparentAuthority: stop == null
+                ? rust_sync.TransparentBalanceAuthority.current
+                : rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: stop,
             recentTransactions: [
               for (var i = 0; i < 7; i++)
                 _receivedZecTx(
@@ -1388,6 +1482,27 @@ void main() {
       );
       await _pumpUntilPresent(tester, find.text('Received'));
     }
+
+    testWidgets(
+      'an incompatible server replaces checking with recovery guidance',
+      (tester) async {
+        await pumpWith(tester, {
+          5,
+          6,
+        }, stop: rust_sync.TransparentStopReason.incompatibleServer);
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(find.text('Transparent: Recovery stopped'), findsOneWidget);
+        final hint = tester.widget<AppTooltip>(
+          find.byKey(const ValueKey('home_transparent_balance_hint')),
+        );
+        expect(hint.message, testL10n.homeTransparentStopIncompatibleServer);
+      },
+    );
 
     testWidgets('waiting rows below the cut show no notice', (tester) async {
       await pumpWith(tester, {0, 1});
@@ -2471,11 +2586,7 @@ class _EmptyLedgerSignedOperationService
 }
 
 /// Taps Home's Send for a quantum-safe account and returns the `/send` extra.
-Future<Object?> _sendExtraFromHome(
-  WidgetTester tester,
-  SyncState sync, {
-  IronwoodHomeBalancePresentationMode? balancePresentation,
-}) async {
+Future<Object?> _sendExtraFromHome(WidgetTester tester, SyncState sync) async {
   Object? extra;
   final router = GoRouter(
     initialLocation: '/home',
@@ -2492,13 +2603,7 @@ Future<Object?> _sendExtraFromHome(
   );
   addTearDown(router.dispose);
   await tester.pumpWidget(
-    _appHarness(
-      '/home',
-      router: router,
-      syncState: sync,
-      quantumSafe: true,
-      ironwoodHomeBalancePresentationMode: balancePresentation,
-    ),
+    _appHarness('/home', router: router, syncState: sync, quantumSafe: true),
   );
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('home_desktop_send_button')));

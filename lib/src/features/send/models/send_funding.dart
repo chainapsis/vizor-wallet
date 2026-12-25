@@ -20,12 +20,19 @@ enum SendFunding {
       ? ironwood
       : shielded;
 
+  /// [saplingClosed] is whether NU8 is active: from then on only Sapling notes
+  /// can pay a Sapling address, and no send spends those.
   PaymentRequestCheckIssue? recipientIssue({
     required String addressType,
     required bool vaultUnsupported,
     required bool available,
+    required bool saplingClosed,
   }) {
-    if (this == shielded) return null;
+    if (this == shielded) {
+      return saplingClosed && addressType == 'sapling'
+          ? PaymentRequestCheckIssue.saplingClosed
+          : null;
+    }
     if (!available) return PaymentRequestCheckIssue.postQuantumUnavailable;
     if (this == vault && (vaultUnsupported || addressType == 'sapling')) {
       return PaymentRequestCheckIssue.vaultUnsupported;

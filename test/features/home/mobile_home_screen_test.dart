@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../../support/pool_migration_harness.dart';
 import '../../support/home_initialization_checks.dart';
 import '../../support/home_keystone_address_checks.dart';
 import 'package:zcash_wallet/src/features/keystone/widgets/keystone_bonsai_keys_dialog.dart';
@@ -45,6 +46,7 @@ import 'package:zcash_wallet/src/features/activity/widgets/activity_feed.dart';
 import 'package:zcash_wallet/src/features/activity/screens/mobile/mobile_transaction_status_screen.dart';
 import 'package:zcash_wallet/src/features/migration/models/mobile_ironwood_migration_attention_state.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_announcement_provider.dart';
+import 'package:zcash_wallet/src/features/migration/providers/pool_migration_provider.dart';
 import 'package:zcash_wallet/src/features/migration/providers/ironwood_migration_coordinator_provider.dart';
 import 'package:zcash_wallet/src/features/swap/models/swap_models.dart';
 import 'package:zcash_wallet/src/features/swap/providers/swap_activity_store.dart';
@@ -363,6 +365,10 @@ Widget _app(
       GoRoute(
         path: '/migration/intro',
         builder: (_, _) => const Text('migration intro route'),
+      ),
+      GoRoute(
+        path: poolMigrationTestCrossing.introRoute,
+        builder: (_, _) => const Text('sapling intro route'),
       ),
       GoRoute(
         path: '/migration/complete',
@@ -979,6 +985,35 @@ void main() {
       expect(store.reads, 1);
     },
   );
+
+  testWidgets('a wallet with funds only in Sapling is not a new one', (
+    tester,
+  ) async {
+    // A refused move holds the notes, so no balance counts them for a while.
+    for (final (sapling, held) in [(0, 0), (300000000, 0), (0, 300000000)]) {
+      await tester.pumpWidget(
+        _app(
+          _syncedState().copyWith(saplingBalance: BigInt.from(sapling)),
+          showVoting: false,
+          overrides: [
+            poolMigrationOfferProvider(
+              poolMigrationTestCrossing,
+            ).overrideWithValue(
+              held == 0
+                  ? null
+                  : PoolMigrationOffer(amount: BigInt.from(held), plan: null),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('mobile_home_send')),
+        sapling + held == 0 ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
 
   testWidgets('hides the voting card when no actionable rounds are cached', (
     tester,
@@ -1781,6 +1816,42 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('3 ZEC', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('opens the move out of Sapling, next to the one out of Orchard', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      _app(
+        _syncedState(orchardBalance: BigInt.from(211200000)),
+        migrationCta: IronwoodHomeMigrationCtaState.start(
+          network: 'main',
+          accountUuid: 'account-1',
+        ),
+        overrides: [
+          poolMigrationOfferProvider(
+            poolMigrationTestCrossing,
+          ).overrideWithValue(
+            PoolMigrationOffer.of(poolMigrationTestPlan([300004000])),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final sapling = find.text('Migrate 3.00004 ZEC from Sapling');
+    expect(
+      tester.getTopLeft(sapling).dy,
+      lessThan(
+        tester.getTopLeft(find.text('Migrate 2.112 ZEC from Orchard')).dy,
+      ),
+    );
+    await tester.ensureVisible(sapling);
+    await tester.tap(sapling);
+    await tester.pumpAndSettle();
+    expect(find.text('sapling intro route'), findsOneWidget);
   });
 
   testWidgets('shows the Ironwood home card state without hiding actions', (
@@ -3646,12 +3717,20 @@ void main() {
 
   group('the private check notice speaks only for the rows Home shows', () {
     // Twelve receives, newest first; Home shows the newest ten.
-    Future<void> pumpWith(WidgetTester tester, Set<int> waiting) async {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<int> waiting, {
+      rust_sync.TransparentStopReason? stop,
+    }) async {
       await tester.binding.setSurfaceSize(const Size(800, 1400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         _app(
           _syncedState(orchardBalance: BigInt.from(100000000)).copyWith(
+            transparentAuthority: stop == null
+                ? rust_sync.TransparentBalanceAuthority.current
+                : rust_sync.TransparentBalanceAuthority.stopped,
+            transparentStop: stop,
             recentTransactions: [
               for (var i = 1; i <= 12; i++)
                 _tx(i, provisional: waiting.contains(i)),
@@ -3664,6 +3743,27 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
     }
+
+    testWidgets(
+      'an incompatible server replaces checking with recovery guidance',
+      (tester) async {
+        await pumpWith(tester, {
+          11,
+          12,
+        }, stop: rust_sync.TransparentStopReason.incompatibleServer);
+        expect(find.text(testL10n.activityPrivateCheckNotice), findsNothing);
+        expect(find.text(testL10n.activityRowCheckingPrivately), findsNothing);
+        expect(
+          find.text(testL10n.homeTransparentStopIncompatibleServer),
+          findsOneWidget,
+        );
+        expect(find.text('Transparent: Recovery stopped'), findsOneWidget);
+        final hint = tester.widget<AppTooltip>(
+          find.byKey(const ValueKey('mobile_home_transparent_balance_hint')),
+        );
+        expect(hint.message, testL10n.homeTransparentStopIncompatibleServer);
+      },
+    );
 
     testWidgets('waiting rows below the cut show no notice', (tester) async {
       await pumpWith(tester, {1, 2});

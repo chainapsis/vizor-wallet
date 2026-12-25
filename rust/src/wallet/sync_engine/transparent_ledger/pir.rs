@@ -341,15 +341,30 @@ impl WriteGate for SettlementGate<'_> {
     }
 }
 
-/// Logs a failed pass by variant and reports it: an outage of the service,
-/// which no other account's pass would avoid, as unavailable, anything else
-/// as failed.
+/// Adapter details may contain private wallet data. Log only the variant.
 fn fail(failure: Option<PassFailure>) -> SourceError {
     let name = failure.as_ref().map_or("unknown", PassFailure::name);
     log::warn!("transparent PIR: pass failed ({name})");
     match failure {
-        Some(PassFailure::Pass(PassError::Outage)) => SourceError::Unavailable,
+        Some(PassFailure::Pass(error)) => error.into(),
         _ => SourceError::Failed,
+    }
+}
+
+impl From<PassError> for SourceError {
+    fn from(error: PassError) -> Self {
+        match error {
+            PassError::Outage => Self::Unavailable,
+            // Replace these exact rc.14 preflight messages with a typed PassError
+            // variant once zakura-pir-client exposes one.
+            PassError::Invalid(message) => match message.as_str() {
+                "NU8 transparent history requires v13"
+                | "service serves an unsupported shard schema"
+                | "parent filter sources are not supported" => Self::IncompatibleServer,
+                _ => Self::Invalid,
+            },
+            PassError::Failure(_) | PassError::PublicationChanged => Self::Failed,
+        }
     }
 }
 
@@ -623,7 +638,11 @@ pub(crate) mod test_transport {
         set_origin(db_path, None, observer)
     }
 
-    fn set_origin(db_path: &str, origin: Option<String>, observer: RequestObserver) -> SeamGuard {
+    pub(in crate::wallet::sync_engine::transparent_ledger) fn set_origin(
+        db_path: &str,
+        origin: Option<String>,
+        observer: RequestObserver,
+    ) -> SeamGuard {
         let seam = Seam {
             observer,
             origin,

@@ -86,8 +86,7 @@ final _fundingWaitProvider = Provider.autoDispose
         availableNow: available,
         pending: waiting.pending.wherePool(
           (pool) => switch (funding) {
-            SendFunding.shielded =>
-              pool == 'sapling' || pool == 'orchard' || pool == 'ironwood',
+            SendFunding.shielded => pool == 'orchard' || pool == 'ironwood',
             SendFunding.ironwood => pool == 'ironwood',
             SendFunding.vault => pool == 'quantum_safe',
           },

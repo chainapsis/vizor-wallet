@@ -550,6 +550,9 @@ pub struct ExecuteProposalResult {
     pub notices: Vec<BroadcastNotice>,
     /// Server rejection is distinct from a missing response, but is not finality.
     pub broadcast_failure_kind: Option<String>,
+    /// The pool the server's node refused the transaction for touching
+    /// because it is frozen: "sapling", "orchard" or "ironwood".
+    pub frozen_pool: Option<String>,
 }
 
 pub struct IronwoodMigrationResult {
@@ -5100,17 +5103,15 @@ fn select_send_proposal(
     Ok(result)
 }
 
+/// Never Sapling: the pool is closing, so its notes leave only through
+/// [`super::pool_migration`], and no shown balance counts them.
 pub(super) fn ordinary_send_spend_pools(
     orchard_reserved_for_migration: bool,
 ) -> Vec<ShieldedPool> {
     if orchard_reserved_for_migration {
         vec![ShieldedPool::Ironwood]
     } else {
-        vec![
-            ShieldedPool::Sapling,
-            ShieldedPool::Orchard,
-            ShieldedPool::Ironwood,
-        ]
+        vec![ShieldedPool::Orchard, ShieldedPool::Ironwood]
     }
 }
 
@@ -7749,6 +7750,10 @@ impl CreatedBroadcastResult {
     const PENDING_BROADCAST: &'static str = "pending_broadcast";
     const PARTIAL_BROADCAST: &'static str = "partial_broadcast";
     pub(super) fn into_execute_result(self) -> ExecuteProposalResult {
+        let frozen_pool = self
+            .message
+            .as_deref()
+            .and_then(super::broadcast::frozen_pool);
         let failure_kind = self
             .broadcast_failure_kind
             .or_else(|| (self.status != Self::BROADCASTED).then_some("unknown"));
@@ -7760,6 +7765,7 @@ impl CreatedBroadcastResult {
             message: self.message,
             notices: self.notices,
             broadcast_failure_kind: failure_kind.map(str::to_owned),
+            frozen_pool: frozen_pool.map(str::to_owned),
         }
     }
 
