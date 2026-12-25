@@ -96,7 +96,7 @@ pub(super) const MAX_QUERIES: u64 = 256;
 /// Private bytes, setup included, one pass may receive.
 pub(super) const MAX_PRIVATE_BYTES: u64 = 96 << 20;
 /// Bytes one successful response may carry.
-pub(super) const MAX_RESPONSE_BYTES: usize = 8 << 20;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 8 << 20;
 
 /// How long account deletion waits for a companion another pass holds.
 pub(crate) const REMOVE_WAIT: Duration = Duration::from_secs(5);

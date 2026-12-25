@@ -87,7 +87,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => -942282120;
+  int get rustContentHash => 1993784688;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2034,7 +2034,7 @@ abstract class RustLibApi extends BaseApi {
 
   bool crateApiWalletWalletExists({required String dbPath});
 
-  List<String> crateApiPirConfigWalletPirProbeUrls({required String baseUrl});
+  List<ApiPirProbe> crateApiPirConfigWalletPirProbes({required String baseUrl});
 
   String crateApiPirConfigWalletPirServerPingUrl({required String baseUrl});
 
@@ -15159,7 +15159,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "wallet_exists", argNames: ["dbPath"]);
 
   @override
-  List<String> crateApiPirConfigWalletPirProbeUrls({required String baseUrl}) {
+  List<ApiPirProbe> crateApiPirConfigWalletPirProbes({
+    required String baseUrl,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
@@ -15172,19 +15174,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_String,
+          decodeSuccessData: sse_decode_list_api_pir_probe,
           decodeErrorData: sse_decode_String,
         ),
-        constMeta: kCrateApiPirConfigWalletPirProbeUrlsConstMeta,
+        constMeta: kCrateApiPirConfigWalletPirProbesConstMeta,
         argValues: [baseUrl],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiPirConfigWalletPirProbeUrlsConstMeta =>
+  TaskConstMeta get kCrateApiPirConfigWalletPirProbesConstMeta =>
       const TaskConstMeta(
-        debugName: "wallet_pir_probe_urls",
+        debugName: "wallet_pir_probes",
         argNames: ["baseUrl"],
       );
 
@@ -15912,6 +15914,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       statusHeight: dco_decode_u_32(arr[2]),
       receiverHeight: dco_decode_u_32(arr[3]),
       transparentHeight: dco_decode_u_32(arr[4]),
+    );
+  }
+
+  @protected
+  ApiPirProbe dco_decode_api_pir_probe(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return ApiPirProbe(
+      url: dco_decode_String(arr[0]),
+      maxBodyBytes: dco_decode_u_32(arr[1]),
     );
   }
 
@@ -17699,6 +17713,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return (raw as List<dynamic>)
         .map(dco_decode_api_pending_share_round)
         .toList();
+  }
+
+  @protected
+  List<ApiPirProbe> dco_decode_list_api_pir_probe(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_api_pir_probe).toList();
   }
 
   @protected
@@ -20926,6 +20946,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ApiPirProbe sse_decode_api_pir_probe(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_url = sse_decode_String(deserializer);
+    var var_maxBodyBytes = sse_decode_u_32(deserializer);
+    return ApiPirProbe(url: var_url, maxBodyBytes: var_maxBodyBytes);
+  }
+
+  @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
     SseDeserializer deserializer,
   ) {
@@ -23113,6 +23141,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <ApiPendingShareRound>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_api_pending_share_round(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ApiPirProbe> sse_decode_list_api_pir_probe(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ApiPirProbe>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_api_pir_probe(deserializer));
     }
     return ans_;
   }
@@ -27455,6 +27497,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_api_pir_probe(ApiPirProbe self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.url, serializer);
+    sse_encode_u_32(self.maxBodyBytes, serializer);
+  }
+
+  @protected
   void sse_encode_api_pir_snapshot_resolution(
     ApiPirSnapshotResolution self,
     SseSerializer serializer,
@@ -29231,6 +29280,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_api_pending_share_round(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_api_pir_probe(
+    List<ApiPirProbe> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_api_pir_probe(item, serializer);
     }
   }
 

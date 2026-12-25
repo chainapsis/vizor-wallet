@@ -38,22 +38,39 @@ pub fn wallet_pir_server_ping_url(base_url: String) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-/// A bounded, public document for each client, in inspection argument order.
+/// One public metadata request with the body cap used by its query client.
+pub struct ApiPirProbe {
+    pub url: String,
+    pub max_body_bytes: u32,
+}
+
+/// The four public documents in inspection argument order.
 #[flutter_rust_bridge::frb(sync)]
-pub fn wallet_pir_probe_urls(base_url: String) -> Result<Vec<String>, String> {
+pub fn wallet_pir_probes(base_url: String) -> Result<Vec<ApiPirProbe>, String> {
+    use crate::wallet::sync_engine::transparent_ledger::pir::MAX_RESPONSE_BYTES;
+    use zakura_pir_client::{enhance, receiver, status};
     use zakura_pir_protocol::endpoint::PirProduct::*;
+
     let base = ServerBase::parse(&base_url).map_err(|error| error.to_string())?;
     [
-        (Transparent, "/shards/init"),
-        (Enhance, "/init"),
-        (Status, "/init"),
-        (Receiver, "/inventory"),
+        (Transparent, "/shards/init", MAX_RESPONSE_BYTES),
+        (Enhance, "/init", enhance::transport::MAX_MANIFEST_BYTES),
+        (Status, "/init", status::transport::MAX_MANIFEST_BYTES),
+        (
+            Receiver,
+            "/inventory",
+            receiver::session::MAX_MANIFEST_BYTES,
+        ),
     ]
     .into_iter()
-    .map(|(product, path)| {
-        base.endpoint()
-            .product_url(product, path)
-            .map_err(|e| e.to_string())
+    .map(|(product, path, limit)| {
+        Ok(ApiPirProbe {
+            url: base
+                .endpoint()
+                .product_url(product, path)
+                .map_err(|e| e.to_string())?,
+            max_body_bytes: u32::try_from(limit).map_err(|e| e.to_string())?,
+        })
     })
     .collect()
 }
@@ -425,6 +442,29 @@ mod tests {
             Ok("https://server.example/wallet/enhance/v1/init".into())
         );
         assert!(wallet_pir_server_ping_url("http://server.example".into()).is_err());
+    }
+
+    #[test]
+    fn probes_use_each_clients_body_cap_in_inspection_order() {
+        use crate::wallet::sync_engine::transparent_ledger::pir::MAX_RESPONSE_BYTES;
+        use zakura_pir_client::{enhance, receiver, status};
+        let base = "https://server.example/wallet";
+        let probes = wallet_pir_probes(format!("{base}/")).unwrap();
+        let expected = [
+            ("/transparent/v1/shards/init", MAX_RESPONSE_BYTES),
+            ("/enhance/v1/init", enhance::transport::MAX_MANIFEST_BYTES),
+            ("/status/v1/init", status::transport::MAX_MANIFEST_BYTES),
+            (
+                "/receiver/v1/inventory",
+                receiver::session::MAX_MANIFEST_BYTES,
+            ),
+        ];
+        assert_eq!(probes.len(), expected.len());
+        for (probe, (path, limit)) in probes.iter().zip(expected) {
+            assert_eq!(probe.url, format!("{base}{path}"));
+            assert_eq!(probe.max_body_bytes as usize, limit);
+        }
+        assert!(wallet_pir_probes("http://server.example".into()).is_err());
     }
 
     const MIRROR_A: &str = "https://valargroup.github.io/wallet-pir-config/prod/dynamic.json";

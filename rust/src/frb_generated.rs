@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -942282120;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1993784688;
 
 // Section: executor
 
@@ -12586,14 +12586,14 @@ fn wire__crate__api__wallet__wallet_exists_impl(
         },
     )
 }
-fn wire__crate__api__pir_config__wallet_pir_probe_urls_impl(
+fn wire__crate__api__pir_config__wallet_pir_probes_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "wallet_pir_probe_urls",
+            debug_name: "wallet_pir_probes",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -12610,7 +12610,7 @@ fn wire__crate__api__pir_config__wallet_pir_probe_urls_impl(
             let api_base_url = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, String>((move || {
-                let output_ok = crate::api::pir_config::wallet_pir_probe_urls(api_base_url)?;
+                let output_ok = crate::api::pir_config::wallet_pir_probes(api_base_url)?;
                 Ok(output_ok)
             })())
         },
@@ -13848,6 +13848,18 @@ impl SseDecode for crate::api::pir_config::ApiPirInspection {
             status_height: var_statusHeight,
             receiver_height: var_receiverHeight,
             transparent_height: var_transparentHeight,
+        };
+    }
+}
+
+impl SseDecode for crate::api::pir_config::ApiPirProbe {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_url = <String>::sse_decode(deserializer);
+        let mut var_maxBodyBytes = <u32>::sse_decode(deserializer);
+        return crate::api::pir_config::ApiPirProbe {
+            url: var_url,
+            max_body_bytes: var_maxBodyBytes,
         };
     }
 }
@@ -15635,6 +15647,20 @@ impl SseDecode for Vec<crate::api::voting::ApiPendingShareRound> {
         let mut ans_ = vec![];
         for idx_ in 0..len_ {
             ans_.push(<crate::api::voting::ApiPendingShareRound>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::pir_config::ApiPirProbe> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = vec![];
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::pir_config::ApiPirProbe>::sse_decode(
                 deserializer,
             ));
         }
@@ -19951,9 +19977,7 @@ fn pde_ffi_dispatcher_sync_impl(
         ),
         316 => wire__crate__api__wallet__validate_mnemonic_impl(ptr, rust_vec_len, data_len),
         318 => wire__crate__api__wallet__wallet_exists_impl(ptr, rust_vec_len, data_len),
-        319 => {
-            wire__crate__api__pir_config__wallet_pir_probe_urls_impl(ptr, rust_vec_len, data_len)
-        }
+        319 => wire__crate__api__pir_config__wallet_pir_probes_impl(ptr, rust_vec_len, data_len),
         320 => wire__crate__api__pir_config__wallet_pir_server_ping_url_impl(
             ptr,
             rust_vec_len,
@@ -20562,6 +20586,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::pir_config::ApiPirInspection>
     for crate::api::pir_config::ApiPirInspection
 {
     fn into_into_dart(self) -> crate::api::pir_config::ApiPirInspection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::pir_config::ApiPirProbe {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.url.into_into_dart().into_dart(),
+            self.max_body_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::pir_config::ApiPirProbe
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::pir_config::ApiPirProbe>
+    for crate::api::pir_config::ApiPirProbe
+{
+    fn into_into_dart(self) -> crate::api::pir_config::ApiPirProbe {
         self
     }
 }
@@ -26247,6 +26292,14 @@ impl SseEncode for crate::api::pir_config::ApiPirInspection {
     }
 }
 
+impl SseEncode for crate::api::pir_config::ApiPirProbe {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.url, serializer);
+        <u32>::sse_encode(self.max_body_bytes, serializer);
+    }
+}
+
 impl SseEncode for crate::api::voting::ApiPirSnapshotResolution {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -27538,6 +27591,16 @@ impl SseEncode for Vec<crate::api::voting::ApiPendingShareRound> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::voting::ApiPendingShareRound>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::pir_config::ApiPirProbe> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::pir_config::ApiPirProbe>::sse_encode(item, serializer);
         }
     }
 }

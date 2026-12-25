@@ -21,9 +21,9 @@ String normalizeWalletPirServerBase({required String baseUrl}) => RustLib
 String walletPirServerPingUrl({required String baseUrl}) => RustLib.instance.api
     .crateApiPirConfigWalletPirServerPingUrl(baseUrl: baseUrl);
 
-/// A bounded, public document for each client, in inspection argument order.
-List<String> walletPirProbeUrls({required String baseUrl}) =>
-    RustLib.instance.api.crateApiPirConfigWalletPirProbeUrls(baseUrl: baseUrl);
+/// The four public documents in inspection argument order.
+List<ApiPirProbe> walletPirProbes({required String baseUrl}) =>
+    RustLib.instance.api.crateApiPirConfigWalletPirProbes(baseUrl: baseUrl);
 
 /// Validate with the same pinned Rust libraries that will make the queries.
 Future<ApiPirInspection> inspectWalletPirServer({
@@ -210,6 +210,25 @@ class ApiPirInspection {
           statusHeight == other.statusHeight &&
           receiverHeight == other.receiverHeight &&
           transparentHeight == other.transparentHeight;
+}
+
+/// One public metadata request with the body cap used by its query client.
+class ApiPirProbe {
+  final String url;
+  final int maxBodyBytes;
+
+  const ApiPirProbe({required this.url, required this.maxBodyBytes});
+
+  @override
+  int get hashCode => url.hashCode ^ maxBodyBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirProbe &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          maxBodyBytes == other.maxBodyBytes;
 }
 
 /// An accepted config and what it means for the saved selection.

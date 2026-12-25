@@ -24,11 +24,12 @@ final walletPirServerProbeProvider = Provider<WalletPirServerProbe>((ref) {
     final timer = Timer(timeout, cancel);
     final watch = Stopwatch()..start();
     try {
-      final urls = rust.walletPirProbeUrls(baseUrl: baseUrl);
-      Future<Uint8List> get(int index, int limit) async {
+      final probes = rust.walletPirProbes(baseUrl: baseUrl);
+      Future<Uint8List> get(rust.ApiPirProbe probe) async {
+        final limit = probe.maxBodyBytes;
         final response = await client.request(
           'GET', // l10n-ignore: HTTP method
-          Uri.parse(urls[index]),
+          Uri.parse(probe.url),
           headers: const {'Cache-Control': 'no-cache'},
           timeout: timeout,
           maxRedirects: 0,
@@ -41,12 +42,7 @@ final walletPirServerProbeProvider = Provider<WalletPirServerProbe>((ref) {
         return response.bodyBytes;
       }
 
-      final documents = await Future.wait([
-        get(0, 256 * 1024),
-        get(1, 1024 * 1024),
-        get(2, 64 * 1024),
-        get(3, 16 * 1024),
-      ], eagerError: true);
+      final documents = await Future.wait(probes.map(get), eagerError: true);
       watch.stop();
       final report = await rust.inspectWalletPirServer(
         transparent: documents[0],
