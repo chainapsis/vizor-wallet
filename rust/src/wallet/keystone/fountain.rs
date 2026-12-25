@@ -9,6 +9,10 @@ use crc::{Crc, CRC_32_ISO_HDLC};
 use minicbor::bytes::ByteSlice;
 use ur::fountain::Part;
 
+/// The most fragments a message may have, since the rows take memory with its square. The
+/// largest Keystone reply has 328.
+const MAX_FRAGMENTS: u32 = 4096;
+
 /// The fragments worked out so far.
 #[derive(Default)]
 pub(super) struct Decoder {
@@ -29,11 +33,10 @@ impl Decoder {
         let invalid = |error: minicbor::decode::Error| error.to_string();
         let (sequence, count, length, checksum, data): (u32, u32, u32, u32, &ByteSlice) =
             minicbor::decode(cbor).map_err(invalid)?;
-        // A UR numbers its parts in 16 bits, which also bounds what a hostile QR allocates.
         if sequence == 0
             || length == 0
             || data.is_empty()
-            || count > u16::MAX.into()
+            || count > MAX_FRAGMENTS
             || (length as usize).div_ceil(data.len()) != count as usize
         {
             return Err("part is inconsistent with itself".into());
@@ -147,6 +150,16 @@ mod tests {
         assert_eq!(decoder.receive(&wrong), Ok(None));
         let result = parts(&message, 1).find_map(|part| decoder.receive(&part).transpose());
         assert!(result.unwrap().is_err());
+    }
+
+    /// A hostile QR must not make the decoder use up the memory.
+    #[test]
+    fn refuses_a_message_of_too_many_parts() {
+        for (count, accepted) in [(4096, true), (4097, false)] {
+            let mut encoder = ur::Encoder::new(&vec![1; count], 1, "zcash-pczt").unwrap();
+            let part = ur::decode(&encoder.next_part().unwrap()).unwrap().1;
+            assert_eq!(Decoder::default().receive(&part).is_ok(), accepted);
+        }
     }
 
     /// Only the checksum tells the first of these apart.
