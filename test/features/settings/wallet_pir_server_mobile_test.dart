@@ -23,6 +23,7 @@ const _second = WalletPirServerOption(
 
 final _state = WalletPirServerState(
   source: 'https://pir-config.example/static.json',
+  preference: WalletPirPreference.preset(_first.baseUrl),
   config: WalletPirConfigView(
     scope: 'demo',
     snapshotJson: '{}',

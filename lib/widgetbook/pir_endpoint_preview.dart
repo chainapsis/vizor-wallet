@@ -29,9 +29,12 @@ class PreviewPirServers extends WalletPirServerNotifier {
   WalletPirServerState _snapshot({String? preset, String? custom}) =>
       WalletPirServerState(
         source: 'https://config.example',
-        automatic: preset == null && custom == null,
+        preference: custom != null
+            ? WalletPirPreference.custom(WalletPirCustomServer(custom))
+            : preset != null
+            ? WalletPirPreference.preset(preset)
+            : const WalletPirPreference.automatic(),
         activeBaseUrl: custom ?? preset ?? _a,
-        customServer: custom == null ? null : WalletPirCustomServer(custom),
         samples: _samples,
         checked: true,
         config: WalletPirConfigView(

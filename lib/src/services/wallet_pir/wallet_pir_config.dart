@@ -35,7 +35,8 @@ String walletPirConfigNetworkName([String raw = kZcashDefaultNetworkRaw]) =>
       _ => 'regtest',
     };
 
-/// What the accepted config means for the user's server.
+/// Zakura's selection within one verified publication. The wallet's
+/// network-wide preference can differ from this document's default.
 enum WalletPirSelectionState {
   /// The saved server is still offered.
   kept,
@@ -83,8 +84,7 @@ class WalletPirConfigView {
     this.passedOver = const [],
   });
 
-  /// Source, pin, network and policy identity; caches and choices are kept
-  /// per scope.
+  /// Source, pin, network and policy identity for this snapshot.
   final String scope;
 
   /// Raw accepted documents. Re-validated by Rust on every reload.
@@ -93,7 +93,7 @@ class WalletPirConfigView {
   final WalletPirSelectionState selectionState;
   final String? selectedBaseUrl;
 
-  /// Opaque selection to persist when [selectionState] is kept/defaulted.
+  /// A scope-bound Zakura selection, never carried across pins.
   final String? selectionJson;
   final String? removedBaseUrl;
   final List<String> passedOver;
@@ -138,7 +138,7 @@ abstract interface class WalletPirConfigResolver {
     String? savedSelectionJson,
   });
 
-  /// Returns the selection to persist for an explicit choice.
+  /// Validates membership and returns the scope-bound selection.
   String select({
     required String source,
     required String network,

@@ -21,7 +21,7 @@ body="The [production document](https://valargroup.github.io/wallet-pir-config/p
 
 SHA-256 \`$digest\`
 
-Review the mirror URLs and attestation policy before merging. A new pin changes the cache scope for saved server choices, including custom servers."
+Review the mirror URLs and attestation policy before merging. A new pin invalidates cached server lists and timing hints. The wallet retains the user's endpoint preference and checks presets against the new list."
 
 gh auth setup-git
 expected="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"

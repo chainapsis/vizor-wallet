@@ -29,34 +29,62 @@ const _sourceA = 'https://config.example/a/static.json?checksum=sha256:aaaa';
 const _sourceB = 'https://config.example/b/static.json?checksum=sha256:bbbb';
 const _mirror = 'https://config.example/dynamic.json';
 
-class _MemoryStore implements WalletPirConfigStore {
-  final cached = <String, WalletPirCachedConfig>{};
+const _preferenceKey = 'zcash_wallet_pir_preference_v1_mainnet';
+const _legacyKey = 'zcash_wallet_pir_config_v1_mainnet';
+const _cacheKey = 'zcash_wallet_pir_config_v2_mainnet';
+const _legacyPin =
+    'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
+const _legacySource =
+    'https://valargroup.github.io/wallet-pir-config/pins/prod/'
+    '$_legacyPin/static-wallet-pir-config.json?checksum=sha256:$_legacyPin';
 
-  /// Holds open the next write whose selection names a key's base.
+// Serialized by the Zakura libraries locked in release/v0.0.72 and v0.0.73.
+const _legacyScope =
+    '404fe26609635196529219bd4354f65b09793ef577a18e1883aa0b838295cf9a';
+
+class _MemoryStore {
+  final data = <String, String>{};
   final writeGates = <String, Completer<void>>{};
+  String? failRead;
+  String? failWrite;
+  final reads = <String>[];
 
-  bool failReadOnce = false;
-  @override
-  Future<WalletPirCachedConfig?> readCached(String network, String src) async {
-    if (failReadOnce) {
-      failReadOnce = false;
-      throw StateError('storage unavailable');
-    }
-    return cached['$network|$src'];
-  }
+  late final storage = WalletPirConfigStore(
+    read: (key) async {
+      reads.add(key);
+      if (key == failRead) throw Exception('storage unavailable');
+      return data[key];
+    },
+    write: (key, value) async {
+      if (key == failWrite) throw Exception('storage unavailable');
+      for (final base in [...writeGates.keys]) {
+        if (value.contains(base)) await writeGates.remove(base)!.future;
+      }
+      data[key] = value;
+    },
+  );
 
-  @override
-  Future<void> writeCached(
-    String network,
-    String src,
-    WalletPirCachedConfig value,
-  ) async {
-    final selection =
-        '${value.selectionJson ?? ''}|${value.customBaseUrl ?? ''}';
-    for (final base in [...writeGates.keys]) {
-      if (selection.contains(base)) await writeGates.remove(base)!.future;
-    }
-    cached['$network|$src'] = value;
+  WalletPirPreference? get preference => data[_preferenceKey] == null
+      ? null
+      : WalletPirPreference.decode(
+          jsonDecode(data[_preferenceKey]!),
+          _Resolver(),
+        );
+
+  WalletPirCachedConfig get cached =>
+      WalletPirCachedConfig.fromJson(jsonDecode(data[_cacheKey]!)[_sourceA]);
+
+  void legacy({String? custom, String? preset, bool? automatic}) {
+    data[_legacyKey] = jsonEncode({
+      _legacySource: {
+        'customBaseUrl': custom,
+        'selection': preset == null
+            ? null
+            : jsonEncode({'scope': _legacyScope, 'base': preset}),
+        'snapshot': null,
+        'automatic': ?automatic,
+      },
+    });
   }
 }
 
@@ -270,7 +298,7 @@ class _Harness {
   }) {
     container = ProviderContainer(
       overrides: [
-        walletPirConfigStoreProvider.overrideWithValue(store),
+        walletPirConfigStoreProvider.overrideWithValue(store.storage),
         walletPirConfigResolverProvider.overrideWithValue(_Resolver()),
         walletPirConfigFetcherProvider.overrideWithValue(fetcher),
         walletPirConfigSourceProvider.overrideWithValue(source),
@@ -379,9 +407,9 @@ class _Harness {
   }
 
   /// A fresh app start over the same storage.
-  _Harness restart() {
-    final next = _Harness();
-    next.store.cached.addAll(store.cached);
+  _Harness restart({String source = _sourceA}) {
+    final next = _Harness(source: source);
+    next.store.data.addAll(store.data);
     next.fetcher.servers.addAll(fetcher.servers);
     next.fetcher.failing.addAll(fetcher.failing);
     dispose();
@@ -393,13 +421,221 @@ const _a = ['Server A', 'https://a.example'];
 const _b = ['Server B', 'https://b.example'];
 const _c = ['Server C', 'https://c.example'];
 
-String? _savedBase(_Harness h, [String source = _sourceA]) {
-  final json = h.store.cached['mainnet|$source']?.selectionJson;
-  return json == null ? null : (jsonDecode(json) as Map)['base'] as String?;
-}
+String? _savedBase(_Harness h) => h.store.preference?.preset;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('PIR preference migration', () {
+    test(
+      'a canonical preset is used immediately and after a pin change',
+      () async {
+        var h = _Harness();
+        h.fetcher.servers[_sourceA] = [_a, _b];
+        await h.start();
+        await h.notifier.selectServer('https://b.example/');
+        expect(h.state.activeBaseUrl, _b[1]);
+        expect(_savedBase(h), _b[1]);
+        expect(h.state.usingFallback, isFalse);
+        h = h.restart(source: _sourceB);
+        h.fetcher.servers[_sourceB] = [_c, _b];
+        await h.start();
+        expect(h.applied.last, _b[1]);
+        expect(h.probes, [_b[1]]);
+      },
+    );
+
+    test(
+      'skipped release imports only the v1 choice, not the old list or timing',
+      () async {
+        final h = _Harness(source: _sourceB);
+        h.store.legacy(preset: _b[1]);
+        final original = h.store.data[_legacyKey];
+        h.fetcher.failing.add(_sourceB);
+        await h.start();
+        expect(h.state.automatic, isFalse);
+        expect(h.state.primary, _b[1]);
+        expect(h.state.config, isNull);
+        expect(h.state.activeBaseUrl, isNull);
+        expect(h.probes, isEmpty);
+        h.fetcher.failing.clear();
+        h.fetcher.servers[_sourceB] = [_a, _c];
+        await h.notifier.refresh();
+        expect(h.state.usingFallback, isTrue);
+        expect(h.state.activeBaseUrl, _a[1]);
+        expect(h.probes, isNot(contains(_b[1])));
+        expect(_savedBase(h), _b[1]);
+        expect(h.store.data[_legacyKey], original);
+        final next = h.restart();
+        next.fetcher.servers[_sourceA] = [_c, _b];
+        await next.start();
+        expect(next.probes, [_b[1]]);
+        expect(next.state.activeBaseUrl, _b[1]);
+        expect(next.state.usingFallback, isFalse);
+      },
+    );
+
+    test(
+      'an older default is a preset, explicit Automatic wins on restart',
+      () async {
+        var h = _Harness();
+        h.store.legacy(preset: _a[1]);
+        h.fetcher.servers[_sourceA] = [_b, _a];
+        await h.start();
+        expect(h.probes, [_a[1]]);
+        await h.notifier.selectAutomatic();
+        h = h.restart(source: _sourceB);
+        h.fetcher.servers[_sourceB] = [_c, _b];
+        await h.start();
+        expect(h.state.automatic, isTrue);
+        expect(h.state.activeBaseUrl, _c[1]);
+        expect(h.store.reads, isNot(contains(_legacyKey)));
+      },
+    );
+
+    test(
+      'explicit v1 Automatic ignores the serialized default and old hints',
+      () async {
+        var h = _Harness();
+        h.store.legacy(automatic: true, preset: _b[1]);
+        h.fetcher.servers[_sourceA] = [_a, _b];
+        await h.start();
+        expect(h.state.automatic, isTrue);
+        expect(h.store.cached.lastGoodBaseUrl, _a[1]);
+        h = h.restart(source: _sourceB);
+        h.fetcher.servers[_sourceB] = [_a, _b];
+        h.replies[_b[1]] = const WalletPirPingSample.available(
+          Duration(milliseconds: 8),
+        );
+        await h.start();
+        expect(h.probes, containsAll([_a[1], _b[1]]));
+        expect(h.state.activeBaseUrl, _b[1]);
+      },
+    );
+
+    test(
+      'Custom beats stale selection, survives write failure, offline restart and pin changes',
+      () async {
+        var h = _Harness();
+        h.store.legacy(custom: _b[1], preset: _a[1]);
+        final original = h.store.data[_legacyKey];
+        h.store.failWrite = _preferenceKey;
+        h.fetcher.servers[_sourceA] = [_a, _b];
+        await h.start();
+        expect(h.store.preference, isNull);
+        expect(h.state.customServer?.baseUrl, _b[1]);
+        expect(h.probes, everyElement(_b[1]));
+        expect(h.applied.last, _b[1]);
+        expect(h.store.data[_legacyKey], original);
+        h = h.restart(source: _sourceB);
+        h.fetcher.failing.add(_sourceB);
+        await h.start();
+        expect(h.state.config, isNull);
+        expect(h.applied.last, _b[1]);
+        expect(h.store.preference?.custom?.baseUrl, _b[1]);
+        h = h.restart();
+        h.replies[_b[1]] = const WalletPirPingSample.incompatible();
+        await h.start();
+        expect(h.probes, isNotEmpty);
+        expect(h.probes, everyElement(_b[1]));
+        expect(h.state.activeBaseUrl, isNull);
+        expect(h.applied.whereType<String>(), isEmpty);
+        expect(h.store.data[_legacyKey], original);
+      },
+    );
+
+    test(
+      'a new custom choice wins over v1 after a pin change and a corrupt cache',
+      () async {
+        var h = _Harness();
+        h.store.legacy(custom: _a[1]);
+        h.fetcher.servers[_sourceA] = [_a];
+        await h.start();
+        await h.notifier.selectCustomServer(_b[1]);
+        h = h.restart(source: _sourceB);
+        h.store.data[_cacheKey] = 'not-json';
+        h.fetcher.servers[_sourceB] = [_a, _c];
+        await h.start();
+        expect(h.state.customServer?.baseUrl, _b[1]);
+        expect(h.probes, everyElement(_b[1]));
+        expect(h.applied.last, _b[1]);
+        expect(h.store.reads, isNot(contains(_legacyKey)));
+      },
+    );
+
+    test(
+      'a failed explicit write does not replace a migrated Custom choice',
+      () async {
+        final h = _Harness();
+        h.store.legacy(custom: _c[1]);
+        h.fetcher.servers[_sourceA] = [_a];
+        await h.start();
+        h.store.failWrite = _preferenceKey;
+        await expectLater(h.notifier.selectAutomatic(), throwsException);
+        expect(h.state.customServer?.baseUrl, _c[1]);
+        expect(h.applied.last, _c[1]);
+        expect(h.store.preference?.custom?.baseUrl, _c[1]);
+      },
+    );
+
+    for (final key in [_preferenceKey, _legacyKey]) {
+      testWidgets('a failed read of $key retries before any public probe', (
+        tester,
+      ) async {
+        final h = _Harness();
+        h.store.legacy(custom: _c[1]);
+        h.store.failRead = key;
+        h.fetcher.servers[_sourceA] = [_a];
+        h.container.listen(walletPirServerProvider, (_, _) {});
+        await tester.pump();
+        expect(h.store.reads, contains(key));
+        expect(h.probes, isEmpty);
+        expect(h.applied, isEmpty);
+        expect(h.store.preference, isNull);
+        h.store.failRead = null;
+        await tester.pump(const Duration(seconds: 1));
+        expect(h.applied.last, _c[1]);
+        expect(h.probes, everyElement(_c[1]));
+        h.dispose();
+      });
+    }
+
+    test(
+      'a corrupt preference never falls through to a stale preset',
+      () async {
+        final store = _MemoryStore();
+        store.legacy(preset: _a[1]);
+        store.data[_preferenceKey] = '{"mode":"custom"}';
+        await expectLater(
+          store.storage.loadPreference('mainnet', _Resolver()),
+          throwsFormatException,
+        );
+        expect(store.reads, [_preferenceKey]);
+        expect(store.data[_preferenceKey], '{"mode":"custom"}');
+      },
+    );
+
+    test(
+      'only the released network and source can supply v1 settings',
+      () async {
+        final store = _MemoryStore();
+        store.legacy(custom: _c[1]);
+        store.data['zcash_wallet_pir_config_v1_testnet'] =
+            store.data[_legacyKey]!;
+        final other = await store.storage.loadPreference(
+          'testnet',
+          _Resolver(),
+        );
+        expect(other.automatic, isTrue);
+        expect(store.preference, isNull);
+        store.data[_legacyKey] = jsonEncode({
+          _sourceB: {'customBaseUrl': _b[1]},
+        });
+        final main = await store.storage.loadPreference('mainnet', _Resolver());
+        expect(main.automatic, isTrue);
+      },
+    );
+  });
 
   test(
     'mainnet verifies bundled bytes and only requests dynamic mirrors',
@@ -774,10 +1010,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.state.source, _sourceA);
       expect(h.state.selectedBaseUrl, 'https://custom.example/pir');
-      expect(
-        h.store.cached['mainnet|$_sourceA']?.customBaseUrl,
-        'https://custom.example/pir',
-      );
+      expect(h.store.preference?.custom?.baseUrl, 'https://custom.example/pir');
       expect(find.byType(EditableText), findsNothing);
 
       await tester.tap(
@@ -803,12 +1036,9 @@ void main() {
       await h.start();
       expect(h.state.automatic, isTrue);
       expect(h.state.activeBaseUrl, _c[1]);
-      final cached = h.store.cached['mainnet|$_sourceA']!;
+      final cached = h.store.cached;
       expect(cached.lastGoodBaseUrl, _c[1]);
-      expect(
-        WalletPirCachedConfig.fromJson(cached.toJson()).useAutomatic,
-        isTrue,
-      );
+      expect(h.store.preference!.automatic, isTrue);
       h = h.restart();
       h.replies[_c[1]] = const WalletPirPingSample.incompatible();
       await h.start();
@@ -825,11 +1055,8 @@ void main() {
       h.fetcher.servers[_sourceA] = [_a, _b, _c];
       await h.start();
       await h.notifier.selectServer(_b[1]);
-      final cached = h.store.cached['mainnet|$_sourceA']!;
-      h.store.cached['mainnet|$_sourceA'] = WalletPirCachedConfig(
-        snapshotJson: cached.snapshotJson,
-        selectionJson: cached.selectionJson,
-      );
+      h.store.data.remove(_preferenceKey);
+      h.store.legacy(preset: _b[1]);
       h = h.restart();
       await h.start();
       expect(h.state.automatic, isFalse);
@@ -864,7 +1091,7 @@ void main() {
       throwsA(isA<WalletPirPreflightException>()),
     );
     expect(h.state.automatic, isTrue);
-    expect(h.store.cached['mainnet|$_sourceA']!.customBaseUrl, isNull);
+    expect(h.store.preference?.custom?.baseUrl, isNull);
     h.replies.clear();
     await h.notifier.selectCustomServer(_b[1]);
     h.probes.clear();
@@ -966,11 +1193,13 @@ void main() {
       h.fetcher.servers[_sourceA] = [_a, _b];
       await h.start();
       h.failures[_a[1]] = const PirHealth(receipt: 1, incompatible: true);
-      h.store.failReadOnce = true;
+      h.store.failRead = _preferenceKey;
+      h.store.reads.clear();
       await h.notifier.refreshHealth();
       expect(h.failures, isEmpty);
       await h.notifier.refresh();
-      expect(h.state.refreshError, isNotNull);
+      expect(h.state.refreshError, isNull);
+      expect(h.store.reads, isEmpty);
       await h.notifier.refreshHealth();
       expect(h.state.activeBaseUrl, _b[1]);
     },
@@ -1013,7 +1242,7 @@ void main() {
       expect(h.container.read(walletPirRouteProvider), isNull);
       hold.complete();
       await choice;
-      expect(h.store.cached['mainnet|$_sourceA']!.customBaseUrl, _b[1]);
+      expect(h.store.preference?.custom?.baseUrl, _b[1]);
       final wait = h.probeGates[_b[1]] = Completer<void>();
       h.route = true;
       h.container.invalidate(walletPirRouteProvider);
@@ -1174,7 +1403,7 @@ void main() {
     hold.completeError(StateError('cleanup failed'));
     await check;
     expect(h.failures, isNotEmpty);
-    expect(h.store.cached['mainnet|$_sourceA']!.lastGoodBaseUrl, _a[1]);
+    expect(h.store.cached.lastGoodBaseUrl, _a[1]);
     expect(h.state.activeBaseUrl, isNull);
     await h.notifier.refreshHealth();
     expect(h.state.activeBaseUrl, _b[1]);
@@ -1199,7 +1428,7 @@ void main() {
       hold.complete();
       await check;
       expect(h.state.activeBaseUrl, _a[1]);
-      expect(h.store.cached['mainnet|$_sourceA']!.lastGoodBaseUrl, _a[1]);
+      expect(h.store.cached.lastGoodBaseUrl, _a[1]);
       h.idle = true;
       h.now = h.now.add(const Duration(seconds: 10));
       await h.notifier.refreshHealth();
@@ -1233,10 +1462,7 @@ void main() {
 
     expect(h.state.selectedBaseUrl, 'https://a.example');
     expect(h.applied.last, 'https://a.example');
-    expect(
-      h.store.cached['mainnet|$_sourceA']!.selectionJson,
-      contains('a.example'),
-    );
+    expect(h.store.preference!.automatic, isTrue);
   });
 
   test(
@@ -1264,7 +1490,7 @@ void main() {
 
       await h.notifier.selectServer(_b[1]);
       expect(h.state.customServer, isNull);
-      expect(h.store.cached['mainnet|$_sourceA']?.customBaseUrl, isNull);
+      expect(h.store.preference?.custom?.baseUrl, isNull);
       h = h.restart();
       await h.start();
       expect(h.applied.last, _b[1]);
@@ -1285,7 +1511,7 @@ void main() {
       );
       expect(h.applied.last, _a[1]);
       expect(h.state.customServer, isNull);
-      expect(h.store.cached['mainnet|$_sourceA']?.customBaseUrl, isNull);
+      expect(h.store.preference?.custom?.baseUrl, isNull);
       h.dispose();
     },
   );
@@ -1295,9 +1521,7 @@ void main() {
     () async {
       final h = _Harness();
       h.fetcher.servers[_sourceA] = [_a];
-      h.store.cached['mainnet|$_sourceA'] = const WalletPirCachedConfig(
-        customBaseUrl: 'http://custom.example',
-      );
+      h.store.legacy(custom: 'http://custom.example');
       await h.start();
       expect(h.state.selectedBaseUrl, isNull);
       expect(h.state.needsSelection, isTrue);
@@ -1599,13 +1823,17 @@ void main() {
   test('another source cache cannot replace the fixed source', () async {
     final h = _Harness();
     h.fetcher.servers[_sourceA] = [_a, _b];
-    h.store.cached['mainnet|$_sourceB'] = WalletPirCachedConfig(
-      snapshotJson: jsonEncode({
-        'source': _sourceB,
-        'servers': [_c],
-      }),
-      selectionJson: jsonEncode({'scope': _sourceB, 'base': _c[1]}),
-    );
+    h.store.data[_cacheKey] = jsonEncode({
+      _sourceB: {
+        'snapshot': jsonEncode({
+          'source': _sourceB,
+          'servers': [_c],
+        }),
+      },
+    });
+    h.store.data[_legacyKey] = jsonEncode({
+      _sourceB: {'customBaseUrl': _c[1]},
+    });
     await h.start();
     await h.notifier.selectServer('https://b.example');
 

@@ -47,6 +47,10 @@ WalletPirServerState _state({
 }) => WalletPirServerState(
   source: source == '' ? _source : source,
   config: config,
+  preference: switch (config?.selectedBaseUrl ?? config?.removedBaseUrl) {
+    final String url => WalletPirPreference.preset(url),
+    null => const WalletPirPreference.automatic(),
+  },
   refreshing: refreshing,
   refreshError: error,
 );
