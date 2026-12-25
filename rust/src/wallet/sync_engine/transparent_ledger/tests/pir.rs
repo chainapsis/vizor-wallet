@@ -713,11 +713,10 @@ async fn a_failed_pass_reports_failed_and_sends_nothing_public() {
     );
 }
 
-/// An outage of the service ends the whole run at its first account: no
-/// other account is asked, and nothing is committed.
+/// An outage stops new dispatch and drains the one possible in-flight peer.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_outage_stops_the_run_instead_of_failing_each_account() {
-    let wallet = main_wallet(2);
+    let wallet = main_wallet(3);
     let path = wallet.path.clone();
     let _mode = test_mode::set(&path, TransparentLedgerMode::PrivateRequired);
     {
@@ -744,8 +743,8 @@ async fn an_outage_stops_the_run_instead_of_failing_each_account() {
     .await
     .unwrap();
     assert_eq!(outcome, RunOutcome::SourceUnavailable);
-    // One account's shard map, then nothing.
-    assert_eq!(paths(&seam.seam.observer.requests()), [MAP]);
+    let requests = seam.seam.observer.requests();
+    assert!(matches!(paths(&requests).as_slice(), [MAP] | [MAP, MAP]));
     assert_eq!(production_dump(&path), before);
 }
 
@@ -998,7 +997,7 @@ async fn passes_and_acknowledgments_on_one_companion_are_serialized() {
 }
 
 /// The route of the one shard's activity filter.
-const FILTER: &str = "/transparent/v1/filters/shards/0/filter";
+pub(super) const FILTER: &str = "/transparent/v1/filters/shards/0/filter";
 
 /// A range filter with no element: no script matches it.
 const EMPTY_FILTER: [u8; 1] = [0];
@@ -1499,4 +1498,46 @@ async fn txid_routes_whitelisted_no_secret_leak() {
     }
     assert_private(&requests, &secrets);
     assert!(lwd.requests().is_empty(), "nothing reached lightwalletd");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn distinct_companions_can_fetch_and_retain_their_own_shards() {
+    let wallet = main_wallet(2);
+    let path = &wallet.path;
+    let map = empty_filter_map(BIRTHDAY - 100, 0);
+    let arrivals = Arc::new((Mutex::new(0usize), std::sync::Condvar::new()));
+    let _seam = test_transport::set(
+        path,
+        RequestObserver::answering(move |request| match request.path.as_str() {
+            MAP => {
+                let (count, ready) = &*arrivals;
+                let mut entered = count.lock().unwrap();
+                *entered += 1;
+                ready.notify_all();
+                let (_entered, timeout) = ready
+                    .wait_timeout_while(entered, Duration::from_secs(5), |count| *count < 2)
+                    .unwrap();
+                assert!(
+                    !timeout.timed_out(),
+                    "other account blocked on companion map"
+                );
+                reply(200, map.clone())
+            }
+            INIT => init_reply(&map),
+            FILTER => reply(200, EMPTY_FILTER.to_vec()),
+            _ => reply(503, vec![]),
+        }),
+    );
+    let source = TransparentPirSource::new(path, MAIN);
+    let (a, b) = (wallet.accounts[0].1, wallet.accounts[1].1);
+    let (wa, wb) = (watched_by(&wallet, a), watched_by(&wallet, b));
+    let (first, second) = tokio::join!(
+        source.recover(request(a, &wa, &|| false)),
+        source.recover(request(b, &wb, &|| false))
+    );
+    assert_eq!(answered(first), Ok(COMPLETE));
+    assert_eq!(answered(second), Ok(COMPLETE));
+    for account in [a, b] {
+        assert_eq!(source.birthday_shard(account), Some(BIRTHDAY - 100));
+    }
 }

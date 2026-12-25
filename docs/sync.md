@@ -197,6 +197,15 @@ with no later activity may remain undiscovered. Private recovery never sends
 an address, outpoint or transaction ID to lightwalletd.
 
 
+The post-sync transparent follow-up starts with the active account and runs
+at most two account lookups concurrently. Each has its own companion and
+shard boundary. The single wallet connection serializes settlements and
+promotion. A service outage stops dispatch and cancels the in-flight peer
+before the sync guard is released. Once the currently selected account has
+settled and been considered for promotion, `FollowupUpdated` lets Dart
+refresh it while other accounts finish. The normal final refresh still
+covers all accounts. Neither event bypasses balance authority checks.
+
 The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
 in memory per wallet and account. If PIR preflight detects a known server
 incompatibility, recovery enters a one-hour `IncompatibleServer` hold immediately.
@@ -210,6 +219,12 @@ between the chain and the recovery target.
 - A third consecutive invalid pass clears the retry deadline and starts the
   same one-hour hold. A successful pass, even one with work pending, resets
   the count. Cancellation leaves it unchanged.
+
+When the completed foreground stream closes, Flutter arms a one-shot tip
+check for the earliest unheld account deadline, including publication lag
+and capacity waits. Rust supplies the remaining time rounded up to the next
+millisecond. The normal tip check revalidates eligibility and the periodic
+poll remains a fallback. A new sync or stopping polling cancels the timer.
 
 During the hold, sync skips private transparent recovery for that account.
 When the hold expires, the account can participate in the next eligible run.

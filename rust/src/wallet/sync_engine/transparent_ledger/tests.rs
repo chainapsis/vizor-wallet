@@ -63,6 +63,7 @@ async fn run<S: RecoverySource>(
         source,
         first,
         RecoverySchedule::Block,
+        &|_| {},
         clock,
         should_exit,
     )
@@ -2027,6 +2028,7 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             &interrupted,
             Some(wallet.account),
             RecoverySchedule::ServiceWait,
+            &|_| {},
             now,
             &|| exit.load(Ordering::SeqCst),
         )
@@ -2634,7 +2636,7 @@ async fn followup(
         NETWORK,
         required(),
         source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         progress,
         completed,
@@ -2740,7 +2742,7 @@ async fn the_followup_reports_an_update_after_recovery() {
         NETWORK,
         required(),
         &source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2779,7 +2781,7 @@ async fn the_followup_reports_an_update_after_recovery() {
             NETWORK,
             policy,
             &source,
-            Some(wallet.account),
+            || Some(wallet.account),
             &|| exit,
             &progress,
             completed,
@@ -2822,7 +2824,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         policy(TransparentLedgerMode::Public),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2839,7 +2841,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         required(),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| true,
         &progress,
         completed,
@@ -2855,7 +2857,7 @@ async fn the_followup_retires_a_cached_receive_address_recovery_funded() {
         NETWORK,
         required(),
         &empty,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2899,7 +2901,7 @@ async fn a_background_sync_skips_the_recovery_followup() {
         NETWORK,
         required(),
         &source,
-        Some(wallet.account),
+        || Some(wallet.account),
         &|| false,
         &progress,
         completed,
@@ -2947,4 +2949,125 @@ fn retry_delay_uses_earliest_unheld_wallet_deadline_and_rounds_up() {
     set_hold(path, wallet.account, HoldCause::MissingHistory, due);
     assert_eq!(retry_delay_ms(path, due), None);
     clear_holds(path);
+}
+
+/// Keep the other account in flight until the active account has settled.
+struct DelayedSource {
+    fixture: FixtureSource,
+    first: AccountUuid,
+    outage: bool,
+    started: Mutex<Vec<AccountUuid>>,
+    peer_cancelled: AtomicBool,
+}
+
+impl RecoverySource for DelayedSource {
+    fn trusted(&self) -> bool {
+        true
+    }
+
+    async fn recover(&self, request: SourceRequest<'_>) -> Result<PassReport, SourceError> {
+        self.started.lock().unwrap().push(request.account);
+        if request.account == self.first {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if self.outage {
+                return Err(SourceError::Unavailable);
+            }
+        } else {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            if (request.should_exit)() {
+                self.peer_cancelled.store(true, Ordering::SeqCst);
+                return Err(SourceError::Cancelled);
+            }
+        }
+        self.fixture.recover(request).await
+    }
+
+    async fn apply(
+        &self,
+        account: AccountUuid,
+        db: &mut WalletDatabase,
+        trust: Trust,
+        should_exit: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Option<Applied>, ApplyFailure> {
+        self.fixture.apply(account, db, trust, should_exit).await
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_accounts_overlap_and_the_active_update_precedes_the_rest() {
+    let mut wallet = private_wallet();
+    add_account(&wallet);
+    add_account(&wallet);
+    // At the early update check (requests started, batches acknowledged).
+    // With a switch, only the newly selected account gets an early update.
+    for (switch, early) in [(false, (2, 1)), (true, (3, 2))] {
+        clear_recovery_tip(&wallet.path);
+        let source = DelayedSource {
+            fixture: FixtureSource::new(main_hash),
+            first: wallet.account,
+            outage: false,
+            started: Default::default(),
+            peer_cancelled: Default::default(),
+        };
+        let events = Mutex::new(Vec::new());
+        crate::wallet::sync_engine::transparent_followup(
+            1,
+            &mut wallet.db,
+            &wallet.path,
+            NETWORK,
+            required(),
+            &source,
+            || {
+                if !switch {
+                    return Some(wallet.account);
+                }
+                // The UI switches to the in-flight peer before the first result.
+                let started = source.started.lock().unwrap();
+                started.get(1).copied().or(Some(wallet.account))
+            },
+            &|| false,
+            &|event| {
+                assert_eq!(event.kind, SyncEventKind::FollowupUpdated);
+                let started = source.started.lock().unwrap();
+                assert_eq!(started[0], wallet.account);
+                events
+                    .lock()
+                    .unwrap()
+                    .push((started.len(), source.fixture.acknowledged()));
+            },
+            (TIP.into(), TIP.into()),
+        )
+        .await;
+        assert_eq!(*events.lock().unwrap(), [early, (3, 3)]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_drains_the_peer_and_restores_its_service_retry() {
+    let mut wallet = private_wallet();
+    let (_, other) = add_account(&wallet);
+    let source = DelayedSource {
+        fixture: FixtureSource::new(main_hash),
+        first: wallet.account,
+        outage: true,
+        started: Default::default(),
+        peer_cancelled: Default::default(),
+    };
+    set_not_before(&wallet.path, other, now(), Duration::ZERO);
+    let result = run(
+        &mut wallet.db,
+        &wallet.path,
+        NETWORK,
+        required(),
+        &source,
+        Some(wallet.account),
+        now,
+        &|| false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, RunOutcome::SourceUnavailable);
+    assert!(source.peer_cancelled.load(Ordering::SeqCst));
+    assert_eq!(source.fixture.acknowledged(), 0);
+    assert!(take_service_retry(&wallet.path, other, now()));
 }

@@ -6485,8 +6485,10 @@ async fn run_sync_impl(
     // waiting for a lagging publication never delays the sync's own result.
     // Background preparation syncs skip it; see [`transparent_followup`].
     if !should_exit() {
-        let first = current_active_sync_account(active_account_target)
-            .and_then(|uuid| keys::parse_account_uuid(&uuid).ok());
+        let active = || {
+            current_active_sync_account(active_account_target)
+                .and_then(|uuid| keys::parse_account_uuid(&uuid).ok())
+        };
         transparent_followup(
             running_mode,
             &mut db,
@@ -6494,7 +6496,7 @@ async fn run_sync_impl(
             network,
             enhancement.policy(),
             &transparent_ledger::TransparentPirSource::new(db_data_path, network),
-            first,
+            active,
             &should_exit,
             &progress_fn,
             (final_scanned_height, final_tip_height),
@@ -6715,7 +6717,7 @@ async fn transparent_followup<S: transparent_ledger::RecoverySource>(
     network: WalletNetwork,
     policy: EnhancementPolicy,
     source: &S,
-    first: Option<AccountUuid>,
+    active: impl Fn() -> Option<AccountUuid> + Sync,
     should_exit: &(dyn Fn() -> bool + Sync),
     progress_fn: &(impl Fn(SyncProgressEvent) + Send + Sync),
     completed: (u64, u64),
@@ -6743,8 +6745,13 @@ async fn transparent_followup<S: transparent_ledger::RecoverySource>(
         network,
         policy,
         source,
-        first,
+        active(),
         schedule,
+        &|account| {
+            if active() == Some(account) {
+                progress_fn(followup_updated_event(completed));
+            }
+        },
         std::time::Instant::now,
         should_exit,
     )

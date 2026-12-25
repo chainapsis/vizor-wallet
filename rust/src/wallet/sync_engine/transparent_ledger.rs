@@ -53,10 +53,14 @@
 //! from a confirmed preference. The coordinator takes no lightwalletd client,
 //! so it cannot make a public request.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use futures::{stream::FuturesUnordered, StreamExt};
 use std::future::Future;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tokio::sync::Mutex as AsyncMutex;
 
 pub(crate) use zakura_pir_client::transparent::{
     Applied, ApplyAction, ApplyFailure, BatchState, PassReport, Retry, Trust, WithdrawnCause,
@@ -145,7 +149,9 @@ pub(crate) enum SourceError {
 /// [`SourceRequest::should_exit`] and return only once any work they started
 /// has stopped: the coordinator never abandons a call on cancellation. A
 /// `Ready` batch stays settleable until the account's next pass.
-pub(crate) trait RecoverySource {
+/// Calls for two distinct accounts may overlap. A given account always
+/// completes settlement before another pass starts for it.
+pub(crate) trait RecoverySource: Sync {
     /// Whether every commit comes from an origin the wallet trusts, so that
     /// under `PrivateRequired` the coordinator qualifies its revisions.
     fn trusted(&self) -> bool;
@@ -502,6 +508,7 @@ pub(crate) async fn run<S: RecoverySource>(
     source: &S,
     first: Option<AccountUuid>,
     schedule: RecoverySchedule,
+    on_account_updated: &(dyn Fn(AccountUuid) + Sync),
     clock: fn() -> Instant,
     should_exit: &(dyn Fn() -> bool + Sync),
 ) -> Result<RunOutcome, SyncError> {
@@ -526,75 +533,68 @@ pub(crate) async fn run<S: RecoverySource>(
     let server = crate::wallet::pir_config::process_selection().generation();
     let failed =
         |account| super::payment_checks::Payment::Transparent.failed(db_path, account, server);
-    let mut run = Run {
+    // Keep the existing single wallet connection. Only source retrieval
+    // releases this lock, so settlements and promotions cannot interleave.
+    let stopped = AtomicBool::new(false);
+    let exit = || stopped.load(Ordering::Relaxed) || should_exit();
+    let run = AsyncMutex::new(Run {
         db,
         db_path,
         source,
-        // Qualification needs `PrivateRequired` durably as well.
         qualify: source.trusted() && durable == TransparentLedgerMode::PrivateRequired,
         clock,
-        should_exit,
+        should_exit: &exit,
         stats: RunStats::default(),
-    };
-    for (index, &account) in accounts.iter().enumerate() {
-        if should_exit() {
-            return Ok(RunOutcome::Exited);
-        }
-        let now = clock();
-        if now >= deadline {
-            log::info!("transparent ledger: run budget spent; other accounts wait for a later run");
-            break;
-        }
-        let service_retry = take_service_retry(db_path, account, now);
-        if run.skip(account, now)? {
-            continue;
-        }
-        if schedule == RecoverySchedule::ServiceWait && !service_retry {
-            continue;
-        }
-        let outcome = run
-            .recover_account(account, (now + ACCOUNT_BUDGET).min(deadline))
-            .await
-            .inspect_err(|_| failed(account))?;
-        // A cancelled run or an expired time slice can interrupt settlement.
-        // Restore only a consumed retry and respect any newer service delay.
-        if service_retry
-            && matches!(
-                outcome,
-                AccountOutcome::Deferred | AccountOutcome::Stop(RunOutcome::Exited)
-            )
-        {
-            holds()
-                .entry((db_path.to_owned(), account))
-                .or_default()
-                .not_before
-                .get_or_insert(now);
-        }
-        match outcome {
-            AccountOutcome::Done => {
-                run.stats.accounts += 1;
-                if run.promote(account)? {
-                    run.stats.promoted += 1;
-                }
+    });
+    let mut remaining: HashSet<_> = accounts.iter().copied().collect();
+    let mut queue = accounts.into_iter();
+    let mut pending = FuturesUnordered::new();
+    loop {
+        if !should_exit() && clock() < deadline {
+            for account in queue.by_ref().take(2 - pending.len()) {
+                pending.push(Run::visit(&run, account, schedule, deadline));
             }
-            AccountOutcome::Deferred => run.stats.accounts += 1,
-            AccountOutcome::Skipped => {
-                failed(account);
-                run.stats.accounts += 1;
-            }
-            AccountOutcome::Stop(outcome) => {
-                if matches!(outcome, RunOutcome::SourceUnavailable) {
-                    // The service outage also prevented the remaining passes.
-                    // A live balance read excludes accounts already covered.
-                    for &missed in &accounts[index..] {
+        }
+        let Some((account, result)) = pending.next().await else {
+            return Ok(if should_exit() {
+                RunOutcome::Exited
+            } else {
+                RunOutcome::Finished(run.lock().await.stats)
+            });
+        };
+        match result {
+            Ok(AccountOutcome::Stop(outcome)) => {
+                if outcome == RunOutcome::SourceUnavailable {
+                    for &missed in &remaining {
                         failed(missed);
                     }
                 }
+                // Signal the peer and drain it before releasing the sync guard.
+                stopped.store(true, Ordering::Relaxed);
+                while pending.next().await.is_some() {}
                 return Ok(outcome);
+            }
+            Err(error) => {
+                failed(account);
+                stopped.store(true, Ordering::Relaxed);
+                while pending.next().await.is_some() {}
+                return Err(error);
+            }
+            Ok(outcome) => {
+                remaining.remove(&account);
+                if matches!(outcome, AccountOutcome::Skipped) {
+                    failed(account);
+                }
+                // The normal final refresh covers the last (or only) account.
+                if !remaining.is_empty()
+                    && matches!(outcome, AccountOutcome::Done | AccountOutcome::Skipped)
+                    && !should_exit()
+                {
+                    on_account_updated(account);
+                }
             }
         }
     }
-    Ok(RunOutcome::Finished(run.stats))
 }
 
 /// One run's fixed inputs and running totals.
@@ -610,6 +610,57 @@ struct Run<'a, S> {
 }
 
 impl<S: RecoverySource> Run<'_, S> {
+    async fn visit(
+        shared: &AsyncMutex<Self>,
+        account: AccountUuid,
+        schedule: RecoverySchedule,
+        deadline: Instant,
+    ) -> (AccountUuid, Result<AccountOutcome, SyncError>) {
+        let result = async {
+            let mut run = shared.lock().await;
+            if (run.should_exit)() {
+                return Ok(AccountOutcome::Stop(RunOutcome::Exited));
+            }
+            let now = (run.clock)();
+            if now >= deadline {
+                return Ok(AccountOutcome::Deferred);
+            }
+            let service_retry = take_service_retry(run.db_path, account, now);
+            if run.skip(account, now)?
+                || (schedule == RecoverySchedule::ServiceWait && !service_retry)
+            {
+                return Ok(AccountOutcome::Deferred);
+            }
+            drop(run);
+            let outcome =
+                Self::recover_account(shared, account, (now + ACCOUNT_BUDGET).min(deadline))
+                    .await?;
+            let mut run = shared.lock().await;
+            // Restore an interrupted retry without shortening a new service wait.
+            if service_retry
+                && matches!(
+                    outcome,
+                    AccountOutcome::Deferred | AccountOutcome::Stop(RunOutcome::Exited)
+                )
+            {
+                holds()
+                    .entry((run.db_path.to_owned(), account))
+                    .or_default()
+                    .not_before
+                    .get_or_insert(now);
+            }
+            if !matches!(outcome, AccountOutcome::Stop(_)) {
+                run.stats.accounts += 1;
+                if matches!(outcome, AccountOutcome::Done) && run.promote(account)? {
+                    run.stats.promoted += 1;
+                }
+            }
+            Ok(outcome)
+        }
+        .await;
+        (account, result)
+    }
+
     /// Whether `account` is skipped in this run without a source call,
     /// counting why.
     fn skip(&mut self, account: AccountUuid, now: Instant) -> Result<bool, SyncError> {
@@ -636,17 +687,19 @@ impl<S: RecoverySource> Run<'_, S> {
     /// [`PassPlan`] names each next step; the coordinator holds the account
     /// and stops the run.
     async fn recover_account(
-        &mut self,
+        shared: &AsyncMutex<Self>,
         account: AccountUuid,
         deadline: Instant,
     ) -> Result<AccountOutcome, SyncError> {
-        let Some(watch) = watch_set(self.db, account)? else {
+        let mut run = shared.lock().await;
+        let source = run.source;
+        let Some(watch) = watch_set(run.db, account)? else {
             return Ok(AccountOutcome::Done);
         };
-        let (clock, should_exit) = (self.clock, self.should_exit);
+        let (clock, should_exit) = (run.clock, run.should_exit);
         let pass_exit = move || should_exit() || clock() >= deadline;
-        let mut floor = if self.qualify {
-            self.source.historical_start(account)?
+        let mut floor = if run.qualify {
+            run.source.historical_start(account)?
         } else {
             None
         };
@@ -675,7 +728,9 @@ impl<S: RecoverySource> Run<'_, S> {
                 watch: &watch,
                 should_exit: &pass_exit,
             };
-            let answer = tokio::time::timeout(PASS_BACKSTOP, self.source.recover(request)).await;
+            drop(run);
+            let answer = tokio::time::timeout(PASS_BACKSTOP, source.recover(request)).await;
+            run = shared.lock().await;
             // An answer that raced cancellation is discarded whole.
             if should_exit() {
                 return Ok(AccountOutcome::Stop(RunOutcome::Exited));
@@ -688,7 +743,7 @@ impl<S: RecoverySource> Run<'_, S> {
                     | SourceError::IncompatibleServer
                     | SourceError::Cancelled))
             ) {
-                if let Some(hold) = holds().get_mut(&(self.db_path.to_owned(), account)) {
+                if let Some(hold) = holds().get_mut(&(run.db_path.to_owned(), account)) {
                     hold.invalid_backoff.reset();
                 }
             }
@@ -698,16 +753,11 @@ impl<S: RecoverySource> Run<'_, S> {
                     return Ok(AccountOutcome::Stop(RunOutcome::SourceUnavailable));
                 }
                 Ok(Err(SourceError::IncompatibleServer)) => {
-                    set_hold(
-                        self.db_path,
-                        account,
-                        HoldCause::IncompatibleServer,
-                        clock(),
-                    );
+                    set_hold(run.db_path, account, HoldCause::IncompatibleServer, clock());
                     return Ok(AccountOutcome::Skipped);
                 }
                 Ok(Err(SourceError::Invalid)) => {
-                    record_invalid(self.db_path, account, clock());
+                    record_invalid(run.db_path, account, clock());
                     return Ok(AccountOutcome::Skipped);
                 }
                 Ok(Err(SourceError::Failed)) => {
@@ -727,7 +777,7 @@ impl<S: RecoverySource> Run<'_, S> {
             // entries. It must not remove the publication/capacity wait the
             // service requested, including when settlement holds the account.
             if let Retry::After(delay) = report.progress.retry() {
-                set_not_before(self.db_path, account, clock(), delay);
+                set_not_before(run.db_path, account, clock(), delay);
             }
             if report.state == BatchState::Pending {
                 log::info!(
@@ -741,7 +791,7 @@ impl<S: RecoverySource> Run<'_, S> {
                 .map_or(0, |target| u32::from(target.height));
             // Settled whatever the pass reported: nothing is held unless it
             // was `Ready`.
-            let settled = self.apply(account, &pass_exit).await;
+            let settled = run.apply(account, &pass_exit).await;
             match &settled {
                 Ok(Some(_)) => {
                     let behind = report.progress.behind(u64::from(target));
@@ -750,11 +800,11 @@ impl<S: RecoverySource> Run<'_, S> {
                     }
                 }
                 Err(failure) if failure.action() == ApplyAction::Refresh => {
-                    self.stats.stale_retries += 1;
+                    run.stats.stale_retries += 1;
                 }
                 _ => {}
             }
-            let Some(fresh) = watch_set(self.db, account)? else {
+            let Some(fresh) = watch_set(run.db, account)? else {
                 return Ok(AccountOutcome::Done);
             };
             match plan.next(&report, &settled, fresh) {
@@ -794,7 +844,7 @@ impl<S: RecoverySource> Run<'_, S> {
                             HoldCause::FailedEntries
                         }
                     };
-                    set_hold(self.db_path, account, cause, clock());
+                    set_hold(run.db_path, account, cause, clock());
                     return Ok(AccountOutcome::Skipped);
                 }
                 // Logs carry the error's message, which names only its kind:
@@ -840,9 +890,9 @@ impl<S: RecoverySource> Run<'_, S> {
                     }))
                 }
                 Step::Done(Some(Retry::Complete | Retry::Stalled))
-                    if self.qualify && matches!(settled, Ok(Some(_))) =>
+                    if run.qualify && matches!(settled, Ok(Some(_))) =>
                 {
-                    let Some(shard) = self.source.birthday_shard(account) else {
+                    let Some(shard) = run.source.birthday_shard(account) else {
                         return Ok(AccountOutcome::Done);
                     };
                     let Some(start) = watch
@@ -853,7 +903,7 @@ impl<S: RecoverySource> Run<'_, S> {
                     else {
                         return Ok(AccountOutcome::Done);
                     };
-                    match history::decide(self.db, self.db_path, account, shard, start, extended)? {
+                    match history::decide(run.db, run.db_path, account, shard, start, extended)? {
                         history::Action::None => return Ok(AccountOutcome::Done),
                         history::Action::Extend(height) => {
                             // A single new watch range under the original account
@@ -863,7 +913,7 @@ impl<S: RecoverySource> Run<'_, S> {
                         }
                         history::Action::Queued => return Ok(AccountOutcome::Deferred),
                         history::Action::Stalled => {
-                            set_hold(self.db_path, account, HoldCause::MissingHistory, clock());
+                            set_hold(run.db_path, account, HoldCause::MissingHistory, clock());
                             return Ok(AccountOutcome::Skipped);
                         }
                     }
