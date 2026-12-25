@@ -95,7 +95,7 @@ impl Clock {
 
 /// The file the demo saves to. Its name changes whenever the format or the starting
 /// notes do.
-pub const STATE_FILE: &str = "hw-demo-state-v11.json";
+pub const STATE_FILE: &str = "hw-demo-state-v12.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

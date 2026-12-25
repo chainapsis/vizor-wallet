@@ -10,7 +10,7 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v11.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v12.json` and survives restarts. Start over (top right) deletes it.
 
 Each statement compiles the first time the app needs it: about 4.5 s for the key switch and 14 s for a 2x2 payment on an M3 Ultra. A payment's compiles twice, once for the wallet, which proves with it, and once for the node, which keeps only a small verifier. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
 
@@ -82,7 +82,7 @@ Each key switch carries a key commitment `C`, which ties its authorization proof
 
 "Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `s` and the Bonsai public key from the pairing reply.
 
-This build speaks `HWKS` version 7 and needs firmware from commit `8c868fb46` on. Each side refuses any other version. The firmware pins the same zakura-core/common commit as the app, and its code, run on a Mac, answered this app's pairing, key switches and 2x2 and 5x5 payments with replies the node accepted.
+This build speaks `HWKS` version 7 and needs firmware from commit `8c868fb46` on. Each side refuses any other version. The firmware pins an older zakura-core/common commit than the app, with the same authorization circuit, key and device code. Its code, run on a Mac, answered this app's pairing, key switches and 2x2 and 5x5 payments with replies the node accepted.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
