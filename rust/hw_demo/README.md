@@ -35,7 +35,7 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The proofs haven't been timed on an iPhone yet.
+The camera closes on the reply's last frame, and the Keystone panel shows what the wallet is doing until the node has checked the transaction. On an iPhone on 2026-12-24, the validity proofs of a 20 note key switch took 777 and 699 ms and a 2x2 payment's proof 694 ms. Compiling each statement, on first use only, took 3.7 s and 11.6 s.
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, and frames read over frames shown is the share the camera caught.
 
@@ -110,7 +110,16 @@ Measured on a ForgeBox on 2026-12-23 with firmware `19bcbd604`, whose key record
 | Pairing reply, restoring the key included | 1.8 s |
 | Key switch authorization proof, one for each key switch | 91.8 s: 1.7 s loading the key from flash, 7.5 s witness synthesis, 82.7 s proving |
 
-The prover used 25 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.88 MB free at its lowest. The new requests and the review of a 10x2 JoinSplit haven't run on a device yet.
+The prover used 25 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.88 MB free at its lowest.
+
+Signing on 2026-12-24 with firmware `75c32c203` plus upstream's animated QR fix, for a key switch of 20 notes and a 2x2 payment. The iPhone app made every other proof, and the node accepted both transactions:
+
+| Step | Key switch of 20 notes | 2x2 payment |
+| --- | --- | --- |
+| Check the request and sign it | 102.5 s, 92.8 s of it the authorization proof | 5.3 s |
+| Scan the reply | 76.9 s, 380 frames | 14.7 s, 74 frames |
+
+The Keystone showed about 5 frames a second, and the phone read every one. The signing task had 12.6 KB of its 44 KB stack left.
 
 ## Test
 

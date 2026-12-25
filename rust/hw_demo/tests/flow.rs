@@ -225,11 +225,13 @@ fn qr_keystone_spends_twenty_notes() {
             .unwrap();
         keystone.confirm(circuits).unwrap();
         let reply = frames(keystone.receive().unwrap());
-        let log = run(&mut demo, &format!("qr:{reply}"));
-        assert!(!outcomes(&log, WALLET).contains(&"error"), "{action}");
-        assert!(demo.snapshot()["awaiting"].is_null(), "{action}");
+        run(&mut demo, &format!("qr:{reply}"));
+        assert_eq!(demo.snapshot()["awaiting"], "phone", "{action}");
         // The camera can deliver more frames once the reply is complete.
         assert!(run(&mut demo, &format!("qr:{reply}")).is_empty());
+        let log = run(&mut demo, "phone_continue");
+        assert!(!outcomes(&log, WALLET).contains(&"error"), "{action}");
+        assert!(demo.snapshot()["awaiting"].is_null(), "{action}");
     }
     let wallet = &demo.snapshot()["wallet"];
     assert_eq!(

@@ -117,6 +117,18 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     if (text.trim().isEmpty || text == _bridgeReply) return;
     _bridgeReply = text;
     await _run('qr:$text', 'Reading the Keystone reply');
+    await _finishReply();
+  }
+
+  /// Lets the wallet prove and the node verify once the Keystone's whole reply is
+  /// in. Frames that overlap the last one can each call this, and only the first
+  /// starts the work.
+  Future<void> _finishReply() async {
+    final busy = _snapshot?['keystone']?['public_key'] == null
+        ? 'Finishing the pairing'
+        : '$_walletName is proving, node is verifying';
+    if (_snapshot?['awaiting'] != 'phone' || _busy == busy) return;
+    await _run('phone_continue', busy);
   }
 
   /// Opens the camera to scan the Keystone's reply, until the phone has all of it.
@@ -150,13 +162,14 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
                       _scanned.value =
                           _snapshot?['keystone']?['progress'] as int? ?? 0;
                     }
+                    if (_snapshot?['awaiting'] == 'device') return;
                     // Captures overlap, so the first to finish has closed the scanner
                     // by the time the rest get here.
-                    if (_snapshot?['awaiting'] != 'device' &&
-                        dialog.mounted &&
+                    if (dialog.mounted &&
                         (ModalRoute.of(dialog)?.isCurrent ?? false)) {
                       Navigator.of(dialog).pop();
                     }
+                    await _finishReply();
                   },
                 ),
               ),
@@ -197,7 +210,10 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
       setState(() {
         final snapshot = jsonDecode(json) as Map<String, dynamic>;
         _snapshot = snapshot;
-        _panel = snapshot['awaiting'] == 'device'
+        _panel =
+            snapshot['awaiting'] == 'device' ||
+                (snapshot['awaiting'] == 'phone' &&
+                    snapshot['keystone']['kind'] == 'qr')
             ? 1
             : action.startsWith('negative:')
             ? 3
@@ -206,7 +222,8 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     } catch (error) {
       setState(() => _error = '$error');
     } finally {
-      setState(() => _busy = null);
+      // A late camera frame must not end the step that came after it.
+      if (_busy == busy) setState(() => _busy = null);
     }
   }
 
@@ -289,6 +306,7 @@ class _HwDemoScreenState extends State<HwDemoScreen> {
     final device = qr
         ? _QrKeystonePanel(
             keystone: keystone,
+            loading: snapshot['awaiting'] == 'phone' ? _busy : null,
             onScan: _busy == null ? _scanReply : null,
             onCancel: _busy == null
                 ? () => _run('phone_cancel', 'Cancelling the request')
@@ -952,11 +970,15 @@ class _KeystonePanel extends StatelessWidget {
 class _QrKeystonePanel extends StatelessWidget {
   const _QrKeystonePanel({
     required this.keystone,
+    required this.loading,
     required this.onScan,
     required this.onCancel,
   });
 
   final Map<String, dynamic> keystone;
+
+  /// What the wallet is doing with a reply it has scanned, if anything.
+  final String? loading;
   final VoidCallback? onScan;
   final VoidCallback? onCancel;
 
@@ -998,6 +1020,8 @@ class _QrKeystonePanel extends StatelessWidget {
                       ),
                     ],
                   )
+                : loading != null
+                ? _ReplyLoading(label: loading!)
                 : Center(
                     child: Text(
                       'Waiting for a request.',
@@ -1032,6 +1056,42 @@ class _QrKeystonePanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shown from the reply's last frame until the node has checked the transaction.
+class _ReplyLoading extends StatelessWidget {
+  const _ReplyLoading({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const SizedBox.square(
+          dimension: 48,
+          child: CircularProgressIndicator(strokeWidth: 4),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          'Reply scanned',
+          style: AppTypography.headlineSmall.copyWith(
+            color: colors.text.accent,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '$label…',
+          textAlign: TextAlign.center,
+          style: AppTypography.bodyMedium.copyWith(
+            color: colors.text.secondary,
+          ),
+        ),
+      ],
     );
   }
 }

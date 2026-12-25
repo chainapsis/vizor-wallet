@@ -341,8 +341,8 @@ impl Demo {
         }
     }
 
-    /// Takes frames of the Keystone's reply, one per line, and finishes the flow
-    /// once the reply is whole.
+    /// Takes frames of the Keystone's reply, one per line. Once the reply is whole, the
+    /// flow waits on `phone_continue`, so the app can close the camera before proving.
     fn scan(&mut self, frames: &str) -> Result<(), String> {
         let Keystone::Qr(device) = &mut self.device else {
             return Err("the virtual Keystone answers in the app".into());
@@ -374,7 +374,7 @@ impl Demo {
                 ];
                 self.clock.facts.extend(facts.clone());
                 self.note(&step, WALLET, "Scanned the Keystone's reply", "info", facts);
-                return self.phone_continue();
+                break;
             }
         }
         Ok(())
@@ -922,6 +922,7 @@ impl Demo {
             "awaiting": match (&self.flow, &self.device) {
                 (None, _) => Value::Null,
                 (Some(_), Keystone::Virtual(device)) if device.review().is_none() => json!("phone"),
+                (Some(_), Keystone::Qr(device)) if device.parts().is_empty() => json!("phone"),
                 (Some(_), _) => json!("device"),
             },
             "chain": {
