@@ -760,8 +760,9 @@ rust/src/
 │   └── keystone.rs     # Keystone hardware wallet integration:
 │                        # - UR (Uniform Resources) encode/decode for animated QR:
 │                        #   batch-sign encode/decode, decode_ur_part, reset_ur_session
-│                        #   (ur::Decoder directly, not KeystoneURDecoder, to avoid
-│                        #   URType registry issues with `zcash-accounts`)
+│                        #   (keystone/fountain.rs, not KeystoneURDecoder, to avoid
+│                        #   URType registry issues with `zcash-accounts` and to
+│                        #   finish scans that start late or miss frames sooner)
 │                        # - Single-part UR helpers retained for compatibility
 │                        # - QR-only product flow; USB transport is intentionally absent
 │                        # - Global UR_SESSION: Mutex<Option<UrSession>>, auto-reset
