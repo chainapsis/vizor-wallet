@@ -808,8 +808,46 @@ void main() {
       await settle(sync);
     });
 
+    for (final check in [
+      rust_sync.PaymentCheck.checking,
+      rust_sync.PaymentCheck.failed,
+    ]) {
+      test('switching away from and back to a cached $check', () async {
+        final sync = await atTip();
+        final failed = check == rust_sync.PaymentCheck.failed;
+        api.transparentCheck = check;
+        await sync.refreshAfterSend();
+        expect(
+          label(sync),
+          failed ? SyncStatusKind.partial : SyncStatusKind.checkingBalance,
+        );
+
+        api.transparentCheck = null;
+        await switchTo(sync, _second);
+        expect(label(sync), SyncStatusKind.synced);
+        await sync.refreshAfterAccountSwitch();
+        await releaseRound(_quiet);
+
+        await switchTo(sync, _first);
+        final cached = sync.state.requireValue;
+        expect(cached.transparentCheck, check);
+        expect(cached.checkingPayments, isTrue);
+        expect(cached.hasSettledSpendableBalance, isFalse);
+        expect(
+          label(sync),
+          failed ? SyncStatusKind.partial : SyncStatusKind.synced,
+        );
+        await sync.refreshAfterAccountSwitch();
+        expect(label(sync), SyncStatusKind.synced);
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        await releaseRound(_quiet);
+        expect(api.syncs, hasLength(1));
+        await settle(sync);
+      });
+    }
+
     test(
-      'returning after a failed filter step shows the pending check',
+      'a cached filter check waits only until the first fresh read',
       () async {
         final sync = await atTip();
         api.holdSteps = true;
@@ -831,7 +869,13 @@ void main() {
           sync.state.requireValue.swapCheck,
           rust_sync.PaymentCheck.filterRefresh,
         );
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        expect(sync.state.requireValue.hasSettledSpendableBalance, isFalse);
+        expect(label(sync), SyncStatusKind.synced);
+        api.swapCheck = rust_sync.PaymentCheck.filterRefresh;
+        await sync.refreshAfterAccountSwitch();
         expect(label(sync), SyncStatusKind.checkingBalance);
+        api.swapCheck = null;
         await releaseRound(_quiet);
         await settle(sync);
       },

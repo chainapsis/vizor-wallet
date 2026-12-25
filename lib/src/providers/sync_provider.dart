@@ -329,8 +329,7 @@ class SyncState {
   final bool deferSwitchBalanceLabel;
 
   bool get showCheckingPayments =>
-      checkingPayments &&
-      (!deferSwitchBalanceLabel || !isSyncedToTip || _paymentCheckPending);
+      checkingPayments && (!deferSwitchBalanceLabel || !isSyncedToTip);
 
   final BigInt saplingPendingBalance;
   final BigInt orchardPendingBalance;
@@ -2679,11 +2678,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // Never carry an outgoing account's warning or a cached timer across.
     final initial = ref.read(accountInitializationProvider)[accountUuid];
     final defer =
-        switching &&
-        accountUuid != null &&
+        accountSwitch &&
         prev.isSyncedToTip &&
-        !prev.partiallySynced &&
-        !prev.showCheckingPayments &&
         (initial == null || initial.reads == InitialAccountReads.available);
 
     // Keep the live scan position when restoring this account's snapshot.
@@ -2699,8 +2695,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                 displaySpendableFreshness:
                     SpendableBalanceFreshness.lastCompletedSync,
               );
-    final wait =
-        defer && !incoming.partiallySynced && !incoming._paymentCheckPending;
+    // A cached check may have finished since the last visit. The first
+    // balance read ends the delay even when it confirms the same check.
+    final wait = defer && !incoming.partiallySynced;
     if (wait) {
       _switchLabelTimer = Timer(const Duration(seconds: 2), () {
         if (!ref.mounted) return;

@@ -317,9 +317,12 @@ account's filter marker must still match on the next balance read.
 When switching between existing accounts from a synced wallet, the label
 and block height stay steady for up to two seconds while the incoming balance
 loads. This covers both a first visit and an account restored from memory.
-A new switch starts its own deadline. A known payment check or failure is
-shown immediately. The delay never makes a cached amount spendable and
-doesn't apply to an initial scan or an account still being imported.
+A new switch starts its own deadline, regardless of checks or warnings on
+the account being left. A cached pending check waits for the first local
+balance read or the deadline, whichever comes first. A pending check
+confirmed by that read and any failure on the incoming account are shown
+immediately. The delay never makes a cached amount spendable and doesn't
+apply to an initial scan or an account still being imported.
 
 A healthy private swap filter can trail the scanned tip without keeping
 “Checking balance…” on screen. After a successful filter read for this
