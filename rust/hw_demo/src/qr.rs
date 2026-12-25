@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ur_registry::{error::URError, traits::RegistryItem, zcash::zcash_pczt::ZcashPczt};
 
-use crate::wire::HardwareSigner;
+use crate::{fountain::Decoder, wire::HardwareSigner};
 
 /// The bytes each frame carries, as in Vizor's Keystone requests.
 const FRAGMENT_BYTES: usize = 140;
@@ -15,7 +15,7 @@ const FRAGMENT_BYTES: usize = 140;
 #[derive(Default)]
 pub struct QrKeystone {
     parts: Vec<String>,
-    decoder: Option<Box<ur::Decoder>>,
+    decoder: Option<Decoder>,
     progress: u8,
     reply: Option<Vec<u8>>,
     /// When the request went on screen, and when the first frame of its reply was
@@ -35,6 +35,8 @@ pub struct ScanTiming {
     pub wait: Duration,
     /// From the reply's first frame to its last.
     pub scan: Duration,
+    /// The number of the first frame read. The Keystone's first is 1.
+    pub first: usize,
     /// Different frames read.
     pub read: usize,
     /// Frames the Keystone showed from the first one read to the last.
@@ -49,8 +51,7 @@ impl QrKeystone {
         &self.parts
     }
 
-    /// How much of the device's reply has been scanned, in percent. It waits at 99
-    /// while later frames fill in for missed ones.
+    /// How much of the device's reply has been scanned, in percent.
     pub fn progress(&self) -> u8 {
         self.progress
     }
@@ -63,6 +64,7 @@ impl QrKeystone {
         ScanTiming {
             wait: answered - requested,
             scan: answered.elapsed(),
+            first: self.sequences.map_or(1, |(first, _)| first),
             read: self.frames.0,
             shown: self.sequences.map_or(1, |(first, last)| last - first + 1),
             needed: self.frames.1,
@@ -86,16 +88,19 @@ impl QrKeystone {
                 cbor
             }
             ur::ur::Kind::MultiPart => {
-                let decoder = self.decoder.get_or_insert_with(Box::default);
-                if let Err(error) = decoder.receive(&frame) {
-                    self.decoder = None;
-                    self.progress = 0;
-                    self.frames = (0, 0);
-                    self.sequences = None;
-                    return Err(format!("QR frame: {error}"));
-                }
-                // `ur:<type>/<sequence>-<count>/<data>`. The decoder's own progress
-                // assumes 1.75 times `count` frames, so a clean scan ends at 57%.
+                let decoder = self.decoder.get_or_insert_default();
+                let message = match decoder.receive(&cbor) {
+                    Ok(message) => message,
+                    Err(error) => {
+                        self.decoder = None;
+                        self.progress = 0;
+                        self.frames = (0, 0);
+                        self.sequences = None;
+                        return Err(format!("QR frame: {error}"));
+                    }
+                };
+                self.progress = decoder.progress();
+                // `ur:<type>/<sequence>-<count>/<data>`.
                 let (sequence, count) = frame
                     .split('/')
                     .nth(1)
@@ -107,13 +112,9 @@ impl QrKeystone {
                 self.frames.1 = count;
                 let (first, last) = self.sequences.unwrap_or((sequence, sequence));
                 self.sequences = Some((first.min(sequence), last.max(sequence)));
-                self.progress = (self.frames.0 * 100 / self.frames.1.max(1)).min(99) as u8;
-                match decoder
-                    .message()
-                    .map_err(|error| format!("QR reply: {error}"))?
-                {
-                    Some(message) if decoder.complete() => message,
-                    _ => return Ok(self.progress),
+                match message {
+                    Some(message) => message,
+                    None => return Ok(self.progress),
                 }
             }
         };

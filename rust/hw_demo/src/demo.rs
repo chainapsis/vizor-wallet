@@ -364,8 +364,9 @@ impl Demo {
                     fact(
                         "Scan back",
                         format!(
-                            "{}, read {} of the {} frames shown, needs at least {}",
+                            "{}, from frame {}, read {} of the {} frames shown, needs at least {}",
                             millis(timing.scan.as_millis() as u64),
+                            timing.first,
                             timing.read,
                             timing.shown,
                             timing.needed

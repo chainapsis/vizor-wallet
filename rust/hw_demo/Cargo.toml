@@ -11,6 +11,7 @@ default = ["std"]
 # the QR signer and the provers. Without it the crate builds for `no_std`.
 std = [
     "dep:getrandom",
+    "dep:minicbor",
     "dep:rand",
     "dep:serde_json",
     "dep:ur",
@@ -41,6 +42,7 @@ rand = { version = "0.10", default-features = false, features = ["thread_rng"], 
 serde_json = { version = "1", optional = true }
 # The QR signer: the same pins as Vizor's own Keystone code.
 ur = { git = "https://github.com/KeystoneHQ/ur-rs", tag = "0.3.3", optional = true }
+minicbor = { version = "0.19", features = ["alloc"], optional = true }
 
 [dependencies.ur-registry]
 git = "https://github.com/valargroup/keystone-sdk-rust.git"

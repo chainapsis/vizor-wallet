@@ -24,6 +24,8 @@ pub mod circuits;
 #[cfg(feature = "std")]
 mod demo;
 #[cfg(feature = "std")]
+mod fountain;
+#[cfg(feature = "std")]
 pub mod phone;
 #[cfg(feature = "std")]
 pub mod qr;

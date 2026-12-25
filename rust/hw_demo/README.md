@@ -37,7 +37,7 @@ The phone shows one panel at a time and moves to the Keystone's when a request i
 
 The camera closes on the reply's last frame, and the Keystone panel shows what the wallet is doing until the node has checked the transaction. On an iPhone on 2026-12-24, the validity proofs of a 20 note key switch took 777 and 699 ms and a 2x2 payment's proof 694 ms. Compiling each statement, on first use only, took 3.7 s and 11.6 s.
 
-With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, and frames read over frames shown is the share the camera caught.
+With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frame it started on, the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, and frames read over frames shown is the share the camera caught.
 
 ## Twenty notes
 
@@ -119,7 +119,7 @@ Signing on 2026-12-24 with firmware `75c32c203` plus upstream's animated QR fix,
 | Check the request and sign it | 102.5 s, 92.8 s of it the authorization proof | 5.3 s |
 | Scan the reply | 76.9 s, 380 frames | 14.7 s, 74 frames |
 
-The Keystone showed about 5 frames a second, and the phone read every one. The signing task had 12.6 KB of its 44 KB stack left.
+The Keystone showed about 5 frames a second, and the phone read every one. Both scans started late and used `ur`'s decoder, so they read more than the 299 and 46 frames the replies need. The signing task had 12.6 KB of its 44 KB stack left.
 
 ## Test
 
@@ -155,6 +155,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
 - `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. It holds the old viewing key, `s` and the new viewing key it derives from the Bonsai public key. `Device` derives `sk` from the seed and the Bonsai key and `s` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
+- `src/fountain.rs`: rebuilds a reply from its frames. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 299 of a key switch's reply. With `ur`'s own decoder it can be 430 more.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
 - `src/chain.rs`: the demo node.
