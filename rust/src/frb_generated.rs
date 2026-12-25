@@ -19407,6 +19407,7 @@ impl SseDecode for crate::api::sync::WalletBalanceAvailability {
             0 => crate::api::sync::WalletBalanceAvailability::Available,
             1 => crate::api::sync::WalletBalanceAvailability::SummaryUnavailable,
             2 => crate::api::sync::WalletBalanceAvailability::AccountUnavailable,
+            3 => crate::api::sync::WalletBalanceAvailability::ShieldedRecoveryRequired,
             _ => unreachable!("Invalid variant for WalletBalanceAvailability: {}", inner),
         };
     }
@@ -25706,6 +25707,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::WalletBalanceAvailabili
             Self::Available => 0.into_dart(),
             Self::SummaryUnavailable => 1.into_dart(),
             Self::AccountUnavailable => 2.into_dart(),
+            Self::ShieldedRecoveryRequired => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -30455,6 +30457,7 @@ impl SseEncode for crate::api::sync::WalletBalanceAvailability {
                 crate::api::sync::WalletBalanceAvailability::Available => 0,
                 crate::api::sync::WalletBalanceAvailability::SummaryUnavailable => 1,
                 crate::api::sync::WalletBalanceAvailability::AccountUnavailable => 2,
+                crate::api::sync::WalletBalanceAvailability::ShieldedRecoveryRequired => 3,
                 _ => {
                     unimplemented!("");
                 }

@@ -575,6 +575,16 @@ class SyncState {
     return copyWith(isSyncing: false, isBackgroundMode: false, phase: '');
   }
 
+  /// A historical ownership discovery invalidates the old amount, including
+  /// completed display snapshots. Activity and wallet-wide progress survive.
+  SyncState withShieldedHistoryRecovery() =>
+      withoutAccountScopedData(accountUuid: accountUuid).copyWith(
+        isSyncComplete: false,
+        hasRecentTransactionsData: hasRecentTransactionsData,
+        hasRecentTransactionsError: hasRecentTransactionsError,
+        recentTransactions: recentTransactions,
+      );
+
   /// Merges account data fetched by an older progress handler without
   /// replacing newer wallet-wide progress metadata.
   SyncState withFetchedAccountData({
@@ -4254,7 +4264,31 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       // Skip the status read entirely when the tip or an incomplete previous
       // sync already calls for a restart: that sync runs recovery anyway.
       var recoveryRestart = false;
+      // Late detail ingestion can queue historical work at an unchanged tip.
+      // This is a local status read, not another network request or note audit.
+      if (!shouldStartSyncForPolledTip(current, tip.toInt())) {
+        try {
+          final dbPath = await _getDbPath();
+          final status = await readSyncStatus(
+            dbPath: dbPath,
+            network: _endpointConfig.networkName,
+          );
+          recoveryRestart = !status.isComplete;
+        } catch (_) {
+          // A busy local database must not invalidate the network check or
+          // suppress the independent private recovery schedule.
+          log('AutoSync: local sync status unavailable');
+        }
+        if (!ref.mounted ||
+            _recoverySettingTransition ||
+            gen != _syncGen ||
+            epoch != _sensitiveStateEpoch ||
+            _requiresUnlock) {
+          return;
+        }
+      }
       if (!shouldStartSyncForPolledTip(current, tip.toInt()) &&
+          !recoveryRestart &&
           ref.read(enhancePirProvider)) {
         final recovery = await recoveryStatus();
         if (_recoverySettingTransition ||
@@ -4529,6 +4563,19 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     }
   }
 
+  void _invalidateShieldedHistoryBalance(String uuid) {
+    _lastKnownByAccount.remove(uuid);
+    final current = state.value?.scopedToAccount(uuid);
+    if (current != null) {
+      state = AsyncData(current.withShieldedHistoryRecovery());
+    }
+    // An open Rust stream owns late recovery itself. Queueing another start
+    // here would repeat the completion follow-ups after that recovery finishes.
+    if (_syncSub == null && !_isSyncing && !(current?.isSyncing ?? false)) {
+      startSync();
+    }
+  }
+
   Future<void> _onSyncProgress(
     SyncProgressEvent event, {
     Map<String, Object>? initializationTokens,
@@ -4592,6 +4639,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     BigInt? shieldTransparentAmount;
     rust_sync.WalletBalance? fetchedBalance;
     var hasAuthoritativeBalance = false;
+    var requiresShieldedRecovery = false;
     var didFetchRecentTxs = false;
     var recentTxs =
         scopedPrev?.recentTransactions ?? const <rust_sync.TransactionInfo>[];
@@ -4632,7 +4680,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             // A temporary failure of the optional second read must not
             // discard an available summary from this same completion.
             if (refreshed.availability ==
-                rust_sync.WalletBalanceAvailability.available) {
+                    rust_sync.WalletBalanceAvailability.available ||
+                refreshed.availability ==
+                    rust_sync
+                        .WalletBalanceAvailability
+                        .shieldedRecoveryRequired) {
               balance = refreshed;
             }
           } catch (e) {
@@ -4662,6 +4714,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           hasAuthoritativeBalance = true;
           _logSpendableDropBreakdown(balance, scopedPrev);
         } else {
+          requiresShieldedRecovery =
+              balance.availability ==
+              rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired;
           _logUnavailableBalance(balance.availability, accountUuid);
         }
       } catch (e) {
@@ -4718,6 +4773,13 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     final useFetchedRecentTxs = didFetchRecentTxs && historyReadIsCurrent;
     // A stream error can be recorded while this handler awaits DB reads. Its
     // stopped failure state must win over this older progress event.
+    final recovering = requiresShieldedRecovery && balanceReadIsCurrent;
+    if (recovering) {
+      // A later progress event without a balance read supersedes the scan
+      // metadata only. Older in-flight reads must not restore the amount.
+      _markBalanceReadCommitted(readSequence);
+      _invalidateShieldedHistoryBalance(accountUuid);
+    }
     final currentState = state.value;
     final failureRecordedWhileAwaiting =
         currentState?.failure != null &&
@@ -4777,10 +4839,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       );
     }
 
+    final completed = event.isComplete && !recovering;
     final syncStartedAt =
         prev?.lastSyncStartedAt ??
-        (event.isSyncing || event.isComplete ? DateTime.now() : null);
-    final syncCompletedAt = event.isComplete
+        (event.isSyncing || completed ? DateTime.now() : null);
+    final syncCompletedAt = completed
         ? DateTime.now()
         : prev?.lastSyncCompletedAt;
     final isPreparationEvent = isSyncPreparationPhase(event.phase);
@@ -4826,7 +4889,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       previous: stateScopedPrev,
       authoritativeSpendable: nextSpendableBalance,
       hasAuthoritativeBalance: useFetchedBalance,
-      syncComplete: event.isComplete,
+      syncComplete: completed,
     );
     final preservePoolDisplay =
         spendableDisplay.freshness ==
@@ -4888,9 +4951,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
                   fetchedBalance!.pendingSpendableTipHeight >=
                       nextChainTipHeight
             : stateScopedPrev?.hasQuantumSafeBalanceData ?? false,
-        isSyncing: event.isSyncing && !event.isComplete,
+        isSyncing: event.isSyncing && !completed,
         isBackgroundMode: false,
-        isSyncComplete: event.isComplete,
+        isSyncComplete: completed,
         percentage: actualPercentage,
         syncJobId: nextSyncJobId,
         sessionStartPercentage: nextSessionStartPercentage,
@@ -4899,7 +4962,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             : isPreparationEvent
             ? actualPercentage
             : event.displayTargetPercentage,
-        checking: event.isComplete ? null : event.checking,
+        checking: completed ? null : event.checking,
         displayTargetBlocks: isPreparationEvent && event.checking == null
             ? currentState?.displayTargetBlocks ?? 0
             : event.displayTargetBlocks,
@@ -5034,12 +5097,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         phase: event.phase,
         startedFromCompletedSync:
             event.isSyncing &&
-            !event.isComplete &&
+            !completed &&
             (currentState?.startedFromCompletedSync ?? false),
       ),
     );
 
-    if (event.isComplete && balanceReadIsCurrent && historyReadIsCurrent) {
+    if (completed && balanceReadIsCurrent && historyReadIsCurrent) {
       initialization.reportReads(
         accountUuid,
         tokens[accountUuid],
@@ -5048,7 +5111,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     }
 
     // Handle sync completion here (not in onDone) to avoid race with async state update.
-    if (event.isComplete) {
+    if (completed) {
       _isSyncing = false;
       // A sync running when an account was added scanned its history too.
       _accountAddedSinceSyncStart = false;
@@ -5753,6 +5816,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       sequence: sequence,
     );
     rust_sync.WalletBalance? balance;
+    var requiresShieldedRecovery = false;
     try {
       final result = await readWalletBalance(
         dbPath: dbPath,
@@ -5763,6 +5827,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           rust_sync.WalletBalanceAvailability.available) {
         balance = result;
       } else {
+        requiresShieldedRecovery =
+            result.availability ==
+            rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired;
         _logUnavailableBalance(result.availability, uuid);
       }
     } catch (error) {
@@ -5780,6 +5847,16 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
           epoch == _sensitiveStateEpoch) {
         _balanceRefreshQueued = true;
         _balanceRefreshQueuedReleaseSnapshot = true;
+      }
+      return;
+    }
+    if (requiresShieldedRecovery) {
+      _markBalanceReadCommitted(sequence);
+      _invalidateShieldedHistoryBalance(uuid);
+      await historyUpdate;
+      reportInitializationReads(available: false);
+      if (requireAuthoritativeBalance) {
+        throw StateError('Wallet history is still recovering. Try again.');
       }
       return;
     }

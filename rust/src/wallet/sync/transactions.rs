@@ -71,6 +71,7 @@ pub(crate) enum WalletBalanceAvailability {
     Available,
     SummaryUnavailable,
     AccountUnavailable,
+    ShieldedRecoveryRequired,
 }
 
 /// What the transparent fields of a [`WalletBalance`] represent.
@@ -386,15 +387,35 @@ fn read_wallet_balances_with_pending(
         let private = durable == TransparentLedgerMode::PrivateRequired;
         // No run recovers a private wallet while private queries are off.
         let opt_out_unfinished = private && !private_queries_active(db_path, network);
+        let installed: bool = ext.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ext_vizor_shielded_history_recovery')",
+            [], |r| r.get(0),
+        )?;
+        let mut recovering = HashSet::new();
+        if installed {
+            for id in target_ids {
+                if ext.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ext_vizor_shielded_history_recovery WHERE account_uuid=?1)",
+                    [id.expose_uuid().as_bytes().as_slice()],
+                    |r| r.get::<_, bool>(0),
+                )? {
+                    recovering.insert(*id);
+                }
+            }
+        }
         let summary = db.get_wallet_summary(crate::wallet::confirmations_policy())?;
 
         let Some(summary) = summary else {
             return Ok(target_ids
                 .iter()
-                .map(|_| {
+                .map(|id| {
                     (
                         WalletBalance::unavailable(
-                            WalletBalanceAvailability::SummaryUnavailable,
+                            if recovering.contains(id) {
+                                WalletBalanceAvailability::ShieldedRecoveryRequired
+                            } else {
+                                WalletBalanceAvailability::SummaryUnavailable
+                            },
                             private,
                         ),
                         PendingSpendableRead::default(),
@@ -407,6 +428,15 @@ fn read_wallet_balances_with_pending(
         target_ids
             .iter()
             .map(|target_id| {
+                if recovering.contains(target_id) {
+                    return Ok((
+                        WalletBalance::unavailable(
+                            WalletBalanceAvailability::ShieldedRecoveryRequired,
+                            private,
+                        ),
+                        PendingSpendableRead::default(),
+                    ));
+                }
                 let Some(b) = summary.account_balances().get(target_id) else {
                     return Ok((
                         WalletBalance::unavailable(
