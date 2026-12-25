@@ -289,7 +289,7 @@ abstract class RustLibApi extends BaseApi {
     required String networkName,
   });
 
-  void crateApiOneTimeIvkCancelSwapRecovery();
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch});
 
   Future<SwapRecoveryRound> crateApiOneTimeIvkCheckSwapHistory({
     required String dbPath,
@@ -3432,11 +3432,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(accountSwitch, serializer);
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
         },
         codec: SseCodec(
@@ -3444,14 +3445,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiOneTimeIvkCancelSwapRecoveryConstMeta,
-        argValues: [],
+        argValues: [accountSwitch],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiOneTimeIvkCancelSwapRecoveryConstMeta =>
-      const TaskConstMeta(debugName: "cancel_swap_recovery", argNames: []);
+      const TaskConstMeta(
+        debugName: "cancel_swap_recovery",
+        argNames: ["accountSwitch"],
+      );
 
   @override
   Future<SwapRecoveryRound> crateApiOneTimeIvkCheckSwapHistory({

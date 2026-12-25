@@ -2172,10 +2172,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   /// Cancels the running round's network work and invalidates a worker still
   /// resolving its wallet path, without waiting for it.
-  void _cancelSwapRecoveryRound() {
+  void _cancelSwapRecoveryRound({bool accountSwitch = false}) {
     _cancelSwapFilterRetry();
     ++_swapRecoveryGeneration;
-    rust_swap.cancelSwapRecovery();
+    rust_swap.cancelSwapRecovery(accountSwitch: accountSwitch);
   }
 
   /// Cancels network work and invalidates a worker still resolving its wallet path.
@@ -2646,9 +2646,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // `setActiveSyncAccount` named), so an automatic round restarts with the
     // incoming account. A history check spans every account. An ordinary
     // switch also keeps a shared filter step, then runs the owed round.
-    final keepFilter = switching && accountUuid != null && _swapFilterInFlight;
+    final accountSwitch = switching && accountUuid != null;
+    final keepFilter = accountSwitch && _swapFilterInFlight;
     if (_swapRecovery != null && _swapRecoveryTransitions == 0 && !keepFilter) {
-      _cancelSwapRecoveryRound();
+      _cancelSwapRecoveryRound(accountSwitch: accountSwitch);
     }
     _recheckSwapWatch();
     _oweSwapRecovery();

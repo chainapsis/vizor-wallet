@@ -54,7 +54,7 @@ class _Api extends RustLibApi {
   );
 
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {}
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {}
 
   @override
   bool crateApiSyncIsSyncCancelRequested() => false;

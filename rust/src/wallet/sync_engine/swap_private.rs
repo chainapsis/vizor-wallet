@@ -57,8 +57,9 @@ static SKIPPED: Mutex<Vec<AccountUuid>> = Mutex::new(Vec::new());
 static FAILED: Mutex<Vec<(AccountUuid, Vec<DiscoveryWork>)>> = Mutex::new(Vec::new());
 
 /// Cancels the current bounded worker without deleting its durable queue.
-pub(crate) fn cancel_recovery() {
-    CANCEL.fetch_add(1, Ordering::SeqCst);
+/// Returns the exact generation retired by this cancellation.
+pub(crate) fn cancel_recovery() -> u64 {
+    CANCEL.fetch_add(1, Ordering::SeqCst)
 }
 
 /// The cancellation generation a worker call is submitted under. [`recover`] and

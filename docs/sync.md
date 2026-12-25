@@ -310,6 +310,9 @@ including a same-tip retry. The step covers all watched accounts. The new
 account's automatic round waits for the shared slot and for any newer
 scan to finish. A pending retry timer is still cancelled, and an automatic
 round already running still restarts for the newly selected account.
+Only this scheduling change preserves completed filter reads across
+cancellation. Late replies are discarded. The server, recovery token and
+account's filter marker must still match on the next balance read.
 
 When switching between existing accounts from a synced wallet, the label
 and block height stay steady for up to two seconds while the incoming balance

@@ -1537,10 +1537,11 @@ fn wire__crate__api__one_time_ivk__cancel_swap_recovery_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_account_switch = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Result::<_, ()>::Ok({
-                    crate::api::one_time_ivk::cancel_swap_recovery();
+                    crate::api::one_time_ivk::cancel_swap_recovery(api_account_switch);
                 })?;
                 Ok(output_ok)
             })())

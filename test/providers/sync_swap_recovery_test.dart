@@ -319,8 +319,9 @@ class _Api extends RustLibApi {
 
   /// Counts a cancellation; the held round ends only when the test completes it.
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {
     cancels++;
+    if (accountSwitch) events.add('switch cancel');
     events.add('cancel');
   }
 
@@ -963,6 +964,7 @@ void main() {
 
       await switchTo(sync, _first);
       expect(api.cancels, 1, reason: 'the running round restarts');
+      expect(api.events, contains('switch cancel'));
       expect(api.recoveries, hasLength(2), reason: 'once it has stopped');
       api.round.completeError('Swap recovery was cancelled.');
       await pumpEventQueue();
@@ -2157,6 +2159,7 @@ void main() {
         unawaited(canceller(sync).then((_) => done = true));
         await pumpEventQueue();
         expect(api.cancels, 1);
+        expect(api.events, isNot(contains('switch cancel')));
         expect(done, isFalse, reason: 'it waits for the step');
         expect(api.manual, isEmpty);
         api.steps.last.completeError('Swap recovery was cancelled.');

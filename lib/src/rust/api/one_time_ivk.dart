@@ -126,8 +126,8 @@ Future<SwapStatusRecord> observeSwapStatus({
 );
 
 /// Stops the network worker. Durable manual and automatic progress remains resumable.
-void cancelSwapRecovery() =>
-    RustLib.instance.api.crateApiOneTimeIvkCancelSwapRecovery();
+void cancelSwapRecovery({required bool accountSwitch}) => RustLib.instance.api
+    .crateApiOneTimeIvkCancelSwapRecovery(accountSwitch: accountSwitch);
 
 /// The cancellation generation to pass to the next [`run_swap_recovery`],
 /// [`run_swap_filter_step`] or [`check_swap_history`]. Read it synchronously before the
