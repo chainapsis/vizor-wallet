@@ -2,19 +2,16 @@
 //! key. It finds its notes by trial decryption, builds transactions, asks the
 //! device to approve them and makes the JoinSplit proofs.
 
-use std::convert::Infallible;
-
 use orchard::{
     circuit::{
         BonsaiAuthorization, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, LegacyLeaf, RecoveryAnchor, RecoveryPath,
+        KeyCommitmentTrapdoor, RecoveryAnchor,
     },
     hardware_wallet::{bonsai_viewing_key, TrapdoorSecret, KEY_SWITCH_INPUTS},
     keys::{FullViewingKey, Scope},
     value::NoteValue,
     Address, Note,
 };
-use rand::{CryptoRng, TryCryptoRng, TryRng};
 use serde::{Deserialize, Serialize};
 use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
 
@@ -232,37 +229,6 @@ pub struct Proven {
     pub compile_millis: u64,
 }
 
-/// A transaction of this wallet that isn't on chain yet. It's saved so that a restart can
-/// finish it, and no other transaction takes its notes.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Waiting {
-    /// The step it's logged under.
-    pub step: String,
-    /// Its SigHash.
-    pub sighash: H32,
-    /// The last height it may be mined at.
-    pub expiry_height: u32,
-    /// The tree positions of the notes it spends.
-    pub positions: Vec<u32>,
-    /// The request the device approves. It holds the unsigned transaction and every note's
-    /// randomness, so [`Phone::restore`] can rebuild the rest.
-    #[serde(with = "hex_bytes")]
-    pub request: Vec<u8>,
-    /// How far it got.
-    pub stage: Stage,
-}
-
-/// How far a [`Waiting`] transaction got.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum Stage {
-    /// It has no reply from the device.
-    Asked,
-    /// It has the device's whole reply.
-    Answered(#[serde(with = "hex_bytes")] Vec<u8>),
-    /// It has its proofs. The node may have it too, so only this one is ever sent.
-    Finished(Transaction),
-}
-
 /// The phone's wallet state. Alice's software wallet keeps the same.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Phone {
@@ -274,9 +240,6 @@ pub struct Phone {
     scanned: usize,
     /// The block height of its first key switch.
     pub switch_height: Option<u32>,
-    /// Its transactions that aren't on chain yet.
-    #[serde(default)]
-    pub waiting: Vec<Waiting>,
 }
 
 impl Phone {
@@ -371,34 +334,16 @@ impl Phone {
             .collect()
     }
 
-    /// The notes of [`Self::unspent`] that no [`Waiting`] transaction spends.
-    pub fn free(&self, old: bool) -> Vec<OwnedNote> {
-        let mut notes = self.unspent(old);
-        notes.retain(|owned| !self.reserved(owned.position));
-        notes
-    }
-
-    /// Whether a [`Waiting`] transaction spends the note at `position`.
-    pub fn reserved(&self, position: u32) -> bool {
-        let mut waiting = self.waiting.iter();
-        waiting.any(|waiting| waiting.positions.contains(&position))
-    }
-
-    /// Drops the [`Waiting`] transaction with `sighash`, which frees its notes.
-    pub fn release(&mut self, sighash: H32) {
-        self.waiting.retain(|waiting| waiting.sighash != sighash);
-    }
-
     /// The unspent balance at old and new addresses.
     pub fn balance(&self) -> u64 {
         total(&self.unspent(true)) + total(&self.unspent(false))
     }
 
-    /// Free notes at new addresses, newest first, worth at least `target`, that fit one
-    /// JoinSplit.
+    /// Unspent notes at new addresses, newest first, worth at least `target`, that fit
+    /// one JoinSplit.
     fn select(&self, target: u64) -> Result<Vec<OwnedNote>, String> {
         let mut picked = Vec::new();
-        for owned in self.free(false).into_iter().take(LARGEST) {
+        for owned in self.unspent(false).into_iter().take(LARGEST) {
             if total(&picked) >= target {
                 break;
             }
@@ -406,33 +351,34 @@ impl Phone {
         }
         if total(&picked) < target {
             return Err(format!(
-                "{LARGEST} free notes at new addresses can't cover {}: one JoinSplit spends at most {LARGEST}",
+                "{LARGEST} notes at new addresses can't cover {}: one JoinSplit spends at most {LARGEST}",
                 crate::zec(i128::from(target))
             ));
         }
         Ok(picked)
     }
 
-    /// The `count` smallest free notes at new addresses, the newest of equal ones first.
+    /// The `count` smallest unspent notes at new addresses, the newest of equal ones
+    /// first.
     pub fn smallest(&self, count: usize) -> Result<Vec<OwnedNote>, String> {
-        let mut free = self.free(false);
-        if free.len() < count {
+        let mut unspent = self.unspent(false);
+        if unspent.len() < count {
             return Err(format!(
-                "the wallet has {} free notes at new addresses, not {count}",
-                free.len()
+                "the wallet has {} unspent notes at new addresses, not {count}",
+                unspent.len()
             ));
         }
-        free.sort_by_key(OwnedNote::value);
-        free.truncate(count);
-        Ok(free)
+        unspent.sort_by_key(OwnedNote::value);
+        unspent.truncate(count);
+        Ok(unspent)
     }
 
-    /// Builds a key switch of the free notes at old addresses, up to [`KEY_SWITCH_NOTES`]. It
+    /// Builds a key switch of the notes at old addresses, up to [`KEY_SWITCH_NOTES`]. It
     /// moves them to the wallet's new change address, ten to a JoinSplit.
     pub fn key_switch(&self, chain: &Chain) -> Result<Prepared, String> {
         let old = self.old_fvk()?;
         let change = self.new_fvk()?.address_at(0u32, Scope::Internal);
-        let mut inputs = self.free(true);
+        let mut inputs = self.unspent(true);
         // The first JoinSplit pays the fee, so it takes the largest notes.
         inputs.sort_by_key(|owned| std::cmp::Reverse(owned.value()));
         inputs.truncate(KEY_SWITCH_NOTES);
@@ -440,7 +386,8 @@ impl Phone {
             let outputs = [(change, amount)];
             build_sized(&old, chain, inputs, &outputs, Witness::KeySwitch)
         })?;
-        let (extra, trapdoor) = self.opening(&old, &built)?;
+        let extra = KeyCommitmentExtra::for_key_switch(&built[0].inputs[0].nullifier(&old));
+        let trapdoor = self.trapdoor(&extra)?;
         let kind = Kind::KeySwitch {
             commitment: KeyCommitment::derive(&old, &extra, &trapdoor).to_bytes(),
             auth_proof: Vec::new(),
@@ -451,98 +398,7 @@ impl Phone {
         })
     }
 
-    /// What opens the C of the key switch with the JoinSplits `built` under `old`.
-    fn opening(
-        &self,
-        old: &FullViewingKey,
-        built: &[Built],
-    ) -> Result<(KeyCommitmentExtra, KeyCommitmentTrapdoor), String> {
-        let extra = KeyCommitmentExtra::for_key_switch(&built[0].inputs[0].nullifier(old));
-        Ok((extra, self.trapdoor(&extra)?))
-    }
-
-    /// Rebuilds a `waiting` transaction with the same notes and SigHash, so the device's
-    /// approval still fits it. SigHash doesn't cover the anchor, so this takes the current
-    /// one.
-    pub fn restore(&self, chain: &Chain, waiting: &Waiting) -> Result<Prepared, String> {
-        let (transaction, drafts, key_switch) = match Request::decode(&waiting.request)? {
-            Request::KeySwitch {
-                transaction,
-                joinsplits,
-            } => (transaction, joinsplits, true),
-            Request::Payment {
-                transaction,
-                joinsplits,
-            } => (transaction, joinsplits, false),
-            Request::Export => return Err("the saved request has no transaction".into()),
-        };
-        let fvk = if key_switch {
-            self.old_fvk()?
-        } else {
-            self.new_fvk()?
-        };
-        let built = drafts
-            .iter()
-            .map(|draft| match draft.inputs.len() {
-                2 => self.rebuild(&fvk, chain, draft, Witness::Two),
-                5 => self.rebuild(&fvk, chain, draft, Witness::Five),
-                _ => self.rebuild(&fvk, chain, draft, Witness::KeySwitch),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut tx = Transaction::decode_unsigned(&transaction, key_switch)?;
-        tx.joinsplits = built.iter().map(|built| built.joinsplit.clone()).collect();
-        tx.anchor = chain.anchor();
-        let sighash = tx.sighash();
-        if H32(sighash) != waiting.sighash {
-            return Err("the saved notes don't make the saved transaction".into());
-        }
-        let inputs = self.notes.iter();
-        let inputs = inputs.filter(|owned| waiting.positions.contains(&owned.position));
-        Ok(Prepared {
-            opening: match key_switch {
-                true => Some(self.opening(&fvk, &built)?),
-                false => None,
-            },
-            inputs: inputs.cloned().collect(),
-            built,
-            tx,
-            sighash,
-        })
-    }
-
-    /// Rebuilds the JoinSplit of `draft` that [`build_sized`] made.
-    fn rebuild<const N: usize, const M: usize>(
-        &self,
-        fvk: &FullViewingKey,
-        chain: &Chain,
-        draft: &Draft,
-        witness: fn(JoinSplitWitness<N, M>) -> Witness,
-    ) -> Result<Built, String> {
-        let mut spent = Vec::new();
-        for note in &draft.inputs {
-            let path = if note.value().inner() == 0 {
-                Some(RecoveryPath::dummy(LegacyLeaf::from(note)))
-            } else {
-                let bytes = wire::note_bytes(note);
-                let owned = self.notes.iter().find(|owned| owned.note == bytes);
-                owned.and_then(|owned| chain.path(owned.position, note))
-            };
-            spent.push((*note, path.ok_or("note not in the tree")?));
-        }
-        let made = draft.outputs.iter();
-        let made = made.map(|&(address, value, _)| (address, NoteValue::from_raw(value)));
-        let seeds: Vec<_> = draft.outputs.iter().map(|&(_, _, rseed)| rseed).collect();
-        assemble(
-            fvk,
-            chain,
-            spent,
-            made.collect(),
-            Seeds(seeds.into_iter()),
-            witness,
-        )
-    }
-
-    /// Builds a payment of `amount` to `recipient`, spending the newest free notes first.
+    /// Builds a payment of `amount` to `recipient`, spending the newest notes first.
     pub fn payment(
         &self,
         chain: &Chain,
@@ -609,7 +465,7 @@ fn build_all(
     build: impl Fn(&[OwnedNote], u64) -> Result<Built, String>,
 ) -> Result<Vec<Built>, String> {
     if inputs.is_empty() {
-        return Err("no free notes to spend".into());
+        return Err("no notes to spend".into());
     }
     let mut fee = FEE;
     let mut built = Vec::new();
@@ -657,31 +513,18 @@ fn build_sized<const N: usize, const M: usize>(
     while spent.len() < N {
         spent.push(JoinSplitWitness::<N, M>::dummy_input(fvk, &mut rng));
     }
+    let notes = spent.iter().map(|(note, _)| *note).collect();
     let filler = outputs.first().ok_or("a JoinSplit needs an output")?.0;
-    let made = (0..M).map(|index| {
+    let made = std::array::from_fn(|index| {
         let (address, value) = outputs.get(index).copied().unwrap_or((filler, 0));
         (address, NoteValue::from_raw(value))
     });
-    assemble(fvk, chain, spent, made.collect(), rng, witness)
-}
-
-/// Makes the JoinSplit that spends the notes `spent` under `fvk` into `made`, whose seeds
-/// come from `rng`, at the current anchor.
-fn assemble<const N: usize, const M: usize>(
-    fvk: &FullViewingKey,
-    chain: &Chain,
-    spent: Vec<(Note, RecoveryPath)>,
-    made: Vec<(Address, NoteValue)>,
-    rng: impl CryptoRng,
-    witness: fn(JoinSplitWitness<N, M>) -> Witness,
-) -> Result<Built, String> {
-    let notes = spent.iter().map(|(note, _)| *note).collect();
     let built = JoinSplitWitness::<N, M>::new(
         fvk.clone(),
         RecoveryAnchor::from_bytes(chain.anchor().0),
-        spent.try_into().map_err(|_| "wrong number of inputs")?,
-        made.try_into().map_err(|_| "wrong number of outputs")?,
-        rng,
+        spent.try_into().map_err(|_| "too many inputs")?,
+        made,
+        &mut rng,
     )?;
     Ok(Built {
         inputs: notes,
@@ -694,32 +537,6 @@ fn assemble<const N: usize, const M: usize>(
         witness: witness(built),
     })
 }
-
-/// Stands in for the randomness of output notes that were made before. orchard draws one
-/// seed for each output, and this hands back the saved ones in order.
-struct Seeds(std::vec::IntoIter<[u8; 32]>);
-
-impl TryRng for Seeds {
-    type Error = Infallible;
-
-    /// Never called: a note's seed is drawn whole.
-    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
-        unreachable!("a note's seed is drawn whole")
-    }
-
-    /// Never called, like [`Self::try_next_u32`].
-    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
-        unreachable!("a note's seed is drawn whole")
-    }
-
-    /// The next saved seed.
-    fn try_fill_bytes(&mut self, seed: &mut [u8]) -> Result<(), Infallible> {
-        seed.copy_from_slice(&self.0.next().expect("one valid seed for each output"));
-        Ok(())
-    }
-}
-
-impl TryCryptoRng for Seeds {}
 
 /// 32 random bytes.
 pub fn random() -> [u8; 32] {

@@ -33,7 +33,7 @@ pub(crate) struct Case {
 impl Case {
     /// Whether the wallet has the notes this case attacks, after its first key switch.
     pub(crate) fn available(&self, demo: &Demo) -> bool {
-        demo.phone.switch_height.is_some() && !demo.phone.free(self.key_switch).is_empty()
+        demo.phone.switch_height.is_some() && !demo.phone.unspent(self.key_switch).is_empty()
     }
 }
 

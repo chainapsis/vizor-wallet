@@ -606,22 +606,6 @@ class _PhonePanel extends StatelessWidget {
           _Fact('Bonsai public key', wallet['public_key'] as String? ?? '-'),
           _Fact("Alice's balance", wallet['alice_balance'] as String? ?? '-'),
           const SizedBox(height: AppSpacing.sm),
-          for (final waiting in wallet['waiting'] as List)
-            _WaitingCard(
-              waiting: waiting as Map<String, dynamic>,
-              onContinue: run == null
-                  ? null
-                  : () => run(
-                      'continue:${waiting['id']}',
-                      'Continuing the transaction',
-                    ),
-              onCancel: run == null || waiting['can_cancel'] != true
-                  ? null
-                  : () => run(
-                      'cancel:${waiting['id']}',
-                      'Cancelling the transaction',
-                    ),
-            ),
           _Title('Flow'),
           for (final (i, step) in steps.indexed)
             _StepRow(
@@ -691,72 +675,6 @@ class _PhonePanel extends StatelessWidget {
                     )
                   : null,
             ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A transaction that was under way when the app closed. Its notes stay reserved until
-/// it's finished or cancelled.
-class _WaitingCard extends StatelessWidget {
-  const _WaitingCard({
-    required this.waiting,
-    required this.onContinue,
-    required this.onCancel,
-  });
-
-  final Map<String, dynamic> waiting;
-  final VoidCallback? onContinue;
-  final VoidCallback? onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-      padding: const EdgeInsets.all(AppSpacing.s),
-      decoration: BoxDecoration(
-        color: colors.background.ground,
-        borderRadius: BorderRadius.circular(AppRadii.large),
-        border: Border.all(color: colors.border.strong),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Unfinished: ${waiting['step']}',
-            style: AppTypography.labelLarge.copyWith(
-              color: colors.text.primary,
-            ),
-          ),
-          Text(
-            '${waiting['detail']} Its notes stay reserved.',
-            style: AppTypography.bodyExtraSmall.copyWith(
-              color: colors.text.secondary,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  onPressed: onCancel,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.small,
-                  child: const Text('Cancel'),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: AppButton(
-                  onPressed: onContinue,
-                  size: AppButtonSize.small,
-                  child: const Text('Continue'),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -854,7 +772,6 @@ class _NoteRow extends StatelessWidget {
             [
               note['address'] as String,
               if (late) 'late',
-              if (note['reserved'] == true) 'reserved',
               if (spent) 'spent',
             ].join(' · '),
             style: AppTypography.bodyExtraSmall.copyWith(

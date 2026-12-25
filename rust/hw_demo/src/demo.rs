@@ -25,7 +25,7 @@ use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, PAYMENT_SIZES, ZATOSHIS},
     device::{Device, VirtualKeystone},
     memory,
-    phone::{self, Phone, Prepared, Proven, Stage, Waiting},
+    phone::{self, Phone, Prepared, Proven},
     qr::QrKeystone,
     tx::{hex_bytes, short, zec, Kind, Transaction, H32},
     wire::{self, HardwareSigner, Response},
@@ -75,14 +75,6 @@ impl Flow {
             Self::Approval { step, .. } => step,
         }
     }
-
-    /// The SigHash of the transaction it's for, if any.
-    fn sighash(&self) -> Option<H32> {
-        match self {
-            Self::Pair => None,
-            Self::Approval { prepared, .. } => Some(H32(prepared.sighash)),
-        }
-    }
 }
 
 /// When the button of the transaction under way was pressed, and what its log's timing
@@ -90,9 +82,6 @@ impl Flow {
 struct Clock {
     started: Instant,
     facts: Vec<(String, String)>,
-    /// Whether the transaction was picked up after a restart, so this has only part of its
-    /// time and no summary is logged.
-    resumed: bool,
 }
 
 impl Clock {
@@ -102,7 +91,6 @@ impl Clock {
         Self {
             started: Instant::now(),
             facts: Vec::new(),
-            resumed: false,
         }
     }
 }
@@ -150,6 +138,9 @@ struct Saved {
     #[serde(with = "hex_bytes")]
     device_seed: Vec<u8>,
     log: Vec<LogEntry>,
+    /// See [`Demo::finish`].
+    #[serde(default)]
+    sending: Option<(String, Transaction)>,
 }
 
 /// The demo: one hardware wallet with its phone, the demo chain and the log.
@@ -162,6 +153,8 @@ pub struct Demo {
     device_seed: Vec<u8>,
     device: Keystone,
     log: Vec<LogEntry>,
+    /// The finished transaction being sent, with its step.
+    sending: Option<(String, Transaction)>,
     flow: Option<Flow>,
     clock: Clock,
     /// How long the last key switch took, until a payment after it logs the two together.
@@ -202,6 +195,7 @@ impl Demo {
             signer,
             device_seed: phone::random().to_vec(),
             log: Vec::new(),
+            sending: None,
         });
         let mut demo = Self {
             device: match saved.signer {
@@ -218,6 +212,7 @@ impl Demo {
             signer: saved.signer,
             device_seed: saved.device_seed,
             log: saved.log,
+            sending: saved.sending,
             flow: None,
             clock: Clock::start(),
             switch_millis: None,
@@ -227,14 +222,24 @@ impl Demo {
         if demo.phone.keys.is_none() {
             demo.begin_pairing()?;
         }
-        demo.drop_expired();
-        demo.send_finished()?;
+        // The app closed before it learned whether the node got this one.
+        if let Some((step, tx)) = demo.sending.take() {
+            let facts = vec![fact("Transaction id", short(&tx.txid()))];
+            demo.note(
+                &step,
+                WALLET,
+                "Sent the saved transaction again",
+                "info",
+                facts,
+            );
+            let _ = demo.send(&step, tx);
+            demo.save()?;
+        }
         Ok(demo)
     }
 
-    /// Runs one action, logging any error, and saves, except after a frame of a reply.
-    /// [`Self::scan`] saves the whole reply itself, and the frames before the last change
-    /// nothing that a restart would keep.
+    /// Runs one action, logging any error, and saves, except after a frame of an
+    /// unfinished reply, which changes nothing that a restart would keep.
     pub fn run(&mut self, action: &str) {
         if self.flow.is_none() {
             self.clock = Clock::start();
@@ -245,7 +250,6 @@ impl Demo {
         if action.starts_with("qr:") && self.flow.is_some() {
             return;
         }
-        self.drop_expired();
         if let Err(error) = self.save() {
             self.note(
                 "Error",
@@ -274,7 +278,9 @@ impl Demo {
             "pay_bob_4" => {
                 self.begin_payment("Payment 2 (spends the late note)", 4 * ZATOSHIS, false)
             }
-            "pay_all" => self.begin_payment_of_all("Payment of everything", self.phone.free(false)),
+            "pay_all" => {
+                self.begin_payment_of_all("Payment of everything", self.phone.unspent(false))
+            }
             "alice_late_note" => self.alice_sends(),
             other if other.starts_with("small_notes:") || other.starts_with("pay_small:") => {
                 let (action, count) = other.split_once(':').expect("checked prefix");
@@ -307,14 +313,14 @@ impl Demo {
             }
             "phone_continue" => self.phone_continue(),
             "phone_cancel" => {
-                let flow = self.flow.take().ok_or("nothing waiting on the Keystone")?;
-                self.release(&flow);
+                let step = self.flow_step().ok_or("nothing waiting on the Keystone")?;
+                self.flow = None;
                 if let Keystone::Virtual(device) = &mut self.device {
                     device.reject();
                 }
                 self.device.signer().receive();
                 self.note(
-                    flow.step(),
+                    &step,
                     WALLET,
                     "Cancelled the request",
                     "refused",
@@ -325,12 +331,6 @@ impl Demo {
             other => {
                 if let Some(frames) = other.strip_prefix("qr:") {
                     return self.scan(frames);
-                }
-                if let Some(id) = other.strip_prefix("continue:") {
-                    return self.resume(id);
-                }
-                if let Some(id) = other.strip_prefix("cancel:") {
-                    return self.cancel(id);
                 }
                 match other.strip_prefix("negative:").map(str::parse::<u8>) {
                     Some(Ok(id)) => negative::run(self, id),
@@ -397,8 +397,7 @@ impl Demo {
                 ];
                 self.clock.facts.extend(facts.clone());
                 self.note(&step, WALLET, "Scanned the Keystone's reply", "info", facts);
-                self.keep_reply();
-                return self.save();
+                break;
             }
         }
         Ok(())
@@ -464,7 +463,6 @@ impl Demo {
         };
         let prepared = self.phone.key_switch(&self.chain)?;
         let request = prepared.request();
-        self.reserve(step, &prepared, &request)?;
         let facts = vec![
             fact(
                 "C",
@@ -532,10 +530,6 @@ impl Demo {
         tamper: bool,
     ) -> Result<(), String> {
         let request = prepared.request();
-        // A restart ends the attack rather than finishing the payment it starts from.
-        if !tamper {
-            self.reserve(step, &prepared, &request)?;
-        }
         let facts = vec![
             fact(
                 "To",
@@ -562,148 +556,6 @@ impl Demo {
         Ok(())
     }
 
-    /// Saves `prepared` with its `request` before the device sees it. That reserves its
-    /// notes, and a restart can pick it up from here.
-    fn reserve(&mut self, step: &str, prepared: &Prepared, request: &[u8]) -> Result<(), String> {
-        self.phone.waiting.push(Waiting {
-            step: step.into(),
-            sighash: H32(prepared.sighash),
-            expiry_height: prepared.tx.expiry_height,
-            positions: prepared.inputs.iter().map(|owned| owned.position).collect(),
-            request: request.to_vec(),
-            stage: Stage::Asked,
-        });
-        self.save()
-    }
-
-    /// Frees the notes of the transaction that `flow` was for.
-    fn release(&mut self, flow: &Flow) {
-        if let Some(sighash) = flow.sighash() {
-            self.phone.release(sighash);
-        }
-    }
-
-    /// The saved transaction that's under way with the device. Pairing has none, and
-    /// neither does an attack.
-    fn asked(&mut self) -> Option<&mut Waiting> {
-        let sighash = self.flow.as_ref()?.sighash()?;
-        let mut waiting = self.phone.waiting.iter_mut();
-        waiting.find(|waiting| waiting.sighash == sighash)
-    }
-
-    /// Moves the device's whole reply to its saved transaction, so a restart after the next
-    /// save doesn't need the device again.
-    fn keep_reply(&mut self) {
-        if self.asked().is_none() {
-            return;
-        }
-        let reply = self.device.signer().receive();
-        if let (Some(waiting), Some(reply)) = (self.asked(), reply) {
-            waiting.stage = Stage::Answered(reply);
-        }
-    }
-
-    /// The saved transaction whose SigHash is `id` in hex.
-    fn saved(&self, id: &str) -> Result<Waiting, String> {
-        let mut waiting = self.phone.waiting.iter();
-        let found = waiting.find(|waiting| hex::encode(waiting.sighash.0) == id);
-        found
-            .cloned()
-            .ok_or_else(|| "no such transaction is waiting".into())
-    }
-
-    /// Picks up the saved transaction `id` where a restart left it: shows the device the
-    /// same request, or goes on with the reply it already gave.
-    fn resume(&mut self, id: &str) -> Result<(), String> {
-        let waiting = self.saved(id)?;
-        if let Stage::Finished(_) = waiting.stage {
-            self.save()?;
-            return self.send_finished();
-        }
-        let prepared = self.phone.restore(&self.chain, &waiting)?;
-        let mut facts = vec![
-            fact("Spends", positions(&prepared)),
-            fact("SigHash, as before", short(&prepared.sighash)),
-            fact("Anchor", prepared.tx.anchor.short()),
-        ];
-        let answered = matches!(waiting.stage, Stage::Answered(_));
-        let text = if answered {
-            "Continued with the Keystone's saved reply"
-        } else {
-            facts.push(self.show(waiting.request)?);
-            "Showed the Keystone the saved request again. If it still shows its reply, scan that"
-        };
-        self.note(&waiting.step, WALLET, text, "info", facts);
-        self.flow = Some(Flow::Approval {
-            prepared: Box::new(prepared),
-            step: waiting.step,
-            tamper: false,
-        });
-        self.clock.resumed = true;
-        if answered {
-            return self.phone_continue();
-        }
-        Ok(())
-    }
-
-    /// Cancels the saved transaction `id`, unless the node may already have it.
-    fn cancel(&mut self, id: &str) -> Result<(), String> {
-        let waiting = self.saved(id)?;
-        if let Stage::Finished(_) = waiting.stage {
-            return Err("this transaction may have been sent, so it can't be cancelled".into());
-        }
-        self.phone.release(waiting.sighash);
-        self.note(
-            &waiting.step,
-            WALLET,
-            "Cancelled the saved request and freed its notes",
-            "refused",
-            Vec::new(),
-        );
-        Ok(())
-    }
-
-    /// Drops the saved transactions that are too old to be mined, which frees their notes.
-    fn drop_expired(&mut self) {
-        let height = self.chain.height();
-        for waiting in self.phone.waiting.clone() {
-            if height <= waiting.expiry_height {
-                continue;
-            }
-            self.phone.release(waiting.sighash);
-            self.note(
-                &waiting.step,
-                WALLET,
-                "Expired before it was on chain, so its notes are free again",
-                "refused",
-                vec![fact(
-                    "Last height it could be mined at",
-                    waiting.expiry_height.to_string(),
-                )],
-            );
-        }
-    }
-
-    /// Sends the finished transactions again, since the app may have closed before the node
-    /// got them.
-    fn send_finished(&mut self) -> Result<(), String> {
-        for waiting in self.phone.waiting.clone() {
-            let Stage::Finished(tx) = waiting.stage else {
-                continue;
-            };
-            self.note(
-                &waiting.step,
-                WALLET,
-                "Sent the recorded transaction again",
-                "info",
-                vec![fact("SigHash, as before", waiting.sighash.short())],
-            );
-            let _ = self.send(&waiting.step, tx);
-            self.save()?;
-        }
-        Ok(())
-    }
-
     /// The step of the flow waiting on the device or phone.
     fn flow_step(&self) -> Option<String> {
         self.flow.as_ref().map(|flow| flow.step().into())
@@ -716,7 +568,6 @@ impl Demo {
             return Err("confirm on the Keystone itself".into());
         };
         let confirmed = device.confirm(self.circuits)?;
-        self.keep_reply();
         self.clock
             .facts
             .push(fact("Virtual Keystone's answer", millis(confirmed.millis)));
@@ -736,19 +587,14 @@ impl Demo {
 
     /// The phone scans the device's response and finishes the flow.
     fn phone_continue(&mut self) -> Result<(), String> {
-        // If the reply turns out not to fit, the transaction goes back to waiting for one.
-        let saved = self
-            .asked()
-            .map(|waiting| std::mem::replace(&mut waiting.stage, Stage::Asked));
-        let bytes = match saved {
-            Some(Stage::Answered(reply)) => Some(reply),
-            _ => self.device.signer().receive(),
-        };
-        let bytes = bytes.ok_or("the Keystone hasn't answered")?;
+        let bytes = self
+            .device
+            .signer()
+            .receive()
+            .ok_or("the Keystone hasn't answered")?;
         let flow = self.flow.take().ok_or("nothing waiting on the wallet")?;
         let response = Response::decode(&bytes)?;
         if matches!(response, Response::Rejected) {
-            self.release(&flow);
             self.note(
                 flow.step(),
                 WALLET,
@@ -773,8 +619,9 @@ impl Demo {
         }
     }
 
-    /// Proves what the device's `response` approved and records the finished transaction,
-    /// so that whatever happens once it's sent, a restart sends this one again.
+    /// Proves what the device's `response` approved and saves the finished transaction
+    /// before it's sent. If the app closes before the node answers, [`Self::open`] sends
+    /// this one again. A payment built again could spend other notes, and both would land.
     fn finish(
         &mut self,
         step: &str,
@@ -783,20 +630,17 @@ impl Demo {
     ) -> Result<Proven, String> {
         let proven = prepared.prove(response, self.circuits)?;
         self.log_proven(step, WALLET, &proven);
-        let mut waiting = self.phone.waiting.iter_mut();
-        let waiting = waiting.find(|waiting| waiting.sighash.0 == prepared.sighash);
-        waiting.ok_or("the transaction wasn't saved")?.stage = Stage::Finished(proven.tx.clone());
-        self.save()?;
+        self.sending = Some((step.into(), proven.tx.clone()));
+        // Without the record it isn't sent, so a later save mustn't keep it either.
+        self.save().inspect_err(|_| self.sending = None)?;
         Ok(proven)
     }
 
-    /// Sends a recorded transaction, which ends its wait. The node is in this app, so even
-    /// its rejection is final and frees the notes.
+    /// Sends a saved transaction. The node is in this app, so its answer is final.
     fn send(&mut self, step: &str, tx: Transaction) -> Result<Receipt, Rejection> {
-        let sighash = H32(tx.sighash());
         let key_switch = tx.kind.commitment().is_some();
         let result = self.submit(step, tx);
-        self.phone.release(sighash);
+        self.sending = None;
         if let (true, Ok(receipt)) = (key_switch, &result) {
             self.phone.switch_height.get_or_insert(receipt.height);
         }
@@ -815,10 +659,6 @@ impl Demo {
         let Ok(receipt) = self.send(step, proven.tx) else {
             return;
         };
-        if self.clock.resumed {
-            self.switch_millis = None;
-            return;
-        }
         let mut facts = std::mem::take(&mut self.clock.facts);
         let proofs: Vec<_> = proven.millis.iter().copied().map(millis).collect();
         facts.push(fact("Each proof", proofs.join(", ")));
@@ -1039,6 +879,7 @@ impl Demo {
             signer: self.signer,
             device_seed: self.device_seed.clone(),
             log: self.log.clone(),
+            sending: self.sending.clone(),
         };
         let text = serde_json::to_string(&saved).map_err(|error| error.to_string())?;
         let new = path.with_extension("tmp");
@@ -1077,7 +918,6 @@ impl Demo {
                     "value": zec(note.value().inner().into()),
                     "address": address,
                     "spent": owned.spent,
-                    "reserved": self.phone.reserved(owned.position),
                     "late": late(owned),
                 })
             })
@@ -1107,29 +947,6 @@ impl Demo {
                 })
             })
             .collect();
-        // The one under way with the device has its own panel.
-        let under_way = self.flow.as_ref().and_then(Flow::sighash);
-        let waiting = self.phone.waiting.iter();
-        let waiting: Vec<Value> = waiting
-            .filter(|waiting| Some(waiting.sighash) != under_way)
-            .map(|waiting| {
-                let stage = match waiting.stage {
-                    Stage::Asked => "The Keystone's reply hasn't been scanned.",
-                    Stage::Answered(_) => "The Keystone's reply is saved.",
-                    Stage::Finished(_) => "It's finished and may have been sent.",
-                };
-                json!({
-                    "id": hex::encode(waiting.sighash.0),
-                    "step": waiting.step,
-                    "detail": format!(
-                        "{stage} SigHash {}, expires after height {}.",
-                        waiting.sighash.short(),
-                        waiting.expiry_height
-                    ),
-                    "can_cancel": !matches!(waiting.stage, Stage::Finished(_)),
-                })
-            })
-            .collect();
         let circuits = self.circuits;
         json!({
             "wallet_name": WALLET,
@@ -1142,7 +959,6 @@ impl Demo {
                 "new_address": address(self.phone.new_address(0)),
                 "public_key": self.phone.keys().ok().map(|keys| short(&keys.public_key)),
                 "notes": notes,
-                "waiting": waiting,
                 "has_late_note": self.phone.notes.iter().any(late),
                 "alice_balance": zec(self.alice.balance().into()),
                 "old_notes": self.phone.unspent(true).len(),
@@ -1404,138 +1220,37 @@ mod tests {
         assert_eq!(phone::total(&prepared.inputs), (2..=21).sum::<u64>() * FEE);
     }
 
-    /// Opens the demo saved in `dir`, as the app does when it starts.
-    fn reopen(dir: &Path) -> Demo {
-        Demo::open(Some(dir), Signer::Virtual).unwrap()
-    }
-
-    /// A demo in a folder of its own, whose wallet also has notes of 5 and 6 ZEC at its new
-    /// address, at positions 21 and 22.
-    fn demo_with_new_notes(name: &str) -> (PathBuf, Demo) {
-        let dir = std::env::temp_dir().join(format!("hw-demo-{name}-{}", std::process::id()));
+    /// The app closes after it saved a payment and before it sent it. Opening it sends that
+    /// same payment, once.
+    #[test]
+    fn a_restart_sends_the_saved_payment_once() {
+        let dir = std::env::temp_dir().join(format!("hw-demo-resend-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let mut demo = reopen(&dir);
+        let open = || Demo::open(Some(&dir), Signer::Virtual).unwrap();
+        let mut demo = open();
+        // Two notes that could each pay Bob.
         let address = demo.phone.new_address(0).unwrap();
         let notes = [5, 6].map(|value| new_note(address, value * ZATOSHIS).unwrap());
-        assert_eq!(demo.chain.mint("New notes", &notes), [21, 22]);
+        demo.chain.mint("New notes", &notes);
         demo.phone.scan(&demo.chain);
-        (dir, demo)
-    }
-
-    /// The positions of the free notes at new addresses, newest first.
-    fn free(demo: &Demo) -> Vec<u32> {
-        let free = demo.phone.free(false);
-        free.iter().map(|owned| owned.position).collect()
-    }
-
-    /// The action `name` on the wallet's first waiting transaction.
-    fn on_waiting(demo: &Demo, name: &str) -> String {
-        format!("{name}:{}", hex::encode(demo.phone.waiting[0].sighash.0))
-    }
-
-    /// Across restarts, a second payment can't take the notes of one that waits for the
-    /// Keystone. Cancelling or expiring frees them.
-    #[test]
-    fn a_second_payment_cannot_take_reserved_notes() {
-        let (dir, mut demo) = demo_with_new_notes("reserved");
-        let balance = demo.phone.balance();
-        demo.run("pay_bob_3");
-        let first = demo.phone.waiting[0].clone();
-        assert_eq!(first.positions, [22]);
-        drop(demo);
-
-        let mut demo = reopen(&dir);
-        assert!(demo.flow.is_none());
-        assert_eq!(demo.phone.waiting[0].sighash, first.sighash);
-        assert_eq!(free(&demo), [21]);
-        assert_eq!(demo.phone.balance(), balance);
-        demo.run("pay_bob_3");
-        assert_eq!(demo.phone.waiting[1].positions, [21]);
-        drop(demo);
-
-        // Nothing is left for a third one.
-        let mut demo = reopen(&dir);
-        demo.run("pay_bob_3");
-        assert_eq!(demo.log.last().unwrap().outcome, "error");
-        assert_eq!(demo.phone.waiting.len(), 2);
-
-        demo.run(&on_waiting(&demo, "cancel"));
-        assert_eq!(free(&demo), [22]);
-
-        // The second one's last height passes while the app is closed.
-        while demo.chain.height() <= demo.phone.waiting[0].expiry_height {
-            demo.chain.mint("Another block", &[]);
-        }
-        demo.save().unwrap();
-        drop(demo);
-        let demo = reopen(&dir);
-        assert!(demo.phone.waiting.is_empty());
-        assert_eq!(free(&demo), [22, 21]);
-
-        // A demo saved before transactions were still opens.
-        demo.save().unwrap();
-        let path = dir.join(STATE_FILE);
-        let mut saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        for wallet in ["phone", "alice"] {
-            let wallet = saved[wallet].as_object_mut().unwrap();
-            wallet.remove("waiting").unwrap();
-        }
-        fs::write(&path, saved.to_string()).unwrap();
-        assert_eq!(free(&reopen(&dir)), [22, 21]);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// The Keystone's saved reply finishes a payment after a restart, against a newer
-    /// anchor. A payment that was recorded but not sent goes out as it was.
-    #[test]
-    fn a_restart_finishes_what_the_keystone_signed() {
-        let (dir, mut demo) = demo_with_new_notes("signed");
-        demo.run("pay_bob_3");
-        demo.run("device_confirm");
-        let asked = demo.phone.waiting[0].clone();
-        drop(demo);
-
-        let mut demo = reopen(&dir);
-        let address = demo.alice.new_address(0).unwrap();
-        demo.chain
-            .mint("A newer anchor", &[new_note(address, ZATOSHIS).unwrap()]);
-        demo.run(&on_waiting(&demo, "continue"));
-        let sent = demo.chain.blocks.last().unwrap().tx.clone().unwrap();
-        assert_eq!(H32(sent.sighash()), asked.sighash);
-        assert_eq!(
-            sent.anchor,
-            demo.chain.anchors[demo.chain.anchors.len() - 2]
-        );
-        assert!(demo.phone.waiting.is_empty());
-        assert!(!free(&demo).contains(&22));
+        let (balance, height) = (demo.phone.balance(), demo.chain.height());
 
         demo.run("pay_bob_3");
         demo.run("device_confirm");
+        let reply = demo.device.signer().receive().unwrap();
         let Some(Flow::Approval { prepared, step, .. }) = demo.flow.take() else {
             panic!("a payment is under way");
         };
-        let Stage::Answered(reply) = demo.phone.waiting[0].stage.clone() else {
-            panic!("the reply is saved");
-        };
         let response = Response::decode(&reply).unwrap();
-        let recorded = demo.finish(&step, &prepared, response).unwrap().tx;
-        // It may have been sent for all the wallet knows, so it can't be cancelled.
-        demo.run(&on_waiting(&demo, "cancel"));
-        assert_eq!(demo.phone.waiting.len(), 1);
-        let height = demo.chain.height();
+        let saved = demo.finish(&step, &prepared, response).unwrap().tx;
         drop(demo);
 
-        // Reopening sends it once, and the next time there's nothing left to send.
         for _ in 0..2 {
-            let demo = reopen(&dir);
+            let demo = open();
             assert_eq!(demo.chain.height(), height + 1);
             let sent = demo.chain.blocks.last().unwrap().tx.as_ref().unwrap();
-            assert_eq!(sent.encode(), recorded.encode());
-            assert!(demo.phone.waiting.is_empty());
-            assert!((prepared.inputs.iter()).all(|input| {
-                let mut notes = demo.phone.notes.iter();
-                notes.any(|owned| owned.position == input.position && owned.spent)
-            }));
+            assert_eq!(sent.encode(), saved.encode());
+            assert_eq!(demo.phone.balance(), balance - 3 * ZATOSHIS - FEE);
         }
         fs::remove_dir_all(&dir).unwrap();
     }
