@@ -3151,7 +3151,13 @@ class _MobileSendScreenState extends ConsumerState<MobileSendScreen> {
       child: PopScope<void>(
         canPop: _routePopAllowed,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _handleBack();
+          if (!didPop) {
+            _handleBack();
+          } else if (_fromVault && _step == _SendStep.recipient) {
+            // Back left the vault Send without passing through
+            // returnToQuantumSafeStorage, so forget where it started here.
+            ref.read(vaultFlowOriginProvider.notifier).take();
+          }
         },
         child: Scaffold(
           backgroundColor: colors.background.window,
