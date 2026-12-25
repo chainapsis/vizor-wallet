@@ -613,6 +613,9 @@ pub fn add_account_at_index(
 // one, and a failed database transaction leaves the same approval available for retry.
 #[cfg(feature = "bonsai-hardware")]
 static PENDING_RECEIVE_KEY: Mutex<Option<(String, HardwareReceiveKey)>> = Mutex::new(None);
+/// Held by tests that stage a key, so they don't replace each other's.
+#[cfg(all(test, feature = "bonsai-hardware"))]
+pub(crate) static STAGING_TEST: Mutex<()> = Mutex::new(());
 
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) fn stage_receive_key(key: HardwareReceiveKey) -> Result<String, String> {
@@ -624,11 +627,30 @@ pub(crate) fn stage_receive_key(key: HardwareReceiveKey) -> Result<String, Strin
     Ok(handle)
 }
 
+/// Runs `import` with the key staged under `handle`, or without a handle, with a key a
+/// Keystone connect export staged for `keystone_ufvk`, the UFVK of a Keystone import. The
+/// key is spent once `import` succeeds.
 pub(crate) fn with_receive_key<T>(
     handle: Option<&str>,
+    keystone_ufvk: Option<&str>,
     import: impl FnOnce(Option<&HardwareReceiveKey>) -> Result<T, String>,
 ) -> Result<T, String> {
     let Some(_handle) = handle else {
+        #[cfg(feature = "bonsai-hardware")]
+        {
+            let mut pending = PENDING_RECEIVE_KEY
+                .lock()
+                .map_err(|_| "Keystone import unavailable")?;
+            if let Some((_, key)) = pending.as_ref().filter(|(_, key)| {
+                Some(key.ufvk.as_str()) == keystone_ufvk
+                    && matches!(key.material, PreparedReceiveKey::Keystone(_))
+            }) {
+                let result = import(Some(key))?;
+                *pending = None;
+                return Ok(result);
+            }
+        }
+        let _ = keystone_ufvk;
         return import(None);
     };
     #[cfg(feature = "bonsai-hardware")]
@@ -659,6 +681,7 @@ pub(crate) struct HardwareReceiveKey {
 #[cfg(feature = "bonsai-hardware")]
 pub(crate) enum PreparedReceiveKey {
     Ledger(crate::wallet::ledger::bonsai::LedgerBonsaiKey),
+    Keystone(crate::wallet::sync::bonsai::keystone::ConnectKey),
 }
 
 #[cfg(feature = "bonsai-hardware")]
@@ -674,7 +697,7 @@ impl HardwareReceiveKey {
         if self.ufvk != ufvk || crate::wallet::network::bonsai_activation(network).is_none() {
             return Err("Prepared receive key does not match this account".into());
         }
-        match &self.material {
+        let receiver = match &self.material {
             PreparedReceiveKey::Ledger(key) => {
                 if kind != HardwareSignerKind::Ledger
                     || key.account != account_index
@@ -684,13 +707,20 @@ impl HardwareReceiveKey {
                 }
                 let receiver = crate::wallet::sync::bonsai::ledger::receiver(network, key)?;
                 crate::wallet::sync::bonsai::ledger::ensure_import_table(path)?;
-                bonsai::ensure_receive_table(&open_wallet_raw_conn_with_timeout(
-                    path,
-                    READ_DB_BUSY_TIMEOUT,
-                )?)?;
-                Ok(receiver)
+                receiver
             }
-        }
+            PreparedReceiveKey::Keystone(key) => {
+                if kind != HardwareSignerKind::Keystone || key.account != account_index {
+                    return Err("Prepared receive key does not match this Keystone account".into());
+                }
+                crate::wallet::sync::bonsai::keystone::prepare_connect_key(path, network, key)?
+            }
+        };
+        bonsai::ensure_receive_table(&open_wallet_raw_conn_with_timeout(
+            path,
+            READ_DB_BUSY_TIMEOUT,
+        )?)?;
+        Ok(receiver)
     }
 
     fn store(
@@ -701,6 +731,9 @@ impl HardwareReceiveKey {
         match &self.material {
             PreparedReceiveKey::Ledger(key) => {
                 crate::wallet::sync::bonsai::ledger::store_import_key(ext, id, key)
+            }
+            PreparedReceiveKey::Keystone(key) => {
+                crate::wallet::sync::bonsai::keystone::store_connect_key(ext, id, key)
             }
         }
     }
