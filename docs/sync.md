@@ -198,7 +198,10 @@ an address, outpoint or transaction ID to lightwalletd.
 
 
 The post-sync transparent follow-up starts with the active account and runs
-at most two account lookups concurrently. Each has its own companion and
+at most two account lookups concurrently. On a switch, the newly selected
+account gets the next free slot if still queued. This preserves in-flight
+requests, the order of other accounts, and per-account retry deadlines.
+Each account has its own companion and
 shard boundary. The single wallet connection serializes settlements and
 promotion. A service outage stops dispatch and cancels the in-flight peer
 before the sync guard is released. Once the currently selected account has

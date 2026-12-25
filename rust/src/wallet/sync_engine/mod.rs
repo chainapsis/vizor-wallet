@@ -6745,13 +6745,9 @@ async fn transparent_followup<S: transparent_ledger::RecoverySource>(
         network,
         policy,
         source,
-        active(),
+        &active,
         schedule,
-        &|account| {
-            if active() == Some(account) {
-                progress_fn(followup_updated_event(completed));
-            }
-        },
+        &|| progress_fn(followup_updated_event(completed)),
         std::time::Instant::now,
         should_exit,
     )

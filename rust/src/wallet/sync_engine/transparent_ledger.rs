@@ -494,7 +494,7 @@ enum AccountOutcome {
 /// Runs only when the captured mode is `PrivateRequired`. A `Public` durable
 /// policy is first raised behind the policy fence, but only while [`may_raise`] holds for the wallet at
 /// `db_path`: an unconfirmed preference or a concurrent toggle-off raises
-/// nothing. `first`, the active account, is visited first. `clock` measures
+/// nothing. `active` gets the next free slot if still pending. `clock` measures
 /// the budgets and holds. Holds the wallet write lock for each commit of a
 /// settlement, its acknowledgment, and each promotion, never across a source
 /// call or a wait. A foreground wallet write, such as a send, waits for at
@@ -506,9 +506,9 @@ pub(crate) async fn run<S: RecoverySource>(
     network: WalletNetwork,
     policy: EnhancementPolicy,
     source: &S,
-    first: Option<AccountUuid>,
+    active: &(dyn Fn() -> Option<AccountUuid> + Sync),
     schedule: RecoverySchedule,
-    on_account_updated: &(dyn Fn(AccountUuid) + Sync),
+    on_active_updated: &(dyn Fn() + Sync),
     clock: fn() -> Instant,
     should_exit: &(dyn Fn() -> bool + Sync),
 ) -> Result<RunOutcome, SyncError> {
@@ -529,7 +529,8 @@ pub(crate) async fn run<S: RecoverySource>(
     let accounts = db.get_account_ids().map_err(db_error)?;
     // Deleted accounts must not leave a deadline that restarts every poll.
     holds().retain(|(path, account), _| path != db_path || accounts.contains(account));
-    let accounts = visiting_order(db_path, accounts, first);
+    let mut priority = active();
+    let accounts = visiting_order(db_path, accounts, priority);
     let server = crate::wallet::pir_config::process_selection().generation();
     let failed =
         |account| super::payment_checks::Payment::Transparent.failed(db_path, account, server);
@@ -551,6 +552,16 @@ pub(crate) async fn run<S: RecoverySource>(
     let mut pending = FuturesUnordered::new();
     loop {
         if !should_exit() && clock() < deadline {
+            // Only reorder undispatched accounts. Leave both in-flight passes
+            // and the relative order of the remaining accounts intact.
+            let selected = active();
+            if selected != priority {
+                priority = selected;
+                let waiting = queue.as_mut_slice();
+                if let Some(i) = waiting.iter().position(|id| Some(*id) == selected) {
+                    waiting[..=i].rotate_right(1);
+                }
+            }
             for account in queue.by_ref().take(2 - pending.len()) {
                 pending.push(Run::visit(&run, account, schedule, deadline));
             }
@@ -589,8 +600,9 @@ pub(crate) async fn run<S: RecoverySource>(
                 if !remaining.is_empty()
                     && matches!(outcome, AccountOutcome::Done | AccountOutcome::Skipped)
                     && !should_exit()
+                    && active() == Some(account)
                 {
-                    on_account_updated(account);
+                    on_active_updated();
                 }
             }
         }

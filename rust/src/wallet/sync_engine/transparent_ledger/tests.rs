@@ -61,9 +61,9 @@ async fn run<S: RecoverySource>(
         network,
         policy,
         source,
-        first,
+        &|| first,
         RecoverySchedule::Block,
-        &|_| {},
+        &|| {},
         clock,
         should_exit,
     )
@@ -2026,9 +2026,9 @@ async fn cancelling_a_service_retry_preserves_its_new_wait() {
             NETWORK,
             required(),
             &interrupted,
-            Some(wallet.account),
+            &|| Some(wallet.account),
             RecoverySchedule::ServiceWait,
-            &|_| {},
+            &|| {},
             now,
             &|| exit.load(Ordering::SeqCst),
         )
@@ -3040,6 +3040,50 @@ async fn two_accounts_overlap_and_the_active_update_precedes_the_rest() {
         .await;
         assert_eq!(*events.lock().unwrap(), [early, (3, 3)]);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_switch_gives_the_next_slot_to_the_pending_account_once() {
+    let mut wallet = private_wallet();
+    for _ in 0..4 {
+        add_account(&wallet);
+    }
+    let first = wallet.account;
+    let mut rest = wallet.db.get_account_ids().unwrap();
+    rest.retain(|id| *id != first);
+    let selected = rest[3];
+    let source = DelayedSource {
+        fixture: FixtureSource::new(main_hash),
+        first,
+        outage: false,
+        started: Default::default(),
+        peer_cancelled: Default::default(),
+    };
+    let events = Mutex::new(Vec::new());
+    crate::wallet::sync_engine::transparent_followup(
+        1,
+        &mut wallet.db,
+        &wallet.path,
+        NETWORK,
+        required(),
+        &source,
+        || {
+            let started = source.started.lock().unwrap();
+            Some(if started.len() < 2 { first } else { selected })
+        },
+        &|| false,
+        &|_| events.lock().unwrap().push(source.fixture.acknowledged()),
+        (TIP.into(), TIP.into()),
+    )
+    .await;
+    // Both original passes complete. The selected account finishes third,
+    // before the two it overtook, and gets the early balance refresh.
+    assert_eq!(
+        *source.started.lock().unwrap(),
+        [first, rest[0], selected, rest[1], rest[2]]
+    );
+    assert_eq!(*events.lock().unwrap(), [3, 5]);
+    assert!(!source.peer_cancelled.load(Ordering::SeqCst));
 }
 
 #[tokio::test(start_paused = true)]
