@@ -6,6 +6,12 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_icon.dart';
 import '../../../core/widgets/mobile/mobile_surface_card.dart';
 
+const _mobile = kAppFormFactor == AppFormFactor.mobile;
+const _labelStyle = _mobile
+    ? AppTypography.labelLarge
+    : AppTypography.labelMedium;
+const _bodyStyle = _mobile ? AppTypography.bodyMedium : AppTypography.bodySmall;
+
 /// Keep the operator link separate from the list of selectable endpoints.
 class WalletPirOperatorMenu extends StatefulWidget {
   const WalletPirOperatorMenu({
@@ -67,7 +73,7 @@ class _WalletPirOperatorMenuState extends State<WalletPirOperatorMenu> {
                       Flexible(
                         child: Text(
                           l.settingsPirOperators,
-                          style: AppTypography.labelMedium.copyWith(
+                          style: _labelStyle.copyWith(
                             color: colors.text.secondary,
                           ),
                         ),
@@ -97,9 +103,7 @@ class _WalletPirOperatorMenuState extends State<WalletPirOperatorMenu> {
                 liveRegion: true,
                 child: Text(
                   l.settingsPirConfigOpenFailed,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: colors.text.destructive,
-                  ),
+                  style: _bodyStyle.copyWith(color: colors.text.destructive),
                 ),
               ),
             ),
@@ -116,7 +120,6 @@ class _RepositoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const mobile = kAppFormFactor == AppFormFactor.mobile;
     final colors = context.colors;
     final l = context.l10n;
     final radius = BorderRadius.circular(AppRadii.medium);
@@ -124,7 +127,7 @@ class _RepositoryCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.background.ground,
         borderRadius: radius,
-        boxShadow: mobile
+        boxShadow: _mobile
             ? mobileSurfaceShadows(colors)
             : appSurfaceShadow(colors),
       ),
@@ -162,16 +165,14 @@ class _RepositoryCard extends StatelessWidget {
                       children: [
                         Text(
                           l.settingsPirSuggestServer,
-                          style:
-                              (mobile
-                                      ? AppTypography.labelLarge
-                                      : AppTypography.labelMedium)
-                                  .copyWith(color: colors.text.accent),
+                          style: _labelStyle.copyWith(
+                            color: colors.text.accent,
+                          ),
                         ),
                         const SizedBox(height: AppSpacing.xxs),
                         Text(
                           l.settingsPirOpenOnGithub,
-                          style: AppTypography.bodySmall.copyWith(
+                          style: _bodyStyle.copyWith(
                             color: colors.text.secondary,
                           ),
                         ),

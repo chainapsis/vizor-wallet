@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/core/layout/mobile/mobile_top_nav.dart';
+import 'package:zcash_wallet/src/core/theme/app_typography.dart';
+import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/settings/screens/wallet_pir_endpoint_screen.dart';
 import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
 import 'package:zcash_wallet/widgetbook/pir_endpoint_preview.dart';
@@ -52,8 +55,20 @@ class _Servers extends PreviewPirServers {
 }
 
 void runPirEndpointTests(Widget Function(List<Override>) app) {
+  const mobile = kAppFormFactor == AppFormFactor.mobile;
   final row = find.byKey(const ValueKey('settings_pir_endpoint_row'));
   final update = find.byKey(const ValueKey('wallet_pir_server_update'));
+
+  void expectFooter(WidgetTester tester, Finder button) {
+    expect(tester.widget<AppButton>(button).expand, mobile);
+    if (mobile) {
+      final page = tester.getRect(find.byType(WalletPirEndpointScreen));
+      final bounds = tester.getRect(button);
+      expect(bounds.left, page.left + kMobilePageMargin);
+      expect(bounds.right, page.right - kMobilePageMargin);
+    }
+  }
+
   Future<void> open(WidgetTester tester) async {
     await Scrollable.ensureVisible(tester.element(row), alignment: 0.58);
     await tester.pumpAndSettle();
@@ -69,7 +84,6 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     bool swap = false,
     Future<bool> Function(Uri)? launch,
   }) async {
-    const mobile = kAppFormFactor == AppFormFactor.mobile;
     await tester.binding.setSurfaceSize(
       mobile ? const Size(390, 844) : const Size(1080, 720),
     );
@@ -122,6 +136,7 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
       );
       await tester.tap(find.text('Juniper'));
       await tester.pumpAndSettle();
+      expectFooter(tester, update);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(opened, isEmpty);
@@ -130,7 +145,24 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
       await tester.tap(link);
       await tester.pumpAndSettle();
       expect(opened, [walletPirConfigRepositoryUri]);
-      expect(find.text(testL10n.settingsPirConfigOpenFailed), findsOneWidget);
+      final heading = tester.widget<Text>(
+        find.text(testL10n.settingsPirOperators),
+      );
+      expect(
+        heading.style?.fontSize,
+        (mobile ? AppTypography.labelLarge : AppTypography.labelMedium)
+            .fontSize,
+      );
+      for (final label in [
+        testL10n.settingsPirOpenOnGithub,
+        testL10n.settingsPirConfigOpenFailed,
+      ]) {
+        expect(
+          tester.widget<Text>(find.text(label)).style?.fontSize,
+          (mobile ? AppTypography.bodyMedium : AppTypography.bodySmall)
+              .fontSize,
+        );
+      }
       await tester.tap(link);
       await tester.pumpAndSettle();
       expect(opened, [
@@ -253,7 +285,7 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     (tester) async {
       final servers = _Servers();
       await start(tester, servers, enabled: false);
-      expect(find.byKey(const ValueKey('wallet_pir_enable')), findsOneWidget);
+      expectFooter(tester, find.byKey(const ValueKey('wallet_pir_enable')));
       expect(find.text('Juniper'), findsOneWidget);
       await tester.tap(find.text('Juniper'));
       await tester.pumpAndSettle();

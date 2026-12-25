@@ -128,6 +128,7 @@ class _WalletPirEndpointScreenState
     final action = !ready
         ? AppButton(
             key: const ValueKey('wallet_pir_enable'),
+            expand: _mobile,
             constrainContent: true,
             onPressed: transition == EnhancePirTransition.changing
                 ? null
@@ -145,7 +146,9 @@ class _WalletPirEndpointScreenState
         : changed || selecting
         ? AppButton(
             key: const ValueKey('wallet_pir_server_update'),
-            minWidth: 196,
+            expand: _mobile,
+            constrainContent: _mobile,
+            minWidth: _mobile ? null : 196,
             onPressed: canSubmit
                 ? () => custom ? selectCustom() : selectServer(choice!)
                 : null,
@@ -399,9 +402,7 @@ class _WalletPirEndpointScreenState
                   actionHeight: action == null
                       ? 0
                       : AppButtonSizing.largeHeight,
-                  action: action == null
-                      ? const SizedBox.shrink()
-                      : Center(child: action),
+                  action: action ?? const SizedBox.shrink(),
                   child: list,
                 ),
               ),
