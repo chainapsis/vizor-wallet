@@ -149,6 +149,8 @@ void main() {
         'https://z3.deepikaw.xyz:443',
         'https://zprivacy.online:443',
         'https://lwd.zcashexplorer.app:9067',
+        'https://zero.zec.rocks:443',
+        'https://shield.fastz.cash:443',
       });
       expect(urls, isNot(contains('https://eu2.zec.stardust.rest:443')));
       expect(urls, isNot(contains('https://jp.zec.stardust.rest:443')));

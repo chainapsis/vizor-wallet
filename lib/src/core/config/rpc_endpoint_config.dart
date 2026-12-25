@@ -189,6 +189,18 @@ final kMainnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
     label: 'Zcash Explorer', // l10n-ignore: provider name
     url: 'https://lwd.zcashexplorer.app:9067',
   ),
+  const RpcEndpointPreset(
+    id: 'zero-zec-rocks',
+    region: RpcEndpointRegion.community,
+    label: 'Zec Rocks zero-indexer', // l10n-ignore: provider name
+    url: 'https://zero.zec.rocks:443',
+  ),
+  const RpcEndpointPreset(
+    id: 'shield-fastz',
+    region: RpcEndpointRegion.community,
+    label: 'Zcash Labs zero-indexer', // l10n-ignore: provider name
+    url: 'https://shield.fastz.cash:443',
+  ),
 ]);
 
 final kTestnetRpcEndpointPresets = List<RpcEndpointPreset>.unmodifiable([
