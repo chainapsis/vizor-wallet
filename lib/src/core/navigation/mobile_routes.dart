@@ -68,6 +68,7 @@ import '../../features/send/screens/mobile/mobile_send_screen.dart';
 import '../../features/send/screens/mobile/mobile_send_status_screen.dart';
 import '../../rust/api/sync.dart' as rust_sync;
 import '../../features/about/screens/mobile/mobile_about_screens.dart';
+import '../../features/settings/screens/wallet_pir_endpoint_screen.dart';
 import '../../features/settings/screens/mobile/mobile_change_passcode_screen.dart';
 import '../../features/settings/screens/mobile/mobile_endpoint_screen.dart';
 import '../../features/settings/screens/mobile/mobile_explorer_screen.dart';
@@ -242,6 +243,13 @@ List<RouteBase> _walletRoutes() {
       pageBuilder: (context, state) => _mobilePage(
         key: state.pageKey,
         child: const MobileAddressBookScreen(),
+      ),
+    ),
+    GoRoute(
+      path: WalletPirEndpointScreen.path,
+      pageBuilder: (_, state) => _mobilePage(
+        key: state.pageKey,
+        child: const WalletPirEndpointScreen(),
       ),
     ),
     GoRoute(

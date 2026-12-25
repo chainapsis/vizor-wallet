@@ -113,6 +113,9 @@ import '../src/features/onboarding/create/desktop_gift_education_screen.dart';
 import '../src/features/onboarding/shared/onboarding_flow_args.dart';
 import '../src/features/settings/screens/settings_change_password_screen.dart';
 import '../src/features/settings/screens/settings_endpoint_screen.dart';
+import '../src/features/settings/screens/wallet_pir_endpoint_screen.dart';
+import '../src/providers/wallet_pir_server_provider.dart';
+import 'pir_endpoint_preview.dart';
 import '../src/features/settings/screens/settings_explorer_screen.dart';
 import '../src/features/settings/screens/settings_screen.dart';
 import '../src/features/settings/screens/settings_seed_phrase_screen.dart';
@@ -831,6 +834,7 @@ Widget buildMobileSettingsMainUseCase(
 }) {
   return ProviderScope(
     overrides: [
+      walletPirServerProvider.overrideWith(PreviewPirServers.new),
       postQuantumActiveProvider.overrideWithValue(false),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(false),
@@ -1098,10 +1102,12 @@ Widget _buildSettingsMainUseCase(
   bool recoveryChanging = false,
   bool hideOnUnlock = false,
   bool bonsai = false,
+  bool openPir = false,
   SyncState? syncState,
 }) {
   return ProviderScope(
     overrides: [
+      ...PreviewPirServers().overrides(enabled: openPir ? true : null),
       if (bonsai) postQuantumActiveProvider.overrideWithValue(true),
       hideBalanceOnUnlockProvider.overrideWith(
         () => _PreviewHideBalanceOnUnlockNotifier(hideOnUnlock),
@@ -1128,9 +1134,23 @@ Widget _buildSettingsMainUseCase(
         () => _PreviewNetworkPrivacyNotifier(networkPrivacyState),
       ),
     ],
-    child: _SettingsHarness(initialScrollOffset: initialScrollOffset),
+    child: _SettingsHarness(
+      initialScrollOffset: initialScrollOffset,
+      openPir: openPir,
+    ),
   );
 }
+
+Widget buildDesktopPirEndpointUseCase(BuildContext context) =>
+    _buildSettingsMainUseCase(const NetworkPrivacyState.off(), openPir: true);
+
+Widget buildMobilePirEndpointUseCase(BuildContext context) => ProviderScope(
+  overrides: PreviewPirServers().overrides(),
+  child: const _SettingsSubScreenHarness(
+    path: WalletPirEndpointScreen.path,
+    screen: WalletPirEndpointScreen(),
+  ),
+);
 
 Widget buildSettingsEndpointUseCase(BuildContext context) {
   return _buildSettingsSubScreenUseCase(
@@ -4789,7 +4809,8 @@ class _SettingsSubScreenHarnessState extends State<_SettingsSubScreenHarness> {
 }
 
 class _SettingsHarness extends StatefulWidget {
-  const _SettingsHarness({this.initialScrollOffset = 0});
+  const _SettingsHarness({this.initialScrollOffset = 0, this.openPir = false});
+  final bool openPir;
 
   final double initialScrollOffset;
 
@@ -4810,6 +4831,10 @@ class _SettingsHarnessState extends State<_SettingsHarness> {
     _router = GoRouter(
       initialLocation: '/settings',
       routes: [
+        GoRoute(
+          path: WalletPirEndpointScreen.path,
+          builder: (_, _) => const WalletPirEndpointScreen(),
+        ),
         GoRoute(
           path: '/settings',
           builder: (_, _) =>
@@ -4845,6 +4870,11 @@ class _SettingsHarnessState extends State<_SettingsHarness> {
           ),
       ],
     );
+    if (widget.openPir) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _router.push(WalletPirEndpointScreen.path);
+      });
+    }
   }
 
   @override

@@ -18,6 +18,7 @@ import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/sync_provider.dart';
 import '../widgets/automatic_endpoint_detail.dart';
+import '../widgets/endpoint_controls.dart';
 
 class SettingsEndpointScreen extends ConsumerStatefulWidget {
   const SettingsEndpointScreen({super.key});
@@ -388,14 +389,14 @@ class _EndpointTabs extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _EndpointTabButton(
+            EndpointTabButton(
               label: context.l10n.settingsEndpointSelectFromList,
               icon: AppIcons.endpoint,
               selected: activeTab == _EndpointTab.list,
               onTap: () => onSelect(_EndpointTab.list),
             ),
             const SizedBox(width: AppSpacing.xs),
-            _EndpointTabButton(
+            EndpointTabButton(
               label: context.l10n.endpointCustom,
               icon: AppIcons.edit,
               selected: activeTab == _EndpointTab.custom,
@@ -403,58 +404,6 @@ class _EndpointTabs extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _EndpointTabButton extends StatelessWidget {
-  const _EndpointTabButton({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final labelStyle = selected
-        ? AppTypography.bodyMediumStrong
-        : AppTypography.bodyMedium;
-    final content = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.xxs,
-        vertical: 2,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AppIcon(icon, size: 16, color: colors.icon.accent),
-          const SizedBox(width: AppSpacing.xxs),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: labelStyle.copyWith(color: colors.text.accent),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: selected ? content : Opacity(opacity: 0.5, child: content),
       ),
     );
   }
@@ -546,9 +495,9 @@ class _PresetRegionSegment extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.s),
         for (var i = 0; i < presets.length; i++) ...[
-          _PresetCard(
+          EndpointPresetCard(
             key: ValueKey('endpoint_preset_${presets[i].id}'),
-            preset: presets[i],
+            label: presets[i].displayLabel(context.l10n),
             detailLabel: presets[i].isAutomatic
                 ? automaticDetail
                 : latencyState
@@ -561,180 +510,6 @@ class _PresetRegionSegment extends StatelessWidget {
           if (i != presets.length - 1) const SizedBox(height: AppSpacing.xs),
         ],
       ],
-    );
-  }
-}
-
-class _PresetCard extends StatelessWidget {
-  const _PresetCard({
-    required this.preset,
-    required this.detailLabel,
-    required this.isCurrent,
-    required this.isSelected,
-    required this.onTap,
-    super.key,
-  });
-
-  final RpcEndpointPreset preset;
-  final String? detailLabel;
-
-  /// Currently applied endpoint (`current.effectivePresetId`).
-  final bool isCurrent;
-
-  /// Pending user selection (`_selectedPresetId`).
-  final bool isSelected;
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final bordered = isCurrent || isSelected;
-    // Current card demotes to the regular border while a different row is
-    // the pending selection.
-    final borderColor = isCurrent && !isSelected
-        ? colors.border.regular
-        : colors.border.strong;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.xs,
-            AppSpacing.xxs,
-            AppSpacing.s,
-            AppSpacing.xxs,
-          ),
-          decoration: BoxDecoration(
-            color: colors.background.ground,
-            borderRadius: BorderRadius.circular(AppRadii.medium),
-            boxShadow: bordered
-                ? _selectedPresetCardShadow(colors)
-                : _presetCardShadow(colors),
-          ),
-          foregroundDecoration: bordered
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.medium),
-                  border: Border.all(
-                    color: borderColor,
-                    width: 2,
-                    strokeAlign: BorderSide.strokeAlignInside,
-                  ),
-                )
-              : null,
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs,
-                    vertical: AppSpacing.xxs,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        preset.displayLabel(context.l10n),
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.labelMedium.copyWith(
-                          color: colors.text.accent,
-                          fontWeight: isCurrent
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      if (detailLabel != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          detailLabel!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.labelMedium.copyWith(
-                            color: isCurrent
-                                ? colors.text.accent
-                                : colors.text.secondary,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              _PresetIndicator(isCurrent: isCurrent),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-List<BoxShadow> _presetCardShadow(AppColors colors) {
-  return [
-    BoxShadow(color: colors.shadows.subtle, blurRadius: 0.5),
-    BoxShadow(
-      color: colors.shadows.subtle,
-      offset: const Offset(0, 2),
-      blurRadius: 2,
-    ),
-    BoxShadow(
-      color: colors.shadows.subtle,
-      offset: const Offset(0, 1),
-      blurRadius: 1,
-    ),
-    BoxShadow(color: colors.shadows.subtle, blurRadius: 0.5),
-  ];
-}
-
-List<BoxShadow> _selectedPresetCardShadow(AppColors colors) {
-  return [
-    BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
-    BoxShadow(
-      color: colors.shadows.subtle,
-      offset: const Offset(0, 2),
-      blurRadius: 4,
-    ),
-    BoxShadow(
-      color: colors.shadows.subtle,
-      offset: const Offset(0, 1),
-      blurRadius: 2,
-    ),
-    BoxShadow(color: colors.shadows.subtle, blurRadius: 1),
-  ];
-}
-
-class _PresetIndicator extends StatelessWidget {
-  const _PresetIndicator({required this.isCurrent});
-
-  final bool isCurrent;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return Container(
-      width: 16,
-      height: 16,
-      decoration: BoxDecoration(
-        color: isCurrent
-            ? colors.background.inverse
-            : colors.background.neutralSubtleOpacity,
-        shape: BoxShape.circle,
-      ),
-      child: isCurrent
-          ? Center(
-              child: AppIcon(
-                AppIcons.check,
-                size: 12,
-                color: colors.background.ground,
-              ),
-            )
-          : null,
     );
   }
 }

@@ -1,0 +1,205 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show AsyncData;
+import 'package:zcash_wallet/src/services/wallet_pir/wallet_pir_latency.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
+import 'package:zcash_wallet/src/features/settings/screens/wallet_pir_endpoint_screen.dart';
+import 'package:zcash_wallet/widgetbook/pir_endpoint_preview.dart';
+
+final pirEndpointRoute = GoRoute(
+  path: WalletPirEndpointScreen.path,
+  builder: (_, _) => const WalletPirEndpointScreen(),
+);
+
+const _b = 'https://pir.juniper.example';
+
+class _Servers extends PreviewPirServers {
+  int probes = 0;
+  bool failAfterSave = false;
+
+  @override
+  Future<void> selectServer(String baseUrl) async {
+    await super.selectServer(baseUrl);
+    if (failAfterSave) throw StateError('Installation failed');
+  }
+
+  void rejectJuniper() {
+    final current = state.requireValue;
+    state = AsyncData(
+      current.copyWith(
+        activeBaseUrl: current.activeBaseUrl,
+        samples: {
+          ...current.samples,
+          _b: const WalletPirPingSample.incompatible(),
+        },
+      ),
+    );
+  }
+
+  String? get saved {
+    final current = state.requireValue;
+    if (current.automatic) return null;
+    if (current.customServer != null) {
+      return 'custom:${current.customServer!.baseUrl}';
+    }
+    return current.selectedBaseUrl;
+  }
+}
+
+void runPirEndpointTests(Widget Function(List<Override>) app) {
+  final row = find.byKey(const ValueKey('settings_pir_endpoint_row'));
+  final update = find.byKey(const ValueKey('wallet_pir_server_update'));
+  Future<void> open(WidgetTester tester) async {
+    await Scrollable.ensureVisible(tester.element(row), alignment: 0.58);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byType(WalletPirEndpointScreen), findsOneWidget);
+  }
+
+  Future<void> start(
+    WidgetTester tester,
+    _Servers servers, {
+    bool enabled = true,
+    bool swap = false,
+  }) async {
+    const mobile = kAppFormFactor == AppFormFactor.mobile;
+    await tester.binding.setSurfaceSize(
+      mobile ? const Size(390, 844) : const Size(1080, 720),
+    );
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      app(
+        servers.overrides(
+          enabled: enabled,
+          swap: swap,
+          onProbe: () => servers.probes++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    if (mobile) await tester.scrollUntilVisible(row, 300);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('wallet_pir_server_settings_button')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('Automatic')),
+      findsOneWidget,
+    );
+    await open(tester);
+  }
+
+  testWidgets(
+    'PIR endpoint permits retry when installation failed after saving',
+    (tester) async {
+      final servers = _Servers()..failAfterSave = true;
+      await start(tester, servers);
+      await tester.tap(find.text('Juniper'));
+      await tester.pumpAndSettle();
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, _b);
+      expect(find.textContaining("Couldn't change server"), findsOneWidget);
+      servers.failAfterSave = false;
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+    },
+  );
+
+  testWidgets('PIR endpoint discards a draft after a live protocol rejection', (
+    tester,
+  ) async {
+    final servers = _Servers();
+    await start(tester, servers);
+    await tester.tap(find.text('Juniper'));
+    await tester.pumpAndSettle();
+    expect(update, findsOneWidget);
+    servers.rejectJuniper();
+    await tester.pumpAndSettle();
+    expect(update, findsNothing);
+    expect(find.textContaining('Incompatible version'), findsNWidgets(2));
+    expect(servers.saved, isNull);
+  });
+
+  testWidgets(
+    'PIR endpoint stages compatible choices, applies and returns to Settings',
+    (tester) async {
+      final servers = _Servers();
+      await start(tester, servers);
+      expect(find.textContaining('Incompatible version'), findsOneWidget);
+      await tester.tap(find.text('Lakeview'));
+      await tester.pumpAndSettle();
+      expect(update, findsNothing);
+      await tester.tap(find.text('Juniper'));
+      await tester.pumpAndSettle();
+      expect(servers.saved, isNull);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, _b);
+      expect(
+        find.descendant(of: row, matching: find.text('Juniper')),
+        findsOneWidget,
+      );
+      await open(tester);
+      await tester.tap(find.text('Automatic'));
+      await tester.pumpAndSettle();
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, isNull);
+      expect(
+        find.descendant(of: row, matching: find.text('Automatic')),
+        findsOneWidget,
+      );
+    },
+  );
+  testWidgets(
+    'PIR endpoint validates custom URLs and preserves Custom for a listed URL',
+    (tester) async {
+      final servers = _Servers();
+      await start(tester, servers, enabled: false, swap: true);
+      await tester.tap(find.text('Custom endpoint'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'http://example.com');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Enter an HTTPS'), findsOneWidget);
+      expect(update, findsNothing);
+      final editor = tester.state<EditableTextState>(find.byType(EditableText));
+      await tester.enterText(find.byType(EditableText), _b);
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<EditableTextState>(find.byType(EditableText)),
+        same(editor),
+      );
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, 'custom:$_b');
+      expect(
+        find.descendant(of: row, matching: find.text('Custom server')),
+        findsOneWidget,
+      );
+      await open(tester);
+      expect(find.text(_b), findsOneWidget);
+      expect(update, findsNothing);
+    },
+  );
+  testWidgets(
+    'PIR endpoint is discoverable while off without starting probes',
+    (tester) async {
+      final servers = _Servers();
+      await start(tester, servers, enabled: false);
+      expect(find.byKey(const ValueKey('wallet_pir_enable')), findsOneWidget);
+      expect(find.text('Juniper'), findsOneWidget);
+      await tester.tap(find.text('Juniper'));
+      await tester.pumpAndSettle();
+      expect(update, findsNothing);
+      expect(find.textContaining('42ms'), findsNothing);
+      expect(servers.probes, 0);
+    },
+  );
+}

@@ -10078,6 +10078,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
 
   @override
+  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
+
+  @override
   String get settingsPirCustomServer => '自定义服务器';
 
   @override
@@ -10088,6 +10091,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
+
+  @override
+  String get settingsPirEnable => '开启隐私查询';
+
+  @override
+  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
+
+  @override
+  String get settingsPirEndpoint => 'PIR 节点';
 
   @override
   String get settingsPirFallback => '正在使用备用服务器';
@@ -10133,6 +10145,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirServerTitle => '隐私查询服务器';
+
+  @override
+  String get settingsPirServers => 'PIR 服务器';
 
   @override
   String get settingsPirSettingsReadFailed => '无法读取隐私查询服务器设置。';

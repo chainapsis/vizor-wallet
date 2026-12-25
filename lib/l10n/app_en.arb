@@ -14023,6 +14023,10 @@
   "@settingsPirCustomInvalid": {
     "description": "Status shown when the saved custom server URL is invalid."
   },
+  "settingsPirCustomOnly": "Only this server will be used. If it’s unavailable, private queries will wait.",
+  "@settingsPirCustomOnly": {
+    "description": "[security] PIR endpoint screen. Explains that a custom server has no fallback."
+  },
   "settingsPirCustomServer": "Custom server",
   "@settingsPirCustomServer": {
     "description": "Label of the custom private query server field and list entry."
@@ -14038,6 +14042,18 @@
   "settingsPirEditCustomServer": "Edit custom server…",
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
+  },
+  "settingsPirEnable": "Turn on private queries",
+  "@settingsPirEnable": {
+    "description": "PIR endpoint screen button to enable private queries."
+  },
+  "settingsPirEnableHint": "Turn on private queries to check servers and change the PIR endpoint.",
+  "@settingsPirEnableHint": {
+    "description": "PIR endpoint screen when the wallet is not using PIR."
+  },
+  "settingsPirEndpoint": "PIR endpoint",
+  "@settingsPirEndpoint": {
+    "description": "Privacy settings sub-option and the title of the private query server screen."
   },
   "settingsPirFallback": "Using a backup server",
   "@settingsPirFallback": {
@@ -14098,6 +14114,10 @@
   "settingsPirServerTitle": "Private query server",
   "@settingsPirServerTitle": {
     "description": "Title of the dialog and tooltip for choosing the server that answers private queries."
+  },
+  "settingsPirServers": "PIR servers",
+  "@settingsPirServers": {
+    "description": "Group heading for listed servers on the PIR endpoint screen."
   },
   "settingsPirSettingsReadFailed": "Couldn't read the private query server settings.",
   "@settingsPirSettingsReadFailed": {

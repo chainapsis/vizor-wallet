@@ -17819,6 +17819,12 @@ abstract class AppLocalizations {
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
 
+  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  String get settingsPirCustomOnly;
+
   /// Label of the custom private query server field and list entry.
   ///
   /// In en, this message translates to:
@@ -17842,6 +17848,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
+
+  /// PIR endpoint screen button to enable private queries.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries'**
+  String get settingsPirEnable;
+
+  /// PIR endpoint screen when the wallet is not using PIR.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
+  String get settingsPirEnableHint;
+
+  /// Privacy settings sub-option and the title of the private query server screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR endpoint'**
+  String get settingsPirEndpoint;
 
   /// Shown before the temporary private query server URL.
   ///
@@ -17932,6 +17956,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Private query server'**
   String get settingsPirServerTitle;
+
+  /// Group heading for listed servers on the PIR endpoint screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR servers'**
+  String get settingsPirServers;
 
   /// Error shown when the saved private query server settings could not be read.
   ///

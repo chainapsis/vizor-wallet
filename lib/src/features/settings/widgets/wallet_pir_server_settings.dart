@@ -18,7 +18,7 @@ import '../../../services/wallet_pir/wallet_pir_config.dart';
 import '../../../services/wallet_pir/wallet_pir_latency.dart';
 
 // Empty is distinct from both a validated HTTPS URL and no pending choice.
-const _automatic = '';
+const automaticPirChoice = '';
 
 final walletPirConfigRepositoryUri = Uri.parse(
   'https://github.com/valargroup/wallet-pir-config',
@@ -40,16 +40,16 @@ class WalletPirServerSettings extends ConsumerStatefulWidget {
       _WalletPirServerSettingsState();
 }
 
-class _WalletPirServerSettingsState
-    extends ConsumerState<WalletPirServerSettings> {
-  bool _selecting = false;
-  String? _selectionError;
+/// Both settings and the compact Welcome/Swap picker must honor the
+/// same route restrictions, URL checks and native apply lifecycle.
+abstract class WalletPirPickerState<T extends ConsumerStatefulWidget>
+    extends ConsumerState<T> {
+  void onApplied();
 
-  /// Mobile marks a server first and applies it with Update, like the theme
-  /// picker. Null until a card is tapped.
-  String? _pendingBaseUrl;
-  bool _editingCustom = false;
-  final _customController = TextEditingController();
+  bool selecting = false;
+  String? selectionError;
+
+  final customController = TextEditingController();
   late WalletPirLatencyMonitor _ping;
   AppLifecycleListener? _pingLifecycle;
   Set<String> _pingTargets = {};
@@ -117,51 +117,36 @@ class _WalletPirServerSettingsState
 
   @override
   void dispose() {
-    _customController.dispose();
+    customController.dispose();
     _pingLifecycle?.dispose();
     _ping.dispose();
     super.dispose();
   }
 
-  static const _mobile = kAppFormFactor == AppFormFactor.mobile;
-
-  /// Applies the marked server, or just closes when nothing changed.
-  Future<void> _update(WalletPirServerState state) async {
-    final pending = _pendingBaseUrl;
-    if (pending == null ||
-        (state.automatic
-            ? pending == _automatic
-            : state.customServer == null && pending == state.selectedBaseUrl)) {
-      widget.onSelected?.call();
-      return;
-    }
-    await _select(pending);
-  }
-
-  Future<void> _select(String baseUrl) => _runSelection(
-    () => baseUrl == _automatic
+  Future<void> selectServer(String baseUrl) => _runSelection(
+    () => baseUrl == automaticPirChoice
         ? ref.read(walletPirServerProvider.notifier).selectAutomatic()
         : ref.read(walletPirServerProvider.notifier).selectServer(baseUrl),
   );
 
-  Future<void> _selectCustom() => _runSelection(
+  Future<void> selectCustom() => _runSelection(
     () => ref
         .read(walletPirServerProvider.notifier)
-        .selectCustomServer(_customController.text),
+        .selectCustomServer(customController.text),
   );
 
   Future<void> _runSelection(Future<void> Function() select) async {
     setState(() {
-      _selecting = true;
-      _selectionError = null;
+      selecting = true;
+      selectionError = null;
     });
     try {
       await select();
-      if (mounted) widget.onSelected?.call();
+      if (mounted) onApplied();
     } on WalletPirPreflightException catch (error) {
       if (mounted) {
         setState(
-          () => _selectionError = switch (error.status) {
+          () => selectionError = switch (error.status) {
             WalletPirPingStatus.incompatible =>
               context.l10n.settingsPirIncompatible,
             WalletPirPingStatus.stale => context.l10n.settingsPirOutdated,
@@ -172,34 +157,91 @@ class _WalletPirServerSettingsState
     } catch (_) {
       if (mounted) {
         setState(
-          () => _selectionError = context.l10n.settingsPirServerChangeFailed,
+          () => selectionError = context.l10n.settingsPirServerChangeFailed,
         );
       }
     } finally {
-      if (mounted) setState(() => _selecting = false);
+      if (mounted) setState(() => selecting = false);
     }
+  }
+
+  ({String? url, String? error}) validateCustom() {
+    if (customController.text.trim().isEmpty) return (url: null, error: null);
+    try {
+      final url = ref
+          .read(walletPirConfigResolverProvider)
+          .normalizeCustomServer(customController.text);
+      return (url: url, error: null);
+    } catch (_) {
+      return (url: null, error: context.l10n.settingsPirCustomUrlInvalid);
+    }
+  }
+
+  List<Widget> shareActions(BuildContext context) => [
+    Align(
+      alignment: Alignment.centerLeft,
+      child: AppButton(
+        key: const ValueKey('wallet_pir_share_server'),
+        onPressed: selecting ? null : () => unawaited(_shareRepository()),
+        variant: AppButtonVariant.ghost,
+        size: AppButtonSize.small,
+        child: Text(context.l10n.settingsPirShareServer),
+      ),
+    ),
+    if (_linkError != null)
+      Text(
+        _linkError!,
+        style: AppTypography.bodySmall.copyWith(
+          color: context.colors.text.secondary,
+        ),
+      ),
+  ];
+
+  Map<String, WalletPirPingSample> samplesFor(WalletPirServerState state) {
+    _updatePingTargets(state);
+    return {
+      ...state.samples,
+      ..._ping.samples,
+      // A public preflight cannot clear a live protocol rejection.
+      for (final entry in state.samples.entries)
+        if (entry.value.status == WalletPirPingStatus.incompatible)
+          entry.key: entry.value,
+    };
+  }
+}
+
+class _WalletPirServerSettingsState
+    extends WalletPirPickerState<WalletPirServerSettings> {
+  @override
+  void onApplied() => widget.onSelected?.call();
+
+  /// Mobile marks a server first and applies it with Update, like the theme
+  /// picker. Null until a card is tapped.
+  String? _pendingBaseUrl;
+  bool _editingCustom = false;
+  static const _mobile = kAppFormFactor == AppFormFactor.mobile;
+
+  /// Applies the marked server, or just closes when nothing changed.
+  Future<void> _update(WalletPirServerState state) async {
+    final pending = _pendingBaseUrl;
+    if (pending == null ||
+        (state.automatic
+            ? pending == automaticPirChoice
+            : state.customServer == null && pending == state.selectedBaseUrl)) {
+      widget.onSelected?.call();
+      return;
+    }
+    await selectServer(pending);
   }
 
   VoidCallback? _openCustom(WalletPirServerState state) =>
-      _selecting || state.source == null
+      selecting || state.source == null
       ? null
       : () => setState(() {
-          _customController.text = state.customServer?.baseUrl ?? '';
+          customController.text = state.customServer?.baseUrl ?? '';
           _editingCustom = true;
-          _selectionError = null;
+          selectionError = null;
         });
-
-  String? _customMessage() {
-    if (_customController.text.trim().isEmpty) return null;
-    try {
-      ref
-          .read(walletPirConfigResolverProvider)
-          .normalizeCustomServer(_customController.text);
-      return null;
-    } catch (_) {
-      return context.l10n.settingsPirCustomUrlInvalid;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -212,15 +254,15 @@ class _WalletPirServerSettingsState
             )
           : Text(context.l10n.settingsPirLoadingServers);
     }
-    _updatePingTargets(state);
-    final customMessage = _customMessage();
+    final samples = samplesFor(state);
+    final customMessage = validateCustom().error;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_selectionError != null) ...[
+        if (selectionError != null) ...[
           Text(
-            _selectionError!,
+            selectionError!,
             style: AppTypography.bodyMedium.copyWith(
               color: context.colors.text.destructive,
             ),
@@ -234,8 +276,8 @@ class _WalletPirServerSettingsState
               key: const ValueKey('wallet_pir_custom_server_input'),
               label: context.l10n.settingsPirCustomServer,
               hintText: 'https://pir.example', // l10n-ignore: URL example
-              controller: _customController,
-              enabled: !_selecting,
+              controller: customController,
+              enabled: !selecting,
               autofocus: true,
               leading: const AppIcon(AppIcons.endpoint),
               keyboardType: TextInputType.url,
@@ -244,12 +286,12 @@ class _WalletPirServerSettingsState
               tone: customMessage == null
                   ? AppTextFieldTone.neutral
                   : AppTextFieldTone.destructive,
-              onChanged: (_) => setState(() => _selectionError = null),
+              onChanged: (_) => setState(() => selectionError = null),
               onSubmitted: (_) {
-                if (!_selecting &&
-                    _customController.text.trim().isNotEmpty &&
+                if (!selecting &&
+                    customController.text.trim().isNotEmpty &&
                     customMessage == null) {
-                  unawaited(_selectCustom());
+                  unawaited(selectCustom());
                 }
               },
             ),
@@ -259,7 +301,7 @@ class _WalletPirServerSettingsState
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               AppButton(
-                onPressed: _selecting
+                onPressed: selecting
                     ? null
                     : () => setState(() => _editingCustom = false),
                 variant: AppButtonVariant.secondary,
@@ -269,13 +311,13 @@ class _WalletPirServerSettingsState
               AppButton(
                 key: const ValueKey('wallet_pir_custom_server_save'),
                 onPressed:
-                    _selecting ||
-                        _customController.text.trim().isEmpty ||
+                    selecting ||
+                        customController.text.trim().isEmpty ||
                         customMessage != null
                     ? null
-                    : () => unawaited(_selectCustom()),
+                    : () => unawaited(selectCustom()),
                 child: Text(
-                  _selecting
+                  selecting
                       ? context.l10n.settingsPirUpdatingServer
                       : context.l10n.settingsPirUseCustomServer,
                 ),
@@ -285,44 +327,28 @@ class _WalletPirServerSettingsState
         ] else ...[
           WalletPirServerSettingsView(
             state: state,
-            onSelect: _selecting
+            onSelect: selecting
                 ? null
                 : _mobile
                 ? (baseUrl) => setState(() {
                     _pendingBaseUrl = baseUrl;
-                    _selectionError = null;
+                    selectionError = null;
                   })
-                : (baseUrl) => unawaited(_select(baseUrl)),
+                : (baseUrl) => unawaited(selectServer(baseUrl)),
             pendingBaseUrl: _pendingBaseUrl,
-            pingSamples: {...state.samples, ..._ping.samples},
+            pingSamples: samples,
             onCustom: _openCustom(state),
             actionButtons: _mobile,
-            updating: _selecting,
+            updating: selecting,
             onUpdate:
-                _selecting ||
+                selecting ||
                     (_pendingBaseUrl == null && state.selectedBaseUrl == null)
                 ? null
                 : () => unawaited(_update(state)),
           ),
         ],
         const SizedBox(height: AppSpacing.xs),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: AppButton(
-            key: const ValueKey('wallet_pir_share_server'),
-            onPressed: _selecting ? null : () => unawaited(_shareRepository()),
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.small,
-            child: Text(context.l10n.settingsPirShareServer),
-          ),
-        ),
-        if (_linkError != null)
-          Text(
-            _linkError!,
-            style: AppTypography.bodySmall.copyWith(
-              color: context.colors.text.secondary,
-            ),
-          ),
+        ...shareActions(context),
       ],
     );
   }
@@ -416,12 +442,14 @@ class WalletPirServerSettingsView extends StatelessWidget {
           _ServerRow(
             server: WalletPirServerOption(
               label: context.l10n.endpointAutomatic,
-              baseUrl: _automatic,
+              baseUrl: automaticPirChoice,
             ),
             selected: pendingBaseUrl == null
                 ? state.automatic
-                : pendingBaseUrl == _automatic,
-            onTap: onSelect == null ? null : () => onSelect!(_automatic),
+                : pendingBaseUrl == automaticPirChoice,
+            onTap: onSelect == null
+                ? null
+                : () => onSelect!(automaticPirChoice),
             detail: context.l10n.settingsPirAutoDetail,
             subtitle: state.automatic && state.activeBaseUrl != null
                 ? '${context.l10n.settingsPirActive} · ${state.activeBaseUrl}'

@@ -130,6 +130,7 @@ import 'src/features/send/services/send_flow.dart'
         SendStatusRoutePayloadObserver,
         sendStatusRoutePayloadProvider,
         sendStatusTerminalProvider;
+import 'src/features/settings/screens/wallet_pir_endpoint_screen.dart';
 import 'src/features/settings/screens/settings_screen.dart';
 import 'src/features/settings/screens/settings_change_password_screen.dart';
 import 'src/features/settings/screens/settings_endpoint_screen.dart';
@@ -1821,6 +1822,10 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
   GoRoute(
     path: '/settings/change-password',
     builder: (_, _) => const SettingsChangePasswordScreen(),
+  ),
+  GoRoute(
+    path: WalletPirEndpointScreen.path,
+    builder: (_, _) => const WalletPirEndpointScreen(),
   ),
   GoRoute(
     path: '/settings/endpoint',

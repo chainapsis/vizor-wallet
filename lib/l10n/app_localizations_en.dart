@@ -11026,6 +11026,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The saved custom server is invalid. Edit it or choose another server.';
 
   @override
+  String get settingsPirCustomOnly =>
+      'Only this server will be used. If it’s unavailable, private queries will wait.';
+
+  @override
   String get settingsPirCustomServer => 'Custom server';
 
   @override
@@ -11037,6 +11041,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
+
+  @override
+  String get settingsPirEnable => 'Turn on private queries';
+
+  @override
+  String get settingsPirEnableHint =>
+      'Turn on private queries to check servers and change the PIR endpoint.';
+
+  @override
+  String get settingsPirEndpoint => 'PIR endpoint';
 
   @override
   String get settingsPirFallback => 'Using a backup server';
@@ -11091,6 +11105,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirServerTitle => 'Private query server';
+
+  @override
+  String get settingsPirServers => 'PIR servers';
 
   @override
   String get settingsPirSettingsReadFailed =>
