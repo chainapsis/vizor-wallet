@@ -97,7 +97,7 @@ impl Clock {
 
 /// The file the demo saves to. Its name changes whenever the starting notes do, or the
 /// format in a way that serde defaults can't read, since a new name starts everyone over.
-pub const STATE_FILE: &str = "hw-demo-state-v12.json";
+pub const STATE_FILE: &str = "hw-demo-state-v13.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1143,11 +1143,13 @@ fn on_chain(tx: &Transaction) -> Vec<(String, String)> {
         facts.push(fact(
             &format!("On chain: JoinSplit {i}"),
             format!(
-                "{size}: nullifiers {}, outputs {} with {} × {} B ciphertexts, balance {}, proof {} B",
+                "{size}: nullifiers {}, outputs {} with {} × {} B ciphertexts and {} B payloads, balance {}, proof {} B",
                 shorts(joinsplit.nullifiers.iter().map(H32::short).collect()),
                 shorts(joinsplit.outputs.iter().map(|output| output.cmx.short()).collect()),
                 size.outputs,
-                joinsplit.outputs.first().map_or(0, |output| output.enc.len()),
+                (joinsplit.outputs.first())
+                    .map_or(0, |output| output.enc.len() + output.out.len()),
+                (joinsplit.outputs.first()).map_or(0, |output| output.payload.as_bytes().len()),
                 zec(joinsplit.value_balance.into()),
                 proof.len()
             ),

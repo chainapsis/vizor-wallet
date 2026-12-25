@@ -19,7 +19,7 @@ use crate::{
     chain::Chain,
     circuits::{Circuits, Timed, Witness},
     config::{EXPIRY_DELTA, FEE, KEY_SWITCH_NOTES, PAYMENT_SIZES},
-    tx::{hex_bytes, JoinSplit, Kind, Transaction, H32},
+    tx::{hex_bytes, ovk, JoinSplit, Kind, Output, Transaction, H32},
     wire::{self, Draft, Request, Response},
 };
 
@@ -129,7 +129,7 @@ impl Prepared {
             outputs: built.outputs.iter().map(output).collect(),
         });
         let joinsplits = joinsplits.collect();
-        let transaction = self.tx.encode();
+        let transaction = self.tx.with_payload_hashes().encode();
         match self.tx.kind {
             Kind::KeySwitch { .. } => Request::KeySwitch {
                 transaction,
@@ -376,15 +376,15 @@ impl Phone {
     /// Builds a key switch of the notes at old addresses, up to [`KEY_SWITCH_NOTES`]. It
     /// moves them to the wallet's new change address, ten to a JoinSplit.
     pub fn key_switch(&self, chain: &Chain) -> Result<Prepared, String> {
-        let old = self.old_fvk()?;
-        let change = self.new_fvk()?.address_at(0u32, Scope::Internal);
+        let (old, new) = (self.old_fvk()?, self.new_fvk()?);
+        let change = new.address_at(0u32, Scope::Internal);
         let mut inputs = self.unspent(true);
         // The first JoinSplit pays the fee, so it takes the largest notes.
         inputs.sort_by_key(|owned| std::cmp::Reverse(owned.value()));
         inputs.truncate(KEY_SWITCH_NOTES);
         let built = build_all(&inputs, KEY_SWITCH_INPUTS, |inputs, amount| {
             let outputs = [(change, amount)];
-            build_sized(&old, chain, inputs, &outputs, Witness::KeySwitch)
+            build_sized(&old, &new, chain, inputs, &outputs, Witness::KeySwitch)
         })?;
         let extra = KeyCommitmentExtra::for_key_switch(&built[0].inputs[0].nullifier(&old));
         let trapdoor = self.trapdoor(&extra)?;
@@ -478,8 +478,8 @@ fn build_all(
     Ok(built)
 }
 
-/// Builds the smallest payment JoinSplit that holds `inputs` and `outputs`, see
-/// [`build_sized`].
+/// Builds the smallest payment JoinSplit from the new addresses of `fvk` that holds
+/// `inputs` and `outputs`, see [`build_sized`].
 pub fn build(
     fvk: &FullViewingKey,
     chain: &Chain,
@@ -487,17 +487,19 @@ pub fn build(
     outputs: &[(Address, u64)],
 ) -> Result<Built, String> {
     match inputs.len().max(outputs.len()) {
-        0..=2 => build_sized(fvk, chain, inputs, outputs, Witness::Two),
-        3..=5 => build_sized(fvk, chain, inputs, outputs, Witness::Five),
+        0..=2 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Two),
+        3..=5 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Five),
         notes => Err(format!("no JoinSplit holds {notes} notes")),
     }
 }
 
 /// Builds a JoinSplit that spends `N` notes under `fvk` and makes `M`, at the current
 /// anchor. Zero-value inputs and zero-value outputs to the first output's address fill
-/// the unused slots. `witness` names its size.
+/// the unused slots. The wallet whose new addresses `new` views can recover its outputs.
+/// `witness` names its size.
 fn build_sized<const N: usize, const M: usize>(
     fvk: &FullViewingKey,
+    new: &FullViewingKey,
     chain: &Chain,
     inputs: &[OwnedNote],
     outputs: &[(Address, u64)],
@@ -532,7 +534,9 @@ fn build_sized<const N: usize, const M: usize>(
         joinsplit: JoinSplit::new(
             &built.nullifiers(),
             built.value_balance(),
-            built.output_notes(),
+            (built.output_notes().iter())
+                .map(|note| Output::encrypt(&ovk(new, note), note))
+                .collect::<Result<_, _>>()?,
         ),
         witness: witness(built),
     })

@@ -10,7 +10,7 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v12.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v13.json` and survives restarts. Start over (top right) deletes it.
 
 Like a real wallet, the app holds one proving key at a time, since each takes hundreds of MB. A statement compiles when a proof needs it and the last proof used another: about 4.5 s for the key switch and 7 s for a 2x2 payment on an M3 Ultra. The Keystone and the node share the app with the wallet, so nothing of theirs stays loaded while the wallet proves: the Keystone's key compiles in about 0.1 s when it's needed, and the node checks JoinSplits with the wallet's key. The log's timing summary gives the app's peak memory up to sending the transaction. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
 
@@ -76,7 +76,7 @@ The log's timing summary gives the request's size, each proof, the node's checks
 
 The two together take 3.11 s.
 
-One key switch moves at most 20 notes, and more take another. Nodes don't relay a transaction over 320,000 bytes, and 30 notes would take about 324 KB once each new note carries a 1,600-byte payload.
+One key switch moves at most 20 notes, and more take another. Nodes don't relay a transaction over 320,000 bytes, and each new note carries a 1,600-byte payload. A key switch of 20 notes is 238 KB, and 30 would take about 326 KB.
 
 ## JoinSplit sizes
 
@@ -99,7 +99,7 @@ Each key switch carries a key commitment `C`, which ties its authorization proof
 
 "Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `s` and the Bonsai public key from the pairing reply.
 
-This build speaks `HWKS` version 7 and needs firmware from commit `8c868fb46` on. Each side refuses any other version. The firmware pins an older zakura-core/common commit than the app, with the same authorization circuit, key and device code. Its code, run on a Mac, answered this app's pairing, key switches and 2x2 and 5x5 payments with replies the node accepted.
+This build speaks `HWKS` version 8 and needs firmware from commit `a6e1bd57e` on, which pins the same zakura-core/common commit. Each side refuses any other version, so update both together and pair again. A request carries the 32-byte hash of each output's payload and not its 1,600 bytes, because the SigHash takes only the hash. The firmware's code, run on a Mac, answered this app's pairing, a key switch of 20 notes and a 2x2 and a 5x5 payment with replies the node accepted. Version 8 hasn't run on a Keystone yet.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
@@ -129,7 +129,7 @@ Measured on a ForgeBox on 2026-12-23 with firmware `19bcbd604`, whose key record
 
 The prover used 25 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.88 MB free at its lowest.
 
-A whole run on 2026-12-25 with firmware `85f9c42a9` and an iPhone, which made every other proof. The node accepted all three transactions:
+A whole run on 2026-12-25 with firmware `85f9c42a9` and an iPhone, which made every other proof. It was version 7, before outputs had an `outCiphertext` and a payload. The node accepted all three transactions:
 
 | | Key switch of 20 notes | 2x2 payment | 5x5 payment |
 | --- | --- | --- | --- |
@@ -162,7 +162,7 @@ One test drives the same actions as the UI: pairing, the key switch, two payment
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
 | Contexts and domains | Real, working values | The transcript domains, the hash that ties an address to a Bonsai key (`bonsai_viewing_key` in orchard) and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets`), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
 | Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the JoinSplit bundle yet, so its type and variant (4, 3), encoding, digests, flags byte and the branch id are working values in `src/config.rs` |
-| Note encryption | Real | Ironwood note ciphertexts on chain, found by trial decryption. No outCiphertext (sender recovery is undefined under Hinoki), empty memos, no ML-KEM payloads |
+| Note encryption | Real, working values | Ironwood note ciphertexts on chain, encrypted with ECDH and found by trial decryption, with empty memos. The sender can recover each output from its `outCiphertext`, under a key derived from the output's `rho` because a JoinSplit has no value commitment. Every output has a 1,600-byte payload, an ML-KEM-1024 ciphertext for a key that is thrown away, so it looks like an output that is encrypted to an ML-KEM key too. Nothing is post-quantum private yet |
 | Alice's wallet | Real | A software wallet that does what the hardware wallet does: a Bonsai key derived from her `sk`, her own key switch, then payments with the same proof |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
 | Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, the nullifier set, the anchors and the outputs, and runs the real verifiers. It checks JoinSplits with the wallet's key, which is slower than the small verifier a real node would keep |
@@ -190,7 +190,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Circuits and Hinoki.** Every circuit comes from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is its `main` plus two things the app needs: renamed Arm assembly symbols and a way to decrypt a JoinSplit's outputs. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.5` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
+- **Circuits and Hinoki.** Every circuit comes from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is its `main` plus two things the app needs: renamed Arm assembly symbols and the encryption of JoinSplit outputs, until `main` has it. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.5` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
 - **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
 Orchard pins the digest of every statement, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.

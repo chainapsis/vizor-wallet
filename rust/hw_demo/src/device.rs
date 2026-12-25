@@ -36,7 +36,7 @@ use zpq_blake2_160::{
 use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{short, zec, JoinSplit, Transaction},
+    tx::{ovk, short, zec, JoinSplit, Output, Payload, Transaction},
     wire::{Draft, Request, Response},
 };
 
@@ -272,6 +272,21 @@ impl Profile {
         }
     }
 
+    /// Rebuilds the JoinSplit of `draft` with these `payloads`, see [`rebuild`]. Ten notes
+    /// are a key switch's, from the old addresses.
+    fn rebuild(
+        &self,
+        draft: &Draft,
+        payloads: Vec<Payload>,
+    ) -> Result<(JoinSplit, Vec<Note>), String> {
+        let (old, new) = (&self.old, &self.new);
+        match draft.inputs.len() {
+            2 => rebuild::<2, 2>(new, new, draft, payloads),
+            5 => rebuild::<5, 5>(new, new, draft, payloads),
+            _ => rebuild::<KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS>(old, new, draft, payloads),
+        }
+    }
+
     /// Parses the unsigned transaction and rebuilds each JoinSplit from its full
     /// notes, refusing one that differs, a note spent twice and a fee the JoinSplits
     /// don't release. A key switch spends notes of the old addresses and a payment notes
@@ -290,11 +305,9 @@ impl Profile {
         let mut nullifiers = Vec::new();
         let mut rows = Vec::new();
         for (joinsplit, draft) in tx.joinsplits.iter().zip(drafts) {
-            let (rebuilt, notes) = match draft.inputs.len() {
-                2 => rebuild::<2, 2>(&self.new, draft)?,
-                5 => rebuild::<5, 5>(&self.new, draft)?,
-                _ => rebuild::<KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS>(&self.old, draft)?,
-            };
+            let outputs = joinsplit.outputs.iter();
+            let payloads = outputs.map(|output| output.payload.clone()).collect();
+            let (rebuilt, notes) = self.rebuild(draft, payloads)?;
             if rebuilt != *joinsplit {
                 return Err("a JoinSplit isn't the one its notes make".into());
             }
@@ -335,10 +348,14 @@ impl Profile {
 }
 
 /// Rebuilds a JoinSplit from the notes of `draft`, all under `fvk`, as it must be on
-/// chain, and returns the notes it makes.
+/// chain, and returns the notes it makes. The wallet whose new addresses `new` views can
+/// recover its outputs. Their `payloads` aren't made from the notes, so the device can't
+/// check them, but they can't change who is paid.
 fn rebuild<const N: usize, const M: usize>(
     fvk: &FullViewingKey,
+    new: &FullViewingKey,
     draft: &Draft,
+    payloads: Vec<Payload>,
 ) -> Result<(JoinSplit, Vec<Note>), String> {
     let inputs: [Note; N] = (draft.inputs.as_slice().try_into()).map_err(|_| "wrong size")?;
     let outputs: Vec<_> = draft
@@ -348,7 +365,10 @@ fn rebuild<const N: usize, const M: usize>(
         .collect();
     let outputs = outputs.try_into().map_err(|_| "wrong size")?;
     let notes = JoinSplitNotes::<N, M>::new(fvk, inputs, outputs)?;
-    let joinsplit = JoinSplit::new(&notes.nullifiers(), notes.value_balance(), notes.outputs());
+    let made = notes.outputs().iter().zip(payloads);
+    let made = made.map(|(note, payload)| Output::rebuild(&ovk(new, note), note, payload));
+    let made = made.collect::<Result<_, _>>()?;
+    let joinsplit = JoinSplit::new(&notes.nullifiers(), notes.value_balance(), made);
     Ok((joinsplit, notes.outputs().to_vec()))
 }
 
@@ -541,8 +561,9 @@ impl HardwareSigner for VirtualKeystone {
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
-    use crate::tx::Kind;
+    use crate::tx::{Kind, H32};
     use orchard::{
+        bundle::opaque_payloads::OpaquePayload,
         keys::Scope,
         note::{RandomSeed, Rho},
         NoteVersion,
@@ -564,25 +585,20 @@ mod tests {
         .unwrap()
     }
 
-    /// The device takes a request of each JoinSplit size. The firmware's tests build the same
-    /// ones and pin the same digests and SigHashes, so both sides encode and sign alike.
-    #[test]
-    fn requests_of_each_size_match_the_firmwares() {
-        let device = Device::from_seed(&[7; 32]).unwrap();
-        let profile = device.profile();
+    /// The transaction of one JoinSplit that takes `size` notes of wallet 7, with these
+    /// payloads, and its notes. Of two it pays wallet 9 and keeps the rest as change, and
+    /// of five it has zero-value notes in the slots it doesn't use. Of ten it's a key
+    /// switch to change. The firmware's tests build the same ones.
+    fn sample(profile: &Profile, size: usize, payloads: Vec<Payload>) -> (Transaction, Draft) {
         let theirs = Device::from_seed(&[9; 32]).unwrap().profile().old.clone();
         let theirs = theirs.address_at(0u32, Scope::External);
         let mine = profile.new.address_at(0u32, Scope::External);
         let change = profile.new.address_at(0u32, Scope::Internal);
-        for (size, outputs, encoded, sighash) in [
-            (
-                2,
-                vec![(theirs, 50_000), (change, 50_000)],
-                "4f6786aee2309bc1d0498c56dda4a16f1a61e84f7712f1f92b8d218abddb7f7c",
-                "7160b7c422a73752635563924fae40ee530b4897b737e62360fe702f987961be",
-            ),
-            (
-                5,
+        let key_switch = size == KEY_SWITCH_INPUTS;
+        let (from, outputs) = match size {
+            2 => (&profile.new, vec![(theirs, 50_000), (change, 50_000)]),
+            5 => (
+                &profile.new,
                 vec![
                     (theirs, 50_000),
                     (theirs, 10_000),
@@ -590,71 +606,84 @@ mod tests {
                     (change, 20_000),
                     (theirs, 0),
                 ],
-                "f2fb10d5ec260b48774312cb900bb0c18a75b450f94fa010de894e006bdeff37",
-                "abb0d849607a59e3557715cf4074ab649d0ae80bcef9ac60afe43f946acd4127",
+            ),
+            _ => (&profile.old, vec![(change, 100_000), (change, 0)]),
+        };
+        let values = [70_000, 40_000].into_iter().chain([0; 8]).take(size);
+        let draft = Draft {
+            inputs: (1..)
+                .zip(values)
+                .map(|(salt, value)| note(from, value, salt))
+                .collect(),
+            outputs: (3..)
+                .zip(outputs)
+                .map(|(salt, (address, value))| (address, value, [salt; 32]))
+                .collect(),
+        };
+        let (joinsplit, _) = profile.rebuild(&draft, payloads).unwrap();
+        let kind = if key_switch {
+            let extra = KeyCommitmentExtra::for_key_switch(&draft.inputs[0].nullifier(from));
+            let trapdoor = profile.secret.trapdoor(&extra);
+            Kind::KeySwitch {
+                commitment: KeyCommitment::derive(from, &extra, &trapdoor).to_bytes(),
+                auth_proof: Vec::new(),
+            }
+        } else {
+            Kind::Payment
+        };
+        let tx = Transaction {
+            expiry_height: 1_000,
+            fee: 10_000,
+            kind,
+            joinsplits: vec![joinsplit],
+            anchor: H32([1; 32]),
+            proofs: Vec::new(),
+        };
+        (tx, draft)
+    }
+
+    /// The request for `tx`, whose one JoinSplit has the notes of `draft`.
+    fn request(tx: &Transaction, draft: &Draft) -> Vec<u8> {
+        let (transaction, joinsplits) = (tx.encode(), vec![draft.clone()]);
+        match tx.kind {
+            Kind::KeySwitch { .. } => Request::KeySwitch {
+                transaction,
+                joinsplits,
+            },
+            Kind::Payment => Request::Payment {
+                transaction,
+                joinsplits,
+            },
+        }
+        .encode()
+    }
+
+    /// The device takes a request of each JoinSplit size. The firmware's tests build the same
+    /// ones and pin the same digests and SigHashes, so both sides encode and sign alike.
+    #[test]
+    fn requests_of_each_size_match_the_firmwares() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        for (size, encoded, sighash) in [
+            (
+                2,
+                "57abe3ce671f37637a6ab5035f816ca993f3d5446fd7d3bc9049a10ef617a87c",
+                "b87a7cd474c0ec4d34220c2ea52dbda0a65b687d136192d89e8fbabe4cd14f26",
+            ),
+            (
+                5,
+                "3fd0cfabeffc6e2fccdbe0352e7af2c2c212985a43429432d4249693c6014e3f",
+                "acfa3e75531e734fa1681da281f685998c766b3d1b4808dd32b3c8828af16f4c",
             ),
             (
                 KEY_SWITCH_INPUTS,
-                vec![(change, 100_000), (change, 0)],
-                "2837abbe3355976db7f8d31d4d09c6e015a011e61426c143af20c968a151cbac",
-                "e6260253141d3ff51bedd8f440cff83b4ca2f01dfd6025d331503ce6144825bb",
+                "86d27698d405599d70953490c71a39a5c34c946d458ee7efea1c53a190eaef41",
+                "bc6bcb15d6bf7feaf45b255c831e0e7f3365ba89ad7514bc930759b7943773ac",
             ),
         ] {
-            let key_switch = size == KEY_SWITCH_INPUTS;
-            let from = if key_switch {
-                &profile.old
-            } else {
-                &profile.new
-            };
-            let values = [70_000, 40_000].into_iter().chain([0; 8]).take(size);
-            let draft = Draft {
-                inputs: (1..)
-                    .zip(values)
-                    .map(|(salt, value)| note(from, value, salt))
-                    .collect(),
-                outputs: (3..)
-                    .zip(outputs)
-                    .map(|(salt, (address, value))| (address, value, [salt; 32]))
-                    .collect(),
-            };
-            let (joinsplit, _) = match size {
-                2 => rebuild::<2, 2>(from, &draft),
-                5 => rebuild::<5, 5>(from, &draft),
-                _ => rebuild::<KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS>(from, &draft),
-            }
-            .unwrap();
-            let kind = if key_switch {
-                let first = draft.inputs[0].nullifier(from);
-                let extra = KeyCommitmentExtra::for_key_switch(&first);
-                let trapdoor = profile.secret.trapdoor(&extra);
-                Kind::KeySwitch {
-                    commitment: KeyCommitment::derive(from, &extra, &trapdoor).to_bytes(),
-                    auth_proof: Vec::new(),
-                }
-            } else {
-                Kind::Payment
-            };
-            let tx = Transaction {
-                expiry_height: 1_000,
-                fee: 10_000,
-                kind,
-                joinsplits: vec![joinsplit],
-                anchor: crate::tx::H32([1; 32]),
-                proofs: Vec::new(),
-            };
-            let (transaction, joinsplits) = (tx.encode(), vec![draft]);
-            let request = if key_switch {
-                Request::KeySwitch {
-                    transaction,
-                    joinsplits,
-                }
-            } else {
-                Request::Payment {
-                    transaction,
-                    joinsplits,
-                }
-            }
-            .encode();
+            let payloads = (11..16).map(|byte| Payload::Hash(H32([byte; 32])));
+            let (tx, draft) = sample(profile, size, payloads.collect());
+            let request = request(&tx, &draft);
             profile.check(&request).unwrap();
             let digest = blake2b_simd::Params::new().hash_length(32).hash(&request);
             assert_eq!(
@@ -665,6 +694,64 @@ mod tests {
                 (encoded, sighash),
                 "{size}"
             );
+        }
+    }
+
+    /// The device signs the SigHash of the transaction with the whole payloads, from a
+    /// request that has only their hashes, and refuses an output that its notes don't make.
+    #[test]
+    fn device_signs_only_the_outputs_its_notes_make() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let sighash = |tx: &Transaction, draft: &Draft| {
+            Ok::<_, String>(match profile.check(&request(tx, draft))?.task {
+                Task::Payment { sighash } | Task::KeySwitch { sighash, .. } => sighash,
+                Task::Export => unreachable!("a request with a transaction"),
+            })
+        };
+        for size in [2, 5, KEY_SWITCH_INPUTS] {
+            let payloads = (1..6).map(|byte| OpaquePayload::from_bytes(vec![byte; 1_600]).unwrap());
+            let (tx, draft) = sample(profile, size, payloads.map(Payload::Full).collect());
+            let sent = tx.with_payload_hashes();
+            let outputs = tx.outputs().count();
+            assert_eq!(
+                tx.encode().len() - sent.encode().len(),
+                outputs * (1_600 - 32)
+            );
+            assert_eq!(sighash(&sent, &draft), Ok(tx.sighash()));
+            assert!(sighash(&tx, &draft).is_err());
+
+            let changes: [fn(&mut Output); 4] = [
+                |output| output.enc[0] ^= 1,
+                |output| output.enc[579] ^= 1,
+                |output| output.out[0] ^= 1,
+                |output| output.epk.0[0] ^= 1,
+            ];
+            for index in 0..outputs {
+                for change in changes {
+                    let mut changed = sent.clone();
+                    change(&mut changed.joinsplits[0].outputs[index]);
+                    assert!(sighash(&changed, &draft).is_err());
+                }
+            }
+            // Another payload makes another transaction, so a signature binds the payloads.
+            let mut changed = sent.clone();
+            changed.joinsplits[0].outputs[0].payload = Payload::Hash(H32([1; 32]));
+            assert_ne!(sighash(&changed, &draft).unwrap(), tx.sighash());
+
+            // The sender recovers its change with the internal outgoing key of its new
+            // addresses, and the other outputs with the external one.
+            for (index, output) in tx.outputs().enumerate() {
+                let rho = Rho::from_bytes(&tx.joinsplits[0].nullifiers[index].0).unwrap();
+                let (address, value, _) = draft.outputs[index];
+                let change = profile.new.scope_for_address(&address) == Some(Scope::Internal);
+                for (scope, own) in [(Scope::Internal, change), (Scope::External, !change)] {
+                    let recovered = (output.parse().unwrap())
+                        .recover(&profile.new.to_ovk(scope), rho)
+                        .map(|(note, address, _)| (address, note.value().inner()));
+                    assert_eq!(recovered, own.then_some((address, value)));
+                }
+            }
         }
     }
 }

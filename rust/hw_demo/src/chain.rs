@@ -6,6 +6,7 @@ use std::{collections::BTreeSet, time::Instant};
 
 use orchard::{
     circuit::{LegacyLeaf, RecoveryPath, RecoveryTree},
+    keys::OutgoingViewingKey,
     note::{ExtractedNoteCommitment, Rho},
     Note,
 };
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     circuits::Circuits,
-    tx::{Kind, Output, Transaction, H32},
+    tx::{Kind, Output, Payload, Transaction, H32},
 };
 
 /// A block: one transaction, or notes the chain minted.
@@ -120,11 +121,16 @@ impl Chain {
         self.notes().path(position, LegacyLeaf::from(note))
     }
 
-    /// Mints `notes` in one block, as encrypted outputs.
+    /// Mints `notes` in one block, as encrypted outputs that anyone can read, like a
+    /// shielded coinbase's.
     pub fn mint(&mut self, label: &str, notes: &[Note]) -> Vec<u32> {
+        let ovk = OutgoingViewingKey::from([0; 32]);
         let positions = notes
             .iter()
-            .map(|note| self.add_output(H32(note.rho().to_bytes()), Output::encrypt(note)))
+            .map(|note| {
+                let output = Output::encrypt(&ovk, note).expect("an Ironwood note");
+                self.add_output(H32(note.rho().to_bytes()), output)
+            })
             .collect::<Vec<_>>();
         self.close_block(label, None, positions.clone());
         positions
@@ -178,6 +184,10 @@ impl Chain {
         check("has a JoinSplit".into(), &mut || !tx.joinsplits.is_empty());
         check("has one proof per JoinSplit".into(), &mut || {
             tx.proofs.len() == tx.joinsplits.len()
+        });
+        check("has every output's payload".into(), &mut || {
+            tx.outputs()
+                .all(|output| matches!(output.payload, Payload::Full(_)))
         });
         check("not expired".into(), &mut || {
             tx.expiry_height == 0 || height <= tx.expiry_height

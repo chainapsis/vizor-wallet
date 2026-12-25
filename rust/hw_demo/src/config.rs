@@ -12,8 +12,8 @@ pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 /// How many notes a payment's JoinSplit can spend, which is also how many it makes.
 pub const PAYMENT_SIZES: [usize; 2] = [2, 5];
 /// The most old notes one key switch takes, ten to a JoinSplit. Nodes don't relay a
-/// transaction over 320,000 bytes. A third JoinSplit passes that once each new note
-/// carries a 1,600-byte payload, so more notes take another key switch.
+/// transaction over 320,000 bytes. With the 1,600-byte payload of each new note, a third
+/// JoinSplit passes that, so more notes take another key switch.
 pub const KEY_SWITCH_NOTES: usize = 2 * KEY_SWITCH_INPUTS;
 
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
@@ -92,7 +92,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Note encryption",
         real: true,
-        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. Not yet: outCiphertext (sender recovery is undefined under Hinoki), memos (all empty) and ML-KEM payloads.",
+        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. The sender can recover each output, with a key derived from its rho, a working value. Each output's 1,600-byte payload is an ML-KEM-1024 ciphertext for a key that is thrown away, so nothing is post-quantum private yet. Memos are all empty.",
     },
     Part {
         name: "Alice's wallet",
