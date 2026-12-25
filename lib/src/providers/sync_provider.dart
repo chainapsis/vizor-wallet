@@ -2239,6 +2239,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   StreamSubscription? _syncSub;
   AppLifecycleListener? _lifecycleListener;
   Timer? _pollTimer;
+  Timer? _transparentRetryTimer;
+  bool _usedImmediateTransparentRetry = false;
   bool _pollCheckInFlight = false;
   bool _resumeTipCheckPending = false;
 
@@ -2451,7 +2453,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       rust_sync.stopMempoolObserver();
       _switchLabelTimer?.cancel();
       _lifecycleListener?.dispose();
-      _pollTimer?.cancel();
+      _stopPolling();
     });
 
     // Auto-start sync on account changes.
@@ -2869,6 +2871,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
             !(state.value?.isSyncComplete ?? false)
         ? _lastForegroundCompletionAt
         : null;
+    _transparentRetryTimer?.cancel();
     _lastForegroundSyncProgress = null;
     _lastForegroundCompletionAt = null;
     _lastForegroundProgressHandling = null;
@@ -3160,6 +3163,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
               }
               _syncSub = null;
               // Rust released its guard before closing the stream.
+              if (_queuedSyncStart == null &&
+                  (_lastForegroundSyncProgress?.isComplete ?? false)) {
+                _scheduleTransparentRetry(dbPath, gen);
+              }
               _startQueuedSync();
             },
             onError: (e) {
@@ -3610,6 +3617,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   void clearCachedWalletDbPath() {
     _cachedDbPath = null;
+    _usedImmediateTransparentRetry = false;
   }
 
   @visibleForTesting
@@ -4123,6 +4131,12 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // Coalesce repeated focus/resume events. An old mobile check spanning
     // backgrounding cannot certify foreground freshness; follow it immediately.
     _resumeTipCheckPending = true;
+    // Hiding on mobile cancelled the timer. The resume check below covers
+    // already-due work, but a future deadline still needs its own wake.
+    final path = _cachedDbPath;
+    if (path != null && !_isSyncing && _syncSub == null) {
+      _scheduleTransparentRetry(path, _syncGen, resuming: true);
+    }
     unawaited(_checkAndSync());
   }
 
@@ -4163,7 +4177,67 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     });
   }
 
-  void _stopPolling() {
+  // Arm only when the Rust guard is free. A long follow-up can already
+  // have used up part (or all) of a service wait. Rust owns the deadlines.
+  void _scheduleTransparentRetry(
+    String dbPath,
+    int gen, {
+    bool resuming = false,
+  }) {
+    _transparentRetryTimer?.cancel();
+    bool eligible() =>
+        ref.mounted &&
+        gen == _syncGen &&
+        !_isShuttingDown &&
+        !_requiresUnlock &&
+        !_recoverySettingTransition &&
+        _walletMutationPauseCount == 0 &&
+        canRunAppProcessWork(isInForeground: _isInForeground) &&
+        ref.read(enhancePirProvider);
+    if (!eligible()) return;
+    final delay = rust_sync.transparentRecoveryRetryDelayMs(dbPath: dbPath);
+    if (delay != 0) _usedImmediateTransparentRetry = false;
+    if (delay == null ||
+        (delay == 0 && (resuming || _usedImmediateTransparentRetry))) {
+      return;
+    }
+
+    Future<void> wake() async {
+      if (!eligible()) return;
+      // A server change can clear a wait. The OS timer and Rust monotonic
+      // clock can also disagree across suspend. Only poll once actually due.
+      final remaining = rust_sync.transparentRecoveryRetryDelayMs(
+        dbPath: dbPath,
+      );
+      if (remaining == null) return;
+      if (remaining > 0) {
+        _transparentRetryTimer = Timer(Duration(milliseconds: remaining), wake);
+        return;
+      }
+      // An ordinary check may have read status just before the deadline.
+      // Let it finish and coalesce if it already started another sync.
+      if (_pollCheckInFlight) {
+        _transparentRetryTimer = Timer(const Duration(milliseconds: 250), wake);
+        return;
+      }
+      // A deferred pass can restore the same expired deadline. Leave a
+      // repeated immediate retry to the normal poll to avoid a tight loop.
+      _usedImmediateTransparentRetry = true;
+      try {
+        await _checkAndSync();
+      } catch (e) {
+        log('AutoSync: recovery check failed: $e');
+      }
+    }
+
+    _transparentRetryTimer = Timer(Duration(milliseconds: delay), wake);
+  }
+
+  void _stopPolling({bool keepTransparentRetry = false}) {
+    if (!keepTransparentRetry) {
+      _transparentRetryTimer?.cancel();
+      _transparentRetryTimer = null;
+    }
     _pollTimer?.cancel();
     _pollTimer = null;
   }
@@ -4240,7 +4314,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _pollCheckInFlight = true;
     _resumeTipCheckPending = false;
     _newBlockCheckPending = false;
-    _stopPolling();
+    _stopPolling(keepTransparentRetry: true);
     try {
       // After an unlock this can run before the unlock screen's refresh;
       // start from the stored status, not the state the lock cleared.
