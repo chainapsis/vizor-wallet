@@ -191,7 +191,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirCompatibility dco_decode_api_pir_compatibility(dynamic raw);
 
   @protected
-  ApiPirFailures dco_decode_api_pir_failures(dynamic raw);
+  ApiPirHealth dco_decode_api_pir_health(dynamic raw);
 
   @protected
   ApiPirInspection dco_decode_api_pir_inspection(dynamic raw);
@@ -1854,7 +1854,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ApiPirFailures sse_decode_api_pir_failures(SseDeserializer deserializer);
+  ApiPirHealth sse_decode_api_pir_health(SseDeserializer deserializer);
 
   @protected
   ApiPirInspection sse_decode_api_pir_inspection(SseDeserializer deserializer);
@@ -3993,10 +3993,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_api_pir_failures(
-    ApiPirFailures self,
-    SseSerializer serializer,
-  );
+  void sse_encode_api_pir_health(ApiPirHealth self, SseSerializer serializer);
 
   @protected
   void sse_encode_api_pir_inspection(

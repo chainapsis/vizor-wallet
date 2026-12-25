@@ -212,6 +212,19 @@ class _Api extends RustLibApi {
   String? crateApiPirConfigSelectedWalletPirServer() =>
       appliedServers.isEmpty ? null : appliedServers.last;
 
+  @override
+  Future<void> crateApiPirConfigDrainWalletPirRequests() async {
+    events.add('drained');
+  }
+
+  @override
+  void crateApiPirConfigAllowWalletPirFallback({
+    required String baseUrl,
+    required bool allowed,
+  }) {
+    events.add('fallback $allowed');
+  }
+
   /// Accepts the NEAR swap privacy setting.
   @override
   void crateApiSyncSetNearSwapPrivacyEnabled({required bool enabled}) {}
@@ -962,6 +975,40 @@ void main() {
       expect(await pollStartsRound(sync), isFalse);
       await settle(sync);
     });
+
+    test(
+      'custom commits with sync paused after draining and rolls back on write failure',
+      () async {
+        final sync = await atTip();
+        api.appliedServers.add('https://old.example');
+        await container.read(walletPirServerApplierProvider)(
+          'https://old.example',
+          allowFallback: true,
+        );
+        api.events.clear();
+        await expectLater(
+          container.read(walletPirServerApplierProvider)(
+            'https://custom.example',
+            commitCustom: () async {
+              expect(api.appliedServers.last, isNull);
+              expect(api.events, contains('drained'));
+              expect(api.syncs, hasLength(1));
+              throw StateError('write failed');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(api.events, contains('fallback true'));
+        expect(api.appliedServers, [
+          'https://old.example',
+          null,
+          'https://old.example',
+        ]);
+        await pumpEventQueue();
+        await complete(sync, 1);
+        await settle(sync);
+      },
+    );
 
     test('choosing a private query server owes one round, which runs after '
         'the sync it restarts completes', () async {

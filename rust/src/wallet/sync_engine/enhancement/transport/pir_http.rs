@@ -132,6 +132,9 @@ impl<'a> RoutedExchange<'a> {
             .and_then(|observer| observer.observe(&method, &request.path, &request.body));
         let url = format!("{}{}", self.origin, request.path);
         let scope = crate::wallet::pir_config::health::Scope::capture(&url);
+        let request_guard = crate::wallet::pir_config::health::admit(&url)
+            .await
+            .ok_or(HttpFailure::Cancelled)?;
         let exchange = async {
             #[cfg(test)]
             if let Some(response) = answer {
@@ -156,7 +159,7 @@ impl<'a> RoutedExchange<'a> {
             read(response, request).await.inspect_err(|error| {
                 if let Some(scope) = scope {
                     if matches!(error, HttpFailure::Unreachable) && !should_exit() {
-                        scope.report(false);
+                        scope.report(crate::wallet::pir_config::health::Outcome::Outage);
                     }
                 }
             })
@@ -170,12 +173,12 @@ impl<'a> RoutedExchange<'a> {
         };
         // Cancellation wins a tie: a stopping caller acts on no reply that
         // raced it.
-        if should_exit() {
+        if should_exit() || !request_guard.current() {
             return Err(HttpFailure::Cancelled);
         }
         if matches!(received, Err(HttpFailure::Timeout)) {
             if let Some(scope) = scope {
-                scope.report(false);
+                scope.report(crate::wallet::pir_config::health::Outcome::Outage);
             }
         }
         received

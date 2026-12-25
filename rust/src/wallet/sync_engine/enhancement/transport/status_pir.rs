@@ -71,6 +71,10 @@ impl<F: Fn() -> bool + Sync> zakura_pir_client::status::transport::Transport
 }
 
 impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
+    pub(crate) fn cancelled(&self) -> bool {
+        (self.route.should_exit)()
+    }
+
     async fn status_request(
         &self,
         method: Method,
@@ -80,6 +84,9 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
     ) -> Result<Vec<u8>, zakura_pir_client::status::Error> {
         use zakura_pir_client::status::Error;
 
+        let request_guard = crate::wallet::pir_config::health::admit(url)
+            .await
+            .ok_or(Error::Cancelled)?;
         self.session_error.store(0, Ordering::SeqCst);
         self.query_reply.store(false, Ordering::SeqCst);
         let query_header = if method == Method::POST {
@@ -117,15 +124,23 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 .inspect_err(|_| {
                     if let Some(scope) = scope {
                         if !(self.route.should_exit)() {
-                            scope.report(false);
+                            scope.report(crate::wallet::pir_config::health::Outcome::Outage);
                         }
                     }
                 })?;
             if let Some(header) = query_header {
                 if !query_reply_matches(&header, &bytes, max_bytes) {
+                    if !self.cancelled() {
+                        if let Some(scope) = scope {
+                            scope.report(crate::wallet::pir_config::health::Outcome::Refused);
+                        }
+                    }
                     return Err(Error::Unavailable);
                 }
                 self.query_reply.store(true, Ordering::SeqCst);
+            }
+            if !request_guard.current() || self.cancelled() {
+                return Err(Error::Cancelled);
             }
             Ok(bytes)
         };
@@ -138,7 +153,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
             result = tokio::time::timeout(STATUS_REQUEST_TIMEOUT, request) => {
                 result.map_err(|_| {
                     if let Some(scope)=scope {
-                        if !(self.route.should_exit)() {scope.report(false);}
+                        if !(self.route.should_exit)() {scope.report(crate::wallet::pir_config::health::Outcome::Outage);}
                     }
                     Error::Timeout
                 })?

@@ -70,6 +70,7 @@ pub struct ApiPirInspection {
     pub enhance_height: u32,
     pub status_height: u32,
     pub receiver_height: u32,
+    pub transparent_height: u32,
 }
 
 /// Validate with the same pinned Rust libraries that will make the queries.
@@ -85,33 +86,59 @@ pub fn inspect_wallet_pir_server(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    let (compatibility, (enhance_height, status_height, receiver_height)) =
+    let (compatibility, (enhance_height, status_height, receiver_height, transparent_height)) =
         match inspect(&transparent, &enhance, &status, &receiver, now) {
             Ok(heights) => (Compatible, heights),
-            Err(Rejection::Incompatible) => (Incompatible, (0, 0, 0)),
-            Err(Rejection::Stale) => (Stale, (0, 0, 0)),
-            Err(Rejection::Invalid) => (Invalid, (0, 0, 0)),
+            Err(Rejection::Incompatible) => (Incompatible, (0, 0, 0, 0)),
+            Err(Rejection::Stale) => (Stale, (0, 0, 0, 0)),
+            Err(Rejection::Invalid) => (Invalid, (0, 0, 0, 0)),
         };
     ApiPirInspection {
         compatibility,
         enhance_height,
         status_height,
         receiver_height,
+        transparent_height,
     }
 }
 
-pub struct ApiPirFailures {
-    pub count: u8,
+/// Coalesced product bits: Enhance 1, Status 2, Receiver 4, Transparent 8.
+/// A zero receipt means there is nothing to acknowledge.
+pub struct ApiPirHealth {
+    pub receipt: u32,
+    pub outage: bool,
     pub incompatible: bool,
+    pub refused: u8,
+    pub succeeded: u8,
+    pub behind: u8,
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn take_wallet_pir_failures(base_url: String) -> ApiPirFailures {
-    let (count, incompatible) = crate::wallet::pir_config::health::take_failures(&base_url);
-    ApiPirFailures {
-        count,
-        incompatible,
+pub fn peek_wallet_pir_health(base_url: String) -> ApiPirHealth {
+    let h = crate::wallet::pir_config::health::peek(&base_url);
+    ApiPirHealth {
+        receipt: h.receipt,
+        outage: h.outage,
+        incompatible: h.incompatible,
+        refused: h.refused,
+        succeeded: h.succeeded,
+        behind: h.behind,
     }
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn acknowledge_wallet_pir_health(base_url: String, receipt: u32) {
+    crate::wallet::pir_config::health::acknowledge(&base_url, receipt);
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn allow_wallet_pir_fallback(base_url: String, allowed: bool) {
+    crate::wallet::pir_config::health::allow_fallback(&base_url, allowed);
+}
+
+/// Called after clearing the old base, before persisting a Custom choice.
+pub async fn drain_wallet_pir_requests() {
+    crate::wallet::pir_config::health::drain().await;
 }
 
 /// A static document the profile accepted.

@@ -62,6 +62,7 @@ final walletPirServerProbeProvider = Provider<WalletPirServerProbe>((ref) {
             report.enhanceHeight,
             report.statusHeight,
             report.receiverHeight,
+            report.transparentHeight,
           ],
         ),
         rust.ApiPirCompatibility.incompatible =>

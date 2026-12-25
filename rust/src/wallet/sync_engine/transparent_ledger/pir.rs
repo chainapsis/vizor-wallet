@@ -210,7 +210,8 @@ impl RecoverySource for TransparentPirSource {
         let mut parked = self.parked.lock().await;
         let held = parked.remove(&account);
         let cancel = Arc::new(AtomicBool::new(false));
-        let scope = crate::wallet::pir_config::health::Scope::capture(&origin);
+        let scope =
+            crate::wallet::pir_config::health::Scope::product(&origin, PirProduct::Transparent);
         let pass = Pass {
             db_path: self.db_path.clone(),
             network: self.network,
@@ -252,7 +253,7 @@ impl RecoverySource for TransparentPirSource {
             let kind = fail(error);
             if kind == SourceError::IncompatibleServer {
                 if let Some(scope) = scope {
-                    scope.report(true);
+                    scope.report(crate::wallet::pir_config::health::Outcome::Incompatible);
                 }
             }
             kind
@@ -272,6 +273,22 @@ impl RecoverySource for TransparentPirSource {
             match result {
                 Ok(report) => {
                     let target = watch.target.map_or(0, |target| u32::from(target.height));
+                    if let Some(scope) = scope {
+                        use crate::wallet::pir_config::health::Outcome;
+                        use zakura_pir_client::transparent::Outcome as Progress;
+                        match report.progress.outcome {
+                            Progress::Behind => {
+                                scope.report(Outcome::Behind);
+                            }
+                            Progress::Complete => {
+                                scope.report(Outcome::Success);
+                            }
+                            Progress::Overloaded => {
+                                scope.report(Outcome::Refused);
+                            }
+                            Progress::More | Progress::Stalled => {}
+                        }
+                    }
                     if report.publication_changed {
                         log::info!("transparent PIR: publication changed; retried once");
                     }

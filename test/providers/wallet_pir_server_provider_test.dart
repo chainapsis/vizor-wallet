@@ -34,9 +34,15 @@ class _MemoryStore implements WalletPirConfigStore {
   /// Holds open the next write whose selection names a key's base.
   final writeGates = <String, Completer<void>>{};
 
+  bool failReadOnce = false;
   @override
-  Future<WalletPirCachedConfig?> readCached(String network, String src) async =>
-      cached['$network|$src'];
+  Future<WalletPirCachedConfig?> readCached(String network, String src) async {
+    if (failReadOnce) {
+      failReadOnce = false;
+      throw StateError('storage unavailable');
+    }
+    return cached['$network|$src'];
+  }
 
   @override
   Future<void> writeCached(
@@ -235,9 +241,12 @@ class _Harness {
         walletPirRouteProvider.overrideWith((_) => route),
         walletPirClockProvider.overrideWithValue(() => now),
         walletPirIdleProvider.overrideWithValue(() => idle),
-        walletPirFailuresProvider.overrideWithValue(
-          (url) => failures.remove(url) ?? noPirFailures,
-        ),
+        walletPirHealthProvider.overrideWithValue((
+          peek: (url) => failures[url],
+          acknowledge: (url, id) {
+            if (failures[url]?.receipt == id) failures.remove(url);
+          },
+        )),
         walletPirServerProbeProvider.overrideWithValue((url, cancel) async {
           probes.add(url);
           await probeGates.remove(url)?.future;
@@ -262,10 +271,27 @@ class _Harness {
         walletPirServerApplierProvider.overrideWithValue((
           base, {
           cancelled,
+          commitCustom,
+          allowFallback,
         }) async {
           applying++;
           if (applying > maxApplying) maxApplying = applying;
           try {
+            if (commitCustom != null) {
+              final old = applied.lastOrNull;
+              applied.add(null);
+              try {
+                await commitCustom();
+              } catch (_) {
+                applied.add(old);
+                rethrow;
+              }
+              if (cancelled?.call() ?? false) {
+                throw const WalletPirPreflightException(
+                  WalletPirPingStatus.unavailable,
+                );
+              }
+            }
             await applyGates.remove(base)?.future;
             applied.add(base);
           } finally {
@@ -283,7 +309,7 @@ class _Harness {
   final probes = <String>[];
   final probeGates = <String, Completer<void>>{};
   final replies = <String, WalletPirPingSample>{};
-  final failures = <String, PirFailures>{};
+  final failures = <String, PirHealth>{};
   final store = _MemoryStore();
   final fetcher = _Fetcher();
 
@@ -754,10 +780,10 @@ void main() {
       h = h.restart();
       await h.start();
       expect(h.state.automatic, isFalse);
-      h.failures[_b[1]] = (count: 1, incompatible: false);
+      h.failures[_b[1]] = const PirHealth(receipt: 1, refused: 1);
       await h.notifier.refreshHealth();
       expect(h.state.activeBaseUrl, _b[1]);
-      h.failures[_b[1]] = (count: 1, incompatible: false);
+      h.failures[_b[1]] = const PirHealth(receipt: 2, refused: 1);
       await h.notifier.refreshHealth();
       expect(h.state.activeBaseUrl, _a[1]);
       expect(h.state.usingFallback, isTrue);
@@ -789,12 +815,16 @@ void main() {
     h.replies.clear();
     await h.notifier.selectCustomServer(_b[1]);
     h.probes.clear();
-    h.failures[_b[1]] = (count: 1, incompatible: true);
+    h.failures[_b[1]] = const PirHealth(receipt: 1, incompatible: true);
     await h.notifier.refreshHealth();
     expect(h.state.activeBaseUrl, isNull);
     expect(h.state.customServer!.baseUrl, _b[1]);
     expect(h.applied.last, isNull);
     h.now = h.now.add(const Duration(minutes: 5));
+    await h.notifier.refreshHealth();
+    expect(h.probes, isEmpty);
+    expect(h.state.activeBaseUrl, isNull);
+    h.now = h.now.add(const Duration(minutes: 25));
     await h.notifier.refreshHealth();
     expect(h.probes, [_b[1]]);
     expect(h.state.activeBaseUrl, _b[1]);
@@ -846,6 +876,302 @@ void main() {
       }
     },
   );
+
+  test('listed primary lagging despite successful probes', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    await h.notifier.selectServer(_a[1]);
+    h.probes.clear();
+    for (var i = 0; i < 6; i++) {
+      h.now = h.now.add(const Duration(minutes: 5));
+      h.replies[_a[1]] = WalletPirPingSample.available(
+        const Duration(milliseconds: 200),
+        heights: [100, 100 + i * 10, 100],
+      );
+      h.replies[_b[1]] = WalletPirPingSample.available(
+        const Duration(milliseconds: 50),
+        heights: [200 + i * 10, 200 + i * 10, 200 + i * 10],
+      );
+      await h.notifier.refreshHealth();
+      await h.notifier.refresh();
+    }
+    expect(h.state.activeBaseUrl, _b[1]);
+    expect(h.probes, contains(_b[1]));
+    h.replies[_a[1]] = h.replies[_b[1]]!;
+    for (var i = 0; i < 2; i++) {
+      h.now = h.now.add(const Duration(minutes: 1));
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, i == 0 ? _b[1] : _a[1]);
+    }
+  });
+
+  test(
+    'runtime incompatibility report survives if storage read fails',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      h.failures[_a[1]] = const PirHealth(receipt: 1, incompatible: true);
+      h.store.failReadOnce = true;
+      await h.notifier.refreshHealth();
+      expect(h.failures, isEmpty);
+      await h.notifier.refresh();
+      expect(h.state.refreshError, isNotNull);
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, _b[1]);
+    },
+  );
+
+  test('faster candidate found when busy, check again after idle', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h.idle = false;
+    h.replies[_a[1]] = const WalletPirPingSample.available(
+      Duration(milliseconds: 1300),
+    );
+    h.now = h.now.add(const Duration(minutes: 15));
+    await h.notifier.refreshHealth();
+    h.idle = true;
+    h.probes.clear();
+    {
+      h.now = h.now.add(const Duration(seconds: 10));
+      await h.notifier.refreshHealth();
+    }
+    expect(h.state.activeBaseUrl, _b[1]);
+    expect(h.probes, contains(_b[1]));
+  });
+  test(
+    'route change during custom write, old installation until preflight completes',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      final hold = h.store.writeGates[_b[1]] = Completer<void>();
+      final choice = expectLater(
+        h.notifier.selectCustomServer(_b[1]),
+        throwsA(isA<WalletPirPreflightException>()),
+      );
+      await pumpEventQueue();
+      expect(h.store.writeGates, isEmpty);
+      h.route = null;
+      h.container.invalidate(walletPirRouteProvider);
+      expect(h.container.read(walletPirRouteProvider), isNull);
+      hold.complete();
+      await choice;
+      expect(h.store.cached['mainnet|$_sourceA']!.customBaseUrl, _b[1]);
+      final wait = h.probeGates[_b[1]] = Completer<void>();
+      h.route = true;
+      h.container.invalidate(walletPirRouteProvider);
+      expect(h.container.read(walletPirRouteProvider), true);
+      await pumpEventQueue();
+      expect(h.probeGates, isEmpty);
+      expect(h.applied.last, isNull);
+      expect(h.state.activeBaseUrl, isNull);
+      wait.complete();
+      await pumpEventQueue();
+      expect(h.applied.last, _b[1]);
+    },
+  );
+  test('short launches do not restart the comparison interval', () async {
+    var h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    for (final minute in [6, 12, 16]) {
+      h = h.restart();
+      h.now = DateTime.utc(2026, 1, 1, 0, minute);
+      h.replies[_a[1]] = const WalletPirPingSample.available(
+        Duration(milliseconds: 1800),
+      );
+      await h.start();
+      expect(h.probes, minute < 15 ? [_a[1]] : [_a[1], _b[1]]);
+      expect(h.state.activeBaseUrl, minute < 15 ? _a[1] : _b[1]);
+    }
+  });
+  test('a very slow warm start triggers early comparison', () async {
+    var h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h = h.restart();
+    h.now = DateTime.utc(2026, 1, 1, 0, 1);
+    h.replies[_a[1]] = const WalletPirPingSample.available(
+      Duration(seconds: 3),
+    );
+    await h.start();
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+  });
+  test('a twelve hour old comparison is discarded', () async {
+    var h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h = h.restart();
+    h.now = DateTime.utc(2026, 1, 1, 12);
+    await h.start();
+    expect(h.probes, [_a[1], _b[1]]);
+  });
+  test('outage skips a healthy metadata result immediately', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    await h.notifier.selectServer(_a[1]);
+    h.idle = false;
+    h.failures[_a[1]] = const PirHealth(receipt: 1, outage: true);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+  });
+  test('only matching real query success clears spaced failures', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    await h.notifier.selectServer(_a[1]);
+    for (final event in [
+      const PirHealth(receipt: 1, refused: 1),
+      const PirHealth(receipt: 2, succeeded: 1),
+      const PirHealth(receipt: 3, refused: 1),
+      const PirHealth(receipt: 4, refused: 2),
+      const PirHealth(receipt: 5, succeeded: 2),
+      const PirHealth(receipt: 6, refused: 1),
+    ]) {
+      h.now = h.now.add(const Duration(seconds: 70));
+      h.failures[_a[1]] = event;
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, event.receipt == 6 ? _b[1] : _a[1]);
+    }
+  });
+  test('repeated coverage misses compare even a moving service', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    await h.notifier.selectServer(_a[1]);
+    for (var i = 1; i <= 3; i++) {
+      h.replies[_a[1]] = WalletPirPingSample.available(
+        const Duration(milliseconds: 20),
+        heights: [100 + i],
+      );
+      h.replies[_b[1]] = WalletPirPingSample.available(
+        const Duration(milliseconds: 50),
+        heights: [200 + i],
+      );
+      h.now = h.now.add(const Duration(seconds: 65));
+      h.failures[_a[1]] = PirHealth(receipt: i, behind: 1);
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, i == 3 ? _b[1] : _a[1]);
+    }
+  });
+  test('late receipt is kept while processing the first one', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    final hold = h.probeGates[_a[1]] = Completer<void>();
+    h.failures[_a[1]] = const PirHealth(receipt: 1, refused: 1);
+    final check = h.notifier.refreshHealth();
+    await pumpEventQueue();
+    expect(h.failures[_a[1]]?.receipt, 1);
+    h.failures[_a[1]] = const PirHealth(receipt: 2, incompatible: true);
+    hold.complete();
+    await check;
+    expect(h.failures[_a[1]]?.receipt, 2);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+  });
+
+  test(
+    'success then refusal in one poll starts a new failure series',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      for (var i = 1; i <= 3; i++) {
+        h.failures[_a[1]] = PirHealth(
+          receipt: i,
+          refused: 1,
+          succeeded: i == 2 ? 1 : 0,
+        );
+        await h.notifier.refreshHealth();
+        expect(h.state.activeBaseUrl, i == 3 ? _b[1] : _a[1]);
+      }
+    },
+  );
+
+  test('a refusal on Direct does not count on Tor', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h.failures[_a[1]] = const PirHealth(receipt: 1, refused: 1);
+    await h.notifier.refreshHealth();
+    h.route = true;
+    h.container.invalidate(walletPirRouteProvider);
+    expect(h.container.read(walletPirRouteProvider), true);
+    await pumpEventQueue();
+    h.failures[_a[1]] = const PirHealth(receipt: 2, refused: 1);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _a[1]);
+  });
+
+  test('an apply failure retries the same unacknowledged outage', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    final hold = h.applyGates[_b[1]] = Completer<void>();
+    h.failures[_a[1]] = const PirHealth(receipt: 1, outage: true);
+    final check = h.notifier.refreshHealth();
+    await pumpEventQueue();
+    hold.completeError(StateError('cleanup failed'));
+    await check;
+    expect(h.failures, isNotEmpty);
+    expect(h.store.cached['mainnet|$_sourceA']!.lastGoodBaseUrl, _a[1]);
+    expect(h.state.activeBaseUrl, isNull);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+    expect(h.failures, isEmpty);
+  });
+
+  test(
+    'a sync starting during list persistence postpones the speed switch',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      h.replies[_a[1]] = const WalletPirPingSample.available(
+        Duration(milliseconds: 900),
+      );
+      final hold = h.store.writeGates[_a[1]] = Completer<void>();
+      h.now = h.now.add(const Duration(minutes: 15));
+      final check = h.notifier.refresh();
+      await pumpEventQueue();
+      expect(h.store.writeGates, isEmpty);
+      h.idle = false;
+      hold.complete();
+      await check;
+      expect(h.state.activeBaseUrl, _a[1]);
+      expect(h.store.cached['mainnet|$_sourceA']!.lastGoodBaseUrl, _a[1]);
+      h.idle = true;
+      h.now = h.now.add(const Duration(seconds: 10));
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, _b[1]);
+    },
+  );
+
+  test('replacement of a warm hint starts a fresh residence period', () async {
+    var h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h = h.restart();
+    await h.start();
+    h.failures[_a[1]] = const PirHealth(receipt: 1, outage: true);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+    h.replies[_b[1]] = const WalletPirPingSample.available(
+      Duration(seconds: 3),
+    );
+    for (final minute in [5, 15]) {
+      h.now = DateTime.utc(2026, 1, 1, 0, minute);
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, minute == 5 ? _b[1] : _a[1]);
+    }
+  });
 
   test('Automatic breaks ties in published order', () async {
     final h = _Harness();
@@ -1147,7 +1473,7 @@ void main() {
       expect(h.container.read(walletPirRouteProvider), isTrue);
       await pumpEventQueue();
       expect(h.state.activeBaseUrl, _a[1]);
-      expect(h.probes, [_a[1]]);
+      expect(h.probes, [_a[1], _b[1]]);
       h.now = h.now.add(const Duration(minutes: 15));
       await h.notifier.refreshHealth();
       expect(h.state.activeBaseUrl, _b[1]);
@@ -1161,10 +1487,15 @@ void main() {
       h.fetcher.servers[_sourceA] = [_a, _b];
       await h.start();
       final blocked = h.store.writeGates[_a[1]] = Completer<void>();
-      h.failures[_a[1]] = (count: 1, incompatible: true);
+      h.failures[_a[1]] = const PirHealth(receipt: 1, incompatible: true);
       final result = h.notifier.refreshHealth();
       await pumpEventQueue();
       expect(h.store.writeGates, isEmpty);
+      expect(
+        h.applied.last,
+        _b[1],
+        reason: 'the native switch precedes optional persistence',
+      );
       blocked.completeError(StateError('storage unavailable'));
       await result;
       expect(h.applied.last, _b[1]);

@@ -85,9 +85,19 @@ pub(in crate::wallet::sync_engine) enum RoutedHttpError {
 }
 
 impl RoutedHttpError {
+    fn outcome(&self) -> Option<crate::wallet::pir_config::health::Outcome> {
+        use crate::wallet::pir_config::health::Outcome;
+        match self {
+            Self::HttpStatus(409 | 410) | Self::Cancelled => None,
+            e if e.is_server_outage() => Some(Outcome::Outage),
+            Self::HttpStatus(400..=499) => Some(Outcome::Refused),
+            _ => None,
+        }
+    }
+
     fn is_server_outage(&self) -> bool {
         match self {
-            Self::HttpStatus(500..=599) => true,
+            Self::HttpStatus(408 | 500..=599) => true,
             Self::Failed(SyncError::Network(message)) => {
                 !message.contains("network privacy blocked") && !message.contains("route changed")
             }
@@ -172,12 +182,18 @@ async fn routed_request(
     direct: &DirectHttpsClient,
 ) -> Result<transport::ResponseBody, RoutedHttpError> {
     let scope = crate::wallet::pir_config::health::Scope::capture(url);
+    let request_guard = crate::wallet::pir_config::health::admit(url)
+        .await
+        .ok_or(RoutedHttpError::Cancelled)?;
     let result = receive_response(
         request_headers(method, url, body, should_exit, direct, HTTP_TIMEOUT),
         collector,
         should_exit,
     )
     .await;
+    if !request_guard.current() {
+        return Err(RoutedHttpError::Cancelled);
+    }
     report_failure(scope, &result, should_exit);
     result
 }
@@ -190,8 +206,10 @@ fn report_failure<T>(
     should_exit: &impl Fn() -> bool,
 ) {
     if let (Some(scope), Err(error)) = (scope, result) {
-        if error.is_server_outage() && !should_exit() {
-            scope.report(false);
+        if let Some(outcome) = error.outcome() {
+            if !should_exit() {
+                scope.report(outcome);
+            }
         }
     }
 }
@@ -211,8 +229,10 @@ async fn routed_response(
     // Status and Transparent decode HTTP status codes themselves.
     report_failure(scope, &result, should_exit);
     if let (Some(scope), Ok(response)) = (scope, &result) {
-        if response.status().is_server_error() && !should_exit() {
-            scope.report(false);
+        if let Some(outcome) = RoutedHttpError::HttpStatus(response.status().as_u16()).outcome() {
+            if !should_exit() {
+                scope.report(outcome);
+            }
         }
     }
     result
@@ -428,6 +448,9 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
         total: Duration,
     ) -> Result<Vec<u8>, RoutedHttpError> {
         let scope = crate::wallet::pir_config::health::Scope::capture(url);
+        let request_guard = crate::wallet::pir_config::health::admit(url)
+            .await
+            .ok_or(RoutedHttpError::Cancelled)?;
         let result = receive_bytes(
             request_headers(method, url, body, self.should_exit, &self.direct, idle),
             limit,
@@ -436,6 +459,9 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
             self.should_exit,
         )
         .await;
+        if !request_guard.current() {
+            return Err(RoutedHttpError::Cancelled);
+        }
         report_failure(scope, &result, self.should_exit);
         result
     }
@@ -506,6 +532,10 @@ mod byte_tests {
         use RoutedHttpError::*;
         assert!(Failed(SyncError::net("Private-service request timed out")).is_server_outage());
         assert!(HttpStatus(503).is_server_outage());
+        use crate::wallet::pir_config::health::Outcome;
+        assert_eq!(HttpStatus(429).outcome(), Some(Outcome::Refused));
+        assert_eq!(HttpStatus(408).outcome(), Some(Outcome::Outage));
+        assert_eq!(HttpStatus(409).outcome(), None);
         for error in [
             Cancelled,
             HttpStatus(409),
