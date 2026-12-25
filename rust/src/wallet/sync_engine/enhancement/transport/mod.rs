@@ -10,9 +10,9 @@ mod tor_recovery_tests;
 
 pub(super) use cancellation::cancelable;
 pub(super) use enhance_pir::client_protocol_error;
-pub(in crate::wallet::sync_engine) use pir_http::RoutedExchange;
 #[cfg(test)]
 pub(in crate::wallet::sync_engine) use pir_http::{response, ObservedRequest, RequestObserver};
+pub(in crate::wallet::sync_engine) use pir_http::{Publication, RoutedExchange};
 pub(crate) use status_pir::StatusPirTransport;
 
 /// Test capture of the log records emitted on one thread.

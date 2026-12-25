@@ -251,6 +251,7 @@ fn request<'a>(
     should_exit: &'a (dyn Fn() -> bool + Sync),
 ) -> SourceRequest<'a> {
     SourceRequest {
+        publication: None,
         account,
         watch,
         should_exit,
@@ -1540,4 +1541,70 @@ async fn distinct_companions_can_fetch_and_retain_their_own_shards() {
     for account in [a, b] {
         assert_eq!(source.birthday_shard(account), Some(BIRTHDAY - 100));
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_shares_only_the_publication_and_refreshes_it_next_run() {
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    let wallet = main_wallet(3);
+    let path = &wallet.path;
+    let _mode = test_mode::set(path, TransparentLedgerMode::PrivateRequired);
+    let mut db = open_wallet_db_with_timeout(path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap();
+    db.apply_transparent_policy(TransparentLedgerMode::PrivateRequired)
+        .unwrap();
+    let observer = empty_filter_service(Arc::new(Mutex::new(empty_filter_map(BIRTHDAY - 1, 0))));
+    let _transport = test_transport::set(path, observer.clone());
+    let source = TransparentPirSource::new(path, MAIN);
+    for round in 0..2 {
+        let before = observer.requests().len();
+        let RunOutcome::Finished(stats) = run(
+            &mut db,
+            path,
+            MAIN,
+            policy(TransparentLedgerMode::PrivateRequired),
+            &source,
+            Some(wallet.accounts[0].1),
+            now,
+            &|| false,
+        )
+        .await
+        .unwrap() else {
+            panic!("recovery finishes")
+        };
+        assert_eq!(stats.accounts, 3);
+        let requests = observer.requests();
+        let expected = if round == 0 {
+            assert_eq!(stats.promoted, 3);
+            vec![MAP, INIT, FILTER, FILTER, FILTER]
+        } else {
+            vec![MAP, INIT]
+        };
+        assert_eq!(paths(&requests[before..]), expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_init_cutover_refetches_both_documents_before_using_filters() {
+    let _route = crate::network_privacy::test_route_policy::lock_route_policy();
+    let wallet = main_wallet(1);
+    let account = wallet.accounts[0].1;
+    let watch = watched_by(&wallet, account);
+    let map = empty_filter_map(BIRTHDAY - 100, 1);
+    let first = AtomicBool::new(true);
+    let observer = RequestObserver::answering(move |request| match request.path.as_str() {
+        MAP if first.swap(false, Ordering::Relaxed) => {
+            reply(200, empty_filter_map(BIRTHDAY - 100, 0))
+        }
+        MAP => reply(200, map.clone()),
+        INIT => init_reply(&map),
+        FILTER => reply(200, EMPTY_FILTER.to_vec()),
+        _ => reply(503, vec![]),
+    });
+    let _transport = test_transport::set(&wallet.path, observer.clone());
+    let source = TransparentPirSource::new(&wallet.path, MAIN);
+    let shared = Publication::new();
+    let mut input = request(account, &watch, &|| false);
+    input.publication = Some(&shared);
+    assert_eq!(answered(source.recover(input).await), Ok(COMPLETE));
+    assert_eq!(paths(&observer.requests()), [MAP, INIT, MAP, INIT, FILTER]);
 }

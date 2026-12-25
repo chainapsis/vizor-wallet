@@ -56,7 +56,7 @@ use zakura_pir_client::transparent::{
 use zcash_client_backend::data_api::{transparent_ledger::TransparentAddressWatchSet, WalletRead};
 use zcash_client_sqlite::AccountUuid;
 
-use super::history;
+use super::{history, Publication};
 use super::{RecoverySource, SourceError, SourceRequest, SyncError};
 #[cfg(doc)]
 use crate::wallet::bounded_runtime::CANCEL_GRACE;
@@ -200,6 +200,7 @@ impl RecoverySource for TransparentPirSource {
     /// whatever it retrieved.
     async fn recover(&self, request: SourceRequest<'_>) -> Result<PassReport, SourceError> {
         let SourceRequest {
+            publication,
             account,
             watch,
             should_exit,
@@ -226,6 +227,7 @@ impl RecoverySource for TransparentPirSource {
             crate::wallet::pir_config::health::Scope::product(&origin, PirProduct::Transparent);
         let shard = Arc::new(Mutex::new(None));
         let pass = Pass {
+            publication: publication.cloned(),
             shard: shard.clone(),
             db_path: self.db_path.clone(),
             network: self.network,
@@ -417,6 +419,7 @@ impl From<PassError> for SourceError {
 
 /// Everything one pass needs on its blocking thread.
 struct Pass {
+    publication: Option<Arc<Publication>>,
     shard: Arc<Mutex<Option<u32>>>,
     db_path: String,
     network: WalletNetwork,
@@ -458,6 +461,11 @@ impl Pass {
             },
         };
         let result = self.recover(&db, &mut held);
+        if result.is_err() {
+            if let Some(shared) = &self.publication {
+                shared.retire();
+            }
+        }
         (Some(held), result)
     }
 
@@ -523,6 +531,10 @@ impl Pass {
             .map_err(|_| PassFailure::Transport)?;
         #[cfg(test)]
         let exchange = self.transport.attach(exchange);
+        let exchange = match &self.publication {
+            Some(shared) => exchange.with_publication(shared.clone()),
+            None => exchange,
+        };
         let exchange = history::ObserveMap {
             inner: exchange,
             floor: self

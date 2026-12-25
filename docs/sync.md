@@ -196,6 +196,15 @@ hold reports a stalled transparent balance. An entirely unseen old deposit
 with no later activity may remain undiscovered. Private recovery never sends
 an address, outpoint or transaction ID to lightwalletd.
 
+For a multi-account run, the initial passes share the two public transparent
+history GETs (shard map and Init) in memory. Concurrent callers wait for a
+single fetch of each document, with their own cancellation and deadlines.
+Zakura still checks the map digest, schema and wallet chain for each account.
+A publication refresh, stale revision or failed pass retires the shared
+documents. A new server selection or network route also prevents reuse.
+Retries and later runs fetch fresh data. Filters, manifests, setup, queries,
+direct connection pools and Tor circuits are never shared across accounts.
+Tor keeps a separate isolation context per network request.
 
 The post-sync transparent follow-up starts with the active account and runs
 at most two account lookups concurrently. On a switch, the newly selected

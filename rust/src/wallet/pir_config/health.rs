@@ -105,10 +105,10 @@ pub(crate) async fn drain() {
 // A bounded mailbox per selected origin and network route. No wallet
 // identifiers, URLs, heights or transaction data cross this boundary.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Epoch(u64, u64);
+pub(crate) struct Epoch(u64, u64);
 
 impl Epoch {
-    fn current() -> Self {
+    pub(crate) fn current() -> Self {
         Self(
             super::process_selection().generation(),
             crate::network_privacy::route_revision(),

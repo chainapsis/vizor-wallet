@@ -77,6 +77,7 @@ use zcash_client_backend::data_api::{
 };
 use zcash_client_sqlite::{error::SqliteClientError, AccountUuid};
 
+use super::enhancement::transport::Publication;
 use super::enhancement::{may_raise, EnhancementPolicy};
 use super::retry_backoff::{BoundedBackoff, RetryAction};
 use super::SyncError;
@@ -118,6 +119,8 @@ const INVALID_BACKOFF: [Duration; 2] = [Duration::from_secs(10), Duration::from_
 #[derive(Clone, Copy)]
 pub(crate) struct SourceRequest<'a> {
     pub(crate) account: AccountUuid,
+    /// Only the initial pass of each account can use the run's publication.
+    publication: Option<&'a std::sync::Arc<Publication>>,
     /// The account's watch set as the wallet reported it. Its context binds
     /// every commit of the answer.
     pub(crate) watch: &'a TransparentAddressWatchSet<AccountUuid>,
@@ -542,6 +545,7 @@ pub(crate) async fn run<S: RecoverySource>(
         db,
         db_path,
         source,
+        publication: (accounts.len() > 1).then(Publication::new),
         qualify: source.trusted() && durable == TransparentLedgerMode::PrivateRequired,
         clock,
         should_exit: &exit,
@@ -614,6 +618,7 @@ struct Run<'a, S> {
     db: &'a mut WalletDatabase,
     db_path: &'a str,
     source: &'a S,
+    publication: Option<std::sync::Arc<Publication>>,
     /// Commits are qualified as they are applied.
     qualify: bool,
     clock: fn() -> Instant,
@@ -705,6 +710,7 @@ impl<S: RecoverySource> Run<'_, S> {
     ) -> Result<AccountOutcome, SyncError> {
         let mut run = shared.lock().await;
         let source = run.source;
+        let mut publication = run.publication.clone();
         let Some(watch) = watch_set(run.db, account)? else {
             return Ok(AccountOutcome::Done);
         };
@@ -735,7 +741,9 @@ impl<S: RecoverySource> Run<'_, S> {
                     address.required_from = address.required_from.min(height.into());
                 }
             }
+            let initial = publication.take();
             let request = SourceRequest {
+                publication: initial.as_ref(),
                 account,
                 watch: &watch,
                 should_exit: &pass_exit,
@@ -812,6 +820,9 @@ impl<S: RecoverySource> Run<'_, S> {
                     }
                 }
                 Err(failure) if failure.action() == ApplyAction::Refresh => {
+                    if let Some(shared) = &run.publication {
+                        shared.retire();
+                    }
                     run.stats.stale_retries += 1;
                 }
                 _ => {}
