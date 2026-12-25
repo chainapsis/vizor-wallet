@@ -30,6 +30,7 @@ use crate::wallet::{
     },
     keys,
     network::WalletNetwork,
+    shielded_history::HistoryCompletion,
     sync, transparent_receive_cache, tree_states,
 };
 
@@ -6325,13 +6326,14 @@ async fn run_sync_impl(
         }
     }
 
-    if historical_recovery::needs_rewind(db_data_path)? {
-        progress_fn(shielded_recovery_event(current_tip_height));
-        return Ok(());
-    }
     let (final_scanned_height, final_tip_height) =
         ensure_complete_scan_state(&mut db, current_tip_height)?;
-    historical_recovery::finish(db_data_path, final_tip_height)?;
+    if historical_recovery::finish(db_data_path, final_tip_height)?
+        == HistoryCompletion::NeedsRewind
+    {
+        progress_fn(shielded_recovery_event(final_tip_height));
+        return Ok(());
+    }
     for id in db
         .get_account_ids()
         .map_err(|e| SyncError::db(e.to_string()))?

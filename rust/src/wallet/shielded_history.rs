@@ -140,14 +140,23 @@ pub(crate) fn requests(conn: &Connection) -> rusqlite::Result<Vec<Request>> {
     rows.collect()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub(crate) enum HistoryCompletion {
+    Complete,
+    NeedsRewind,
+}
+
 /// Only call once the compact queue and enhancement checkpoint have drained.
 /// Validate affected accounts once, not every normal scan batch.
-pub(crate) fn finish(conn: &Connection, tip: u32) -> rusqlite::Result<()> {
+pub(crate) fn finish(conn: &Connection, tip: u32) -> rusqlite::Result<HistoryCompletion> {
     if !pending(conn)? {
-        return Ok(());
+        return Ok(HistoryCompletion::Complete);
     }
+    // A separate transaction lookup can queue more history right up to the
+    // completion write lock. Keep every request for the next scan boundary.
     if !requests(conn)?.is_empty() {
-        return Err(rusqlite::Error::InvalidQuery);
+        return Ok(HistoryCompletion::NeedsRewind);
     }
     // Rewind can temporarily clear mined heights, so note rows alone cannot
     // prove completion. Persist recovery until all replay work has drained.
@@ -184,7 +193,7 @@ pub(crate) fn finish(conn: &Connection, tip: u32) -> rusqlite::Result<()> {
         &format!("DELETE FROM {TABLE} WHERE scan_start IS NOT NULL"),
         [],
     )?;
-    Ok(())
+    Ok(HistoryCompletion::Complete)
 }
 
 #[cfg(test)]

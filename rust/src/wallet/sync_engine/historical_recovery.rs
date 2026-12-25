@@ -155,19 +155,20 @@ pub(super) fn needs_rewind(path: &str) -> Result<bool, SyncError> {
         .map_err(|e| SyncError::db(e.to_string()))
 }
 
-pub(super) fn finish(path: &str, tip: u64) -> Result<(), SyncError> {
+pub(super) fn finish(path: &str, tip: u64) -> Result<HistoryCompletion, SyncError> {
     with_wallet_db_write_lock("sync_engine.finish_shielded_history", || {
         let conn =
             open_wallet_raw_conn_with_timeout(path, SYNC_DB_BUSY_TIMEOUT).map_err(SyncError::db)?;
         let tx = conn
             .unchecked_transaction()
             .map_err(|e| SyncError::db(e.to_string()))?;
-        shielded_history::finish(
+        let outcome = shielded_history::finish(
             &tx,
             u32::try_from(tip).map_err(|e| SyncError::parse(e.to_string()))?,
         )
         .map_err(|e| SyncError::db(format!("Shielded history remains unverified: {e}")))?;
-        tx.commit().map_err(|e| SyncError::db(e.to_string()))
+        tx.commit().map_err(|e| SyncError::db(e.to_string()))?;
+        Ok(outcome)
     })
 }
 

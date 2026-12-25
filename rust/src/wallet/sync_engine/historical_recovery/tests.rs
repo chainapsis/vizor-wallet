@@ -99,8 +99,13 @@ fn replay<F: TestFvk>(
         [id],
     )
     .unwrap();
-    conn.execute(&format!("UPDATE {pool}_received_notes SET nf=NULL,commitment_tree_position=NULL,witness_stabilized=0 WHERE id=?1"),[id]).unwrap();
     shielded_history::initialize(&conn).unwrap();
+    // An independent detail lookup commits a pre-birthday note after the
+    // scanner last saw an empty queue, before it takes the completion lock.
+    assert!(!needs_rewind(path).unwrap());
+    conn.execute(&format!("UPDATE {pool}_received_notes SET nf=NULL,commitment_tree_position=NULL,witness_stabilized=0 WHERE id=?1"),[id]).unwrap();
+    assert_eq!(finish(path, 6).unwrap(), HistoryCompletion::NeedsRewind);
+    assert!(needs_rewind(path).unwrap());
     let request = shielded_history::requests(&conn).unwrap().pop().unwrap();
     assert_eq!(request.account, account);
     let mut db =
@@ -135,7 +140,7 @@ fn replay<F: TestFvk>(
         .iter()
         .any(|r| is_pending_scan_range(r) && r.block_range().start <= 2u32.into()));
     assert!(
-        shielded_history::finish(&conn, 6).is_err(),
+        matches!(finish(path, 6), Err(SyncError::Db(_))),
         "unpositioned history cannot be declared recovered"
     );
     scan_cached_blocks(
@@ -147,7 +152,7 @@ fn replay<F: TestFvk>(
         5,
     )
     .unwrap();
-    shielded_history::finish(&conn, 6).unwrap();
+    assert_eq!(finish(path, 6).unwrap(), HistoryCompletion::Complete);
     assert!(!shielded_history::pending(&conn).unwrap());
     let has_spend:bool=conn.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {pool}_received_note_spends WHERE {pool}_received_note_id=?1)"),[id],|r|r.get(0)).unwrap();
     assert_eq!(

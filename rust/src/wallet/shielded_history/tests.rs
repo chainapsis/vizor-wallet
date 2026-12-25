@@ -158,6 +158,6 @@ fn canonical_shorter_tip_can_finish_recovery_after_reorg() {
         UPDATE orchard_received_notes SET nf=zeroblob(32),commitment_tree_position=1;",
     )
     .unwrap();
-    finish(&c, 100).unwrap();
+    assert_eq!(finish(&c, 100).unwrap(), HistoryCompletion::Complete);
     assert!(!pending(&c).unwrap());
 }

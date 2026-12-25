@@ -168,8 +168,10 @@ wallet shares a scan queue across accounts. It must replay through the tip to
 find later spends, even when the original scan had reached the tip. A rewind
 invalidates the progress job, witness marker and transparent freshness checks.
 The request survives restart until scanning finishes and ordinary mined notes
-in the affected range have positions and nullifiers. Late discoveries resume
-within the same Rust sync owner. With no active sync, polling checks local
+in the affected range have positions and nullifiers. Completion checks for
+new requests under the wallet write lock. If a transaction lookup has queued
+more history, the same Rust sync resumes before reporting completion,
+without consuming an error retry. With no active sync, polling checks local
 completion even at an unchanged tip.
 
 An affected account returns `ShieldedRecoveryRequired` while pending. Its
