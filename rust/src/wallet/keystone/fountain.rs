@@ -5,6 +5,7 @@
 //! starts late can need twice the parts. This one solves all the mixes together, and needs
 //! a few parts more than there are fragments.
 
+use crc::{Crc, CRC_32_ISO_HDLC};
 use minicbor::bytes::ByteSlice;
 use ur::fountain::Part;
 
@@ -23,7 +24,7 @@ pub(super) struct Decoder {
 
 impl Decoder {
     /// Takes the CBOR of one part, and returns the message once the parts determine it.
-    /// Fails on a part of another message.
+    /// Fails on a part of another message, and on a message that doesn't match its checksum.
     pub(super) fn receive(&mut self, cbor: &[u8]) -> Result<Option<Vec<u8>>, String> {
         let invalid = |error: minicbor::decode::Error| error.to_string();
         let (sequence, count, length, checksum, data): (u32, u32, u32, u32, &ByteSlice) =
@@ -85,6 +86,9 @@ impl Decoder {
             .copied()
             .collect();
         message.truncate(length as usize);
+        if Crc::<u32>::new(&CRC_32_ISO_HDLC).checksum(&message) != checksum {
+            return Err("message doesn't match its checksum".into());
+        }
         Ok(Some(message))
     }
 
@@ -131,6 +135,18 @@ mod tests {
             assert!(read <= 300 + extra, "from part {skip}: read {read}");
             assert_eq!(decoder.progress(), 100);
         }
+    }
+
+    /// A wrong part that reads fine on its own must not end up in the message.
+    #[test]
+    fn refuses_a_message_that_does_not_match_its_checksum() {
+        let message = [7; 1000];
+        let mut decoder = Decoder::default();
+        let mut wrong = parts(&message, 0).next().unwrap();
+        *wrong.last_mut().unwrap() ^= 1;
+        assert_eq!(decoder.receive(&wrong), Ok(None));
+        let result = parts(&message, 1).find_map(|part| decoder.receive(&part).transpose());
+        assert!(result.unwrap().is_err());
     }
 
     /// Only the checksum tells the first of these apart.
