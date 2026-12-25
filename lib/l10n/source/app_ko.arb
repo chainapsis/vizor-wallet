@@ -787,6 +787,7 @@
   "keystoneScanOpenAccountQr": "Keystone에서 Zcash 계정 QR을 열고 다시 스캔하세요.",
   "keystoneScanProgress": "스캔 중... {progress}%",
   "keystoneScanReadingAccounts": "계정을 읽는 중...",
+  "keystoneScanWrongNetwork": "다른 네트워크용 QR 코드예요. Keystone의 네트워크를 {network}으로 바꾼 뒤 다시 스캔하세요.",
   "keystoneSelectCamera": "카메라 선택",
   "keystoneStepHowToConnect": "연결 방법",
   "keystoneStepOpenSoftwareWallet": "오른쪽 위 •••를 탭한 다음 Connect software wallet을 선택하세요.",

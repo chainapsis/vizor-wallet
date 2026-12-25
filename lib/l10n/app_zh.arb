@@ -787,6 +787,7 @@
   "keystoneScanOpenAccountQr": "请在 Keystone 上打开 Zcash 账户二维码，然后重新扫描。",
   "keystoneScanProgress": "正在扫描... {progress}%",
   "keystoneScanReadingAccounts": "正在读取账户...",
+  "keystoneScanWrongNetwork": "此二维码属于其他网络。请将 Keystone 切换到 {network}，然后重新扫描。",
   "keystoneSelectCamera": "选择摄像头",
   "keystoneStepHowToConnect": "连接方法",
   "keystoneStepOpenSoftwareWallet": "点击右上角的 •••，然后选择 Connect software wallet。",

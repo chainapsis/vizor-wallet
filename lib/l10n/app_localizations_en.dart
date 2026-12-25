@@ -2811,6 +2811,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keystoneScanReadingAccounts => 'Reading accounts...';
 
   @override
+  String keystoneScanWrongNetwork(String network) {
+    return 'This QR code is for a different network. Switch your Keystone to $network, then scan again.';
+  }
+
+  @override
   String get keystoneSelectCamera => 'Select Camera';
 
   @override
