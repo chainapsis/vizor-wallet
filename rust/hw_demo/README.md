@@ -133,10 +133,10 @@ One test drives the same actions as the UI: pairing, the key switch, two payment
 
 | Part | | What runs |
 | --- | --- | --- |
-| Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common's key switch stack at its pinned digest. A key switch has one, however many notes it moves. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
-| Key switch validity ZKP | Real | `KeySwitchValidityKey` from the same stack at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of `sk`, opening the public `C` |
-| Payment JoinSplit ZKP | Real | `JoinSplitKey` from the same stack at its pinned digests, for every wallet. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to |
-| Hinoki prover and verifier | Real | `zakura-hinoki` and its Halo 2 gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover |
+| Key switch authorization ZKP | Real | `KeySwitchAuthKey` from zakura-core/common at its pinned digest. A key switch has one, however many notes it moves. A ForgeBox proves it itself from its own `sk`, with the same circuit code and Hinoki's low-memory prover |
+| Key switch validity ZKP | Real | `KeySwitchValidityKey` from there at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of `sk`, opening the public `C` |
+| Payment JoinSplit ZKP | Real | `JoinSplitKey` from there at its pinned digests, for every wallet. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to |
+| Hinoki prover and verifier | Real | `zakura-hinoki` and its Halo 2 gadgets from zakura-core/common, with the Keystone's low-memory prover |
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from valargroup/bonsai's unreleased branch (pinned in `[patch.crates-io]`) |
 | Notes, nullifiers, keys | Real | Orchard V3 notes and ZIP 32 keys |
 | Contexts and domains | Real, working values | The transcript domains, the hash that ties an address to a Bonsai key (`bonsai_viewing_key` in orchard) and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets`), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
@@ -169,7 +169,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Circuits and Hinoki.** Every circuit comes from zakura-core/common's open key switch stack. The demo's `adam/hw-key-switch-demo` branch there is that stack plus two things the app needs: renamed Arm assembly symbols and a way to decrypt a JoinSplit's outputs. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.4` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
+- **Circuits and Hinoki.** Every circuit comes from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is its `main` plus two things the app needs: renamed Arm assembly symbols and a way to decrypt a JoinSplit's outputs. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.5` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
 - **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
-Orchard pins the digest of every statement, so a circuit that differs from the stack's doesn't compile. Each one is compiled on first use.
+Orchard pins the digest of every statement, so a circuit that differs from its pin doesn't compile. Each one is compiled on first use.

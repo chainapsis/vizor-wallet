@@ -100,9 +100,9 @@ impl ChainOutput {
 }
 
 impl Chain {
-    /// The note commitment tree.
+    /// The note commitment tree. An empty one has no root, so callers wait for a note.
     fn notes(&self) -> RecoveryTree {
-        RecoveryTree::build(self.outputs.iter().map(ChainOutput::leaf)).expect("a small tree")
+        RecoveryTree::build(self.outputs.iter().map(ChainOutput::leaf)).expect("a note")
     }
 
     /// The current root.

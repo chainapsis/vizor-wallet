@@ -51,22 +51,22 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from zakura-core/common's key switch stack at its pinned digest, at the device profile (2^14 rows). A key switch has one, however many notes it moves. A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
+        detail: "KeySwitchAuthKey from zakura-core/common at its pinned digest, at the device profile (2^14 rows). A key switch has one, however many notes it moves. A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
     },
     Part {
         name: "Key switch validity ZKP",
         real: true,
-        detail: "KeySwitchValidityKey from zakura-core/common's key switch stack at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of sk, opening the public C. A key switch has one per ten old notes.",
+        detail: "KeySwitchValidityKey from zakura-core/common at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of sk, opening the public C. A key switch has one per ten old notes.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "JoinSplitKey from zakura-core/common's key switch stack at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
+        detail: "JoinSplitKey from zakura-core/common at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
     },
     Part {
         name: "Hinoki prover and verifier",
         real: true,
-        detail: "zakura-hinoki and its Halo 2 gadgets from zakura-core/common, on the open key switch stack with the Keystone's low-memory prover. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
+        detail: "zakura-hinoki and its Halo 2 gadgets from zakura-core/common, with the Keystone's low-memory prover. Recovery profile. Every acceptance and rejection comes from a real verifier or a prover that refused.",
     },
     Part {
         name: "Bonsai signature",

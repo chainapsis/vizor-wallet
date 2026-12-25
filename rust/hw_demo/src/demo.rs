@@ -928,7 +928,8 @@ impl Demo {
             },
             "chain": {
                 "height": self.chain.height(),
-                "root": self.chain.anchor().short(),
+                // Before the pairing mints the first notes, the tree has no root.
+                "root": self.chain.anchors.last().map_or("none yet".into(), H32::short),
                 "nullifiers": self.chain.nullifiers.len(),
                 "leaves": leaves,
                 "blocks": blocks,
