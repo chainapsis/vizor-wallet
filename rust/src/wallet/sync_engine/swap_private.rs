@@ -3,6 +3,7 @@
 //! response by account generation, history revision and local chain identity.
 use super::enhancement::transport::{RoutedHttpError, RoutedTransport, BODY_OVER_LIMIT};
 use super::SyncError;
+use crate::wallet::pir_config::health::{Outcome as PirOutcome, Scope as PirScope};
 use crate::wallet::{
     db::{
         open_existing_wallet_db_with_timeout, open_existing_wallet_raw_conn_with_timeout,
@@ -56,8 +57,9 @@ static SKIPPED: Mutex<Vec<AccountUuid>> = Mutex::new(Vec::new());
 static FAILED: Mutex<Vec<(AccountUuid, Vec<DiscoveryWork>)>> = Mutex::new(Vec::new());
 
 /// Cancels the current bounded worker without deleting its durable queue.
-pub(crate) fn cancel_recovery() {
-    CANCEL.fetch_add(1, Ordering::SeqCst);
+/// Returns the exact generation retired by this cancellation.
+pub(crate) fn cancel_recovery() -> u64 {
+    CANCEL.fetch_add(1, Ordering::SeqCst)
 }
 
 /// The cancellation generation a worker call is submitted under. [`recover`] and
@@ -853,16 +855,33 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
             super::payment_checks::Payment::Swap.failed_at(path, account, server, tip);
         }
     };
-    let inventory = match capture(path, network, generation, origin, gated, store).await {
+    let scope = PirScope::product(origin, PirProduct::Receiver);
+    // Keep queued work intact. A server-only incompatibility can be
+    // repaired by switching origins without marking the wallet obsolete.
+    let unsupported = |accounts: &[AccountUuid]| {
+        if CANCEL.load(Ordering::SeqCst) == generation
+            && scope.is_some_and(|s| s.report(PirOutcome::Incompatible))
+        {
+            return RecoveryError::ReceiverBehind;
+        }
+        require_upgrade(path, network, generation, accounts)
+    };
+    let captured = capture(path, network, generation, origin, gated, store).await;
+    if matches!(captured, Ok(Err(RecoveryError::ReceiverBehind)))
+        && CANCEL.load(Ordering::SeqCst) == generation
+    {
+        if let Some(scope) = scope {
+            scope.report(PirOutcome::Behind);
+        }
+    }
+    let inventory = match captured {
         Err(error) => {
             // No account can check new payments without the shared inventory.
             for &account in &accounts {
                 failed(account);
             }
             return Err(match error {
-                session::Error::Unsupported => {
-                    require_upgrade(path, network, generation, &accounts)
-                }
+                session::Error::Unsupported => unsupported(&accounts),
                 _ => error.to_string().into(),
             });
         }
@@ -1002,7 +1021,7 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
             .map(|i| carried.swap_remove(i).1)
             .unwrap_or_default();
         let drained = drain(
-            path, network, generation, &client, *account, end, until, &mut tried,
+            path, network, generation, &client, *account, end, until, &mut tried, scope,
         )
         .await;
         if drained.is_err() && CANCEL.load(Ordering::SeqCst) == generation {
@@ -1012,7 +1031,7 @@ async fn round_with_transport<T: Transport, S: DescriptorStore>(
         match drained {
             Ok(changed) => round.changed |= changed,
             Err(RecoveryError::UpgradeRequired) => {
-                return Err(require_upgrade(path, network, generation, &ready));
+                return Err(unsupported(&ready));
             }
             Err(error) => {
                 failure.get_or_insert(error);
@@ -1117,6 +1136,7 @@ async fn drain<T: Transport>(
     end: BlockHeight,
     until: tokio::time::Instant,
     failed: &mut Vec<DiscoveryWork>,
+    scope: Option<PirScope>,
 ) -> Result<bool, RecoveryError> {
     let (mut changed, mut failure) = (false, None);
     while tokio::time::Instant::now() < until {
@@ -1134,6 +1154,11 @@ async fn drain<T: Transport>(
         };
         match retried(generation, || lookup_with(client, work, pace())).await {
             Ok(page) => {
+                if CANCEL.load(Ordering::SeqCst) == generation {
+                    if let Some(scope) = scope {
+                        scope.report(PirOutcome::Success);
+                    }
+                }
                 let accepted = wallet(path, network, generation, |db| {
                     let now = one_time_ivk::now()?;
                     match db.record_one_time_lookup(account, work, &page, now) {

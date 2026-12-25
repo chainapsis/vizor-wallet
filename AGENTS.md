@@ -689,6 +689,23 @@ Read it before changing either, and update it when their behaviour changes.
 
 ### Rust Module Structure
 
+Historical shielded ownership discovered through raw transaction ingestion is
+account- and signer-agnostic. `wallet/shielded_history.rs` installs a one-time
+legacy audit and durable SQL observation for positive, unpositioned ordinary
+Sapling/Orchard/Ironwood notes mined before their account birthday. One-time-key
+restore keeps its separate prebirthday policy. Normal positioned scan outputs
+skip the observation queries; repeated syncs must not audit the note tables.
+`sync_engine/historical_recovery.rs` consumes the coalesced requests at scan
+boundaries, uses the mainnet checkpoint grid, and lowers only affected account
+birthdays via `rewind_to_chain_state`. Replaying through the tip is required to
+recover spends in previously scanned blocks. Keep the request across restart
+until the scan queue drains and note positions/nullifiers are verified. The
+Rust sync owner continues work discovered after completion, including native
+preparation runs; unchanged-tip Dart polling also notices pending work.
+`ShieldedRecoveryRequired` invalidates affected balance displays and persisted
+snapshots until recovery finishes. Never replace this with a per-batch note
+search, a Ledger-only check, or a nullifier-only repair.
+
 ```
 rust/src/
 ├── lib.rs              # pub mod api, ffi, wallet, frb_generated
@@ -1180,8 +1197,10 @@ block the wallet has not synced still reaches the node, which rejects it. Under
 Private queries,
 Ledger accounts recover privately from their stored birthday like other
 accounts (`docs/ledger/transparent-recovery.md`). A birthday later than the
-account's first activity can omit earlier transparent history; existing public
-records that private recovery cannot explain block activation, and turning
+account's first activity can omit earlier transparent history. A settled PIR
+pass may replay the birthday shard for unmatched spends. Only local receipt
+evidence can justify a deeper rewind (see `docs/sync.md`). Unexplained public
+records block activation, and turning
 the setting off restores public discovery from height 0.
 
 ### Wallet Creation

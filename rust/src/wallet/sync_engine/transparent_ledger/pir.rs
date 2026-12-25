@@ -45,7 +45,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
@@ -56,7 +56,8 @@ use zakura_pir_client::transparent::{
 use zcash_client_backend::data_api::{transparent_ledger::TransparentAddressWatchSet, WalletRead};
 use zcash_client_sqlite::AccountUuid;
 
-use super::{RecoverySource, SourceError, SourceRequest};
+use super::{history, Publication};
+use super::{RecoverySource, SourceError, SourceRequest, SyncError};
 #[cfg(doc)]
 use crate::wallet::bounded_runtime::CANCEL_GRACE;
 use crate::wallet::bounded_runtime::{run_detached, Detached};
@@ -96,7 +97,7 @@ pub(super) const MAX_QUERIES: u64 = 256;
 /// Private bytes, setup included, one pass may receive.
 pub(super) const MAX_PRIVATE_BYTES: u64 = 96 << 20;
 /// Bytes one successful response may carry.
-pub(super) const MAX_RESPONSE_BYTES: usize = 8 << 20;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 8 << 20;
 
 /// How long account deletion waits for a companion another pass holds.
 pub(crate) const REMOVE_WAIT: Duration = Duration::from_secs(5);
@@ -104,16 +105,17 @@ pub(crate) const REMOVE_WAIT: Duration = Duration::from_secs(5);
 /// Private transparent recovery from the transparent PIR service, one
 /// companion per account.
 ///
-/// Built per run. Passes and acknowledgments on one source run one at a time;
-/// the coordinator visits one account at a time anyway.
+/// Built per run. The coordinator serializes passes and acknowledgments
+/// for each account, while two distinct companions can retrieve in parallel.
 pub(crate) struct TransparentPirSource {
     db_path: String,
     network: WalletNetwork,
     /// `None` off mainnet: every pass is unavailable and sends nothing.
     origin: Option<String>,
     clock: fn() -> Instant,
-    /// Each companion this source opened, kept, with its lock, between
-    /// passes. It holds its last pass's `Ready` batch until it is settled.
+    /// Only the latest pass of this account can suggest widening its watch set.
+    shard: Mutex<HashMap<AccountUuid, u32>>,
+    /// Each companion holds its last `Ready` batch until settlement.
     parked: tokio::sync::Mutex<HashMap<AccountUuid, Companion>>,
     #[cfg(test)]
     transport: Option<test_transport::Seam>,
@@ -154,6 +156,7 @@ impl TransparentPirSource {
             network,
             origin: origin_for(network, source_origin(db_path)),
             clock: Instant::now,
+            shard: Default::default(),
             parked: Default::default(),
             #[cfg(test)]
             transport: test_transport::get(db_path),
@@ -175,6 +178,14 @@ impl RecoverySource for TransparentPirSource {
         true
     }
 
+    fn historical_start(&self, account: AccountUuid) -> Result<Option<u32>, SyncError> {
+        history::covered_start(&self.db_path, account)
+    }
+
+    fn birthday_shard(&self, account: AccountUuid) -> Option<u32> {
+        self.shard.lock().unwrap().get(&account).copied()
+    }
+
     /// One pass over the request's account from its watch set.
     ///
     /// Opens the account's companion on its first pass, then retrieves on a
@@ -189,6 +200,7 @@ impl RecoverySource for TransparentPirSource {
     /// whatever it retrieved.
     async fn recover(&self, request: SourceRequest<'_>) -> Result<PassReport, SourceError> {
         let SourceRequest {
+            publication,
             account,
             watch,
             should_exit,
@@ -207,10 +219,16 @@ impl RecoverySource for TransparentPirSource {
         // Counted before any wait, so the pass always ends before the
         // coordinator's backstop abandons the call.
         let deadline = (self.clock)() + PASS_DEADLINE;
-        let mut parked = self.parked.lock().await;
-        let held = parked.remove(&account);
+        // A pass owns only its account's companion. Never hold the map lock
+        // during network I/O or another account's settlement would block.
+        let held = self.parked.lock().await.remove(&account);
         let cancel = Arc::new(AtomicBool::new(false));
+        let scope =
+            crate::wallet::pir_config::health::Scope::product(&origin, PirProduct::Transparent);
+        let shard = Arc::new(Mutex::new(None));
         let pass = Pass {
+            publication: publication.cloned(),
+            shard: shard.clone(),
             db_path: self.db_path.clone(),
             network: self.network,
             origin,
@@ -247,11 +265,20 @@ impl RecoverySource for TransparentPirSource {
         // A pass that raced cancellation is discarded whole. Revisions it
         // marked exported stay marked, as after a crash before applying.
         let cancelled = cancel.load(Ordering::SeqCst) || should_exit();
+        let failure = |error| {
+            let kind = fail(error);
+            if kind == SourceError::IncompatibleServer {
+                if let Some(scope) = scope {
+                    scope.report(crate::wallet::pir_config::health::Outcome::Incompatible);
+                }
+            }
+            kind
+        };
         let Some(mut held) = held else {
             return Err(if cancelled {
                 SourceError::Cancelled
             } else {
-                fail(result.err())
+                failure(result.err())
             });
         };
         let answer = if cancelled {
@@ -261,7 +288,29 @@ impl RecoverySource for TransparentPirSource {
         } else {
             match result {
                 Ok(report) => {
+                    let mut starts = self.shard.lock().unwrap();
+                    if let Some(start) = *shard.lock().unwrap() {
+                        starts.insert(account, start);
+                    } else {
+                        starts.remove(&account);
+                    }
                     let target = watch.target.map_or(0, |target| u32::from(target.height));
+                    if let Some(scope) = scope {
+                        use crate::wallet::pir_config::health::Outcome;
+                        use zakura_pir_client::transparent::Outcome as Progress;
+                        match report.progress.outcome {
+                            Progress::Behind => {
+                                scope.report(Outcome::Behind);
+                            }
+                            Progress::Complete => {
+                                scope.report(Outcome::Success);
+                            }
+                            Progress::Overloaded => {
+                                scope.report(Outcome::Refused);
+                            }
+                            Progress::More | Progress::Stalled => {}
+                        }
+                    }
                     if report.publication_changed {
                         log::info!("transparent PIR: publication changed; retried once");
                     }
@@ -273,10 +322,10 @@ impl RecoverySource for TransparentPirSource {
                     );
                     Ok(report)
                 }
-                Err(failure) => Err(fail(Some(failure))),
+                Err(error) => Err(failure(Some(error))),
             }
         };
-        parked.insert(account, held);
+        self.parked.lock().await.insert(account, held);
         answer
     }
 
@@ -370,6 +419,8 @@ impl From<PassError> for SourceError {
 
 /// Everything one pass needs on its blocking thread.
 struct Pass {
+    publication: Option<Arc<Publication>>,
+    shard: Arc<Mutex<Option<u32>>>,
     db_path: String,
     network: WalletNetwork,
     origin: String,
@@ -410,6 +461,11 @@ impl Pass {
             },
         };
         let result = self.recover(&db, &mut held);
+        if result.is_err() {
+            if let Some(shared) = &self.publication {
+                shared.retire();
+            }
+        }
         (Some(held), result)
     }
 
@@ -475,6 +531,20 @@ impl Pass {
             .map_err(|_| PassFailure::Transport)?;
         #[cfg(test)]
         let exchange = self.transport.attach(exchange);
+        let exchange = match &self.publication {
+            Some(shared) => exchange.with_publication(shared.clone()),
+            None => exchange,
+        };
+        let exchange = history::ObserveMap {
+            inner: exchange,
+            floor: self
+                .watch
+                .addresses
+                .iter()
+                .map(|a| u32::from(a.required_from))
+                .min(),
+            start: &self.shard,
+        };
         companion
             .pass(&self.watch, &chain, exchange, MAX_RESPONSE_BYTES, &exit)
             .map_err(PassFailure::Pass)

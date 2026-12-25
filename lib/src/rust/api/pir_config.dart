@@ -21,6 +21,44 @@ String normalizeWalletPirServerBase({required String baseUrl}) => RustLib
 String walletPirServerPingUrl({required String baseUrl}) => RustLib.instance.api
     .crateApiPirConfigWalletPirServerPingUrl(baseUrl: baseUrl);
 
+/// The four public documents in inspection argument order.
+List<ApiPirProbe> walletPirProbes({required String baseUrl}) =>
+    RustLib.instance.api.crateApiPirConfigWalletPirProbes(baseUrl: baseUrl);
+
+/// Validate with the same pinned Rust libraries that will make the queries.
+Future<ApiPirInspection> inspectWalletPirServer({
+  required List<int> transparent,
+  required List<int> enhance,
+  required List<int> status,
+  required List<int> receiver,
+}) => RustLib.instance.api.crateApiPirConfigInspectWalletPirServer(
+  transparent: transparent,
+  enhance: enhance,
+  status: status,
+  receiver: receiver,
+);
+
+ApiPirHealth peekWalletPirHealth({required String baseUrl}) =>
+    RustLib.instance.api.crateApiPirConfigPeekWalletPirHealth(baseUrl: baseUrl);
+
+void acknowledgeWalletPirHealth({
+  required String baseUrl,
+  required int receipt,
+}) => RustLib.instance.api.crateApiPirConfigAcknowledgeWalletPirHealth(
+  baseUrl: baseUrl,
+  receipt: receipt,
+);
+
+void allowWalletPirFallback({required String baseUrl, required bool allowed}) =>
+    RustLib.instance.api.crateApiPirConfigAllowWalletPirFallback(
+      baseUrl: baseUrl,
+      allowed: allowed,
+    );
+
+/// Called after clearing the old base, before persisting a Custom choice.
+Future<void> drainWalletPirRequests() =>
+    RustLib.instance.api.crateApiPirConfigDrainWalletPirRequests();
+
 /// Verifies the static document and returns the mirrors to fetch.
 ApiWalletPirStaticConfig resolveWalletPirStaticConfig({
   required String source,
@@ -95,6 +133,103 @@ String? selectedWalletPirServer() =>
 /// step and forgets the old server's history (see `swap_private::adopt_server`).
 Future<bool> applyWalletPirServer({String? baseUrl}) => RustLib.instance.api
     .crateApiPirConfigApplyWalletPirServer(baseUrl: baseUrl);
+
+enum ApiPirCompatibility { compatible, incompatible, stale, invalid }
+
+/// Coalesced product bits: Enhance 1, Status 2, Receiver 4, Transparent 8.
+/// A zero receipt means there is nothing to acknowledge.
+class ApiPirHealth {
+  final int receipt;
+  final bool outage;
+  final bool incompatible;
+  final int refused;
+  final int succeeded;
+  final int behind;
+
+  const ApiPirHealth({
+    required this.receipt,
+    required this.outage,
+    required this.incompatible,
+    required this.refused,
+    required this.succeeded,
+    required this.behind,
+  });
+
+  @override
+  int get hashCode =>
+      receipt.hashCode ^
+      outage.hashCode ^
+      incompatible.hashCode ^
+      refused.hashCode ^
+      succeeded.hashCode ^
+      behind.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirHealth &&
+          runtimeType == other.runtimeType &&
+          receipt == other.receipt &&
+          outage == other.outage &&
+          incompatible == other.incompatible &&
+          refused == other.refused &&
+          succeeded == other.succeeded &&
+          behind == other.behind;
+}
+
+class ApiPirInspection {
+  final ApiPirCompatibility compatibility;
+  final int enhanceHeight;
+  final int statusHeight;
+  final int receiverHeight;
+  final int transparentHeight;
+
+  const ApiPirInspection({
+    required this.compatibility,
+    required this.enhanceHeight,
+    required this.statusHeight,
+    required this.receiverHeight,
+    required this.transparentHeight,
+  });
+
+  @override
+  int get hashCode =>
+      compatibility.hashCode ^
+      enhanceHeight.hashCode ^
+      statusHeight.hashCode ^
+      receiverHeight.hashCode ^
+      transparentHeight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirInspection &&
+          runtimeType == other.runtimeType &&
+          compatibility == other.compatibility &&
+          enhanceHeight == other.enhanceHeight &&
+          statusHeight == other.statusHeight &&
+          receiverHeight == other.receiverHeight &&
+          transparentHeight == other.transparentHeight;
+}
+
+/// One public metadata request with the body cap used by its query client.
+class ApiPirProbe {
+  final String url;
+  final int maxBodyBytes;
+
+  const ApiPirProbe({required this.url, required this.maxBodyBytes});
+
+  @override
+  int get hashCode => url.hashCode ^ maxBodyBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirProbe &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          maxBodyBytes == other.maxBodyBytes;
+}
 
 /// An accepted config and what it means for the saved selection.
 class ApiWalletPirConfig {

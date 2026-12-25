@@ -43,10 +43,14 @@ import '../../fakes/fake_sync_notifier.dart';
 import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 import '../../support/test_l10n.dart';
+import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
 void main() {
+  runPirEndpointTests(
+    (overrides) => _settingsHarness(extraOverrides: overrides),
+  );
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {
@@ -1882,6 +1886,7 @@ Widget _settingsHarness({
   final router = GoRouter(
     initialLocation: '/settings',
     routes: [
+      pirEndpointRoute,
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(
         path: '/settings/secret-passphrase',

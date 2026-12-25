@@ -11006,6 +11006,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPfpViking => 'Viking';
 
   @override
+  String get settingsPirActive => 'Current server';
+
+  @override
+  String get settingsPirAutoDetail => 'Choose the fastest compatible server';
+
+  @override
   String get settingsPirCheckingUpdates => 'Checking for updates…';
 
   @override
@@ -11020,6 +11026,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The saved custom server is invalid. Edit it or choose another server.';
 
   @override
+  String get settingsPirCustomOnly =>
+      'Only this server will be used. If it’s unavailable, private queries will wait.';
+
+  @override
   String get settingsPirCustomServer => 'Custom server';
 
   @override
@@ -11031,6 +11041,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirEditCustomServer => 'Edit custom server…';
+
+  @override
+  String get settingsPirEnable => 'Turn on private queries';
+
+  @override
+  String get settingsPirEnableHint =>
+      'Turn on private queries to check servers and change the PIR endpoint.';
+
+  @override
+  String get settingsPirEndpoint => 'PIR endpoint';
+
+  @override
+  String get settingsPirFallback => 'Using a backup server';
+
+  @override
+  String get settingsPirIncompatible => 'Incompatible version';
 
   @override
   String get settingsPirListLoadFailed =>
@@ -11048,8 +11074,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirLoadingServers => 'Loading the server list…';
 
   @override
+  String get settingsPirNoCompatible =>
+      'No compatible server is available. Retrying…';
+
+  @override
   String get settingsPirNoServers =>
       'No servers are offered yet. You can enter a custom server.';
+
+  @override
+  String get settingsPirOpenOnGithub => 'Open on GitHub';
+
+  @override
+  String get settingsPirOperators => 'For server operators';
+
+  @override
+  String get settingsPirOutdated => 'Out of date';
+
+  @override
+  String get settingsPirRestored =>
+      'Switched back to your private query server.';
 
   @override
   String get settingsPirServerChangeFailed =>
@@ -11070,11 +11113,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsPirServerTitle => 'Private query server';
 
   @override
+  String get settingsPirServers => 'PIR servers';
+
+  @override
   String get settingsPirSettingsReadFailed =>
       'Couldn\'t read the private query server settings.';
 
   @override
   String get settingsPirShareServer => 'Share your server';
+
+  @override
+  String get settingsPirSuggestServer => 'Suggest a PIR server';
+
+  @override
+  String get settingsPirSwitched =>
+      'Switched to a backup private query server.';
 
   @override
   String get settingsPirUnavailable =>

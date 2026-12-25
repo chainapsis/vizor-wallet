@@ -528,9 +528,10 @@ class _PrivacyApi extends RustLibApi {
   bool crateApiSyncIsSyncRunning() => false;
   @override
   bool crateApiSyncIsMempoolObserverRunning() => false;
+
   /// Accepts the receiver-round cancellation the sync notifier sends.
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {}
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

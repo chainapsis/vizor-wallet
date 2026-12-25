@@ -900,6 +900,7 @@ pub enum WalletBalanceAvailability {
     Available,
     SummaryUnavailable,
     AccountUnavailable,
+    ShieldedRecoveryRequired,
 }
 
 /// What the transparent fields of a [`WalletBalance`] represent.
@@ -1287,6 +1288,9 @@ pub fn get_balance(
             }
             wallet_sync::WalletBalanceAvailability::AccountUnavailable => {
                 WalletBalanceAvailability::AccountUnavailable
+            }
+            wallet_sync::WalletBalanceAvailability::ShieldedRecoveryRequired => {
+                WalletBalanceAvailability::ShieldedRecoveryRequired
             }
         };
         let transparent_authority = match b.transparent_authority {
@@ -4868,6 +4872,12 @@ pub fn get_payment_link_spend_evidence(
 /// Durable signed or submitted transactions are retained for recovery.
 pub fn shutdown_signing_reservations() -> Result<(), String> {
     wallet_sync::shutdown_signing_reservations()
+}
+
+/// In-memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn transparent_recovery_retry_delay_ms(db_path: String) -> Option<u32> {
+    sync_engine::transparent_ledger::retry_delay_ms(&db_path, std::time::Instant::now())
 }
 
 /// Durable pending work, including obligations that cannot currently be retried.

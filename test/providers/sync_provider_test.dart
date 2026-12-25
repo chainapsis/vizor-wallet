@@ -30,6 +30,138 @@ import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import '../support/test_l10n.dart';
 
 void main() {
+  for (final active in [false, true]) {
+    test(
+      'historical recovery clears cached amounts and respects the existing owner: $active',
+      () async {
+        final cached =
+            SyncState(
+              accountUuid: _accountUuid,
+              isSyncComplete: !active,
+              isSyncing: active,
+              scannedHeight: 100,
+              chainTipHeight: 100,
+            ).withCachedBalance(
+              CachedWalletBalance(
+                _availableBalance(BigInt.from(423484801)),
+                DateTime.utc(2026),
+              ),
+            );
+        final notifier = _HistoricalRecoverySyncNotifier(cached)
+          ..balance = _availableBalance(
+            BigInt.zero,
+            availability:
+                rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired,
+          );
+        final cache = _TestBalanceCacheStore();
+        final container = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => notifier),
+            walletBalanceCacheProvider.overrideWithValue(cache),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await container.read(syncProvider.future);
+        await notifier.refreshAfterSend();
+        final state = container.read(syncProvider).requireValue;
+        expect(state.hasDisplayBalance, isFalse);
+        expect(state.displayShieldedBalance, BigInt.zero);
+        expect(state.isSyncComplete, isFalse);
+        expect(state.chainTipHeight, 100);
+        expect(notifier.starts, active ? 0 : 1);
+        expect(cache.saved, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'replay progress advances while a late balance result is discarded',
+    () async {
+      final notifier =
+          _HistoricalRecoverySyncNotifier(
+              SyncState(
+                accountUuid: _accountUuid,
+                isSyncing: true,
+                syncJobId: 'original',
+              ),
+            )
+            ..balance = _availableBalance(BigInt.from(75))
+            ..gateFirstBalanceRead();
+      final cache = _TestBalanceCacheStore();
+      final container = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+          accountProvider.overrideWith(_ExistingAccountNotifier.new),
+          syncProvider.overrideWith(() => notifier),
+          walletBalanceCacheProvider.overrideWithValue(cache),
+          postQuantumScheduleProvider.overrideWithValue(1000),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(accountProvider.future);
+      await container.read(syncProvider.future);
+      final original = notifier.refreshAfterSend();
+      await notifier.firstBalanceReadStarted;
+      notifier.balance = _availableBalance(
+        BigInt.zero,
+        availability:
+            rust_sync.WalletBalanceAvailability.shieldedRecoveryRequired,
+      );
+      await notifier.handleSyncProgressForTesting(
+        const SyncProgressEvent(
+          scannedHeight: 90,
+          chainTipHeight: 100,
+          percentage: 0.5,
+          displayTargetPercentage: 0.5,
+          displayTargetBlocks: 0,
+          remainingScanBlocks: 10,
+          isSyncing: true,
+          isComplete: false,
+          hasNewTx: true,
+          syncJobId: 'replay',
+        ),
+      );
+      notifier.releaseFirstBalanceRead();
+      await original;
+      final state = container.read(syncProvider).requireValue;
+      expect(state.syncJobId, 'replay');
+      expect(state.scannedHeight, 90);
+      expect(state.hasDisplayBalance, isFalse);
+      expect(cache.saved, isEmpty);
+      expect(notifier.starts, 0);
+    },
+  );
+
+  test(
+    'historical recovery preserves activity while clearing completed balance authority',
+    () {
+      final tx = _transaction('a' * 64);
+      final current =
+          SyncState(
+            accountUuid: _accountUuid,
+            isSyncComplete: true,
+            hasRecentTransactionsData: true,
+            recentTransactions: [tx],
+            scannedHeight: 100,
+            chainTipHeight: 100,
+          ).withCachedBalance(
+            CachedWalletBalance(
+              _availableBalance(BigInt.from(423484801)),
+              DateTime.utc(2026),
+            ),
+          );
+      final next = current.withShieldedHistoryRecovery();
+      expect(next.hasDisplayBalance, isFalse);
+      expect(next.hasSettledSpendableBalance, isFalse);
+      expect(next.isSyncComplete, isFalse);
+      expect(next.recentTransactions, [tx]);
+      expect(next.hasRecentTransactionsData, isTrue);
+    },
+  );
+
   final nativeSync = _SpendReadinessRustApiFake()..running = false;
   setUpAll(() => RustLib.initMock(api: nativeSync));
   tearDownAll(RustLib.dispose);
@@ -1185,6 +1317,39 @@ void main() {
         },
       );
     }
+  }
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'unchanged-tip polling starts historical recovery only when pending: $pending',
+      (tester) async {
+        var tipReads = 0;
+        final sync = _PollingTestSyncNotifier()
+          ..historicalRecoveryPending = pending;
+        final container = ProviderContainer(
+          overrides: [
+            appBootstrapProvider.overrideWithValue(AppBootstrapState.empty),
+            accountProvider.overrideWith(_ExistingAccountNotifier.new),
+            syncProvider.overrideWith(() => sync),
+            rpcEndpointFailoverProvider.overrideWith(
+              () => _TipTestNotifier(() async {
+                tipReads++;
+                return BigInt.from(100);
+              }),
+            ),
+            chainUpgradeStatusProvider.overrideWith(_TipUpgradeNotifier.new),
+            enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(accountProvider.future);
+        await container.read(syncProvider.future);
+        await sync.checkTipForTesting();
+        expect(sync.startSyncs, pending ? 1 : 0);
+        expect(tipReads, 1);
+        sync.stopTipChecksForTesting();
+      },
+    );
   }
 
   testWidgets('a resumed tip check discovers a new block and withdraws ETA', (
@@ -2750,7 +2915,6 @@ void main() {
 
 class _SpendReadinessRustApiFake implements RustLibApi {
   bool running = true;
-
   @override
   bool crateApiSyncIsSyncRunning() => running;
 
@@ -2947,6 +3111,8 @@ class _ExistingAccountNotifier extends AccountNotifier {
 rust_sync.WalletBalance _availableBalance(
   BigInt amount, {
   BigInt? orchardPending,
+  rust_sync.WalletBalanceAvailability availability =
+      rust_sync.WalletBalanceAvailability.available,
   rust_sync.VaultHomeBalance? vaultHome,
   BigInt? vault,
   BigInt? vaultSpendable,
@@ -2954,7 +3120,7 @@ rust_sync.WalletBalance _availableBalance(
   quantumSafeTotal: vault,
   quantumSafeSpendable: vaultSpendable ?? (vault == null ? null : BigInt.zero),
   vaultHome: vaultHome,
-  availability: rust_sync.WalletBalanceAvailability.available,
+  availability: availability,
   transparentAuthority: rust_sync.TransparentBalanceAuthority.current,
   transparentPrivate: false,
   transparent: BigInt.zero,
@@ -3074,6 +3240,21 @@ class _PollingTestSyncNotifier extends _BalanceRefreshTestSyncNotifier {
     return super.build();
   }
 
+  bool historicalRecoveryPending = false;
+  @override
+  Future<rust_sync.SyncProgress> readSyncStatus({
+    required String dbPath,
+    required String network,
+  }) async => rust_sync.SyncProgress(
+    scannedHeight: BigInt.from(100),
+    chainTipHeight: BigInt.from(100),
+    isSyncing: false,
+    isComplete: !historicalRecoveryPending,
+    syncJobId: "",
+    syncJobFromCompletedSync: false,
+    syncJobFraction: 0,
+  );
+
   int startSyncs = 0;
   @override
   void startSync({int? latestTipHeight}) {
@@ -3144,5 +3325,15 @@ class _Discovery extends QuantumSafeDiscovery {
       throw StateError('Unexpected background Ledger request');
     }
     return operation();
+  }
+}
+
+class _HistoricalRecoverySyncNotifier extends _BalanceRefreshTestSyncNotifier {
+  _HistoricalRecoverySyncNotifier(SyncState initial)
+    : super(() async => 'wallet.db', initialState: initial);
+  int starts = 0;
+  @override
+  void startSync({int? latestTipHeight}) {
+    starts++;
   }
 }

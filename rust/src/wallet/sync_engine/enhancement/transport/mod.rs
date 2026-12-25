@@ -10,9 +10,9 @@ mod tor_recovery_tests;
 
 pub(super) use cancellation::cancelable;
 pub(super) use enhance_pir::client_protocol_error;
-pub(in crate::wallet::sync_engine) use pir_http::RoutedExchange;
 #[cfg(test)]
 pub(in crate::wallet::sync_engine) use pir_http::{response, ObservedRequest, RequestObserver};
+pub(in crate::wallet::sync_engine) use pir_http::{Publication, RoutedExchange};
 pub(crate) use status_pir::StatusPirTransport;
 
 /// Test capture of the log records emitted on one thread.
@@ -73,6 +73,7 @@ use zcash_client_backend::tor::{http::Retry, Error as TorError};
 
 use super::super::{lwd::DirectRouteConnector, SyncError};
 use crate::network_privacy::{tor_stream_open_recovery, TOR_STREAM_OPEN_RECOVERY_RETRIES};
+use crate::wallet::pir_config::health::{Outcome, Scope};
 
 pub(super) const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 type DirectHttpsClient = Client<hyper_rustls::HttpsConnector<DirectRouteConnector>, Full<Bytes>>;
@@ -85,6 +86,26 @@ pub(in crate::wallet::sync_engine) enum RoutedHttpError {
 }
 
 impl RoutedHttpError {
+    fn outcome(&self) -> Option<Outcome> {
+        match self {
+            Self::HttpStatus(409 | 410) | Self::Cancelled => None,
+            e if e.is_server_outage() => Some(Outcome::Outage),
+            // A redirect is refused at the original endpoint. Never follow it.
+            Self::HttpStatus(300..=499) => Some(Outcome::Refused),
+            _ => None,
+        }
+    }
+
+    fn is_server_outage(&self) -> bool {
+        match self {
+            Self::HttpStatus(408 | 500..=599) => true,
+            Self::Failed(SyncError::Network(message)) => {
+                !message.contains("network privacy blocked") && !message.contains("route changed")
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a private service refused the client's session as superseded (HTTP 409
     /// or 410), which a fresh session repairs.
     pub(in crate::wallet::sync_engine) fn is_session_conflict(&self) -> bool {
@@ -161,12 +182,65 @@ async fn routed_request(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
 ) -> Result<transport::ResponseBody, RoutedHttpError> {
-    receive_response(
-        routed_response(method, url, body, should_exit, direct, HTTP_TIMEOUT),
+    let mut health = RequestHealth::new(url);
+    let request_guard = crate::wallet::pir_config::health::admit(url)
+        .await
+        .ok_or(RoutedHttpError::Cancelled)?;
+    let result = receive_response(
+        request_headers(
+            method,
+            url,
+            body,
+            should_exit,
+            direct,
+            HTTP_TIMEOUT,
+            &mut health,
+        ),
         collector,
         should_exit,
     )
-    .await
+    .await;
+    if !request_guard.current() {
+        return Err(RoutedHttpError::Cancelled);
+    }
+    health.report_failure(&result, should_exit);
+    result
+}
+
+/// Capture the route generation before waiting. The total deadline includes
+/// local Tor bootstrap, but only failures after dispatch count against a server.
+struct RequestHealth {
+    scope: Option<Scope>,
+    dispatched: bool,
+}
+
+impl RequestHealth {
+    fn new(url: &str) -> Self {
+        Self {
+            scope: Scope::capture(url),
+            dispatched: false,
+        }
+    }
+
+    fn report(&self, outcome: Outcome) {
+        if let Some(scope) = self.scope.filter(|_| self.dispatched) {
+            scope.report(outcome);
+        }
+    }
+
+    fn report_failure<T>(
+        &self,
+        result: &Result<T, RoutedHttpError>,
+        should_exit: &impl Fn() -> bool,
+    ) {
+        if let Err(error) = result {
+            if let Some(outcome) = error.outcome() {
+                if !should_exit() {
+                    self.report(outcome);
+                }
+            }
+        }
+    }
 }
 
 /// Sends one request over the wallet's route and returns its response headers. Once
@@ -178,6 +252,29 @@ async fn routed_response(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
     idle: Duration,
+    health: &mut RequestHealth,
+) -> Result<http::Response<Incoming>, RoutedHttpError> {
+    let result = request_headers(method, url, body, should_exit, direct, idle, health).await;
+    // Status and Transparent decode HTTP status codes themselves.
+    health.report_failure(&result, should_exit);
+    if let Ok(response) = &result {
+        if let Some(outcome) = RoutedHttpError::HttpStatus(response.status().as_u16()).outcome() {
+            if !should_exit() {
+                health.report(outcome);
+            }
+        }
+    }
+    result
+}
+
+async fn request_headers(
+    method: Method,
+    url: &str,
+    body: Vec<u8>,
+    should_exit: &impl Fn() -> bool,
+    direct: &DirectHttpsClient,
+    idle: Duration,
+    health: &mut RequestHealth,
 ) -> Result<http::Response<Incoming>, RoutedHttpError> {
     if should_exit() {
         return Err(RoutedHttpError::Cancelled);
@@ -200,6 +297,7 @@ async fn routed_response(
                     "Tor route changed before private-service request",
                 ))
             })?;
+        health.dispatched = true;
         return Ok(
             stall_bound(idle, tor_response(&client, method, uri, body, should_exit)).await??,
         );
@@ -211,6 +309,7 @@ async fn routed_response(
         .header(http::header::CONTENT_TYPE, "application/octet-stream")
         .body(Full::new(Bytes::from(body)))
         .map_err(|error| SyncError::parse(format!("build private-service request: {error}")))?;
+    health.dispatched = true;
     let response = stall_bound(idle, direct.request(request))
         .await?
         .map_err(|error| {
@@ -380,14 +479,31 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
         idle: Duration,
         total: Duration,
     ) -> Result<Vec<u8>, RoutedHttpError> {
-        receive_bytes(
-            routed_response(method, url, body, self.should_exit, &self.direct, idle),
+        let mut health = RequestHealth::new(url);
+        let request_guard = crate::wallet::pir_config::health::admit(url)
+            .await
+            .ok_or(RoutedHttpError::Cancelled)?;
+        let result = receive_bytes(
+            request_headers(
+                method,
+                url,
+                body,
+                self.should_exit,
+                &self.direct,
+                idle,
+                &mut health,
+            ),
             limit,
             idle,
             total,
             self.should_exit,
         )
-        .await
+        .await;
+        if !request_guard.current() {
+            return Err(RoutedHttpError::Cancelled);
+        }
+        health.report_failure(&result, self.should_exit);
+        result
     }
 }
 
@@ -450,6 +566,36 @@ where
 #[cfg(test)]
 mod byte_tests {
     use super::*;
+
+    #[test]
+    fn only_service_failures_count_for_server_selection() {
+        use RoutedHttpError::*;
+        assert!(Failed(SyncError::net("Private-service request timed out")).is_server_outage());
+        assert!(HttpStatus(503).is_server_outage());
+        use crate::wallet::pir_config::health::Outcome;
+        for status in [300, 301, 302, 303, 307, 308, 399, 429] {
+            assert_eq!(HttpStatus(status).outcome(), Some(Outcome::Refused));
+        }
+        assert_eq!(HttpStatus(200).outcome(), None);
+        assert_eq!(HttpStatus(410).outcome(), None);
+        assert_eq!(Failed(SyncError::parse(BODY_OVER_LIMIT)).outcome(), None);
+        assert_eq!(HttpStatus(408).outcome(), Some(Outcome::Outage));
+        assert_eq!(HttpStatus(409).outcome(), None);
+        for error in [
+            Cancelled,
+            HttpStatus(409),
+            HttpStatus(410),
+            Failed(SyncError::net(
+                "Tor route changed before private-service request",
+            )),
+            Failed(SyncError::net(
+                "network privacy blocked private-service request",
+            )),
+        ] {
+            assert!(!error.is_server_outage());
+        }
+    }
+
     #[tokio::test]
     async fn body_limits_and_http_status_survive_collection() {
         let response = || http::Response::new(Full::new(Bytes::from_static(b"1234")));

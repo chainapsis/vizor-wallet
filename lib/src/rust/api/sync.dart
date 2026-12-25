@@ -1586,6 +1586,12 @@ Future<PaymentLinkSpendEvidence> getPaymentLinkSpendEvidence({
 Future<void> shutdownSigningReservations() =>
     RustLib.instance.api.crateApiSyncShutdownSigningReservations();
 
+/// In-memory only. No wallet read or network request on the UI thread.
+int? transparentRecoveryRetryDelayMs({required String dbPath}) => RustLib
+    .instance
+    .api
+    .crateApiSyncTransparentRecoveryRetryDelayMs(dbPath: dbPath);
+
 Future<EnhanceRecoveryStatus> getEnhanceRecoveryStatus({
   required String dbPath,
   required String network,
@@ -4878,6 +4884,7 @@ enum WalletBalanceAvailability {
   available,
   summaryUnavailable,
   accountUnavailable,
+  shieldedRecoveryRequired,
 }
 
 /// Fee policy for new transactions at this wallet's authoritative target height.

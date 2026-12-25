@@ -1891,7 +1891,7 @@ fn a_call_cancelled_while_queued_sends_and_writes_nothing() {
     ];
     for (name, call) in calls {
         let submitted = api::swap_recovery_generation();
-        api::cancel_swap_recovery();
+        api::cancel_swap_recovery(name == "round");
         let error = call(wallet.path.clone(), "main".into(), submitted).unwrap_err();
         assert!(
             error.message.contains("cancelled"),
@@ -2550,6 +2550,7 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
         "refreshing the last good read"
     );
     wallet.step(&unchanged).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert_eq!(read(&wallet), Some(FilterBehind), "four without progress");
     assert!(!status(&wallet).round_due);
 
@@ -2580,12 +2581,29 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
         "the round also read filters"
     );
 
+    let old = recovery_generation();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_ne!(
+        recovery_generation(),
+        old,
+        "the outgoing worker is cancelled"
+    );
+    assert_eq!(read(&wallet), Some(FilterLag), "the verified read survives");
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(
+        read(&wallet),
+        Some(FilterLag),
+        "rapid switches keep evidence"
+    );
+
     cancel_recovery();
     assert_eq!(
         read(&wallet),
         Some(Checking),
         "cached marker alone is insufficient"
     );
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(read(&wallet), Some(Checking), "never revive a stale read");
     wallet.step(&lagging(&chain, 1)).unwrap();
     assert_eq!(read(&wallet), Some(FilterLag));
     wallet.clear_marker(&account);
@@ -2621,6 +2639,7 @@ fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
     chain.mine(1);
     wallet.scan(&chain);
     wallet.step(&paid).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert!(read(&wallet).swap_checking);
     assert_eq!(wallet.one_time_unspent(&account), 0);
     wallet.recover(&paid).unwrap();
@@ -2636,6 +2655,7 @@ fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
         session::Error::Transport("HTTP 503".into())
     });
     assert!(wallet.recover(&outage).is_err());
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert!(read(&wallet).swap_failed);
     wallet.step(&paid).unwrap();
     assert!(read(&wallet).swap_failed);
@@ -2913,6 +2933,18 @@ fn unsupported_service_requires_an_upgrade_and_keeps_pending_work() {
 
     let newer = Service::at_tip(&chain);
     newer.serve_protocol("ironwood-receiver-inventory-v2");
+    let selection = process_selection();
+    selection.finish_switch(selection.begin_switch(Some(ORIGIN)).unwrap().unwrap());
+    use crate::wallet::pir_config::health;
+    health::allow_fallback(ORIGIN, true);
+    assert!(matches!(
+        wallet.recover(&newer),
+        Err(RecoveryError::ReceiverBehind)
+    ));
+    assert!(health::peek(ORIGIN).incompatible);
+    assert!(!status().upgrade_required);
+    assert!(!wallet.state(&account).restore_complete);
+    health::allow_fallback(ORIGIN, false);
     let error = wallet.recover(&newer).unwrap_err();
     assert!(matches!(error, RecoveryError::UpgradeRequired), "{error}");
     let error = crate::api::one_time_ivk::ReceiveError::from(error);
@@ -2932,6 +2964,43 @@ fn unsupported_service_requires_an_upgrade_and_keeps_pending_work() {
     assert!(!status().upgrade_required);
     assert!(wallet.state(&account).restore_complete);
     assert_eq!(wallet.one_time_unspent(&account), 1_000_000);
+}
+
+/// In-flight requests are invalid as soon as the previous base is
+/// revoked. No stale client can dispatch while a Custom choice is saved.
+#[test]
+fn custom_change_drains_and_revokes_requests_on_every_product() {
+    isolated!(custom_change_drains_and_revokes_requests_on_every_product);
+    use crate::wallet::pir_config::health;
+    let selection = process_selection();
+    selection.finish_switch(selection.begin_switch(Some(ORIGIN)).unwrap().unwrap());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut requests = vec![];
+        for product in ["enhance", "status", "receiver", "transparent"] {
+            let url = format!("{ORIGIN}/{product}/v1/query");
+            requests.push(health::admit(&url).await.unwrap());
+        }
+        assert!(requests.iter().all(|r| r.current()));
+        selection.finish_switch(selection.begin_switch(None).unwrap().unwrap());
+        assert!(requests.iter().all(|r| !r.current()));
+        let old = format!("{ORIGIN}/receiver/v1/query");
+        assert!(health::admit(&old).await.is_none());
+        let drain = health::drain();
+        tokio::pin!(drain);
+        assert!(futures::poll!(&mut drain).is_pending());
+        drop(requests);
+        drain.await;
+        selection.finish_switch(
+            selection
+                .begin_switch(Some("https://new.example/pir"))
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(health::admit(&old).await.is_none());
+        assert!(health::admit("https://new.example/pir/status/v1/init")
+            .await
+            .is_some());
+    });
 }
 
 /// The error a broken Tor circuit gives a receiver request.

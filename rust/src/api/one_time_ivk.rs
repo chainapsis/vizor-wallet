@@ -385,8 +385,12 @@ pub fn observe_swap_status(
 
 /// Stops the network worker. Durable manual and automatic progress remains resumable.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cancel_swap_recovery() {
-    crate::wallet::sync_engine::cancel_recovery();
+pub fn cancel_swap_recovery(account_switch: bool) {
+    if account_switch {
+        crate::wallet::sync_engine::payment_checks::cancel_for_account_switch();
+    } else {
+        crate::wallet::sync_engine::cancel_recovery();
+    }
 }
 
 /// The cancellation generation to pass to the next [`run_swap_recovery`],

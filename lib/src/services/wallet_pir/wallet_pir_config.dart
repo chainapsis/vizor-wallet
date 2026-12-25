@@ -1,27 +1,22 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
+
 import '../../core/config/network_config.dart';
 import '../../core/network/network_http_client.dart';
 import '../../rust/api/pir_config.dart' as rust;
 
-/// Which wallet PIR server Private queries use, and where that list comes
-/// from.
-///
-/// A config source is an HTTPS URL pinned to the SHA-256 of a static
-/// document. That document names mirrors of a dynamic server list. Dart only
-/// fetches bytes over the app's routed transport and stores what Rust hands
-/// back; every check (pin, schema, network, attestation, selection rules)
-/// runs in the shared `zakura-pir-config` profile behind
-/// [WalletPirConfigResolver].
+// Updated together with the bundled document by scripts/update-wallet-pir-config.py.
+const _productionStaticSha256 =
+    'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
 
-/// Production static source (mainnet). Immutable, hash-pinned copy served
-/// from GitHub Pages; the server list is delivered separately.
+/// Keep the published source identity for Rust verification and cache scoping.
+/// Only the dynamic server list needs a network request in production.
 const kProductionWalletPirConfigSource =
     'https://valargroup.github.io/wallet-pir-config/pins/prod/'
-    'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9/'
-    'static-wallet-pir-config.json'
-    '?checksum=sha256:f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
+    '$_productionStaticSha256/static-wallet-pir-config.json'
+    '?checksum=sha256:$_productionStaticSha256';
 
 /// The app's fixed source, or `null` on networks without a published config.
 /// Users choose a server from this source's list, never the source itself.
@@ -40,7 +35,8 @@ String walletPirConfigNetworkName([String raw = kZcashDefaultNetworkRaw]) =>
       _ => 'regtest',
     };
 
-/// What the accepted config means for the user's server.
+/// Zakura's selection within one verified publication. The wallet's
+/// network-wide preference can differ from this document's default.
 enum WalletPirSelectionState {
   /// The saved server is still offered.
   kept,
@@ -51,8 +47,8 @@ enum WalletPirSelectionState {
   /// The list is empty. Private queries have no server.
   noServers,
 
-  /// The saved server is no longer offered. Private queries have no server
-  /// until the user picks one.
+  /// The preferred URL is no longer offered. The app may use a temporary
+  /// replacement while retaining the original selection.
   selectionRequired,
 }
 
@@ -88,8 +84,7 @@ class WalletPirConfigView {
     this.passedOver = const [],
   });
 
-  /// Source, pin, network and policy identity; caches and choices are kept
-  /// per scope.
+  /// Source, pin, network and policy identity for this snapshot.
   final String scope;
 
   /// Raw accepted documents. Re-validated by Rust on every reload.
@@ -98,7 +93,7 @@ class WalletPirConfigView {
   final WalletPirSelectionState selectionState;
   final String? selectedBaseUrl;
 
-  /// Opaque selection to persist when [selectionState] is kept/defaulted.
+  /// A scope-bound Zakura selection, never carried across pins.
   final String? selectionJson;
   final String? removedBaseUrl;
   final List<String> passedOver;
@@ -143,7 +138,7 @@ abstract interface class WalletPirConfigResolver {
     String? savedSelectionJson,
   });
 
-  /// Returns the selection to persist for an explicit choice.
+  /// Validates membership and returns the scope-bound selection.
   String select({
     required String source,
     required String network,
@@ -343,9 +338,16 @@ Future<WalletPirConfigView> fetchWalletPirConfig({
 }) async {
   final Uint8List staticBytes;
   try {
-    staticBytes = await fetcher.fetch(walletPirConfigTransportUri(source));
+    if (source == kProductionWalletPirConfigSource) {
+      final data = await rootBundle.load(
+        'assets/config/static-wallet-pir-config.json',
+      );
+      staticBytes = Uint8List.sublistView(data);
+    } else {
+      staticBytes = await fetcher.fetch(walletPirConfigTransportUri(source));
+    }
   } catch (error) {
-    throw WalletPirConfigException('Could not reach the config source: $error');
+    throw WalletPirConfigException('Could not load the config source: $error');
   }
   final mirrors = resolver.resolveStatic(
     source: source,

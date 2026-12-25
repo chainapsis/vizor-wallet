@@ -795,3 +795,149 @@ fn private_wallet_follows_v12_to_v13_at_the_same_origin() {
         .push((script(wallet.address), receive(u64::from(tip), 4)));
     check(&ShardService::publish(&updated), &later, &[1, 2, 4]);
 }
+
+/// A late restore sees a spend of an output mined ten blocks before the
+/// birthday. Exercise the real adapter, including an existing public receipt.
+#[test]
+fn birthday_boundary_replays_only_verifiable_history() {
+    if crate::wallet::db::isolated_test(
+        module_path!(),
+        "birthday_boundary_replays_only_verifiable_history",
+    ) {
+        return;
+    }
+    use transparent::bundle::TxOut;
+    use zcash_client_backend::wallet::WalletTransparentOutput;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(CapturingLwd::start_at_tip(u64::from(TOP), main_hash(TOP).0));
+    let b = u64::from(BIRTHDAY);
+    for (legacy, previous) in [(false, false), (true, false), (false, true), (true, true)] {
+        preference(false, true);
+        let wallet = funded_wallet();
+        let path = &wallet.path;
+        let account = keys::parse_account_uuid(&wallet.uuid).unwrap();
+        if legacy {
+            let mut db = open_wallet_db_with_timeout(path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap();
+            policy(TransparentLedgerMode::Public).configure_db(&mut db);
+            db.put_received_transparent_utxo(
+                &WalletTransparentOutput::from_parts(
+                    OutPoint::new(super::shard_service::tagged(1).0, 0),
+                    TxOut::new(
+                        Zatoshis::const_from_u64(RECEIVED),
+                        wallet.address.script().into(),
+                    ),
+                    Some((BIRTHDAY - 10).into()),
+                    Some(account),
+                    Some(TransparentKeyScope::EXTERNAL),
+                    None,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        private_process();
+        crate::api::sync::reconcile_transparent_policy(path.clone(), "main".into(), true).unwrap();
+        let end = if previous { b - 1 } else { b + 3 };
+        let mut first = noise(b - 100, end, 1);
+        first.push((script(wallet.address), receive(b - 10, 1)));
+        let mut second = noise(end + 1, b + 6, 2);
+        second.push((script(wallet.address), receive(b + 5, 2)));
+        let mut tail = noise(b + 7, b + 9, 3);
+        tail.push((script(wallet.address), spend(b + 8, 3, 1)));
+        let service = ShardService::publish(&[
+            ShardSpec::first(b - 100, end, true, first),
+            ShardSpec::first(end + 1, b + 6, true, second),
+            ShardSpec::first(b + 7, b + 9, false, tail),
+        ]);
+        let seam = test_transport::set(path, service.observer());
+        if legacy && previous {
+            // Stop at the coordinator boundary, before the next compact scan.
+            let mut db = open_wallet_db_with_timeout(path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap();
+            let source = super::super::TransparentPirSource::new(path, MAIN);
+            for _ in 0..SYNCS {
+                runtime
+                    .block_on(run(
+                        &mut db,
+                        path,
+                        MAIN,
+                        policy(TransparentLedgerMode::PrivateRequired),
+                        &source,
+                        Some(account),
+                        Instant::now,
+                        &|| false,
+                    ))
+                    .unwrap();
+                if super::super::super::historical_recovery::needs_rewind(path).unwrap() {
+                    break;
+                }
+            }
+            assert_eq!(
+                count(
+                    path,
+                    "SELECT oldest_height FROM ext_vizor_shielded_history_recovery"
+                ),
+                i64::from(BIRTHDAY - 10)
+            );
+            assert_eq!(
+                get_wallet_balance(path, MAIN, &wallet.uuid)
+                    .unwrap()
+                    .availability,
+                crate::wallet::sync::WalletBalanceAvailability::ShieldedRecoveryRequired
+            );
+            // Reopening the wallet must keep the request. The mainnet grid
+            // provides this anchor locally without revealing the receipt height.
+            drop(db);
+            let mut db = open_wallet_db_with_timeout(path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap();
+            let mut client = lwd.client.clone();
+            let before = lwd.requests().len();
+            assert!(runtime
+                .block_on(super::super::super::historical_recovery::apply(
+                    path,
+                    MAIN,
+                    &mut db,
+                    &mut client,
+                    u64::from(TOP),
+                    &|| false,
+                ))
+                .unwrap());
+            assert_eq!(lwd.requests().len(), before);
+            assert_eq!(
+                count(path, "SELECT birthday_height FROM accounts"),
+                2_990_001
+            );
+            assert!(!super::super::super::historical_recovery::needs_rewind(path).unwrap());
+            assert_private(&seam.seam.observer.requests(), &[secret(&wallet.address)]);
+            assert!(disclosing(&lwd).is_empty());
+            continue;
+        }
+        syncs(path, &lwd).unwrap();
+        let requests = seam.seam.observer.requests();
+        if previous {
+            assert_unrecovered(
+                &wallet,
+                &lwd,
+                &requests,
+                Some(TransparentStopReason::Stalled),
+            );
+            assert!(!super::super::super::historical_recovery::needs_rewind(path).unwrap());
+        } else {
+            let balance = get_wallet_balance(path, MAIN, &wallet.uuid).unwrap();
+            assert_eq!(
+                balance.transparent_authority,
+                TransparentBalanceAuthority::Current
+            );
+            assert_eq!(balance.transparent, RECEIVED);
+            assert_eq!(count(path, "SELECT COUNT(*) FROM tpir_receive_events"), 2);
+            assert!(super::super::history::covered_start(path, account)
+                .unwrap()
+                .is_some_and(|h| h <= BIRTHDAY - 10));
+            assert_eq!(count(path, "SELECT COUNT(*) FROM tpir_spend_events"), 1);
+        }
+        assert_eq!(
+            count(path, "SELECT birthday_height FROM accounts"),
+            i64::from(BIRTHDAY)
+        );
+        assert_private(&requests, &[secret(&wallet.address)]);
+        assert!(disclosing(&lwd).is_empty());
+    }
+}

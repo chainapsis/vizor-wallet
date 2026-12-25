@@ -268,6 +268,11 @@ pub fn ensure_db_initialized(db_path: &str, network: WalletNetwork) -> Result<()
         reject_legacy_bonsai_schema(db_path)?;
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, None).map_err(|e| format!("Failed to init wallet DB: {e}"))?;
+        crate::wallet::shielded_history::initialize(&open_wallet_raw_conn_with_timeout(
+            db_path,
+            ACCOUNT_MUTATION_DB_BUSY_TIMEOUT,
+        )?)
+        .map_err(|e| format!("Initialize shielded history recovery: {e}"))?;
         ensure_mined_transaction_history(&open_wallet_raw_conn_with_timeout(
             db_path,
             ACCOUNT_MUTATION_DB_BUSY_TIMEOUT,
@@ -318,6 +323,11 @@ fn ensure_db_initialized_with_seed(
         let mut db = open_wallet_db_for_init(db_path, network)?;
         init_wallet_db(&mut db, Some(SecretVec::new(seed.expose_secret().to_vec())))
             .map_err(|e| format!("Failed to init wallet DB: {e}"))?;
+        crate::wallet::shielded_history::initialize(&open_wallet_raw_conn_with_timeout(
+            db_path,
+            ACCOUNT_MUTATION_DB_BUSY_TIMEOUT,
+        )?)
+        .map_err(|e| format!("Initialize shielded history recovery: {e}"))?;
         ensure_mined_transaction_history(&open_wallet_raw_conn_with_timeout(
             db_path,
             ACCOUNT_MUTATION_DB_BUSY_TIMEOUT,
