@@ -1563,6 +1563,9 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// The scanned height the last completed sync reported, so a filter step
   /// follows only one that moved it.
   int? _swapFilterScanned;
+  // The shared filter owns the slot even on a same-tip retry, where there
+  // is no completion event. Progress can also outlive the slot's release.
+  bool _swapFilterInFlight = false;
   SyncProgressEvent? _filterProgress;
 
   // A published head can catch up without another block. This retry is
@@ -1714,13 +1717,14 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         !_swapRecoverySlotFree) {
       return false;
     }
+    _swapFilterInFlight = true;
     _filterProgress = progress;
     _swapRecovery = _driveSwapFilterStep(_swapRecoveryGeneration, progress);
     return true;
   }
 
-  /// Runs one filter step in the round's slot, so what cancels a round cancels
-  /// it. Its `needsRound`, which a failed filter request also reports, owes a
+  /// Runs one filter step in the round's slot across account switches.
+  /// Its `needsRound`, which a failed filter request also reports, owes a
   /// round as due work does, without ending a hold, and so does a step that
   /// fails unless it was cancelled.
   /// Then it starts what was owed meanwhile and, unless cancelled, checks
@@ -1749,13 +1753,17 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       log('Swap filter step failed, owing a round: $error');
       if (generation == _swapRecoveryGeneration) _swapRecoveryWorkDue = true;
     } finally {
+      _swapFilterInFlight = false;
       _swapRecovery = null;
     }
     if (!ref.mounted) return;
     final current = generation == _swapRecoveryGeneration;
     if (current) ref.read(swapFilterStepsProvider.notifier).ended();
-    // A step that wasn't cancelled followed a completed sync, at the tip.
-    _runOwedSwapRecovery(atTip: current);
+    // A shared step can outlive its scan. A newer scan owns the next
+    // automatic round, even if a switch requested it during this step.
+    _runOwedSwapRecovery(
+      atTip: current && _lastForegroundSyncProgress?.isComplete == true,
+    );
     // A waiter that joined the step waits for the round it owed, if one
     // started, and otherwise ends as when a round could not start.
     if (_swapRecovery == null) {
@@ -1932,7 +1940,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     if (work == null || !ref.mounted || epoch != _walletResetEpoch) return;
     if (!work.roundDue) return;
     _swapRecoveryWorkDue = true;
-    _runOwedSwapRecovery(atTip: true);
+    // A newer scan can also start while the status read is in flight.
+    _runOwedSwapRecovery(
+      atTip: _lastForegroundSyncProgress?.isComplete == true,
+    );
   }
 
   /// Starts sync when found payments wait for it, or a rescan it queued, to
@@ -2633,8 +2644,10 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     _authoritativeBalanceRecovery = null;
     // Rounds do the active account's work first (Rust reads the account
     // `setActiveSyncAccount` named), so an automatic round restarts with the
-    // incoming account. A history check spans every account and keeps running.
-    if (_swapRecovery != null && _swapRecoveryTransitions == 0) {
+    // incoming account. A history check spans every account. An ordinary
+    // switch also keeps a shared filter step, then runs the owed round.
+    final keepFilter = switching && accountUuid != null && _swapFilterInFlight;
+    if (_swapRecovery != null && _swapRecoveryTransitions == 0 && !keepFilter) {
       _cancelSwapRecoveryRound();
     }
     _recheckSwapWatch();
@@ -2647,8 +2660,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     // so a half-loaded account is never restored later.
     final previousAccountUuid = prev.accountUuid;
     if (previousAccountUuid != null && prev.hasAccountScopedData) {
-      // The step and switch deadline belong to the outgoing visit. A
-      // cancelled filter still needs confirmation when we switch back.
+      // The label deferral belongs to the outgoing visit. On return a
+      // fresh balance read must confirm whether the shared filter caught up.
       _lastKnownByAccount[previousAccountUuid] =
           prev.awaitingSwapFilter || prev.deferSwitchBalanceLabel
           ? prev.copyWith(

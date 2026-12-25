@@ -808,7 +808,7 @@ void main() {
     });
 
     test(
-      'returning to a cancelled filter step shows the pending check',
+      'returning after a failed filter step shows the pending check',
       () async {
         final sync = await atTip();
         api.holdSteps = true;
@@ -817,7 +817,8 @@ void main() {
         await syncOnce(sync);
         expect(sync.state.requireValue.awaitingSwapFilter, isTrue);
         await switchTo(sync, _second);
-        api.steps.single.completeError('Swap recovery was cancelled.');
+        expect(api.cancels, 0);
+        api.steps.single.completeError(_outage);
         api.swapCheck = null;
         await pumpEventQueue();
         await sync.refreshAfterAccountSwitch();
@@ -1899,6 +1900,77 @@ void main() {
       });
     }
 
+    test(
+      'switches keep one shared step and refresh only the latest account',
+      () async {
+        final sync = await stepping();
+        for (final id in [_second, _first, _second]) {
+          await switchTo(sync, id);
+        }
+        expect(api.steps, hasLength(1));
+        expect(api.cancels, 0);
+        expect(api.recoveries, hasLength(1));
+        api.balanceTip = 102;
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        await sync.refreshAfterAccountSwitch();
+        expect(sync.state.requireValue.checkingPayments, isTrue);
+        api.balanceReads.clear();
+        api.swapCheck = null;
+        await releaseStep();
+        expect(container.read(swapFilterStepsProvider), 1);
+        expect(api.balanceReads.toSet(), {_second});
+        expect(sync.state.requireValue.checkingPayments, isFalse);
+        expect(api.recoveries, hasLength(2));
+        await releaseRound(_quiet);
+        expect(api.recoveries, hasLength(2));
+        await settle(sync);
+      },
+    );
+
+    test(
+      'a retained filter cannot start the switch round during a newer scan',
+      () async {
+        final sync = await stepping();
+        sync.startSync(latestTipHeight: 103);
+        await pumpEventQueue();
+        expect(api.syncs, hasLength(3));
+        await switchTo(sync, _second);
+        expect(api.cancels, 0);
+        api.work = _due;
+        await releaseStep();
+        expect(
+          api.recoveries,
+          hasLength(1),
+          reason: 'block 103 still needs scanning',
+        );
+        api.work = _settled;
+        await complete(sync, 2, height: 103);
+        expect(api.recoveries, hasLength(2));
+        expect(api.activeAccounts.last, _second);
+        await releaseRound(_quiet);
+        await settle(sync);
+      },
+    );
+
+    test('a switch keeps a same-tip filter retry already in flight', () {
+      withClock((time, run) {
+        api.swapCheck = rust_sync.PaymentCheck.filterBehind;
+        final sync = run(atTip());
+        api.holdSteps = true;
+        time.elapse(const Duration(seconds: 5));
+        expect(api.steps, hasLength(1));
+        run(switchTo(sync, _second));
+        expect(api.cancels, 0);
+        expect(api.recoveries, hasLength(1));
+        api.swapCheck = null;
+        run(releaseStep());
+        expect(container.read(swapFilterStepsProvider), 1);
+        expect(api.recoveries, hasLength(2));
+        run(releaseRound(_quiet));
+        run(settle(sync));
+      });
+    });
+
     test('switching accounts cancels the previous retry deadline', () {
       withClock((time, run) {
         api.swapCheck = rust_sync.PaymentCheck.filterBehind;
@@ -2100,7 +2172,7 @@ void main() {
       });
     }
 
-    for (final end in ['ends', 'fails', 'is cancelled']) {
+    for (final end in ['ends', 'fails', 'ends after switching accounts']) {
       test('a round requested while one runs starts once it $end', () async {
         final sync = await stepping();
         sync.requestSwapRecovery();
@@ -2113,8 +2185,9 @@ void main() {
             api.steps.last.completeError(_outage);
           default:
             await switchTo(sync, _second);
-            expect(api.cancels, 1);
-            api.steps.last.completeError('Swap recovery was cancelled.');
+            expect(api.cancels, 0);
+            expect(api.recoveries, hasLength(1));
+            await releaseStep(needsRound: true);
         }
         await pumpEventQueue();
         expect(api.recoveries, hasLength(2), reason: 'Rust admitted it');

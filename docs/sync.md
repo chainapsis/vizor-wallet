@@ -305,6 +305,12 @@ A successful retry can leave the amount unchanged, so a pending check still
 needs a refresh in that case. A memo or receipt details update by itself
 doesn't affect the status. These indicators don't change spending authority.
 
+Switching between existing accounts keeps an in-flight swap filter step,
+including a same-tip retry. The step covers all watched accounts. The new
+account's automatic round waits for the shared slot and for any newer
+scan to finish. A pending retry timer is still cancelled, and an automatic
+round already running still restarts for the newly selected account.
+
 When switching between existing accounts from a synced wallet, the label
 and block height stay steady for up to two seconds while the incoming balance
 loads. This covers both a first visit and an account restored from memory.
