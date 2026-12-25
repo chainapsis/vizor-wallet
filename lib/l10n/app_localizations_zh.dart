@@ -10060,6 +10060,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPfpViking => '维京人';
 
   @override
+  String get settingsPirActive => '当前服务器';
+
+  @override
+  String get settingsPirAutoDetail => '选择响应最快的兼容服务器';
+
+  @override
   String get settingsPirCheckingUpdates => '正在检查更新…';
 
   @override
@@ -10084,6 +10090,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
 
   @override
+  String get settingsPirFallback => '正在使用备用服务器';
+
+  @override
+  String get settingsPirIncompatible => '版本不兼容';
+
+  @override
   String get settingsPirListLoadFailed => '无法加载服务器列表。请重试或输入自定义服务器。';
 
   @override
@@ -10096,7 +10108,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirLoadingServers => '正在加载服务器列表…';
 
   @override
+  String get settingsPirNoCompatible => '没有可用的兼容服务器。正在重试…';
+
+  @override
   String get settingsPirNoServers => '暂无可用服务器。你可以输入自定义服务器。';
+
+  @override
+  String get settingsPirOutdated => '数据已过期';
+
+  @override
+  String get settingsPirRestored => '已切换回你选择的隐私查询服务器。';
 
   @override
   String get settingsPirServerChangeFailed => '无法更换服务器。请重试。';
@@ -10118,6 +10139,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirShareServer => '分享你的服务器';
+
+  @override
+  String get settingsPirSwitched => '已切换到备用隐私查询服务器。';
 
   @override
   String get settingsPirUnavailable => '此网络不支持隐私查询。';

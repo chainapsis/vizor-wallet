@@ -3430,6 +3430,29 @@ class _RpcEndpointFailoverToastBridge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(walletPirServerProvider, (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (before == null ||
+          after == null ||
+          before.primary != after.primary ||
+          after.customServer != null ||
+          after.automatic ||
+          after.activeBaseUrl == null ||
+          before.usingFallback == after.usingFallback) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        showNetworkFallbackToast(
+          context,
+          after.usingFallback
+              ? context.l10n.settingsPirSwitched
+              : context.l10n.settingsPirRestored,
+          duration: const Duration(seconds: 4),
+        );
+      });
+    });
     ref.listen<RpcEndpointFailoverEvent?>(
       rpcEndpointFailoverProvider.select((state) => state.lastEvent),
       (previous, next) {

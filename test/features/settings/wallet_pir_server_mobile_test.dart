@@ -99,6 +99,10 @@ void main() {
       expect(find.text('Custom server…'), findsNothing);
       expect(selected('Demo server A'), isTrue);
 
+      await tester.tap(find.text('Automatic'));
+      await tester.pumpWidget(_harness(view()));
+      expect(selected('Automatic'), isTrue);
+      expect(updates, 0);
       await tester.tap(find.text('Demo server B'));
       await tester.pumpWidget(_harness(view()));
       expect(marked, _second.baseUrl);

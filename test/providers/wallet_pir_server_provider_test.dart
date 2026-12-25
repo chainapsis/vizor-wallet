@@ -18,6 +18,7 @@ import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/providers/sync_provider.dart';
 import 'package:zcash_wallet/src/services/wallet_pir/wallet_pir_config.dart';
 import 'package:zcash_wallet/src/services/wallet_pir/wallet_pir_latency.dart';
+import 'package:zcash_wallet/src/services/wallet_pir/wallet_pir_selection.dart';
 import 'package:zcash_wallet/src/core/l10n/app_language.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
@@ -231,10 +232,18 @@ class _Harness {
         walletPirConfigFetcherProvider.overrideWithValue(fetcher),
         walletPirConfigSourceProvider.overrideWithValue(source),
         walletPirNetworkProvider.overrideWithValue('mainnet'),
-        walletPirServerProbeProvider.overrideWithValue(
-          (_, _) async =>
-              const WalletPirPingSample.available(Duration(milliseconds: 42)),
+        walletPirRouteProvider.overrideWith((_) => route),
+        walletPirClockProvider.overrideWithValue(() => now),
+        walletPirIdleProvider.overrideWithValue(() => idle),
+        walletPirFailuresProvider.overrideWithValue(
+          (url) => failures.remove(url) ?? noPirFailures,
         ),
+        walletPirServerProbeProvider.overrideWithValue((url, cancel) async {
+          probes.add(url);
+          await probeGates.remove(url)?.future;
+          return replies[url] ??
+              const WalletPirPingSample.available(Duration(milliseconds: 42));
+        }),
         walletPirConfigRepositoryLauncherProvider.overrideWithValue((
           uri,
         ) async {
@@ -250,7 +259,10 @@ class _Harness {
         ),
         // Without a wallet, nothing is watched.
         swapRecoveryStatusReaderProvider.overrideWithValue(() async => null),
-        walletPirServerApplierProvider.overrideWithValue((base) async {
+        walletPirServerApplierProvider.overrideWithValue((
+          base, {
+          cancelled,
+        }) async {
           applying++;
           if (applying > maxApplying) maxApplying = applying;
           try {
@@ -265,6 +277,13 @@ class _Harness {
     addTearDown(dispose);
   }
 
+  var now = DateTime.utc(2026);
+  var idle = true;
+  bool? route = false;
+  final probes = <String>[];
+  final probeGates = <String, Completer<void>>{};
+  final replies = <String, WalletPirPingSample>{};
+  final failures = <String, PirFailures>{};
   final store = _MemoryStore();
   final fetcher = _Fetcher();
 
@@ -351,10 +370,40 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(h.fetcher.requests, 6);
+      await tester.pump(kWalletPirConfigRefreshInterval);
+      await tester.pumpAndSettle();
+      expect(h.fetcher.requests, 8);
       h.dispose();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(minutes: 5));
-      expect(h.fetcher.requests, 6);
+      expect(h.fetcher.requests, 8);
+    },
+  );
+
+  test(
+    'a pending check cannot install a result after a route change',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      h.now = h.now.add(const Duration(minutes: 15));
+      h.replies[_a[1]] = const WalletPirPingSample.unavailable();
+      final gate = h.probeGates[_b[1]] = Completer<void>();
+      final round = h.notifier.refreshHealth();
+      await pumpEventQueue();
+      expect(h.probeGates, isEmpty);
+      h.route = null;
+      h.container.invalidate(walletPirRouteProvider);
+      expect(h.container.read(walletPirRouteProvider), h.route);
+      await round;
+      gate.complete();
+      await pumpEventQueue();
+      expect(h.applied, isNot(contains(_b[1])));
+      h.route = true;
+      h.container.invalidate(walletPirRouteProvider);
+      expect(h.container.read(walletPirRouteProvider), h.route);
+      await pumpEventQueue();
+      expect(h.applied.last, _b[1]);
     },
   );
 
@@ -505,7 +554,7 @@ void main() {
       await tester.runAsync(h.start);
       h.fetcher.servers[_sourceA] = [_b];
       await tester.runAsync(h.notifier.refresh);
-      expect(h.state.needsSelection, isTrue);
+      expect(h.state.activeBaseUrl, _b[1]);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: h.container,
@@ -581,7 +630,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("Couldn't change server. Try again."), findsOneWidget);
     expect(find.text('Choose a server'), findsOneWidget);
-    expect(h.state.selectedBaseUrl, _a[1]);
+    expect(h.state.selectedBaseUrl, _b[1]);
+    expect(h.state.activeBaseUrl, isNull);
 
     await tester.tap(second);
     await tester.pump();
@@ -662,7 +712,142 @@ void main() {
     },
   );
 
-  test('first load picks the first server and keeps it', () async {
+  test(
+    'Automatic ranks compatible servers and rechecks the saved hint after restart',
+    () async {
+      var h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b, _c];
+      h.replies[_a[1]] = const WalletPirPingSample.incompatible();
+      h.replies[_c[1]] = const WalletPirPingSample.available(
+        Duration(milliseconds: 12),
+      );
+      await h.start();
+      expect(h.state.automatic, isTrue);
+      expect(h.state.activeBaseUrl, _c[1]);
+      final cached = h.store.cached['mainnet|$_sourceA']!;
+      expect(cached.lastGoodBaseUrl, _c[1]);
+      expect(
+        WalletPirCachedConfig.fromJson(cached.toJson()).useAutomatic,
+        isTrue,
+      );
+      h = h.restart();
+      h.replies[_c[1]] = const WalletPirPingSample.incompatible();
+      await h.start();
+      expect(h.probes.first, _c[1]);
+      expect(h.applied, isNot(contains(_c[1])));
+      expect(h.state.activeBaseUrl, _a[1]);
+    },
+  );
+
+  test(
+    'a legacy selection stays manual and fails back after two healthy checks',
+    () async {
+      var h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b, _c];
+      await h.start();
+      await h.notifier.selectServer(_b[1]);
+      final cached = h.store.cached['mainnet|$_sourceA']!;
+      h.store.cached['mainnet|$_sourceA'] = WalletPirCachedConfig(
+        snapshotJson: cached.snapshotJson,
+        selectionJson: cached.selectionJson,
+      );
+      h = h.restart();
+      await h.start();
+      expect(h.state.automatic, isFalse);
+      h.failures[_b[1]] = (count: 1, incompatible: false);
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, _b[1]);
+      h.failures[_b[1]] = (count: 1, incompatible: false);
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, _a[1]);
+      expect(h.state.usingFallback, isTrue);
+      expect(_savedBase(h), _b[1]);
+      expect(walletPirServerStatusText(_en, h.state)!.text, contains(_a[1]));
+      for (final expected in [_a[1], _b[1]]) {
+        h.now = h.now.add(const Duration(minutes: 1));
+        await h.notifier.refreshHealth();
+        expect(h.state.activeBaseUrl, expected);
+      }
+      expect(h.state.usingFallback, isFalse);
+      await h.notifier.selectAutomatic();
+      expect(h.state.automatic, isTrue);
+      expect(h.state.activeBaseUrl, _a[1]);
+    },
+  );
+
+  test('a listed URL entered as custom never escapes to the list', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    h.replies[_b[1]] = const WalletPirPingSample.incompatible();
+    await expectLater(
+      h.notifier.selectCustomServer(_b[1]),
+      throwsA(isA<WalletPirPreflightException>()),
+    );
+    expect(h.state.automatic, isTrue);
+    expect(h.store.cached['mainnet|$_sourceA']!.customBaseUrl, isNull);
+    h.replies.clear();
+    await h.notifier.selectCustomServer(_b[1]);
+    h.probes.clear();
+    h.failures[_b[1]] = (count: 1, incompatible: true);
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, isNull);
+    expect(h.state.customServer!.baseUrl, _b[1]);
+    expect(h.applied.last, isNull);
+    h.now = h.now.add(const Duration(minutes: 5));
+    await h.notifier.refreshHealth();
+    expect(h.probes, [_b[1]]);
+    expect(h.state.activeBaseUrl, _b[1]);
+  });
+
+  test(
+    'no usable server fails closed and retries without waiting for a config change',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      h.replies[_a[1]] = const WalletPirPingSample.stale();
+      h.replies[_b[1]] = const WalletPirPingSample.incompatible();
+      await h.start();
+      expect(h.state.activeBaseUrl, isNull);
+      expect(
+        walletPirServerStatusText(_en, h.state)!.text,
+        _en.settingsPirNoCompatible,
+      );
+      h.replies.clear();
+      h.probes.clear();
+      h.now = h.now.add(const Duration(minutes: 1));
+      await h.notifier.refreshHealth();
+      expect(h.probes, [_a[1]]);
+      expect(h.state.activeBaseUrl, _a[1]);
+    },
+  );
+
+  test(
+    'automatic speed switches wait for both a material gain and an idle wallet',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      h.replies[_a[1]] = const WalletPirPingSample.available(
+        Duration(milliseconds: 125),
+      );
+      for (final delay in [5, 10, 15, 15]) {
+        h.now = h.now.add(Duration(minutes: delay));
+        await h.notifier.refreshHealth();
+        if (h.now.minute == 15) {
+          h.replies[_a[1]] = const WalletPirPingSample.available(
+            Duration(milliseconds: 555),
+          );
+          h.idle = false;
+        } else if (h.now.minute == 30) {
+          h.idle = true;
+        }
+        expect(h.state.activeBaseUrl, h.now.minute == 45 ? _b[1] : _a[1]);
+      }
+    },
+  );
+
+  test('Automatic breaks ties in published order', () async {
     final h = _Harness();
     h.fetcher.servers[_sourceA] = [_a, _b];
     await h.start();
@@ -811,26 +996,31 @@ void main() {
     expect(h.state.selectedServer!.label, 'Renamed B');
   });
 
-  test('a removed choice needs a new one, across restarts', () async {
-    var h = _Harness();
-    h.fetcher.servers[_sourceA] = [_a, _b];
-    await h.start();
-    await h.notifier.selectServer('https://b.example');
+  test(
+    'a removed primary stays saved while a backup serves across restarts',
+    () async {
+      var h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      await h.notifier.selectServer('https://b.example');
 
-    h.fetcher.servers[_sourceA] = [_a];
-    await h.notifier.refresh();
-    expect(h.state.needsSelection, isTrue);
-    expect(h.applied.last, isNull, reason: 'never falls back to server A');
+      h.fetcher.servers[_sourceA] = [_a];
+      await h.notifier.refresh();
+      expect(h.state.usingFallback, isTrue);
+      expect(h.applied.last, _a[1]);
+      expect(_savedBase(h), _b[1]);
 
-    h = h.restart();
-    await h.start();
-    expect(h.state.needsSelection, isTrue);
-    expect(h.applied, isNot(contains('https://a.example')));
+      h = h.restart();
+      await h.start();
+      expect(h.state.usingFallback, isTrue);
+      expect(h.applied.last, _a[1]);
+      expect(_savedBase(h), _b[1]);
 
-    await h.notifier.selectServer('https://a.example');
-    expect(h.state.needsSelection, isFalse);
-    expect(h.applied.last, 'https://a.example');
-  });
+      await h.notifier.selectServer('https://a.example');
+      expect(h.state.needsSelection, isFalse);
+      expect(h.applied.last, 'https://a.example');
+    },
+  );
 
   test('an outage keeps the last good list and says so', () async {
     var h = _Harness();
@@ -922,6 +1112,85 @@ void main() {
     expect(h.state.selectedBaseUrl, 'https://b.example');
     expect(h.applied.last, 'https://b.example');
     expect(_savedBase(h), 'https://b.example');
+  });
+
+  test('a relisted primary returns after its second healthy check', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b, _c];
+    await h.start();
+    await h.notifier.selectServer(_b[1]);
+    h.fetcher.servers[_sourceA] = [_a, _c];
+    await h.notifier.refresh();
+    expect(h.state.activeBaseUrl, _a[1]);
+    h.fetcher.servers[_sourceA] = [_a, _b, _c];
+    h.probes.clear();
+    await h.notifier.refresh();
+    expect(h.state.activeBaseUrl, _a[1]);
+    h.now = h.now.add(const Duration(minutes: 1));
+    await h.notifier.refreshHealth();
+    expect(h.state.activeBaseUrl, _b[1]);
+    expect(h.probes, isNot(contains(_c[1])));
+  });
+
+  test(
+    'a route change preserves minimum residence and checks the active server',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      h.probes.clear();
+      h.replies[_a[1]] = const WalletPirPingSample.available(
+        Duration(milliseconds: 800),
+      );
+      h.route = true;
+      h.container.invalidate(walletPirRouteProvider);
+      expect(h.container.read(walletPirRouteProvider), isTrue);
+      await pumpEventQueue();
+      expect(h.state.activeBaseUrl, _a[1]);
+      expect(h.probes, [_a[1]]);
+      h.now = h.now.add(const Duration(minutes: 15));
+      await h.notifier.refreshHealth();
+      expect(h.state.activeBaseUrl, _b[1]);
+    },
+  );
+
+  test(
+    'an optional hint write cannot prevent immediate incompatible failover',
+    () async {
+      final h = _Harness();
+      h.fetcher.servers[_sourceA] = [_a, _b];
+      await h.start();
+      final blocked = h.store.writeGates[_a[1]] = Completer<void>();
+      h.failures[_a[1]] = (count: 1, incompatible: true);
+      final result = h.notifier.refreshHealth();
+      await pumpEventQueue();
+      expect(h.store.writeGates, isEmpty);
+      blocked.completeError(StateError('storage unavailable'));
+      await result;
+      expect(h.applied.last, _b[1]);
+      expect(h.state.activeBaseUrl, _b[1]);
+      expect(h.state.samples[_a[1]]?.status, WalletPirPingStatus.incompatible);
+    },
+  );
+
+  test('cleanup failure retries only the saved custom base', () async {
+    final h = _Harness();
+    h.fetcher.servers[_sourceA] = [_a, _b];
+    await h.start();
+    final blocked = h.applyGates[_b[1]] = Completer<void>();
+    final result = expectLater(
+      h.notifier.selectCustomServer(_b[1]),
+      throwsStateError,
+    );
+    await pumpEventQueue();
+    blocked.completeError(StateError('cleanup failed'));
+    await result;
+    expect(h.state.activeBaseUrl, isNull);
+    expect(h.state.customServer?.baseUrl, _b[1]);
+    h.probes.clear();
+    await h.notifier.refreshHealth();
+    expect(h.probes, [_b[1]]);
+    expect(h.applied.last, _b[1]);
   });
 
   test('commits keep running after a failed apply', () async {

@@ -2189,6 +2189,18 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     }
   }
 
+  bool isCurrentWalletPause(WalletMutationSyncPause pause) =>
+      ref.mounted && pause.resetEpoch == _walletResetEpoch;
+
+  /// A faster server alone does not justify interrupting wallet work.
+  bool get canSwitchWalletPirServer =>
+      !_isSyncing &&
+      _syncSub == null &&
+      _swapRecovery == null &&
+      _swapRecoveryTransitions == 0 &&
+      _walletMutationPauseCount == 0 &&
+      !_requiresUnlock;
+
   bool _isSyncing = false;
   bool _recoverySettingTransition = false;
   final RecoveryRestartGate _recoveryRestartGate = RecoveryRestartGate();

@@ -51,8 +51,8 @@ enum WalletPirSelectionState {
   /// The list is empty. Private queries have no server.
   noServers,
 
-  /// The saved server is no longer offered. Private queries have no server
-  /// until the user picks one.
+  /// The preferred URL is no longer offered. The app may use a temporary
+  /// replacement while retaining the original selection.
   selectionRequired,
 }
 

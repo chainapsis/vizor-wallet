@@ -17,6 +17,9 @@ import '../../../providers/wallet_pir_latency_provider.dart';
 import '../../../services/wallet_pir/wallet_pir_config.dart';
 import '../../../services/wallet_pir/wallet_pir_latency.dart';
 
+// Empty is distinct from both a validated HTTPS URL and no pending choice.
+const _automatic = '';
+
 final walletPirConfigRepositoryUri = Uri.parse(
   'https://github.com/valargroup/wallet-pir-config',
 );
@@ -84,11 +87,14 @@ class _WalletPirServerSettingsState
   }
 
   void _updatePingTargets(WalletPirServerState state) {
-    final targets = {
-      for (final server in state.servers) server.baseUrl,
-      if (state.customServer case final custom? when custom.isValid)
-        custom.baseUrl,
-    };
+    final targets = ref.watch(walletPirRouteProvider) == null
+        ? <String>{}
+        : {
+            if (state.customServer == null)
+              for (final server in state.servers) server.baseUrl,
+            if (state.customServer case final custom? when custom.isValid)
+              custom.baseUrl,
+          };
     if (setEquals(targets, _pingTargets)) return;
     _pingTargets = targets;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,7 +129,9 @@ class _WalletPirServerSettingsState
   Future<void> _update(WalletPirServerState state) async {
     final pending = _pendingBaseUrl;
     if (pending == null ||
-        (state.customServer == null && pending == state.selectedBaseUrl)) {
+        (state.automatic
+            ? pending == _automatic
+            : state.customServer == null && pending == state.selectedBaseUrl)) {
       widget.onSelected?.call();
       return;
     }
@@ -131,7 +139,9 @@ class _WalletPirServerSettingsState
   }
 
   Future<void> _select(String baseUrl) => _runSelection(
-    () => ref.read(walletPirServerProvider.notifier).selectServer(baseUrl),
+    () => baseUrl == _automatic
+        ? ref.read(walletPirServerProvider.notifier).selectAutomatic()
+        : ref.read(walletPirServerProvider.notifier).selectServer(baseUrl),
   );
 
   Future<void> _selectCustom() => _runSelection(
@@ -148,6 +158,17 @@ class _WalletPirServerSettingsState
     try {
       await select();
       if (mounted) widget.onSelected?.call();
+    } on WalletPirPreflightException catch (error) {
+      if (mounted) {
+        setState(
+          () => _selectionError = switch (error.status) {
+            WalletPirPingStatus.incompatible =>
+              context.l10n.settingsPirIncompatible,
+            WalletPirPingStatus.stale => context.l10n.settingsPirOutdated,
+            _ => context.l10n.settingsPirServerChangeFailed,
+          },
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -273,7 +294,7 @@ class _WalletPirServerSettingsState
                   })
                 : (baseUrl) => unawaited(_select(baseUrl)),
             pendingBaseUrl: _pendingBaseUrl,
-            pingSamples: _ping.samples,
+            pingSamples: {...state.samples, ..._ping.samples},
             onCustom: _openCustom(state),
             actionButtons: _mobile,
             updating: _selecting,
@@ -390,16 +411,38 @@ class WalletPirServerSettingsView extends StatelessWidget {
             ),
           ),
         ],
-        if (state.servers.isNotEmpty) ...[
+        if (state.source != null) ...[
           const SizedBox(height: AppSpacing.xs),
+          _ServerRow(
+            server: WalletPirServerOption(
+              label: context.l10n.endpointAutomatic,
+              baseUrl: _automatic,
+            ),
+            selected: pendingBaseUrl == null
+                ? state.automatic
+                : pendingBaseUrl == _automatic,
+            onTap: onSelect == null ? null : () => onSelect!(_automatic),
+            detail: context.l10n.settingsPirAutoDetail,
+            subtitle: state.automatic && state.activeBaseUrl != null
+                ? '${context.l10n.settingsPirActive} · ${state.activeBaseUrl}'
+                : '',
+          ),
+          const SizedBox(height: _rowGap),
           for (final server in state.servers) ...[
             _ServerRow(
               server: server,
               selected: pendingBaseUrl != null
                   ? server.baseUrl == pendingBaseUrl
-                  : state.customServer == null &&
+                  : !state.automatic &&
+                        state.customServer == null &&
                         server.baseUrl == state.selectedBaseUrl,
-              onTap: onSelect == null ? null : () => onSelect!(server.baseUrl),
+              onTap:
+                  onSelect == null ||
+                      pingSamples[server.baseUrl]?.status ==
+                          WalletPirPingStatus.incompatible
+                  ? null
+                  : () => onSelect!(server.baseUrl),
+              subtitle: state.customServer == null ? null : '',
               ping: pingSamples[server.baseUrl],
             ),
             const SizedBox(height: _rowGap),
@@ -474,6 +517,17 @@ class WalletPirServerSettingsView extends StatelessWidget {
   if (state.source == null) {
     return (text: l10n.settingsPirUnavailable, warning: true);
   }
+  if (state.usingFallback) {
+    return (
+      text: '${l10n.settingsPirFallback} · ${state.activeBaseUrl}',
+      warning: true,
+    );
+  }
+  if (state.checked &&
+      state.activeBaseUrl == null &&
+      (state.customServer?.isValid ?? state.servers.isNotEmpty)) {
+    return (text: l10n.settingsPirNoCompatible, warning: true);
+  }
   if (state.customServer case final custom?) {
     if (!custom.isValid) {
       return (text: l10n.settingsPirCustomInvalid, warning: true);
@@ -512,7 +566,11 @@ class _ServerRow extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.ping,
+    this.detail,
+    this.subtitle,
   });
+  final String? detail;
+  final String? subtitle;
 
   final WalletPirServerOption server;
   final bool selected;
@@ -522,13 +580,14 @@ class _ServerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final address = server.baseUrl.replaceFirst('https://', '');
-    final pingText = ping?.label(context.l10n) ?? context.l10n.commonChecking;
+    final address = detail ?? server.baseUrl.replaceFirst('https://', '');
+    final pingText =
+        subtitle ?? ping?.label(context.l10n) ?? context.l10n.commonChecking;
     if (kAppFormFactor == AppFormFactor.mobile) {
       return MobileRadioCard(
         key: ValueKey('wallet_pir_server_option_${server.baseUrl}'),
         title: server.label,
-        details: [address, pingText],
+        details: [address, if (pingText.isNotEmpty) pingText],
         selected: selected,
         onTap: onTap,
         semanticsLabel: '${server.label}, $address, $pingText',
@@ -580,16 +639,17 @@ class _ServerRow extends StatelessWidget {
                             color: colors.text.muted,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          pingText,
-                          key: ValueKey(
-                            'wallet_pir_server_ping_${server.baseUrl}',
+                        if (pingText.isNotEmpty) const SizedBox(height: 2),
+                        if (pingText.isNotEmpty)
+                          Text(
+                            pingText,
+                            key: ValueKey(
+                              'wallet_pir_server_ping_${server.baseUrl}',
+                            ),
+                            style: AppTypography.labelMedium.copyWith(
+                              color: colors.text.secondary,
+                            ),
                           ),
-                          style: AppTypography.labelMedium.copyWith(
-                            color: colors.text.secondary,
-                          ),
-                        ),
                       ],
                     ),
                   ),

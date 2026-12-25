@@ -13999,6 +13999,14 @@
   "@settingsPfpViking": {
     "description": "Name of a built-in profile picture (a viking character)."
   },
+  "settingsPirActive": "Current server",
+  "@settingsPirActive": {
+    "description": "Prefix before the active private query server URL."
+  },
+  "settingsPirAutoDetail": "Choose the fastest compatible server",
+  "@settingsPirAutoDetail": {
+    "description": "Description of automatic private query server selection."
+  },
   "settingsPirCheckingUpdates": "Checking for updates…",
   "@settingsPirCheckingUpdates": {
     "description": "Status while the server list is being refreshed."
@@ -14031,6 +14039,14 @@
   "@settingsPirEditCustomServer": {
     "description": "Button that edits the saved custom private query server."
   },
+  "settingsPirFallback": "Using a backup server",
+  "@settingsPirFallback": {
+    "description": "Shown before the temporary private query server URL."
+  },
+  "settingsPirIncompatible": "Incompatible version",
+  "@settingsPirIncompatible": {
+    "description": "Private query server protocol does not match the app."
+  },
   "settingsPirListLoadFailed": "Couldn't load the server list. Try again or enter a custom server.",
   "@settingsPirListLoadFailed": {
     "description": "Status shown when the server list could not be loaded at all."
@@ -14047,9 +14063,21 @@
   "@settingsPirLoadingServers": {
     "description": "Status while the list of private query servers is loading."
   },
+  "settingsPirNoCompatible": "No compatible server is available. Retrying…",
+  "@settingsPirNoCompatible": {
+    "description": "Private query server selection found no usable server."
+  },
   "settingsPirNoServers": "No servers are offered yet. You can enter a custom server.",
   "@settingsPirNoServers": {
     "description": "Status shown when the server list is empty."
+  },
+  "settingsPirOutdated": "Out of date",
+  "@settingsPirOutdated": {
+    "description": "Private query server data is stale."
+  },
+  "settingsPirRestored": "Switched back to your private query server.",
+  "@settingsPirRestored": {
+    "description": "Toast on recovery of the preferred private query server."
   },
   "settingsPirServerChangeFailed": "Couldn't change server. Try again.",
   "@settingsPirServerChangeFailed": {
@@ -14078,6 +14106,10 @@
   "settingsPirShareServer": "Share your server",
   "@settingsPirShareServer": {
     "description": "Button that opens the public config repository so the user can add their own private query server."
+  },
+  "settingsPirSwitched": "Switched to a backup private query server.",
+  "@settingsPirSwitched": {
+    "description": "Toast on failover to another private query server."
   },
   "settingsPirUnavailable": "Private queries are unavailable on this network.",
   "@settingsPirUnavailable": {

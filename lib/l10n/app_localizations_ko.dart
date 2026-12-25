@@ -10729,6 +10729,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPfpViking => '바‍이‍킹';
 
   @override
+  String get settingsPirActive => '현‍재 서‍버';
+
+  @override
+  String get settingsPirAutoDetail => '호‍환‍되‍는 서‍버 중 가‍장 빠‍른 서‍버 사‍용';
+
+  @override
   String get settingsPirCheckingUpdates => '업‍데‍이‍트 확‍인 중…';
 
   @override
@@ -10755,6 +10761,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirEditCustomServer => '사‍용‍자 지‍정 서‍버 편‍집…';
 
   @override
+  String get settingsPirFallback => '대‍체 서‍버 사‍용 중';
+
+  @override
+  String get settingsPirIncompatible => '호‍환‍되‍지 않‍는 버‍전';
+
+  @override
   String get settingsPirListLoadFailed =>
       '서‍버 목‍록‍을 불‍러‍오‍지 못‍했‍어‍요. 다‍시 시‍도‍하‍거‍나 사‍용‍자 지‍정 서‍버‍를 입‍력‍하‍세‍요.';
 
@@ -10770,8 +10782,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsPirLoadingServers => '서‍버 목‍록‍을 불‍러‍오‍는 중…';
 
   @override
+  String get settingsPirNoCompatible => '사‍용 가‍능‍한 호‍환 서‍버‍가 없‍어‍요. 다‍시 시‍도 중…';
+
+  @override
   String get settingsPirNoServers =>
       '아‍직 제‍공‍되‍는 서‍버‍가 없‍어‍요. 사‍용‍자 지‍정 서‍버‍를 입‍력‍할 수 있‍어‍요.';
+
+  @override
+  String get settingsPirOutdated => '데‍이‍터 갱‍신 지‍연';
+
+  @override
+  String get settingsPirRestored => '선‍택‍한 비‍공‍개 조‍회 서‍버‍로 돌‍아‍왔‍어‍요.';
 
   @override
   String get settingsPirServerChangeFailed =>
@@ -10796,6 +10817,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPirShareServer => '내 서‍버 공‍유';
+
+  @override
+  String get settingsPirSwitched => '대‍체 비‍공‍개 조‍회 서‍버‍로 전‍환‍했‍어‍요.';
 
   @override
   String get settingsPirUnavailable =>

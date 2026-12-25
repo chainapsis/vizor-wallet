@@ -17783,6 +17783,18 @@ abstract class AppLocalizations {
   /// **'Viking'**
   String get settingsPfpViking;
 
+  /// Prefix before the active private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Current server'**
+  String get settingsPirActive;
+
+  /// Description of automatic private query server selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the fastest compatible server'**
+  String get settingsPirAutoDetail;
+
   /// Status while the server list is being refreshed.
   ///
   /// In en, this message translates to:
@@ -17831,6 +17843,18 @@ abstract class AppLocalizations {
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
 
+  /// Shown before the temporary private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Using a backup server'**
+  String get settingsPirFallback;
+
+  /// Private query server protocol does not match the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Incompatible version'**
+  String get settingsPirIncompatible;
+
   /// Status shown when the server list could not be loaded at all.
   ///
   /// In en, this message translates to:
@@ -17855,11 +17879,29 @@ abstract class AppLocalizations {
   /// **'Loading the server list…'**
   String get settingsPirLoadingServers;
 
+  /// Private query server selection found no usable server.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible server is available. Retrying…'**
+  String get settingsPirNoCompatible;
+
   /// Status shown when the server list is empty.
   ///
   /// In en, this message translates to:
   /// **'No servers are offered yet. You can enter a custom server.'**
   String get settingsPirNoServers;
+
+  /// Private query server data is stale.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date'**
+  String get settingsPirOutdated;
+
+  /// Toast on recovery of the preferred private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched back to your private query server.'**
+  String get settingsPirRestored;
 
   /// Error shown when switching the private query server failed.
   ///
@@ -17902,6 +17944,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share your server'**
   String get settingsPirShareServer;
+
+  /// Toast on failover to another private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to a backup private query server.'**
+  String get settingsPirSwitched;
 
   /// Status shown when the current network has no private query service.
   ///

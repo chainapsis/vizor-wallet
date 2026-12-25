@@ -1,12 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/storage/app_secure_store.dart';
 import '../rust/api/pir_config.dart' as rust;
 import '../services/wallet_pir/wallet_pir_config.dart';
+import '../core/lifecycle/app_shutdown_signal.dart';
+import '../services/wallet_pir/wallet_pir_latency.dart';
+import '../services/wallet_pir/wallet_pir_selection.dart';
+import 'wallet_pir_latency_provider.dart';
+import 'network_privacy_provider.dart';
+import 'enhance_pir_provider.dart';
+import 'app_security_provider.dart';
 import 'account_provider.dart';
 import 'sync_provider.dart';
 
@@ -30,18 +38,30 @@ class WalletPirCachedConfig {
     this.snapshotJson,
     this.selectionJson,
     this.customBaseUrl,
+    this.automatic,
+    this.lastGoodBaseUrl,
   });
 
   final String? snapshotJson;
   final String? selectionJson;
   final String? customBaseUrl;
+  final bool? automatic;
+  final String? lastGoodBaseUrl;
+
+  // Older builds persisted their default just like an explicit selection.
+  bool get useAutomatic =>
+      customBaseUrl == null && (automatic ?? selectionJson == null);
 
   WalletPirCachedConfig copyWith({
     String? snapshotJson,
     String? selectionJson,
     String? customBaseUrl,
+    bool? automatic,
+    String? lastGoodBaseUrl,
     bool clearCustomServer = false,
   }) => WalletPirCachedConfig(
+    automatic: automatic ?? this.automatic,
+    lastGoodBaseUrl: lastGoodBaseUrl ?? this.lastGoodBaseUrl,
     snapshotJson: snapshotJson ?? this.snapshotJson,
     selectionJson: selectionJson ?? this.selectionJson,
     customBaseUrl: clearCustomServer
@@ -50,6 +70,8 @@ class WalletPirCachedConfig {
   );
 
   Map<String, Object?> toJson() => {
+    'automatic': automatic,
+    'lastGoodBaseUrl': lastGoodBaseUrl,
     'snapshot': snapshotJson,
     'selection': selectionJson,
     'customBaseUrl': customBaseUrl,
@@ -58,6 +80,8 @@ class WalletPirCachedConfig {
   static WalletPirCachedConfig fromJson(Object? json) {
     if (json is! Map) return const WalletPirCachedConfig();
     return WalletPirCachedConfig(
+      automatic: json['automatic'] as bool?,
+      lastGoodBaseUrl: json['lastGoodBaseUrl'] as String?,
       snapshotJson: json['snapshot'] as String?,
       selectionJson: json['selection'] as String?,
       customBaseUrl: json['customBaseUrl'] as String?,
@@ -109,7 +133,8 @@ class AppSecureStoreWalletPirConfigStore implements WalletPirConfigStore {
 }
 
 /// Makes `baseUrl` (or no server) the one all four private products use.
-typedef WalletPirServerApplier = Future<void> Function(String? baseUrl);
+typedef WalletPirServerApplier =
+    Future<void> Function(String? baseUrl, {bool Function()? cancelled});
 
 /// An explicit custom choice. Invalid saved input requires another choice
 /// instead of silently activating a server from the published list.
@@ -130,6 +155,10 @@ class WalletPirServerState {
     required this.source,
     this.config,
     this.customServer,
+    this.automatic = false,
+    this.activeBaseUrl,
+    this.checked = false,
+    this.samples = const {},
     this.refreshing = false,
     this.refreshError,
   });
@@ -140,20 +169,40 @@ class WalletPirServerState {
   /// The last good config for [source]; kept when a refresh fails.
   final WalletPirConfigView? config;
   final WalletPirCustomServer? customServer;
+  final bool automatic;
+  final String? activeBaseUrl;
+  final bool checked;
+  final Map<String, WalletPirPingSample> samples;
+  String? get primary => automatic
+      ? null
+      : customServer != null
+      ? selectedBaseUrl
+      : selectedBaseUrl ?? config?.removedBaseUrl;
+  bool get usingFallback =>
+      !automatic &&
+      customServer == null &&
+      activeBaseUrl != null &&
+      activeBaseUrl != primary;
+  List<String> get offered => servers.map((s) => s.baseUrl).toList();
   final bool refreshing;
 
   /// Why the latest refresh failed, if it did.
   final String? refreshError;
 
   List<WalletPirServerOption> get servers => config?.servers ?? const [];
-  String? get selectedBaseUrl => customServer == null
+  String? get selectedBaseUrl => automatic
+      ? activeBaseUrl
+      : customServer == null
       ? config?.selectedBaseUrl
       : customServer!.isValid
       ? customServer!.baseUrl
       : null;
-  bool get needsSelection => customServer == null
-      ? config?.selectionState == WalletPirSelectionState.selectionRequired
-      : !customServer!.isValid;
+  bool get needsSelection =>
+      !automatic &&
+      !usingFallback &&
+      (customServer == null
+          ? config?.selectionState == WalletPirSelectionState.selectionRequired
+          : !customServer!.isValid);
   bool get hasNoServers =>
       customServer == null &&
       config?.selectionState == WalletPirSelectionState.noServers;
@@ -175,6 +224,9 @@ class WalletPirServerState {
   }
 
   WalletPirServerState copyWith({
+    bool? automatic,
+    String? activeBaseUrl,
+    Map<String, WalletPirPingSample>? samples,
     WalletPirConfigView? config,
     WalletPirCustomServer? customServer,
     bool clearCustomServer = false,
@@ -183,6 +235,10 @@ class WalletPirServerState {
     bool clearRefreshError = false,
   }) => WalletPirServerState(
     source: source,
+    automatic: automatic ?? this.automatic,
+    activeBaseUrl: samples == null ? this.activeBaseUrl : activeBaseUrl,
+    checked: checked || samples != null,
+    samples: samples ?? this.samples,
     config: config ?? this.config,
     customServer: clearCustomServer ? null : customServer ?? this.customServer,
     refreshing: refreshing ?? this.refreshing,
@@ -210,6 +266,43 @@ final walletPirNetworkProvider = Provider<String>(
   (ref) => walletPirConfigNetworkName(),
 );
 
+/// Null while the route is changing or the wallet is locked.
+final walletPirRouteProvider = Provider<bool?>((ref) {
+  if (ref.watch(appSecurityProvider.select((s) => s.requiresUnlock))) {
+    return null;
+  }
+  if (!ref.watch(privateQueriesControlEnabledProvider) &&
+      ref.watch(swapRecoveryUsesServerProvider).value != true) {
+    return null;
+  }
+  return switch (ref.watch(networkPrivacyProvider).status) {
+    NetworkPrivacyConnectionStatus.off => false,
+    NetworkPrivacyConnectionStatus.connected => true,
+    _ => null,
+  };
+});
+
+final walletPirClockProvider = Provider<DateTime Function()>(
+  (_) => DateTime.now,
+);
+final walletPirIdleProvider = Provider<bool Function()>(
+  (ref) =>
+      () =>
+          (ref.read(accountProvider).value?.accounts.isEmpty ?? true) ||
+          ref.read(syncProvider.notifier).canSwitchWalletPirServer,
+);
+final walletPirFailuresProvider = Provider<PirFailures Function(String)>(
+  (_) => (url) {
+    final result = rust.takeWalletPirFailures(baseUrl: url);
+    return (count: result.count, incompatible: result.incompatible);
+  },
+);
+
+class WalletPirPreflightException implements Exception {
+  const WalletPirPreflightException(this.status);
+  final WalletPirPingStatus status;
+}
+
 /// Pauses sync, applies the server in Rust (which forgets caches tied
 /// to the old server), then resumes sync so every
 /// product session is rebuilt against the new base.
@@ -218,10 +311,10 @@ final walletPirNetworkProvider = Provider<String>(
 /// so the next call goes to Rust even for the base Rust now reports.
 final walletPirServerApplierProvider = Provider<WalletPirServerApplier>((ref) {
   var cleanupOwed = false;
-  return (baseUrl) async {
+  return (baseUrl, {cancelled}) async {
     if (!cleanupOwed && rust.selectedWalletPirServer() == baseUrl) return;
     try {
-      await _applyWalletPirServer(ref, baseUrl);
+      await _applyWalletPirServer(ref, baseUrl, cancelled);
       cleanupOwed = false;
     } catch (_) {
       cleanupOwed = true;
@@ -230,7 +323,11 @@ final walletPirServerApplierProvider = Provider<WalletPirServerApplier>((ref) {
   };
 });
 
-Future<void> _applyWalletPirServer(Ref ref, String? baseUrl) async {
+Future<void> _applyWalletPirServer(
+  Ref ref,
+  String? baseUrl,
+  bool Function()? cancelled,
+) async {
   final hasWallet =
       (ref.read(accountProvider).value?.accounts ?? const []).isNotEmpty;
   if (!hasWallet) {
@@ -240,6 +337,9 @@ Future<void> _applyWalletPirServer(Ref ref, String? baseUrl) async {
   final sync = ref.read(syncProvider.notifier);
   final pause = await sync.pauseForWalletMutation();
   try {
+    if ((cancelled?.call() ?? false) || !sync.isCurrentWalletPause(pause)) {
+      throw const WalletPirPreflightException(WalletPirPingStatus.unavailable);
+    }
     if (await rust.applyWalletPirServer(baseUrl: baseUrl)) {
       sync.onWalletPirServerChanged();
     }
@@ -268,6 +368,26 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
   Future<void> _commits = Future.value();
   AppLifecycleListener? _lifecycle;
   Timer? _refreshTimer;
+  Timer? _healthTimer;
+  WalletPirSelection? _selection;
+  DateTime? _installed;
+  bool _polling = false;
+  bool _checkingAutomatically = false;
+  bool _paused = false;
+
+  void _cancelSelection() {
+    _selection?.cancel();
+    _selection = null;
+  }
+
+  void _stop() {
+    _paused = true;
+    _refreshTimer?.cancel();
+    _healthTimer?.cancel();
+    _refreshTimer = null;
+    _healthTimer = null;
+    _cancelSelection();
+  }
 
   WalletPirConfigStore get _store => ref.read(walletPirConfigStoreProvider);
   WalletPirConfigResolver get _resolver =>
@@ -279,55 +399,254 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
   @override
   Future<WalletPirServerState> build() async {
     _lifecycle?.dispose();
-    _refreshTimer?.cancel();
+    _stop();
+    final shutdown = ref.read(appShutdownSignalProvider);
+    shutdown.addListener(_stop);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _paused =
+        shutdown.isShuttingDown ||
+        lifecycle == AppLifecycleState.paused ||
+        lifecycle == AppLifecycleState.hidden;
+    ref.listen(walletPirRouteProvider, (_, next) {
+      _cancelSelection();
+      if (next != null) _resume();
+    });
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         if (state == AppLifecycleState.resumed) {
-          _startAutomaticRefresh();
-          unawaited(refreshAutomatically());
+          if (!shutdown.isShuttingDown) {
+            _paused = false;
+            _resume();
+          }
         } else {
-          _refreshTimer?.cancel();
-          _refreshTimer = null;
+          _stop();
         }
       },
     );
     ref.onDispose(() {
       _lifecycleGeneration++;
       _refreshGeneration++;
+      shutdown.removeListener(_stop);
       _lifecycle?.dispose();
       _lifecycle = null;
-      _refreshTimer?.cancel();
-      _refreshTimer = null;
+      _stop();
     });
     final generation = ++_lifecycleGeneration;
     _refreshGeneration++;
-    final initial = await _loadCached();
+    final source = ref.read(walletPirConfigSourceProvider);
+    final cached = source == null
+        ? null
+        : await _store.readCached(_network, source);
+    if (generation != _lifecycleGeneration) {
+      return WalletPirServerState(source: source);
+    }
+    var initial = _loadCached(source, cached);
     await _commit(() async {
       if (generation != _lifecycleGeneration) return;
-      await _applier(initial.selectedBaseUrl);
+      initial = await _resolve(
+        initial,
+        cached ?? const WalletPirCachedConfig(),
+        startup: true,
+      );
     });
     if (generation == _lifecycleGeneration && initial.source != null) {
-      _startAutomaticRefresh();
-      scheduleMicrotask(() => unawaited(refreshAutomatically()));
+      scheduleMicrotask(() {
+        if (generation == _lifecycleGeneration) _resume();
+      });
     }
     return initial;
   }
 
-  void _startAutomaticRefresh() {
-    if (ref.read(walletPirConfigSourceProvider) == null) return;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
-    _refreshTimer?.cancel();
-    _refreshTimer = Timer.periodic(
+  void _resume() {
+    if (_paused ||
+        ref.read(walletPirConfigSourceProvider) == null ||
+        ref.read(walletPirRouteProvider) == null) {
+      return;
+    }
+    _refreshTimer ??= Timer.periodic(
       kWalletPirConfigRefreshInterval,
       (_) => unawaited(refreshAutomatically()),
     );
+    _healthTimer ??= Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(refreshHealth()),
+    );
+    unawaited(refreshHealth());
+    unawaited(refreshAutomatically());
+  }
+
+  /// Poll only local, generation-scoped failure counters between preflights.
+  Future<void> refreshHealth() async {
+    if (_polling ||
+        _paused ||
+        state.value == null ||
+        ref.read(walletPirRouteProvider) == null) {
+      return;
+    }
+    _polling = true;
+    final generation = _lifecycleGeneration;
+    try {
+      await _commit(() async {
+        if (generation != _lifecycleGeneration ||
+            _paused ||
+            ref.read(walletPirRouteProvider) == null) {
+          return;
+        }
+        final current = state.value;
+        final source = current?.source;
+        if (current == null || source == null) return;
+        final active = current.activeBaseUrl;
+        final failures = active == null
+            ? noPirFailures
+            : ref.read(walletPirFailuresProvider)(active);
+        if (_selection?.due == false && failures == noPirFailures) return;
+        final cached = await _store.readCached(_network, source);
+        if (generation != _lifecycleGeneration) return;
+        final result = await _resolve(
+          current,
+          cached ?? const WalletPirCachedConfig(),
+          failures: failures,
+        );
+        if (generation == _lifecycleGeneration) {
+          state = AsyncData(
+            result.copyWith(refreshing: state.value?.refreshing),
+          );
+        }
+      });
+    } catch (_) {
+      _cancelSelection(); // Retry cleanup on the next tick.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<WalletPirServerState> _resolve(
+    WalletPirServerState next,
+    WalletPirCachedConfig cached, {
+    bool save = false,
+    bool explicit = false,
+    bool startup = false,
+    PirFailures failures = noPirFailures,
+  }) async {
+    final source = next.source;
+    final before = state.value;
+    if (source == null) {
+      await _applier(null);
+      return next;
+    }
+    final route = ref.read(walletPirRouteProvider);
+    if (_paused || route == null) {
+      if (explicit) {
+        throw const WalletPirPreflightException(
+          WalletPirPingStatus.unavailable,
+        );
+      }
+      return before ?? next;
+    }
+    final changed =
+        explicit ||
+        startup ||
+        !listEquals(before?.offered, next.offered) ||
+        before?.primary != next.primary ||
+        before?.automatic != next.automatic;
+    if (changed) _cancelSelection();
+    final selector = _selection ??= WalletPirSelection(
+      probe: ref.read(walletPirServerProbeProvider),
+      clock: ref.read(walletPirClockProvider),
+      tor: route,
+      installed: _installed,
+    );
+    final previous = next.activeBaseUrl;
+    var active = previous;
+    if (selector.due || failures != noPirFailures) {
+      _checkingAutomatically = !explicit && !startup;
+      try {
+        active = await selector.choose(
+          offered: next.offered,
+          active: explicit ? null : previous,
+          primary: next.primary,
+          automatic: next.automatic,
+          custom: next.customServer != null,
+          hint: !explicit && !next.checked ? cached.lastGoodBaseUrl : null,
+          idle: ref.read(walletPirIdleProvider),
+          failures: failures,
+        );
+      } finally {
+        _checkingAutomatically = false;
+      }
+      if (selector.cancelled) {
+        if (explicit) {
+          throw const WalletPirPreflightException(
+            WalletPirPingStatus.unavailable,
+          );
+        }
+        return before ?? next;
+      }
+      if (explicit && next.customServer != null && active == null) {
+        final status = selector.samples[next.primary]?.status;
+        _cancelSelection();
+        throw WalletPirPreflightException(
+          status ?? WalletPirPingStatus.unavailable,
+        );
+      }
+    }
+    final hint = next.automatic ? active : null;
+    final generation = _lifecycleGeneration;
+    if (explicit || save || (hint != null && cached.lastGoodBaseUrl != hint)) {
+      try {
+        await _store.writeCached(
+          _network,
+          source,
+          cached.copyWith(lastGoodBaseUrl: hint),
+        );
+      } catch (_) {
+        // A hint is only an optimization. Losing that write must never
+        // prevent switching away from an incompatible server.
+        if (explicit || save) {
+          _cancelSelection();
+          rethrow;
+        }
+      }
+    }
+    final samples = Map<String, WalletPirPingSample>.unmodifiable(
+      selector.samples,
+    );
+    try {
+      if (selector.cancelled) {
+        throw const WalletPirPreflightException(
+          WalletPirPingStatus.unavailable,
+        );
+      }
+      await _applier(active, cancelled: () => selector.cancelled);
+    } catch (_) {
+      // The preference is already durable. Rust may have cleared the old base
+      // before cleanup failed. Retry from the committed preference, especially
+      // when it is Custom, even if the next list fetch fails.
+      _cancelSelection();
+      final pending = next.copyWith(samples: samples);
+      if (startup) return pending;
+      if (generation == _lifecycleGeneration) {
+        state = AsyncData(
+          pending.copyWith(refreshing: state.value?.refreshing),
+        );
+      }
+      rethrow;
+    }
+    if (previous != active) {
+      _installed = active == null ? null : selector.clock();
+      selector.applied();
+    }
+    return next.copyWith(activeBaseUrl: active, samples: samples);
   }
 
   /// Automatic triggers keep the active fetch running instead of repeatedly
   /// superseding it while a slow mirror is still responding.
   Future<void> refreshAutomatically() async {
-    if (state.value?.refreshing ?? true) return;
+    if (_paused ||
+        (state.value?.refreshing ?? true) ||
+        ref.read(walletPirRouteProvider) == null) {
+      return;
+    }
     await refresh();
   }
 
@@ -345,6 +664,7 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     state = AsyncData(current.copyWith(refreshing: true));
     try {
       final fetchedWith = await _store.readCached(_network, source);
+      if (!live()) return;
       final fetched = await fetchWalletPirConfig(
         fetcher: ref.read(walletPirConfigFetcherProvider),
         resolver: _resolver,
@@ -366,26 +686,25 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
                 snapshotJson: fetched.snapshotJson,
                 savedSelectionJson: cached?.selectionJson,
               );
-        // From here the commit completes: the write, the apply and the state
-        // stay consistent, and any newer commit runs after this one.
-        await _store.writeCached(
-          _network,
-          source,
-          (cached ?? const WalletPirCachedConfig()).copyWith(
-            snapshotJson: view.snapshotJson,
-            // A removed selection stays saved, so a restart asks again.
-            selectionJson: view.selectionJson,
-          ),
+        final previous = cached ?? const WalletPirCachedConfig();
+        final updated = previous.copyWith(
+          automatic: previous.useAutomatic,
+          snapshotJson: view.snapshotJson,
+          // A removed preference stays saved for recovery.
+          selectionJson: view.selectionJson,
         );
         final next = (state.value ?? current).copyWith(
+          automatic: updated.useAutomatic,
           config: view,
-          customServer: _validateSavedCustomServer(cached?.customBaseUrl),
-          clearCustomServer: cached?.customBaseUrl == null,
-          refreshing: false,
-          clearRefreshError: true,
+          customServer: _validateSavedCustomServer(updated.customBaseUrl),
+          clearCustomServer: updated.customBaseUrl == null,
         );
-        await _applier(next.selectedBaseUrl);
-        state = AsyncData(next);
+        final applied = await _resolve(next, updated, save: true);
+        if (lifecycleGeneration == _lifecycleGeneration) {
+          state = AsyncData(
+            applied.copyWith(refreshing: !live(), clearRefreshError: true),
+          );
+        }
       });
     } catch (error) {
       if (!live()) return;
@@ -398,55 +717,14 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     }
   }
 
-  /// The user's explicit choice of an offered server.
-  Future<void> selectServer(String baseUrl) {
-    final generation = _lifecycleGeneration;
-    return _commit(() async {
-      if (generation != _lifecycleGeneration) return;
-      // Read at commit time, so a choice is made against the latest accepted
-      // config, never one a refresh has since replaced.
-      final current = state.value;
-      final source = current?.source;
-      final config = current?.config;
-      if (current == null || source == null || config == null) return;
-      final selectionJson = _resolver.select(
-        source: source,
-        network: _network,
-        snapshotJson: config.snapshotJson,
-        baseUrl: baseUrl,
-      );
-      final view = _resolver.revalidate(
-        source: source,
-        network: _network,
-        snapshotJson: config.snapshotJson,
-        savedSelectionJson: selectionJson,
-      );
-      final cached = await _store.readCached(_network, source);
-      if (generation != _lifecycleGeneration) return;
-      await _store.writeCached(
-        _network,
-        source,
-        (cached ?? const WalletPirCachedConfig()).copyWith(
-          snapshotJson: config.snapshotJson,
-          selectionJson: selectionJson,
-          clearCustomServer: true,
-        ),
-      );
-      if (generation != _lifecycleGeneration) return;
-      await _applier(view.selectedBaseUrl);
-      if (generation != _lifecycleGeneration) return;
-      state = AsyncData(
-        (state.value ?? current).copyWith(
-          config: view,
-          clearCustomServer: true,
-        ),
-      );
-    });
-  }
+  Future<void> selectServer(String baseUrl) => _select(preset: baseUrl);
+  Future<void> selectAutomatic() => _select();
+  Future<void> selectCustomServer(String input) => _select(custom: input);
 
-  /// Uses an explicit custom base, separate from the published list. The
-  /// serialized commit queue also orders this choice against refreshes.
-  Future<void> selectCustomServer(String input) {
+  /// Serialize explicit choices with refreshes. Only a user action changes
+  /// the mode. Temporary replacements never rewrite the saved preference.
+  Future<void> _select({String? preset, String? custom}) {
+    if (_checkingAutomatically) _cancelSelection();
     final generation = _lifecycleGeneration;
     return _commit(() async {
       if (generation != _lifecycleGeneration) return;
@@ -457,24 +735,51 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
           'Private queries are unavailable on this network.',
         );
       }
-      final baseUrl = _resolver.normalizeCustomServer(input);
+      final normalized = custom == null
+          ? null
+          : _resolver.normalizeCustomServer(custom);
+      var view = current.config;
+      if (preset != null) {
+        if (view == null) {
+          throw const WalletPirConfigException('Missing server list.');
+        }
+        final selection = _resolver.select(
+          source: source,
+          network: _network,
+          snapshotJson: view.snapshotJson,
+          baseUrl: preset,
+        );
+        view = _resolver.revalidate(
+          source: source,
+          network: _network,
+          snapshotJson: view.snapshotJson,
+          savedSelectionJson: selection,
+        );
+      }
       final cached = await _store.readCached(_network, source);
       if (generation != _lifecycleGeneration) return;
-      await _store.writeCached(
-        _network,
-        source,
-        (cached ?? const WalletPirCachedConfig()).copyWith(
-          customBaseUrl: baseUrl,
-        ),
+      final automatic = preset == null && custom == null;
+      final updated = (cached ?? const WalletPirCachedConfig()).copyWith(
+        snapshotJson: view?.snapshotJson,
+        selectionJson: view?.selectionJson,
+        automatic: automatic,
+        customBaseUrl: normalized,
+        clearCustomServer: normalized == null,
       );
-      if (generation != _lifecycleGeneration) return;
-      await _applier(baseUrl);
-      if (generation != _lifecycleGeneration) return;
-      state = AsyncData(
-        (state.value ?? current).copyWith(
-          customServer: WalletPirCustomServer(baseUrl),
-        ),
+      final next = current.copyWith(
+        config: view,
+        automatic: automatic,
+        customServer: normalized == null
+            ? null
+            : WalletPirCustomServer(normalized),
+        clearCustomServer: normalized == null,
       );
+      final applied = await _resolve(next, updated, explicit: true);
+      if (generation == _lifecycleGeneration) {
+        state = AsyncData(
+          applied.copyWith(refreshing: state.value?.refreshing),
+        );
+      }
     });
   }
 
@@ -491,12 +796,14 @@ class WalletPirServerNotifier extends AsyncNotifier<WalletPirServerState> {
     }
   }
 
-  Future<WalletPirServerState> _loadCached() async {
-    final source = ref.read(walletPirConfigSourceProvider);
+  WalletPirServerState _loadCached(
+    String? source,
+    WalletPirCachedConfig? cached,
+  ) {
     final base = WalletPirServerState(source: source);
     if (source == null) return base;
-    final cached = await _store.readCached(_network, source);
     final withCustom = base.copyWith(
+      automatic: cached?.useAutomatic ?? true,
       customServer: _validateSavedCustomServer(cached?.customBaseUrl),
     );
     final snapshot = cached?.snapshotJson;
