@@ -21,6 +21,28 @@ String normalizeWalletPirServerBase({required String baseUrl}) => RustLib
 String walletPirServerPingUrl({required String baseUrl}) => RustLib.instance.api
     .crateApiPirConfigWalletPirServerPingUrl(baseUrl: baseUrl);
 
+/// A bounded, public document for each client, in inspection argument order.
+List<String> walletPirProbeUrls({required String baseUrl}) =>
+    RustLib.instance.api.crateApiPirConfigWalletPirProbeUrls(baseUrl: baseUrl);
+
+/// Validate with the same pinned Rust libraries that will make the queries.
+Future<ApiPirInspection> inspectWalletPirServer({
+  required List<int> transparent,
+  required List<int> enhance,
+  required List<int> status,
+  required List<int> receiver,
+}) => RustLib.instance.api.crateApiPirConfigInspectWalletPirServer(
+  transparent: transparent,
+  enhance: enhance,
+  status: status,
+  receiver: receiver,
+);
+
+ApiPirFailures takeWalletPirFailures({required String baseUrl}) => RustLib
+    .instance
+    .api
+    .crateApiPirConfigTakeWalletPirFailures(baseUrl: baseUrl);
+
 /// Verifies the static document and returns the mirrors to fetch.
 ApiWalletPirStaticConfig resolveWalletPirStaticConfig({
   required String source,
@@ -95,6 +117,57 @@ String? selectedWalletPirServer() =>
 /// step and forgets the old server's history (see `swap_private::adopt_server`).
 Future<bool> applyWalletPirServer({String? baseUrl}) => RustLib.instance.api
     .crateApiPirConfigApplyWalletPirServer(baseUrl: baseUrl);
+
+enum ApiPirCompatibility { compatible, incompatible, stale, invalid }
+
+class ApiPirFailures {
+  final int count;
+  final bool incompatible;
+
+  const ApiPirFailures({required this.count, required this.incompatible});
+
+  @override
+  int get hashCode => count.hashCode ^ incompatible.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirFailures &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          incompatible == other.incompatible;
+}
+
+class ApiPirInspection {
+  final ApiPirCompatibility compatibility;
+  final int enhanceHeight;
+  final int statusHeight;
+  final int receiverHeight;
+
+  const ApiPirInspection({
+    required this.compatibility,
+    required this.enhanceHeight,
+    required this.statusHeight,
+    required this.receiverHeight,
+  });
+
+  @override
+  int get hashCode =>
+      compatibility.hashCode ^
+      enhanceHeight.hashCode ^
+      statusHeight.hashCode ^
+      receiverHeight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiPirInspection &&
+          runtimeType == other.runtimeType &&
+          compatibility == other.compatibility &&
+          enhanceHeight == other.enhanceHeight &&
+          statusHeight == other.statusHeight &&
+          receiverHeight == other.receiverHeight;
+}
 
 /// An accepted config and what it means for the saved selection.
 class ApiWalletPirConfig {

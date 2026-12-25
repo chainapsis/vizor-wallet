@@ -188,6 +188,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirCacheWarmupResult dco_decode_api_pir_cache_warmup_result(dynamic raw);
 
   @protected
+  ApiPirCompatibility dco_decode_api_pir_compatibility(dynamic raw);
+
+  @protected
+  ApiPirFailures dco_decode_api_pir_failures(dynamic raw);
+
+  @protected
+  ApiPirInspection dco_decode_api_pir_inspection(dynamic raw);
+
+  @protected
   ApiPirSnapshotResolution dco_decode_api_pir_snapshot_resolution(dynamic raw);
 
   @protected
@@ -1838,6 +1847,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirCacheWarmupResult sse_decode_api_pir_cache_warmup_result(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ApiPirCompatibility sse_decode_api_pir_compatibility(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPirFailures sse_decode_api_pir_failures(SseDeserializer deserializer);
+
+  @protected
+  ApiPirInspection sse_decode_api_pir_inspection(SseDeserializer deserializer);
 
   @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
@@ -3963,6 +3983,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_api_pir_cache_warmup_result(
     ApiPirCacheWarmupResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_compatibility(
+    ApiPirCompatibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_failures(
+    ApiPirFailures self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_inspection(
+    ApiPirInspection self,
     SseSerializer serializer,
   );
 

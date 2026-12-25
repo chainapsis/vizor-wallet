@@ -210,6 +210,7 @@ impl RecoverySource for TransparentPirSource {
         let mut parked = self.parked.lock().await;
         let held = parked.remove(&account);
         let cancel = Arc::new(AtomicBool::new(false));
+        let scope = crate::wallet::pir_config::health::Scope::capture(&origin);
         let pass = Pass {
             db_path: self.db_path.clone(),
             network: self.network,
@@ -247,11 +248,20 @@ impl RecoverySource for TransparentPirSource {
         // A pass that raced cancellation is discarded whole. Revisions it
         // marked exported stay marked, as after a crash before applying.
         let cancelled = cancel.load(Ordering::SeqCst) || should_exit();
+        let failure = |error| {
+            let kind = fail(error);
+            if kind == SourceError::IncompatibleServer {
+                if let Some(scope) = scope {
+                    scope.report(true);
+                }
+            }
+            kind
+        };
         let Some(mut held) = held else {
             return Err(if cancelled {
                 SourceError::Cancelled
             } else {
-                fail(result.err())
+                failure(result.err())
             });
         };
         let answer = if cancelled {
@@ -273,7 +283,7 @@ impl RecoverySource for TransparentPirSource {
                     );
                     Ok(report)
                 }
-                Err(failure) => Err(fail(Some(failure))),
+                Err(error) => Err(failure(Some(error))),
             }
         };
         parked.insert(account, held);

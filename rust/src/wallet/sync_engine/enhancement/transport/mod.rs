@@ -85,6 +85,16 @@ pub(in crate::wallet::sync_engine) enum RoutedHttpError {
 }
 
 impl RoutedHttpError {
+    fn is_server_outage(&self) -> bool {
+        match self {
+            Self::HttpStatus(500..=599) => true,
+            Self::Failed(SyncError::Network(message)) => {
+                !message.contains("network privacy blocked") && !message.contains("route changed")
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a private service refused the client's session as superseded (HTTP 409
     /// or 410), which a fresh session repairs.
     pub(in crate::wallet::sync_engine) fn is_session_conflict(&self) -> bool {
@@ -161,17 +171,54 @@ async fn routed_request(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
 ) -> Result<transport::ResponseBody, RoutedHttpError> {
-    receive_response(
-        routed_response(method, url, body, should_exit, direct, HTTP_TIMEOUT),
+    let scope = crate::wallet::pir_config::health::Scope::capture(url);
+    let result = receive_response(
+        request_headers(method, url, body, should_exit, direct, HTTP_TIMEOUT),
         collector,
         should_exit,
     )
-    .await
+    .await;
+    report_failure(scope, &result, should_exit);
+    result
+}
+
+// Account once per complete request, including a stalled body or total
+// deadline. Session conflicts and local cancellation have separate policies.
+fn report_failure<T>(
+    scope: Option<crate::wallet::pir_config::health::Scope>,
+    result: &Result<T, RoutedHttpError>,
+    should_exit: &impl Fn() -> bool,
+) {
+    if let (Some(scope), Err(error)) = (scope, result) {
+        if error.is_server_outage() && !should_exit() {
+            scope.report(false);
+        }
+    }
 }
 
 /// Sends one request over the wallet's route and returns its response headers. Once
 /// any Tor client is ready, the headers must arrive within `idle`.
 async fn routed_response(
+    method: Method,
+    url: &str,
+    body: Vec<u8>,
+    should_exit: &impl Fn() -> bool,
+    direct: &DirectHttpsClient,
+    idle: Duration,
+) -> Result<http::Response<Incoming>, RoutedHttpError> {
+    let scope = crate::wallet::pir_config::health::Scope::capture(url);
+    let result = request_headers(method, url, body, should_exit, direct, idle).await;
+    // Status and Transparent decode HTTP status codes themselves.
+    report_failure(scope, &result, should_exit);
+    if let (Some(scope), Ok(response)) = (scope, &result) {
+        if response.status().is_server_error() && !should_exit() {
+            scope.report(false);
+        }
+    }
+    result
+}
+
+async fn request_headers(
     method: Method,
     url: &str,
     body: Vec<u8>,
@@ -380,14 +427,17 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
         idle: Duration,
         total: Duration,
     ) -> Result<Vec<u8>, RoutedHttpError> {
-        receive_bytes(
-            routed_response(method, url, body, self.should_exit, &self.direct, idle),
+        let scope = crate::wallet::pir_config::health::Scope::capture(url);
+        let result = receive_bytes(
+            request_headers(method, url, body, self.should_exit, &self.direct, idle),
             limit,
             idle,
             total,
             self.should_exit,
         )
-        .await
+        .await;
+        report_failure(scope, &result, self.should_exit);
+        result
     }
 }
 
@@ -450,6 +500,27 @@ where
 #[cfg(test)]
 mod byte_tests {
     use super::*;
+
+    #[test]
+    fn only_service_failures_count_for_server_selection() {
+        use RoutedHttpError::*;
+        assert!(Failed(SyncError::net("Private-service request timed out")).is_server_outage());
+        assert!(HttpStatus(503).is_server_outage());
+        for error in [
+            Cancelled,
+            HttpStatus(409),
+            HttpStatus(410),
+            Failed(SyncError::net(
+                "Tor route changed before private-service request",
+            )),
+            Failed(SyncError::net(
+                "network privacy blocked private-service request",
+            )),
+        ] {
+            assert!(!error.is_server_outage());
+        }
+    }
+
     #[tokio::test]
     async fn body_limits_and_http_status_survive_collection() {
         let response = || http::Response::new(Full::new(Bytes::from_static(b"1234")));

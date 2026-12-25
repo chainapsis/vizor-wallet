@@ -91,6 +91,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
         } else {
             None
         };
+        let scope = crate::wallet::pir_config::health::Scope::capture(url);
         let request = async {
             let response = routed_response(
                 method,
@@ -111,7 +112,15 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 _ => {}
             }
 
-            let bytes = read_status_body(response.into_body(), max_bytes).await?;
+            let bytes = read_status_body(response.into_body(), max_bytes)
+                .await
+                .inspect_err(|_| {
+                    if let Some(scope) = scope {
+                        if !(self.route.should_exit)() {
+                            scope.report(false);
+                        }
+                    }
+                })?;
             if let Some(header) = query_header {
                 if !query_reply_matches(&header, &bytes, max_bytes) {
                     return Err(Error::Unavailable);
@@ -127,7 +136,12 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 Err(Error::Cancelled)
             },
             result = tokio::time::timeout(STATUS_REQUEST_TIMEOUT, request) => {
-                result.map_err(|_| Error::Timeout)?
+                result.map_err(|_| {
+                    if let Some(scope)=scope {
+                        if !(self.route.should_exit)() {scope.report(false);}
+                    }
+                    Error::Timeout
+                })?
             }
         }
     }

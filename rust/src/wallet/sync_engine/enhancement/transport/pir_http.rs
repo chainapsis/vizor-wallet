@@ -131,6 +131,7 @@ impl<'a> RoutedExchange<'a> {
             .as_ref()
             .and_then(|observer| observer.observe(&method, &request.path, &request.body));
         let url = format!("{}{}", self.origin, request.path);
+        let scope = crate::wallet::pir_config::health::Scope::capture(&url);
         let exchange = async {
             #[cfg(test)]
             if let Some(response) = answer {
@@ -152,7 +153,13 @@ impl<'a> RoutedExchange<'a> {
                     HttpFailure::Unreachable
                 }
             })?;
-            read(response, request).await
+            read(response, request).await.inspect_err(|error| {
+                if let Some(scope) = scope {
+                    if matches!(error, HttpFailure::Unreachable) && !should_exit() {
+                        scope.report(false);
+                    }
+                }
+            })
         };
         let received = tokio::select! {
             biased;
@@ -165,6 +172,11 @@ impl<'a> RoutedExchange<'a> {
         // raced it.
         if should_exit() {
             return Err(HttpFailure::Cancelled);
+        }
+        if matches!(received, Err(HttpFailure::Timeout)) {
+            if let Some(scope) = scope {
+                scope.report(false);
+            }
         }
         received
     }

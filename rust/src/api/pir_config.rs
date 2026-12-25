@@ -38,6 +38,82 @@ pub fn wallet_pir_server_ping_url(base_url: String) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
+/// A bounded, public document for each client, in inspection argument order.
+#[flutter_rust_bridge::frb(sync)]
+pub fn wallet_pir_probe_urls(base_url: String) -> Result<Vec<String>, String> {
+    use zakura_pir_protocol::endpoint::PirProduct::*;
+    let base = ServerBase::parse(&base_url).map_err(|error| error.to_string())?;
+    [
+        (Transparent, "/shards/init"),
+        (Enhance, "/init"),
+        (Status, "/init"),
+        (Receiver, "/inventory"),
+    ]
+    .into_iter()
+    .map(|(product, path)| {
+        base.endpoint()
+            .product_url(product, path)
+            .map_err(|e| e.to_string())
+    })
+    .collect()
+}
+
+pub enum ApiPirCompatibility {
+    Compatible,
+    Incompatible,
+    Stale,
+    Invalid,
+}
+
+pub struct ApiPirInspection {
+    pub compatibility: ApiPirCompatibility,
+    pub enhance_height: u32,
+    pub status_height: u32,
+    pub receiver_height: u32,
+}
+
+/// Validate with the same pinned Rust libraries that will make the queries.
+pub fn inspect_wallet_pir_server(
+    transparent: Vec<u8>,
+    enhance: Vec<u8>,
+    status: Vec<u8>,
+    receiver: Vec<u8>,
+) -> ApiPirInspection {
+    use crate::wallet::pir_config::health::{inspect, Rejection};
+    use ApiPirCompatibility::*;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let (compatibility, (enhance_height, status_height, receiver_height)) =
+        match inspect(&transparent, &enhance, &status, &receiver, now) {
+            Ok(heights) => (Compatible, heights),
+            Err(Rejection::Incompatible) => (Incompatible, (0, 0, 0)),
+            Err(Rejection::Stale) => (Stale, (0, 0, 0)),
+            Err(Rejection::Invalid) => (Invalid, (0, 0, 0)),
+        };
+    ApiPirInspection {
+        compatibility,
+        enhance_height,
+        status_height,
+        receiver_height,
+    }
+}
+
+pub struct ApiPirFailures {
+    pub count: u8,
+    pub incompatible: bool,
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn take_wallet_pir_failures(base_url: String) -> ApiPirFailures {
+    let (count, incompatible) = crate::wallet::pir_config::health::take_failures(&base_url);
+    ApiPirFailures {
+        count,
+        incompatible,
+    }
+}
+
 /// A static document the profile accepted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiWalletPirStaticConfig {
