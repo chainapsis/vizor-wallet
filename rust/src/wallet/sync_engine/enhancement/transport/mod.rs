@@ -73,6 +73,7 @@ use zcash_client_backend::tor::{http::Retry, Error as TorError};
 
 use super::super::{lwd::DirectRouteConnector, SyncError};
 use crate::network_privacy::{tor_stream_open_recovery, TOR_STREAM_OPEN_RECOVERY_RETRIES};
+use crate::wallet::pir_config::health::{Outcome, Scope};
 
 pub(super) const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 type DirectHttpsClient = Client<hyper_rustls::HttpsConnector<DirectRouteConnector>, Full<Bytes>>;
@@ -85,8 +86,7 @@ pub(in crate::wallet::sync_engine) enum RoutedHttpError {
 }
 
 impl RoutedHttpError {
-    fn outcome(&self) -> Option<crate::wallet::pir_config::health::Outcome> {
-        use crate::wallet::pir_config::health::Outcome;
+    fn outcome(&self) -> Option<Outcome> {
         match self {
             Self::HttpStatus(409 | 410) | Self::Cancelled => None,
             e if e.is_server_outage() => Some(Outcome::Outage),
@@ -182,12 +182,20 @@ async fn routed_request(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
 ) -> Result<transport::ResponseBody, RoutedHttpError> {
-    let scope = crate::wallet::pir_config::health::Scope::capture(url);
+    let mut health = RequestHealth::new(url);
     let request_guard = crate::wallet::pir_config::health::admit(url)
         .await
         .ok_or(RoutedHttpError::Cancelled)?;
     let result = receive_response(
-        request_headers(method, url, body, should_exit, direct, HTTP_TIMEOUT),
+        request_headers(
+            method,
+            url,
+            body,
+            should_exit,
+            direct,
+            HTTP_TIMEOUT,
+            &mut health,
+        ),
         collector,
         should_exit,
     )
@@ -195,21 +203,41 @@ async fn routed_request(
     if !request_guard.current() {
         return Err(RoutedHttpError::Cancelled);
     }
-    report_failure(scope, &result, should_exit);
+    health.report_failure(&result, should_exit);
     result
 }
 
-// Account once per complete request, including a stalled body or total
-// deadline. Session conflicts and local cancellation have separate policies.
-fn report_failure<T>(
-    scope: Option<crate::wallet::pir_config::health::Scope>,
-    result: &Result<T, RoutedHttpError>,
-    should_exit: &impl Fn() -> bool,
-) {
-    if let (Some(scope), Err(error)) = (scope, result) {
-        if let Some(outcome) = error.outcome() {
-            if !should_exit() {
-                scope.report(outcome);
+/// Capture the route generation before waiting. The total deadline includes
+/// local Tor bootstrap, but only failures after dispatch count against a server.
+struct RequestHealth {
+    scope: Option<Scope>,
+    dispatched: bool,
+}
+
+impl RequestHealth {
+    fn new(url: &str) -> Self {
+        Self {
+            scope: Scope::capture(url),
+            dispatched: false,
+        }
+    }
+
+    fn report(&self, outcome: Outcome) {
+        if let Some(scope) = self.scope.filter(|_| self.dispatched) {
+            scope.report(outcome);
+        }
+    }
+
+    fn report_failure<T>(
+        &self,
+        result: &Result<T, RoutedHttpError>,
+        should_exit: &impl Fn() -> bool,
+    ) {
+        if let Err(error) = result {
+            if let Some(outcome) = error.outcome() {
+                if !should_exit() {
+                    self.report(outcome);
+                }
             }
         }
     }
@@ -224,15 +252,15 @@ async fn routed_response(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
     idle: Duration,
+    health: &mut RequestHealth,
 ) -> Result<http::Response<Incoming>, RoutedHttpError> {
-    let scope = crate::wallet::pir_config::health::Scope::capture(url);
-    let result = request_headers(method, url, body, should_exit, direct, idle).await;
+    let result = request_headers(method, url, body, should_exit, direct, idle, health).await;
     // Status and Transparent decode HTTP status codes themselves.
-    report_failure(scope, &result, should_exit);
-    if let (Some(scope), Ok(response)) = (scope, &result) {
+    health.report_failure(&result, should_exit);
+    if let Ok(response) = &result {
         if let Some(outcome) = RoutedHttpError::HttpStatus(response.status().as_u16()).outcome() {
             if !should_exit() {
-                scope.report(outcome);
+                health.report(outcome);
             }
         }
     }
@@ -246,6 +274,7 @@ async fn request_headers(
     should_exit: &impl Fn() -> bool,
     direct: &DirectHttpsClient,
     idle: Duration,
+    health: &mut RequestHealth,
 ) -> Result<http::Response<Incoming>, RoutedHttpError> {
     if should_exit() {
         return Err(RoutedHttpError::Cancelled);
@@ -268,6 +297,7 @@ async fn request_headers(
                     "Tor route changed before private-service request",
                 ))
             })?;
+        health.dispatched = true;
         return Ok(
             stall_bound(idle, tor_response(&client, method, uri, body, should_exit)).await??,
         );
@@ -279,6 +309,7 @@ async fn request_headers(
         .header(http::header::CONTENT_TYPE, "application/octet-stream")
         .body(Full::new(Bytes::from(body)))
         .map_err(|error| SyncError::parse(format!("build private-service request: {error}")))?;
+    health.dispatched = true;
     let response = stall_bound(idle, direct.request(request))
         .await?
         .map_err(|error| {
@@ -448,12 +479,20 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
         idle: Duration,
         total: Duration,
     ) -> Result<Vec<u8>, RoutedHttpError> {
-        let scope = crate::wallet::pir_config::health::Scope::capture(url);
+        let mut health = RequestHealth::new(url);
         let request_guard = crate::wallet::pir_config::health::admit(url)
             .await
             .ok_or(RoutedHttpError::Cancelled)?;
         let result = receive_bytes(
-            request_headers(method, url, body, self.should_exit, &self.direct, idle),
+            request_headers(
+                method,
+                url,
+                body,
+                self.should_exit,
+                &self.direct,
+                idle,
+                &mut health,
+            ),
             limit,
             idle,
             total,
@@ -463,7 +502,7 @@ impl<F: Fn() -> bool> RoutedTransport<'_, F> {
         if !request_guard.current() {
             return Err(RoutedHttpError::Cancelled);
         }
-        report_failure(scope, &result, self.should_exit);
+        health.report_failure(&result, self.should_exit);
         result
     }
 }

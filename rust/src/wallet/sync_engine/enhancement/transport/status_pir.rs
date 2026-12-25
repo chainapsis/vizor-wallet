@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use super::{routed_response, RoutedTransport, HTTP_TIMEOUT};
+use super::{routed_response, Outcome, RequestHealth, RoutedTransport, HTTP_TIMEOUT};
 
 const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -98,7 +98,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
         } else {
             None
         };
-        let scope = crate::wallet::pir_config::health::Scope::capture(url);
+        let mut health = RequestHealth::new(url);
         let request = async {
             let response = routed_response(
                 method,
@@ -107,6 +107,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 self.route.should_exit,
                 &self.route.direct,
                 HTTP_TIMEOUT,
+                &mut health,
             )
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -122,18 +123,14 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
             let bytes = read_status_body(response.into_body(), max_bytes)
                 .await
                 .inspect_err(|_| {
-                    if let Some(scope) = scope {
-                        if !(self.route.should_exit)() {
-                            scope.report(crate::wallet::pir_config::health::Outcome::Outage);
-                        }
+                    if !self.cancelled() {
+                        health.report(Outcome::Outage);
                     }
                 })?;
             if let Some(header) = query_header {
                 if !query_reply_matches(&header, &bytes, max_bytes) {
                     if !self.cancelled() {
-                        if let Some(scope) = scope {
-                            scope.report(crate::wallet::pir_config::health::Outcome::Refused);
-                        }
+                        health.report(Outcome::Refused);
                     }
                     return Err(Error::Unavailable);
                 }
@@ -152,8 +149,8 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
             },
             result = tokio::time::timeout(STATUS_REQUEST_TIMEOUT, request) => {
                 result.map_err(|_| {
-                    if let Some(scope)=scope {
-                        if !(self.route.should_exit)() {scope.report(crate::wallet::pir_config::health::Outcome::Outage);}
+                    if !self.cancelled() {
+                        health.report(Outcome::Outage);
                     }
                     Error::Timeout
                 })?

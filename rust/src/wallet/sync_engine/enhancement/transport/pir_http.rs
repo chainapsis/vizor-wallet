@@ -28,7 +28,10 @@ use zakura_pir_client::transparent::{
     HttpExchange, HttpFailure, HttpMethod, HttpReply, HttpRequest,
 };
 
-use super::{routed_response, secure_endpoint_uri, RoutedHttpError, RoutedTransport, HTTP_TIMEOUT};
+use super::{
+    routed_response, secure_endpoint_uri, Outcome, RequestHealth, RoutedHttpError, RoutedTransport,
+    HTTP_TIMEOUT,
+};
 use crate::wallet::sync_engine::{watch_for_exit, SyncError};
 
 /// The `x-txid-map-sha256` header the txid display map carries.
@@ -131,7 +134,7 @@ impl<'a> RoutedExchange<'a> {
             .as_ref()
             .and_then(|observer| observer.observe(&method, &request.path, &request.body));
         let url = format!("{}{}", self.origin, request.path);
-        let scope = crate::wallet::pir_config::health::Scope::capture(&url);
+        let mut health = RequestHealth::new(&url);
         let request_guard = crate::wallet::pir_config::health::admit(&url)
             .await
             .ok_or(HttpFailure::Cancelled)?;
@@ -147,6 +150,7 @@ impl<'a> RoutedExchange<'a> {
                 should_exit,
                 &self.route.direct,
                 HTTP_TIMEOUT,
+                &mut health,
             )
             .await
             .map_err(|error| match error {
@@ -157,10 +161,8 @@ impl<'a> RoutedExchange<'a> {
                 }
             })?;
             read(response, request).await.inspect_err(|error| {
-                if let Some(scope) = scope {
-                    if matches!(error, HttpFailure::Unreachable) && !should_exit() {
-                        scope.report(crate::wallet::pir_config::health::Outcome::Outage);
-                    }
+                if matches!(error, HttpFailure::Unreachable) && !should_exit() {
+                    health.report(Outcome::Outage);
                 }
             })
         };
@@ -177,9 +179,7 @@ impl<'a> RoutedExchange<'a> {
             return Err(HttpFailure::Cancelled);
         }
         if matches!(received, Err(HttpFailure::Timeout)) {
-            if let Some(scope) = scope {
-                scope.report(crate::wallet::pir_config::health::Outcome::Outage);
-            }
+            health.report(Outcome::Outage);
         }
         received
     }
@@ -455,6 +455,72 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("https://{}", listener.local_addr().unwrap());
         (listener, origin)
+    }
+
+    // Isolate the process-wide PIR selection. Run the real transports against
+    // an unready Tor route, then a direct server that never replies.
+    #[tokio::test(start_paused = true)]
+    async fn only_dispatched_timeouts_count_as_server_outages() {
+        use crate::wallet::pir_config::{health, process_selection};
+        use zakura_pir_client::status::transport::Transport as _;
+        if crate::wallet::db::isolated_test(
+            module_path!(),
+            "only_dispatched_timeouts_count_as_server_outages",
+        ) {
+            return;
+        }
+        let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+        let (listener, origin) = listener();
+        let selection = process_selection();
+        selection.finish_switch(selection.begin_switch(Some(&origin)).unwrap().unwrap());
+        crate::network_privacy::begin_tor_enable();
+        let active = || false;
+        let exchange = RoutedExchange::transparent(&origin, &active, Handle::current()).unwrap();
+        let mut init = request(HttpMethod::Get, 0);
+        init.path = "/transparent/v1/shards/init".into();
+        init.body.clear();
+        assert!(matches!(
+            exchange.exchange(&init).await,
+            Err(HttpFailure::Timeout)
+        ));
+
+        let status = super::super::StatusPirTransport::new(&active);
+        assert!(matches!(
+            status.get(&format!("{origin}/status/v1/init"), LIMIT).await,
+            Err(zakura_pir_client::status::Error::Timeout)
+        ));
+        let route = RoutedTransport::new(&active);
+        let inventory = format!("{origin}/receiver/v1/inventory");
+        assert!(matches!(
+            route
+                .bytes(
+                    Method::GET,
+                    &inventory,
+                    vec![],
+                    LIMIT,
+                    HTTP_TIMEOUT,
+                    HTTP_TIMEOUT
+                )
+                .await,
+            Err(RoutedHttpError::Failed(SyncError::Network(_)))
+        ));
+        assert!(matches!(
+            zakura_pir_client::enhance::transport::PendingClient::fetch(&route, &origin).await,
+            Err(zakura_pir_client::enhance::ClientError::Transport(_))
+        ));
+        assert_eq!(health::peek(&origin).receipt, 0);
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+
+        crate::network_privacy::disable_tor();
+        assert!(matches!(
+            exchange.exchange(&init).await,
+            Err(HttpFailure::Timeout)
+        ));
+        assert!(health::peek(&origin).outage);
     }
 
     /// With Tor wanted but broken, a request fails closed: it is unreachable
