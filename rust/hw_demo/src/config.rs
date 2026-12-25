@@ -11,9 +11,10 @@ pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
 /// How many notes a payment's JoinSplit can spend, which is also how many it makes.
 pub const PAYMENT_SIZES: [usize; 2] = [2, 5];
-/// The most old notes one key switch takes, ten to a JoinSplit. A request with another
-/// JoinSplit is over the 32 KB a Keystone accepts, so more notes take another key switch.
-pub const KEY_SWITCH_NOTES: usize = 11 * KEY_SWITCH_INPUTS;
+/// The most old notes one key switch takes, ten to a JoinSplit. Nodes don't relay a
+/// transaction over 320,000 bytes. A third JoinSplit passes that once each new note
+/// carries a 1,600-byte payload, so more notes take another key switch.
+pub const KEY_SWITCH_NOTES: usize = 2 * KEY_SWITCH_INPUTS;
 
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;

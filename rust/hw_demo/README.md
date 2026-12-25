@@ -68,7 +68,7 @@ The log's timing summary gives the request's size, each proof, the node's checks
 
 The two together take 3.11 s.
 
-A Keystone request holds at most 32 KB, so one key switch moves up to 110 notes, in 11 JoinSplits and 232 QR frames. More notes take another key switch.
+One key switch moves at most 20 notes, and more take another. Nodes don't relay a transaction over 320,000 bytes, and 30 notes would take about 324 KB once each new note carries a 1,600-byte payload.
 
 ## JoinSplit sizes
 

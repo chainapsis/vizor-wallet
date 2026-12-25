@@ -1143,3 +1143,29 @@ fn millis(millis: u64) -> String {
         format!("{millis} ms")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key switch takes the 20 largest old notes and leaves the 21st for the next one.
+    #[test]
+    fn key_switch_takes_at_most_twenty_notes() {
+        let mut wallet = Phone::default();
+        wallet
+            .accept_export(&alice().profile().encode())
+            .expect("valid profile");
+        let address = wallet.old_address().unwrap();
+        let notes: Vec<_> = (1..=21)
+            .map(|value| new_note(address, value * FEE).unwrap())
+            .collect();
+        let mut chain = Chain::default();
+        chain.mint("Old notes", &notes);
+        wallet.scan(&chain);
+
+        let prepared = wallet.key_switch(&chain).unwrap();
+        assert_eq!(prepared.tx.joinsplits.len(), 2);
+        assert_eq!(prepared.inputs.len(), 20);
+        assert_eq!(phone::total(&prepared.inputs), (2..=21).sum::<u64>() * FEE);
+    }
+}
