@@ -89,5 +89,45 @@ class UpdateTests(unittest.TestCase):
         self.assertIn(digest.encode(), updater.DART.read_bytes())
 
 
+class ProposalTests(unittest.TestCase):
+    def test_retry_after_push_repairs_only_a_stale_review_body(self):
+        # The proposed files already match the remote branch. Disallow any
+        # other Git operation (especially another push) on both runs.
+        script = updater.ROOT / "scripts/update-wallet-pir-config-pr.sh"
+        digest = hashlib.sha256(updater.ASSET.read_bytes()).hexdigest()
+        retry = """
+        BRANCH=automation/wallet-pir-config
+        ASSET="$2"
+        CONFIG=config.dart
+        git() {
+          case "$1" in
+            diff) [[ "$3" == FETCH_HEAD ]] ;;
+            ls-remote) echo abc ;;
+            fetch) return 0 ;;
+            *) exit 2 ;;
+          esac
+        }
+        gh() {
+          case "$1 $2" in
+            "pr list") echo 42 ;;
+            "auth setup-git") return 0 ;;
+            "pr view") echo "$previous" ;;
+            "pr edit") echo "$5" ;;
+            *) exit 2 ;;
+          esac
+        }
+        previous="$3"
+        source "$1"
+        """
+        def run(previous):
+            return subprocess.check_output(
+                ["bash", "-c", retry, "test", script, updater.ASSET, previous], text=True
+            )
+
+        repaired = run("Previous digest")
+        self.assertIn(f"SHA-256 `{digest}`", repaired)
+        self.assertEqual(run(repaired), "")
+
+
 if __name__ == "__main__":
     unittest.main()
