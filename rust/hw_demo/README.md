@@ -35,7 +35,16 @@ The script makes a release build, signs it with your development profile for the
 
 The phone shows one panel at a time and moves to the Keystone's when a request is waiting. It stays awake while the demo is open. Its state is its own, so pair and switch on the phone before paying from it.
 
-The camera closes on the reply's last frame, and the Keystone panel shows what the wallet is doing until the node has checked the transaction. On an iPhone on 2026-12-24, the validity proofs of a 20 note key switch took 777 and 699 ms and a 2x2 payment's proof 694 ms. Compiling each statement, on first use only, took 3.7 s and 11.6 s.
+The camera closes on the reply's last frame, and the Keystone panel shows what the wallet is doing until the node has checked the transaction. On an iPhone (`iPhone19,4`) on 2026-12-25, built without `+sha3` like the real app, means of two to four proofs:
+
+| | Key switch of 20 notes | 2x2 payment | 5x5 payment |
+| --- | --- | --- | --- |
+| Proofs, all 6 cores | 1.10 s for two | 624 ms | 874 ms |
+| Proofs, 1 core | 2.06 s for two | 838 ms | 1.37 s |
+| Compiling the wallet's key, one run for 5x5 | 3.4 s | 5.4 s | 6.8 s |
+| Peak app memory | 1.4 GB | 1.4 to 1.5 GB | 1.7 to 2.0 GB |
+
+The wallet compiles a key when its last proof used another one. The peak covers everything up to sending, and the demo has no wallet database or sync running.
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frame it started on, the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, and frames read over frames shown is the share the camera caught.
 
@@ -112,14 +121,18 @@ Measured on a ForgeBox on 2026-12-23 with firmware `19bcbd604`, whose key record
 
 The prover used 25 KB of its 64 KB on-chip stack and witness synthesis 40 KB of its 256 KB PSRAM stack. PSRAM had 1.88 MB free at its lowest.
 
-Signing on 2026-12-24 with firmware `75c32c203` plus upstream's animated QR fix, for a key switch of 20 notes and a 2x2 payment. The iPhone app made every other proof, and the node accepted both transactions:
+A whole run on 2026-12-25 with firmware `85f9c42a9` and an iPhone, which made every other proof. The node accepted all three transactions:
 
-| Step | Key switch of 20 notes | 2x2 payment |
-| --- | --- | --- |
-| Check the request and sign it | 102.5 s, 92.8 s of it the authorization proof | 5.3 s |
-| Scan the reply | 76.9 s, 380 frames | 14.7 s, 74 frames |
+| | Key switch of 20 notes | 2x2 payment | 5x5 payment |
+| --- | --- | --- | --- |
+| Check the request and sign it | 101.4 s, 91.7 s of it the authorization proof | 5.3 s | 6.7 s |
+| Request shown to the reply's first frame, signing included | 153.7 s | 24.4 s | 41.3 s |
+| Scan the reply | 66.1 s, 329 frames | 12.0 s, 61 frames | 10.7 s, 54 frames |
+| Proofs by the phone | 1.14 s for two | 622 ms | 969 ms |
+| Button to accepted, without compiling | 221.2 s | 37.3 s | 53.3 s |
+| Peak app memory, camera included | 1.46 GB | 1.48 GB | 1.85 GB |
 
-The Keystone showed about 5 frames a second, and the phone read every one. Both scans started late and used `ur`'s decoder, so they read more than the 299 and 46 frames the replies need. With `src/fountain.rs`, replies of the same sizes took 63.5 s and 316 frames starting on frame 35, and 10.6 s and 54 frames starting on frame 28. The signing task had 12.6 KB of its 44 KB stack left.
+The Keystone showed about 5 frames a second, and the phone read all but 7 of 444. The scans started on frames 42, 11 and 12, and the replies need at least 297, 46 and 46. The signing task had 12.6 KB of its 44 KB stack left.
 
 ## Test
 
