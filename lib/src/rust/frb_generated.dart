@@ -233,6 +233,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
     Uint8List? signedPczt,
@@ -3028,6 +3029,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<Uint8List?> crateApiSyncBonsaiKeystoneSignRequest({
     required String dbPath,
+    required String lightwalletdUrl,
     required BigInt proposalId,
     required String sendFlowId,
     Uint8List? signedPczt,
@@ -3037,6 +3039,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(dbPath, serializer);
+          sse_encode_String(lightwalletdUrl, serializer);
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
           sse_encode_opt_list_prim_u_8_strict(signedPczt, serializer);
@@ -3049,10 +3052,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_api_wallet_error,
         ),
         constMeta: kCrateApiSyncBonsaiKeystoneSignRequestConstMeta,
-        argValues: [dbPath, proposalId, sendFlowId, signedPczt],
+        argValues: [
+          dbPath,
+          lightwalletdUrl,
+          proposalId,
+          sendFlowId,
+          signedPczt,
+        ],
         apiImpl: this,
       ),
     );
@@ -3061,7 +3070,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSyncBonsaiKeystoneSignRequestConstMeta =>
       const TaskConstMeta(
         debugName: "bonsai_keystone_sign_request",
-        argNames: ["dbPath", "proposalId", "sendFlowId", "signedPczt"],
+        argNames: [
+          "dbPath",
+          "lightwalletdUrl",
+          "proposalId",
+          "sendFlowId",
+          "signedPczt",
+        ],
       );
 
   @override

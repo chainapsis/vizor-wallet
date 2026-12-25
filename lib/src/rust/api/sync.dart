@@ -1689,13 +1689,16 @@ Future<void> bonsaiKeystoneProvision({
 /// when the proposal is an ordinary one, as every proposal is without `bonsai-hardware`.
 /// With `signed_pczt`, the payload Keystone signed first, returns instead the second
 /// payload of a payment to a TEX address, or `None` for any other payment.
+/// Checks the selected server's branch and expiry window before releasing the QR payload.
 Future<Uint8List?> bonsaiKeystoneSignRequest({
   required String dbPath,
+  required String lightwalletdUrl,
   required BigInt proposalId,
   required String sendFlowId,
   Uint8List? signedPczt,
 }) => RustLib.instance.api.crateApiSyncBonsaiKeystoneSignRequest(
   dbPath: dbPath,
+  lightwalletdUrl: lightwalletdUrl,
   proposalId: proposalId,
   sendFlowId: sendFlowId,
   signedPczt: signedPczt,
@@ -2306,6 +2309,12 @@ enum ApiWalletErrorCode {
   /// wallet signs in one payment. `ApiWalletError.signer_limit` says how
   /// many fit and how much the account can send now.
   quantumSafeSignerLimit,
+
+  /// The reviewed payment uses a different network branch.
+  paymentBranchChanged,
+
+  /// The reviewed payment is outside the relay window.
+  paymentExpired,
 }
 
 class BlockMetaInfo {

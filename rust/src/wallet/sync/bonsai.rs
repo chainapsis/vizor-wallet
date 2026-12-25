@@ -2133,6 +2133,29 @@ fn mark_submitted(conn: &rusqlite::Connection, proposal: Uuid) -> Result<(), Str
     Ok(())
 }
 
+// A reviewed envelope cannot be rewritten if the live branch or expiry window changed.
+fn check_reviewed_payment(
+    reviewed: &Pczt,
+    payment: &zcash_client_backend::proto::PaymentTarget,
+) -> Result<(), WalletFailure> {
+    if reviewed.transaction_branch() != payment.branch() {
+        return Err(WalletFailure::coded(
+            FailureCode::PaymentBranchChanged,
+            "Payment branch changed. Review a new payment.",
+        ));
+    }
+    let expiry = payment
+        .checked_expiry(reviewed.expiry_height())
+        .map_err(|e| WalletFailure::coded(FailureCode::PaymentExpired, error(e)))?;
+    if expiry != reviewed.expiry_height() {
+        return Err(WalletFailure::coded(
+            FailureCode::PaymentExpired,
+            "The payment expiry changed. Review a new payment.",
+        ));
+    }
+    Ok(())
+}
+
 async fn execute_in_context(
     url: &str,
     handle: u64,
@@ -2193,14 +2216,7 @@ async fn execute_in_context(
         // expiry needs a new quote, never a rewrite of its signing bytes.
         let reviewed =
             Pczt::parse(&r.envelope, &r.network, height).map_err(|_| "Invalid reviewed payment")?;
-        if reviewed.transaction_branch() != payment.branch()
-            || payment
-                .checked_expiry(reviewed.expiry_height())
-                .map_err(error)?
-                != reviewed.expiry_height()
-        {
-            return Err("Payment branch changed. Review a new payment.".into());
-        }
+        check_reviewed_payment(&reviewed, &payment)?;
         let (signed_pczt, payment) = sign(path, r, &db, index, height)?;
         with_wallet_db_write_lock("bonsai.store_signed", || {
             proposal_locks::require_active_session()?;

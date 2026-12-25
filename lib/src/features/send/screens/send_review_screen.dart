@@ -57,6 +57,7 @@ import '../widgets/send_recipient_resolver.dart';
 import '../widgets/send_review_content_view.dart';
 import '../widgets/send_verify_address_overlay.dart';
 import '../../../core/zcash/network_upgrade_hold.dart';
+import '../../../core/zcash/wallet_error_code.dart';
 
 export '../services/send_flow.dart'
     show KeystoneBroadcastArgs, LedgerBroadcastArgs, SendReviewArgs;
@@ -137,6 +138,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   Completer<bool>? _saplingParamsPromptCompleter;
   KeystoneSigningModalPhase? _keystonePhase;
   String? _keystoneError;
+  bool _canRetryKeystoneRequest = false;
+  List<int>? _fundingResponse;
   List<String> _keystoneUrParts = const [];
   List<List<String>> _keystoneUrPartsByRound = const [];
   List<KeystoneBatchSigningRequest?> _keystoneBatchRequestsByRound = const [];
@@ -950,8 +953,14 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
         });
 
   void _showKeystoneSigningModal() {
-    if (_keystonePhase != null || _proposalAbandoned) return;
+    if ((_keystonePhase != null && !_canRetryKeystoneRequest) ||
+        _proposalAbandoned ||
+        _cancelling) {
+      return;
+    }
     setState(() {
+      _canRetryKeystoneRequest = false;
+      _fundingResponse = null;
       _keystonePhase = KeystoneSigningModalPhase.preparing;
       _keystoneError = null;
       _keystoneUrParts = const [];
@@ -1037,6 +1046,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           !args.usesTexFlow && ref.read(bonsaiHardwareEnabledProvider)
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
               proposalId: args.proposalId,
               sendFlowId: args.sendFlowId,
             )
@@ -1140,9 +1150,12 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     } catch (e, st) {
       log('SendReview._prepareKeystonePczt: ERROR: $e\n$st');
       if (!isCurrent()) return;
-      unawaited(_scheduleDiscard());
+      final retry =
+          walletErrorCode(e) == rust_sync.ApiWalletErrorCode.retryAfterRecovery;
+      if (!retry) unawaited(_scheduleDiscard());
       if (!mounted) return;
       setState(() {
+        _canRetryKeystoneRequest = retry;
         _keystonePhase = KeystoneSigningModalPhase.failed;
         _keystoneError = _friendlyKeystoneError(e);
       });
@@ -1150,7 +1163,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
   }
 
   String _friendlyKeystoneError(Object error) {
-    final upgradeHold = networkUpgradeHoldMessage(context.l10n, error);
+    final upgradeHold = keystoneRequestErrorMessage(context.l10n, error);
     if (upgradeHold != null) return upgradeHold;
     final lower = error.toString().toLowerCase();
     if (lower.contains('proposal not found') ||
@@ -1210,6 +1223,8 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
     }
     setState(() {
       _keystonePhase = null;
+      _fundingResponse = null;
+      _canRetryKeystoneRequest = false;
       if (isLedger) {
         _ledgerPhase = null;
         _ledgerBasePczts = null;
@@ -1330,21 +1345,31 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       return;
     }
 
-    final response = await context.push<List<int>>(
-      '/send/keystone/scan',
-      extra: _keystoneBatchRequestsByRound[_keystoneRound] == null
-          ? KeystoneSendScanArgs(
-              quantumSafeTime: _keystoneQuantumSafe && _keystoneRound == 0
-                  ? _keystoneSigningTime
-                  : null,
-              suppressSidebarSelection:
-                  _reviewArgs.flowKind == SendFlowKind.donation,
-            )
-          : KeystoneSendScanArgs.batch(
-              suppressSidebarSelection:
-                  _reviewArgs.flowKind == SendFlowKind.donation,
-            ),
-    );
+    final retry = _fundingResponse;
+    if (retry != null) {
+      setState(() {
+        _keystonePhase = KeystoneSigningModalPhase.preparing;
+        _keystoneError = null;
+        _fundingResponse = null;
+      });
+    }
+    final response =
+        retry ??
+        await context.push<List<int>>(
+          '/send/keystone/scan',
+          extra: _keystoneBatchRequestsByRound[_keystoneRound] == null
+              ? KeystoneSendScanArgs(
+                  quantumSafeTime: _keystoneQuantumSafe && _keystoneRound == 0
+                      ? _keystoneSigningTime
+                      : null,
+                  suppressSidebarSelection:
+                      _reviewArgs.flowKind == SendFlowKind.donation,
+                )
+              : KeystoneSendScanArgs.batch(
+                  suppressSidebarSelection:
+                      _reviewArgs.flowKind == SendFlowKind.donation,
+                ),
+        );
     if (response == null ||
         !mounted ||
         _proposalAbandoned ||
@@ -1357,11 +1382,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
           ? [response]
           : await batchRequest.decodeResponse(response);
       // Leg B spends leg A's output, so its request needs the signed leg A.
-      // A scan that can't build it is dropped, so the user can scan again.
+      // Keep the scan across a temporary lookup failure. A bad response
+      // still needs a new scan.
       final payment =
           _reviewArgs.vaultTex && _keystoneQuantumSafe && _keystoneRound == 0
           ? await rust_sync.bonsaiKeystoneSignRequest(
               dbPath: await getWalletDbPath(),
+              lightwalletdUrl: ref
+                  .read(rpcEndpointFailoverProvider)
+                  .current
+                  .normalizedLightwalletdUrl,
               proposalId: _reviewArgs.proposalId,
               sendFlowId: _reviewArgs.sendFlowId,
               signedPczt: Uint8List.fromList(response),
@@ -1380,6 +1410,7 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       if (paymentParts != null) {
         setState(() {
           _keystoneError = null;
+          _keystonePhase = KeystoneSigningModalPhase.ready;
           _keystoneRound++;
           _keystoneUrPartsByRound = [..._keystoneUrPartsByRound, paymentParts];
           _keystoneBatchRequestsByRound = [
@@ -1395,7 +1426,22 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
       log('SendReview._getKeystoneSignature: ERROR: $e\n$st');
       if (!mounted || generation != _signingGeneration) return;
       setState(() {
-        _keystoneError = context.l10n.sendKeystoneQrMismatch;
+        _keystoneError =
+            keystoneRequestErrorMessage(context.l10n, e) ??
+            context.l10n.sendKeystoneQrMismatch;
+        final code = walletErrorCode(e);
+        _keystonePhase = KeystoneSigningModalPhase.ready;
+        if (code == rust_sync.ApiWalletErrorCode.retryAfterRecovery &&
+            _reviewArgs.vaultTex &&
+            _keystoneQuantumSafe &&
+            _keystoneRound == 0) {
+          _fundingResponse = response;
+        }
+        if (code == rust_sync.ApiWalletErrorCode.paymentBranchChanged ||
+            code == rust_sync.ApiWalletErrorCode.paymentExpired) {
+          _keystonePhase = KeystoneSigningModalPhase.failed;
+          unawaited(_scheduleDiscard());
+        }
       });
       return;
     }
@@ -1451,13 +1497,16 @@ class _SendReviewScreenState extends ConsumerState<SendReviewScreen> {
                 (!_keystoneRequestReady
                     ? context.l10n.sendKeystoneScanNow
                     : context.l10n.commonKeystoneAfterScan),
-            primaryLabel: !_keystoneRequestReady
+            primaryLabel: _canRetryKeystoneRequest || _fundingResponse != null
+                ? context.l10n.commonRetry
+                : !_keystoneRequestReady
                 ? context.l10n.commonPreparing
                 : context.l10n.commonGetSignature,
-            onPrimary:
-                !_proposalAbandoned &&
-                    keystonePhase == KeystoneSigningModalPhase.ready &&
-                    _keystoneRequestReady
+            onPrimary: _canRetryKeystoneRequest && !_cancelling
+                ? _showKeystoneSigningModal
+                : !_proposalAbandoned &&
+                      keystonePhase == KeystoneSigningModalPhase.ready &&
+                      _keystoneRequestReady
                 ? () => unawaited(_getKeystoneSignature())
                 : null,
             secondaryLabel: _cancelling

@@ -347,6 +347,9 @@ struct Lightwalletd {
     tip: u64,
     /// Tips served before [`Self::tip`], one per request.
     next_tips: Arc<Mutex<Vec<u64>>>,
+    probe_writer: Arc<Mutex<Option<String>>>,
+    // Hold a competing write from the submission lookup until the next lookup.
+    block_submission: Arc<Mutex<Option<rusqlite::Connection>>>,
     tip_unavailable: Arc<Mutex<bool>>,
     responses: Arc<Mutex<Vec<i32>>>,
     calls: Arc<Mutex<Vec<&'static str>>>,
@@ -378,6 +381,19 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Lightwalletd {
                 || req.uri().path().ends_with("/GetLightdInfo")
             {
                 this.calls.lock().unwrap().push("tip");
+                if let Some(db) = this.block_submission.lock().unwrap().as_ref() {
+                    match this.calls.lock().unwrap().len() {
+                        2 => db.execute_batch("BEGIN IMMEDIATE").unwrap(),
+                        3 => db.execute_batch("ROLLBACK").unwrap(),
+                        _ => {}
+                    }
+                }
+                if let Some(path) = this.probe_writer.lock().unwrap().as_ref() {
+                    let db = rusqlite::Connection::open(path).unwrap();
+                    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                    db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;")
+                        .expect("network discovery must leave the wallet writer free");
+                }
                 if *this.tip_unavailable.lock().unwrap() {
                     return Ok(http::Response::builder()
                         .header("content-type", "application/grpc")
@@ -484,6 +500,8 @@ async fn server(
     let service = Lightwalletd {
         tip,
         next_tips: Default::default(),
+        probe_writer: Default::default(),
+        block_submission: Default::default(),
         tip_unavailable: Default::default(),
         responses: Arc::new(Mutex::new(vec![response])),
         calls: Default::default(),
@@ -695,6 +713,25 @@ async fn a_transaction_that_expires_while_waiting_to_submit_is_not_sent() {
         ("expired", 0)
     );
     assert_eq!(*service.calls.lock().unwrap(), ["tip", "tip"]);
+    assert!(service.submitted.lock().unwrap().is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn writer_contention_requires_a_new_submission_tip() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    let wallet = Wallet::funded(false);
+    let (url, service, handle) = server(1_000, 0).await;
+    *service.next_tips.lock().unwrap() = vec![205, 205];
+    *service.block_submission.lock().unwrap() =
+        Some(rusqlite::Connection::open(&wallet.path).unwrap());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), wallet.recover(&url))
+        .await
+        .expect("wallet must refresh the tip after a busy writer")
+        .unwrap();
+    assert_eq!(result.status, "expired");
+    assert_eq!(*service.calls.lock().unwrap(), ["tip", "tip", "tip"]);
     assert!(service.submitted.lock().unwrap().is_empty());
     handle.abort();
 }
@@ -915,7 +952,7 @@ async fn partial_expiry_preserves_the_ledger_deposit_result_for_acknowledgement(
 }
 
 #[tokio::test]
-async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
+async fn uncertain_tex_payment_requires_storage_before_acknowledgement() {
     use secrecy::ExposeSecret;
     use transparent::{
         address::TransparentAddress,
@@ -930,7 +967,7 @@ async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
     for kind in ["swap_deposit", "pay_deposit"] {
-        for storage_fails in [true, false] {
+        for (storage_fails, response) in [(true, -1), (true, 1), (false, 1)] {
             let mut wallet = Wallet::new(true);
             let seed = secrecy::SecretVec::new(vec![1; 32]);
             let (uuid, _) = crate::wallet::keys::init_db_and_create_account(
@@ -999,7 +1036,7 @@ async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
                 conn.execute_batch("CREATE TRIGGER refuse_storage BEFORE INSERT ON transactions BEGIN SELECT RAISE(ABORT, 'forced wallet storage failure'); END;").unwrap();
             }
             let (url, service, handle) = server(200, 0).await;
-            *service.responses.lock().unwrap() = vec![0, 1];
+            *service.responses.lock().unwrap() = vec![0, response];
             let result = broadcast(
                 &wallet.path,
                 &url,
@@ -1008,29 +1045,27 @@ async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
                 None,
                 None,
             )
-            .await
-            .unwrap();
-            assert_eq!(result.status, "partial_broadcast");
-            assert!(result.requires_ack);
-            // The first submission reads a fresh tip before it is sent.
+            .await;
+            // Each submission checks its own connection after the batch preflight.
             assert_eq!(
                 *service.calls.lock().unwrap(),
-                ["tip", "tip", "send", "send"]
+                ["tip", "tip", "send", "tip", "send"]
             );
-            let storage_failure = result
-                .message
-                .as_deref()
-                .unwrap()
-                .contains("local storage failed");
-            assert_eq!(storage_failure, storage_fails, "{result:?}");
             if storage_fails {
-                let message = result.message.as_deref().unwrap();
-                assert!(message.contains("Primary PCZT storage failed"), "{message}");
-                assert!(message.contains("Fallback storage failed"), "{message}");
-                assert!(
-                    message.contains("forced wallet storage failure"),
-                    "{message}"
-                );
+                let failure = result.unwrap_err();
+                assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+                assert!(failure.message.contains("forced wallet storage failure"));
+                assert!(acknowledge(&wallet.path, WalletNetwork::Regtest, "storage-op").is_err());
+                let queued = list(&wallet.path, WalletNetwork::Regtest, None).unwrap();
+                assert_eq!(queued[0].state, STATE_SIGNED_PENDING_BROADCAST);
+            } else {
+                let result = result.unwrap();
+                assert_eq!(result.status, "partial_broadcast");
+                assert!(result.requires_ack);
+                acknowledge(&wallet.path, WalletNetwork::Regtest, "storage-op").unwrap();
+                assert!(list(&wallet.path, WalletNetwork::Regtest, None)
+                    .unwrap()
+                    .is_empty());
             }
             let parent_stored: bool = conn
                 .query_row(
@@ -1040,10 +1075,6 @@ async fn partial_storage_failure_retains_real_inputs_after_acknowledgement() {
                 )
                 .unwrap();
             assert_eq!(parent_stored, !storage_fails);
-            acknowledge(&wallet.path, WalletNetwork::Regtest, "storage-op").unwrap();
-            assert!(list(&wallet.path, WalletNetwork::Regtest, None)
-                .unwrap()
-                .is_empty());
             let reservations: u32 = conn.query_row("SELECT COUNT(*) FROM vizor_send_proposal_locks WHERE retain_until_expiry = 1 AND phase = 'signed'", [], |r| r.get(0)).unwrap();
             let locked: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM transparent_received_outputs WHERE lock_owner = ?1)", [owner.as_bytes().as_slice()], |r| r.get(0)).unwrap();
             assert_eq!(reservations, u32::from(storage_fails));
@@ -1777,38 +1808,156 @@ async fn rejection_after_full_submission_keeps_the_spend_until_expiry() {
     }
 }
 
-/// A TEX pair's first round pays only the wallet's ephemeral address. Keeping
-/// it after a rejection would drop the signed payment round, so the pair still
-/// fails, stores nothing, and releases its inputs for a retry.
 #[tokio::test]
-async fn rejected_first_round_of_a_pair_still_fails() {
+async fn ambiguous_tex_funding_keeps_the_signed_payment_for_sync() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    for response in [18, -1] {
+        let wallet = Wallet::funded(true);
+        let proposal = SignedProposal::new(&wallet);
+        let (url, service, handle) = server(205, response).await;
+        let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+        assert_eq!(result.status, "broadcast_unknown");
+        assert_eq!((result.broadcasted_count, result.total_count), (0, 2));
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone()]
+        );
+        proposal.assert_retained(&wallet, false);
+        drop(proposal);
+        handle.abort();
+
+        // Simulate sync observing the funding transaction after a restart.
+        // Recovery must need neither the original proposal nor the signer.
+        {
+            let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+            for signed in &wallet.signed {
+                let raw: Vec<u8> = conn
+                    .query_row(
+                        "SELECT raw FROM transactions WHERE txid=?1 AND mined_height IS NULL",
+                        [signed.tx.txid().as_ref()],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(raw, signed.raw);
+            }
+            conn.execute(
+                "UPDATE transactions SET mined_height=205 WHERE txid=?1",
+                [wallet.signed[0].tx.txid().as_ref()],
+            )
+            .unwrap();
+        }
+        let (url, service, handle) = server(206, 0).await;
+        let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(&url)
+            .await
+            .unwrap();
+        crate::wallet::sync::resubmit_pending_transactions(
+            WalletNetwork::Regtest,
+            &wallet.path,
+            &url,
+            &mut client,
+            206,
+            &Default::default(),
+            || false,
+        )
+        .await;
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[1].raw.clone()]
+        );
+        handle.abort();
+    }
+}
+
+#[tokio::test]
+async fn keystone_keeps_the_signed_tex_pair_when_both_storage_paths_fail() {
     let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
     crate::network_privacy::disable_tor();
     let wallet = Wallet::funded(true);
     let proposal = SignedProposal::new(&wallet);
+    let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refuse_storage BEFORE INSERT ON transactions
+        BEGIN SELECT RAISE(ABORT, 'forced wallet storage failure'); END;",
+    )
+    .unwrap();
     let (url, service, handle) = server(205, 18).await;
-    let Err(error) = proposal.recover_batch(&wallet, &url).await else {
-        panic!("a rejected first round must fail the pair");
-    };
-    assert!(error.message.contains("code 18"), "{error}");
+    let failure = proposal
+        .recover_batch(&wallet, &url)
+        .await
+        .err()
+        .expect("storage failed");
+    assert_eq!(failure.code, Some(FailureCode::RetryAfterRecovery));
+    assert!(failure.message.contains("Do not send again"));
+    proposal.assert_retained(&wallet, true);
+    conn.execute_batch("DROP TRIGGER refuse_storage").unwrap();
+
+    // A failed retry before the funding round is observed must not give up
+    // the signed payment or unlock the original inputs.
+    *service.tip_unavailable.lock().unwrap() = true;
+    let offline = proposal
+        .recover_batch(&wallet, &url)
+        .await
+        .err()
+        .expect("tip unavailable");
+    assert_eq!(offline.code, Some(FailureCode::RetryAfterRecovery));
+    proposal.assert_retained(&wallet, true);
+    *service.tip_unavailable.lock().unwrap() = false;
+    *service.responses.lock().unwrap() = vec![0];
+    wallet.store(0, Some(&wallet.signed[0].raw), Some(205));
+    let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+    assert_eq!(result.status, "broadcasted");
     assert_eq!(
         *service.submitted.lock().unwrap(),
-        [wallet.signed[0].raw.clone()]
+        [wallet.signed[0].raw.clone(), wallet.signed[1].raw.clone()]
     );
-    let stored: u32 = rusqlite::Connection::open(&wallet.path)
-        .unwrap()
-        .query_row(
-            "SELECT COUNT(*) FROM transactions WHERE txid IN (?1, ?2)",
-            params![
-                wallet.signed[0].tx.txid().as_ref(),
-                wallet.signed[1].tx.txid().as_ref()
-            ],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(stored, 0);
     proposal.assert_retained(&wallet, false);
     handle.abort();
+}
+
+#[tokio::test]
+async fn tex_rechecks_the_payment_route_after_funding_is_accepted() {
+    let _policy = crate::network_privacy::test_route_policy::lock_route_policy();
+    crate::network_privacy::disable_tor();
+    crate::wallet::network::configure_regtest_nu6_3_activation_height(215).unwrap();
+
+    // Both rounds were signed for NU6.2. The payment connection either targets
+    // the first NU6.3 block or cannot establish a valid tip.
+    for payment_tip in [214, 0] {
+        let wallet = Wallet::funded(true);
+        let proposal = SignedProposal::new(&wallet);
+        let (url, service, handle) = server(payment_tip, 0).await;
+        *service.next_tips.lock().unwrap() = vec![205, 205];
+        *service.probe_writer.lock().unwrap() = Some(wallet.path.clone());
+        let result = proposal.recover_batch(&wallet, &url).await.unwrap();
+        assert_eq!(result.status, "partial_broadcast");
+        assert_eq!((result.broadcasted_count, result.total_count), (1, 2));
+        assert_eq!(
+            *service.calls.lock().unwrap(),
+            ["tip", "tip", "send", "tip"]
+        );
+        assert_eq!(
+            *service.submitted.lock().unwrap(),
+            [wallet.signed[0].raw.clone()]
+        );
+        let conn = rusqlite::Connection::open(&wallet.path).unwrap();
+        for (index, signed) in wallet.signed.iter().enumerate() {
+            let stored: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM transactions WHERE txid=?1 AND raw IS NOT NULL)",
+                    [signed.tx.txid().as_ref()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                stored,
+                index == 0 || payment_tip == 0,
+                "retain the payment for sync after a transient lookup failure"
+            );
+        }
+        proposal.assert_retained(&wallet, false);
+        handle.abort();
+    }
 }
 
 /// A rejected TEX payment round can still be mined, like any rejected

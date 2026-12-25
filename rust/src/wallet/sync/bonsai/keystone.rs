@@ -419,36 +419,67 @@ pub(super) fn provision_stored(
 /// Returns the request Keystone signs for a reviewed payment, or `None` when `handle` is
 /// not a Bonsai payment. With `signed`, leg A as Keystone signed it, returns instead the
 /// leg B request of a payment to a TEX address, or `None` for any other payment.
-pub(crate) fn sign_request(
+pub(crate) async fn sign_request(
     path: &str,
+    url: &str,
     handle: u64,
     flow: &str,
     signed: Option<&[u8]>,
-) -> Result<Option<Vec<u8>>, String> {
-    let Some(r) = REQUESTS.lock().map_err(error)?.get(&handle).cloned() else {
-        return Ok(None);
+) -> Result<Option<Vec<u8>>, WalletFailure> {
+    let ready = |r: &Request| -> Result<(), String> {
+        if r.path != path || r.flow != flow {
+            return Err("Proposal owner mismatch".into());
+        }
+        if r.state != RequestState::Ready {
+            return Err("Proposal already executing or consumed".into());
+        }
+        Ok(())
     };
-    if r.path != path || r.flow != flow {
-        return Err("Proposal owner mismatch".into());
-    }
-    let _scope = crate::wallet::network::enter_pq_network(r.network);
-    let db = open_wallet_db_for_read(path, bonsai_network())?;
-    if let Some(signed) = signed {
-        let Some(leg) = &r.tex else {
+    let wallet_network = {
+        let requests = REQUESTS.lock().map_err(error)?;
+        let Some(r) = requests.get(&handle) else {
             return Ok(None);
         };
-        let height = target(&db)?;
-        let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
-        return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
-            .map(Some);
-    }
-    let (seed, account) = keystone(&db, r.account)?;
+        ready(r)?;
+        r.network
+    };
+    // The QR leaves the wallet before finish can check the signed reply.
+    let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
+        .await
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
+    let payment = crate::wallet::sync_engine::fresh_payment_target(&mut client, wallet_network)
+        .await
+        .map_err(|e| WalletFailure::coded(FailureCode::RetryAfterRecovery, error(e)))?;
+    payment
+        .require_device_support()
+        .map_err(|e| WalletFailure::coded(FailureCode::PaymentBranchChanged, error(e)))?;
+    // Cancellation or another signing session may have consumed the proposal during RPC.
+    let r = REQUESTS
+        .lock()
+        .map_err(error)?
+        .get(&handle)
+        .cloned()
+        .ok_or("Proposal not found")?;
+    ready(&r)?;
+    let _scope = crate::wallet::network::enter_pq_network(r.network);
+    let db = open_wallet_db_for_read(path, bonsai_network())?;
     let height = target(&db)?;
     let parse = || {
         Pczt::parse(&r.envelope, &bonsai_network(), height)
             .map_err(|e| format!("Invalid proposal: {e:?}"))
     };
     let mut pczt = parse()?;
+    check_reviewed_payment(&pczt, &payment)?;
+    if let Some(signed) = signed {
+        let Some(leg) = &r.tex else {
+            return Ok(None);
+        };
+        let b = tex::payment_bytes(path, r.account, leg, &tex::funding(signed, height)?, height)?;
+        return super::super::pczt::prepare_tex_pczt_for_keystone(&b, bonsai_network(), None)
+            .map(Some)
+            .map_err(Into::into);
+    }
+    let (seed, account) = keystone(&db, r.account)?;
     let internal_change = signing_checks::legacy_change(&db, &r, &pczt)?;
     // Name the key of each legacy output that pays this account, so the device can show it
     // as the user's. A payment with no room for that in one QR round goes as reviewed.
