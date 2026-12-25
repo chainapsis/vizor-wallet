@@ -304,6 +304,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 3
 debug = 0
+# Cargo implies `strip = "debuginfo"` when `debug = 0`. Under Xcode's macOS SDK
+# + MACOSX_DEPLOYMENT_TARGET, stripping proc-macro dylibs misaligns the Mach-O
+# LINKEDIT string pool and breaks `dlopen` (`error[E0463]`). With `debug = 0`,
+# dependencies already emit no DWARF, so `strip = "none"` keeps `.a` size small.
+strip = "none"
 
 # Test builds inherit `profile.dev.package."*"` (sharing compiled dependencies
 # with `cargo build`), while lowering the workspace crate and test harnesses to
