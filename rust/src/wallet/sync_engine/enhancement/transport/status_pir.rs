@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use super::{routed_response, RoutedTransport, HTTP_TIMEOUT};
+use super::{routed_response, Outcome, RequestHealth, RoutedTransport, HTTP_TIMEOUT};
 
 const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -71,6 +71,10 @@ impl<F: Fn() -> bool + Sync> zakura_pir_client::status::transport::Transport
 }
 
 impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
+    pub(crate) fn cancelled(&self) -> bool {
+        (self.route.should_exit)()
+    }
+
     async fn status_request(
         &self,
         method: Method,
@@ -80,6 +84,9 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
     ) -> Result<Vec<u8>, zakura_pir_client::status::Error> {
         use zakura_pir_client::status::Error;
 
+        let request_guard = crate::wallet::pir_config::health::admit(url)
+            .await
+            .ok_or(Error::Cancelled)?;
         self.session_error.store(0, Ordering::SeqCst);
         self.query_reply.store(false, Ordering::SeqCst);
         let query_header = if method == Method::POST {
@@ -91,6 +98,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
         } else {
             None
         };
+        let mut health = RequestHealth::new(url);
         let request = async {
             let response = routed_response(
                 method,
@@ -99,6 +107,7 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 self.route.should_exit,
                 &self.route.direct,
                 HTTP_TIMEOUT,
+                &mut health,
             )
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -111,12 +120,24 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 _ => {}
             }
 
-            let bytes = read_status_body(response.into_body(), max_bytes).await?;
+            let bytes = read_status_body(response.into_body(), max_bytes)
+                .await
+                .inspect_err(|_| {
+                    if !self.cancelled() {
+                        health.report(Outcome::Outage);
+                    }
+                })?;
             if let Some(header) = query_header {
                 if !query_reply_matches(&header, &bytes, max_bytes) {
+                    if !self.cancelled() {
+                        health.report(Outcome::Refused);
+                    }
                     return Err(Error::Unavailable);
                 }
                 self.query_reply.store(true, Ordering::SeqCst);
+            }
+            if !request_guard.current() || self.cancelled() {
+                return Err(Error::Cancelled);
             }
             Ok(bytes)
         };
@@ -127,7 +148,12 @@ impl<F: Fn() -> bool> StatusPirTransport<'_, F> {
                 Err(Error::Cancelled)
             },
             result = tokio::time::timeout(STATUS_REQUEST_TIMEOUT, request) => {
-                result.map_err(|_| Error::Timeout)?
+                result.map_err(|_| {
+                    if !self.cancelled() {
+                        health.report(Outcome::Outage);
+                    }
+                    Error::Timeout
+                })?
             }
         }
     }

@@ -56,6 +56,7 @@ import '../../fakes/fake_app_language_notifier.dart';
 import 'package:zcash_wallet/l10n/app_localizations.dart';
 
 import '../../support/test_l10n.dart';
+import 'pir_endpoint_flow.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -307,13 +308,17 @@ class _Feedback extends EnhancePirTransitionNotifier {
   EnhancePirTransition? build() => transition;
 }
 
-Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
+Widget _routedApp({
+  PaymentLinkCardsLoader? cardsLoader,
+  List<Override> extraOverrides = const [],
+}) {
   // Mirrors the production mobile tree: /settings and /home are branches of
   // an indexed-stack shell, and /payment-links is pushed over it. Sheets go
   // to the root navigator, so a flat router would not reproduce them.
   final router = GoRouter(
     initialLocation: '/settings',
     routes: [
+      pirEndpointRoute,
       StatefulShellRoute.indexedStack(
         pageBuilder: (_, state, navigationShell) =>
             NoTransitionPage(key: state.pageKey, child: navigationShell),
@@ -359,6 +364,7 @@ Widget _routedApp({PaymentLinkCardsLoader? cardsLoader}) {
   );
   return ProviderScope(
     overrides: [
+      ...extraOverrides,
       appBootstrapProvider.overrideWithValue(_bootstrap()),
       syncProvider.overrideWith(() => FakeSyncNotifier(SyncState())),
       themeModeProvider.overrideWith(_FakeThemeModeNotifier.new),
@@ -396,6 +402,7 @@ class _FakeNetworkPrivacyNotifier extends NetworkPrivacyNotifier {
 }
 
 void main() {
+  runPirEndpointTests((overrides) => _routedApp(extraOverrides: overrides));
   testWidgets(
     'hide on unlock toggles independently of current balance visibility',
     (tester) async {

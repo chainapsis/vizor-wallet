@@ -130,6 +130,7 @@ import 'src/features/send/services/send_flow.dart'
         SendStatusRoutePayloadObserver,
         sendStatusRoutePayloadProvider,
         sendStatusTerminalProvider;
+import 'src/features/settings/screens/wallet_pir_endpoint_screen.dart';
 import 'src/features/settings/screens/settings_screen.dart';
 import 'src/features/settings/screens/settings_change_password_screen.dart';
 import 'src/features/settings/screens/settings_endpoint_screen.dart';
@@ -1823,6 +1824,10 @@ List<RouteBase> _desktopRoutes(Ref ref) => [
     builder: (_, _) => const SettingsChangePasswordScreen(),
   ),
   GoRoute(
+    path: WalletPirEndpointScreen.path,
+    builder: (_, _) => const WalletPirEndpointScreen(),
+  ),
+  GoRoute(
     path: '/settings/endpoint',
     builder: (_, _) => const SettingsEndpointScreen(),
   ),
@@ -3430,6 +3435,29 @@ class _RpcEndpointFailoverToastBridge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(walletPirServerProvider, (previous, next) {
+      final before = previous?.value;
+      final after = next.value;
+      if (before == null ||
+          after == null ||
+          before.primary != after.primary ||
+          after.customServer != null ||
+          after.automatic ||
+          after.activeBaseUrl == null ||
+          before.usingFallback == after.usingFallback) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        showNetworkFallbackToast(
+          context,
+          after.usingFallback
+              ? context.l10n.settingsPirSwitched
+              : context.l10n.settingsPirRestored,
+          duration: const Duration(seconds: 4),
+        );
+      });
+    });
     ref.listen<RpcEndpointFailoverEvent?>(
       rpcEndpointFailoverProvider.select((state) => state.lastEvent),
       (previous, next) {

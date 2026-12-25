@@ -56,6 +56,7 @@ abstract final class AppBackResolver {
     '/settings/secret-passphrase': (l) => l.settingsRowSecretPassphrase,
     '/settings/viewing-key': (l) => l.settingsViewingKeyTitle,
     '/settings/change-password': (l) => l.settingsRowChangePassword,
+    '/settings/pir-endpoint': (l) => l.settingsPirEndpoint,
     '/settings/endpoint': (l) => l.settingsEndpointTitle,
     '/settings/explorer': (l) => l.settingsExplorerTitle,
     '/settings/uninstall': (l) => l.settingsUninstallTitle,

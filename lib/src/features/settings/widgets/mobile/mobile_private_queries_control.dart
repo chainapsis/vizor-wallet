@@ -21,6 +21,7 @@ class MobilePrivateQueriesControl extends ConsumerWidget {
     this.enabled = true,
     this.onRequest,
     this.divided = false,
+    this.showServerPopup = true,
     super.key,
   });
 
@@ -31,6 +32,9 @@ class MobilePrivateQueriesControl extends ConsumerWidget {
   /// control draws it, not the caller, so it goes with the control when
   /// private queries are unavailable.
   final bool divided;
+
+  /// Welcome keeps its inline picker. Settings has a dedicated sub-option.
+  final bool showServerPopup;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -152,8 +156,9 @@ class MobilePrivateQueriesControl extends ConsumerWidget {
         ),
         // The server settings matter only while private queries are on, or
         // while swap recovery queries the server without them.
-        if (enhancePirEnabled ||
-            ref.watch(swapRecoveryUsesServerProvider).value == true) ...[
+        if (showServerPopup &&
+            (enhancePirEnabled ||
+                ref.watch(swapRecoveryUsesServerProvider).value == true)) ...[
           const SizedBox(height: AppSpacing.sm),
           const MobileSectionDivider(),
           WalletPirServerSettingsRow(enabled: interactive),

@@ -10060,6 +10060,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPfpViking => '维京人';
 
   @override
+  String get settingsPirActive => '当前服务器';
+
+  @override
+  String get settingsPirAutoDetail => '选择响应最快的兼容服务器';
+
+  @override
   String get settingsPirCheckingUpdates => '正在检查更新…';
 
   @override
@@ -10070,6 +10076,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirCustomInvalid => '已保存的自定义服务器无效。请编辑它或选择其他服务器。';
+
+  @override
+  String get settingsPirCustomOnly => '仅使用此服务器。如果无法连接，隐私查询将等待。';
 
   @override
   String get settingsPirCustomServer => '自定义服务器';
@@ -10084,6 +10093,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirEditCustomServer => '编辑自定义服务器…';
 
   @override
+  String get settingsPirEnable => '开启隐私查询';
+
+  @override
+  String get settingsPirEnableHint => '开启隐私查询后即可检查服务器并更改 PIR 节点。';
+
+  @override
+  String get settingsPirEndpoint => 'PIR 节点';
+
+  @override
+  String get settingsPirFallback => '正在使用备用服务器';
+
+  @override
+  String get settingsPirIncompatible => '版本不兼容';
+
+  @override
   String get settingsPirListLoadFailed => '无法加载服务器列表。请重试或输入自定义服务器。';
 
   @override
@@ -10096,7 +10120,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirLoadingServers => '正在加载服务器列表…';
 
   @override
+  String get settingsPirNoCompatible => '没有可用的兼容服务器。正在重试…';
+
+  @override
   String get settingsPirNoServers => '暂无可用服务器。你可以输入自定义服务器。';
+
+  @override
+  String get settingsPirOpenOnGithub => '在 GitHub 上打开';
+
+  @override
+  String get settingsPirOperators => '服务器运营者专区';
+
+  @override
+  String get settingsPirOutdated => '数据已过期';
+
+  @override
+  String get settingsPirRestored => '已切换回你选择的隐私查询服务器。';
 
   @override
   String get settingsPirServerChangeFailed => '无法更换服务器。请重试。';
@@ -10114,10 +10153,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirServerTitle => '隐私查询服务器';
 
   @override
+  String get settingsPirServers => 'PIR 服务器';
+
+  @override
   String get settingsPirSettingsReadFailed => '无法读取隐私查询服务器设置。';
 
   @override
   String get settingsPirShareServer => '分享你的服务器';
+
+  @override
+  String get settingsPirSuggestServer => '推荐 PIR 服务器';
+
+  @override
+  String get settingsPirSwitched => '已切换到备用隐私查询服务器。';
 
   @override
   String get settingsPirUnavailable => '此网络不支持隐私查询。';

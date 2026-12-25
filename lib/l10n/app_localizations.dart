@@ -17783,6 +17783,18 @@ abstract class AppLocalizations {
   /// **'Viking'**
   String get settingsPfpViking;
 
+  /// Prefix before the active private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Current server'**
+  String get settingsPirActive;
+
+  /// Description of automatic private query server selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the fastest compatible server'**
+  String get settingsPirAutoDetail;
+
   /// Status while the server list is being refreshed.
   ///
   /// In en, this message translates to:
@@ -17806,6 +17818,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The saved custom server is invalid. Edit it or choose another server.'**
   String get settingsPirCustomInvalid;
+
+  /// [security] PIR endpoint screen. Explains that a custom server has no fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Only this server will be used. If it’s unavailable, private queries will wait.'**
+  String get settingsPirCustomOnly;
 
   /// Label of the custom private query server field and list entry.
   ///
@@ -17831,6 +17849,36 @@ abstract class AppLocalizations {
   /// **'Edit custom server…'**
   String get settingsPirEditCustomServer;
 
+  /// PIR endpoint screen button to enable private queries.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries'**
+  String get settingsPirEnable;
+
+  /// PIR endpoint screen when the wallet is not using PIR.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on private queries to check servers and change the PIR endpoint.'**
+  String get settingsPirEnableHint;
+
+  /// Privacy settings sub-option and the title of the private query server screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR endpoint'**
+  String get settingsPirEndpoint;
+
+  /// Shown before the temporary private query server URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Using a backup server'**
+  String get settingsPirFallback;
+
+  /// Private query server protocol does not match the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Incompatible version'**
+  String get settingsPirIncompatible;
+
   /// Status shown when the server list could not be loaded at all.
   ///
   /// In en, this message translates to:
@@ -17855,11 +17903,41 @@ abstract class AppLocalizations {
   /// **'Loading the server list…'**
   String get settingsPirLoadingServers;
 
+  /// Private query server selection found no usable server.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible server is available. Retrying…'**
+  String get settingsPirNoCompatible;
+
   /// Status shown when the server list is empty.
   ///
   /// In en, this message translates to:
   /// **'No servers are offered yet. You can enter a custom server.'**
   String get settingsPirNoServers;
+
+  /// Subtitle of the server suggestion link in the expanded PIR server operator menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on GitHub'**
+  String get settingsPirOpenOnGithub;
+
+  /// Disclosure at the bottom of the PIR server list that reveals a link for server operators.
+  ///
+  /// In en, this message translates to:
+  /// **'For server operators'**
+  String get settingsPirOperators;
+
+  /// Private query server data is stale.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date'**
+  String get settingsPirOutdated;
+
+  /// Toast on recovery of the preferred private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched back to your private query server.'**
+  String get settingsPirRestored;
 
   /// Error shown when switching the private query server failed.
   ///
@@ -17891,6 +17969,12 @@ abstract class AppLocalizations {
   /// **'Private query server'**
   String get settingsPirServerTitle;
 
+  /// Group heading for listed servers on the PIR endpoint screen.
+  ///
+  /// In en, this message translates to:
+  /// **'PIR servers'**
+  String get settingsPirServers;
+
   /// Error shown when the saved private query server settings could not be read.
   ///
   /// In en, this message translates to:
@@ -17902,6 +17986,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share your server'**
   String get settingsPirShareServer;
+
+  /// Title of the link to the public GitHub repository where operators can propose their PIR server for the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a PIR server'**
+  String get settingsPirSuggestServer;
+
+  /// Toast on failover to another private query server.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to a backup private query server.'**
+  String get settingsPirSwitched;
 
   /// Status shown when the current network has no private query service.
   ///

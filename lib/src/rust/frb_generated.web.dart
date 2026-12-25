@@ -188,6 +188,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ApiPirCacheWarmupResult dco_decode_api_pir_cache_warmup_result(dynamic raw);
 
   @protected
+  ApiPirCompatibility dco_decode_api_pir_compatibility(dynamic raw);
+
+  @protected
+  ApiPirHealth dco_decode_api_pir_health(dynamic raw);
+
+  @protected
+  ApiPirInspection dco_decode_api_pir_inspection(dynamic raw);
+
+  @protected
+  ApiPirProbe dco_decode_api_pir_probe(dynamic raw);
+
+  @protected
   ApiPirSnapshotResolution dco_decode_api_pir_snapshot_resolution(dynamic raw);
 
   @protected
@@ -777,6 +789,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ApiPendingShareRound> dco_decode_list_api_pending_share_round(
     dynamic raw,
   );
+
+  @protected
+  List<ApiPirProbe> dco_decode_list_api_pir_probe(dynamic raw);
 
   @protected
   List<ApiProposalRosterEntry> dco_decode_list_api_proposal_roster_entry(
@@ -1840,6 +1855,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ApiPirCompatibility sse_decode_api_pir_compatibility(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ApiPirHealth sse_decode_api_pir_health(SseDeserializer deserializer);
+
+  @protected
+  ApiPirInspection sse_decode_api_pir_inspection(SseDeserializer deserializer);
+
+  @protected
+  ApiPirProbe sse_decode_api_pir_probe(SseDeserializer deserializer);
+
+  @protected
   ApiPirSnapshotResolution sse_decode_api_pir_snapshot_resolution(
     SseDeserializer deserializer,
   );
@@ -2611,6 +2640,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ApiPendingShareRound> sse_decode_list_api_pending_share_round(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<ApiPirProbe> sse_decode_list_api_pir_probe(SseDeserializer deserializer);
 
   @protected
   List<ApiProposalRosterEntry> sse_decode_list_api_proposal_roster_entry(
@@ -3967,6 +3999,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_api_pir_compatibility(
+    ApiPirCompatibility self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_health(ApiPirHealth self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_api_pir_inspection(
+    ApiPirInspection self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_api_pir_probe(ApiPirProbe self, SseSerializer serializer);
+
+  @protected
   void sse_encode_api_pir_snapshot_resolution(
     ApiPirSnapshotResolution self,
     SseSerializer serializer,
@@ -4902,6 +4952,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_api_pending_share_round(
     List<ApiPendingShareRound> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_api_pir_probe(
+    List<ApiPirProbe> self,
     SseSerializer serializer,
   );
 
