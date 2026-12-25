@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `catch`, `config_error`, `delegation_static_inputs_for`, `internal`, `invalid_input`, `pir_snapshot_failure`, `pir_snapshot_height_field`, `pir_snapshot_probe_attempt`, `pir_snapshot_root_url`, `probe_pir_snapshot_endpoint`, `round_inputs`, `view`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PirSnapshotProbeAttempt`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// Supplies the disposable local chain anchor for regtest integration tests.
 /// This does not change mainnet/testnet trust or verification rules.
@@ -418,8 +418,7 @@ Future<RoundPlanView> getRoundPlan({
 ///
 /// The returned list is always non-empty. A v1 static config names exactly one
 /// URL and yields a single entry, so the v1 path is unchanged; a v2 config
-/// yields its full mirror list, canonical origin first. Config errors are
-/// returned as a flat string.
+/// yields its full mirror list, canonical origin first.
 Future<List<String>> resolveStaticVotingConfig({
   required String source,
   required List<int> staticBytes,
@@ -442,8 +441,7 @@ Future<List<String>> resolveStaticVotingConfig({
 /// skipped, so the caller should keep walking while `authenticated_rounds` is
 /// empty and accept the round-less resolution only once the list is exhausted.
 ///
-/// Config errors are returned as a flat string; transport failures never reach
-/// this layer, they arrive as failed attempts.
+/// Transport failures never reach this layer; they arrive as failed attempts.
 Future<VotingConfigResolution> resolveVotingConfigFromAttempts({
   required String source,
   required List<int> staticBytes,
@@ -807,6 +805,40 @@ class ApiSnapshotBundlePrecomputeResult {
           privacyTrimDroppedValueZatoshi ==
               other.privacyTrimDroppedValueZatoshi &&
           bundles == other.bundles;
+}
+
+/// A voting config failure. Config failures are never retryable. Its Dart
+/// `toString()` is the message.
+class ApiVotingConfigError implements FrbException {
+  final ApiVotingConfigErrorCode code;
+  final String message;
+
+  const ApiVotingConfigError({required this.code, required this.message});
+
+  @override
+  String toString() => message;
+
+  @override
+  int get hashCode => code.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ApiVotingConfigError &&
+          runtimeType == other.runtimeType &&
+          code == other.code &&
+          message == other.message;
+}
+
+/// What the app does about a voting config failure, beyond showing its
+/// message.
+enum ApiVotingConfigErrorCode {
+  /// Nothing more than the message.
+  other,
+
+  /// The config needs a protocol version this build does not support. Only
+  /// an app update can load it, so retrying never helps.
+  unsupportedVersion,
 }
 
 /// Read-only minimum voting eligibility status for one round/account.
