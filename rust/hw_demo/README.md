@@ -12,7 +12,7 @@ scripts/hw-demo/run-macos.sh
 
 The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v12.json` and survives restarts. Start over (top right) deletes it.
 
-Each statement compiles the first time the app needs it: about 4.5 s for the key switch and 14 s for a 2x2 payment on an M3 Ultra. A payment's compiles twice, once for the wallet, which proves with it, and once for the node, which keeps only a small verifier. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
+Like a real wallet, the app holds one proving key at a time, since each takes hundreds of MB. A statement compiles when a proof needs it and the last proof used another: about 4.5 s for the key switch and 7 s for a 2x2 payment on an M3 Ultra. A payment size's first use compiles it twice, about 14 s, because the node keeps its own small verifier. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, a secret `s` and its Bonsai public key. Both sides derive the viewing key of the wallet's new addresses from the old one and the Bonsai public key. `ak` and `nk` stay, and only `rivk` changes.
 2. **Key switch.** The wallet spends all 20 old notes to its new internal address and the Keystone panel shows it. Confirm. The device makes one key switch authorization proof for the whole transaction, the wallet makes a validity proof for each ten notes, and the node verifies them together.
@@ -59,7 +59,7 @@ The log's timing summary gives the request's size, each proof, the node's checks
 
 The two together take 3.11 s.
 
-A statement compiles once per launch. A Keystone request holds at most 32 KB, so one key switch moves up to 110 notes, in 11 JoinSplits and 232 QR frames. More notes take another key switch.
+A Keystone request holds at most 32 KB, so one key switch moves up to 110 notes, in 11 JoinSplits and 232 QR frames. More notes take another key switch.
 
 ## JoinSplit sizes
 
@@ -172,4 +172,4 @@ All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/
 - **Circuits and Hinoki.** Every circuit comes from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is its `main` plus two things the app needs: renamed Arm assembly symbols and a way to decrypt a JoinSplit's outputs. Push the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.5` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. To try another Hinoki change, such as a faster verifier, merge it into that branch. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them. The app links both, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash.
 - **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `v2` feature in `hw_demo/Cargo.toml` today, at the valargroup/bonsai rev in `[patch.crates-io]`. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
-Orchard pins the digest of every statement, so a circuit that differs from its pin doesn't compile. Each one is compiled on first use.
+Orchard pins the digest of every statement, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.

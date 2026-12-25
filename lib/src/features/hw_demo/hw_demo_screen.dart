@@ -639,7 +639,7 @@ class _PhonePanel extends StatelessWidget {
               onPressed: paired && run != null
                   ? () => run(
                       'small_notes:$size',
-                      'Alice is paying. The ${size}x$size circuit compiles on first use',
+                      'Alice is paying. The ${size}x$size circuit compiles first unless the last proof used it',
                     )
                   : null,
             ),
@@ -651,7 +651,7 @@ class _PhonePanel extends StatelessWidget {
               onPressed: newNotes >= size && run != null
                   ? () => run(
                       'pay_small:$size',
-                      '$walletName is building the payment. The ${size}x$size circuit compiles on first use',
+                      '$walletName is building the payment. The ${size}x$size circuit compiles first unless the last proof used it',
                     )
                   : null,
             ),
