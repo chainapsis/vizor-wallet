@@ -4878,6 +4878,7 @@ enum WalletBalanceAvailability {
   available,
   summaryUnavailable,
   accountUnavailable,
+  shieldedRecoveryRequired,
 }
 
 /// Fee policy for new transactions at this wallet's authoritative target height.

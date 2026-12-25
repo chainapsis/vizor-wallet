@@ -30,6 +30,7 @@ use crate::wallet::{
     },
     keys,
     network::WalletNetwork,
+    shielded_history::HistoryCompletion,
     sync, transparent_receive_cache, tree_states,
 };
 
@@ -60,6 +61,7 @@ mod ephemeral_checks;
 mod ephemeral_checks_tests;
 mod error;
 pub(crate) mod gift_card_claim;
+mod historical_recovery;
 pub(crate) mod ledger_discovery;
 mod lwd;
 pub(crate) mod mempool;
@@ -1323,7 +1325,11 @@ pub(crate) fn completed_sync_height_for_status(
     scanned_height: u64,
     chain_tip_height: u64,
 ) -> Result<Option<u64>, String> {
-    let (policy_version, completed_height, in_progress) = read_sync_completion_meta(db_data_path)?;
+    let conn = open_readonly_conn_with_timeout(db_data_path, Some(READ_DB_BUSY_TIMEOUT))?;
+    if crate::wallet::shielded_history::pending(&conn).map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    let (policy_version, completed_height, in_progress) = read_sync_completion_meta_on(&conn)?;
     match policy_version {
         Some(SYNC_COMPLETION_POLICY_VERSION) => Ok((in_progress == Some(false))
             .then_some(completed_height)
@@ -3707,31 +3713,49 @@ pub async fn run_sync_inner(
             }
         }
 
-        let (checking_cycle, main_scan_complete) = {
-            let progress = progress.lock().unwrap();
-            (progress.checking_cycle(), progress.main_scan_complete())
-        };
         let report_progress = |event| {
             let event = progress.lock().unwrap().report(event);
             progress_fn(event);
         };
-
-        match run_sync_impl(
-            db_data_path,
-            lightwalletd_url,
-            network,
-            cancel.clone(),
-            running_mode,
-            desired_mode,
-            active_account_target.as_ref(),
-            allow_resubmit,
-            &report_progress,
-            checking_cycle,
-            main_scan_complete,
-            attempt > 0,
+        // Historical work discovered by the final enhancement/follow-ups is
+        // continued by the Rust owner, including native preparation syncs.
+        // This is successful new work, not an error retry or a Dart-only wakeup.
+        let result = historical_recovery::continue_runs(
+            || {
+                let (checking_cycle, main_scan_complete) = {
+                    let progress = progress.lock().unwrap();
+                    (progress.checking_cycle(), progress.main_scan_complete())
+                };
+                run_sync_impl(
+                    db_data_path,
+                    lightwalletd_url,
+                    network,
+                    cancel.clone(),
+                    running_mode,
+                    desired_mode,
+                    active_account_target.as_ref(),
+                    allow_resubmit,
+                    &report_progress,
+                    checking_cycle,
+                    main_scan_complete,
+                    attempt > 0,
+                )
+            },
+            || {
+                let pending = historical_recovery::needs_rewind(db_data_path)?;
+                if pending {
+                    *progress.lock().unwrap() = Default::default();
+                }
+                Ok(pending)
+            },
+            || {
+                cancel.load(Ordering::Relaxed)
+                    || desired_mode.load(Ordering::SeqCst) != running_mode
+                    || crate::wallet::sync::proposal_locks::is_shutting_down()
+            },
         )
-        .await
-        {
+        .await;
+        match result {
             Ok(()) => return Ok(()),
             Err(sync_err) => {
                 // A sustained slow body already consumed its transfer budget.
@@ -4178,9 +4202,6 @@ async fn run_sync_impl(
         mark_sync_started(db_data_path)
     })
     .map_err(SyncError::db)?;
-    let preparation_job_id = stored_progress_job.id.clone();
-    let preparation_job_percentage = stored_progress_job.fraction;
-
     // Declared before the channel open so a stopped session leaves the Tor wait.
     let should_exit = || {
         crate::wallet::sync::proposal_locks::is_shutting_down()
@@ -4318,6 +4339,30 @@ async fn run_sync_impl(
     log::info!("[{}] sync: chain tip = {}", elapsed(), current_tip_height);
     // A new block lets work that failed on content count, and be asked, again.
     enhancement::content_failures::at_tip(db_data_path, current_tip_height);
+
+    // Rewind before preparing discovery, UTXO checks or subtree downloads.
+    // They must all observe the expanded range on this very attempt.
+    let expanded = historical_recovery::apply(
+        db_data_path,
+        network,
+        &mut db,
+        &mut client,
+        current_tip_height,
+        &should_exit,
+    )
+    .await?;
+
+    if should_exit() {
+        return Ok(());
+    }
+    let (stored_progress_job, main_scan_complete) = if expanded {
+        checking_cycle = 0;
+        (progress_work::StoredProgressJob::unmeasured(), false)
+    } else {
+        (stored_progress_job, main_scan_complete)
+    };
+    let preparation_job_id = stored_progress_job.id.clone();
+    let preparation_job_percentage = stored_progress_job.fraction;
 
     if enhancement
         .policy()
@@ -4799,6 +4844,12 @@ async fn run_sync_impl(
             return Ok(());
         }
 
+        // Re-enter through preparation so no prefetched block, progress job
+        // or downloaded subtree state survives a historical rewind.
+        if historical_recovery::queued(&mut db)? {
+            return Ok(());
+        }
+
         // Periodic tip refresh: if we've been scanning for longer
         // than TIP_REFRESH_INTERVAL, re-fetch the chain tip so
         // new blocks that arrived during a long catch-up are
@@ -5248,6 +5299,9 @@ async fn run_sync_impl(
                     }
 
                     enhancement_after_scan = true;
+                    if historical_recovery::needs_rewind(db_data_path)? {
+                        continue;
+                    }
                     ensure_complete_scan_state(&mut db, current_tip_height)?;
                     break;
                 }
@@ -6274,6 +6328,12 @@ async fn run_sync_impl(
 
     let (final_scanned_height, final_tip_height) =
         ensure_complete_scan_state(&mut db, current_tip_height)?;
+    if historical_recovery::finish(db_data_path, final_tip_height)?
+        == HistoryCompletion::NeedsRewind
+    {
+        progress_fn(shielded_recovery_event(final_tip_height));
+        return Ok(());
+    }
     for id in db
         .get_account_ids()
         .map_err(|e| SyncError::db(e.to_string()))?
@@ -6613,7 +6673,18 @@ async fn run_sync_impl(
         }
     }
 
+    // A late raw detail lookup can introduce older shielded ownership. Withdraw
+    // completion while the Rust owner continues scanning at the same tip.
+    if historical_recovery::needs_rewind(db_data_path)? {
+        progress_fn(shielded_recovery_event(final_tip_height));
+    }
     Ok(())
+}
+
+fn shielded_recovery_event(tip: u64) -> SyncProgressEvent {
+    let mut event = preparation_progress_event(tip, "chain_prepare", 0, 0, 0.0, "");
+    event.has_new_tx = true;
+    event
 }
 
 /// Runs private transparent recovery once a sync has completed and reported

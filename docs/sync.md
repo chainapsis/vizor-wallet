@@ -153,7 +153,49 @@ Automatic retry: `run_sync_inner` wraps `run_sync_impl` with exponential backoff
 
 All sync log messages include `[Xs]` elapsed time from sync start (set once in `run_sync_inner`, consistent across retries). Errors are logged via `log` crate (forwarded to os_log subsystem `frb_user` by FRB `setup_default_user_utils()`). Log level set to `Info` to filter verbose rustls TLS logs. Rust logs are NOT visible in `flutter run` terminal — use `log stream --predicate 'subsystem == "frb_user"' --level info` in a separate terminal.
 
+### Historical recovery
+
+When the wallet opens after upgrade, it checks once for positive Sapling,
+Orchard and Ironwood notes mined before their account birthday without a
+commitment position. Triggers observe subsequent note writes and late mining
+updates. The one-time key path retains its own rules. Each account has at most
+one pending row in `ext_vizor_shielded_history_recovery`, keyed by UUID with
+the earliest known height. Removing an account removes its request.
+
+At a scan boundary the Rust owner lowers only the affected account's birthday
+via `rewind_to_chain_state`, using the normal mainnet checkpoint grid. The
+wallet shares a scan queue across accounts. It must replay through the tip to
+find later spends, even when the original scan had reached the tip. A rewind
+invalidates the progress job, witness marker and transparent freshness checks.
+The request survives restart until scanning finishes and ordinary mined notes
+in the affected range have positions and nullifiers. Completion checks for
+new requests under the wallet write lock. If a transaction lookup has queued
+more history, the same Rust sync resumes before reporting completion,
+without consuming an error retry. With no active sync, polling checks local
+completion even at an unchanged tip.
+
+An affected account returns `ShieldedRecoveryRequired` while pending. Its
+persisted display snapshot is removed and cannot be saved again during
+recovery. Dart discards the remembered amount and stale in-flight reads while
+retaining transaction history and accepting the replacement job's progress.
+
 ### Private transparent recovery
+
+If a trusted, settled private pass leaves unmatched spends, Vizor may replay
+from the start of the shard containing the requested start. The boundary
+comes from the shard map already returned to Zakura. A known public receipt
+missing from a candidate ledger can also justify an earlier start. Earlier
+supported coverage is reused across runs. The extra pass shares the original
+account deadline and still requires the normal anchor checks and activation
+rules. Publication lag, capacity limits and cancellation cannot trigger it.
+
+An older local public receipt outside that shard can justify a checkpoint
+rescan when local block data is missing. PIR data alone cannot lower a chain
+birthday. With no verifiable way to close the gap, a one-hour `MissingHistory`
+hold reports a stalled transparent balance. An entirely unseen old deposit
+with no later activity may remain undiscovered. Private recovery never sends
+an address, outpoint or transaction ID to lightwalletd.
+
 
 The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
 in memory per wallet and account. If PIR preflight detects a known server

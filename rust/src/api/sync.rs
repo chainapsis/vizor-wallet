@@ -900,6 +900,7 @@ pub enum WalletBalanceAvailability {
     Available,
     SummaryUnavailable,
     AccountUnavailable,
+    ShieldedRecoveryRequired,
 }
 
 /// What the transparent fields of a [`WalletBalance`] represent.
@@ -1287,6 +1288,9 @@ pub fn get_balance(
             }
             wallet_sync::WalletBalanceAvailability::AccountUnavailable => {
                 WalletBalanceAvailability::AccountUnavailable
+            }
+            wallet_sync::WalletBalanceAvailability::ShieldedRecoveryRequired => {
+                WalletBalanceAvailability::ShieldedRecoveryRequired
             }
         };
         let transparent_authority = match b.transparent_authority {

@@ -10,6 +10,11 @@ const TIMEOUT: Duration = Duration::from_millis(100);
 pub(crate) fn load(path: &str, network: &str, account: &str) -> Result<Option<String>, String> {
     let uuid = uuid::Uuid::parse_str(account).map_err(|e| e.to_string())?;
     let conn = open_readonly_conn_with_timeout(path, Some(TIMEOUT))?;
+    if super::shielded_history::pending_account(&conn, uuid.as_bytes())
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(None);
+    }
     if !exists(&conn)? {
         return Ok(None);
     }
@@ -36,6 +41,9 @@ pub(crate) fn save(path: &str, network: &str, account: &str, payload: &str) -> R
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
+    if super::shielded_history::pending_account(&tx, uuid.as_bytes()).map_err(|e| e.to_string())? {
+        return Ok(());
+    }
     let present: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM accounts WHERE uuid = ?1)",
