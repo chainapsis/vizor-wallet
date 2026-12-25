@@ -1,6 +1,7 @@
 //! The whole demo, headless: setup, a key switch of 20 notes, a payment, Alice's late
 //! note from her software wallet, a second key switch for it, a payment that spends it, a
-//! 5x5 round, a rejection on the device, a restart, and every negative case.
+//! 5x5 round, a rejection on the device, a restart, and every negative case. Then the same
+//! over QR frames, and a key switch that the app closes on twice.
 
 use std::{collections::BTreeSet, fs, time::Instant};
 
@@ -260,4 +261,63 @@ fn qr_keystone_spends_twenty_notes() {
             ("2x2", "0.0001 ZEC")
         ]
     );
+}
+
+/// The app closes while the Keystone makes its proof, and again once the reply is scanned.
+/// The proof from before the first restart still finishes the key switch.
+#[test]
+fn restarts_keep_a_key_switch_and_its_reply() {
+    let circuits = hw_demo::circuits::circuits();
+    let dir = std::env::temp_dir().join(format!("hw-demo-restarts-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let open = || Demo::open(Some(&dir), Signer::Qr).unwrap();
+    let mut keystone = VirtualKeystone::from_seed("Keystone", &[8; 64]).unwrap();
+    let mut answer = |shown: &Value| {
+        keystone.send(request(shown)).unwrap();
+        keystone.confirm(circuits).unwrap();
+        frames(keystone.receive().unwrap())
+    };
+    let shown = |demo: &Demo| demo.snapshot()["keystone"]["frames"].clone();
+    // The one waiting transaction, and how many notes it holds.
+    let waiting = |demo: &Demo| {
+        let wallet = &demo.snapshot()["wallet"];
+        let waiting = wallet["waiting"].as_array().unwrap();
+        assert_eq!(waiting.len(), 1);
+        let notes = wallet["notes"].as_array().unwrap().iter();
+        let reserved = notes.filter(|note| note["reserved"] == true).count();
+        (waiting[0].clone(), reserved)
+    };
+
+    let mut demo = open();
+    let reply = answer(&shown(&demo));
+    run(&mut demo, &format!("qr:{reply}"));
+    run(&mut demo, "phone_continue");
+    run(&mut demo, "key_switch");
+    let request = shown(&demo);
+    let reply = answer(&request);
+    drop(demo);
+
+    let mut demo = open();
+    assert!(demo.snapshot()["awaiting"].is_null());
+    let (before, reserved) = waiting(&demo);
+    assert_eq!(reserved, 20);
+    let action = format!("continue:{}", before["id"].as_str().unwrap());
+    run(&mut demo, &action);
+    assert_eq!(shown(&demo), request);
+    run(&mut demo, &format!("qr:{reply}"));
+    assert_eq!(demo.snapshot()["awaiting"], "phone");
+    drop(demo);
+
+    let mut demo = open();
+    let (after, reserved) = waiting(&demo);
+    assert_eq!(after["id"], before["id"]);
+    assert_eq!(reserved, 20);
+    let log = run(&mut demo, &action);
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    let wallet = &demo.snapshot()["wallet"];
+    assert_eq!(wallet["switched"], true);
+    assert_eq!(wallet["old_notes"], 0);
+    assert!(wallet["waiting"].as_array().unwrap().is_empty());
+
+    fs::remove_dir_all(&dir).unwrap();
 }

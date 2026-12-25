@@ -25,6 +25,23 @@ Like a real wallet, the app holds one proving key at a time, since each takes hu
 
 Reject on the Keystone cancels a request. The wallet then sends nothing.
 
+## After a restart
+
+The wallet saves each transaction before it shows the Keystone the request, so closing the app doesn't lose it. If one was under way, the wallet panel offers to continue it, with the same SigHash, or to cancel it.
+
+| The app closed | What's saved | What happens next |
+| --- | --- | --- |
+| Before the whole reply was scanned | The request, which holds every note's randomness | Continue shows the same request. If the Keystone still shows its reply, scan that and it doesn't sign again |
+| After the reply was scanned | The Keystone's reply too | Continue proves and sends, without the Keystone |
+| After the wallet's proofs were made | The finished transaction, recorded before it's sent | Opening the app sends that same transaction again |
+
+- **Reserved notes.** No other transaction can take a waiting one's notes. Cancel frees them, unless the transaction is finished, since it may have been sent. They're also freed once its expiry height has passed.
+- **Anchor.** SigHash doesn't cover the anchor, so a continued transaction proves against the newest one without a new signature.
+- **What doesn't survive.** A half scanned reply, a pairing request and the payment of negative case 5. The virtual Keystone closes with the app, so it asks again unless its reply was saved.
+- **The node's answer.** The demo's node is part of the app, so its rejection is final and frees the notes. A real wallet would hold the notes of a transaction it sent until it's mined or expires.
+
+A continued transaction gets no timing summary in the log, since it would miss the time before the restart.
+
 ## On an iPhone
 
 ```bash
@@ -140,7 +157,9 @@ The Keystone showed about 5 frames a second, and the phone read all but 7 of 444
 cd rust && cargo test -p hw_demo --test flow -- --nocapture
 ```
 
-One test drives the same actions as the UI: pairing, the key switch, two payments, the late note and its key switch, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that no two key switches share a `C`, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs, switches 20 notes and pays out all they held through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac.
+One test drives the same actions as the UI: pairing, the key switch, two payments, the late note and its key switch, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all six negative cases. It asserts balances, that no two key switches share a `C`, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs, switches 20 notes and pays out all they held through `QrKeystone`, with a virtual device scanning the wallet's frames. A third closes the demo while the Keystone signs a key switch and again once its reply is scanned, and finishes with that first signature. The longest takes about a minute and a half on an M-series Mac.
+
+`cargo test -p hw_demo --lib` covers a restart between recording a payment and sending it, a continued payment against a newer anchor, and reserved notes that a second payment can't take until a cancel or the expiry frees them.
 
 ## What's real
 
@@ -170,7 +189,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
 - `src/fountain.rs`: rebuilds a reply from its frames. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 299 of a key switch's reply. With `ur`'s own decoder it can be 430 more.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
-- `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
+- `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves. It keeps the transactions that aren't on chain yet, and rebuilds one after a restart.
 - `src/chain.rs`: the demo node.
 - `src/circuits.rs`: the compiled statements, and the one that fits a JoinSplit's size.
 - `src/demo.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
