@@ -3,6 +3,8 @@
 //! Provides UR encoding/decoding for QR-based Keystone communication.
 //! Uses PCZT (ZIP-332) for transaction signing.
 
+mod fountain;
+
 use ur_registry::traits::RegistryItem;
 use ur_registry::zcash::zcash_accounts::ZcashAccounts;
 use ur_registry::zcash::zcash_batch_sig_result::ZcashBatchSigResult;
@@ -276,13 +278,14 @@ use crate::wallet::failure::{FailureCode, WalletFailure};
 /// UR type it was initialized with so we can detect (and auto-reset on) a
 /// fresh scan of a different type.
 struct UrSession {
-    decoder: ur::Decoder,
+    decoder: fountain::Decoder,
     ur_type: String,
 }
 
 /// Global stateful UR scan session. `None` means no session in flight.
-/// Uses ur::Decoder directly instead of KeystoneURDecoder to avoid
-/// URType registration issues (zcash-accounts not in URType::from()).
+/// Uses fountain::Decoder instead of KeystoneURDecoder to avoid URType
+/// registration issues (zcash-accounts not in URType::from()) and to finish
+/// late scans sooner.
 static UR_SESSION: std::sync::LazyLock<Mutex<Option<UrSession>>> =
     std::sync::LazyLock::new(|| Mutex::new(None));
 
@@ -363,9 +366,9 @@ pub fn decode_ur_part(part: &str, expected_ur_type: &str) -> Result<UrDecodeResu
                 });
             }
             ur::ur::Kind::MultiPart => {
-                let mut decoder = ur::Decoder::default();
+                let mut decoder = fountain::Decoder::default();
                 decoder
-                    .receive(&part_lower)
+                    .receive(&cbor)
                     .map_err(|e| format!("UR receive: {e}"))?;
                 let progress = decoder.progress();
                 log::info!(
@@ -377,7 +380,7 @@ pub fn decode_ur_part(part: &str, expected_ur_type: &str) -> Result<UrDecodeResu
                 });
                 return Ok(UrDecodeResult {
                     complete: false,
-                    progress: progress as u32,
+                    progress,
                     data: None,
                     ur_type: Some(expected_ur_type.to_string()),
                 });
@@ -388,40 +391,25 @@ pub fn decode_ur_part(part: &str, expected_ur_type: &str) -> Result<UrDecodeResu
     // Subsequent parts — feed to existing decoder. If the decoder rejects a
     // same-type fragment, treat the session as corrupted and force the caller
     // to restart from a clean fountain-code state.
-    let receive_result = {
-        let session = session_guard.as_mut().unwrap();
-        session.decoder.receive(&part_lower)
+    let decoder = &mut session_guard.as_mut().unwrap().decoder;
+    let received = match ur::decode(&part_lower) {
+        Ok((ur::ur::Kind::MultiPart, cbor)) => decoder.receive(&cbor),
+        Ok((ur::ur::Kind::SinglePart, _)) => Err("not a multi-part UR".to_string()),
+        Err(e) => Err(e.to_string()),
     };
-    if let Err(e) = receive_result {
-        *session_guard = None;
-        return Err(WalletFailure::coded(
-            FailureCode::UrSessionReset,
-            format!("UR session reset: UR receive: {e}"),
-        ));
-    }
+    let progress = decoder.progress();
+    let message = match received {
+        Ok(message) => message,
+        Err(e) => {
+            *session_guard = None;
+            return Err(WalletFailure::coded(
+                FailureCode::UrSessionReset,
+                format!("UR session reset: UR receive: {e}"),
+            ));
+        }
+    };
 
-    if session_guard.as_ref().unwrap().decoder.complete() {
-        let message_result = {
-            let session = session_guard.as_mut().unwrap();
-            session.decoder.message()
-        };
-        let cbor = match message_result {
-            Ok(Some(cbor)) => cbor,
-            Ok(None) => {
-                *session_guard = None;
-                return Err(WalletFailure::coded(
-                    FailureCode::UrSessionReset,
-                    "UR session reset: Decoder complete but no message",
-                ));
-            }
-            Err(e) => {
-                *session_guard = None;
-                return Err(WalletFailure::coded(
-                    FailureCode::UrSessionReset,
-                    format!("UR session reset: UR message: {e}"),
-                ));
-            }
-        };
+    if let Some(cbor) = message {
         log::info!(
             "keystone: multi-part UR complete ({} bytes, type={expected_ur_type})",
             cbor.len()
@@ -435,10 +423,9 @@ pub fn decode_ur_part(part: &str, expected_ur_type: &str) -> Result<UrDecodeResu
         });
     }
 
-    let progress = session_guard.as_ref().unwrap().decoder.progress();
     Ok(UrDecodeResult {
         complete: false,
-        progress: progress as u32,
+        progress,
         data: None,
         ur_type: Some(expected_ur_type.to_string()),
     })
@@ -1465,6 +1452,44 @@ mod tests {
         let err = decode_zcash_sign_result_cbor(&cbor).expect_err("digest mismatch should fail");
 
         assert_eq!(err, "Signed payload digest mismatch");
+    }
+
+    /// One test covers the session because it is global, so tests would share it.
+    #[test]
+    fn ur_session_finishes_a_late_scan_and_resets_on_another_message() {
+        let scan = |part: &str| decode_ur_part(part, "zcash-pczt");
+        let frames = |message: &[u8]| {
+            let mut encoder = ur::Encoder::new(message, 200, "zcash-pczt").unwrap();
+            std::iter::repeat_with(move || encoder.next_part().unwrap().to_uppercase())
+        };
+        let message: Vec<u8> = (0..10_000u32).map(|i| ((i * i) >> 7) as u8).collect();
+        reset_ur_session();
+
+        scan(&frames(&message).next().unwrap()).unwrap();
+        let single = ur::ur::encode(b"single", "zcash-pczt");
+        for stray in [&frames(&[1; 1000]).next().unwrap(), &single] {
+            let error = scan(stray).err().unwrap();
+            assert_eq!(error.code, Some(FailureCode::UrSessionReset));
+            scan(&frames(&message).next().unwrap()).unwrap();
+        }
+        reset_ur_session();
+        assert_eq!(scan(&single).unwrap().data.unwrap(), b"single");
+
+        // The Keystone has already shown each of the 50 pieces once.
+        let mut progress = 0;
+        let (read, data) = frames(&message)
+            .skip(50)
+            .zip(1..)
+            .find_map(|(frame, read)| {
+                let result = scan(&frame).unwrap();
+                assert!(result.progress >= progress);
+                progress = result.progress;
+                result.data.map(|data| (read, data))
+            })
+            .unwrap();
+        assert_eq!(data, message);
+        assert!(read <= 65, "read {read} frames for 50 pieces");
+        assert!(UR_SESSION.lock().unwrap().is_none());
     }
 
     fn encode_test_sign_result(
