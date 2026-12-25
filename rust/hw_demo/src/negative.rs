@@ -196,7 +196,7 @@ fn unauthorized_switch(demo: &mut Demo, step: &str) -> Result<(), String> {
 
     let other = random_key()?;
     let (extra, trapdoor) = prepared.opening.as_ref().ok_or("not a key switch")?;
-    let auth = &demo.circuits.auth;
+    let auth = demo.circuits.auth()?;
     let start = Instant::now();
     let auth_proof = auth.prove(&other, extra, trapdoor, &prepared.sighash)?;
     let elapsed = start.elapsed().as_millis() as u64;
@@ -240,7 +240,7 @@ fn borrowed_commitment(demo: &mut Demo, step: &str) -> Result<(), String> {
         auth_proof: Vec::new(),
     };
     prepared.sighash = prepared.tx.sighash();
-    let auth = &demo.circuits.auth;
+    let auth = demo.circuits.auth()?;
     let auth_proof = auth.prove(&carol, extra, &trapdoor, &prepared.sighash)?;
     let verifies = auth.verify(&commitment, &prepared.sighash, &auth_proof);
     demo.note(
@@ -283,7 +283,7 @@ fn replayed_authorization(demo: &mut Demo, step: &str) -> Result<(), String> {
         auth_proof: Vec::new(),
     };
     prepared.sighash = prepared.tx.sighash();
-    let verifies = demo.circuits.auth.verify(
+    let verifies = demo.circuits.auth()?.verify(
         &KeyCommitment::from_bytes(*commitment),
         &first.sighash(),
         &KeySwitchAuthProof::from_bytes(auth_proof.clone()),

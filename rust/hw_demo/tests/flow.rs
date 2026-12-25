@@ -212,7 +212,7 @@ fn request(frames: &Value) -> Vec<u8> {
 /// frames, with a virtual Keystone scanning the phone's frames and showing its own.
 #[test]
 fn qr_keystone_spends_twenty_notes() {
-    let circuits = hw_demo::circuits::circuits().unwrap();
+    let circuits = hw_demo::circuits::circuits();
     let mut keystone = VirtualKeystone::from_seed("Keystone", &[7; 64]).unwrap();
     let mut demo = Demo::open(None, Signer::Qr).unwrap();
     for action in ["pairing", "key_switch", "pay_all"] {

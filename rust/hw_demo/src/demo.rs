@@ -24,6 +24,7 @@ use crate::{
     circuits::{circuits, Circuits},
     config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, PAYMENT_SIZES, ZATOSHIS},
     device::{Device, VirtualKeystone},
+    memory,
     phone::{self, Phone, Prepared, Proven},
     qr::QrKeystone,
     tx::{hex_bytes, short, zec, Kind, Transaction, H32},
@@ -84,8 +85,9 @@ struct Clock {
 }
 
 impl Clock {
-    /// Starts now.
+    /// Starts now, and the memory measurement too.
     fn start() -> Self {
+        memory::reset();
         Self {
             started: Instant::now(),
             facts: Vec::new(),
@@ -172,7 +174,7 @@ impl Demo {
     /// Opens the demo saved in `dir`, or starts a new one there that pairs with
     /// `signer`. `None` keeps it in memory.
     pub fn open(dir: Option<&Path>, signer: Signer) -> Result<Self, String> {
-        let circuits = circuits()?;
+        let circuits = circuits();
         let path = dir.map(|dir| dir.join(STATE_FILE));
         let saved = match &path {
             Some(path) if path.exists() => {
@@ -604,11 +606,12 @@ impl Demo {
     fn submit_timed(&mut self, step: &str, proven: Proven) {
         let size = proven.tx.encode().len();
         let key_switch = proven.tx.kind.commitment().is_some();
+        // The wallet's part ends here. The node's checks are timed on their own.
+        let peak = memory::peak();
+        let wallet = self.clock.started.elapsed().as_millis() as u64;
         let Ok(receipt) = self.submit(step, proven.tx) else {
             return;
         };
-        // A wallet never compiles the node's key, so its time isn't part of the wallet's.
-        let total = self.clock.started.elapsed().as_millis() as u64 - proven.node_millis;
         let mut facts = std::mem::take(&mut self.clock.facts);
         let proofs: Vec<_> = proven.millis.iter().copied().map(millis).collect();
         facts.push(fact("Each proof", proofs.join(", ")));
@@ -619,14 +622,15 @@ impl Demo {
                 millis(proven.compile_millis),
             ));
         }
-        if proven.node_millis > 0 {
-            facts.push(fact(
-                "Not counted: compiling the node's key",
-                millis(proven.node_millis),
-            ));
+        if let Some(peak) = peak {
+            facts.push(fact("Peak app memory up to sending", format!("{peak} MB")));
         }
         let verified = receipt.checks.iter().map(|check| check.millis).sum();
-        facts.push(fact("Node verification", millis(verified)));
+        let total = wallet + verified;
+        facts.push(fact(
+            "Node verification, with the wallet's key",
+            millis(verified),
+        ));
         facts.push(fact("Transaction size", format!("{size} B")));
         let mut accepted = millis(total);
         if proven.compile_millis > 0 {
@@ -735,7 +739,7 @@ impl Demo {
                 fact("SigHash", short(&prepared.sighash)),
             ],
         );
-        let answer = alice().answer(&prepared.request(), &self.circuits.auth)?;
+        let answer = alice().answer(&prepared.request(), self.circuits)?;
         let proven = prepared.prove(Response::decode(&answer.response)?, self.circuits)?;
         self.log_proven(step, "Alice", &proven);
         self.submit(step, proven.tx)

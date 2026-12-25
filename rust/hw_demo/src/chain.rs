@@ -200,10 +200,18 @@ impl Chain {
             Kind::KeySwitch {
                 commitment,
                 auth_proof,
-            } => check(
-                "the authorization proof and every validity proof verify for C".into(),
-                &mut || circuits.verify_key_switch(tx, commitment, auth_proof),
-            ),
+            } => {
+                // A node has this key ready, so compiling it isn't part of the check's time.
+                let auth = circuits.auth();
+                check(
+                    "the authorization proof and every validity proof verify for C".into(),
+                    &mut || {
+                        auth.as_ref().is_ok_and(|auth| {
+                            circuits.verify_key_switch(auth, tx, commitment, auth_proof)
+                        })
+                    },
+                )
+            }
             Kind::Payment => {
                 for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
                     check(

@@ -10,18 +10,22 @@ use std::{
 
 use orchard::{
     circuit::{
-        BonsaiAuthorization, JoinSplitInstance, JoinSplitKey, JoinSplitVerifier, JoinSplitWitness,
-        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, RecoveryAnchor,
+        BonsaiAuthorization, JoinSplitInstance, JoinSplitKey, JoinSplitWitness, KeyCommitment,
+        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, RecoveryAnchor,
     },
     hardware_wallet::{
         KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
     },
+    keys::SpendingKey,
     note::{ExtractedNoteCommitment, Nullifier},
     Proof,
 };
 use serde_json::{json, Value};
 
-use crate::tx::{JoinSplit, Transaction};
+use crate::{
+    device::KeySwitchProver,
+    tx::{JoinSplit, Transaction},
+};
 
 /// A JoinSplit's notes and their paths, ready to prove.
 // Only one exists at a time, so the smaller size's unused room doesn't matter.
@@ -44,39 +48,47 @@ pub struct Timed {
     pub millis: u64,
     /// Milliseconds spent first on compiling the statement: zero if the last proof used it too.
     pub compile_millis: u64,
-    /// Milliseconds spent on the node's key for a payment's first use, which no wallet compiles.
-    pub node_millis: u64,
 }
 
 /// Every statement of the demo.
+///
+/// The wallet, the node and the virtual Keystone share one app here, so this keeps nothing in
+/// memory that a real wallet wouldn't have. The node checks JoinSplits with the wallet's own
+/// key, and the Keystone's key only exists while the virtual one or the node uses it.
+#[derive(Default)]
 pub struct Circuits {
-    /// The device's key switch authorization statement.
-    pub auth: KeySwitchAuthKey,
-    /// How long it took to compile.
-    auth_millis: u64,
     /// The key the wallet proves with. A key takes hundreds of MB, so like a real wallet the
     /// demo holds only the last one it used, and drops it before it compiles another.
     proving: Mutex<Option<Box<dyn Any + Send>>>,
-    /// What the node verifies payments with, small once built.
-    verifiers: (Lazy<JoinSplitVerifier<2>>, Lazy<JoinSplitVerifier<5>>),
     /// How long the key switch validity, 2x2 and 5x5 statements first took to compile.
     millis: [OnceLock<u64>; 3],
+    /// How long the key switch authorization statement first took to compile.
+    auth_millis: OnceLock<u64>,
+}
+
+impl KeySwitchProver for Circuits {
+    /// The virtual Keystone's proof.
+    fn prove(
+        &self,
+        sk: &SpendingKey,
+        extra: &KeyCommitmentExtra,
+        trapdoor: &KeyCommitmentTrapdoor,
+        message: &[u8; 32],
+    ) -> Result<Vec<u8>, String> {
+        KeySwitchProver::prove(&self.auth()?, sk, extra, trapdoor, message)
+    }
 }
 
 impl Circuits {
-    /// Compiles the key switch authorization statement. A JoinSplit statement compiles
-    /// when a proof needs it and the last one used another. Each one's key is checked
-    /// against the digest that orchard pins.
-    pub fn compile() -> Result<Self, String> {
+    /// The Keystone's key switch authorization statement, compiled for the caller, who drops
+    /// it. It takes about 0.1 s. Like every key, it's checked against the digest that orchard
+    /// pins.
+    pub fn auth(&self) -> Result<KeySwitchAuthKey, String> {
         let start = Instant::now();
-        let auth = KeySwitchAuthKey::new()?;
-        Ok(Self {
-            auth,
-            auth_millis: start.elapsed().as_millis() as u64,
-            proving: Mutex::new(None),
-            verifiers: (Lazy::new(verifier), Lazy::new(verifier)),
-            millis: Default::default(),
-        })
+        let key = KeySwitchAuthKey::new()?;
+        self.auth_millis
+            .get_or_init(|| start.elapsed().as_millis() as u64);
+        Ok(key)
     }
 
     /// Runs `run` with the wallet's proving key `K`, compiling it if the wallet holds
@@ -119,26 +131,7 @@ impl Circuits {
             proof: proof.as_ref().to_vec(),
             millis,
             compile_millis,
-            node_millis: 0,
         })
-    }
-
-    /// Compiles the node's key for a payment on first use and returns the milliseconds. The
-    /// wallet's key goes first, so two full keys never sit in memory together.
-    fn node_key<const N: usize>(
-        &self,
-        verifier: &Lazy<JoinSplitVerifier<N>>,
-    ) -> Result<u64, String> {
-        if verifier.key.get().is_some() {
-            return Ok(0);
-        }
-        *self
-            .proving
-            .lock()
-            .map_err(|_| "proving key lock poisoned")? = None;
-        let start = Instant::now();
-        verifier.get()?;
-        Ok(start.elapsed().as_millis() as u64)
     }
 
     /// Proves the JoinSplit of a key switch from the viewing key of `witness`.
@@ -167,36 +160,26 @@ impl Circuits {
         authorization: &BonsaiAuthorization,
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
-        let (node_millis, timed) = match witness {
-            Witness::Two(witness) => (
-                self.node_key(&self.verifiers.0)?,
-                self.timed(
-                    &self.millis[1],
-                    JoinSplitKey::new,
-                    |key: &JoinSplitKey<2>| key.prove(authorization, witness, sighash),
-                )?,
+        match witness {
+            Witness::Two(witness) => self.timed(
+                &self.millis[1],
+                JoinSplitKey::new,
+                |key: &JoinSplitKey<2>| key.prove(authorization, witness, sighash),
             ),
-            Witness::Five(witness) => (
-                self.node_key(&self.verifiers.1)?,
-                self.timed(
-                    &self.millis[2],
-                    JoinSplitKey::new,
-                    |key: &JoinSplitKey<5>| key.prove(authorization, witness, sighash),
-                )?,
+            Witness::Five(witness) => self.timed(
+                &self.millis[2],
+                JoinSplitKey::new,
+                |key: &JoinSplitKey<5>| key.prove(authorization, witness, sighash),
             ),
-            Witness::KeySwitch(_) => return Err("not a payment".into()),
-        };
-        Ok(Timed {
-            node_millis,
-            ..timed
-        })
+            Witness::KeySwitch(_) => Err("not a payment".into()),
+        }
     }
 
     /// Whether `authorization` and the proofs of `tx` prove a key switch to `commitment`:
-    /// one check over all of its JoinSplits. Orchard has no smaller key for this check, so the
-    /// node uses the one the wallet just proved with.
+    /// one check over all of its JoinSplits.
     pub fn verify_key_switch(
         &self,
+        auth: &KeySwitchAuthKey,
         tx: &Transaction,
         commitment: &[u8; 64],
         authorization: &[u8],
@@ -211,7 +194,7 @@ impl Circuits {
         let proofs: Vec<_> = tx.proofs.iter().cloned().map(Proof::new).collect();
         let verify = |key: &KeySwitchValidityKey| {
             key.verify(
-                &self.auth,
+                auth,
                 &KeyCommitment::from_bytes(*commitment),
                 &KeySwitchAuthProof::from_bytes(authorization.to_vec()),
                 &instances.iter().zip(&proofs).collect::<Vec<_>>(),
@@ -221,7 +204,8 @@ impl Circuits {
             .is_ok_and(|(verifies, _)| verifies)
     }
 
-    /// Whether `proof` proves the payment `joinsplit`.
+    /// Whether `proof` proves the payment `joinsplit`. A real node's smaller key, a
+    /// `JoinSplitVerifier`, is faster, but building one here would add to the wallet's memory.
     pub fn verify_payment(
         &self,
         joinsplit: &JoinSplit,
@@ -230,17 +214,26 @@ impl Circuits {
         proof: &[u8],
     ) -> bool {
         let proof = Proof::new(proof.to_vec());
-        match joinsplit.nullifiers.len() {
-            2 => self.verifiers.0.get().is_ok_and(|key| {
-                instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, &proof))
-            }),
-            5 => self.verifiers.1.get().is_ok_and(|key| {
-                instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verify(&instance, &proof))
-            }),
-            _ => false,
-        }
+        let verified = match joinsplit.nullifiers.len() {
+            2 => self.with_key(
+                &self.millis[1],
+                JoinSplitKey::new,
+                |key: &JoinSplitKey<2>| {
+                    instance(joinsplit, anchor, sighash)
+                        .is_some_and(|instance| key.verify(&instance, &proof))
+                },
+            ),
+            5 => self.with_key(
+                &self.millis[2],
+                JoinSplitKey::new,
+                |key: &JoinSplitKey<5>| {
+                    instance(joinsplit, anchor, sighash)
+                        .is_some_and(|instance| key.verify(&instance, &proof))
+                },
+            ),
+            _ => return false,
+        };
+        verified.is_ok_and(|(verifies, _)| verifies)
     }
 
     /// Each compiled statement and its compile time, for the circuits panel.
@@ -248,7 +241,7 @@ impl Circuits {
         [
             (
                 "Key switch authorization (whoever holds sk)",
-                Some(self.auth_millis),
+                self.auth_millis.get().copied(),
             ),
             (
                 "Key switch validity 10x2 (every wallet)",
@@ -273,44 +266,10 @@ impl Circuits {
     }
 }
 
-/// The key the node verifies a payment with, as a real one would. The wallet's key also
-/// verifies, but several times slower.
-fn verifier<const N: usize>() -> Result<JoinSplitVerifier<N>, String> {
-    Ok(JoinSplitKey::new()?.into_verifier())
-}
-
-/// The compiled statements, built once per process.
-pub fn circuits() -> Result<&'static Circuits, String> {
-    static CIRCUITS: OnceLock<Result<Circuits, String>> = OnceLock::new();
-    CIRCUITS
-        .get_or_init(Circuits::compile)
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-/// A key compiled on first use.
-struct Lazy<K> {
-    compile: fn() -> Result<K, String>,
-    /// The key, or why it didn't compile.
-    key: OnceLock<Result<K, String>>,
-}
-
-impl<K> Lazy<K> {
-    /// Not compiled yet.
-    fn new(compile: fn() -> Result<K, String>) -> Self {
-        Self {
-            compile,
-            key: OnceLock::new(),
-        }
-    }
-
-    /// The key, compiling it on first use.
-    fn get(&self) -> Result<&K, String> {
-        self.key
-            .get_or_init(self.compile)
-            .as_ref()
-            .map_err(Clone::clone)
-    }
+/// The compiled statements, shared by the process.
+pub fn circuits() -> &'static Circuits {
+    static CIRCUITS: OnceLock<Circuits> = OnceLock::new();
+    CIRCUITS.get_or_init(Circuits::default)
 }
 
 /// The public inputs of `joinsplit`, or `None` if it has another size or a value that

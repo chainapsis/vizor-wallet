@@ -491,7 +491,7 @@ impl VirtualKeystone {
             return Err("the device refused this request".into());
         }
         let start = Instant::now();
-        let answer = self.device.answer(&inbox.request, &circuits.auth)?;
+        let answer = self.device.answer(&inbox.request, circuits)?;
         let millis = start.elapsed().as_millis() as u64;
         let response_bytes = answer.response.len();
         self.outbox = Some(answer.response);

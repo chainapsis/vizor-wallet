@@ -26,6 +26,8 @@ mod demo;
 #[cfg(feature = "std")]
 mod fountain;
 #[cfg(feature = "std")]
+mod memory;
+#[cfg(feature = "std")]
 pub mod phone;
 #[cfg(feature = "std")]
 pub mod qr;
