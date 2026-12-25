@@ -882,7 +882,12 @@ async fn an_activated_wallet_discloses_nothing_through_any_lane_including_the_pi
             .iter()
             .map(|request| request.path.as_str())
             .collect::<Vec<_>>(),
-        [MAP, INIT, "/transparent/v1/filters/shards/0/filter"],
+        [
+            // Discovery reuses the map that reached the chain tip.
+            MAP,
+            INIT,
+            "/transparent/v1/filters/shards/0/filter"
+        ],
         "only the service's routes, and no candidate in any of them"
     );
     assert_private(&requests, &candidates);
@@ -1247,8 +1252,10 @@ async fn private_queries_discloses_nothing_before_it_raises_the_wallet() {
 /// first addresses of accounts 1, 7 and 16 above the birthday. Discovery, for
 /// a first account under Private queries, downloads the filters, confirms the
 /// matches by private retrieval and offers accounts 1 and 7, the public batch
-/// rule stopping before 16; lightwalletd is never contacted, and no candidate
-/// reaches the service in any request.
+/// rule stopping before 16; lightwalletd is asked only for the chain tip, and
+/// no candidate reaches the service in any request. The service trails the tip
+/// by one block, which holds account 7's only receipt: discovery waits for it,
+/// and fails without a private query when it never arrives.
 ///
 /// Runs alone in a fresh process: discovery's routed request is then the
 /// process's first TLS use, as on an app launch that imports before any sync,
@@ -1277,36 +1284,71 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
     let (start, birthday) = (3_400_000, 3_420_001);
     let mut sealed = noise(start, 3_420_499, 1);
     sealed.push((script(first(1)), receive(3_420_100, 1)));
-    sealed.push((script(first(7)), receive(3_420_200, 7)));
-    let mut tail = noise(3_420_500, 3_420_600, 2);
+    let tip = 3_420_600;
+    let mut tail = noise(3_420_500, tip - 1, 2);
     tail.push((script(first(16)), receive(3_420_550, 16)));
+    let trailing = ShardService::publish(&[
+        ShardSpec::first(start, 3_420_499, true, sealed.clone()),
+        ShardSpec::first(3_420_500, tip - 1, false, tail.clone()),
+    ]);
+    let orphan = ShardService::publish_forked(
+        &[
+            ShardSpec::first(start, 3_420_499, true, sealed.clone()),
+            ShardSpec::first(3_420_500, tip, false, tail.clone()),
+        ],
+        tip,
+    );
+    tail.push((script(first(7)), receive(tip, 7)));
     let service = ShardService::publish(&[
         ShardSpec::first(start, 3_420_499, true, sealed),
-        ShardSpec::first(3_420_500, 3_420_600, false, tail),
+        ShardSpec::first(3_420_500, tip, false, tail),
     ]);
     // A first account: the wallet does not exist yet.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
-    let seam = test_transport::set(&path, service.observer());
     let private_queries = EnhancementPolicy::for_preference(MAIN, true)
         .with_transparent_mode(TransparentLedgerMode::PrivateRequired);
     let gate = import_gate(MAIN, &path, true, private_queries).unwrap();
     assert!(!gate.is_allowed());
-    // Any connection to this endpoint would be a disclosure.
-    let lightwalletd = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", lightwalletd.local_addr().unwrap());
-
-    let discovered = tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(discover_used_software_accounts(
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let lwd = runtime.block_on(CapturingLwd::start_at_tip(
+        tip,
+        super::main_hash(tip as u32).0,
+    ));
+    let discover = || {
+        runtime.block_on(discover_used_software_accounts(
             MAIN,
             &seed,
             Some(birthday),
-            &url,
+            &lwd.url,
             &gate,
             &PrivateAccountDiscovery::new(&path, MAIN),
         ))
-        .expect("a complete private discovery");
+    };
+
+    let seam = test_transport::set(&path, trailing.observer());
+    assert_eq!(
+        discover().err().as_deref(),
+        Some(crate::api::wallet::SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED),
+        "a list that may miss an account is not an answer"
+    );
+    assert!(seam
+        .seam
+        .observer
+        .requests()
+        .iter()
+        .all(|request| request.path == MAP));
+    drop(seam);
+
+    let fork_seam = test_transport::set(&path, orphan.observer());
+    assert_eq!(
+        discover().err().as_deref(),
+        Some(crate::api::wallet::SOFTWARE_ACCOUNT_DISCOVERY_PRIVATE_FAILED),
+        "an orphan at the same height would omit account 7"
+    );
+    drop(fork_seam);
+    let seam = test_transport::set(&path, trailing.observer_then(&service));
+    let discovered = discover().expect("a complete private discovery");
 
     let address = |index| {
         keys::software_account_first_external_transparent_address(MAIN, &seed, index).unwrap()
@@ -1336,11 +1378,10 @@ fn import_discovery_finds_used_accounts_through_the_transparent_pir_service() {
         })
         .collect();
     assert_private(&requests, &secrets);
-    lightwalletd.set_nonblocking(true).unwrap();
     assert_eq!(
-        lightwalletd.accept().map(|_| ()).unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock,
-        "no request reaches lightwalletd"
+        lwd.requests().len(),
+        lwd.count("/GetLatestBlock"),
+        "lightwalletd is asked only for the tip"
     );
     assert!(
         !std::path::Path::new(&path).exists(),
