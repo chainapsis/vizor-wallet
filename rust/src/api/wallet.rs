@@ -2732,3 +2732,95 @@ mod tests {
         );
     }
 }
+
+pub struct HybridWalletResult {
+    pub receiver: String,
+    pub balance_zats: Option<u64>,
+    pub memos: Vec<String>,
+    pub txid: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn regtest_hybrid_wallet(
+    db_path: String,
+    network: String,
+    account_uuid: String,
+    account_index: u32,
+    password: String,
+    receiver_only: bool,
+    destination: Option<String>,
+    amount_zats: u64,
+    memo: String,
+) -> Result<HybridWalletResult, String> {
+    let password = Zeroizing::new(password.into_bytes());
+    #[cfg(all(feature = "regtest-mlkem", target_os = "macos"))]
+    {
+        use secrecy::ExposeSecret;
+        catch(|| {
+            let net = keys::parse_network(&network)?;
+            if net != WalletNetwork::Regtest {
+                return Err("Hybrid payments require Regtest".into());
+            }
+            let seed = crate::wallet::secret_store::seed_from_macos_stored_mnemonic(
+                net,
+                &account_uuid,
+                password,
+            )?;
+            if keys::software_account_uuid_for_seed(&db_path, net, &seed, account_index)?.as_deref()
+                != Some(account_uuid.as_str())
+            {
+                return Err("The selected software account does not match this seed".into());
+            }
+            let account = hybrid_wallet::regtest_hybrid::Account::restore(
+                hybrid_protocol::consensus::NetworkType::Regtest,
+                seed.expose_secret(),
+                account_index,
+            )
+            .ok_or_else(|| "Could not restore the hybrid account".to_owned())?;
+            let receiver = account.receiver(hybrid_orchard::keys::Scope::External, 0);
+            if let Some(address) = destination.as_deref() {
+                hybrid_wallet::regtest_hybrid::parse_receiver(
+                    hybrid_protocol::consensus::NetworkType::Regtest,
+                    address,
+                )
+                .ok_or("Invalid hybrid Regtest receiver")?;
+            }
+            if receiver_only {
+                return Ok(HybridWalletResult {
+                    receiver,
+                    balance_zats: None,
+                    memos: vec![],
+                    txid: None,
+                });
+            }
+            let rt = tokio::runtime::Runtime::new().map_err(|_| "Cannot start local wallet")?;
+            let (balance, memos, txid) = rt.block_on(crate::wallet::hybrid::refresh(
+                &account,
+                destination
+                    .as_deref()
+                    .map(|address| (address, amount_zats, memo.as_str())),
+            ))?;
+            Ok(HybridWalletResult {
+                receiver,
+                balance_zats: Some(balance),
+                memos,
+                txid,
+            })
+        })
+    }
+    #[cfg(not(all(feature = "regtest-mlkem", target_os = "macos")))]
+    {
+        let _ = (
+            db_path,
+            network,
+            account_uuid,
+            account_index,
+            password,
+            receiver_only,
+            destination,
+            amount_zats,
+            memo,
+        );
+        Err("Hybrid payments require the macOS Regtest build".into())
+    }
+}

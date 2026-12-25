@@ -563,6 +563,28 @@ Future<List<String>> getRecentTransparentReceiveAddresses({
   limit: limit,
 );
 
+Future<HybridWalletResult> regtestHybridWallet({
+  required String dbPath,
+  required String network,
+  required String accountUuid,
+  required int accountIndex,
+  required String password,
+  required bool receiverOnly,
+  String? destination,
+  required BigInt amountZats,
+  required String memo,
+}) => RustLib.instance.api.crateApiWalletRegtestHybridWallet(
+  dbPath: dbPath,
+  network: network,
+  accountUuid: accountUuid,
+  accountIndex: accountIndex,
+  password: password,
+  receiverOnly: receiverOnly,
+  destination: destination,
+  amountZats: amountZats,
+  memo: memo,
+);
+
 /// Result of adding an account to an existing wallet.
 class AccountCreationResult {
   final String accountUuid;
@@ -817,6 +839,34 @@ class GeneratedSoftwareAccount {
           runtimeType == other.runtimeType &&
           mnemonic == other.mnemonic &&
           unifiedAddress == other.unifiedAddress;
+}
+
+class HybridWalletResult {
+  final String receiver;
+  final BigInt? balanceZats;
+  final List<String> memos;
+  final String? txid;
+
+  const HybridWalletResult({
+    required this.receiver,
+    this.balanceZats,
+    required this.memos,
+    this.txid,
+  });
+
+  @override
+  int get hashCode =>
+      receiver.hashCode ^ balanceZats.hashCode ^ memos.hashCode ^ txid.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HybridWalletResult &&
+          runtimeType == other.runtimeType &&
+          receiver == other.receiver &&
+          balanceZats == other.balanceZats &&
+          memos == other.memos &&
+          txid == other.txid;
 }
 
 /// Stored hardware signer metadata used to migrate pre-key_source accounts.

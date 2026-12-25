@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../quantum_safe/quantum_safe_navigation.dart';
 import '../widgets/hardware_receive_prompt.dart';
+import 'hybrid_panel.dart';
 import '../widgets/receive_key_help.dart';
 import '../widgets/post_quantum_receive_content.dart';
 import '../../../../main.dart' show log;
@@ -658,6 +659,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                     minWidth: 60,
                   ),
                 ),
+                const HybridRegtestButton(),
                 Expanded(
                   child: PostQuantumReceiveContent(
                     type: _selectedType,
