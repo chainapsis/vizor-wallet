@@ -119,7 +119,7 @@ Signing on 2026-12-24 with firmware `75c32c203` plus upstream's animated QR fix,
 | Check the request and sign it | 102.5 s, 92.8 s of it the authorization proof | 5.3 s |
 | Scan the reply | 76.9 s, 380 frames | 14.7 s, 74 frames |
 
-The Keystone showed about 5 frames a second, and the phone read every one. Both scans started late and used `ur`'s decoder, so they read more than the 299 and 46 frames the replies need. The signing task had 12.6 KB of its 44 KB stack left.
+The Keystone showed about 5 frames a second, and the phone read every one. Both scans started late and used `ur`'s decoder, so they read more than the 299 and 46 frames the replies need. With `src/fountain.rs`, replies of the same sizes took 63.5 s and 316 frames starting on frame 35, and 10.6 s and 54 frames starting on frame 28. The signing task had 12.6 KB of its 44 KB stack left.
 
 ## Test
 
