@@ -90,7 +90,8 @@ impl RoutedHttpError {
         match self {
             Self::HttpStatus(409 | 410) | Self::Cancelled => None,
             e if e.is_server_outage() => Some(Outcome::Outage),
-            Self::HttpStatus(400..=499) => Some(Outcome::Refused),
+            // A redirect is refused at the original endpoint. Never follow it.
+            Self::HttpStatus(300..=499) => Some(Outcome::Refused),
             _ => None,
         }
     }
@@ -533,7 +534,12 @@ mod byte_tests {
         assert!(Failed(SyncError::net("Private-service request timed out")).is_server_outage());
         assert!(HttpStatus(503).is_server_outage());
         use crate::wallet::pir_config::health::Outcome;
-        assert_eq!(HttpStatus(429).outcome(), Some(Outcome::Refused));
+        for status in [300, 301, 302, 303, 307, 308, 399, 429] {
+            assert_eq!(HttpStatus(status).outcome(), Some(Outcome::Refused));
+        }
+        assert_eq!(HttpStatus(200).outcome(), None);
+        assert_eq!(HttpStatus(410).outcome(), None);
+        assert_eq!(Failed(SyncError::parse(BODY_OVER_LIMIT)).outcome(), None);
         assert_eq!(HttpStatus(408).outcome(), Some(Outcome::Outage));
         assert_eq!(HttpStatus(409).outcome(), None);
         for error in [
