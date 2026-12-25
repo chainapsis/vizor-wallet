@@ -1891,7 +1891,7 @@ fn a_call_cancelled_while_queued_sends_and_writes_nothing() {
     ];
     for (name, call) in calls {
         let submitted = api::swap_recovery_generation();
-        api::cancel_swap_recovery();
+        api::cancel_swap_recovery(name == "round");
         let error = call(wallet.path.clone(), "main".into(), submitted).unwrap_err();
         assert!(
             error.message.contains("cancelled"),
@@ -2550,6 +2550,7 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
         "refreshing the last good read"
     );
     wallet.step(&unchanged).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert_eq!(read(&wallet), Some(FilterBehind), "four without progress");
     assert!(!status(&wallet).round_due);
 
@@ -2580,12 +2581,29 @@ fn trailing_swap_filters_distinguish_progress_from_missing_work() {
         "the round also read filters"
     );
 
+    let old = recovery_generation();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_ne!(
+        recovery_generation(),
+        old,
+        "the outgoing worker is cancelled"
+    );
+    assert_eq!(read(&wallet), Some(FilterLag), "the verified read survives");
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(
+        read(&wallet),
+        Some(FilterLag),
+        "rapid switches keep evidence"
+    );
+
     cancel_recovery();
     assert_eq!(
         read(&wallet),
         Some(Checking),
         "cached marker alone is insufficient"
     );
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
+    assert_eq!(read(&wallet), Some(Checking), "never revive a stale read");
     wallet.step(&lagging(&chain, 1)).unwrap();
     assert_eq!(read(&wallet), Some(FilterLag));
     wallet.clear_marker(&account);
@@ -2621,6 +2639,7 @@ fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
     chain.mine(1);
     wallet.scan(&chain);
     wallet.step(&paid).unwrap();
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert!(read(&wallet).swap_checking);
     assert_eq!(wallet.one_time_unspent(&account), 0);
     wallet.recover(&paid).unwrap();
@@ -2636,6 +2655,7 @@ fn trailing_swap_filters_keep_unresolved_payments_and_failed_ranges_visible() {
         session::Error::Transport("HTTP 503".into())
     });
     assert!(wallet.recover(&outage).is_err());
+    crate::api::one_time_ivk::cancel_swap_recovery(true);
     assert!(read(&wallet).swap_failed);
     wallet.step(&paid).unwrap();
     assert!(read(&wallet).swap_failed);

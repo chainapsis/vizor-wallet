@@ -196,6 +196,27 @@ hold reports a stalled transparent balance. An entirely unseen old deposit
 with no later activity may remain undiscovered. Private recovery never sends
 an address, outpoint or transaction ID to lightwalletd.
 
+For a multi-account run, the initial passes share the two public transparent
+history GETs (shard map and Init) in memory. Concurrent callers wait for a
+single fetch of each document, with their own cancellation and deadlines.
+Zakura still checks the map digest, schema and wallet chain for each account.
+A publication refresh, stale revision or failed pass retires the shared
+documents. A new server selection or network route also prevents reuse.
+Retries and later runs fetch fresh data. Filters, manifests, setup, queries,
+direct connection pools and Tor circuits are never shared across accounts.
+Tor keeps a separate isolation context per network request.
+
+The post-sync transparent follow-up starts with the active account and runs
+at most two account lookups concurrently. On a switch, the newly selected
+account gets the next free slot if still queued. This preserves in-flight
+requests, the order of other accounts, and per-account retry deadlines.
+Each account has its own companion and
+shard boundary. The single wallet connection serializes settlements and
+promotion. A service outage stops dispatch and cancels the in-flight peer
+before the sync guard is released. Once the currently selected account has
+settled and been considered for promotion, `FollowupUpdated` lets Dart
+refresh it while other accounts finish. The normal final refresh still
+covers all accounts. Neither event bypasses balance authority checks.
 
 The post-sync follow-up in `sync_engine/transparent_ledger.rs` tracks retries
 in memory per wallet and account. If PIR preflight detects a known server
@@ -210,6 +231,12 @@ between the chain and the recovery target.
 - A third consecutive invalid pass clears the retry deadline and starts the
   same one-hour hold. A successful pass, even one with work pending, resets
   the count. Cancellation leaves it unchanged.
+
+When the completed foreground stream closes, Flutter arms a one-shot tip
+check for the earliest unheld account deadline, including publication lag
+and capacity waits. Rust supplies the remaining time rounded up to the next
+millisecond. The normal tip check revalidates eligibility and the periodic
+poll remains a fallback. A new sync or stopping polling cancels the timer.
 
 During the hold, sync skips private transparent recovery for that account.
 When the hold expires, the account can participate in the next eligible run.
@@ -287,12 +314,24 @@ A successful retry can leave the amount unchanged, so a pending check still
 needs a refresh in that case. A memo or receipt details update by itself
 doesn't affect the status. These indicators don't change spending authority.
 
+Switching between existing accounts keeps an in-flight swap filter step,
+including a same-tip retry. The step covers all watched accounts. The new
+account's automatic round waits for the shared slot and for any newer
+scan to finish. A pending retry timer is still cancelled, and an automatic
+round already running still restarts for the newly selected account.
+Only this scheduling change preserves completed filter reads across
+cancellation. Late replies are discarded. The server, recovery token and
+account's filter marker must still match on the next balance read.
+
 When switching between existing accounts from a synced wallet, the label
 and block height stay steady for up to two seconds while the incoming balance
 loads. This covers both a first visit and an account restored from memory.
-A new switch starts its own deadline. A known payment check or failure is
-shown immediately. The delay never makes a cached amount spendable and
-doesn't apply to an initial scan or an account still being imported.
+A new switch starts its own deadline, regardless of checks or warnings on
+the account being left. A cached pending check waits for the first local
+balance read or the deadline, whichever comes first. A pending check
+confirmed by that read and any failure on the incoming account are shown
+immediately. The delay never makes a cached amount spendable and doesn't
+apply to an initial scan or an account still being imported.
 
 A healthy private swap filter can trail the scanned tip without keeping
 “Checking balance…” on screen. After a successful filter read for this

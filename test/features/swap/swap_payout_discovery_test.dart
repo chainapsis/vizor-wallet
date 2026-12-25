@@ -95,7 +95,7 @@ class _Api extends RustLibApi {
   bool crateApiSyncIsMempoolObserverRunning() => false;
 
   @override
-  void crateApiOneTimeIvkCancelSwapRecovery() {}
+  void crateApiOneTimeIvkCancelSwapRecovery({required bool accountSwitch}) {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
