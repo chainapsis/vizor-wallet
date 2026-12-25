@@ -512,9 +512,10 @@ class _PhonePanel extends StatelessWidget {
     final walletName = snapshot['wallet_name'] as String;
     final switched = wallet['switched'] == true;
     final late = wallet['has_late_note'] == true;
-    final lateSpent = wallet['late_note_spent'] == true;
-    final paidBob = (snapshot['chain']['blocks'] as List).any(
-      (block) => block['label'] == 'Payment 1',
+    final oldNotes = wallet['old_notes'] as int;
+    final newNotes = wallet['new_notes'] as int;
+    bool confirmed(String payment) => (snapshot['chain']['blocks'] as List).any(
+      (block) => (block['label'] as String).startsWith(payment),
     );
     final many = wallet['starting_notes'] as int;
     final run = onAction;
@@ -529,10 +530,10 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Key switch',
-        'Device proves it holds sk. $walletName proves the JoinSplit opens C. Node adds the key switch to its own tree.',
+        'Moves all $many old notes to this device\'s new address. Device proves once that it holds sk. $walletName proves one JoinSplit per ten notes.',
         'key_switch',
         '$walletName is building the key switch',
-        paired && !switched,
+        paired && !switched && oldNotes > 0,
         switched,
       ),
       (
@@ -541,23 +542,31 @@ class _PhonePanel extends StatelessWidget {
         'pay_bob_3',
         '$walletName is building the payment',
         switched,
-        paidBob,
+        confirmed('Payment 1'),
       ),
       (
-        'Alice sends 2 ZEC to the pre-switch address',
-        'Her software wallet makes the same proof as this one, from her sk. The note arrives encrypted to an address from before the switch.',
+        'Alice sends 2 ZEC to the old address',
+        'Her software wallet does the same as this one: its own key switch first, then the same payment proof. The note arrives at an address from before the switch.',
         'alice_late_note',
         'Alice is paying',
-        switched && !late,
+        switched && oldNotes == 0,
         late,
       ),
       (
+        'Key switch again',
+        'A payment can\'t spend a note at an old address, so the late note moves first. The device proves again, and C is new, so nothing links the two switches.',
+        'key_switch',
+        '$walletName is building the key switch',
+        switched && oldNotes > 0,
+        late && oldNotes == 0,
+      ),
+      (
         'Pay Bob 4 ZEC',
-        'Spends the late note. No second key switch.',
+        'Spends the late note from the new address.',
         'pay_bob_4',
         '$walletName is building the payment',
-        late && !lateSpent,
-        lateSpent,
+        late && oldNotes == 0,
+        confirmed('Payment 2'),
       ),
     ];
     return _Panel(
@@ -573,13 +582,10 @@ class _PhonePanel extends StatelessWidget {
             ).copyWith(color: colors.text.accent),
           ),
           const SizedBox(height: AppSpacing.xs),
-          _Fact('Pre-switch address', wallet['old_address'] as String? ?? '-'),
+          _Fact('Old address', wallet['old_address'] as String? ?? '-'),
+          _Fact('Still at old addresses', wallet['old_balance'] as String),
+          _Fact('New address', wallet['new_address'] as String? ?? '-'),
           _Fact('Bonsai public key', wallet['public_key'] as String? ?? '-'),
-          _Fact('Key commitment C', wallet['c'] as String? ?? '-'),
-          _Fact(
-            'Key switch tree',
-            switched ? 'position ${wallet['registration']}' : 'not registered',
-          ),
           _Fact("Alice's balance", wallet['alice_balance'] as String? ?? '-'),
           const SizedBox(height: AppSpacing.sm),
           _Title('Flow'),
@@ -596,18 +602,12 @@ class _PhonePanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           _Title('Many notes'),
           _ActionRow(
-            title: 'Pay Bob from $many notes',
+            title: 'Pay Bob everything',
             detail:
-                'Right after the key switch, that\'s all $many notes from before it. One transaction of 5x5 JoinSplits, each paying Bob itself, and one Bonsai signature from the device. The log ends with a timing summary.',
+                'Right after the key switch, that\'s all the ZEC from the $many old notes. The log ends with a timing summary for the payment, and one for the key switch and the payment together.',
             label: 'Run',
-            onPressed:
-                switched &&
-                    (wallet['unspent_notes'] as int) >= many &&
-                    run != null
-                ? () => run(
-                    'pay_small:$many',
-                    '$walletName is building the payment',
-                  )
+            onPressed: newNotes > 0 && run != null
+                ? () => run('pay_all', '$walletName is building the payment')
                 : null,
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -630,10 +630,7 @@ class _PhonePanel extends StatelessWidget {
               detail:
                   'One ${size}x$size payment JoinSplit spends the wallet\'s $size smallest, all but the fee. One Bonsai signature from the device.',
               label: 'Run',
-              onPressed:
-                  switched &&
-                      (wallet['unspent_notes'] as int) >= size &&
-                      run != null
+              onPressed: newNotes >= size && run != null
                   ? () => run(
                       'pay_small:$size',
                       '$walletName is building the payment. The ${size}x$size circuit compiles on first use',
@@ -1093,18 +1090,6 @@ class _ChainPanel extends StatelessWidget {
         children: [
           _Fact('Height', '${chain['height']}'),
           _Fact('Nullifier set', '${chain['nullifiers']} nullifiers'),
-          const SizedBox(height: AppSpacing.sm),
-          _Title('Key switch tree'),
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-            child: Text(
-              "The key commitment C of each key switch. A hardware wallet's payment proves privately that its own is here. A software wallet's payment carries the same root, so nothing shows which kind paid.",
-              style: hint,
-            ),
-          ),
-          _Fact('Root', chain['key_switch_root'] as String),
-          for (final leaf in (chain['key_switches'] as List).reversed)
-            _LeafRow(leaf: leaf as Map<String, dynamic>),
           const SizedBox(height: AppSpacing.sm),
           _Title('Note commitment tree'),
           _Fact('Root', chain['root'] as String),

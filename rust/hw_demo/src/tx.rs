@@ -5,8 +5,10 @@
 //! shape, and the values `config` marks provisional are working choices.
 
 use alloc::{format, string::String, vec, vec::Vec};
+use core::fmt;
 
 use orchard::{
+    hardware_wallet::{KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS},
     keys::{FullViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Nullifier, Rho},
     note_encryption::{IronwoodDomain, IronwoodNoteEncryption},
@@ -18,7 +20,7 @@ use zcash_note_encryption::{
 };
 
 use crate::{
-    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, JOINSPLIT_SIZES, ZATOSHIS},
+    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, PAYMENT_SIZES, ZATOSHIS},
     wire::Reader,
 };
 
@@ -164,15 +166,58 @@ impl ShieldedOutput<IronwoodDomain, ENC_CIPHERTEXT_SIZE> for Ciphertext {
     }
 }
 
-/// One JoinSplit's effects: what it spends and what it makes. It has as many
-/// outputs as inputs, a size in [`JOINSPLIT_SIZES`].
+/// How many notes a JoinSplit spends and how many it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Size {
+    /// The notes it spends.
+    pub inputs: usize,
+    /// The notes it makes.
+    pub outputs: usize,
+}
+
+impl fmt::Display for Size {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}x{}", self.inputs, self.outputs)
+    }
+}
+
+impl Size {
+    /// The size `inputs` by `outputs`, if a transaction of that kind can have it: 10x2 in
+    /// a key switch, one of [`PAYMENT_SIZES`] in a payment.
+    pub(crate) fn checked(inputs: u64, outputs: u64, key_switch: bool) -> Result<Self, String> {
+        let known = if key_switch {
+            (inputs, outputs) == (KEY_SWITCH_INPUTS as u64, KEY_SWITCH_OUTPUTS as u64)
+        } else {
+            inputs == outputs && PAYMENT_SIZES.iter().any(|&size| size as u64 == inputs)
+        };
+        if !known {
+            let kind = if key_switch { "key switch" } else { "payment" };
+            return Err(format!("a {kind} has no {inputs}x{outputs} JoinSplit"));
+        }
+        Ok(Self {
+            inputs: inputs as usize,
+            outputs: outputs as usize,
+        })
+    }
+
+    /// Its encoding: two compactSizes.
+    fn encode(self) -> Vec<u8> {
+        [
+            compact_size(self.inputs as u64),
+            compact_size(self.outputs as u64),
+        ]
+        .concat()
+    }
+}
+
+/// One JoinSplit's effects: what it spends and what it makes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinSplit {
     /// The nullifier of each input. Output `i` takes nullifier `i` as its `rho`.
     pub nullifiers: Vec<H32>,
     /// Inputs minus outputs, in zatoshis.
     pub value_balance: i64,
-    /// Its outputs, one per input.
+    /// Its outputs, at most one per input.
     pub outputs: Vec<Output>,
 }
 
@@ -190,9 +235,12 @@ impl JoinSplit {
         }
     }
 
-    /// How many notes it spends, which is also how many it makes.
-    pub fn size(&self) -> usize {
-        self.nullifiers.len()
+    /// How many notes it spends and makes.
+    pub fn size(&self) -> Size {
+        Size {
+            inputs: self.nullifiers.len(),
+            outputs: self.outputs.len(),
+        }
     }
 }
 
@@ -200,17 +248,18 @@ impl JoinSplit {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Kind {
-    /// Registers the key commitment `C`. The device's authorization proof shows that
-    /// whoever holds the spending key for C's keys approved this transaction.
+    /// Moves notes from old addresses to new ones, which commit to a Bonsai key. The one
+    /// authorization proof shows that whoever holds the spending key for C's keys approved
+    /// it, and every JoinSplit's proof opens the same C.
     KeySwitch {
-        /// The key commitment C. Effecting data.
+        /// The key commitment C, fresh in each key switch. Effecting data.
         #[serde(with = "hex_bytes")]
         commitment: [u8; 64],
-        /// The device's key switch authorization proof. Authorizing data.
+        /// The key switch authorization proof. Authorizing data.
         #[serde(with = "hex_bytes")]
         auth_proof: Vec<u8>,
     },
-    /// Spends notes. A software and a hardware wallet make the same proof, so nothing
+    /// Spends notes at new addresses. A software and a hardware wallet make the same proof, so nothing
     /// on chain says which one paid.
     Payment,
 }
@@ -334,10 +383,11 @@ impl Transaction {
         out
     }
 
-    /// Parses an unsigned transaction, as a hardware wallet takes it: no JoinSplit
-    /// proofs and, for a key switch, an empty authorization proof. Refuses any bytes
-    /// [`Transaction::encode`] wouldn't write for what it parsed.
-    pub fn decode_unsigned(bytes: &[u8]) -> Result<Self, String> {
+    /// Parses an unsigned key switch, or payment if not `key_switch`, as a hardware wallet
+    /// takes it: no JoinSplit proofs and, for a key switch, an empty authorization proof.
+    /// Refuses the other kind, and any bytes [`Transaction::encode`] wouldn't write for
+    /// what it parsed.
+    pub fn decode_unsigned(bytes: &[u8], key_switch: bool) -> Result<Self, String> {
         let mut reader = Reader::over(bytes);
         // The header, version group and branch, which the re-encoding checks.
         reader.take(12)?;
@@ -372,15 +422,13 @@ impl Transaction {
         };
         let mut joinsplits = Vec::new();
         for _ in 0..effecting.compact_size()? {
-            let size = effecting.compact_size()?;
-            if !JOINSPLIT_SIZES.iter().any(|&known| known as u64 == size) {
-                return Err(format!("no JoinSplit takes {size} notes"));
-            }
-            let nullifiers = (0..size)
+            let (inputs, outputs) = (effecting.compact_size()?, effecting.compact_size()?);
+            let Size { inputs, outputs } = Size::checked(inputs, outputs, key_switch)?;
+            let nullifiers = (0..inputs)
                 .map(|_| effecting.array().map(H32))
                 .collect::<Result<_, _>>()?;
             let value_balance = i64::from_le_bytes(effecting.array()?);
-            let outputs = (0..size)
+            let outputs = (0..outputs)
                 .map(|_| output(&mut effecting))
                 .collect::<Result<_, _>>()?;
             joinsplits.push(JoinSplit {
@@ -389,17 +437,17 @@ impl Transaction {
                 outputs,
             });
         }
-        let kind = match effecting.byte()? {
-            1 => Kind::Payment,
-            3 => Kind::KeySwitch {
+        let kind = match (effecting.byte()?, key_switch) {
+            (1, false) => Kind::Payment,
+            (3, true) => Kind::KeySwitch {
                 commitment: effecting.array()?,
                 auth_proof: Vec::new(),
             },
-            _ => return Err("not a payment or a key switch".into()),
+            _ => return Err("the transaction isn't what the request says".into()),
         };
         effecting.finish()?;
         let anchor = H32(authorizing.array()?);
-        if matches!(kind, Kind::KeySwitch { .. }) && !authorizing.compact_bytes()?.is_empty() {
+        if key_switch && !authorizing.compact_bytes()?.is_empty() {
             return Err("the key switch already carries an authorization proof".into());
         }
         authorizing.finish()?;
@@ -439,7 +487,7 @@ impl Transaction {
     fn effecting_data(&self) -> Vec<u8> {
         let mut out = compact_size(self.joinsplits.len() as u64);
         for joinsplit in &self.joinsplits {
-            out.extend(compact_size(joinsplit.size() as u64));
+            out.extend(joinsplit.size().encode());
             for nullifier in &joinsplit.nullifiers {
                 out.extend(nullifier.0);
             }
@@ -480,7 +528,7 @@ impl Transaction {
             for nullifier in &joinsplit.nullifiers {
                 compact.extend(nullifier.0);
             }
-            rest.extend(compact_size(joinsplit.size() as u64));
+            rest.extend(joinsplit.size().encode());
             rest.extend(joinsplit.value_balance.to_le_bytes());
             for output in &joinsplit.outputs {
                 compact.extend(output.cmx.0);

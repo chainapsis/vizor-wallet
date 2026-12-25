@@ -1,31 +1,34 @@
-//! The compiled statements that the wallets, the device and the node share. Each
-//! JoinSplit statement comes at 2x2 and 5x5, whose sizes are types in orchard, so
-//! this module picks the one that fits a JoinSplit.
+//! The compiled statements that the wallets, the device and the node share. A payment
+//! JoinSplit is 2x2 or 5x5, sizes that are types in orchard, so this module picks the
+//! statement that fits a JoinSplit.
 
 use std::{sync::OnceLock, time::Instant};
 
 use orchard::{
     circuit::{
-        JoinSplitInstance, JoinSplitKey, JoinSplitVerifier, JoinSplitWitness, KeyCommitment,
-        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchRoot, KeySwitchValidityKey, RecoveryAnchor,
-        SpendAuthorization,
+        BonsaiAuthorization, JoinSplitInstance, JoinSplitKey, JoinSplitVerifier, JoinSplitWitness,
+        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, RecoveryAnchor,
     },
-    hardware_wallet::{KeyCommitmentExtra, KeyCommitmentTrapdoor},
+    hardware_wallet::{
+        KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
+    },
     note::{ExtractedNoteCommitment, Nullifier},
     Proof,
 };
 use serde_json::{json, Value};
 
-use crate::{tx::JoinSplit, WALLET};
+use crate::tx::{JoinSplit, Transaction};
 
 /// A JoinSplit's notes and their paths, ready to prove.
 // Only one exists at a time, so the smaller size's unused room doesn't matter.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Witness {
-    /// Two inputs and two outputs.
+    /// A key switch's.
+    KeySwitch(JoinSplitWitness<KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS>),
+    /// A payment's two inputs and two outputs.
     Two(JoinSplitWitness<2>),
-    /// Five inputs and five outputs.
+    /// A payment's five inputs and five outputs.
     Five(JoinSplitWitness<5>),
 }
 
@@ -46,7 +49,7 @@ pub struct Circuits {
     /// How long it took to compile.
     auth_millis: u64,
     /// The wallet's key switch validity statement.
-    validity: (Lazy<KeySwitchValidityKey<2>>, Lazy<KeySwitchValidityKey<5>>),
+    validity: Lazy<KeySwitchValidityKey>,
     /// The payment statement, which every wallet uses.
     payment: (Lazy<Payment<2>>, Lazy<Payment<5>>),
 }
@@ -61,10 +64,7 @@ impl Circuits {
         Ok(Self {
             auth,
             auth_millis: start.elapsed().as_millis() as u64,
-            validity: (
-                Lazy::new(KeySwitchValidityKey::new),
-                Lazy::new(KeySwitchValidityKey::new),
-            ),
+            validity: Lazy::new(KeySwitchValidityKey::new),
             payment: (Lazy::new(Payment::compile), Lazy::new(Payment::compile)),
         })
     }
@@ -77,82 +77,74 @@ impl Circuits {
         trapdoor: &KeyCommitmentTrapdoor,
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
-        match witness {
-            Witness::Two(witness) => timed(&self.validity.0, |key| {
-                key.prove(witness, extra, trapdoor, sighash)
-            }),
-            Witness::Five(witness) => timed(&self.validity.1, |key| {
-                key.prove(witness, extra, trapdoor, sighash)
-            }),
-        }
+        let Witness::KeySwitch(witness) = witness else {
+            return Err("not a key switch".into());
+        };
+        timed(&self.validity, |key| {
+            key.prove(witness, extra, trapdoor, sighash)
+        })
     }
 
-    /// Proves the JoinSplit of a payment under `authorization`, from a software or a
-    /// hardware wallet.
+    /// Proves the JoinSplit of a payment that `authorization` signs, from a software or
+    /// a hardware wallet.
     pub fn prove_payment(
         &self,
         witness: &Witness,
-        authorization: SpendAuthorization<'_>,
-        root: &KeySwitchRoot,
+        authorization: &BonsaiAuthorization,
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
         match witness {
             Witness::Two(witness) => timed(&self.payment.0, |key| {
-                key.prover.prove(authorization, witness, root, sighash)
+                key.prover.prove(authorization, witness, sighash)
             }),
             Witness::Five(witness) => timed(&self.payment.1, |key| {
-                key.prover.prove(authorization, witness, root, sighash)
+                key.prover.prove(authorization, witness, sighash)
             }),
+            Witness::KeySwitch(_) => Err("not a payment".into()),
         }
     }
 
-    /// Whether `proof` and the device's `authorization` prove a key switch to
-    /// `commitment` that `joinsplit` pays for.
+    /// Whether `authorization` and the proofs of `tx` prove a key switch to `commitment`:
+    /// one check over all of its JoinSplits.
     pub fn verify_key_switch(
         &self,
-        joinsplit: &JoinSplit,
-        anchor: [u8; 32],
-        commitment: &KeyCommitment,
+        tx: &Transaction,
+        commitment: &[u8; 64],
         authorization: &[u8],
-        sighash: [u8; 32],
-        proof: &[u8],
     ) -> bool {
-        let authorization = KeySwitchAuthProof::from_bytes(authorization.to_vec());
-        let proof = Proof::new(proof.to_vec());
-        match joinsplit.size() {
-            2 => self.validity.0.get().is_ok_and(|key| {
-                instance(joinsplit, anchor, sighash).is_some_and(|instance| {
-                    key.verify(&self.auth, &instance, commitment, &authorization, &proof)
-                })
-            }),
-            5 => self.validity.1.get().is_ok_and(|key| {
-                instance(joinsplit, anchor, sighash).is_some_and(|instance| {
-                    key.verify(&self.auth, &instance, commitment, &authorization, &proof)
-                })
-            }),
-            _ => false,
-        }
+        let sighash = tx.sighash();
+        let instances: Option<Vec<_>> = (tx.joinsplits.iter())
+            .map(|joinsplit| instance(joinsplit, tx.anchor.0, sighash))
+            .collect();
+        let (Ok(key), Some(instances)) = (self.validity.get(), instances) else {
+            return false;
+        };
+        let proofs: Vec<_> = tx.proofs.iter().cloned().map(Proof::new).collect();
+        key.verify(
+            &self.auth,
+            &KeyCommitment::from_bytes(*commitment),
+            &KeySwitchAuthProof::from_bytes(authorization.to_vec()),
+            &instances.iter().zip(&proofs).collect::<Vec<_>>(),
+        )
     }
 
-    /// Whether `proof` proves the payment `joinsplit` at `root`, the key switch root
-    /// that goes with `anchor`.
+    /// Whether `proof` proves the payment `joinsplit`.
     pub fn verify_payment(
         &self,
         joinsplit: &JoinSplit,
         anchor: [u8; 32],
-        root: &KeySwitchRoot,
         sighash: [u8; 32],
         proof: &[u8],
     ) -> bool {
         let proof = Proof::new(proof.to_vec());
-        match joinsplit.size() {
+        match joinsplit.nullifiers.len() {
             2 => self.payment.0.get().is_ok_and(|key| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verifier.verify(&instance, root, &proof))
+                    .is_some_and(|instance| key.verifier.verify(&instance, &proof))
             }),
             5 => self.payment.1.get().is_ok_and(|key| {
                 instance(joinsplit, anchor, sighash)
-                    .is_some_and(|instance| key.verifier.verify(&instance, root, &proof))
+                    .is_some_and(|instance| key.verifier.verify(&instance, &proof))
             }),
             _ => false,
         }
@@ -160,21 +152,22 @@ impl Circuits {
 
     /// Each compiled statement and its compile time, for the circuits panel.
     pub(crate) fn list(&self) -> Vec<Value> {
-        let wallet = WALLET.to_lowercase();
         [
-            (format!("Validity 2x2 ({wallet})"), self.validity.0.millis()),
-            (format!("Validity 5x5 ({wallet})"), self.validity.1.millis()),
             (
-                "Payment 2x2 (every wallet, and the node)".into(),
+                "Key switch authorization (whoever holds sk)",
+                Some(self.auth_millis),
+            ),
+            (
+                "Key switch validity 10x2 (every wallet)",
+                self.validity.millis(),
+            ),
+            (
+                "Payment 2x2 (every wallet, and the node)",
                 self.payment.0.millis(),
             ),
             (
-                "Payment 5x5 (every wallet, and the node)".into(),
+                "Payment 5x5 (every wallet, and the node)",
                 self.payment.1.millis(),
-            ),
-            (
-                "Key switch authorization (device)".into(),
-                Some(self.auth_millis),
             ),
         ]
         .into_iter()
@@ -268,11 +261,11 @@ fn timed<K>(
 
 /// The public inputs of `joinsplit`, or `None` if it has another size or a value that
 /// isn't canonical.
-fn instance<const N: usize>(
+fn instance<const N: usize, const M: usize>(
     joinsplit: &JoinSplit,
     anchor: [u8; 32],
     sighash: [u8; 32],
-) -> Option<JoinSplitInstance<N>> {
+) -> Option<JoinSplitInstance<N, M>> {
     let nullifiers = joinsplit
         .nullifiers
         .iter()

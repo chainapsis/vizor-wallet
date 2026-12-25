@@ -19,12 +19,12 @@ use orchard::{
 
 use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
 
-use crate::config::JOINSPLIT_SIZES;
+use crate::tx::Size;
 
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 6;
+const VERSION: u8 = 7;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -44,8 +44,8 @@ pub trait HardwareSigner {
 
 /// A JoinSplit's notes for the device to check it against: full input notes, so it
 /// can recompute their nullifiers, and each output's recipient, value and `rseed`.
-/// Output `i` takes the nullifier of input `i` as its `rho`, so there are as many
-/// outputs as inputs.
+/// Output `i` takes the nullifier of input `i` as its `rho`, so there are at most as
+/// many outputs as inputs.
 #[derive(Clone, Debug)]
 pub struct Draft {
     /// The notes it spends.
@@ -80,7 +80,8 @@ pub enum Request {
 pub enum Response {
     /// The keys the phone needs.
     Export {
-        /// The full viewing key `ak || nk || rivk_ext`.
+        /// The full viewing key `ak || nk || rivk_ext` of the old addresses. The Bonsai
+        /// public key turns it into the one of the new addresses.
         fvk: [u8; 96],
         /// The secret `s` that the key commitment's trapdoor `r` comes from.
         secret: [u8; 32],
@@ -137,11 +138,11 @@ impl Request {
             EXPORT_REQUEST => Request::Export,
             KEY_SWITCH_REQUEST => Request::KeySwitch {
                 transaction: reader.bytes()?,
-                joinsplits: reader.drafts()?,
+                joinsplits: reader.drafts(true)?,
             },
             PAYMENT_REQUEST => Request::Payment {
                 transaction: reader.bytes()?,
-                joinsplits: reader.drafts()?,
+                joinsplits: reader.drafts(false)?,
             },
             tag => return Err(format!("unknown request type {tag}")),
         };
@@ -242,6 +243,7 @@ fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
     out.push(drafts.len() as u8);
     for draft in drafts {
         out.push(draft.inputs.len() as u8);
+        out.push(draft.outputs.len() as u8);
         for note in &draft.inputs {
             out.extend_from_slice(&note_bytes(note));
         }
@@ -344,20 +346,20 @@ impl<'a> Reader<'a> {
         .ok_or_else(|| "invalid note".to_string())
     }
 
-    /// The next count and drafts.
-    fn drafts(&mut self) -> Result<Vec<Draft>, String> {
+    /// The next count and drafts, of a key switch or a payment.
+    fn drafts(&mut self, key_switch: bool) -> Result<Vec<Draft>, String> {
         let count = self.byte()?;
         if count == 0 {
             return Err("a transaction needs a JoinSplit".into());
         }
         (0..count)
             .map(|_| {
-                let size = usize::from(self.byte()?);
-                if !JOINSPLIT_SIZES.contains(&size) {
-                    return Err(format!("no JoinSplit takes {size} notes"));
-                }
-                let inputs = (0..size).map(|_| self.note()).collect::<Result<_, _>>()?;
-                let outputs = (0..size)
+                let (inputs, outputs) = (self.byte()?, self.byte()?);
+                let size = Size::checked(inputs.into(), outputs.into(), key_switch)?;
+                let inputs = (0..size.inputs)
+                    .map(|_| self.note())
+                    .collect::<Result<_, _>>()?;
+                let outputs = (0..size.outputs)
                     .map(|_| {
                         Ok((
                             self.address()?,

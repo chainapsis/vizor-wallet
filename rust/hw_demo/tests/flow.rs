@@ -1,9 +1,8 @@
-//! The whole demo, headless: setup, key switch, a payment, Alice's late note from
-//! her software wallet, a payment that spends it, a 5x5 round, a rejection on the
-//! device, a restart, and every negative case. The key switch and the other payments
-//! are 2x2.
+//! The whole demo, headless: setup, a key switch of 20 notes, a payment, Alice's late
+//! note from her software wallet, a second key switch for it, a payment that spends it, a
+//! 5x5 round, a rejection on the device, a restart, and every negative case.
 
-use std::{fs, time::Instant};
+use std::{collections::BTreeSet, fs, time::Instant};
 
 use hw_demo::{device::VirtualKeystone, wire::HardwareSigner, Demo, Signer, WALLET};
 use serde_json::Value;
@@ -59,9 +58,9 @@ fn outcomes<'a>(log: &'a [Value], actor: &str) -> Vec<&'a str> {
         .collect()
 }
 
-/// Asserts that a negative case changed nothing and ended in `expected`
-/// refusals by the prover and rejections by the node.
-fn stopped(demo: &Demo, log: &[Value], refused: usize, rejected: usize) {
+/// Asserts that a negative case left `balance` alone and ended in `refused` refusals by
+/// the prover and `rejected` rejections by the node.
+fn stopped(demo: &Demo, log: &[Value], balance: &str, refused: usize, rejected: usize) {
     assert!(
         outcomes(log, WALLET)
             .iter()
@@ -79,7 +78,19 @@ fn stopped(demo: &Demo, log: &[Value], refused: usize, rejected: usize) {
     };
     assert_eq!(count("refused"), refused, "{log:#?}");
     assert_eq!(count("rejected"), rejected, "{log:#?}");
-    assert_eq!(demo.snapshot()["wallet"]["balance"], "23.9997 ZEC");
+    assert_eq!(demo.snapshot()["wallet"]["balance"], balance);
+}
+
+/// The C of each key switch from this wallet or Alice's, in chain order.
+fn commitments(demo: &Demo) -> Vec<String> {
+    let blocks = demo.snapshot()["chain"]["blocks"].clone();
+    let facts = blocks.as_array().unwrap().iter();
+    let facts = facts.filter_map(|block| block["on_chain"].as_array());
+    facts
+        .flatten()
+        .filter(|fact| fact[0] == "On chain: C")
+        .map(|fact| fact[1].as_str().unwrap().into())
+        .collect()
 }
 
 #[test]
@@ -89,11 +100,15 @@ fn key_switch_payments_late_note_and_attacks() {
     let mut demo = Demo::open(Some(&dir), Signer::Virtual).unwrap();
     let wallet = |demo: &Demo| demo.snapshot()["wallet"].clone();
     assert_eq!(wallet(&demo)["balance"], "29.00 ZEC");
+    assert_eq!(wallet(&demo)["old_notes"], 20);
 
+    // One key switch moves all 20 notes into two.
     let log = confirmed(&mut demo, "key_switch");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
     assert_eq!(wallet(&demo)["switched"], true);
     assert_eq!(wallet(&demo)["balance"], "28.9999 ZEC");
+    assert_eq!(wallet(&demo)["old_notes"], 0);
+    assert_eq!(wallet(&demo)["new_notes"], 2);
 
     let log = confirmed(&mut demo, "pay_bob_3");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
@@ -101,61 +116,69 @@ fn key_switch_payments_late_note_and_attacks() {
     // Change from after the switch isn't a late note.
     assert_eq!(wallet(&demo)["has_late_note"], false);
 
-    // Alice pays with the same payment proof, from her spending key, and the wallet
+    // Alice makes her own key switch and pays with the same payment proof, and the wallet
     // finds the note by trial decryption.
     assert_eq!(wallet(&demo)["alice_balance"], "5.00 ZEC");
     let log = run(&mut demo, "alice_late_note");
-    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(outcomes(&log, "Node"), ["ok", "ok"]);
     assert_eq!(wallet(&demo)["has_late_note"], true);
+    assert_eq!(wallet(&demo)["old_notes"], 1);
     assert_eq!(wallet(&demo)["balance"], "27.9998 ZEC");
-    assert_eq!(wallet(&demo)["alice_balance"], "2.9999 ZEC");
+    assert_eq!(wallet(&demo)["alice_balance"], "2.9998 ZEC");
+
+    // The attacks on a key switch need a note at an old address.
+    let log = run(&mut demo, "negative:3");
+    stopped(&demo, &log, "27.9998 ZEC", 0, 2);
+    let log = run(&mut demo, "negative:4");
+    stopped(&demo, &log, "27.9998 ZEC", 0, 1);
+    let log = run(&mut demo, "negative:6");
+    stopped(&demo, &log, "27.9998 ZEC", 0, 1);
+
+    // The late note takes a second key switch, and no two share a C.
+    let log = confirmed(&mut demo, "key_switch");
+    assert_eq!(outcomes(&log, "Node"), ["ok"]);
+    assert_eq!(wallet(&demo)["old_notes"], 0);
+    assert_eq!(wallet(&demo)["balance"], "27.9997 ZEC");
+    let commitments = commitments(&demo);
+    assert_eq!(commitments.len(), 3);
+    assert_eq!(commitments.iter().collect::<BTreeSet<_>>().len(), 3);
 
     let log = confirmed(&mut demo, "pay_bob_4");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
-    assert_eq!(
-        wallet(&demo)["late_note_spent"],
-        true,
-        "no second key switch"
-    );
-    assert_eq!(wallet(&demo)["balance"], "23.9997 ZEC");
+    assert_eq!(wallet(&demo)["balance"], "23.9996 ZEC");
+    assert_eq!(wallet(&demo)["new_notes"], 2);
 
     // Alice sends five 1 ZEC notes in one 5x5 JoinSplit, and one 5x5 payment
     // spends them all.
     let log = run(&mut demo, "small_notes:5");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
-    assert_eq!(wallet(&demo)["balance"], "28.9997 ZEC");
-    assert_eq!(wallet(&demo)["unspent_notes"], 25);
+    assert_eq!(wallet(&demo)["balance"], "28.9996 ZEC");
+    assert_eq!(wallet(&demo)["new_notes"], 7);
     let log = confirmed(&mut demo, "pay_small:5");
     assert_eq!(outcomes(&log, "Node"), ["ok"]);
-    assert_eq!(wallet(&demo)["balance"], "23.9997 ZEC");
-    assert_eq!(wallet(&demo)["unspent_notes"], 20);
+    assert_eq!(wallet(&demo)["balance"], "23.9996 ZEC");
+    assert_eq!(wallet(&demo)["new_notes"], 2);
 
     // A rejection on the device sends nothing.
     run(&mut demo, "pay_bob_3");
     run(&mut demo, "device_reject");
     let log = run(&mut demo, "phone_continue");
     assert_eq!(outcomes(&log, WALLET), ["refused"]);
-    assert_eq!(wallet(&demo)["balance"], "23.9997 ZEC");
+    assert_eq!(wallet(&demo)["balance"], "23.9996 ZEC");
 
     // The state survives a restart.
     let height = demo.snapshot()["chain"]["height"].clone();
     drop(demo);
     let mut demo = Demo::open(Some(&dir), Signer::Virtual).unwrap();
     assert_eq!(demo.snapshot()["chain"]["height"], height);
-    assert_eq!(wallet(&demo)["balance"], "23.9997 ZEC");
+    assert_eq!(wallet(&demo)["balance"], "23.9996 ZEC");
 
     let log = run(&mut demo, "negative:1");
-    stopped(&demo, &log, 1, 1);
+    stopped(&demo, &log, "23.9996 ZEC", 1, 1);
     let log = run(&mut demo, "negative:2");
-    stopped(&demo, &log, 1, 0);
-    let log = run(&mut demo, "negative:3");
-    stopped(&demo, &log, 0, 2);
-    let log = run(&mut demo, "negative:4");
-    stopped(&demo, &log, 1, 0);
+    stopped(&demo, &log, "23.9996 ZEC", 1, 0);
     let log = confirmed(&mut demo, "negative:5");
-    stopped(&demo, &log, 1, 1);
-    let log = run(&mut demo, "negative:6");
-    stopped(&demo, &log, 0, 1);
+    stopped(&demo, &log, "23.9996 ZEC", 1, 1);
 
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -185,16 +208,15 @@ fn request(frames: &Value) -> Vec<u8> {
         .get_data()
 }
 
-/// Pairing, a key switch and one payment that spends all 20 notes from before the switch,
-/// over QR frames, with a virtual Keystone scanning the phone's frames and showing its own.
+/// Pairing, a key switch of 20 notes and a payment of everything they held, over QR
+/// frames, with a virtual Keystone scanning the phone's frames and showing its own.
 #[test]
 fn qr_keystone_spends_twenty_notes() {
     let circuits = hw_demo::circuits::circuits().unwrap();
     let mut keystone = VirtualKeystone::from_seed("Keystone", &[7; 64]).unwrap();
     let mut demo = Demo::open(None, Signer::Qr).unwrap();
-    for action in ["pairing", "key_switch", "pay_small:20"] {
+    for action in ["pairing", "key_switch", "pay_all"] {
         if action != "pairing" {
-            assert_eq!(demo.snapshot()["wallet"]["unspent_notes"], 20);
             run(&mut demo, action);
         }
         assert_eq!(demo.snapshot()["awaiting"], "device", "{action}");
@@ -215,13 +237,25 @@ fn qr_keystone_spends_twenty_notes() {
         demo.snapshot()["keystone"]["public_key"]
     );
     assert_eq!(wallet["switched"], true);
-    assert_eq!(wallet["unspent_notes"], 0);
+    assert_eq!(wallet["balance"], "0.00 ZEC");
+    // Two 10x2 JoinSplits, then one 2x2. Only the first of each transaction shows a value
+    // balance, the fee.
     let blocks = &demo.snapshot()["chain"]["blocks"];
-    let payment = blocks.as_array().unwrap().last().unwrap();
-    // Four 5x5 JoinSplits, and only the first shows a value balance, the fee.
-    let balances: Vec<_> = (payment["on_chain"].as_array().unwrap().iter())
-        .filter_map(|fact| fact[1].as_str().unwrap().split_once("balance "))
-        .map(|(_, balance)| balance.split(',').next().unwrap())
+    let joinsplits: Vec<_> = (blocks.as_array().unwrap().iter())
+        .filter_map(|block| block["on_chain"].as_array())
+        .flatten()
+        .filter_map(|fact| {
+            let (size, rest) = fact[1].as_str()?.split_once(": nullifiers ")?;
+            let (_, balance) = rest.split_once("balance ")?;
+            Some((size, balance.split(',').next()?))
+        })
         .collect();
-    assert_eq!(balances, ["0.0001 ZEC", "0.00 ZEC", "0.00 ZEC", "0.00 ZEC"]);
+    assert_eq!(
+        joinsplits,
+        [
+            ("10x2", "0.0001 ZEC"),
+            ("10x2", "0.00 ZEC"),
+            ("2x2", "0.0001 ZEC")
+        ]
+    );
 }

@@ -2,15 +2,18 @@
 //! format's working values and fee, and which parts of the demo are real or
 //! stand-ins.
 
-use orchard::hardware_wallet::{BonsaiProfile, BONSAI_V2};
+use orchard::hardware_wallet::{BonsaiProfile, BONSAI_V2, KEY_SWITCH_INPUTS};
 use serde::Serialize;
 
 /// The Bonsai signature format the device signs with and the payment circuit
 /// checks.
 pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
-/// How many notes a JoinSplit can spend, which is also how many it makes.
-pub const JOINSPLIT_SIZES: [usize; 2] = [2, 5];
+/// How many notes a payment's JoinSplit can spend, which is also how many it makes.
+pub const PAYMENT_SIZES: [usize; 2] = [2, 5];
+/// The most old notes one key switch takes, ten to a JoinSplit. A request with another
+/// JoinSplit is over the 32 KB a Keystone accepts, so more notes take another key switch.
+pub const KEY_SWITCH_NOTES: usize = 11 * KEY_SWITCH_INPUTS;
 
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;
@@ -48,17 +51,17 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
-        detail: "KeySwitchAuthKey from zakura-core/common's key switch stack at its pinned digest, at the device profile (2^14 rows). A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
+        detail: "KeySwitchAuthKey from zakura-core/common's key switch stack at its pinned digest, at the device profile (2^14 rows). A key switch has one, however many notes it moves. A ForgeBox proves it itself: it synthesizes the witness from its own sk and proves with Hinoki's low-memory prover, and the wallet verifies with the same key.",
     },
     Part {
         name: "Key switch validity ZKP",
         real: true,
-        detail: "KeySwitchValidityKey from zakura-core/common's key switch stack at its pinned digests: an IronwoodJoinSplit with the viewing key in place of sk, opening the public C.",
+        detail: "KeySwitchValidityKey from zakura-core/common's key switch stack at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of sk, opening the public C. A key switch has one per ten old notes.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "JoinSplitKey from zakura-core/common's key switch stack at its pinned digests. Every wallet uses it. It accepts either the sk behind the notes or a Bonsai signature over SigHash from a key whose C is in the key switch tree, and doesn't show which.",
+        detail: "JoinSplitKey from zakura-core/common's key switch stack at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
     },
     Part {
         name: "Hinoki prover and verifier",
@@ -78,7 +81,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Contexts and domains",
         real: true,
-        detail: "Working values for the key switch tree's contexts, the transcript domains and the PRF^expand bytes that derive the Bonsai key and r from sk, named like the recovery tree's. A ZIP will fix them once the flow works end to end.",
+        detail: "Working values for the transcript domains, the hash that ties an address to a Bonsai key and the PRF^expand bytes that derive the Bonsai key, s and r from sk. A ZIP will fix them once the flow works end to end.",
     },
     Part {
         name: "Transaction format and SigHash",
@@ -91,9 +94,9 @@ pub const PARTS: &[Part] = &[
         detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. Not yet: outCiphertext (sender recovery is undefined under Hinoki), memos (all empty) and ML-KEM payloads.",
     },
     Part {
-        name: "Alice's late note",
+        name: "Alice's wallet",
         real: true,
-        detail: "Alice is a software wallet. She pays the pre-switch address with the same payment proof as the hardware wallet, from her sk, and the node verifies it the same way.",
+        detail: "Alice is a software wallet, and does what the hardware wallet does: a Bonsai key derived from her sk, her own key switch, then payments with the same proof. Nothing on chain tells the two apart.",
     },
     Part {
         name: "Hardware wallet",
@@ -103,7 +106,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Node",
         real: false,
-        detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, a separate tree of key switches, the nullifier set and the anchors, and runs the real verifiers.",
+        detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, the nullifier set and the anchors, and runs the real verifiers.",
     },
     Part {
         name: "Request format",
