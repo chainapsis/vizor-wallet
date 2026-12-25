@@ -4874,6 +4874,12 @@ pub fn shutdown_signing_reservations() -> Result<(), String> {
     wallet_sync::shutdown_signing_reservations()
 }
 
+/// In-memory only. No wallet read or network request on the UI thread.
+#[frb(sync)]
+pub fn transparent_recovery_retry_delay_ms(db_path: String) -> Option<u32> {
+    sync_engine::transparent_ledger::retry_delay_ms(&db_path, std::time::Instant::now())
+}
+
 /// Durable pending work, including obligations that cannot currently be retried.
 pub struct EnhanceRecoveryStatus {
     pub queries: u32,

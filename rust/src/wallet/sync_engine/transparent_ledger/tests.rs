@@ -2927,3 +2927,24 @@ mod qualification;
 mod real_sync;
 mod shard_service;
 mod status;
+
+#[test]
+fn retry_delay_uses_earliest_unheld_wallet_deadline_and_rounds_up() {
+    let wallet = private_wallet();
+    let (_, other) = add_account(&wallet);
+    let path = &wallet.path;
+    let start = now();
+    assert_eq!(retry_delay_ms(path, start), None);
+    set_not_before(path, wallet.account, start, Duration::from_secs(30));
+    record_invalid(path, other, start);
+    assert_eq!(retry_delay_ms(path, start), Some(10_000));
+    assert_eq!(retry_delay_ms("other-path", start), None);
+    let due = start + Duration::from_secs(10);
+    assert_eq!(retry_delay_ms(path, due - Duration::from_nanos(1)), Some(1));
+    assert_eq!(retry_delay_ms(path, due), Some(0));
+    set_hold(path, other, HoldCause::MissingHistory, due);
+    assert_eq!(retry_delay_ms(path, due), Some(20_000));
+    set_hold(path, wallet.account, HoldCause::MissingHistory, due);
+    assert_eq!(retry_delay_ms(path, due), None);
+    clear_holds(path);
+}

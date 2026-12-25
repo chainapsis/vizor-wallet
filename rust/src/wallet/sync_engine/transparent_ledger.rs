@@ -388,12 +388,23 @@ pub(crate) fn recovery_due(db_path: &str, tip: u64) -> bool {
 /// Whether a retry deadline has expired for an account that is not held.
 /// Read by the app's tip poll so catch-up does not need another block.
 pub(crate) fn service_retry_due(db_path: &str) -> bool {
-    let now = Instant::now();
-    holds().iter().any(|((path, _), hold)| {
-        path == db_path
-            && hold.not_before.is_some_and(|until| now >= until)
-            && hold.held.is_none_or(|(_, until)| now >= until)
-    })
+    retry_delay_ms(db_path, Instant::now()) == Some(0)
+}
+
+/// Earliest eligible retry on the same monotonic clock as the pass. Round up
+/// so a millisecond timer cannot consume its one wake-up before the deadline.
+pub(crate) fn retry_delay_ms(db_path: &str, now: Instant) -> Option<u32> {
+    holds()
+        .iter()
+        .filter(|((path, _), hold)| {
+            path == db_path && hold.held.is_none_or(|(_, until)| now >= until)
+        })
+        .filter_map(|(_, hold)| hold.not_before)
+        .min()
+        .map(|deadline| {
+            let nanos = deadline.saturating_duration_since(now).as_nanos();
+            u32::try_from(nanos.div_ceil(1_000_000)).unwrap_or(u32::MAX)
+        })
 }
 
 /// Takes an account's expired retry deadline exactly once. Accounts with
