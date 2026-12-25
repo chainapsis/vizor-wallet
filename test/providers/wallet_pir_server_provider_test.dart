@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,6 +217,42 @@ class _Resolver implements WalletPirConfigResolver {
   }
 }
 
+class _BundledResolver extends _Resolver {
+  late List<String> mirrors;
+
+  @override
+  List<String> resolveStatic({
+    required String source,
+    required String network,
+    required Uint8List staticBytes,
+  }) {
+    final hash = sha256.convert(staticBytes);
+    expect(
+      source,
+      'https://valargroup.github.io/wallet-pir-config/pins/prod/'
+      '$hash/static-wallet-pir-config.json?checksum=sha256:$hash',
+    );
+    final document = jsonDecode(utf8.decode(staticBytes)) as Map;
+    expect(document['network'], network);
+    return mirrors = List<String>.from(document['dynamic_config_urls'] as List);
+  }
+}
+
+class _LastMirrorOnly implements WalletPirConfigFetcher {
+  _LastMirrorOnly(this.resolver);
+  final _BundledResolver resolver;
+  final requests = <String>[];
+
+  @override
+  Future<Uint8List> fetch(Uri uri) async {
+    requests.add(uri.toString());
+    if (requests.last != resolver.mirrors.last) {
+      throw const WalletPirConfigException('offline');
+    }
+    return utf8.encode(jsonEncode([_a]));
+  }
+}
+
 /// NEAR swap privacy fixed at `on`.
 class _NearSwapPrivacy extends NearSwapPrivacyNotifier {
   _NearSwapPrivacy(this.on);
@@ -363,6 +400,22 @@ String? _savedBase(_Harness h, [String source = _sourceA]) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'mainnet verifies bundled bytes and only requests dynamic mirrors',
+    () async {
+      final resolver = _BundledResolver();
+      final fetcher = _LastMirrorOnly(resolver);
+      final view = await fetchWalletPirConfig(
+        fetcher: fetcher,
+        resolver: resolver,
+        source: kProductionWalletPirConfigSource,
+        network: 'mainnet',
+      );
+      expect(fetcher.requests, resolver.mirrors);
+      expect(view.selectedBaseUrl, _a.last);
+    },
+  );
 
   testWidgets(
     'the list refreshes every five minutes and pauses in the background',

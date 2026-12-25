@@ -1,8 +1,8 @@
 //! Wallet PIR server config for Dart: a thin adapter over the shared
 //! `zakura-pir-config` profile, plus applying the chosen server.
 //!
-//! Dart owns transport and persistence. It fetches the static document from
-//! the config source and the dynamic document from its mirrors over the app's
+//! Dart owns transport and persistence. It loads the bundled mainnet static
+//! document and fetches the dynamic document from its mirrors over the app's
 //! routed HTTP client, stores the opaque snapshot and selection strings these
 //! functions return, and passes them back on every load. Every check runs in
 //! the shared profile; nothing here performs network I/O.

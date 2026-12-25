@@ -1,27 +1,22 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
+
 import '../../core/config/network_config.dart';
 import '../../core/network/network_http_client.dart';
 import '../../rust/api/pir_config.dart' as rust;
 
-/// Which wallet PIR server Private queries use, and where that list comes
-/// from.
-///
-/// A config source is an HTTPS URL pinned to the SHA-256 of a static
-/// document. That document names mirrors of a dynamic server list. Dart only
-/// fetches bytes over the app's routed transport and stores what Rust hands
-/// back; every check (pin, schema, network, attestation, selection rules)
-/// runs in the shared `zakura-pir-config` profile behind
-/// [WalletPirConfigResolver].
+// Updated together with the bundled document by scripts/update-wallet-pir-config.py.
+const _productionStaticSha256 =
+    'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
 
-/// Production static source (mainnet). Immutable, hash-pinned copy served
-/// from GitHub Pages; the server list is delivered separately.
+/// Keep the published source identity for Rust verification and cache scoping.
+/// Only the dynamic server list needs a network request in production.
 const kProductionWalletPirConfigSource =
     'https://valargroup.github.io/wallet-pir-config/pins/prod/'
-    'f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9/'
-    'static-wallet-pir-config.json'
-    '?checksum=sha256:f0b0d989892cbccc72c17e7de7530f754d5e0b0292f682109a1f3d88025a77f9';
+    '$_productionStaticSha256/static-wallet-pir-config.json'
+    '?checksum=sha256:$_productionStaticSha256';
 
 /// The app's fixed source, or `null` on networks without a published config.
 /// Users choose a server from this source's list, never the source itself.
@@ -343,9 +338,16 @@ Future<WalletPirConfigView> fetchWalletPirConfig({
 }) async {
   final Uint8List staticBytes;
   try {
-    staticBytes = await fetcher.fetch(walletPirConfigTransportUri(source));
+    if (source == kProductionWalletPirConfigSource) {
+      final data = await rootBundle.load(
+        'assets/config/static-wallet-pir-config.json',
+      );
+      staticBytes = Uint8List.sublistView(data);
+    } else {
+      staticBytes = await fetcher.fetch(walletPirConfigTransportUri(source));
+    }
   } catch (error) {
-    throw WalletPirConfigException('Could not reach the config source: $error');
+    throw WalletPirConfigException('Could not load the config source: $error');
   }
   final mirrors = resolver.resolveStatic(
     source: source,

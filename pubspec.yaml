@@ -136,6 +136,7 @@ flutter:
     - shaders/vault_orb.frag
 
   assets:
+    - assets/config/static-wallet-pir-config.json
     - assets/fonts/ShieldingSerif-OFL.txt
     - assets/fonts/Pretendard-OFL.txt
     - assets/fonts/NotoSansSC-OFL.txt
