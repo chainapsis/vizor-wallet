@@ -17915,6 +17915,18 @@ abstract class AppLocalizations {
   /// **'No servers are offered yet. You can enter a custom server.'**
   String get settingsPirNoServers;
 
+  /// Subtitle of the server suggestion link in the expanded PIR server operator menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on GitHub'**
+  String get settingsPirOpenOnGithub;
+
+  /// Disclosure at the bottom of the PIR server list that reveals a link for server operators.
+  ///
+  /// In en, this message translates to:
+  /// **'For server operators'**
+  String get settingsPirOperators;
+
   /// Private query server data is stale.
   ///
   /// In en, this message translates to:
@@ -17974,6 +17986,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share your server'**
   String get settingsPirShareServer;
+
+  /// Title of the link to the public GitHub repository where operators can propose their PIR server for the list.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a PIR server'**
+  String get settingsPirSuggestServer;
 
   /// Toast on failover to another private query server.
   ///

@@ -14087,6 +14087,14 @@
   "@settingsPirNoServers": {
     "description": "Status shown when the server list is empty."
   },
+  "settingsPirOpenOnGithub": "Open on GitHub",
+  "@settingsPirOpenOnGithub": {
+    "description": "Subtitle of the server suggestion link in the expanded PIR server operator menu."
+  },
+  "settingsPirOperators": "For server operators",
+  "@settingsPirOperators": {
+    "description": "Disclosure at the bottom of the PIR server list that reveals a link for server operators."
+  },
   "settingsPirOutdated": "Out of date",
   "@settingsPirOutdated": {
     "description": "Private query server data is stale."
@@ -14126,6 +14134,10 @@
   "settingsPirShareServer": "Share your server",
   "@settingsPirShareServer": {
     "description": "Button that opens the public config repository so the user can add their own private query server."
+  },
+  "settingsPirSuggestServer": "Suggest a PIR server",
+  "@settingsPirSuggestServer": {
+    "description": "Title of the link to the public GitHub repository where operators can propose their PIR server for the list."
   },
   "settingsPirSwitched": "Switched to a backup private query server.",
   "@settingsPirSwitched": {

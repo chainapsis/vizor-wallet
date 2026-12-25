@@ -23,6 +23,7 @@ import '../../../providers/wallet_pir_server_provider.dart';
 import '../../../services/wallet_pir/wallet_pir_latency.dart';
 import '../widgets/endpoint_controls.dart';
 import '../widgets/private_queries_turn_off.dart';
+import '../widgets/wallet_pir_operator_menu.dart';
 import '../widgets/wallet_pir_server_settings.dart';
 
 class WalletPirEndpointScreen extends ConsumerStatefulWidget {
@@ -196,8 +197,10 @@ class _WalletPirEndpointScreenState
             const SizedBox(height: AppSpacing.s),
           ],
         ],
-        const SizedBox(height: AppSpacing.s),
-        ...shareActions(context),
+        WalletPirOperatorMenu(
+          onOpen: repositoryAction,
+          openFailed: repositoryOpenFailed,
+        ),
       ],
     ], action: action);
   }

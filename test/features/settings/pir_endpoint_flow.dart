@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/features/settings/screens/wallet_pir_endpoint_screen.dart';
+import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
 import 'package:zcash_wallet/widgetbook/pir_endpoint_preview.dart';
+
+import '../../support/test_l10n.dart';
 
 final pirEndpointRoute = GoRoute(
   path: WalletPirEndpointScreen.path,
@@ -64,6 +67,7 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     _Servers servers, {
     bool enabled = true,
     bool swap = false,
+    Future<bool> Function(Uri)? launch,
   }) async {
     const mobile = kAppFormFactor == AppFormFactor.mobile;
     await tester.binding.setSurfaceSize(
@@ -71,13 +75,15 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     );
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      app(
-        servers.overrides(
+      app([
+        if (launch != null)
+          walletPirConfigRepositoryLauncherProvider.overrideWithValue(launch),
+        ...servers.overrides(
           enabled: enabled,
           swap: swap,
           onProbe: () => servers.probes++,
         ),
-      ),
+      ]),
     );
     await tester.pumpAndSettle();
     if (mobile) await tester.scrollUntilVisible(row, 300);
@@ -92,6 +98,60 @@ void runPirEndpointTests(Widget Function(List<Override>) app) {
     );
     await open(tester);
   }
+
+  testWidgets(
+    'PIR endpoint keeps GitHub behind the operator menu and preserves the draft',
+    (tester) async {
+      final servers = _Servers();
+      final opened = <Uri>[];
+      await start(
+        tester,
+        servers,
+        launch: (uri) async {
+          opened.add(uri);
+          return opened.length > 1;
+        },
+      );
+      final toggle = find.byKey(const ValueKey('wallet_pir_operators'));
+      final link = find.byKey(const ValueKey('wallet_pir_share_server'));
+      expect(find.text(testL10n.settingsPirShareServer), findsNothing);
+      expect(link, findsNothing);
+      expect(
+        tester.getTopLeft(toggle).dy,
+        greaterThan(tester.getBottomLeft(find.text('Lakeview')).dy),
+      );
+      await tester.tap(find.text('Juniper'));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      expect(find.text(testL10n.settingsPirSuggestServer), findsOneWidget);
+      expect(find.text(testL10n.settingsPirOpenOnGithub), findsOneWidget);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(opened, [walletPirConfigRepositoryUri]);
+      expect(find.text(testL10n.settingsPirConfigOpenFailed), findsOneWidget);
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(opened, [
+        walletPirConfigRepositoryUri,
+        walletPirConfigRepositoryUri,
+      ]);
+      expect(find.text(testL10n.settingsPirConfigOpenFailed), findsNothing);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(link, findsNothing);
+      expect(servers.saved, isNull);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(servers.saved, _b);
+      await open(tester);
+      expect(link, findsNothing);
+      await tester.tap(find.text('Custom endpoint'));
+      await tester.pumpAndSettle();
+      expect(toggle, findsNothing);
+    },
+  );
 
   testWidgets(
     'PIR endpoint permits retry when installation failed after saving',

@@ -10126,6 +10126,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsPirNoServers => '暂无可用服务器。你可以输入自定义服务器。';
 
   @override
+  String get settingsPirOpenOnGithub => '在 GitHub 上打开';
+
+  @override
+  String get settingsPirOperators => '服务器运营者专区';
+
+  @override
   String get settingsPirOutdated => '数据已过期';
 
   @override
@@ -10154,6 +10160,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsPirShareServer => '分享你的服务器';
+
+  @override
+  String get settingsPirSuggestServer => '推荐 PIR 服务器';
 
   @override
   String get settingsPirSwitched => '已切换到备用隐私查询服务器。';

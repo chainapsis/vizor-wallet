@@ -11082,6 +11082,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'No servers are offered yet. You can enter a custom server.';
 
   @override
+  String get settingsPirOpenOnGithub => 'Open on GitHub';
+
+  @override
+  String get settingsPirOperators => 'For server operators';
+
+  @override
   String get settingsPirOutdated => 'Out of date';
 
   @override
@@ -11115,6 +11121,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPirShareServer => 'Share your server';
+
+  @override
+  String get settingsPirSuggestServer => 'Suggest a PIR server';
 
   @override
   String get settingsPirSwitched =>

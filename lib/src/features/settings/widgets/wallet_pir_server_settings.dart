@@ -53,7 +53,8 @@ abstract class WalletPirPickerState<T extends ConsumerStatefulWidget>
   late WalletPirLatencyMonitor _ping;
   AppLifecycleListener? _pingLifecycle;
   Set<String> _pingTargets = {};
-  String? _linkError;
+  bool _openingRepository = false;
+  bool repositoryOpenFailed = false;
 
   @override
   void initState() {
@@ -102,16 +103,28 @@ abstract class WalletPirPickerState<T extends ConsumerStatefulWidget>
     });
   }
 
+  VoidCallback? get repositoryAction => selecting || _openingRepository
+      ? null
+      : () => unawaited(_shareRepository());
+
   Future<void> _shareRepository() async {
-    setState(() => _linkError = null);
+    setState(() {
+      _openingRepository = true;
+      repositoryOpenFailed = false;
+    });
+    var opened = false;
     try {
-      final opened = await ref.read(walletPirConfigRepositoryLauncherProvider)(
+      opened = await ref.read(walletPirConfigRepositoryLauncherProvider)(
         walletPirConfigRepositoryUri,
       );
-      if (opened) return;
-    } catch (_) {}
+    } catch (_) {
+      // The launcher can throw or return false when the OS has no handler.
+    }
     if (mounted) {
-      setState(() => _linkError = context.l10n.settingsPirConfigOpenFailed);
+      setState(() {
+        _openingRepository = false;
+        repositoryOpenFailed = !opened;
+      });
     }
   }
 
@@ -176,26 +189,6 @@ abstract class WalletPirPickerState<T extends ConsumerStatefulWidget>
       return (url: null, error: context.l10n.settingsPirCustomUrlInvalid);
     }
   }
-
-  List<Widget> shareActions(BuildContext context) => [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: AppButton(
-        key: const ValueKey('wallet_pir_share_server'),
-        onPressed: selecting ? null : () => unawaited(_shareRepository()),
-        variant: AppButtonVariant.ghost,
-        size: AppButtonSize.small,
-        child: Text(context.l10n.settingsPirShareServer),
-      ),
-    ),
-    if (_linkError != null)
-      Text(
-        _linkError!,
-        style: AppTypography.bodySmall.copyWith(
-          color: context.colors.text.secondary,
-        ),
-      ),
-  ];
 
   Map<String, WalletPirPingSample> samplesFor(WalletPirServerState state) {
     _updatePingTargets(state);
@@ -348,7 +341,23 @@ class _WalletPirServerSettingsState
           ),
         ],
         const SizedBox(height: AppSpacing.xs),
-        ...shareActions(context),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AppButton(
+            key: const ValueKey('wallet_pir_share_server'),
+            onPressed: repositoryAction,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.small,
+            child: Text(context.l10n.settingsPirShareServer),
+          ),
+        ),
+        if (repositoryOpenFailed)
+          Text(
+            context.l10n.settingsPirConfigOpenFailed,
+            style: AppTypography.bodySmall.copyWith(
+              color: context.colors.text.secondary,
+            ),
+          ),
       ],
     );
   }

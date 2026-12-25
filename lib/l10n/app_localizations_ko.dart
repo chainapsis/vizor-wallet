@@ -10803,6 +10803,12 @@ class AppLocalizationsKo extends AppLocalizations {
       '아‍직 제‍공‍되‍는 서‍버‍가 없‍어‍요. 사‍용‍자 지‍정 서‍버‍를 입‍력‍할 수 있‍어‍요.';
 
   @override
+  String get settingsPirOpenOnGithub => 'GitHub‍에‍서 열‍기';
+
+  @override
+  String get settingsPirOperators => '서‍버 운‍영‍자‍용';
+
+  @override
   String get settingsPirOutdated => '데‍이‍터 갱‍신 지‍연';
 
   @override
@@ -10834,6 +10840,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsPirShareServer => '내 서‍버 공‍유';
+
+  @override
+  String get settingsPirSuggestServer => 'PIR 서‍버 등‍록 제‍안';
 
   @override
   String get settingsPirSwitched => '대‍체 비‍공‍개 조‍회 서‍버‍로 전‍환‍했‍어‍요.';
