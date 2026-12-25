@@ -75,7 +75,7 @@ pub(super) async fn apply(
             apply_request(db, &request, state, tip)
         })?;
         if applied {
-            transparent_ledger::clear_recovery_tip(path);
+            transparent_ledger::history_expanded(path, request.account);
             changed = true;
         }
     }

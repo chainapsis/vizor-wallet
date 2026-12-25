@@ -1197,8 +1197,10 @@ block the wallet has not synced still reaches the node, which rejects it. Under
 Private queries,
 Ledger accounts recover privately from their stored birthday like other
 accounts (`docs/ledger/transparent-recovery.md`). A birthday later than the
-account's first activity can omit earlier transparent history; existing public
-records that private recovery cannot explain block activation, and turning
+account's first activity can omit earlier transparent history. A settled PIR
+pass may replay the birthday shard for unmatched spends. Only local receipt
+evidence can justify a deeper rewind (see `docs/sync.md`). Unexplained public
+records block activation, and turning
 the setting off restores public discovery from height 0.
 
 ### Wallet Creation

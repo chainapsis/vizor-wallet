@@ -45,7 +45,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
@@ -56,7 +56,8 @@ use zakura_pir_client::transparent::{
 use zcash_client_backend::data_api::{transparent_ledger::TransparentAddressWatchSet, WalletRead};
 use zcash_client_sqlite::AccountUuid;
 
-use super::{RecoverySource, SourceError, SourceRequest};
+use super::history;
+use super::{RecoverySource, SourceError, SourceRequest, SyncError};
 #[cfg(doc)]
 use crate::wallet::bounded_runtime::CANCEL_GRACE;
 use crate::wallet::bounded_runtime::{run_detached, Detached};
@@ -114,6 +115,8 @@ pub(crate) struct TransparentPirSource {
     clock: fn() -> Instant,
     /// Each companion this source opened, kept, with its lock, between
     /// passes. It holds its last pass's `Ready` batch until it is settled.
+    // Only the most recent settled pass can suggest widening its watch set.
+    shard: Mutex<Option<(AccountUuid, u32)>>,
     parked: tokio::sync::Mutex<HashMap<AccountUuid, Companion>>,
     #[cfg(test)]
     transport: Option<test_transport::Seam>,
@@ -154,6 +157,7 @@ impl TransparentPirSource {
             network,
             origin: origin_for(network, source_origin(db_path)),
             clock: Instant::now,
+            shard: Default::default(),
             parked: Default::default(),
             #[cfg(test)]
             transport: test_transport::get(db_path),
@@ -173,6 +177,18 @@ impl RecoverySource for TransparentPirSource {
     /// decision.
     fn trusted(&self) -> bool {
         true
+    }
+
+    fn historical_start(&self, account: AccountUuid) -> Result<Option<u32>, SyncError> {
+        history::covered_start(&self.db_path, account)
+    }
+
+    fn birthday_shard(&self, account: AccountUuid) -> Option<u32> {
+        self.shard
+            .lock()
+            .unwrap()
+            .filter(|(id, _)| *id == account)
+            .map(|(_, start)| start)
     }
 
     /// One pass over the request's account from its watch set.
@@ -212,7 +228,9 @@ impl RecoverySource for TransparentPirSource {
         let cancel = Arc::new(AtomicBool::new(false));
         let scope =
             crate::wallet::pir_config::health::Scope::product(&origin, PirProduct::Transparent);
+        let shard = Arc::new(Mutex::new(None));
         let pass = Pass {
+            shard: shard.clone(),
             db_path: self.db_path.clone(),
             network: self.network,
             origin,
@@ -272,6 +290,8 @@ impl RecoverySource for TransparentPirSource {
         } else {
             match result {
                 Ok(report) => {
+                    *self.shard.lock().unwrap() =
+                        shard.lock().unwrap().map(|start| (account, start));
                     let target = watch.target.map_or(0, |target| u32::from(target.height));
                     if let Some(scope) = scope {
                         use crate::wallet::pir_config::health::Outcome;
@@ -397,6 +417,7 @@ impl From<PassError> for SourceError {
 
 /// Everything one pass needs on its blocking thread.
 struct Pass {
+    shard: Arc<Mutex<Option<u32>>>,
     db_path: String,
     network: WalletNetwork,
     origin: String,
@@ -502,6 +523,16 @@ impl Pass {
             .map_err(|_| PassFailure::Transport)?;
         #[cfg(test)]
         let exchange = self.transport.attach(exchange);
+        let exchange = history::ObserveMap {
+            inner: exchange,
+            floor: self
+                .watch
+                .addresses
+                .iter()
+                .map(|a| u32::from(a.required_from))
+                .min(),
+            start: &self.shard,
+        };
         companion
             .pass(&self.watch, &chain, exchange, MAX_RESPONSE_BYTES, &exit)
             .map_err(PassFailure::Pass)

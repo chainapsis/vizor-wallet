@@ -1723,6 +1723,27 @@ async fn parent_filter_preflight_holds_on_the_first_pass() {
 }
 
 #[test]
+fn expanded_history_releases_only_the_affected_evidence_hold() {
+    let path = "history-expansion-test";
+    let account = AccountUuid::from_uuid(uuid::Uuid::from_bytes([1; 16]));
+    let other = AccountUuid::from_uuid(uuid::Uuid::from_bytes([2; 16]));
+    let now = Instant::now();
+    recovery_ran(path, 100);
+    set_hold(path, account, HoldCause::MissingHistory, now);
+    set_hold(path, other, HoldCause::LegacyDiscrepancy, now);
+    set_not_before(path, account, now, Duration::from_secs(30));
+    history_expanded(path, account);
+    assert!(recovery_due(path, 100));
+    assert!(waiting_at(path, account, now));
+    assert_eq!(recovery_hold(path, account), None);
+    assert_eq!(recovery_hold(path, other), Some(HoldCause::LegacyDiscrepancy));
+    set_hold(path, account, HoldCause::FailedEntries, now);
+    history_expanded(path, account);
+    assert_eq!(recovery_hold(path, account), Some(HoldCause::FailedEntries));
+    clear_holds(path);
+}
+
+#[test]
 fn a_hold_preserves_a_service_wait_but_clears_an_invalid_retry() {
     let now = Instant::now();
     let deadline = now + INVALID_BACKOFF[0];

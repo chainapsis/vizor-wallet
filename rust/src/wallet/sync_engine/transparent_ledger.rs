@@ -27,8 +27,8 @@
 //!
 //! A candidate account's state lives only in the library's `tpir_*` tables.
 //! It never changes balances, input selection, locks, address allocation, or
-//! history, and it shares no checkpoint, queue, retry, or cache with shielded
-//! scanning, public UTXO refresh, or the `.receive.redb` receive cache. Under
+//! history directly. An older public receipt already held by the wallet
+//! may independently justify a request to rewind the compact scan. Under
 //! `PrivateRequired`, each recovered candidate is then offered for promotion;
 //! the library rechecks everything and refuses while any blocker remains. An
 //! active account's later commits project into the wallet in the same
@@ -37,9 +37,9 @@
 //! A run is bounded. The active account goes first and the rest follow from a
 //! rotating cursor. Each account gets one counted pass per run (stale commits
 //! retry from a fresh watch set at most [`LIMITS`] times) within
-//! [`ACCOUNT_BUDGET`], and the run at most [`RUN_BUDGET`]. Whatever a pass
-//! found, more work waits for the next run, which the app starts after a sync
-//! that follows a new block. Service delays and the backoff for an invalid
+//! [`ACCOUNT_BUDGET`], and the run at most [`RUN_BUDGET`]. A settled historical
+//! gap permits one wider watch set under the original deadline. Other work
+//! waits for a later run. Service delays and the backoff for an invalid
 //! pass skip the account without traffic until the deadline. A same-block
 //! retry visits only accounts whose deadlines expired.
 //! An interrupted retry stays due unless the service supplied a new delay.
@@ -81,6 +81,7 @@ use crate::wallet::network::WalletNetwork;
 
 #[cfg(test)]
 pub(crate) mod fixture;
+mod history;
 pub(crate) mod import_discovery;
 pub(crate) mod pir;
 mod policy;
@@ -148,6 +149,16 @@ pub(crate) trait RecoverySource {
     /// Whether every commit comes from an origin the wallet trusts, so that
     /// under `PrivateRequired` the coordinator qualifies its revisions.
     fn trusted(&self) -> bool;
+
+    /// Previously verified coverage can precede the account birthday.
+    fn historical_start(&self, _account: AccountUuid) -> Result<Option<u32>, SyncError> {
+        Ok(None)
+    }
+
+    /// First covered shard from the latest pass, when served by transparent PIR.
+    fn birthday_shard(&self, _account: AccountUuid) -> Option<u32> {
+        None
+    }
 
     /// One pass over `request.account`. Only a `Ready` batch has commits; the
     /// source keeps them, opaque, until [`Self::apply`] settles the batch.
@@ -223,6 +234,8 @@ pub(crate) enum HoldCause {
     /// Promotion found legacy public evidence the complete ledger cannot
     /// explain, which retrying does not change.
     LegacyDiscrepancy,
+    /// The bounded birthday extension could not resolve the historical gap.
+    MissingHistory,
     /// A directory entry of the account failed on content three times, so the
     /// library no longer asks for it and the account cannot be covered.
     FailedEntries,
@@ -407,6 +420,19 @@ pub(crate) fn recovery_ran(db_path: &str, tip: u64) {
 /// tip: a settings change is something the service sees anyway.
 pub(crate) fn clear_recovery_tip(db_path: &str) {
     recovery_tips().remove(db_path);
+}
+
+/// A lower birthday changes the historical evidence for this account.
+pub(super) fn history_expanded(path: &str, account: AccountUuid) {
+    clear_recovery_tip(path);
+    if let Some(hold) = holds().get_mut(&(path.to_owned(), account)) {
+        if matches!(
+            hold.held,
+            Some((HoldCause::MissingHistory | HoldCause::LegacyDiscrepancy, _))
+        ) {
+            hold.held = None;
+        }
+    }
 }
 
 /// The order a run visits `accounts` in: `first`, when it is one of them,
@@ -595,7 +621,7 @@ impl<S: RecoverySource> Run<'_, S> {
     }
 
     /// Recovers `account` in one counted pass, retried from a fresh watch set
-    /// only when its commits went stale, until `deadline`. The adapter's
+    /// on stale commits or once for a verified historical gap, until `deadline`. The adapter's
     /// [`PassPlan`] names each next step; the coordinator holds the account
     /// and stops the run.
     async fn recover_account(
@@ -608,6 +634,12 @@ impl<S: RecoverySource> Run<'_, S> {
         };
         let (clock, should_exit) = (self.clock, self.should_exit);
         let pass_exit = move || should_exit() || clock() >= deadline;
+        let mut floor = if self.qualify {
+            self.source.historical_start(account)?
+        } else {
+            None
+        };
+        let mut extended = false;
         let mut plan = PassPlan::new(watch, LIMITS);
         if let Step::Done(_) = plan.first() {
             return Ok(AccountOutcome::Done);
@@ -618,10 +650,15 @@ impl<S: RecoverySource> Run<'_, S> {
             }
             // The plan keys its watch set by the PIR protocol's block hash;
             // sources take the wallet's, which has the same bytes.
-            let watch = plan
+            let mut watch = plan
                 .watch()
                 .clone()
                 .map_block_hash(|hash| zcash_primitives::block::BlockHash(hash.0));
+            if let Some(height) = floor {
+                for address in &mut watch.addresses {
+                    address.required_from = address.required_from.min(height.into());
+                }
+            }
             let request = SourceRequest {
                 account,
                 watch: &watch,
@@ -790,6 +827,35 @@ impl<S: RecoverySource> Run<'_, S> {
                         Err(failure) => format!("transparent ledger: {}", failure.error),
                         Ok(_) => "transparent ledger: settlement failed".to_owned(),
                     }))
+                }
+                Step::Done(Some(Retry::Complete | Retry::Stalled))
+                    if self.qualify && matches!(settled, Ok(Some(_))) =>
+                {
+                    let Some(shard) = self.source.birthday_shard(account) else {
+                        return Ok(AccountOutcome::Done);
+                    };
+                    let Some(start) = watch
+                        .addresses
+                        .iter()
+                        .map(|a| u32::from(a.required_from))
+                        .min()
+                    else {
+                        return Ok(AccountOutcome::Done);
+                    };
+                    match history::decide(self.db, self.db_path, account, shard, start, extended)? {
+                        history::Action::None => return Ok(AccountOutcome::Done),
+                        history::Action::Extend(height) => {
+                            // A single new watch range under the original account
+                            // deadline. No retry on delay, stale data or cancellation.
+                            floor = Some(height);
+                            extended = true;
+                        }
+                        history::Action::Queued => return Ok(AccountOutcome::Deferred),
+                        history::Action::Stalled => {
+                            set_hold(self.db_path, account, HoldCause::MissingHistory, clock());
+                            return Ok(AccountOutcome::Skipped);
+                        }
+                    }
                 }
                 Step::Done(_) => return Ok(AccountOutcome::Done),
             }

@@ -597,7 +597,7 @@ fn transparent_stop_reason(
             HoldCause::LegacyDiscrepancy => TransparentStopReason::LegacyDiscrepancy,
             // A directory entry that failed three times shows as a stall:
             // recovery cannot finish until something changes.
-            HoldCause::FailedEntries => TransparentStopReason::Stalled,
+            HoldCause::FailedEntries | HoldCause::MissingHistory => TransparentStopReason::Stalled,
             HoldCause::IncompatibleServer => TransparentStopReason::IncompatibleServer,
         });
     }
