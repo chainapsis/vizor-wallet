@@ -607,15 +607,22 @@ impl Demo {
         let Ok(receipt) = self.submit(step, proven.tx) else {
             return;
         };
-        let total = self.clock.started.elapsed().as_millis() as u64;
+        // A wallet never compiles the node's key, so its time isn't part of the wallet's.
+        let total = self.clock.started.elapsed().as_millis() as u64 - proven.node_millis;
         let mut facts = std::mem::take(&mut self.clock.facts);
         let proofs: Vec<_> = proven.millis.iter().copied().map(millis).collect();
         facts.push(fact("Each proof", proofs.join(", ")));
         facts.push(fact("All proofs", millis(proven.millis.iter().sum())));
         if proven.compile_millis > 0 {
             facts.push(fact(
-                "Compiling the statement, first use only",
+                "Compiling the wallet's key",
                 millis(proven.compile_millis),
+            ));
+        }
+        if proven.node_millis > 0 {
+            facts.push(fact(
+                "Not counted: compiling the node's key",
+                millis(proven.node_millis),
             ));
         }
         let verified = receipt.checks.iter().map(|check| check.millis).sum();

@@ -190,6 +190,7 @@ impl Prepared {
             tx: self.tx.clone(),
             millis: Vec::new(),
             compile_millis: 0,
+            node_millis: 0,
         };
         proven.tx.kind = kind;
         for built in &self.built {
@@ -197,6 +198,7 @@ impl Prepared {
             proven.tx.proofs.push(timed.proof);
             proven.millis.push(timed.millis);
             proven.compile_millis += timed.compile_millis;
+            proven.node_millis += timed.node_millis;
         }
         Ok(proven)
     }
@@ -225,8 +227,10 @@ pub struct Proven {
     pub tx: Transaction,
     /// Milliseconds to prove each JoinSplit.
     pub millis: Vec<u64>,
-    /// Milliseconds spent compiling the statement, if this was its first use.
+    /// Milliseconds spent compiling the statement, if the last proof used another.
     pub compile_millis: u64,
+    /// Milliseconds spent compiling the node's key, if this was its first use.
+    pub node_millis: u64,
 }
 
 /// The phone's wallet state. Alice's software wallet keeps the same.

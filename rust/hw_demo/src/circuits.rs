@@ -44,6 +44,8 @@ pub struct Timed {
     pub millis: u64,
     /// Milliseconds spent first on compiling the statement: zero if the last proof used it too.
     pub compile_millis: u64,
+    /// Milliseconds spent on the node's key for a payment's first use, which no wallet compiles.
+    pub node_millis: u64,
 }
 
 /// Every statement of the demo.
@@ -117,7 +119,26 @@ impl Circuits {
             proof: proof.as_ref().to_vec(),
             millis,
             compile_millis,
+            node_millis: 0,
         })
+    }
+
+    /// Compiles the node's key for a payment on first use and returns the milliseconds. The
+    /// wallet's key goes first, so two full keys never sit in memory together.
+    fn node_key<const N: usize>(
+        &self,
+        verifier: &Lazy<JoinSplitVerifier<N>>,
+    ) -> Result<u64, String> {
+        if verifier.key.get().is_some() {
+            return Ok(0);
+        }
+        *self
+            .proving
+            .lock()
+            .map_err(|_| "proving key lock poisoned")? = None;
+        let start = Instant::now();
+        verifier.get()?;
+        Ok(start.elapsed().as_millis() as u64)
     }
 
     /// Proves the JoinSplit of a key switch from the viewing key of `witness`.
@@ -146,19 +167,29 @@ impl Circuits {
         authorization: &BonsaiAuthorization,
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
-        match witness {
-            Witness::Two(witness) => self.timed(
-                &self.millis[1],
-                || payment_key(&self.verifiers.0),
-                |key| key.prove(authorization, witness, sighash),
+        let (node_millis, timed) = match witness {
+            Witness::Two(witness) => (
+                self.node_key(&self.verifiers.0)?,
+                self.timed(
+                    &self.millis[1],
+                    JoinSplitKey::new,
+                    |key: &JoinSplitKey<2>| key.prove(authorization, witness, sighash),
+                )?,
             ),
-            Witness::Five(witness) => self.timed(
-                &self.millis[2],
-                || payment_key(&self.verifiers.1),
-                |key| key.prove(authorization, witness, sighash),
+            Witness::Five(witness) => (
+                self.node_key(&self.verifiers.1)?,
+                self.timed(
+                    &self.millis[2],
+                    JoinSplitKey::new,
+                    |key: &JoinSplitKey<5>| key.prove(authorization, witness, sighash),
+                )?,
             ),
-            Witness::KeySwitch(_) => Err("not a payment".into()),
-        }
+            Witness::KeySwitch(_) => return Err("not a payment".into()),
+        };
+        Ok(Timed {
+            node_millis,
+            ..timed
+        })
     }
 
     /// Whether `authorization` and the proofs of `tx` prove a key switch to `commitment`:
@@ -246,15 +277,6 @@ impl Circuits {
 /// verifies, but several times slower.
 fn verifier<const N: usize>() -> Result<JoinSplitVerifier<N>, String> {
     Ok(JoinSplitKey::new()?.into_verifier())
-}
-
-/// The key a wallet proves a payment with. The node's compiles first, on first use, so two
-/// full keys never sit in memory together.
-fn payment_key<const N: usize>(
-    verifier: &Lazy<JoinSplitVerifier<N>>,
-) -> Result<JoinSplitKey<N>, String> {
-    verifier.get()?;
-    JoinSplitKey::new()
 }
 
 /// The compiled statements, built once per process.
