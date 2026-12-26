@@ -1529,6 +1529,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             if (event.kind == rust_wire.RoundDriveEventKind.planRefreshed) {
               final plan = event.plan;
               if (plan == null) return;
+              roundPlan = plan;
               // The tally is exact where counting steps is not: an atomic
               // batch projects to one step carrying only its first proposal's
               // id, so six proposals would read as one question here.

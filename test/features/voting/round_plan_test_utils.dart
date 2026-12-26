@@ -124,6 +124,7 @@ rust_wire.RoundPlanView apiRoundPlan({
   bool blockingShareWork = false,
   bool? hasUnconfirmedShares,
   rust_wire.ShareDeliveryStatus? deliveryStatus,
+  rust_wire.ShareDeliverySummary? shareDelivery,
   bool hotkeyBound = false,
   bool completedVoteArtifact = false,
   bool? completedForDisplay,
@@ -186,15 +187,17 @@ rust_wire.RoundPlanView apiRoundPlan({
       delivered || status == rust_wire.ShareDeliveryStatus.partiallyReplicated;
   return rust_wire.RoundPlanView(
     roundId: roundId,
-    shareDelivery: rust_wire.ShareDeliverySummary(
-      status: status,
-      totalShares: status == rust_wire.ShareDeliveryStatus.notStarted
-          ? BigInt.zero
-          : BigInt.one,
-      acceptedShares: accepted ? BigInt.one : BigInt.zero,
-      fullyReplicatedShares: delivered ? BigInt.one : BigInt.zero,
-      confirmedShares: confirmed ? BigInt.one : BigInt.zero,
-    ),
+    shareDelivery:
+        shareDelivery ??
+        rust_wire.ShareDeliverySummary(
+          status: status,
+          totalShares: status == rust_wire.ShareDeliveryStatus.notStarted
+              ? BigInt.zero
+              : BigInt.one,
+          acceptedShares: accepted ? BigInt.one : BigInt.zero,
+          fullyReplicatedShares: delivered ? BigInt.one : BigInt.zero,
+          confirmedShares: confirmed ? BigInt.one : BigInt.zero,
+        ),
     pendingRecovery: pendingRecovery,
     blockingRecovery: resolvedBlockingRecovery,
     blockingShareWork: blockingShareWork,
