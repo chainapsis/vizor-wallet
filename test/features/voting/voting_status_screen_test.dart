@@ -1459,6 +1459,68 @@ void main() {
     expect(find.text('Submission confirmed!'), findsNothing);
   });
 
+  testWidgets(
+    'submission receipt updates at the deadline without a session event',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1512, 982));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime.utc(2026);
+      final started = tester.binding.clock.now();
+      final end = now.add(const Duration(minutes: 1));
+      final snapshot = VotingSessionState(
+        roundId: _roundId,
+        accountUuid: 'account-1',
+        phase: VotingSessionPhase.done,
+        eligibleWeightZatoshi: BigInt.from(100),
+        round: VotingRoundDetails(
+          roundId: _roundId,
+          title: 'Voted round',
+          status: 'active',
+          snapshotHeight: 123,
+          eaPk: Uint8List(32),
+          ncRoot: Uint8List(32),
+          nullifierImtRoot: Uint8List(32),
+          rawJson: _roundStatusJson()
+            ..['vote_end_time'] = end.millisecondsSinceEpoch ~/ 1000,
+        ),
+        roundPlan: apiRoundPlan(
+          roundId: _roundId,
+          pendingRecovery: true,
+          hasUnconfirmedShares: true,
+          deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+          nextSteps: const [],
+          openProposals: Uint32List(0),
+          allDecided: true,
+          completedVoteArtifact: true,
+        ),
+      );
+      final container = _statusContainer(
+        accountOverride: _MnemonicAccountNotifier.new,
+        overrides: [
+          votingHomeClockProvider.overrideWithValue(
+            () => now.add(tester.binding.clock.now().difference(started)),
+          ),
+          votingSessionProvider(
+            _roundId,
+          ).overrideWith(() => _StaticVotingSessionNotifier(snapshot)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _submissionHarness(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.votingBallotReplicating), findsOneWidget);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.votingBallotEndedUnconfirmed), findsOneWidget);
+      expect(find.text(testL10n.votingBallotReplicating), findsNothing);
+    },
+  );
+
   testWidgets('submitted route can retry eligibility refresh', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1512, 982));
     addTearDown(() async {

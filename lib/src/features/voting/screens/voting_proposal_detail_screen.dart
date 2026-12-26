@@ -88,7 +88,6 @@ class _VotingProposalDetailViewState
   bool _votingPowerPreparationInFlight = false;
   String? _votingPowerPreparationKey;
   String? _snapshotBundlePrecomputeKey;
-  Timer? _shareStatusDeadlineTimer;
   ProviderSubscription<AsyncValue<VotingSessionState>>?
   _visibleRoundSubscription;
   VotingSessionKey? _visibleShareRefreshKey;
@@ -143,7 +142,6 @@ class _VotingProposalDetailViewState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _visibleRoundSubscription?.close();
-    _shareStatusDeadlineTimer?.cancel();
     super.dispose();
   }
 
@@ -161,15 +159,6 @@ class _VotingProposalDetailViewState
     final round = session.round;
     final hasUnconfirmedShares =
         session.roundPlan?.hasUnconfirmedShares ?? false;
-    // A scheduled reveal can outlive the screen's last session update.
-    // Refresh the label at the deadline even if the round status is stale.
-    _shareStatusDeadlineTimer?.cancel();
-    final remaining = round?.voteEndTime?.difference(DateTime.now());
-    if (hasUnconfirmedShares &&
-        remaining != null &&
-        remaining > Duration.zero) {
-      _shareStatusDeadlineTimer = Timer(remaining, () => setState(() {}));
-    }
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
         (lifecycleState != null &&
@@ -283,7 +272,8 @@ class _VotingProposalDetailViewState
             votingPowerPreparing: _votingPowerPreparationInFlight,
             privacyModeEnabled: privacyModeEnabled,
             votedAt: completedVote.votedAt,
-            responseStatus: VotingResponseStatus.forRound(
+            responseStatus: VotingResponseStatus.watch(
+              ref,
               round,
               state.roundPlan!,
             ),

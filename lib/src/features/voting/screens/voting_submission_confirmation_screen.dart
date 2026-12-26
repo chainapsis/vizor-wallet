@@ -255,7 +255,11 @@ class _VotingSubmissionConfirmationViewState
         ),
       );
     }
-    final status = VotingResponseStatus.forRound(state.round, state.roundPlan!);
+    final status = VotingResponseStatus.watch(
+      ref,
+      state.round,
+      state.roundPlan!,
+    );
     final message = status.label(context.l10n);
     final confirmedContentBuilder = widget.confirmedContentBuilder;
     if (confirmedContentBuilder != null) {
