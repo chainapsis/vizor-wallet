@@ -1918,6 +1918,18 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       storedHotkeySecret: storedHotkeySecret,
       operationEpoch: BigInt.from(context.sessionGeneration),
     );
+    try {
+      ref
+          .read(votingSubmissionGuardProvider.notifier)
+          .retainDatabase(
+            accountUuid: session.accountUuid,
+            roundId: session.roundId,
+            retain: session.retainDatabase,
+          );
+    } catch (_) {
+      session.dispose();
+      rethrow;
+    }
     _activeRoundSessions.add(session);
     return session;
   }

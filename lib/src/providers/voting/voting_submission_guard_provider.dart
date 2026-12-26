@@ -47,9 +47,32 @@ class VotingSubmissionInProgressException
 class VotingSubmissionGuardNotifier
     extends Notifier<List<VotingSubmissionGuard>> {
   int _nextToken = 0;
+  final _databaseReleases = <int, VoidCallback>{};
 
   @override
-  List<VotingSubmissionGuard> build() => const [];
+  List<VotingSubmissionGuard> build() {
+    ref.onDispose(() {
+      for (final release in _databaseReleases.values) {
+        release();
+      }
+      _databaseReleases.clear();
+    });
+    return const [];
+  }
+
+  /// Keep the connection alive across the short sessions and standalone
+  /// plan reads in one submission. Each guard owns its own reference.
+  void retainDatabase({
+    required String accountUuid,
+    required String roundId,
+    required VoidCallback Function() retain,
+  }) {
+    for (final guard in state) {
+      if (guard.accountUuid == accountUuid && guard.roundId == roundId) {
+        _databaseReleases.putIfAbsent(guard.token, retain);
+      }
+    }
+  }
 
   /// Registers a guarded submission for an account/round pair.
   ///
@@ -74,6 +97,8 @@ class VotingSubmissionGuardNotifier
   /// Release is idempotent so cleanup paths can call it from `finally` blocks
   /// without first checking provider state.
   void release(VotingSubmissionGuard guard) {
+    // Close before observers can see that wallet mutations are allowed.
+    _databaseReleases.remove(guard.token)?.call();
     state = [
       for (final activeGuard in state)
         if (activeGuard.token != guard.token) activeGuard,
