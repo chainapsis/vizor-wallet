@@ -411,8 +411,19 @@ class FakeVotingRoundSession implements VotingRoundSession {
     if (!_cancelled.isCompleted) _cancelled.complete();
   }
 
+  bool failDatabaseRetain = false;
+  int databaseRetains = 0;
+  int databaseReleases = 0;
+
   @override
-  void Function() retainDatabase() => () {};
+  void Function() retainDatabase() {
+    if (isDisposed) throw StateError('Retaining a disposed voting session');
+    databaseRetains++;
+    if (failDatabaseRetain) throw StateError('database retention failed');
+    return () {
+      databaseReleases++;
+    };
+  }
 
   @override
   void dispose() => isDisposed = true;
