@@ -12,7 +12,7 @@ scripts/hw-demo/run-macos.sh
 
 The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v13.json` and survives restarts. Start over (top right) deletes it.
 
-Like a real wallet, the app holds one proving key at a time, since each takes hundreds of MB. A statement compiles when a proof needs it and the last proof used another: about 4.5 s for the key switch and 7 s for a 2x2 payment on an M3 Ultra. The Keystone and the node share the app with the wallet, so nothing of theirs stays loaded while the wallet proves: the Keystone's key compiles in about 0.1 s when it's needed, and the node checks JoinSplits with the wallet's key. The log's timing summary gives the app's peak memory up to sending the transaction. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
+Like a real wallet, the app holds one proving key at a time, since each takes 90 to 160 MB, and up to 500 MB while it compiles. A statement compiles when a proof needs it and the last proof used another: about 4.2 s for the key switch and 7 s for a 2x2 payment on an M3 Ultra. The Keystone and the node share the app with the wallet, so nothing of theirs stays loaded while the wallet proves: the Keystone's key compiles in about 0.1 s when it's needed, and the node checks JoinSplits with the wallet's key. The log's timing summary gives the app's peak memory up to sending the transaction. The wallet starts with 20 notes at its old address, 19 of 1 ZEC and one of 10. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, a secret `s` and its Bonsai public key. Both sides derive the viewing key of the wallet's new addresses from the old one and the Bonsai public key. `ak` and `nk` stay, and only `rivk` changes.
 2. **Key switch.** The wallet spends all 20 old notes to its new internal address and the Keystone panel shows it. Confirm. The device makes one key switch authorization proof for the whole transaction, the wallet makes a validity proof for each ten notes, and the node verifies them together.
@@ -52,6 +52,8 @@ The camera closes on the reply's last frame, and the Keystone panel shows what t
 | Compiling the wallet's key, one run for 5x5 | 3.4 s | 5.4 s | 6.8 s |
 | Peak app memory | 1.4 GB | 1.4 to 1.5 GB | 1.7 to 2.0 GB |
 
+These are from before the proving keys stored each repeated circuit block once, which took a 2x2 payment's peak on a Mac from 2.3 to 1.3 GB. They haven't been measured again on a phone.
+
 The wallet compiles a key when its last proof used another one. The peak covers everything up to sending, and the demo has no wallet database or sync running.
 
 With a real Keystone, the log also gives the time from showing a request to the reply's first frame, and how long the reply took to scan, with the frame it started on, the frames it read and the frames the Keystone showed meanwhile. The first includes the time to pick up the phone and open the scanner. Frames shown over the scan time is the Keystone's real frame rate, and frames read over frames shown is the share the camera caught.
@@ -60,21 +62,22 @@ With a real Keystone, the log also gives the time from showing a request to the 
 
 The key switch moves all 20 starting notes, and **Pay Bob everything** right after it spends what they held. The key switch is two JoinSplits of ten inputs and two outputs, with one authorization proof from the device. Only the first JoinSplit releases the fee. They leave one note each at the new address, so the payment that follows is one 2x2 JoinSplit. The wallet proves the JoinSplits one after another, so its peak memory doesn't grow with the number of notes.
 
-The log's timing summary gives the request's size, each proof, the node's checks, the transaction's size and the time from the button to the node accepting it. The payment's also adds up the two. With the virtual Keystone on an M3 Ultra Mac Studio, release build, medians of four runs on 2026-12-24 while Spotlight used a few of its 28 cores:
+The log's timing summary gives the request's size, each proof, the node's checks, the transaction's size and the time from the button to the node accepting it. The payment's also adds up the two. With the virtual Keystone on an M3 Ultra Mac Studio, medians of four release runs of the test below on 2026-12-25, over QR frames, with other work on the machine:
 
 | | Key switch of 20 notes | Payment of everything |
 | --- | --- | --- |
-| Request | 6,029 B, 44 QR frames | 1,852 B, 14 QR frames |
-| Virtual Keystone's reply, its proof or signature included | 175 ms | 55 ms |
+| Request | 6,477 B, 47 QR frames | 2,076 B, 15 QR frames |
+| Virtual Keystone's reply, its proof or signature included | 300 ms | 62 ms |
 | Reply, at least | 300 QR frames | 46 QR frames |
-| Each proof by the wallet | 780 to 898 ms | 922 ms |
-| All proofs by the wallet | 1.71 s | 922 ms |
-| Node verification | 151 ms | 49 ms |
-| Transaction | 230 KB | 73 KB |
-| Button to accepted, without compiling | 2.06 s | 1.04 s |
-| Compiling the wallet's key | 4.5 s | 7 s |
+| Each proof by the wallet | 554 to 599 ms | 494 ms |
+| All proofs by the wallet | 1.15 s | 494 ms |
+| Node verification | 166 ms | 46 ms |
+| Transaction | 237 KB | 76 KB |
+| Button to accepted, without compiling | 1.72 s | 672 ms |
+| Compiling the wallet's key | 4.2 s | 6.9 s |
+| Peak memory of the test | 1.02 GB | 1.30 GB |
 
-The two together take 3.11 s.
+The two together take 2.40 s.
 
 One key switch moves at most 20 notes, and more take another. Nodes don't relay a transaction over 320,000 bytes, and each new note carries a 1,600-byte payload. A key switch of 20 notes is 238 KB, and 30 would take about 326 KB.
 
@@ -99,7 +102,7 @@ Each key switch carries a key commitment `C`, which ties its authorization proof
 
 "Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-switch` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `s` and the Bonsai public key from the pairing reply.
 
-This build speaks `HWKS` version 8 and needs firmware from commit `a6e1bd57e` on, which pins the same zakura-core/common commit. Each side refuses any other version, so update both together and pair again. A request carries the 32-byte hash of each output's payload and not its 1,600 bytes, because the SigHash takes only the hash. The firmware's code, run on a Mac, answered this app's pairing, a key switch of 20 notes and a 2x2 and a 5x5 payment with replies the node accepted. Version 8 hasn't run on a Keystone yet.
+This build speaks `HWKS` version 8 and needs firmware from commit `a6e1bd57e` on. That firmware pins an older zakura-core/common commit, which is fine while the digest of the key switch authorization key is the same in both. Each side refuses any other version, so update both together when it changes and pair again. A request carries the 32-byte hash of each output's payload and not its 1,600 bytes, because the SigHash takes only the hash. The firmware's code, run on a Mac, answered this app's pairing, a key switch of 20 notes and a 2x2 and a 5x5 payment with replies the node accepted. Version 8 hasn't run on a Keystone yet.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
