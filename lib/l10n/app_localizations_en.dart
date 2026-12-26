@@ -13109,6 +13109,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingBallotConfirmed => 'All responses confirmed';
 
   @override
+  String get votingBallotDelivered =>
+      'Responses delivered. You can close Vizor while confirmation is pending.';
+
+  @override
+  String get votingBallotReplicating =>
+      'Helpers received your responses. Keep Vizor open to finish delivery.';
+
+  @override
   String get votingBallotDelivering => 'Delivering your responses';
 
   @override

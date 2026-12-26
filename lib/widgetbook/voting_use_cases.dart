@@ -19,6 +19,7 @@ import '../src/features/voting/screens/mobile/mobile_voting_submitted_screen.dar
 import '../src/features/voting/screens/mobile/mobile_voting_submission_progress_screen.dart';
 import '../src/features/voting/screens/mobile/mobile_voting_screens.dart';
 import '../src/features/voting/screens/voting_proposal_detail_screen.dart';
+import '../src/features/voting/voting_response_status.dart';
 import '../src/features/voting/screens/voting_results_screen.dart';
 import '../src/features/voting/screens/voting_status_screen.dart';
 import '../src/features/voting/screens/voting_review_screen.dart';

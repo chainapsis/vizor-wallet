@@ -21272,6 +21272,18 @@ abstract class AppLocalizations {
   /// **'All responses confirmed'**
   String get votingBallotConfirmed;
 
+  /// All responses reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed.
+  ///
+  /// In en, this message translates to:
+  /// **'Responses delivered. You can close Vizor while confirmation is pending.'**
+  String get votingBallotDelivered;
+
+  /// Helpers acknowledged every response but some still need additional copies.
+  ///
+  /// In en, this message translates to:
+  /// **'Helpers received your responses. Keep Vizor open to finish delivery.'**
+  String get votingBallotReplicating;
+
   /// Detail under the casting step while vote shares are delivered to the voting servers.
   ///
   /// In en, this message translates to:

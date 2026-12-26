@@ -13897,6 +13897,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
 ) {
   return rust_wire.RoundPlanView(
     roundId: plan.roundId,
+    shareDelivery: plan.shareDelivery,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,
     blockingShareWork: plan.blockingShareWork,

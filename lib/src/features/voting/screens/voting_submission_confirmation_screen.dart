@@ -25,13 +25,14 @@ import '../voting_error_messages.dart';
 import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_message.dart';
+import '../voting_response_status.dart';
 import '../voting_resume_plan.dart';
 import '../widgets/voting_pane_scroll_area.dart';
 
 typedef VotingConfirmationContentWrapper =
     Widget Function(BuildContext context, Widget content);
 typedef VotingConfirmedContentBuilder =
-    Widget Function(BuildContext context, VoidCallback onDone);
+    Widget Function(BuildContext context, VoidCallback onDone, String message);
 
 class VotingSubmissionConfirmationScreen extends StatelessWidget {
   const VotingSubmissionConfirmationScreen({
@@ -254,17 +255,25 @@ class _VotingSubmissionConfirmationViewState
         ),
       );
     }
+    final status = VotingResponseStatus.forRound(state.round, state.roundPlan!);
+    final message = status.label(context.l10n);
     final confirmedContentBuilder = widget.confirmedContentBuilder;
     if (confirmedContentBuilder != null) {
-      return confirmedContentBuilder(context, () => _returnHome(jobKey));
+      return confirmedContentBuilder(
+        context,
+        () => _returnHome(jobKey),
+        message,
+      );
     }
     return _wrapFallback(
       _ConfirmationScaffold(
         showDesktopToolbar: widget.showDesktopToolbar,
         confirmed: true,
-        title: context.l10n.votingConfirmationConfirmedTitle,
+        title: status == VotingResponseStatus.confirmed
+            ? context.l10n.votingConfirmationConfirmedTitle
+            : context.l10n.votingMobileSubmittedTitle,
         pollTitle: pollTitle,
-        message: context.l10n.votingConfirmationConfirmedBody,
+        message: message,
         votingPower: _formatVotingPower(
           _refreshedVotingPowerZatoshi ?? state.eligibleWeightZatoshi,
           privacyModeEnabled: ref.watch(privacyModeProvider),

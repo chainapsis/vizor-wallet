@@ -16726,6 +16726,14 @@
   "@votingBallotConfirmed": {
     "description": "Status on the voted poll page when all encrypted parts of the responses are confirmed on the voting chain."
   },
+  "votingBallotDelivered": "Responses delivered. You can close Vizor while confirmation is pending.",
+  "@votingBallotDelivered": {
+    "description": "All responses reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
+  },
+  "votingBallotReplicating": "Helpers received your responses. Keep Vizor open to finish delivery.",
+  "@votingBallotReplicating": {
+    "description": "Helpers acknowledged every response but some still need additional copies."
+  },
   "votingBallotDelivering": "Delivering your responses",
   "@votingBallotDelivering": {
     "description": "Detail under the casting step while vote shares are delivered to the voting servers."

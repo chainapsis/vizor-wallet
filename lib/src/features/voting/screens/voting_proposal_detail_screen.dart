@@ -34,6 +34,7 @@ import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_message.dart';
 import '../voting_poll_ordering.dart';
+import '../voting_response_status.dart';
 import '../voting_resume_plan.dart';
 import '../voting_routes.dart';
 import '../widgets/voting_metadata_widgets.dart';
@@ -284,7 +285,7 @@ class _VotingProposalDetailViewState
             votedAt: completedVote.votedAt,
             responseStatus: VotingResponseStatus.forRound(
               round,
-              hasUnconfirmedShares: state.roundPlan!.hasUnconfirmedShares,
+              state.roundPlan!,
             ),
             proposals: proposals,
             choicesByProposalId: completedVote.choicesByProposalId,
@@ -974,7 +975,7 @@ class _DesktopVotedPollHeader extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
-        _MetaText(responseStatus.label(context)),
+        _MetaText(responseStatus.label(context.l10n)),
         if (description.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
           VotingExpandableText(
@@ -1588,31 +1589,6 @@ class _ReviewAnswersButton extends StatelessWidget {
   }
 }
 
-enum VotingResponseStatus {
-  delivering,
-  confirmed,
-  endedUnconfirmed;
-
-  static VotingResponseStatus forRound(
-    VotingRoundDetails round, {
-    required bool hasUnconfirmedShares,
-  }) {
-    if (!hasUnconfirmedShares) return confirmed;
-    final end = round.voteEndTime;
-    if (votingPollListStatus(round.status) != VotingPollListStatus.active ||
-        (end != null && !DateTime.now().isBefore(end))) {
-      return endedUnconfirmed;
-    }
-    return delivering;
-  }
-
-  String label(BuildContext context) => switch (this) {
-    delivering => context.l10n.votingBallotDelivering,
-    confirmed => context.l10n.votingBallotConfirmed,
-    endedUnconfirmed => context.l10n.votingBallotEndedUnconfirmed,
-  };
-}
-
 class VotingVotedPollContent extends StatelessWidget {
   const VotingVotedPollContent({
     super.key,
@@ -2018,7 +1994,7 @@ class _VotedPollHeader extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                responseStatus.label(context),
+                responseStatus.label(context.l10n),
                 style: AppTypography.bodyMedium.copyWith(
                   color: colors.text.secondary,
                 ),

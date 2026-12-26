@@ -258,8 +258,8 @@ class MobileVotingSubmissionConfirmationScreen extends StatelessWidget {
         title: context.l10n.votingMobileSubmittedTitle,
         child: content,
       ),
-      confirmedContentBuilder: (_, onDone) =>
-          MobileVotingSubmittedScreen(onDone: onDone),
+      confirmedContentBuilder: (_, onDone, message) =>
+          MobileVotingSubmittedScreen(onDone: onDone, message: message),
     );
   }
 }

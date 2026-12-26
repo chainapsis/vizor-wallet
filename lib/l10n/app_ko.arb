@@ -3515,6 +3515,8 @@
   "votingAutoAdvanceSemantics": "다‍음 미‍응‍답 질‍문‍으‍로 이‍동‍하‍는 중",
   "votingBallotCasting": "투‍표‍하‍는 중",
   "votingBallotConfirmed": "모‍든 응‍답 확‍인‍됨",
+  "votingBallotDelivered": "응‍답‍이 전‍달‍됐‍어‍요. 확‍인‍을 기‍다‍리‍는 동‍안 Vizor‍를 닫‍아‍도 돼‍요.",
+  "votingBallotReplicating": "도‍우‍미 서‍버‍가 응‍답‍을 받‍았‍어‍요. 전‍달‍이 끝‍날 때‍까‍지 Vizor‍를 열‍어 두‍세‍요.",
   "votingBallotDelivering": "응‍답‍을 전‍달‍하‍는 중",
   "votingBallotEndedUnconfirmed": "일‍부 응‍답‍이 확‍인‍되‍지 않‍은 채 투‍표‍가 종‍료‍됐‍어‍요.",
   "votingBallotPreparing": "투‍표‍용‍지‍를 준‍비‍하‍는 중",

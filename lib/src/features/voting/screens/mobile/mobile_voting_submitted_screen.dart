@@ -14,7 +14,13 @@ import '../../../../core/widgets/mobile/mobile_transaction_progress_screen.dart'
 import '../../widgets/voting_pane_scroll_area.dart';
 
 class MobileVotingSubmittedScreen extends StatefulWidget {
-  const MobileVotingSubmittedScreen({required this.onDone, super.key});
+  const MobileVotingSubmittedScreen({
+    required this.onDone,
+    this.message,
+    super.key,
+  });
+
+  final String? message;
 
   final VoidCallback onDone;
 
@@ -188,9 +194,10 @@ class _MobileVotingSubmittedScreenState
                                             child: SizedBox(
                                               width: 259,
                                               child: Text(
-                                                context
-                                                    .l10n
-                                                    .votingMobileSubmittedBody,
+                                                widget.message ??
+                                                    context
+                                                        .l10n
+                                                        .votingMobileSubmittedBody,
                                                 textAlign: TextAlign.center,
                                                 style: AppTypography
                                                     .bodyMediumStrong

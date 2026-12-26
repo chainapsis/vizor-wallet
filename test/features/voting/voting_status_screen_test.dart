@@ -30,6 +30,7 @@ import 'package:zcash_wallet/src/core/layout/app_form_factor.dart';
 import 'package:zcash_wallet/src/core/widgets/app_button.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_proposal_detail_screen.dart';
+import 'package:zcash_wallet/src/features/voting/voting_response_status.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_signing_service.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_polls_screen.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_review_screen.dart';
@@ -2938,6 +2939,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     VotingSessionState snapshot({
       required bool pending,
+      rust_wire.ShareDeliveryStatus? deliveryStatus,
+      bool immediateConfirmed = true,
       String status = 'active',
       int end = 4102444800,
     }) {
@@ -2959,6 +2962,13 @@ void main() {
           pendingRecovery: pending,
           blockingRecovery: false,
           hasUnconfirmedShares: pending,
+          deliveryStatus: deliveryStatus,
+          immediateShareKey: const rust_share_policy.ImmediateShareKey(
+            bundleIndex: 0,
+            proposalId: 1,
+            shareIndex: 0,
+          ),
+          immediateShareConfirmed: immediateConfirmed,
           nextSteps: const [],
           openProposals: Uint32List(0),
           allDecided: true,
@@ -2991,6 +3001,29 @@ void main() {
     expect(find.text('Vote locked'), findsOneWidget);
     expect(find.text('Delivering your responses'), findsOneWidget);
     expect(find.text('Continue voting'), findsNothing);
+    notifier.publish(
+      snapshot(
+        pending: true,
+        deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.votingBallotReplicating), findsOneWidget);
+    for (final immediateConfirmed in [false, true]) {
+      notifier.publish(
+        snapshot(
+          pending: true,
+          deliveryStatus: rust_wire.ShareDeliveryStatus.delivered,
+          immediateConfirmed: immediateConfirmed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(testL10n.votingBallotDelivered),
+        immediateConfirmed ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('All responses confirmed'), findsNothing);
+    }
     for (final ended in [
       snapshot(pending: true, status: 'tallying'),
       snapshot(pending: true, end: 1717260001),

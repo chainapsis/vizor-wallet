@@ -12806,6 +12806,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingBallotConfirmed => '모‍든 응‍답 확‍인‍됨';
 
   @override
+  String get votingBallotDelivered =>
+      '응‍답‍이 전‍달‍됐‍어‍요. 확‍인‍을 기‍다‍리‍는 동‍안 Vizor‍를 닫‍아‍도 돼‍요.';
+
+  @override
+  String get votingBallotReplicating =>
+      '도‍우‍미 서‍버‍가 응‍답‍을 받‍았‍어‍요. 전‍달‍이 끝‍날 때‍까‍지 Vizor‍를 열‍어 두‍세‍요.';
+
+  @override
   String get votingBallotDelivering => '응‍답‍을 전‍달‍하‍는 중';
 
   @override

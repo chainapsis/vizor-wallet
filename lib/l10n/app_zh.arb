@@ -3515,6 +3515,8 @@
   "votingAutoAdvanceSemantics": "正在前往下一个未回答的问题",
   "votingBallotCasting": "正在投票",
   "votingBallotConfirmed": "所有答案均已确认",
+  "votingBallotDelivered": "答案已送达。等待确认期间，你可以关闭 Vizor。",
+  "votingBallotReplicating": "辅助服务器已收到你的答案。请保持 Vizor 开启，直到发送完成。",
   "votingBallotDelivering": "正在发送你的答案",
   "votingBallotEndedUnconfirmed": "投票已结束，部分答案尚未确认",
   "votingBallotPreparing": "正在准备你的选票",
