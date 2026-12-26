@@ -6482,9 +6482,9 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-version = "5.5.2-rc.8"
+version = "5.5.2-rc.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "999034025ea5c00dc7a39210647ef0b2d85b490113d1258169f54700fb94ad84"
+checksum = "5e3d539f256d6b61a60bb74a3d03169a622445d93dacb19dbe24b7afe570250d"
 dependencies = [
  "anyhow",
  "base64",
