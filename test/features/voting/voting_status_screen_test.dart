@@ -3119,7 +3119,8 @@ void main() {
         pending: true,
         deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
       );
-      final tracker = _LiveShareTracker(key, ballot);
+      // Auto-dispose can recreate the provider before the screen subscribes.
+      late _LiveShareTracker tracker;
       final container = _statusContainer(
         http: FakeVotingHttpClient(responses: _votingHttpResponses()),
         accountOverride: _MnemonicAccountNotifier.new,
@@ -3127,7 +3128,9 @@ void main() {
           votingSessionProvider(
             _roundId,
           ).overrideWith(() => _StaticVotingSessionNotifier(ballot)),
-          votingSubmissionSessionProvider(key).overrideWith(() => tracker),
+          votingSubmissionSessionProvider(
+            key,
+          ).overrideWith(() => tracker = _LiveShareTracker(key, ballot)),
         ],
       );
       addTearDown(container.dispose);
