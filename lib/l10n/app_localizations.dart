@@ -21275,13 +21275,13 @@ abstract class AppLocalizations {
   /// All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed.
   ///
   /// In en, this message translates to:
-  /// **'Votes delivered. You can close Vizor while confirmation is pending.'**
+  /// **'Votes delivered. You can close Vizor while the round is finalizing'**
   String get votingBallotDelivered;
 
   /// Servers acknowledged every vote but some still need additional copies.
   ///
   /// In en, this message translates to:
-  /// **'Servers received your votes. Keep Vizor open to finish delivery.'**
+  /// **'Servers received your votes. Keep Vizor open to finish delivery'**
   String get votingBallotReplicating;
 
   /// Detail under the casting step while vote shares are delivered to the voting servers.
