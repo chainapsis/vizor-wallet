@@ -47,9 +47,49 @@ class VotingSubmissionInProgressException
 class VotingSubmissionGuardNotifier
     extends Notifier<List<VotingSubmissionGuard>> {
   int _nextToken = 0;
+  final _databaseReleases = <int, VoidCallback>{};
 
   @override
-  List<VotingSubmissionGuard> build() => const [];
+  List<VotingSubmissionGuard> build() {
+    ref.onDispose(() {
+      for (final release in _databaseReleases.values) {
+        _closeDatabase(release);
+      }
+      _databaseReleases.clear();
+    });
+    return const [];
+  }
+
+  // A bridge cleanup failure must not strand an account guard or prevent
+  // disposal of the remaining independent database references.
+  void _closeDatabase(VoidCallback close) {
+    try {
+      close();
+    } catch (_) {
+      debugPrint('Voting database reference could not be released.');
+    }
+  }
+
+  /// Keep the connection alive across the short sessions and standalone
+  /// plan reads in one submission. Each guard owns its own reference.
+  void retainDatabase({
+    required String accountUuid,
+    required String roundId,
+    required VoidCallback Function() retain,
+  }) {
+    for (final guard in state) {
+      if (guard.accountUuid == accountUuid && guard.roundId == roundId) {
+        try {
+          _databaseReleases.putIfAbsent(guard.token, retain);
+        } catch (_) {
+          // The open session owns its connection. A later session can retry.
+          debugPrint(
+            'Voting database reference unavailable. Continuing without reuse.',
+          );
+        }
+      }
+    }
+  }
 
   /// Registers a guarded submission for an account/round pair.
   ///
@@ -74,6 +114,9 @@ class VotingSubmissionGuardNotifier
   /// Release is idempotent so cleanup paths can call it from `finally` blocks
   /// without first checking provider state.
   void release(VotingSubmissionGuard guard) {
+    // Close before observers can see that wallet mutations are allowed.
+    final close = _databaseReleases.remove(guard.token);
+    if (close != null) _closeDatabase(close);
     state = [
       for (final activeGuard in state)
         if (activeGuard.token != guard.token) activeGuard,
