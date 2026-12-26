@@ -129,10 +129,9 @@ class _VotingProposalDetailViewState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    _visibleShareRefreshKey = null;
     final session = ref.read(votingSessionProvider(widget.roundId)).value;
     if (session != null) {
-      _maybeRefreshVisibleShareStatus(session);
+      _maybeRefreshVisibleShareStatus(session, force: true);
       if (session.roundPlan?.hasUnconfirmedShares == true) setState(() {});
       _maybePrecomputeSnapshotBundles(session);
     }
@@ -154,7 +153,10 @@ class _VotingProposalDetailViewState
     );
   }
 
-  void _maybeRefreshVisibleShareStatus(VotingSessionState session) {
+  void _maybeRefreshVisibleShareStatus(
+    VotingSessionState session, {
+    bool force = false,
+  }) {
     final accountUuid = session.accountUuid;
     final round = session.round;
     final hasUnconfirmedShares =
@@ -175,9 +177,28 @@ class _VotingProposalDetailViewState
       roundId: widget.roundId,
       accountUuid: accountUuid,
     );
-    if (_visibleShareRefreshKey == key) return;
+    if (!force && _visibleShareRefreshKey == key) return;
     _visibleShareRefreshKey = key;
     unawaited(_refreshVisibleShareStatus(key));
+  }
+
+  rust_wire.RoundPlanView _watchDeliveryPlan(VotingSessionState session) {
+    final ballot = session.roundPlan!;
+    final key = _visibleShareRefreshKey;
+    if (!ballot.hasUnconfirmedShares ||
+        key == null ||
+        key.roundId != session.roundId ||
+        key.accountUuid != session.accountUuid) {
+      return ballot;
+    }
+    // The submission session publishes retries and confirmations independently
+    // of the saved ballot. Keep showing the ballot while the tracker loads.
+    return ref.watch(
+          votingSubmissionSessionProvider(
+            key,
+          ).select((tracking) => tracking.asData?.value.roundPlan),
+        ) ??
+        ballot;
   }
 
   Future<void> _refreshVisibleShareStatus(VotingSessionKey key) async {
@@ -275,7 +296,7 @@ class _VotingProposalDetailViewState
             responseStatus: VotingResponseStatus.watch(
               ref,
               round,
-              state.roundPlan!,
+              _watchDeliveryPlan(state),
             ),
             proposals: proposals,
             choicesByProposalId: completedVote.choicesByProposalId,

@@ -2994,59 +2994,63 @@ void main() {
     tags: ['mobile'],
   );
 
+  VotingSessionState lockedVoteSnapshot({
+    String? accountUuid,
+    required bool pending,
+    rust_wire.ShareDeliveryStatus? deliveryStatus,
+    bool immediateConfirmed = true,
+    String status = 'active',
+    int end = 4102444800,
+  }) {
+    return VotingSessionState(
+      roundId: _roundId,
+      accountUuid: accountUuid,
+      eligibleWeightZatoshi: BigInt.from(37500000),
+      round: VotingRoundDetails(
+        roundId: _roundId,
+        title: 'Voted round',
+        status: status,
+        snapshotHeight: 123,
+        eaPk: Uint8List(32),
+        ncRoot: Uint8List(32),
+        nullifierImtRoot: Uint8List(32),
+        rawJson: _roundStatusJson()..['vote_end_time'] = end,
+      ),
+      roundPlan: apiRoundPlan(
+        roundId: _roundId,
+        pendingRecovery: pending,
+        blockingRecovery: false,
+        hasUnconfirmedShares: pending,
+        deliveryStatus: deliveryStatus,
+        immediateShareKey: const rust_share_policy.ImmediateShareKey(
+          bundleIndex: 0,
+          proposalId: 1,
+          shareIndex: 0,
+        ),
+        immediateShareConfirmed: immediateConfirmed,
+        nextSteps: const [],
+        openProposals: Uint32List(0),
+        allDecided: true,
+        completedVoteArtifact: true,
+        completedForDisplay: true,
+        completedVoteDisplay: rust_wire.CompletedVoteDisplayView(
+          choices: const [
+            rust_wire.CompletedVoteChoiceView(proposalId: 1, choice: 0),
+          ],
+          votedAt: BigInt.from(1717260000),
+        ),
+      ),
+    );
+  }
+
   testWidgets('locked vote updates as responses are confirmed or voting ends', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1152, 768));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    VotingSessionState snapshot({
-      required bool pending,
-      rust_wire.ShareDeliveryStatus? deliveryStatus,
-      bool immediateConfirmed = true,
-      String status = 'active',
-      int end = 4102444800,
-    }) {
-      return VotingSessionState(
-        roundId: _roundId,
-        eligibleWeightZatoshi: BigInt.from(37500000),
-        round: VotingRoundDetails(
-          roundId: _roundId,
-          title: 'Voted round',
-          status: status,
-          snapshotHeight: 123,
-          eaPk: Uint8List(32),
-          ncRoot: Uint8List(32),
-          nullifierImtRoot: Uint8List(32),
-          rawJson: _roundStatusJson()..['vote_end_time'] = end,
-        ),
-        roundPlan: apiRoundPlan(
-          roundId: _roundId,
-          pendingRecovery: pending,
-          blockingRecovery: false,
-          hasUnconfirmedShares: pending,
-          deliveryStatus: deliveryStatus,
-          immediateShareKey: const rust_share_policy.ImmediateShareKey(
-            bundleIndex: 0,
-            proposalId: 1,
-            shareIndex: 0,
-          ),
-          immediateShareConfirmed: immediateConfirmed,
-          nextSteps: const [],
-          openProposals: Uint32List(0),
-          allDecided: true,
-          completedVoteArtifact: true,
-          completedForDisplay: true,
-          completedVoteDisplay: rust_wire.CompletedVoteDisplayView(
-            choices: const [
-              rust_wire.CompletedVoteChoiceView(proposalId: 1, choice: 0),
-            ],
-            votedAt: BigInt.from(1717260000),
-          ),
-        ),
-      );
-    }
-
-    final notifier = _RetainedRedirectSessionNotifier(snapshot(pending: true));
+    final notifier = _RetainedRedirectSessionNotifier(
+      lockedVoteSnapshot(pending: true),
+    );
     final container = _statusContainer(
       http: FakeVotingHttpClient(responses: _votingHttpResponses()),
       accountOverride: _MnemonicAccountNotifier.new,
@@ -3064,7 +3068,7 @@ void main() {
     expect(find.text('Delivering your responses'), findsOneWidget);
     expect(find.text('Continue voting'), findsNothing);
     notifier.publish(
-      snapshot(
+      lockedVoteSnapshot(
         pending: true,
         deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
       ),
@@ -3073,7 +3077,7 @@ void main() {
     expect(find.text(testL10n.votingBallotReplicating), findsOneWidget);
     for (final immediateConfirmed in [false, true]) {
       notifier.publish(
-        snapshot(
+        lockedVoteSnapshot(
           pending: true,
           deliveryStatus: rust_wire.ShareDeliveryStatus.delivered,
           immediateConfirmed: immediateConfirmed,
@@ -3087,8 +3091,8 @@ void main() {
       expect(find.text('Your votes have been confirmed'), findsNothing);
     }
     for (final ended in [
-      snapshot(pending: true, status: 'tallying'),
-      snapshot(pending: true, end: 1717260001),
+      lockedVoteSnapshot(pending: true, status: 'tallying'),
+      lockedVoteSnapshot(pending: true, end: 1717260001),
     ]) {
       notifier.publish(ended);
       await tester.pumpAndSettle();
@@ -3098,11 +3102,64 @@ void main() {
       );
       expect(find.text('Your votes have been confirmed'), findsNothing);
     }
-    notifier.publish(snapshot(pending: false, status: 'closed'));
+    notifier.publish(lockedVoteSnapshot(pending: false, status: 'closed'));
     await tester.pumpAndSettle();
     expect(find.text('Your votes have been confirmed'), findsOneWidget);
     expect(find.text('Vote locked'), findsOneWidget);
   });
+
+  testWidgets(
+    'locked ballot follows retries and confirmations from the tracker alone',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1152, 768));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const key = VotingSessionKey(roundId: _roundId, accountUuid: 'account-1');
+      final ballot = lockedVoteSnapshot(
+        accountUuid: key.accountUuid,
+        pending: true,
+        deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+      );
+      final tracker = _LiveShareTracker(key, ballot);
+      final container = _statusContainer(
+        http: FakeVotingHttpClient(responses: _votingHttpResponses()),
+        accountOverride: _MnemonicAccountNotifier.new,
+        overrides: [
+          votingSessionProvider(
+            _roundId,
+          ).overrideWith(() => _StaticVotingSessionNotifier(ballot)),
+          votingSubmissionSessionProvider(key).overrideWith(() => tracker),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _proposalHarness(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.votingBallotReplicating), findsOneWidget);
+
+      tracker.publish(
+        lockedVoteSnapshot(
+          accountUuid: key.accountUuid,
+          pending: true,
+          deliveryStatus: rust_wire.ShareDeliveryStatus.delivered,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.votingBallotDelivered), findsOneWidget);
+      expect(find.text(testL10n.votingBallotConfirmed), findsNothing);
+
+      tracker.publish(
+        lockedVoteSnapshot(accountUuid: key.accountUuid, pending: false),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(testL10n.votingBallotConfirmed), findsOneWidget);
+      expect(find.text('Vote locked'), findsOneWidget);
+      expect(find.text('Continue voting'), findsNothing);
+    },
+  );
 
   testWidgets('proposal detail shows completed vote with stale local draft', (
     tester,
@@ -6500,6 +6557,20 @@ class _BlockingVotingSessionNotifier extends VotingSessionNotifier {
 
   @override
   Future<VotingSessionState> build() => _future;
+}
+
+class _LiveShareTracker extends VotingSubmissionSessionNotifier {
+  _LiveShareTracker(super.key, this.initial);
+
+  final VotingSessionState initial;
+
+  @override
+  Future<VotingSessionState> build() async => initial;
+
+  @override
+  Future<void> startShareTracking() async {}
+
+  void publish(VotingSessionState snapshot) => state = AsyncData(snapshot);
 }
 
 class _BlockedRefreshVotingSubmissionSessionNotifier
