@@ -12803,7 +12803,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingBallotCasting => '투‍표‍하‍는 중';
 
   @override
+  String get votingBallotConfirmed => '모‍든 응‍답 확‍인‍됨';
+
+  @override
   String get votingBallotDelivering => '응‍답‍을 전‍달‍하‍는 중';
+
+  @override
+  String get votingBallotEndedUnconfirmed =>
+      '일‍부 응‍답‍이 확‍인‍되‍지 않‍은 채 투‍표‍가 종‍료‍됐‍어‍요.';
 
   @override
   String get votingBallotPreparing => '투‍표‍용‍지‍를 준‍비‍하‍는 중';

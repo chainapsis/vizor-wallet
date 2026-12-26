@@ -117,7 +117,6 @@ class _VotingProposalDetailViewState
       _snapshotBundlePrecomputeKey = null;
       _visibleShareRefreshKey = null;
       _listenForVisibleShareRefresh();
-      _clearShareStatusDeadline();
     }
   }
 
@@ -134,6 +133,7 @@ class _VotingProposalDetailViewState
     final session = ref.read(votingSessionProvider(widget.roundId)).value;
     if (session != null) {
       _maybeRefreshVisibleShareStatus(session);
+      if (session.roundPlan?.hasUnconfirmedShares == true) setState(() {});
       _maybePrecomputeSnapshotBundles(session);
     }
   }
@@ -160,6 +160,15 @@ class _VotingProposalDetailViewState
     final round = session.round;
     final hasUnconfirmedShares =
         session.roundPlan?.hasUnconfirmedShares ?? false;
+    // A scheduled reveal can outlive the screen's last session update.
+    // Refresh the label at the deadline even if the round status is stale.
+    _shareStatusDeadlineTimer?.cancel();
+    final remaining = round?.voteEndTime?.difference(DateTime.now());
+    if (hasUnconfirmedShares &&
+        remaining != null &&
+        remaining > Duration.zero) {
+      _shareStatusDeadlineTimer = Timer(remaining, () => setState(() {}));
+    }
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
         (lifecycleState != null &&
@@ -273,6 +282,10 @@ class _VotingProposalDetailViewState
             votingPowerPreparing: _votingPowerPreparationInFlight,
             privacyModeEnabled: privacyModeEnabled,
             votedAt: completedVote.votedAt,
+            responseStatus: VotingResponseStatus.forRound(
+              round,
+              hasUnconfirmedShares: state.roundPlan!.hasUnconfirmedShares,
+            ),
             proposals: proposals,
             choicesByProposalId: completedVote.choicesByProposalId,
           );
@@ -386,11 +399,6 @@ class _VotingProposalDetailViewState
       );
     }
     return content;
-  }
-
-  void _clearShareStatusDeadline() {
-    _shareStatusDeadlineTimer?.cancel();
-    _shareStatusDeadlineTimer = null;
   }
 
   Widget _stateView(Widget child) {
@@ -897,6 +905,7 @@ class _ActivePollContentState extends State<VotingActivePollContent> {
 
 class _DesktopVotedPollHeader extends StatelessWidget {
   const _DesktopVotedPollHeader({
+    required this.responseStatus,
     required this.title,
     required this.snapshotHeight,
     required this.description,
@@ -907,6 +916,7 @@ class _DesktopVotedPollHeader extends StatelessWidget {
     required this.votedAt,
   });
 
+  final VotingResponseStatus responseStatus;
   final String title;
   final int snapshotHeight;
   final String description;
@@ -963,6 +973,8 @@ class _DesktopVotedPollHeader extends StatelessWidget {
             _MetaText(context.l10n.votingVoteLocked),
           ],
         ),
+        const SizedBox(height: AppSpacing.xs),
+        _MetaText(responseStatus.label(context)),
         if (description.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
           VotingExpandableText(
@@ -1576,6 +1588,31 @@ class _ReviewAnswersButton extends StatelessWidget {
   }
 }
 
+enum VotingResponseStatus {
+  delivering,
+  confirmed,
+  endedUnconfirmed;
+
+  static VotingResponseStatus forRound(
+    VotingRoundDetails round, {
+    required bool hasUnconfirmedShares,
+  }) {
+    if (!hasUnconfirmedShares) return confirmed;
+    final end = round.voteEndTime;
+    if (votingPollListStatus(round.status) != VotingPollListStatus.active ||
+        (end != null && !DateTime.now().isBefore(end))) {
+      return endedUnconfirmed;
+    }
+    return delivering;
+  }
+
+  String label(BuildContext context) => switch (this) {
+    delivering => context.l10n.votingBallotDelivering,
+    confirmed => context.l10n.votingBallotConfirmed,
+    endedUnconfirmed => context.l10n.votingBallotEndedUnconfirmed,
+  };
+}
+
 class VotingVotedPollContent extends StatelessWidget {
   const VotingVotedPollContent({
     super.key,
@@ -1590,7 +1627,7 @@ class VotingVotedPollContent extends StatelessWidget {
     required this.votedAt,
     required this.proposals,
     required this.choicesByProposalId,
-    this.shareStatusNow,
+    required this.responseStatus,
   });
 
   final bool showDesktopToolbar;
@@ -1607,8 +1644,7 @@ class VotingVotedPollContent extends StatelessWidget {
   final List<VotingProposalView> proposals;
   final Map<int, int?> choicesByProposalId;
 
-  /// Fixed current time for deterministic vote-share previews.
-  final DateTime? shareStatusNow;
+  final VotingResponseStatus responseStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -1628,6 +1664,7 @@ class VotingVotedPollContent extends StatelessWidget {
                       : AppSpacing.sm,
                 ),
                 child: _DesktopVotedPollHeader(
+                  responseStatus: responseStatus,
                   title: roundTitle,
                   snapshotHeight: snapshotHeight,
                   description: description,
@@ -1693,6 +1730,7 @@ class VotingVotedPollContent extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _VotedPollHeader(
+                  responseStatus: responseStatus,
                   title: roundTitle,
                   snapshotHeight: snapshotHeight,
                   description: description,
@@ -1861,6 +1899,7 @@ class _PendingVoteContent extends StatelessWidget {
 
 class _VotedPollHeader extends StatelessWidget {
   const _VotedPollHeader({
+    required this.responseStatus,
     required this.title,
     required this.snapshotHeight,
     required this.description,
@@ -1871,6 +1910,7 @@ class _VotedPollHeader extends StatelessWidget {
     required this.votedAt,
   });
 
+  final VotingResponseStatus responseStatus;
   final String title;
   final int snapshotHeight;
   final String description;
@@ -1976,6 +2016,8 @@ class _VotedPollHeader extends StatelessWidget {
                 label: context.l10n.activityReceiptStatus,
                 value: context.l10n.votingVoteLocked,
               ),
+              const SizedBox(height: AppSpacing.sm),
+              _MetaText(responseStatus.label(context)),
             ],
           ),
         ),

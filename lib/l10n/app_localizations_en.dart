@@ -13106,7 +13106,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get votingBallotCasting => 'Casting votes';
 
   @override
+  String get votingBallotConfirmed => 'All responses confirmed';
+
+  @override
   String get votingBallotDelivering => 'Delivering your responses';
+
+  @override
+  String get votingBallotEndedUnconfirmed =>
+      'Voting ended with some responses still unconfirmed';
 
   @override
   String get votingBallotPreparing => 'Preparing your ballot';

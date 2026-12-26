@@ -12005,7 +12005,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotCasting => '正在投票';
 
   @override
+  String get votingBallotConfirmed => '所有答案均已确认';
+
+  @override
   String get votingBallotDelivering => '正在发送你的答案';
+
+  @override
+  String get votingBallotEndedUnconfirmed => '投票已结束，部分答案尚未确认';
 
   @override
   String get votingBallotPreparing => '正在准备你的选票';

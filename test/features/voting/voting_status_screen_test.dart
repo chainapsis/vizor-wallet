@@ -2931,6 +2931,84 @@ void main() {
     tags: ['mobile'],
   );
 
+  testWidgets('locked vote updates as responses are confirmed or voting ends', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1152, 768));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    VotingSessionState snapshot({
+      required bool pending,
+      String status = 'active',
+      int end = 4102444800,
+    }) {
+      return VotingSessionState(
+        roundId: _roundId,
+        eligibleWeightZatoshi: BigInt.from(37500000),
+        round: VotingRoundDetails(
+          roundId: _roundId,
+          title: 'Voted round',
+          status: status,
+          snapshotHeight: 123,
+          eaPk: Uint8List(32),
+          ncRoot: Uint8List(32),
+          nullifierImtRoot: Uint8List(32),
+          rawJson: _roundStatusJson()..['vote_end_time'] = end,
+        ),
+        roundPlan: apiRoundPlan(
+          roundId: _roundId,
+          pendingRecovery: pending,
+          blockingRecovery: false,
+          hasUnconfirmedShares: pending,
+          nextSteps: const [],
+          openProposals: Uint32List(0),
+          allDecided: true,
+          completedVoteArtifact: true,
+          completedForDisplay: true,
+          completedVoteDisplay: rust_wire.CompletedVoteDisplayView(
+            choices: const [
+              rust_wire.CompletedVoteChoiceView(proposalId: 1, choice: 0),
+            ],
+            votedAt: BigInt.from(1717260000),
+          ),
+        ),
+      );
+    }
+
+    final notifier = _RetainedRedirectSessionNotifier(snapshot(pending: true));
+    final container = _statusContainer(
+      http: FakeVotingHttpClient(responses: _votingHttpResponses()),
+      accountOverride: _MnemonicAccountNotifier.new,
+      overrides: [votingSessionProvider(_roundId).overrideWith(() => notifier)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _proposalHarness(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Vote locked'), findsOneWidget);
+    expect(find.text('Delivering your responses'), findsOneWidget);
+    expect(find.text('Continue voting'), findsNothing);
+    for (final ended in [
+      snapshot(pending: true, status: 'tallying'),
+      snapshot(pending: true, end: 1717260001),
+    ]) {
+      notifier.publish(ended);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Voting ended with some responses still unconfirmed'),
+        findsOneWidget,
+      );
+      expect(find.text('All responses confirmed'), findsNothing);
+    }
+    notifier.publish(snapshot(pending: false, status: 'closed'));
+    await tester.pumpAndSettle();
+    expect(find.text('All responses confirmed'), findsOneWidget);
+    expect(find.text('Vote locked'), findsOneWidget);
+  });
+
   testWidgets('proposal detail shows completed vote with stale local draft', (
     tester,
   ) async {
@@ -3293,6 +3371,7 @@ void main() {
         data: AppThemeData.light,
         child: Scaffold(
           body: VotingVotedPollContent(
+            responseStatus: VotingResponseStatus.confirmed,
             showDesktopToolbar: false,
             roundTitle: 'Private round',
             snapshotHeight: 1,
@@ -8016,6 +8095,8 @@ AsyncValue<T> _retainPrevious<T>(AsyncValue<T> next, AsyncValue<T> previous) {
 }
 
 class _RetainedRedirectSessionNotifier extends VotingSessionNotifier {
+  void publish(VotingSessionState value) => state = AsyncData(value);
+
   _RetainedRedirectSessionNotifier(this.snapshot) : super(snapshot.roundId);
   final VotingSessionState snapshot;
   @override

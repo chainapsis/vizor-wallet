@@ -21266,11 +21266,23 @@ abstract class AppLocalizations {
   /// **'Casting votes'**
   String get votingBallotCasting;
 
+  /// Status on the voted poll page when all encrypted parts of the responses are confirmed on the voting chain.
+  ///
+  /// In en, this message translates to:
+  /// **'All responses confirmed'**
+  String get votingBallotConfirmed;
+
   /// Detail under the casting step while vote shares are delivered to the voting servers.
   ///
   /// In en, this message translates to:
   /// **'Delivering your responses'**
   String get votingBallotDelivering;
+
+  /// Status on the voted poll page when voting has ended and the wallet still lacks confirmation for some responses. This does not mean they failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Voting ended with some responses still unconfirmed'**
+  String get votingBallotEndedUnconfirmed;
 
   /// Detail under the casting step while the ballot is being prepared.
   ///
