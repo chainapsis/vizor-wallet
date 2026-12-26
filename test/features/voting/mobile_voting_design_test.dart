@@ -681,10 +681,14 @@ void main() {
       ),
     );
 
-    expect(
-      find.text('Voting ended with some responses still unconfirmed'),
-      findsOneWidget,
+    final status = find.text(
+      'Voting ended with some responses still unconfirmed',
     );
+    final style = tester.widget<Text>(status).style!;
+    expect(style.fontSize, AppTypography.bodyMedium.fontSize);
+    final paragraph = tester.renderObject<RenderParagraph>(status);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(paragraph.size.height, greaterThan(style.fontSize! * style.height!));
     expect(find.byType(VotingProposalCard), findsNWidgets(proposals.length));
     final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
     final initialMaxExtent = scrollable.position.maxScrollExtent;

@@ -2017,7 +2017,12 @@ class _VotedPollHeader extends StatelessWidget {
                 value: context.l10n.votingVoteLocked,
               ),
               const SizedBox(height: AppSpacing.sm),
-              _MetaText(responseStatus.label(context)),
+              Text(
+                responseStatus.label(context),
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.text.secondary,
+                ),
+              ),
             ],
           ),
         ),
