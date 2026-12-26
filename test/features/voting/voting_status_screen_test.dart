@@ -2527,9 +2527,10 @@ void main() {
     },
   );
 
-  testWidgets('status screen shows finalizing step before job completion', (
-    tester,
-  ) async {
+  Future<void> pumpRunningSubmission(
+    WidgetTester tester, {
+    required rust_wire.ShareDeliveryStatus deliveryStatus,
+  }) async {
     const key = VotingSessionKey(roundId: _roundId, accountUuid: 'account-1');
     final completedRoundPlan = apiRoundPlan(
       roundId: _roundId,
@@ -2538,6 +2539,7 @@ void main() {
       openProposals: Uint32List(0),
       allDecided: true,
       completedVoteArtifact: true,
+      deliveryStatus: deliveryStatus,
     );
     final container = _statusContainer(
       accountOverride: _MnemonicAccountNotifier.new,
@@ -2586,7 +2588,32 @@ void main() {
       ),
     );
     await _pumpUntilFound(tester, find.text('Finalizing submission'));
+  }
 
+  testWidgets(
+    'resuming a fully cast ballot keeps pending delivery on the second ring',
+    (tester) async {
+      await pumpRunningSubmission(
+        tester,
+        deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Delivering your responses'), findsOneWidget);
+      final ring = tester.widget<CircularProgressIndicator>(
+        find.byType(CircularProgressIndicator),
+      );
+      expect(ring.value, 0.5);
+      expect(find.text('submission confirmed route'), findsNothing);
+    },
+  );
+
+  testWidgets('status screen shows finalizing step before job completion', (
+    tester,
+  ) async {
+    await pumpRunningSubmission(
+      tester,
+      deliveryStatus: rust_wire.ShareDeliveryStatus.delivered,
+    );
     expect(find.text('Casting votes and submitting shares'), findsOneWidget);
     expect(find.text('Finalizing submission'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);

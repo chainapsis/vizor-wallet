@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/voting/voting_state.dart';
+import '../../rust/third_party/zcash_voting/wire.dart'
+    show ShareDeliverySummary;
 import 'voting_resume_plan.dart';
 
 /// Progress projections for the submission status screens.
@@ -132,22 +134,19 @@ class VotingBallotProgress {
   /// one.
   final int provenProposals;
 
-  /// Proposals whose whole pipeline, shares included, has finished.
+  /// Proposals counted as cast. Delivery can still be in progress.
   final int completedProposals;
 
   final int totalProposals;
 
   final double? fraction;
 
-  /// The line under the step label: what the ballot is doing, in words.
-  ///
-  /// Every stage names itself and leaves the counting to the ring. Delivery
-  /// used to report questions delivered, but shares go out fifty at a time and
-  /// the whole stage is often over in a couple of seconds, so the number spent
-  /// its life mid-jump — a count that reads as a flicker is worse than no
-  /// count. [completedProposals] still carries the figure for the ring.
+  /// Keep counts in the ring and show only the current activity below it.
   String? detail(AppLocalizations l10n) {
-    if (totalProposals <= 0) return null;
+    // On resume the plan can arrive before the first proposal tally.
+    if (totalProposals <= 0 && stage != VotingBallotStage.delivering) {
+      return null;
+    }
     return switch (stage) {
       VotingBallotStage.preparing => l10n.votingBallotPreparing,
       VotingBallotStage.proving => l10n.votingBallotCasting,
@@ -245,12 +244,17 @@ int votingBallotCarryingBundleCount(VotingSessionState state) {
   return indexes.where((index) => index >= 0 && index < bundleCount).length;
 }
 
-/// Projects the ballot step from the SDK tally and its per-proposal events.
-///
-/// The tally is the authority for how many questions the run owes and how many
-/// it has fully finished; it cannot see inside the combined envelope, so the
-/// per-proposal vote events carry everything that happens between those two
-/// numbers.
+/// The SDK counts a proposal as cast before delivery finishes. The same
+/// saved targets govern both the step transition and the ring after a restart.
+ShareDeliverySummary? pendingShareDelivery(VotingSessionState state) {
+  final delivery = state.roundPlan?.shareDelivery;
+  return delivery != null &&
+          delivery.fullyReplicatedShares < delivery.totalShares
+      ? delivery
+      : null;
+}
+
+/// Projects the ballot step from the SDK tally, vote events and saved receipts.
 ///
 /// A proposal can be voted in several bundles at once, and the driver
 /// interleaves them, so each proposal is described by the *furthest* bundle to
@@ -331,6 +335,24 @@ VotingBallotProgress votingBallotProgress(
     fractionSum += fractionByProposal[entry.key] ?? 0;
   }
 
+  // A cast can finish before any of its shares have reached their targets.
+  // Count distinct shares at target, including confirmed shares, so a retry
+  // or a first receipt from just one helper cannot fill the ring.
+  final delivery = pendingShareDelivery(state);
+  if (delivery != null &&
+      (delivery.acceptedShares > BigInt.zero ||
+          confirmed ||
+          (total > 0 && (tallyCompleted == total || finished == total)))) {
+    return VotingBallotProgress(
+      stage: VotingBallotStage.delivering,
+      provenProposals: proven,
+      completedProposals: tallyCompleted,
+      totalProposals: total,
+      fraction:
+          0.5 + 0.5 * (delivery.fullyReplicatedShares / delivery.totalShares),
+    );
+  }
+
   if (total <= 0) {
     return const VotingBallotProgress(
       stage: VotingBallotStage.preparing,
@@ -380,7 +402,12 @@ VotingBallotProgress votingBallotProgress(
     provenProposals: proven,
     completedProposals: completed,
     totalProposals: total,
-    fraction: stage == VotingBallotStage.preparing ? null : fraction,
+    // Reserve the second half for delivery when the plan expects shares.
+    fraction: stage == VotingBallotStage.preparing
+        ? null
+        : delivery != null
+        ? fraction * 0.5
+        : fraction,
   );
 }
 
