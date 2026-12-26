@@ -53,11 +53,21 @@ class VotingSubmissionGuardNotifier
   List<VotingSubmissionGuard> build() {
     ref.onDispose(() {
       for (final release in _databaseReleases.values) {
-        release();
+        _closeDatabase(release);
       }
       _databaseReleases.clear();
     });
     return const [];
+  }
+
+  // A bridge cleanup failure must not strand an account guard or prevent
+  // disposal of the remaining independent database references.
+  void _closeDatabase(VoidCallback close) {
+    try {
+      close();
+    } catch (_) {
+      debugPrint('Voting database reference could not be released.');
+    }
   }
 
   /// Keep the connection alive across the short sessions and standalone
@@ -69,7 +79,14 @@ class VotingSubmissionGuardNotifier
   }) {
     for (final guard in state) {
       if (guard.accountUuid == accountUuid && guard.roundId == roundId) {
-        _databaseReleases.putIfAbsent(guard.token, retain);
+        try {
+          _databaseReleases.putIfAbsent(guard.token, retain);
+        } catch (_) {
+          // The open session owns its connection. A later session can retry.
+          debugPrint(
+            'Voting database reference unavailable. Continuing without reuse.',
+          );
+        }
       }
     }
   }
@@ -98,7 +115,8 @@ class VotingSubmissionGuardNotifier
   /// without first checking provider state.
   void release(VotingSubmissionGuard guard) {
     // Close before observers can see that wallet mutations are allowed.
-    _databaseReleases.remove(guard.token)?.call();
+    final close = _databaseReleases.remove(guard.token);
+    if (close != null) _closeDatabase(close);
     state = [
       for (final activeGuard in state)
         if (activeGuard.token != guard.token) activeGuard,

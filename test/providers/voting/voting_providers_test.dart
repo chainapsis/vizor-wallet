@@ -5435,6 +5435,37 @@ void main() {
     },
   );
 
+  test('submission continues when optional database retention fails', () async {
+    final rust = FakeVotingRustApi()..failDatabaseRetain = true;
+    final container = _sessionContainer(
+      http: FakeVotingHttpClient(responses: votingHttpResponses()),
+      rust: rust,
+      recoveryApi: _managedDelegationOnlyRecoveryApi(),
+      accountMnemonic: kTestMnemonic,
+      hotkeyStore: FakeVotingHotkeyStore(const [42, 43, 44]),
+      txConfirmationPolling: _fastTxConfirmationPolling,
+    );
+    addTearDown(container.dispose);
+
+    final key = await container
+        .read(votingSubmissionJobsProvider.notifier)
+        .start(kRoundId);
+    final completed = await _waitForJobStatus(
+      container,
+      key!,
+      VotingSubmissionJobStatus.complete,
+    );
+    expect(completed.errorMessage, isNull);
+    expect(rust.delegationBundleCalls, [0]);
+    final attempted = rust.roundSessions.where((s) => s.databaseRetains > 0);
+    expect(attempted, isNotEmpty);
+    for (final session in attempted) {
+      expect(session.isDisposed, isTrue);
+      expect(session.databaseReleases, 0);
+    }
+    expect(container.read(votingSubmissionGuardProvider), isEmpty);
+  });
+
   test('a managed delegation submission resumes without a draft', () async {
     // A submission the chain-submission lifecycle owns already carries its
     // signature, so it is not signing work standing between the round and a
@@ -6540,6 +6571,10 @@ void main() {
     // The failure came from a tracking pass that actually ran.
     expect(rust.trackPendingSharesCalls, isNotEmpty);
     expect(rust.shareTrackingSessions, isNotEmpty);
+    final retained = rust.roundSessions.where((s) => s.databaseRetains > 0);
+    expect(retained, hasLength(1));
+    expect(retained.single.databaseRetains, 1);
+    expect(retained.single.databaseReleases, 1);
     expect(
       rust.shareTrackingSessions.map((session) => session.isDisposed),
       everyElement(isTrue),
@@ -6554,6 +6589,10 @@ void main() {
           .guardForAccount('account-1'),
       isNull,
     );
+    await container.read(votingSubmissionJobsProvider.notifier).retry(key);
+    await _waitForJobStatus(container, key, VotingSubmissionJobStatus.error);
+    expect(retained, hasLength(2));
+    expect(retained.map((s) => s.databaseReleases), [1, 1]);
   });
 
   test('submission job clears stale vote progress at start', () async {
@@ -14882,6 +14921,7 @@ class FakeVotingRustApi
   final Map<int, List<int>> _batchProposalIdsByBundle = {};
   final chainSubmissionPassHandles = <_FakeChainSubmissionPassHandle>[];
   final Set<String> _sdkHandledVoteKeys = {};
+  bool failDatabaseRetain = false;
   final roundSessions = <FakeVotingRoundSession>[];
   @override
   final roundSessionSteps = <String>[];
@@ -14989,6 +15029,7 @@ class FakeVotingRustApi
           : List<int>.of(storedHotkeySecret),
       operationEpoch: operationEpoch,
     );
+    session.failDatabaseRetain = failDatabaseRetain;
     roundSessions.add(session);
     return session;
   }

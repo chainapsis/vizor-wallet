@@ -863,9 +863,13 @@ void main() {
         ),
       );
       await _pumpUntilCondition(tester, () => storeStarted, attempts: 100);
+      final retained = rust.openedSessions.where((s) => s.databaseRetains > 0);
+      expect(retained, hasLength(1));
+      expect(retained.single.databaseReleases, 0);
       await container
           .read(votingSubmissionJobsProvider.notifier)
           .cancelLedgerSigning(key);
+      expect(retained.single.databaseReleases, 1);
       final registry = container.read(votingShareTrackingRegistryProvider);
       var drained = false;
       final draining = registry.quiesceAndDrain(accountUuid: 'ledger-1').then((
@@ -2227,6 +2231,10 @@ void main() {
     await tester.pumpAndSettle();
     await _pumpUntilFound(tester, find.text('submission confirmed route'));
 
+    final retained = rust.openedSessions.where((s) => s.databaseRetains > 0);
+    expect(retained, hasLength(1));
+    expect(retained.single.databaseRetains, 1);
+    expect(retained.single.databaseReleases, 1);
     expect(find.text('submission confirmed route'), findsOne);
     expect(find.text('Sign bundle 1 of 1'), findsNothing);
     expect(find.text('Scan signature'), findsNothing);
@@ -3119,7 +3127,8 @@ void main() {
         pending: true,
         deliveryStatus: rust_wire.ShareDeliveryStatus.partiallyReplicated,
       );
-      final tracker = _LiveShareTracker(key, ballot);
+      // Auto-dispose can recreate the provider before the screen subscribes.
+      late _LiveShareTracker tracker;
       final container = _statusContainer(
         http: FakeVotingHttpClient(responses: _votingHttpResponses()),
         accountOverride: _MnemonicAccountNotifier.new,
@@ -3127,7 +3136,9 @@ void main() {
           votingSessionProvider(
             _roundId,
           ).overrideWith(() => _StaticVotingSessionNotifier(ballot)),
-          votingSubmissionSessionProvider(key).overrideWith(() => tracker),
+          votingSubmissionSessionProvider(
+            key,
+          ).overrideWith(() => tracker = _LiveShareTracker(key, ballot)),
         ],
       );
       addTearDown(container.dispose);
@@ -4903,6 +4914,11 @@ void main() {
         );
         await _pumpUntilFound(tester, find.text('Sign 1 voting bundle'));
         expect(container.read(votingSubmissionGuardProvider), hasLength(1));
+        final retained = rust.openedSessions.where(
+          (s) => s.databaseRetains > 0,
+        );
+        expect(retained, hasLength(1));
+        expect(retained.single.databaseReleases, 0);
         final jobs = container.read(votingSubmissionJobsProvider.notifier);
         if (duringWrite) {
           unawaited(jobs.handleKeystoneBatchSignResponse(key, const [3]));
@@ -4912,6 +4928,7 @@ void main() {
         await tester.pump();
         if (duringWrite) {
           expect(container.read(votingSubmissionGuardProvider), hasLength(1));
+          expect(retained.single.databaseReleases, 0);
           gate.complete();
         }
         await _pumpUntilCondition(
@@ -4922,6 +4939,7 @@ void main() {
           container.read(votingSubmissionJobProvider(key)).status,
           VotingSubmissionJobStatus.idle,
         );
+        expect(retained.single.databaseReleases, 1);
         expect(container.read(votingSubmissionJobsProvider).jobKeys, isEmpty);
         await jobs.handleKeystoneBatchSignResponse(key, const [3]);
         expect(rust.storedKeystoneSignatures.length, duringWrite ? 1 : 0);
@@ -7059,6 +7077,7 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
   }) : _persistedBundleCount = bundleCount;
 
   final _MutableVotingRecoveryApi recoveryApi;
+  final openedSessions = <FakeVotingRoundSession>[];
   final int bundleCount;
   final BigInt? eligibilityWeightZatoshi;
   final BigInt? setupWeightPerBundle;
@@ -7158,13 +7177,15 @@ class _VotingStatusRustApi extends _NoopVotingRustApi
     List<int>? storedHotkeySecret,
     required BigInt operationEpoch,
   }) {
-    return FakeVotingRoundSession(
+    final session = FakeVotingRoundSession(
       driver: this,
       ctx: ctx,
       binding: binding,
       storedHotkeySecret: storedHotkeySecret,
       operationEpoch: operationEpoch,
     );
+    openedSessions.add(session);
+    return session;
   }
 
   @override
