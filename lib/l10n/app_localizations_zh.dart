@@ -12008,7 +12008,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get votingBallotConfirmed => '你的投票已确认';
 
   @override
-  String get votingBallotDelivered => '投票已送达。本轮投票收尾期间，你可以关闭 Vizor';
+  String get votingBallotDelivered => '投票已送达。你可以放心关闭 Vizor';
 
   @override
   String get votingBallotReplicating => '服务器已收到你的投票。请保持 Vizor 开启，直到发送完成';

@@ -12807,7 +12807,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get votingBallotDelivered =>
-      '투‍표‍가 전‍달‍됐‍어‍요. 투‍표 라‍운‍드‍가 마‍무‍리‍되‍는 동‍안 Vizor‍를 닫‍아‍도 돼‍요';
+      '투‍표‍가 전‍달‍됐‍어‍요. 이‍제 안‍심‍하‍고 Vizor‍를 닫‍아‍도 돼‍요';
 
   @override
   String get votingBallotReplicating =>

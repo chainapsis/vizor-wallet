@@ -13110,7 +13110,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get votingBallotDelivered =>
-      'Votes delivered. You can close Vizor while the round is finalizing';
+      'Votes delivered. You can safely close Vizor';
 
   @override
   String get votingBallotReplicating =>

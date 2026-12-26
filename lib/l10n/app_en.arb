@@ -16726,7 +16726,7 @@
   "@votingBallotConfirmed": {
     "description": "Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain."
   },
-  "votingBallotDelivered": "Votes delivered. You can close Vizor while the round is finalizing",
+  "votingBallotDelivered": "Votes delivered. You can safely close Vizor",
   "@votingBallotDelivered": {
     "description": "All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
   },
