@@ -4292,8 +4292,7 @@ checksum = "6a02e4885ed3bc0f2de90ea6dd45ebcbb66dacffe03547fadbb0eeae2770887d"
 [[package]]
 name = "vote-commitment-tree"
 version = "0.10.1-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5efd9ecb6c484a69dd5511f274364ab2d08d181d57d85d3928e325ee4c68cec"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=38cb3cbfe658036d72224974d2f22462561b085b#38cb3cbfe658036d72224974d2f22462561b085b"
 dependencies = [
  "imt-tree",
  "incrementalmerkletree",
@@ -4304,8 +4303,7 @@ dependencies = [
 [[package]]
 name = "vote-commitment-tree-client"
 version = "0.12.1-rc.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a841e8049708e353db01413e82a33bc6bcae43dfb53489c1ad52045af9cf96ee"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=38cb3cbfe658036d72224974d2f22462561b085b#38cb3cbfe658036d72224974d2f22462561b085b"
 dependencies = [
  "base64",
  "hex",
@@ -6482,9 +6480,8 @@ dependencies = [
 
 [[package]]
 name = "zcash_voting"
-version = "5.5.2-rc.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e3d539f256d6b61a60bb74a3d03169a622445d93dacb19dbe24b7afe570250d"
+version = "5.5.2-rc.10"
+source = "git+https://github.com/valargroup/zcash_voting.git?rev=38cb3cbfe658036d72224974d2f22462561b085b#38cb3cbfe658036d72224974d2f22462561b085b"
 dependencies = [
  "anyhow",
  "base64",
