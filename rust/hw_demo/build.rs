@@ -23,11 +23,7 @@ fn main() {
         if source.starts_with("git+")
             && matches!(
                 name.as_str(),
-                "zakura-orchard"
-                    | "zakura-halo2-proofs"
-                    | "zakura-halo2-gadgets"
-                    | "zakura-hinoki"
-                    | "zpq-blake2-160"
+                "zakura-orchard" | "zakura-halo2-proofs" | "zakura-halo2-gadgets" | "zakura-hinoki"
             )
         {
             let version = field("version").unwrap_or_default();

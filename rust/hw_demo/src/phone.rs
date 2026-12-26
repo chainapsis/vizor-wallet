@@ -5,21 +5,25 @@
 use orchard::{
     circuit::{
         BonsaiAuthorization, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, RecoveryAnchor,
+        KeyCommitmentTrapdoor, OrchardRecoveryWitness, RecoveryAnchor,
     },
-    hardware_wallet::{bonsai_viewing_key, TrapdoorSecret, KEY_SWITCH_INPUTS},
+    hardware_wallet::{
+        bonsai_viewing_key, TrapdoorSecret, KEY_SWITCH_INPUTS, KEY_SWITCH_ORCHARD_INPUTS,
+    },
     keys::{FullViewingKey, Scope},
+    note_encryption::OrchardDomain,
     value::NoteValue,
     Address, Note,
 };
 use serde::{Deserialize, Serialize};
-use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
+use zcash_note_encryption::try_compact_note_decryption;
+use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
 
 use crate::{
     chain::Chain,
     circuits::{Circuits, Timed, Witness},
-    config::{EXPIRY_DELTA, FEE, KEY_SWITCH_NOTES, PAYMENT_SIZES},
-    tx::{hex_bytes, ovk, JoinSplit, Kind, Output, Transaction, H32},
+    config::{EXPIRY_DELTA, FEE, KEY_SWITCH_NOTES, KEY_SWITCH_PROOFS, PAYMENT_SIZES},
+    tx::{hex_bytes, ovk, JoinSplit, Kind, OrchardBundle, OrchardSpend, Output, Transaction, H32},
     wire::{self, Draft, Request, Response},
 };
 
@@ -66,6 +70,20 @@ impl OwnedNote {
     }
 }
 
+/// A note of this wallet in the closed Orchard pool, at an old address. Only a key switch
+/// can spend it. The rest of it is in its ciphertext on the chain, which the proof opens.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrchardNote {
+    /// Its position in the pool's tree.
+    pub position: u32,
+    /// Its value.
+    pub value: u64,
+    /// Its nullifier.
+    nullifier: H32,
+    /// Whether the chain has its nullifier.
+    pub spent: bool,
+}
+
 /// A JoinSplit ready to prove, zero-value notes in its unused slots included.
 #[derive(Debug)]
 pub struct Built {
@@ -84,13 +102,15 @@ pub struct Built {
 pub struct Prepared {
     /// Its JoinSplits.
     pub built: Vec<Built>,
+    /// The old Orchard notes that each other proof of a key switch spends.
+    pub orchard: Vec<OrchardRecoveryWitness>,
     /// The transaction, with no proof yet.
     pub tx: Transaction,
     /// Its SigHash, which the device computes too.
     pub sighash: [u8; 32],
     /// What opens a key switch's C beside the keys: its `extra` and its trapdoor `r`.
     pub opening: Option<(KeyCommitmentExtra, KeyCommitmentTrapdoor)>,
-    /// The notes it spends.
+    /// The Ironwood notes it spends.
     pub inputs: Vec<OwnedNote>,
 }
 
@@ -102,6 +122,7 @@ impl Prepared {
             expiry_height: chain.height() + EXPIRY_DELTA,
             fee: FEE,
             kind,
+            orchard: None,
             joinsplits: built.iter().map(|built| built.joinsplit.clone()).collect(),
             anchor: chain.anchor(),
             proofs: Vec::new(),
@@ -109,6 +130,7 @@ impl Prepared {
         Self {
             sighash: tx.sighash(),
             built,
+            orchard: Vec::new(),
             tx,
             opening: None,
             inputs,
@@ -134,6 +156,9 @@ impl Prepared {
             Kind::KeySwitch { .. } => Request::KeySwitch {
                 transaction,
                 joinsplits,
+                orchard: (self.orchard.iter())
+                    .map(OrchardRecoveryWitness::notes)
+                    .collect(),
             },
             Kind::Payment => Request::Payment {
                 transaction,
@@ -151,8 +176,9 @@ impl Prepared {
         }
     }
 
-    /// The key switch with its authorization proof and a validity proof for each
-    /// JoinSplit.
+    /// The key switch with its authorization proof, the proofs of its old Orchard notes and
+    /// a validity proof for each JoinSplit. The validity proofs come last because the node
+    /// checks JoinSplits with the wallet's key.
     pub fn prove_key_switch(
         &self,
         auth_proof: Vec<u8>,
@@ -162,10 +188,29 @@ impl Prepared {
             commitment: *self.tx.kind.commitment().ok_or("not a key switch")?,
             auth_proof,
         };
+        let orchard = self.prove_orchard(circuits)?;
         let (extra, trapdoor) = self.opening.as_ref().ok_or("not a key switch")?;
-        self.finish(kind, |witness| {
+        let mut proven = self.finish(kind, |witness| {
             circuits.prove_validity(witness, extra, trapdoor, self.sighash)
-        })
+        })?;
+        proven.compile_millis += orchard
+            .iter()
+            .map(|timed| timed.compile_millis)
+            .sum::<u64>();
+        proven.orchard_millis = orchard.iter().map(|timed| timed.millis).collect();
+        if let Some(bundle) = &mut proven.tx.orchard {
+            (bundle.proofs).extend(orchard.into_iter().map(|timed| timed.proof));
+        }
+        Ok(proven)
+    }
+
+    /// The proofs of a key switch's old Orchard notes, one after another. They need only the
+    /// viewing key, so they authorize nothing.
+    pub fn prove_orchard(&self, circuits: &Circuits) -> Result<Vec<Timed>, String> {
+        let (extra, trapdoor) = self.opening.as_ref().ok_or("not a key switch")?;
+        (self.orchard.iter())
+            .map(|witness| circuits.prove_orchard(witness, extra, trapdoor, self.sighash))
+            .collect()
     }
 
     /// The payment with a proof for each JoinSplit, which `authorization` signs.
@@ -188,6 +233,7 @@ impl Prepared {
     ) -> Result<Proven, String> {
         let mut proven = Proven {
             tx: self.tx.clone(),
+            orchard_millis: Vec::new(),
             millis: Vec::new(),
             compile_millis: 0,
         };
@@ -223,9 +269,11 @@ pub fn authorization(response: Response) -> Result<BonsaiAuthorization, String> 
 pub struct Proven {
     /// The transaction.
     pub tx: Transaction,
+    /// Milliseconds to prove each spend of old Orchard notes.
+    pub orchard_millis: Vec<u64>,
     /// Milliseconds to prove each JoinSplit.
     pub millis: Vec<u64>,
-    /// Milliseconds spent compiling the statement, if the last proof used another.
+    /// Milliseconds spent compiling the statements, each unless the last proof used it.
     pub compile_millis: u64,
 }
 
@@ -236,8 +284,12 @@ pub struct Phone {
     pub keys: Option<Keys>,
     /// Every nonzero note it found, in tree order.
     pub notes: Vec<OwnedNote>,
+    /// Every nonzero note it found in the Orchard pool, in tree order.
+    pub orchard: Vec<OrchardNote>,
     /// How many chain outputs it has tried.
     scanned: usize,
+    /// How many actions of the Orchard pool it has tried.
+    scanned_orchard: usize,
     /// The block height of its first key switch.
     pub switch_height: Option<u32>,
 }
@@ -296,8 +348,8 @@ impl Phone {
         }
     }
 
-    /// Trial-decrypts the outputs added since the last scan with both viewing keys, and
-    /// marks spent notes.
+    /// Trial-decrypts the outputs added since the last scan with both viewing keys, and the
+    /// Orchard pool's actions with the old one, and marks spent notes.
     pub fn scan(&mut self, chain: &Chain) {
         let (Ok(old_fvk), Ok(new_fvk)) = (self.old_fvk(), self.new_fvk()) else {
             return;
@@ -318,6 +370,26 @@ impl Phone {
             }
         }
         self.scanned = chain.outputs.len();
+        let ivks = [Scope::External, Scope::Internal].map(|scope| old_fvk.to_ivk(scope).prepare());
+        for (position, action) in (0..).zip(&chain.orchard).skip(self.scanned_orchard) {
+            let action = action.compact();
+            let domain = OrchardDomain::for_compact_action(&action);
+            let mut found =
+                (ivks.iter()).filter_map(|ivk| try_compact_note_decryption(&domain, ivk, &action));
+            let Some((note, _)) = found.next().filter(|(note, _)| note.value().inner() > 0) else {
+                continue;
+            };
+            self.orchard.push(OrchardNote {
+                position,
+                value: note.value().inner(),
+                nullifier: H32(note.nullifier(&old_fvk).to_bytes()),
+                spent: false,
+            });
+        }
+        self.scanned_orchard = chain.orchard.len();
+        for note in &mut self.orchard {
+            note.spent = chain.orchard_nullifiers.contains(&note.nullifier);
+        }
         for owned in &mut self.notes {
             let fvk = if owned.old { &old_fvk } else { &new_fvk };
             let nullifier = H32(owned.note().nullifier(fvk).to_bytes());
@@ -334,9 +406,23 @@ impl Phone {
             .collect()
     }
 
+    /// The unspent notes in the Orchard pool, the largest first.
+    pub fn unspent_orchard(&self) -> Vec<OrchardNote> {
+        let unspent = self.orchard.iter().filter(|note| !note.spent);
+        let mut unspent: Vec<_> = unspent.cloned().collect();
+        unspent.sort_by_key(|note| std::cmp::Reverse(note.value));
+        unspent
+    }
+
+    /// The unspent balance at old addresses, in both pools.
+    pub fn old_balance(&self) -> u64 {
+        let orchard = self.unspent_orchard();
+        total(&self.unspent(true)) + orchard.iter().map(|note| note.value).sum::<u64>()
+    }
+
     /// The unspent balance at old and new addresses.
     pub fn balance(&self) -> u64 {
-        total(&self.unspent(true)) + total(&self.unspent(false))
+        self.old_balance() + total(&self.unspent(false))
     }
 
     /// Unspent notes at new addresses, newest first, worth at least `target`, that fit
@@ -373,16 +459,57 @@ impl Phone {
         Ok(unspent)
     }
 
-    /// Builds a key switch of the notes at old addresses, up to [`KEY_SWITCH_NOTES`]. It
-    /// moves them to the wallet's new change address, ten to a JoinSplit.
+    /// Builds a key switch of the notes at old addresses. It moves up to [`KEY_SWITCH_NOTES`]
+    /// Ironwood notes to the wallet's new change address, ten to a JoinSplit, and as many old
+    /// Orchard notes, eight to a proof, as [`KEY_SWITCH_PROOFS`] leaves room for.
     pub fn key_switch(&self, chain: &Chain) -> Result<Prepared, String> {
-        let (old, new) = (self.old_fvk()?, self.new_fvk()?);
-        let change = new.address_at(0u32, Scope::Internal);
         let mut inputs = self.unspent(true);
         // The first JoinSplit pays the fee, so it takes the largest notes.
         inputs.sort_by_key(|owned| std::cmp::Reverse(owned.value()));
         inputs.truncate(KEY_SWITCH_NOTES);
-        let built = build_all(&inputs, KEY_SWITCH_INPUTS, |inputs, amount| {
+        let joinsplits = inputs.len().div_ceil(KEY_SWITCH_INPUTS).max(1);
+        let mut orchard = Vec::new();
+        let tree = chain.orchard_tree();
+        if let Some(tree) = &tree {
+            let notes = self.unspent_orchard();
+            let proofs = notes.chunks(KEY_SWITCH_ORCHARD_INPUTS);
+            for notes in proofs.take(KEY_SWITCH_PROOFS - joinsplits) {
+                let paths = notes.iter().map(|note| tree.path(note.position));
+                let paths = paths.collect::<Option<Vec<_>>>();
+                orchard.push(OrchardRecoveryWitness::new(
+                    self.old_fvk()?,
+                    tree.anchor(),
+                    &paths.ok_or("note not in the Orchard tree")?,
+                    rand::rng(),
+                )?);
+            }
+        }
+        let spend = |witness: &OrchardRecoveryWitness| {
+            OrchardSpend::new(&witness.nullifiers(), witness.value_balance())
+        };
+        let bundle = (tree.filter(|_| !orchard.is_empty())).map(|tree| OrchardBundle {
+            spends: orchard.iter().map(spend).collect(),
+            anchor: H32(tree.anchor().to_bytes()),
+            proofs: Vec::new(),
+        });
+        let mut prepared = self.key_switch_of(chain, inputs, bundle)?;
+        prepared.orchard = orchard;
+        Ok(prepared)
+    }
+
+    /// Builds a key switch of the Ironwood notes `inputs` and what `orchard` spends, all to
+    /// the wallet's new change address. The proofs of `orchard` are the caller's.
+    pub fn key_switch_of(
+        &self,
+        chain: &Chain,
+        inputs: Vec<OwnedNote>,
+        orchard: Option<OrchardBundle>,
+    ) -> Result<Prepared, String> {
+        let (old, new) = (self.old_fvk()?, self.new_fvk()?);
+        let change = new.address_at(0u32, Scope::Internal);
+        let released = orchard.iter().flat_map(|bundle| &bundle.spends);
+        let released = released.map(|spend| spend.value_balance as u64).sum();
+        let built = build_all(&inputs, KEY_SWITCH_INPUTS, released, |inputs, amount| {
             let outputs = [(change, amount)];
             build_sized(&old, &new, chain, inputs, &outputs, Witness::KeySwitch)
         })?;
@@ -392,10 +519,11 @@ impl Phone {
             commitment: KeyCommitment::derive(&old, &extra, &trapdoor).to_bytes(),
             auth_proof: Vec::new(),
         };
-        Ok(Prepared {
-            opening: Some((extra, trapdoor)),
-            ..Prepared::new(chain, built, inputs, kind)
-        })
+        let mut prepared = Prepared::new(chain, built, inputs, kind);
+        prepared.opening = Some((extra, trapdoor));
+        prepared.tx.orchard = orchard;
+        prepared.sighash = prepared.tx.sighash();
+        Ok(prepared)
     }
 
     /// Builds a payment of `amount` to `recipient`, spending the newest notes first.
@@ -440,7 +568,7 @@ impl Phone {
         recipient: Address,
     ) -> Result<Prepared, String> {
         let fvk = self.new_fvk()?;
-        let built = build_all(&inputs, LARGEST, |inputs, amount| {
+        let built = build_all(&inputs, LARGEST, 0, |inputs, amount| {
             build(&fvk, chain, inputs, &[(recipient, amount)])
         })?;
         Ok(Prepared::new(chain, built, inputs, Kind::Payment))
@@ -457,20 +585,24 @@ pub fn total(notes: &[OwnedNote]) -> u64 {
 pub const LARGEST: usize = PAYMENT_SIZES[PAYMENT_SIZES.len() - 1];
 
 /// Builds a JoinSplit with `build` for every `most` of `inputs`, which gets the notes and
-/// the amount its outputs share. Each passes on all that its own notes hold and only the
-/// first releases the fee, so no value balance shows what moves between them.
+/// the amount its outputs share. Each passes on all that its own notes hold. Only the first
+/// releases the fee, and takes the `orchard` zatoshis that a key switch's Orchard notes
+/// release, so no value balance shows what moves between them.
 fn build_all(
     inputs: &[OwnedNote],
     most: usize,
+    orchard: u64,
     build: impl Fn(&[OwnedNote], u64) -> Result<Built, String>,
 ) -> Result<Vec<Built>, String> {
-    if inputs.is_empty() {
+    if inputs.is_empty() && orchard == 0 {
         return Err("no notes to spend".into());
     }
-    let mut fee = FEE;
+    let (mut fee, mut orchard) = (FEE, orchard);
     let mut built = Vec::new();
-    for inputs in inputs.chunks(most) {
-        let amount = total(inputs)
+    // Orchard notes alone still need a JoinSplit to go to, which spends none of its own.
+    let alone = inputs.is_empty().then_some(inputs);
+    for inputs in inputs.chunks(most).chain(alone) {
+        let amount = (total(inputs) + std::mem::take(&mut orchard))
             .checked_sub(std::mem::take(&mut fee))
             .ok_or("the first notes don't cover the fee")?;
         built.push(build(inputs, amount)?);

@@ -536,6 +536,10 @@ class _PhonePanel extends StatelessWidget {
       (block) => (block['label'] as String).startsWith(payment),
     );
     final many = wallet['starting_notes'] as int;
+    final manyOrchard = wallet['starting_orchard_notes'] as int;
+    final orchardNotes = wallet['orchard_notes'] as List;
+    final oldLeft =
+        oldNotes > 0 || orchardNotes.any((note) => note['spent'] != true);
     final run = onAction;
     final steps = [
       (
@@ -548,10 +552,10 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Key switch',
-        'Moves all $many old notes to this device\'s new address. Device proves once that it holds sk. $walletName proves one JoinSplit per ten notes.',
+        'Moves all $many old notes, and $manyOrchard from the closed Orchard pool, to this device\'s new address. Device proves once that it holds sk. $walletName proves one JoinSplit per ten notes and one Orchard spend per eight.',
         'key_switch',
         '$walletName is building the key switch',
-        paired && !switched && oldNotes > 0,
+        paired && !switched && oldLeft,
         switched,
       ),
       (
@@ -622,7 +626,7 @@ class _PhonePanel extends StatelessWidget {
           _ActionRow(
             title: 'Pay Bob everything',
             detail:
-                'Right after the key switch, that\'s all the ZEC from the $many old notes. The log ends with a timing summary for the payment, and one for the key switch and the payment together.',
+                'Right after the key switch, that\'s all the ZEC from the old notes. The log ends with a timing summary for the payment, and one for the key switch and the payment together.',
             label: 'Run',
             onPressed: newNotes > 0 && run != null
                 ? () => run('pay_all', '$walletName is building the payment')
@@ -659,6 +663,10 @@ class _PhonePanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           _Title('Notes'),
           for (final note in (wallet['notes'] as List).reversed)
+            _NoteRow(note: note as Map<String, dynamic>),
+          const SizedBox(height: AppSpacing.sm),
+          _Title('Notes in the closed Orchard pool'),
+          for (final note in orchardNotes.reversed)
             _NoteRow(note: note as Map<String, dynamic>),
           const SizedBox(height: AppSpacing.sm),
           _Title('Negative cases'),
@@ -770,7 +778,7 @@ class _NoteRow extends StatelessWidget {
           Expanded(child: Text(note['value'] as String, style: style)),
           Text(
             [
-              note['address'] as String,
+              note['address'] as String? ?? 'old address',
               if (late) 'late',
               if (spent) 'spent',
             ].join(' · '),

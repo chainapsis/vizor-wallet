@@ -11,7 +11,8 @@ use std::{
 use orchard::{
     circuit::{
         BonsaiAuthorization, JoinSplitInstance, JoinSplitKey, JoinSplitWitness, KeyCommitment,
-        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, RecoveryAnchor,
+        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, OrchardRecoveryInstance,
+        OrchardRecoveryKey, OrchardRecoveryWitness, RecoveryAnchor,
     },
     hardware_wallet::{
         KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
@@ -24,7 +25,7 @@ use serde_json::{json, Value};
 
 use crate::{
     device::KeySwitchProver,
-    tx::{JoinSplit, Transaction},
+    tx::{JoinSplit, OrchardSpend, Transaction, H32},
 };
 
 /// A JoinSplit's notes and their paths, ready to prove.
@@ -54,14 +55,16 @@ pub struct Timed {
 ///
 /// The wallet, the node and the virtual Keystone share one app here, so this keeps nothing in
 /// memory that a real wallet wouldn't have. The node checks JoinSplits with the wallet's own
-/// key, and the Keystone's key only exists while the virtual one or the node uses it.
+/// key. The Keystone's key only exists while the virtual one or the node uses it, and the
+/// node's key for old Orchard notes only while the node does.
 #[derive(Default)]
 pub struct Circuits {
     /// The key the wallet proves with. A key takes hundreds of MB, so like a real wallet the
     /// demo holds only the last one it used, and drops it before it compiles another.
     proving: Mutex<Option<Box<dyn Any + Send>>>,
-    /// How long the key switch validity, 2x2 and 5x5 statements first took to compile.
-    millis: [OnceLock<u64>; 3],
+    /// How long the key switch validity, 2x2, 5x5 and OrchardRecovery statements first took to
+    /// compile.
+    millis: [OnceLock<u64>; 4],
     /// How long the key switch authorization statement first took to compile.
     auth_millis: OnceLock<u64>,
 }
@@ -88,6 +91,15 @@ impl Circuits {
         let key = KeySwitchAuthKey::new()?;
         self.auth_millis
             .get_or_init(|| start.elapsed().as_millis() as u64);
+        Ok(key)
+    }
+
+    /// The node's OrchardRecovery statement, compiled for the caller, who drops it. A node
+    /// checks a key switch with it even if that spends no Orchard notes.
+    pub fn orchard(&self) -> Result<OrchardRecoveryKey, String> {
+        let start = Instant::now();
+        let key = OrchardRecoveryKey::new()?;
+        self.millis[3].get_or_init(|| start.elapsed().as_millis() as u64);
         Ok(key)
     }
 
@@ -152,6 +164,22 @@ impl Circuits {
         )
     }
 
+    /// Proves that a key switch spends the old Orchard notes of `witness`, from its viewing
+    /// key.
+    pub fn prove_orchard(
+        &self,
+        witness: &OrchardRecoveryWitness,
+        extra: &KeyCommitmentExtra,
+        trapdoor: &KeyCommitmentTrapdoor,
+        sighash: [u8; 32],
+    ) -> Result<Timed, String> {
+        self.timed(
+            &self.millis[3],
+            OrchardRecoveryKey::new,
+            |key: &OrchardRecoveryKey| key.prove(witness, extra, trapdoor, sighash),
+        )
+    }
+
     /// Proves the JoinSplit of a payment that `authorization` signs, from a software or
     /// a hardware wallet.
     pub fn prove_payment(
@@ -176,10 +204,11 @@ impl Circuits {
     }
 
     /// Whether `authorization` and the proofs of `tx` prove a key switch to `commitment`:
-    /// one check over all of its JoinSplits.
+    /// one check over all of its JoinSplits and its spends of old Orchard notes.
     pub fn verify_key_switch(
         &self,
         auth: &KeySwitchAuthKey,
+        orchard: &OrchardRecoveryKey,
         tx: &Transaction,
         commitment: &[u8; 64],
         authorization: &[u8],
@@ -188,16 +217,24 @@ impl Circuits {
         let instances: Option<Vec<_>> = (tx.joinsplits.iter())
             .map(|joinsplit| instance(joinsplit, tx.anchor.0, sighash))
             .collect();
-        let Some(instances) = instances else {
+        let recoveries: Option<Vec<_>> = (tx.orchard.iter())
+            .flat_map(|bundle| bundle.spends.iter().map(|spend| (spend, bundle.anchor.0)))
+            .map(|(spend, anchor)| orchard_instance(spend, anchor, sighash))
+            .collect();
+        let (Some(instances), Some(recoveries)) = (instances, recoveries) else {
             return false;
         };
         let proofs: Vec<_> = tx.proofs.iter().cloned().map(Proof::new).collect();
+        let orchard_proofs = tx.orchard.iter().flat_map(|bundle| &bundle.proofs);
+        let orchard_proofs: Vec<_> = orchard_proofs.cloned().map(Proof::new).collect();
         let verify = |key: &KeySwitchValidityKey| {
             key.verify(
                 auth,
+                orchard,
                 &KeyCommitment::from_bytes(*commitment),
                 &KeySwitchAuthProof::from_bytes(authorization.to_vec()),
                 &instances.iter().zip(&proofs).collect::<Vec<_>>(),
+                &recoveries.iter().zip(&orchard_proofs).collect::<Vec<_>>(),
             )
         };
         self.with_key(&self.millis[0], KeySwitchValidityKey::new, verify)
@@ -238,29 +275,38 @@ impl Circuits {
 
     /// Each compiled statement and its compile time, for the circuits panel.
     pub(crate) fn list(&self) -> Vec<Value> {
+        const PINNED: &str = "pinned digest checked";
         [
             (
                 "Key switch authorization (whoever holds sk)",
-                self.auth_millis.get().copied(),
+                PINNED,
+                &self.auth_millis,
             ),
             (
                 "Key switch validity 10x2 (every wallet)",
-                self.millis[0].get().copied(),
+                PINNED,
+                &self.millis[0],
+            ),
+            (
+                "Key switch of eight old Orchard notes (every wallet)",
+                "digest not pinned yet",
+                &self.millis[3],
             ),
             (
                 "Payment 2x2 (every wallet, and the node)",
-                self.millis[1].get().copied(),
+                PINNED,
+                &self.millis[1],
             ),
             (
                 "Payment 5x5 (every wallet, and the node)",
-                self.millis[2].get().copied(),
+                PINNED,
+                &self.millis[2],
             ),
         ]
         .into_iter()
-        .filter_map(|(name, millis)| {
-            millis.map(|millis| {
-                json!({"name": name, "digest": "pinned digest checked", "compile_ms": millis})
-            })
+        .filter_map(|(name, digest, millis)| {
+            let millis = millis.get()?;
+            Some(json!({"name": name, "digest": digest, "compile_ms": millis}))
         })
         .collect()
     }
@@ -279,11 +325,6 @@ fn instance<const N: usize, const M: usize>(
     anchor: [u8; 32],
     sighash: [u8; 32],
 ) -> Option<JoinSplitInstance<N, M>> {
-    let nullifiers = joinsplit
-        .nullifiers
-        .iter()
-        .map(|nullifier| Nullifier::from_bytes(&nullifier.0).into())
-        .collect::<Option<Vec<_>>>()?;
     let commitments = joinsplit
         .outputs
         .iter()
@@ -291,9 +332,31 @@ fn instance<const N: usize, const M: usize>(
         .collect::<Option<Vec<_>>>()?;
     Some(JoinSplitInstance::from_parts(
         RecoveryAnchor::from_bytes(anchor),
-        nullifiers.try_into().ok()?,
+        nullifiers(&joinsplit.nullifiers)?,
         commitments.try_into().ok()?,
         sighash,
         joinsplit.value_balance,
     ))
+}
+
+/// The public inputs of the proof for `spend`, or `None` as for [`instance`].
+fn orchard_instance(
+    spend: &OrchardSpend,
+    anchor: [u8; 32],
+    sighash: [u8; 32],
+) -> Option<OrchardRecoveryInstance> {
+    Some(OrchardRecoveryInstance::from_parts(
+        RecoveryAnchor::from_bytes(anchor),
+        nullifiers(&spend.nullifiers)?,
+        sighash,
+        spend.value_balance,
+    ))
+}
+
+/// `list` as `N` nullifiers, if it has that many and each is canonical.
+fn nullifiers<const N: usize>(list: &[H32]) -> Option<[Nullifier; N]> {
+    let parsed = list
+        .iter()
+        .map(|nullifier| Nullifier::from_bytes(&nullifier.0).into());
+    parsed.collect::<Option<Vec<_>>>()?.try_into().ok()
 }

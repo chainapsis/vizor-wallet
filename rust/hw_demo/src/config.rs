@@ -11,10 +11,13 @@ pub const BONSAI_PROFILE: BonsaiProfile = BONSAI_V2;
 
 /// How many notes a payment's JoinSplit can spend, which is also how many it makes.
 pub const PAYMENT_SIZES: [usize; 2] = [2, 5];
-/// The most old notes one key switch takes, ten to a JoinSplit. Nodes don't relay a
-/// transaction over 320,000 bytes. With the 1,600-byte payload of each new note, a third
-/// JoinSplit passes that, so more notes take another key switch.
+/// The most old Ironwood notes one key switch takes, ten to a JoinSplit. The others take
+/// another key switch.
 pub const KEY_SWITCH_NOTES: usize = 2 * KEY_SWITCH_INPUTS;
+/// The most proofs the wallet puts in one key switch: its JoinSplits and the ones that spend
+/// eight old Orchard notes each. Nodes don't relay a transaction over 320,000 bytes, and a
+/// fourth proof passes that.
+pub const KEY_SWITCH_PROOFS: usize = 3;
 
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;
@@ -33,6 +36,9 @@ pub const CONSENSUS_BRANCH_ID: u32 = 0x4a53_0001;
 /// The JoinSplit bundle's v7 type and variant. Provisional: an Ironwood (type 4)
 /// variant after the opaque payload draft's variant 2.
 pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 3);
+/// The v7 type and variant of the bundle that spends old Orchard notes in a key switch.
+/// Provisional: an Orchard (type 3) variant.
+pub const ORCHARD_BUNDLE: (u64, u64) = (3, 3);
 /// ZIP 248's fee bundle.
 pub const FEE_BUNDLE: (u64, u64) = (5, 0);
 
@@ -57,7 +63,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Key switch validity ZKP",
         real: true,
-        detail: "KeySwitchValidityKey from zakura-core/common at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of sk, opening the public C. A key switch has one per ten old notes.",
+        detail: "KeySwitchValidityKey from zakura-core/common at its pinned digest: an IronwoodJoinSplit of ten inputs and two outputs with the viewing key in place of sk, opening the public C. A key switch has one per ten old Ironwood notes, and at least one.",
+    },
+    Part {
+        name: "Old Orchard notes ZKP",
+        real: true,
+        detail: "OrchardRecoveryKey from zakura-core/common's adam/orchard-key-switch branch: a proof that spends up to eight notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
@@ -72,12 +83,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Bonsai signature",
         real: true,
-        detail: "The v2 profile of zpq-blake2-160 (W375), regular signing mode, from the unreleased valargroup/bonsai branch that adds it.",
+        detail: "The v2 profile of zpq-blake2-160 (W375), regular signing mode, from its 0.5.0-alpha.1 release, which calls it lite.",
     },
     Part {
         name: "Notes, nullifiers and keys",
         real: true,
-        detail: "Orchard V3 notes, note commitments and nullifiers from ZIP 32 keys.",
+        detail: "Orchard V3 notes, and V2 ones in the old Orchard pool, with their note commitments and nullifiers, from ZIP 32 keys.",
     },
     Part {
         name: "Contexts and domains",
@@ -87,7 +98,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Transaction format and SigHash",
         real: true,
-        detail: "v7 transactions (ZIP 248) with a fee bundle and a JoinSplit bundle, their txid and the variant 0 SigHash, which the device computes itself. No spec defines the JoinSplit bundle yet: its type and variant (4, 3), its encoding and digests, the flags byte and the branch id are working values in config.rs.",
+        detail: "v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, their txid and the variant 0 SigHash, which the device computes itself. No spec defines the last two bundles yet: their types and variants (4, 3) and (3, 3), their encodings and digests, the flags byte and the branch id are working values in config.rs.",
     },
     Part {
         name: "Note encryption",
@@ -112,7 +123,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Request format",
         real: false,
-        detail: "A request carries the unsigned v7 transaction and, for each JoinSplit, the full input notes and each output's address, value and rseed, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds each JoinSplit from the notes and refuses any difference. No PCZT format covers a JoinSplit bundle yet, so the real envelope isn't decided.",
+        detail: "A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value and rseed, and for each proof over old Orchard notes those notes, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided.",
+    },
+    Part {
+        name: "Closed Orchard pool",
+        real: false,
+        detail: "Six notes on the demo chain stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided.",
     },
     Part {
         name: "Starting funds",

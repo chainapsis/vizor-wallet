@@ -19,7 +19,8 @@ use orchard::circuit::KeySwitchAuthKey;
 use orchard::{
     hardware_wallet::{
         bonsai_viewing_key, DeviceSecrets, JoinSplitNotes, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, TrapdoorSecret, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
+        KeyCommitmentTrapdoor, OrchardRecoveryNotes, TrapdoorSecret, KEY_SWITCH_INPUTS,
+        KEY_SWITCH_OUTPUTS,
     },
     keys::{FullViewingKey, SpendingKey},
     note::Nullifier,
@@ -28,7 +29,7 @@ use orchard::{
 };
 use serde::Serialize;
 use zpq_blake2_160::{
-    v2::{SigningKey, PUBLIC_KEY_BYTES},
+    lite::{SigningKey, PUBLIC_KEY_BYTES},
     KeyMode,
 };
 
@@ -36,8 +37,8 @@ use zpq_blake2_160::{
 use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{ovk, short, zec, JoinSplit, Output, Payload, Transaction},
-    wire::{Draft, Request, Response},
+    tx::{ovk, short, zec, JoinSplit, OrchardSpend, Output, Payload, Transaction, H32},
+    wire::{Draft, OrchardNotes, Request, Response},
 };
 
 /// One line of a review screen.
@@ -233,8 +234,9 @@ impl Profile {
             Request::KeySwitch {
                 transaction,
                 joinsplits,
+                orchard,
             } => {
-                let (tx, mut rows) = self.transaction(&transaction, &joinsplits, true)?;
+                let (tx, mut rows) = self.transaction(&transaction, &joinsplits, Some(&orchard))?;
                 // `transaction` computed this nullifier from the notes.
                 let first = &tx.joinsplits.first().ok_or("no JoinSplit")?.nullifiers[0];
                 let first = Option::<Nullifier>::from(Nullifier::from_bytes(&first.0))
@@ -260,7 +262,7 @@ impl Profile {
                 transaction,
                 joinsplits,
             } => {
-                let (tx, rows) = self.transaction(&transaction, &joinsplits, false)?;
+                let (tx, rows) = self.transaction(&transaction, &joinsplits, None)?;
                 Ok(checked(
                     Task::Payment {
                         sighash: tx.sighash(),
@@ -287,23 +289,42 @@ impl Profile {
         }
     }
 
-    /// Parses the unsigned transaction and rebuilds each JoinSplit from its full
-    /// notes, refusing one that differs, a note spent twice and a fee the JoinSplits
-    /// don't release. A key switch spends notes of the old addresses and a payment notes
-    /// of the new ones. Lists what leaves the wallet, the change, the fee, the expiry
-    /// and the SigHash it signs. Only a new address counts as this wallet's.
+    /// Parses the unsigned transaction, a key switch that spends the `orchard` notes or a
+    /// payment if that's `None`. Rebuilds each JoinSplit and each spend of Orchard notes from
+    /// the full notes, refusing one that differs, a note spent twice and a fee that the two
+    /// pools don't release. A key switch spends notes of the old addresses and a payment notes
+    /// of the new ones. Lists what comes from the Orchard pool, what leaves the wallet, the
+    /// change, the fee, the expiry and the SigHash it signs. Only a new address counts as this
+    /// wallet's.
     fn transaction(
         &self,
         bytes: &[u8],
         drafts: &[Draft],
-        key_switch: bool,
+        orchard: Option<&[OrchardNotes]>,
     ) -> Result<(Transaction, Vec<Row>), String> {
-        let tx = Transaction::decode_unsigned(bytes, key_switch)?;
-        if drafts.len() != tx.joinsplits.len() {
-            return Err("the notes are not for the transaction's JoinSplits".into());
+        let tx = Transaction::decode_unsigned(bytes, orchard.is_some())?;
+        let orchard = orchard.unwrap_or_default();
+        let spends = tx.orchard.as_ref().map_or(&[][..], |bundle| &bundle.spends);
+        if drafts.len() != tx.joinsplits.len() || orchard.len() != spends.len() {
+            return Err("the notes are not for the transaction's proofs".into());
+        }
+        let mut orchard_nullifiers = Vec::new();
+        for (spend, notes) in spends.iter().zip(orchard) {
+            let notes = OrchardRecoveryNotes::new(&self.old, *notes)?;
+            if OrchardSpend::new(&notes.nullifiers(), notes.value_balance()) != *spend {
+                return Err("a spend of Orchard notes isn't the one its notes make".into());
+            }
+            add_new(&mut orchard_nullifiers, &spend.nullifiers)?;
         }
         let mut nullifiers = Vec::new();
         let mut rows = Vec::new();
+        if !spends.is_empty() {
+            let [value, _] = tx.released();
+            rows.push(Row {
+                label: "From old Orchard notes".into(),
+                value: zec(value),
+            });
+        }
         for (joinsplit, draft) in tx.joinsplits.iter().zip(drafts) {
             let outputs = joinsplit.outputs.iter();
             let payloads = outputs.map(|output| output.payload.clone()).collect();
@@ -311,12 +332,7 @@ impl Profile {
             if rebuilt != *joinsplit {
                 return Err("a JoinSplit isn't the one its notes make".into());
             }
-            for nullifier in rebuilt.nullifiers {
-                if nullifiers.contains(&nullifier) {
-                    return Err("the transaction spends a note twice".into());
-                }
-                nullifiers.push(nullifier);
-            }
+            add_new(&mut nullifiers, &rebuilt.nullifiers)?;
             for note in notes {
                 let value = note.value().inner();
                 if value == 0 {
@@ -333,7 +349,7 @@ impl Profile {
             }
         }
         if !tx.balances() {
-            return Err("the fee isn't what the JoinSplits release".into());
+            return Err("the fee isn't what the transaction releases".into());
         }
         let row = |label: &str, value: String| Row {
             label: label.into(),
@@ -345,6 +361,17 @@ impl Profile {
         rows.push(row("SigHash", short(&tx.sighash())));
         Ok((tx, rows))
     }
+}
+
+/// Adds `nullifiers` to the ones `seen` in their pool, refusing any that's already there.
+fn add_new(seen: &mut Vec<H32>, nullifiers: &[H32]) -> Result<(), String> {
+    for nullifier in nullifiers {
+        if seen.contains(nullifier) {
+            return Err("the transaction spends a note twice".into());
+        }
+        seen.push(*nullifier);
+    }
+    Ok(())
 }
 
 /// Rebuilds a JoinSplit from the notes of `draft`, all under `fvk`, as it must be on
@@ -561,7 +588,7 @@ impl HardwareSigner for VirtualKeystone {
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
-    use crate::tx::{Kind, H32};
+    use crate::tx::{Kind, OrchardBundle};
     use orchard::{
         bundle::opaque_payloads::OpaquePayload,
         keys::Scope,
@@ -569,8 +596,9 @@ mod tests {
         NoteVersion,
     };
 
-    /// A note of `value` to `fvk`'s first address, with `rho` and `rseed` from `salt`.
-    fn note(fvk: &FullViewingKey, value: u64, salt: u8) -> Note {
+    /// A note of `value` and `version` to `fvk`'s first address, with `rho` and `rseed` from
+    /// `salt`.
+    fn note(fvk: &FullViewingKey, value: u64, salt: u8, version: NoteVersion) -> Note {
         let mut rho = [salt; 32];
         rho[31] &= 0x3f;
         let rho = Rho::from_bytes(&rho).unwrap();
@@ -580,9 +608,15 @@ mod tests {
             NoteValue::from_raw(value),
             rho,
             rseed,
-            NoteVersion::V3,
+            version,
         )
         .unwrap()
+    }
+
+    /// Each output's payload hash in the requests that the firmware's tests build too.
+    fn payload_hashes() -> Vec<Payload> {
+        let hashes = (11..16).map(|byte| Payload::Hash(H32([byte; 32])));
+        hashes.collect()
     }
 
     /// The transaction of one JoinSplit that takes `size` notes of wallet 7, with these
@@ -613,7 +647,7 @@ mod tests {
         let draft = Draft {
             inputs: (1..)
                 .zip(values)
-                .map(|(salt, value)| note(from, value, salt))
+                .map(|(salt, value)| note(from, value, salt, NoteVersion::V3))
                 .collect(),
             outputs: (3..)
                 .zip(outputs)
@@ -635,6 +669,7 @@ mod tests {
             expiry_height: 1_000,
             fee: 10_000,
             kind,
+            orchard: None,
             joinsplits: vec![joinsplit],
             anchor: H32([1; 32]),
             proofs: Vec::new(),
@@ -642,13 +677,38 @@ mod tests {
         (tx, draft)
     }
 
-    /// The request for `tx`, whose one JoinSplit has the notes of `draft`.
-    fn request(tx: &Transaction, draft: &Draft) -> Vec<u8> {
+    /// The key switch of [`sample`] with old Orchard notes of wallet 7 too, whose value joins
+    /// its change. The firmware's tests build the same one.
+    fn orchard_sample(profile: &Profile) -> (Transaction, Draft, OrchardNotes) {
+        let (mut tx, mut draft) = sample(profile, KEY_SWITCH_INPUTS, payload_hashes());
+        let mut salts = 21..;
+        let notes = [60_000, 30_000, 0, 0, 0, 0, 0, 0].map(|value| {
+            let salt = salts.next().unwrap();
+            note(&profile.old, value, salt, NoteVersion::V2)
+        });
+        draft.outputs[0].1 += 90_000;
+        tx.joinsplits[0] = profile.rebuild(&draft, payload_hashes()).unwrap().0;
+        let spent = OrchardRecoveryNotes::new(&profile.old, notes).unwrap();
+        tx.orchard = Some(OrchardBundle {
+            spends: vec![OrchardSpend::new(
+                &spent.nullifiers(),
+                spent.value_balance(),
+            )],
+            anchor: H32([2; 32]),
+            proofs: Vec::new(),
+        });
+        (tx, draft, notes)
+    }
+
+    /// The request for `tx`, whose one JoinSplit has the notes of `draft`, with the `orchard`
+    /// notes if it's a key switch.
+    fn request(tx: &Transaction, draft: &Draft, orchard: &[OrchardNotes]) -> Vec<u8> {
         let (transaction, joinsplits) = (tx.encode(), vec![draft.clone()]);
         match tx.kind {
             Kind::KeySwitch { .. } => Request::KeySwitch {
                 transaction,
                 joinsplits,
+                orchard: orchard.to_vec(),
             },
             Kind::Payment => Request::Payment {
                 transaction,
@@ -658,32 +718,41 @@ mod tests {
         .encode()
     }
 
-    /// The device takes a request of each JoinSplit size. The firmware's tests build the same
-    /// ones and pin the same digests and SigHashes, so both sides encode and sign alike.
+    /// The device takes a request of each JoinSplit size, and one with old Orchard notes. The
+    /// firmware's tests build the same ones and pin the same digests and SigHashes, so both
+    /// sides encode and sign alike.
     #[test]
-    fn requests_of_each_size_match_the_firmwares() {
+    fn requests_match_the_firmwares() {
         let device = Device::from_seed(&[7; 32]).unwrap();
         let profile = device.profile();
-        for (size, encoded, sighash) in [
+        let of_size = |size| {
+            let (tx, draft) = sample(profile, size, payload_hashes());
+            (request(&tx, &draft, &[]), tx)
+        };
+        let (tx, draft, notes) = orchard_sample(profile);
+        let with_orchard = (request(&tx, &draft, &[notes]), tx);
+        for ((request, tx), encoded, sighash) in [
             (
-                2,
-                "57abe3ce671f37637a6ab5035f816ca993f3d5446fd7d3bc9049a10ef617a87c",
+                of_size(2),
+                "9eb8dc19ed08efbbb3bf82767e51ca897c745c76ca0b6e504e9238a9945d703e",
                 "b87a7cd474c0ec4d34220c2ea52dbda0a65b687d136192d89e8fbabe4cd14f26",
             ),
             (
-                5,
-                "3fd0cfabeffc6e2fccdbe0352e7af2c2c212985a43429432d4249693c6014e3f",
+                of_size(5),
+                "248012bfdd053da397870c25b32d1a5592de28fff30958406bbf703971ac80e4",
                 "acfa3e75531e734fa1681da281f685998c766b3d1b4808dd32b3c8828af16f4c",
             ),
             (
-                KEY_SWITCH_INPUTS,
-                "86d27698d405599d70953490c71a39a5c34c946d458ee7efea1c53a190eaef41",
+                of_size(KEY_SWITCH_INPUTS),
+                "4799f8e325fc6e5290cbd461d9184b7a983839ad4f9537e1e060cc32feab419e",
                 "bc6bcb15d6bf7feaf45b255c831e0e7f3365ba89ad7514bc930759b7943773ac",
             ),
+            (
+                with_orchard,
+                "10fdc6924ff0ccc652d0fafcad65a9c1ad18206c1b150473923014f46bbcfcb4",
+                "9e91dfa274b8dbb2904b178447a14a1b70f3659e7f78a26ef675c60d772b7953",
+            ),
         ] {
-            let payloads = (11..16).map(|byte| Payload::Hash(H32([byte; 32])));
-            let (tx, draft) = sample(profile, size, payloads.collect());
-            let request = request(&tx, &draft);
             profile.check(&request).unwrap();
             let digest = blake2b_simd::Params::new().hash_length(32).hash(&request);
             assert_eq!(
@@ -691,8 +760,7 @@ mod tests {
                     hex::encode(digest.as_bytes()).as_str(),
                     hex::encode(tx.sighash()).as_str()
                 ),
-                (encoded, sighash),
-                "{size}"
+                (encoded, sighash)
             );
         }
     }
@@ -704,7 +772,7 @@ mod tests {
         let device = Device::from_seed(&[7; 32]).unwrap();
         let profile = device.profile();
         let sighash = |tx: &Transaction, draft: &Draft| {
-            Ok::<_, String>(match profile.check(&request(tx, draft))?.task {
+            Ok::<_, String>(match profile.check(&request(tx, draft, &[]))?.task {
                 Task::Payment { sighash } | Task::KeySwitch { sighash, .. } => sighash,
                 Task::Export => unreachable!("a request with a transaction"),
             })
@@ -752,6 +820,68 @@ mod tests {
                     assert_eq!(recovered, own.then_some((address, value)));
                 }
             }
+        }
+    }
+
+    /// The device refuses old Orchard notes that it can't account for, and any in a payment.
+    #[test]
+    fn device_refuses_orchard_notes_that_do_not_match() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let (honest, draft, notes) = orchard_sample(profile);
+        let refused = |tx: &Transaction, draft: &Draft, notes: &[OrchardNotes]| {
+            profile.check(&request(tx, draft, notes)).err().unwrap()
+        };
+        let changed = |change: fn(&mut OrchardBundle)| {
+            let mut tx = honest.clone();
+            change(tx.orchard.as_mut().unwrap());
+            tx
+        };
+        let theirs = Device::from_seed(&[9; 32]).unwrap();
+        let mut stolen = notes;
+        stolen[1] = note(&theirs.profile().old, 30_000, 22, NoteVersion::V2);
+        let (mut payment, payment_draft) = sample(profile, 2, payload_hashes());
+        payment.orchard = honest.orchard.clone();
+        let mut without = honest.clone();
+        without.orchard = None;
+
+        let differs = "a spend of Orchard notes isn't the one its notes make";
+        let miscounted = "the notes are not for the transaction's proofs";
+        for (tx, draft, notes, why) in [
+            (
+                changed(|bundle| bundle.spends[0].value_balance += 1),
+                &draft,
+                &[notes][..],
+                differs,
+            ),
+            (
+                changed(|bundle| bundle.spends[0].nullifiers.swap(0, 1)),
+                &draft,
+                &[notes],
+                differs,
+            ),
+            (
+                changed(|bundle| bundle.spends.push(bundle.spends[0].clone())),
+                &draft,
+                &[notes, notes],
+                "the transaction spends a note twice",
+            ),
+            (
+                honest.clone(),
+                &draft,
+                &[stolen],
+                "an input note is not for this viewing key",
+            ),
+            (honest.clone(), &draft, &[], miscounted),
+            (without, &draft, &[notes], miscounted),
+            (
+                payment,
+                &payment_draft,
+                &[],
+                "the transaction has a bundle that it can't have",
+            ),
+        ] {
+            assert_eq!(refused(&tx, draft, notes), why);
         }
     }
 }

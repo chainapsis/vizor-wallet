@@ -376,10 +376,8 @@ name = "sapling_regtest_migration"
 required-features = ["regtest-tests"]
 
 [patch.crates-io]
-# Hardware-wallet key switch demo: zakura-core/common's main, plus two changes
-# the demo needs; see rust/hw_demo/README.md. The wallet itself stays on
-# its crates.io releases, whose versions these don't match.
-zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "5883871c470b27fb898ea641ee1825e21b26df55" }
-zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "5883871c470b27fb898ea641ee1825e21b26df55" }
-# The Bonsai v2 (W375) signer: the unreleased valargroup/bonsai branch.
-zpq-blake2-160 = { git = "https://github.com/valargroup/bonsai.git", rev = "629f5ec7a2e60e9c988dbdd405c49d3b88a4c350" }
+# Hardware-wallet key switch demo: zakura-core/common's adam/orchard-key-switch
+# branch, plus a change the app needs to link; see rust/hw_demo/README.md. The
+# wallet itself stays on its crates.io releases, whose versions these don't match.
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "ff82b6d67afd608e1f6cc15719ff60dcfb364ff4" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "ff82b6d67afd608e1f6cc15719ff60dcfb364ff4" }

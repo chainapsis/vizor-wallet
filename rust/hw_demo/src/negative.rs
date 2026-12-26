@@ -10,13 +10,13 @@ use orchard::{
     keys::{FullViewingKey, SpendingKey},
     note::Nullifier,
 };
-use zpq_blake2_160::{v2::SigningKey, KeyMode};
+use zpq_blake2_160::{lite::SigningKey, KeyMode};
 
 use super::{bob, fact, mallory, millis, Demo, WALLET};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
-    phone::{self, Prepared},
-    tx::{short, Kind},
+    phone::{self, Keys, Phone, Prepared},
+    tx::{short, zec, Kind},
     wire::Response,
 };
 
@@ -25,15 +25,29 @@ pub(crate) struct Case {
     pub id: u8,
     pub title: &'static str,
     pub detail: &'static str,
-    /// Whether it attacks a key switch, so it needs a note at an old address. The others
-    /// attack a payment.
-    key_switch: bool,
+    target: Target,
+}
+
+/// What a case attacks, which the wallet needs a note for.
+#[derive(Clone, Copy)]
+enum Target {
+    /// The key switch of the old Orchard notes, before the wallet makes it.
+    Orchard,
+    /// A later key switch, of a note at an old address.
+    KeySwitch,
+    /// A payment.
+    Payment,
 }
 
 impl Case {
-    /// Whether the wallet has the notes this case attacks, after its first key switch.
+    /// Whether the wallet has the notes this case attacks.
     pub(crate) fn available(&self, demo: &Demo) -> bool {
-        demo.phone.switch_height.is_some() && !demo.phone.unspent(self.key_switch).is_empty()
+        let switched = demo.phone.switch_height.is_some();
+        match self.target {
+            Target::Orchard => !demo.phone.unspent_orchard().is_empty(),
+            Target::KeySwitch => switched && !demo.phone.unspent(true).is_empty(),
+            Target::Payment => switched && !demo.phone.unspent(false).is_empty(),
+        }
     }
 }
 
@@ -43,37 +57,43 @@ pub(crate) const CASES: &[Case] = &[
         id: 1,
         title: "Payment without the device signature",
         detail: "The wallet tries to prove a payment with no valid signature, then sends one with no proof.",
-        key_switch: false,
+        target: Target::Payment,
     },
     Case {
         id: 2,
         title: "Signature from a wallet-made key",
         detail: "The wallet signs with a Bonsai key it made itself. The notes' addresses don't commit to that key.",
-        key_switch: false,
+        target: Target::Payment,
     },
     Case {
         id: 3,
         title: "Key switch without a valid authorization",
         detail: "A wallet that knows the viewing key moves the late note to its own Bonsai key: first with no authorization proof, then with one from another sk. Run it after step 4.",
-        key_switch: true,
+        target: Target::KeySwitch,
     },
     Case {
         id: 4,
         title: "Another wallet's key switch",
         detail: "Carol, who has her own sk, puts her C and her valid authorization proof on a key switch of this wallet's late note. Run it after step 4.",
-        key_switch: true,
+        target: Target::KeySwitch,
     },
     Case {
         id: 5,
         title: "Transaction changed after signing",
         detail: "You confirm a payment to Bob on the Keystone. The wallet then pays Mallory instead.",
-        key_switch: false,
+        target: Target::Payment,
     },
     Case {
         id: 6,
         title: "Replayed authorization",
         detail: "The wallet moves the late note with the C and the authorization proof of its first key switch, without asking the Keystone. Run it after step 4.",
-        key_switch: true,
+        target: Target::KeySwitch,
+    },
+    Case {
+        id: 7,
+        title: "Orchard proof from another transaction",
+        detail: "Carol copies the proof of this wallet's old Orchard notes into a key switch of her own, to move their value to her address. Run it before step 2.",
+        target: Target::Orchard,
     },
 ];
 
@@ -91,7 +111,8 @@ pub(crate) fn run(demo: &mut Demo, id: u8) -> Result<(), String> {
         3 => unauthorized_switch(demo, &step),
         4 => borrowed_commitment(demo, &step),
         5 => demo.begin_payment(&step, ZATOSHIS, true),
-        _ => replayed_authorization(demo, &step),
+        6 => replayed_authorization(demo, &step),
+        _ => stolen_orchard_proof(demo, &step),
     }
 }
 
@@ -301,6 +322,43 @@ fn replayed_authorization(demo: &mut Demo, step: &str) -> Result<(), String> {
         ],
     );
     let proven = prepared.prove_key_switch(auth_proof.clone(), demo.circuits)?;
+    demo.log_proven(step, "Attacker", &proven);
+    let _ = demo.submit(step, proven.tx);
+    Ok(())
+}
+
+/// Case 7: the Orchard spend of this wallet's key switch, proof and all, in Carol's. She
+/// authorizes hers with her own sk and proves her JoinSplit, which takes the notes' value.
+fn stolen_orchard_proof(demo: &mut Demo, step: &str) -> Result<(), String> {
+    let ours = demo.phone.key_switch(&demo.chain)?;
+    let proofs = ours.prove_orchard(demo.circuits)?;
+    let mut bundle = ours.tx.orchard.ok_or("no Orchard notes to steal")?;
+    bundle.proofs = proofs.into_iter().map(|timed| timed.proof).collect();
+    let released: i64 = bundle.spends.iter().map(|spend| spend.value_balance).sum();
+
+    let carol = random_key()?;
+    let mut wallet = Phone::default();
+    wallet.keys = Some(Keys {
+        fvk: FullViewingKey::from(&carol).to_bytes(),
+        secret: DeviceSecrets::derive(&carol).trapdoor_secret.to_bytes(),
+        public_key: phone_made_signer().public_key(),
+    });
+    let theirs = wallet.key_switch_of(&demo.chain, Vec::new(), Some(bundle))?;
+    demo.note(
+        step,
+        "Attacker",
+        "Carol copies the wallet's Orchard proof into her own key switch, which pays her address",
+        "info",
+        vec![
+            fact("Value she takes", zec(released.into())),
+            fact("SigHash the proof is for", short(&ours.sighash)),
+            fact("SigHash of her key switch", short(&theirs.sighash)),
+        ],
+    );
+    let (extra, trapdoor) = theirs.opening.as_ref().ok_or("not a key switch")?;
+    let auth = demo.circuits.auth()?;
+    let auth_proof = auth.prove(&carol, extra, trapdoor, &theirs.sighash)?;
+    let proven = theirs.prove_key_switch(auth_proof.as_bytes().to_vec(), demo.circuits)?;
     demo.log_proven(step, "Attacker", &proven);
     let _ = demo.submit(step, proven.tx);
     Ok(())

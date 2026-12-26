@@ -1,7 +1,8 @@
 //! Transactions as they go on chain: a v7 transaction (ZIP 248) with one JoinSplit
-//! bundle and a fee, its encoding, txid and SigHash, and its encrypted outputs.
+//! bundle and a fee, its encoding, txid and SigHash, and its encrypted outputs. A key
+//! switch of old Orchard notes has a bundle for them too.
 //!
-//! No spec defines a JoinSplit bundle yet. This one follows the Ironwood bundle's
+//! No spec defines these bundles yet. The JoinSplit bundle follows the Ironwood bundle's
 //! shape, and the values `config` marks provisional are working choices.
 
 use alloc::{format, string::String, vec, vec::Vec};
@@ -14,7 +15,7 @@ use orchard::{
         },
         opaque_payloads::OpaquePayload,
     },
-    hardware_wallet::{KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS},
+    hardware_wallet::{KEY_SWITCH_INPUTS, KEY_SWITCH_ORCHARD_INPUTS, KEY_SWITCH_OUTPUTS},
     keys::{FullViewingKey, OutgoingViewingKey, PreparedIncomingViewingKey, Scope},
     note::{ExtractedNoteCommitment, Nullifier, Rho},
     note_encryption::{IronwoodDomain, JoinSplitOutput},
@@ -24,7 +25,9 @@ use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use zcash_note_encryption::{try_note_decryption, EphemeralKeyBytes};
 
 use crate::{
-    config::{CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, PAYMENT_SIZES, ZATOSHIS},
+    config::{
+        CONSENSUS_BRANCH_ID, FEE_BUNDLE, JOINSPLIT_BUNDLE, ORCHARD_BUNDLE, PAYMENT_SIZES, ZATOSHIS,
+    },
     wire::Reader,
 };
 
@@ -98,7 +101,7 @@ pub mod hex_bytes {
 }
 
 /// The memo every demo output carries: ZIP 302's empty memo.
-const EMPTY_MEMO: [u8; 512] = {
+pub(crate) const EMPTY_MEMO: [u8; 512] = {
     let mut memo = [0; 512];
     memo[0] = 0xf6;
     memo
@@ -281,7 +284,8 @@ impl Size {
 pub struct JoinSplit {
     /// The nullifier of each input. Output `i` takes nullifier `i` as its `rho`.
     pub nullifiers: Vec<H32>,
-    /// Inputs minus outputs, in zatoshis.
+    /// Inputs minus outputs, in zatoshis. Negative if it takes value that old Orchard notes
+    /// release.
     pub value_balance: i64,
     /// Its outputs, at most one per input.
     pub outputs: Vec<Output>,
@@ -307,6 +311,91 @@ impl JoinSplit {
             inputs: self.nullifiers.len(),
             outputs: self.outputs.len(),
         }
+    }
+}
+
+/// The effects of one OrchardRecovery proof: the old Orchard notes it spends. It makes none,
+/// so the JoinSplits take their value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrchardSpend {
+    /// What each of the [`KEY_SWITCH_ORCHARD_INPUTS`] inputs reveals: the note's nullifier, or
+    /// a value in its place if the note has no value.
+    pub nullifiers: Vec<H32>,
+    /// What leaves the Orchard pool, in zatoshis.
+    pub value_balance: i64,
+}
+
+impl OrchardSpend {
+    /// The effects of a proof that reveals `nullifiers` and releases `value_balance`.
+    pub fn new(nullifiers: &[Nullifier], value_balance: i64) -> Self {
+        Self {
+            nullifiers: (nullifiers.iter())
+                .map(|nullifier| H32(nullifier.to_bytes()))
+                .collect(),
+            value_balance,
+        }
+    }
+}
+
+/// The bundle that spends old Orchard notes in a key switch, whose authorization proof
+/// authorizes it too.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrchardBundle {
+    /// Each proof's effects, at least one.
+    pub spends: Vec<OrchardSpend>,
+    /// The root of the closed Orchard pool's tree. Authorizing data.
+    pub anchor: H32,
+    /// One Hinoki proof per spend, empty before proving. Authorizing data.
+    #[serde(with = "hex_list")]
+    pub proofs: Vec<Vec<u8>>,
+}
+
+impl OrchardBundle {
+    /// Each spend's nullifiers and value balance, in order.
+    fn effects(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for spend in &self.spends {
+            out.extend(spend.nullifiers.iter().flat_map(|nullifier| nullifier.0));
+            out.extend(spend.value_balance.to_le_bytes());
+        }
+        out
+    }
+
+    /// The bundle's effecting data: a count, then the spends.
+    fn effecting_data(&self) -> Vec<u8> {
+        [compact_size(self.spends.len() as u64), self.effects()].concat()
+    }
+
+    /// The bundle's authorizing data: the anchor, then the proofs.
+    fn authorizing_data(&self) -> Vec<u8> {
+        let mut out = self.anchor.0.to_vec();
+        put_proofs(&mut out, &self.proofs);
+        out
+    }
+
+    /// Parses the effecting and authorizing data of a bundle that has no proofs yet.
+    fn decode_unsigned(mut effecting: Reader, mut authorizing: Reader) -> Result<Self, String> {
+        let spends = (0..effecting.compact_size()?)
+            .map(|_| {
+                Ok(OrchardSpend {
+                    nullifiers: (0..KEY_SWITCH_ORCHARD_INPUTS)
+                        .map(|_| effecting.array().map(H32))
+                        .collect::<Result<_, _>>()?,
+                    value_balance: i64::from_le_bytes(effecting.array()?),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        if spends.is_empty() {
+            return Err("a bundle of Orchard notes needs a proof".into());
+        }
+        effecting.finish()?;
+        let anchor = H32(authorizing.array()?);
+        authorizing.finish()?;
+        Ok(Self {
+            spends,
+            anchor,
+            proofs: Vec::new(),
+        })
     }
 }
 
@@ -348,15 +437,18 @@ impl Kind {
     }
 }
 
-/// A v7 transaction with one JoinSplit bundle and a fee.
+/// A v7 transaction with one JoinSplit bundle, a key switch's bundle of old Orchard notes if
+/// it spends any, and a fee.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Transaction {
     /// The last height it may be mined at.
     pub expiry_height: u32,
-    /// The fee, which the JoinSplits' value balances pay.
+    /// The fee, which the value balances of both pools pay.
     pub fee: u64,
     /// The bundle's statement, and for a key switch C and its authorization proof.
     pub kind: Kind,
+    /// The old Orchard notes that a key switch spends, if any.
+    pub orchard: Option<OrchardBundle>,
     /// The JoinSplits' effects.
     pub joinsplits: Vec<JoinSplit>,
     /// The tree root every JoinSplit proves against. Authorizing data.
@@ -367,15 +459,20 @@ pub struct Transaction {
 }
 
 impl Transaction {
-    /// Whether the value pool deltas sum to zero: the JoinSplits release exactly the
-    /// fee.
+    /// What leaves the Orchard pool, and what leaves the Ironwood pool.
+    pub fn released(&self) -> [i128; 2] {
+        let orchard = self.orchard.iter().flat_map(|bundle| &bundle.spends);
+        let joinsplits = self.joinsplits.iter();
+        [
+            orchard.map(|spend| i128::from(spend.value_balance)).sum(),
+            joinsplits.map(|js| i128::from(js.value_balance)).sum(),
+        ]
+    }
+
+    /// Whether the value pool deltas sum to zero: the two pools release exactly the fee.
     pub fn balances(&self) -> bool {
-        let released: i128 = self
-            .joinsplits
-            .iter()
-            .map(|joinsplit| i128::from(joinsplit.value_balance))
-            .sum();
-        released == i128::from(self.fee)
+        let [orchard, ironwood] = self.released();
+        orchard + ironwood == i128::from(self.fee)
     }
 
     /// The transaction id: ZIP 248's `txid_digest`.
@@ -395,8 +492,13 @@ impl Transaction {
             deltas.extend(compact_size(variant));
             deltas.extend(value.to_le_bytes());
         }
-        let mut bundle = bundle_id(JOINSPLIT_BUNDLE);
-        bundle.extend(self.effects_digest());
+        let mut bundles = Vec::new();
+        if let Some(orchard) = &self.orchard {
+            bundles.extend(bundle_id(ORCHARD_BUNDLE));
+            bundles.extend(hash(b"ZTxIdOrchRecHash", &[&orchard.effects()]));
+        }
+        bundles.extend(bundle_id(JOINSPLIT_BUNDLE));
+        bundles.extend(self.effects_digest());
         let mut personal = *b"ZcashTxHash_\0\0\0\0";
         personal[12..].copy_from_slice(&CONSENSUS_BRANCH_ID.to_le_bytes());
         hash(
@@ -404,14 +506,15 @@ impl Transaction {
             &[
                 &header,
                 &hash(b"ZTxIdVPDeltaHash", &[&deltas]),
-                &hash(b"ZTxIdEffBnd_Hash", &[&bundle]),
+                &hash(b"ZTxIdEffBnd_Hash", &[&bundles]),
             ],
         )
     }
 
     /// The SigHash that the proofs, the device's signature and its authorization
     /// proof all bind: ZIP 248's variant 0 signature digest for the JoinSplit bundle,
-    /// with an empty signature context. Proofs aren't covered.
+    /// with an empty signature context. The txid in it covers the old Orchard notes too.
+    /// Proofs aren't covered.
     pub fn sighash(&self) -> [u8; 32] {
         hash(
             b"ZcashSigHash_v7_",
@@ -455,19 +558,32 @@ impl Transaction {
             out.extend(bundle_id(bundle));
             out.extend(value.to_le_bytes());
         }
-        for data in [self.effecting_data(), self.authorizing_data()] {
-            out.extend(compact_size(1));
-            out.extend(bundle_id(JOINSPLIT_BUNDLE));
-            out.extend(compact_size(data.len() as u64));
-            out.extend(data);
+        let orchard = self.orchard.as_ref();
+        for (orchard, joinsplits) in [
+            (
+                orchard.map(OrchardBundle::effecting_data),
+                self.effecting_data(),
+            ),
+            (
+                orchard.map(OrchardBundle::authorizing_data),
+                self.authorizing_data(),
+            ),
+        ] {
+            out.extend(compact_size(1 + u64::from(orchard.is_some())));
+            let orchard = orchard.map(|data| (ORCHARD_BUNDLE, data));
+            for (bundle, data) in orchard.into_iter().chain([(JOINSPLIT_BUNDLE, joinsplits)]) {
+                out.extend(bundle_id(bundle));
+                out.extend(compact_size(data.len() as u64));
+                out.extend(data);
+            }
         }
         out
     }
 
     /// Parses an unsigned key switch, or payment if not `key_switch`, as a hardware wallet
-    /// takes it: payload hashes ([`Transaction::with_payload_hashes`]), no JoinSplit proofs
-    /// and, for a key switch, an empty authorization proof. Refuses the other kind, and any
-    /// bytes [`Transaction::encode`] wouldn't write for what it parsed.
+    /// takes it: payload hashes ([`Transaction::with_payload_hashes`]), no proofs and, for a
+    /// key switch, an empty authorization proof. Refuses the other kind, old Orchard notes in
+    /// a payment, and any bytes [`Transaction::encode`] wouldn't write for what it parsed.
     pub fn decode_unsigned(bytes: &[u8], key_switch: bool) -> Result<Self, String> {
         let mut reader = Reader::over(bytes);
         // The header, version group and branch, which the re-encoding checks.
@@ -484,15 +600,33 @@ impl Transaction {
                     .ok_or("the fee is negative")?;
             }
         }
-        let mut bundle = || -> Result<_, String> {
-            // A count of one, the bundle's type and variant, then its data.
-            reader.compact_size()?;
-            reader.compact_size()?;
-            reader.compact_size()?;
-            Ok(Reader::over(reader.compact_bytes()?))
+        // A count, then each bundle's type, variant and data: the JoinSplits', after the old
+        // Orchard notes' if there are any.
+        let mut bundles = || -> Result<_, String> {
+            let count = reader.compact_size()?;
+            let mut bundle = |expected| -> Result<_, String> {
+                if (reader.compact_size()?, reader.compact_size()?) != expected {
+                    return Err("the transaction has a bundle that it can't have".into());
+                }
+                Ok(Reader::over(reader.compact_bytes()?))
+            };
+            let orchard = match (count, key_switch) {
+                (1, _) => None,
+                (2, true) => Some(bundle(ORCHARD_BUNDLE)?),
+                _ => return Err("the transaction has a bundle that it can't have".into()),
+            };
+            Ok((orchard, bundle(JOINSPLIT_BUNDLE)?))
         };
-        let (mut effecting, mut authorizing) = (bundle()?, bundle()?);
+        let (orchard_effecting, mut effecting) = bundles()?;
+        let (orchard_authorizing, mut authorizing) = bundles()?;
         reader.finish()?;
+        let orchard = match (orchard_effecting, orchard_authorizing) {
+            (Some(effecting), Some(authorizing)) => {
+                Some(OrchardBundle::decode_unsigned(effecting, authorizing)?)
+            }
+            (None, None) => None,
+            _ => return Err("half of a bundle is missing".into()),
+        };
 
         let output = |reader: &mut Reader| -> Result<_, String> {
             Ok(Output {
@@ -543,6 +677,7 @@ impl Transaction {
             expiry_height,
             fee,
             kind,
+            orchard,
             joinsplits,
             anchor,
             proofs: Vec::new(),
@@ -555,13 +690,10 @@ impl Transaction {
 
     /// The nonzero value pool deltas, in bundle type order.
     fn value_pool_deltas(&self) -> Vec<((u64, u64), i64)> {
-        let released = self
-            .joinsplits
-            .iter()
-            .map(|joinsplit| joinsplit.value_balance)
-            .sum();
+        let [orchard, ironwood] = self.released();
         [
-            (JOINSPLIT_BUNDLE, released),
+            (ORCHARD_BUNDLE, orchard as i64),
+            (JOINSPLIT_BUNDLE, ironwood as i64),
             (FEE_BUNDLE, -(self.fee as i64)),
         ]
         .into_iter()
@@ -600,10 +732,7 @@ impl Transaction {
     /// the authorization proof.
     fn authorizing_data(&self) -> Vec<u8> {
         let mut out = self.anchor.0.to_vec();
-        for proof in &self.proofs {
-            out.extend(compact_size(proof.len() as u64));
-            out.extend(proof);
-        }
+        put_proofs(&mut out, &self.proofs);
         if let Kind::KeySwitch { auth_proof, .. } = &self.kind {
             out.extend(compact_size(auth_proof.len() as u64));
             out.extend(auth_proof);
@@ -674,6 +803,14 @@ fn hash(personal: &[u8; 16], parts: &[&[u8]]) -> [u8; 32] {
 /// A bundle's type and variant, each as a compactSize.
 fn bundle_id((kind, variant): (u64, u64)) -> Vec<u8> {
     [compact_size(kind), compact_size(variant)].concat()
+}
+
+/// Writes each of `proofs` after its length.
+fn put_proofs(out: &mut Vec<u8>, proofs: &[Vec<u8>]) {
+    for proof in proofs {
+        out.extend(compact_size(proof.len() as u64));
+        out.extend(proof);
+    }
 }
 
 /// Bitcoin's compactSize encoding of `n`.

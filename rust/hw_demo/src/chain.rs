@@ -1,20 +1,23 @@
 //! The demo chain: an in-process node that holds the note commitment tree, the
-//! nullifier set, every anchor and every encrypted output, and accepts a transaction
-//! only when the real verifiers accept its proofs.
+//! nullifier set, every anchor and every encrypted output, and the closed Orchard pool with
+//! nullifiers of its own. It accepts a transaction only when the real verifiers accept its
+//! proofs.
 
 use std::{collections::BTreeSet, time::Instant};
 
 use orchard::{
-    circuit::{LegacyLeaf, RecoveryPath, RecoveryTree},
+    circuit::{LegacyLeaf, OrchardRecoveryTree, RecoveryPath, RecoveryTree},
     keys::OutgoingViewingKey,
-    note::{ExtractedNoteCommitment, Rho},
+    note::{ExtractedNoteCommitment, Nullifier, Rho},
+    note_encryption::{CompactAction, OrchardDomain, OrchardNoteEncryption},
     Note,
 };
 use serde::{Deserialize, Serialize};
+use zcash_note_encryption::{Domain, EphemeralKeyBytes};
 
 use crate::{
     circuits::Circuits,
-    tx::{Kind, Output, Payload, Transaction, H32},
+    tx::{hex_bytes, Kind, Output, Payload, Transaction, EMPTY_MEMO, H32},
 };
 
 /// A block: one transaction, or notes the chain minted.
@@ -42,6 +45,46 @@ pub struct ChainOutput {
     pub rho: H32,
     /// The encrypted note.
     pub output: Output,
+}
+
+/// An action of the closed Orchard pool, as a compact block carries it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrchardAction {
+    /// The nullifier it revealed, which its note takes as `rho`.
+    nullifier: H32,
+    /// The commitment of the note it made.
+    cmx: H32,
+    /// The ephemeral public key.
+    epk: H32,
+    /// The start of the encrypted note plaintext: all of the note but its memo.
+    #[serde(with = "hex_bytes")]
+    enc: [u8; 52],
+}
+
+impl OrchardAction {
+    /// The action that made `note`, an Orchard note.
+    fn new(note: &Note) -> Self {
+        let encryption = OrchardNoteEncryption::new(None, *note, EMPTY_MEMO);
+        let enc = encryption.encrypt_note_plaintext();
+        Self {
+            nullifier: H32(note.rho().to_bytes()),
+            cmx: H32(ExtractedNoteCommitment::from(note.commitment()).to_bytes()),
+            epk: H32(OrchardDomain::epk_bytes(encryption.epk()).0),
+            enc: *enc.first_chunk().expect("the note comes first"),
+        }
+    }
+
+    /// It as orchard's type.
+    pub fn compact(&self) -> CompactAction {
+        let nullifier = Option::from(Nullifier::from_bytes(&self.nullifier.0));
+        let cmx = Option::from(ExtractedNoteCommitment::from_bytes(&self.cmx.0));
+        CompactAction::from_parts(
+            nullifier.expect("made from a note"),
+            cmx.expect("made from a note"),
+            EphemeralKeyBytes(self.epk.0),
+            self.enc,
+        )
+    }
 }
 
 /// One check the node ran.
@@ -86,6 +129,10 @@ pub struct Chain {
     pub blocks: Vec<Block>,
     /// Every output, in tree order: the note commitment tree's leaves.
     pub outputs: Vec<ChainOutput>,
+    /// Every action of the Orchard pool, which closed before this chain's first block.
+    pub orchard: Vec<OrchardAction>,
+    /// Every nullifier that a key switch of old Orchard notes revealed.
+    pub orchard_nullifiers: BTreeSet<H32>,
 }
 
 impl ChainOutput {
@@ -109,6 +156,12 @@ impl Chain {
     /// The current root.
     pub fn anchor(&self) -> H32 {
         H32(self.notes().anchor().to_bytes())
+    }
+
+    /// The tree of the closed Orchard pool, or `None` if it never had a note.
+    pub fn orchard_tree(&self) -> Option<OrchardRecoveryTree> {
+        let actions: Vec<_> = self.orchard.iter().map(OrchardAction::compact).collect();
+        OrchardRecoveryTree::build(&actions)
     }
 
     /// The next block height.
@@ -136,6 +189,11 @@ impl Chain {
         positions
     }
 
+    /// Adds `notes` to the Orchard pool, as if they were made before it closed.
+    pub fn mint_orchard(&mut self, notes: &[Note]) {
+        self.orchard.extend(notes.iter().map(OrchardAction::new));
+    }
+
     /// Verifies `tx` and, if every check passes, adds it in a new block.
     pub fn submit(
         &mut self,
@@ -152,6 +210,9 @@ impl Chain {
         }
         let height = self.height();
         let mut positions = Vec::new();
+        for spend in tx.orchard.iter().flat_map(|bundle| &bundle.spends) {
+            self.orchard_nullifiers.extend(&spend.nullifiers);
+        }
         for joinsplit in &tx.joinsplits {
             self.nullifiers.extend(&joinsplit.nullifiers);
             for (nullifier, output) in joinsplit.nullifiers.iter().zip(&joinsplit.outputs) {
@@ -198,6 +259,33 @@ impl Chain {
         check("anchor is a past root".into(), &mut || {
             self.anchors.contains(&tx.anchor)
         });
+        if let Some(bundle) = &tx.orchard {
+            check("only a key switch spends Orchard notes".into(), &mut || {
+                tx.kind.commitment().is_some()
+            });
+            check(
+                "has one proof per spend of Orchard notes".into(),
+                &mut || !bundle.spends.is_empty() && bundle.proofs.len() == bundle.spends.len(),
+            );
+            check(
+                "Orchard anchor is the closed pool's root".into(),
+                &mut || {
+                    (self.orchard_tree())
+                        .is_some_and(|tree| tree.anchor().to_bytes() == bundle.anchor.0)
+                },
+            );
+            let mut seen = BTreeSet::new();
+            for (i, spend) in bundle.spends.iter().enumerate() {
+                check(
+                    format!("Orchard spend {i}: nullifiers are new"),
+                    &mut || {
+                        spend.nullifiers.iter().all(|nullifier| {
+                            !self.orchard_nullifiers.contains(nullifier) && seen.insert(*nullifier)
+                        })
+                    },
+                );
+            }
+        }
         let mut seen = BTreeSet::new();
         for (i, joinsplit) in tx.joinsplits.iter().enumerate() {
             check(format!("JoinSplit {i}: nullifiers are new"), &mut || {
@@ -211,16 +299,19 @@ impl Chain {
                 commitment,
                 auth_proof,
             } => {
-                // A node has this key ready, so compiling it isn't part of the check's time.
-                let auth = circuits.auth();
-                check(
-                    "the authorization proof and every validity proof verify for C".into(),
-                    &mut || {
-                        auth.as_ref().is_ok_and(|auth| {
-                            circuits.verify_key_switch(auth, tx, commitment, auth_proof)
-                        })
-                    },
-                )
+                // A node has these keys ready, so compiling them isn't part of the check's time.
+                let keys = circuits
+                    .auth()
+                    .and_then(|auth| Ok((auth, circuits.orchard()?)));
+                let proofs = match tx.orchard {
+                    Some(_) => "the authorization proof and every validity and Orchard proof",
+                    None => "the authorization proof and every validity proof",
+                };
+                check(format!("{proofs} verify for C"), &mut || {
+                    keys.as_ref().is_ok_and(|(auth, orchard)| {
+                        circuits.verify_key_switch(auth, orchard, tx, commitment, auth_proof)
+                    })
+                })
             }
             Kind::Payment => {
                 for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {

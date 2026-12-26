@@ -2,8 +2,8 @@
 //! Keystone would scan and show. The phone reaches a device only through
 //! [`HardwareSigner`], so a Keystone simulator or a ForgeBox can replace the
 //! virtual one without wallet changes. No PCZT format covers a JoinSplit bundle
-//! yet, so a request carries the unsigned v7 transaction and, for each JoinSplit,
-//! the full notes the device checks it against.
+//! yet, so a request carries the unsigned v7 transaction and, for each JoinSplit and
+//! each proof over old Orchard notes, the full notes the device checks it against.
 
 use alloc::{
     format,
@@ -12,19 +12,20 @@ use alloc::{
 };
 
 use orchard::{
+    hardware_wallet::KEY_SWITCH_ORCHARD_INPUTS,
     note::{RandomSeed, Rho},
     value::NoteValue,
     Address, Note, NoteVersion,
 };
 
-use zpq_blake2_160::v2::PUBLIC_KEY_BYTES;
+use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
 
 use crate::tx::Size;
 
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 8;
+const VERSION: u8 = 9;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -54,6 +55,9 @@ pub struct Draft {
     pub outputs: Vec<(Address, u64, [u8; 32])>,
 }
 
+/// The old Orchard notes that one proof spends, zero-value ones in its unused slots.
+pub type OrchardNotes = [Note; KEY_SWITCH_ORCHARD_INPUTS];
+
 /// What the phone asks the device.
 #[derive(Clone, Debug)]
 pub enum Request {
@@ -65,6 +69,8 @@ pub enum Request {
         transaction: Vec<u8>,
         /// Each JoinSplit's notes, in the transaction's order.
         joinsplits: Vec<Draft>,
+        /// The old Orchard notes of each proof that spends some, in the transaction's order.
+        orchard: Vec<OrchardNotes>,
     },
     /// Sign a payment.
     Payment {
@@ -114,10 +120,13 @@ impl Request {
             Request::KeySwitch {
                 transaction,
                 joinsplits,
+                orchard,
             } => {
                 out.push(KEY_SWITCH_REQUEST);
                 put_bytes(&mut out, transaction);
                 put_drafts(&mut out, joinsplits);
+                out.push(orchard.len() as u8);
+                out.extend(orchard.iter().flatten().flat_map(note_bytes));
             }
             Request::Payment {
                 transaction,
@@ -139,6 +148,7 @@ impl Request {
             KEY_SWITCH_REQUEST => Request::KeySwitch {
                 transaction: reader.bytes()?,
                 joinsplits: reader.drafts(true)?,
+                orchard: reader.orchard_notes()?,
             },
             PAYMENT_REQUEST => Request::Payment {
                 transaction: reader.bytes()?,
@@ -207,8 +217,8 @@ impl Response {
     }
 }
 
-/// A note as 115 bytes: raw address, value, `rho` and `rseed`. Every demo note is
-/// an Ironwood (V3) note.
+/// A note as 115 bytes: raw address, value, `rho` and `rseed`. Its version isn't there:
+/// a key switch's old Orchard notes are V2, and every other note is an Ironwood (V3) one.
 pub fn note_bytes(note: &Note) -> Vec<u8> {
     let mut out = note.recipient().to_raw_address_bytes().to_vec();
     out.extend_from_slice(&note.value().inner().to_le_bytes());
@@ -217,10 +227,10 @@ pub fn note_bytes(note: &Note) -> Vec<u8> {
     out
 }
 
-/// Parses [`note_bytes`].
+/// Parses the [`note_bytes`] of an Ironwood note.
 pub fn note_from_bytes(bytes: &[u8]) -> Result<Note, String> {
     let mut reader = Reader { bytes, at: 0 };
-    let note = reader.note()?;
+    let note = reader.note(NoteVersion::V3)?;
     reader.finish()?;
     Ok(note)
 }
@@ -329,21 +339,27 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| "invalid address".to_string())
     }
 
-    /// The next full note.
-    fn note(&mut self) -> Result<Note, String> {
+    /// The next full note, of `version`.
+    fn note(&mut self, version: NoteVersion) -> Result<Note, String> {
         let address = self.address()?;
         let value = NoteValue::from_raw(u64::from_le_bytes(self.array()?));
         let rho = Option::<Rho>::from(Rho::from_bytes(&self.array()?)).ok_or("invalid rho")?;
         let rseed = Option::<RandomSeed>::from(RandomSeed::from_bytes(self.array()?, &rho))
             .ok_or("invalid rseed")?;
-        Option::from(Note::from_parts(
-            address,
-            value,
-            rho,
-            rseed,
-            NoteVersion::V3,
-        ))
-        .ok_or_else(|| "invalid note".to_string())
+        Option::from(Note::from_parts(address, value, rho, rseed, version))
+            .ok_or_else(|| "invalid note".to_string())
+    }
+
+    /// The next count, which can be zero, and the notes of each proof over Orchard notes.
+    fn orchard_notes(&mut self) -> Result<Vec<OrchardNotes>, String> {
+        (0..self.byte()?)
+            .map(|_| {
+                let notes = (0..KEY_SWITCH_ORCHARD_INPUTS)
+                    .map(|_| self.note(NoteVersion::V2))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(notes.try_into().expect("one per input"))
+            })
+            .collect()
     }
 
     /// The next count and drafts, of a key switch or a payment.
@@ -357,7 +373,7 @@ impl<'a> Reader<'a> {
                 let (inputs, outputs) = (self.byte()?, self.byte()?);
                 let size = Size::checked(inputs.into(), outputs.into(), key_switch)?;
                 let inputs = (0..size.inputs)
-                    .map(|_| self.note())
+                    .map(|_| self.note(NoteVersion::V3))
                     .collect::<Result<_, _>>()?;
                 let outputs = (0..size.outputs)
                     .map(|_| {

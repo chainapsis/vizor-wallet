@@ -97,7 +97,7 @@ impl Clock {
 
 /// The file the demo saves to. Its name changes whenever the starting notes do, or the
 /// format in a way that serde defaults can't read, since a new name starts everyone over.
-pub const STATE_FILE: &str = "hw-demo-state-v13.json";
+pub const STATE_FILE: &str = "hw-demo-state-v14.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,9 +162,11 @@ pub struct Demo {
     circuits: &'static Circuits,
 }
 
-/// How many notes the hardware wallet starts with at its old address. The key switch moves
-/// them all.
+/// How many Ironwood notes the hardware wallet starts with at its old address. The key switch
+/// moves them all, with the Orchard ones.
 pub const STARTING_NOTES: usize = 20;
+/// How many [`SMALL_NOTE`]s it starts with in the closed Orchard pool.
+pub const ORCHARD_NOTES: usize = 5;
 /// The largest starting note. The others are [`SMALL_NOTE`]s.
 const STARTING_NOTE: u64 = 10 * ZATOSHIS;
 /// Alice's starting balance.
@@ -413,10 +415,17 @@ impl Demo {
         let mut notes = [SMALL_NOTE; STARTING_NOTES - 1]
             .into_iter()
             .chain([STARTING_NOTE])
-            .map(|value| new_note(address, value))
+            .map(|value| new_note(address, value, NoteVersion::V3))
             .collect::<Result<Vec<_>, _>>()?;
         self.alice.accept_export(&alice().profile().encode())?;
-        notes.push(new_note(self.alice.old_address()?, ALICE_STARTING_NOTE)?);
+        let hers = self.alice.old_address()?;
+        notes.push(new_note(hers, ALICE_STARTING_NOTE, NoteVersion::V3)?);
+        // The pool holds someone else's note too.
+        let mut orchard = vec![new_note(bob(), SMALL_NOTE, NoteVersion::V2)?];
+        for _ in 0..ORCHARD_NOTES {
+            orchard.push(new_note(address, SMALL_NOTE, NoteVersion::V2)?);
+        }
+        self.chain.mint_orchard(&orchard);
         let positions = self.chain.mint("Starting notes", &notes);
         self.phone.scan(&self.chain);
         self.alice.scan(&self.chain);
@@ -437,10 +446,14 @@ impl Demo {
                     "Starting notes",
                     format!(
                         "{STARTING_NOTES} worth {} at positions {} to {}",
-                        zec(self.phone.balance().into()),
+                        zec(phone::total(&self.phone.unspent(true)).into()),
                         positions[0],
                         positions[STARTING_NOTES - 1]
                     ),
+                ),
+                fact(
+                    "Starting notes in the closed Orchard pool",
+                    orchard_notes(self.phone.unspent_orchard().iter().map(|note| note.value)),
                 ),
                 fact(
                     "Alice's starting note",
@@ -463,7 +476,7 @@ impl Demo {
         };
         let prepared = self.phone.key_switch(&self.chain)?;
         let request = prepared.request();
-        let facts = vec![
+        let mut facts = vec![
             fact(
                 "C",
                 short(prepared.tx.kind.commitment().expect("key switch")),
@@ -471,9 +484,16 @@ impl Demo {
             fact("Bonsai public key", short(&self.phone.keys()?.public_key)),
             fact("JoinSplits", sizes(&prepared)),
             fact("Moves", positions(&prepared)),
-            fact("SigHash", short(&prepared.sighash)),
-            self.show(request)?,
         ];
+        if !prepared.orchard.is_empty() {
+            let notes = prepared.orchard.iter().flat_map(|proof| proof.notes());
+            facts.push(fact(
+                "Moves from the Orchard pool",
+                orchard_notes(notes.map(|note| note.value().inner())),
+            ));
+        }
+        facts.push(fact("SigHash", short(&prepared.sighash)));
+        facts.push(self.show(request)?);
         self.note(
             step,
             WALLET,
@@ -660,12 +680,13 @@ impl Demo {
             return;
         };
         let mut facts = std::mem::take(&mut self.clock.facts);
-        let proofs: Vec<_> = proven.millis.iter().copied().map(millis).collect();
-        facts.push(fact("Each proof", proofs.join(", ")));
-        facts.push(fact("All proofs", millis(proven.millis.iter().sum())));
+        let proofs = [proven.orchard_millis, proven.millis].concat();
+        let each: Vec<_> = proofs.iter().copied().map(millis).collect();
+        facts.push(fact("Each proof", each.join(", ")));
+        facts.push(fact("All proofs", millis(proofs.iter().sum())));
         if proven.compile_millis > 0 {
             facts.push(fact(
-                "Compiling the wallet's key",
+                "Compiling the wallet's keys, one at a time",
                 millis(proven.compile_millis),
             ));
         }
@@ -733,7 +754,11 @@ impl Demo {
         let funding = SMALL_NOTE * size as u64 + FEE;
         let position = self.chain.mint(
             "Alice's funding",
-            &[new_note(self.alice.new_address(0)?, funding)?],
+            &[new_note(
+                self.alice.new_address(0)?,
+                funding,
+                NoteVersion::V3,
+            )?],
         )[0];
         self.alice.scan(&self.chain);
         let input = self.alice.unspent(false);
@@ -823,8 +848,20 @@ impl Demo {
         result
     }
 
-    /// Logs the JoinSplit proofs that `actor` made.
+    /// Logs the proofs that `actor` made.
     fn log_proven(&mut self, step: &str, actor: &str, proven: &Proven) {
+        if let Some(bundle) = &proven.tx.orchard {
+            let proofs = bundle.proofs.iter().zip(&proven.orchard_millis);
+            let facts = proofs.enumerate().map(|(i, (proof, took))| {
+                fact(
+                    &format!("Orchard spend {i}"),
+                    format!("{} B in {}", proof.len(), millis(*took)),
+                )
+            });
+            let facts = facts.collect();
+            let text = "Proved that it spends the Orchard notes, eight to a proof";
+            self.note(step, actor, text, "ok", facts);
+        }
         let statement = match proven.tx.kind {
             Kind::KeySwitch { .. } => "validity",
             Kind::Payment => "payment",
@@ -954,7 +991,7 @@ impl Demo {
                 "paired": self.phone.keys.is_some(),
                 "switched": self.phone.switch_height.is_some(),
                 "balance": zec(self.phone.balance().into()),
-                "old_balance": zec(phone::total(&self.phone.unspent(true)).into()),
+                "old_balance": zec(self.phone.old_balance().into()),
                 "old_address": address(self.phone.old_address()),
                 "new_address": address(self.phone.new_address(0)),
                 "public_key": self.phone.keys().ok().map(|keys| short(&keys.public_key)),
@@ -962,9 +999,15 @@ impl Demo {
                 "has_late_note": self.phone.notes.iter().any(late),
                 "alice_balance": zec(self.alice.balance().into()),
                 "old_notes": self.phone.unspent(true).len(),
+                "orchard_notes": self.phone.orchard.iter().map(|note| json!({
+                    "position": note.position,
+                    "value": zec(note.value.into()),
+                    "spent": note.spent,
+                })).collect::<Vec<_>>(),
                 "new_notes": self.phone.unspent(false).len(),
                 "sizes": PAYMENT_SIZES,
                 "starting_notes": STARTING_NOTES,
+                "starting_orchard_notes": ORCHARD_NOTES,
                 "bob": short(&bob().to_raw_address_bytes()),
             },
             "keystone": match &self.device {
@@ -1041,8 +1084,8 @@ fn pair(
         .ok_or_else(|| "the device didn't answer".into())
 }
 
-/// A note of `value` to `address`, with fresh randomness.
-fn new_note(address: Address, value: u64) -> Result<Note, String> {
+/// A note of `value` and `version` to `address`, with fresh randomness.
+fn new_note(address: Address, value: u64, version: NoteVersion) -> Result<Note, String> {
     for _ in 0..8 {
         let rho = phone::random();
         let mut rho_bytes = rho;
@@ -1060,7 +1103,7 @@ fn new_note(address: Address, value: u64) -> Result<Note, String> {
             orchard::value::NoteValue::from_raw(value),
             rho,
             rseed,
-            NoteVersion::V3,
+            version,
         )) {
             return Ok(note);
         }
@@ -1108,6 +1151,13 @@ fn positions(prepared: &Prepared) -> String {
     positions.join(", ")
 }
 
+/// How many of the Orchard notes with these `values` have value, and their total.
+fn orchard_notes(values: impl Iterator<Item = u64>) -> String {
+    let values: Vec<_> = values.filter(|&value| value > 0).collect();
+    let total: u64 = values.iter().sum();
+    format!("{} worth {}", values.len(), zec(total.into()))
+}
+
 /// The size of each JoinSplit of `prepared`.
 fn sizes(prepared: &Prepared) -> String {
     let sizes = prepared.tx.joinsplits.iter();
@@ -1137,9 +1187,23 @@ fn on_chain(tx: &Transaction) -> Vec<(String, String)> {
         "On chain: which kind of wallet",
         "not shown: a software and a hardware wallet send the same".into(),
     ));
+    let shorts = |items: Vec<String>| items.join(" ");
+    if let Some(bundle) = &tx.orchard {
+        for (i, (spend, proof)) in bundle.spends.iter().zip(&bundle.proofs).enumerate() {
+            facts.push(fact(
+                &format!("On chain: Orchard spend {i}"),
+                format!(
+                    "nullifiers {}, balance {}, proof {} B",
+                    shorts(spend.nullifiers.iter().map(H32::short).collect()),
+                    zec(spend.value_balance.into()),
+                    proof.len()
+                ),
+            ));
+        }
+        facts.push(fact("On chain: Orchard anchor", bundle.anchor.short()));
+    }
     for (i, (joinsplit, proof)) in tx.joinsplits.iter().zip(&tx.proofs).enumerate() {
         let size = joinsplit.size();
-        let shorts = |items: Vec<String>| items.join(" ");
         facts.push(fact(
             &format!("On chain: JoinSplit {i}"),
             format!(
@@ -1210,7 +1274,7 @@ mod tests {
             .expect("valid profile");
         let address = wallet.old_address().unwrap();
         let notes: Vec<_> = (1..=21)
-            .map(|value| new_note(address, value * FEE).unwrap())
+            .map(|value| new_note(address, value * FEE, NoteVersion::V3).unwrap())
             .collect();
         let mut chain = Chain::default();
         chain.mint("Old notes", &notes);
@@ -1220,6 +1284,49 @@ mod tests {
         assert_eq!(prepared.tx.joinsplits.len(), 2);
         assert_eq!(prepared.inputs.len(), 20);
         assert_eq!(phone::total(&prepared.inputs), (2..=21).sum::<u64>() * FEE);
+    }
+
+    /// Nine old Orchard notes and no Ironwood ones take two proofs and one JoinSplit of
+    /// zero-value inputs, which the node accepts and still relays.
+    #[test]
+    fn a_wallet_with_only_orchard_notes_switches() {
+        let mut wallet = Phone::default();
+        wallet.accept_export(&alice().profile().encode()).unwrap();
+        let address = wallet.old_address().unwrap();
+        let old: Vec<_> = (1..=9)
+            .map(|value| new_note(address, value * ZATOSHIS, NoteVersion::V2).unwrap())
+            .collect();
+        let mut chain = Chain::default();
+        chain.mint_orchard(&old);
+        let other = new_note(bob(), ZATOSHIS, NoteVersion::V3).unwrap();
+        chain.mint("Someone's note", &[other]);
+        wallet.scan(&chain);
+        assert_eq!(wallet.balance(), 45 * ZATOSHIS);
+
+        let prepared = wallet.key_switch(&chain).unwrap();
+        assert_eq!(prepared.tx.orchard.as_ref().unwrap().spends.len(), 2);
+        assert_eq!(prepared.tx.joinsplits.len(), 1);
+        let answer = alice().answer(&prepared.request(), circuits()).unwrap();
+        let response = Response::decode(&answer.response).unwrap();
+        let tx = prepared.prove(response, circuits()).unwrap().tx;
+        assert!(tx.encode().len() <= 320_000);
+        chain
+            .submit("Key switch", tx.clone(), circuits())
+            .expect("a valid key switch");
+        wallet.scan(&chain);
+        assert_eq!(wallet.old_balance(), 0);
+        assert_eq!(wallet.balance(), 45 * ZATOSHIS - FEE);
+
+        // Its nullifiers are on the chain now.
+        let again = chain.submit("Again", tx, circuits()).unwrap_err();
+        let spent = |name: &str| {
+            again
+                .checks
+                .iter()
+                .any(|check| !check.ok && check.name == name)
+        };
+        assert!(spent("Orchard spend 0: nullifiers are new"));
+        assert!(spent("Orchard spend 1: nullifiers are new"));
     }
 
     /// The app closes after it saved a payment and before it sent it. Opening it sends that
@@ -1232,7 +1339,8 @@ mod tests {
         let mut demo = open();
         // Two notes that could each pay Bob.
         let address = demo.phone.new_address(0).unwrap();
-        let notes = [5, 6].map(|value| new_note(address, value * ZATOSHIS).unwrap());
+        let notes =
+            [5, 6].map(|value| new_note(address, value * ZATOSHIS, NoteVersion::V3).unwrap());
         demo.chain.mint("New notes", &notes);
         demo.phone.scan(&demo.chain);
         let (balance, height) = (demo.phone.balance(), demo.chain.height());
