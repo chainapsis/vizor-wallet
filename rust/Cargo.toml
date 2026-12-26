@@ -9,7 +9,13 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # files with rustdoc on every `cargo test`.
 doctest = false
 
+# The demo crate shares this manifest's [patch.crates-io] pins and lockfile.
+[workspace]
+members = ["hw_demo"]
+exclude = ["examples"]
+
 [dependencies]
+hw_demo = { path = "hw_demo", optional = true }
 postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 blake2s_simd = { version = "1", optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
@@ -317,6 +323,8 @@ debug = "line-tables-only"
 
 [features]
 default = ["bonsai-hardware"]
+# The hardware-wallet key switch demo (rust/hw_demo). Off in every shipped build.
+hw-demo = ["dep:hw_demo"]
 bonsai-hardware = ["bonsai-regtest", "dep:postcard", "dep:blake2s_simd"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3"]
 # Opt-in gate for `#[ignore]`d live-chain regtest integration binaries so normal
@@ -366,3 +374,10 @@ required-features = ["regtest-tests"]
 [[test]]
 name = "sapling_regtest_migration"
 required-features = ["regtest-tests"]
+
+[patch.crates-io]
+# Hardware-wallet key switch demo: zakura-core/common's adam/orchard-key-switch
+# branch, plus a change the app needs to link; see rust/hw_demo/README.md. The
+# wallet itself stays on its crates.io releases, whose versions these don't match.
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "ff82b6d67afd608e1f6cc15719ff60dcfb364ff4" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "ff82b6d67afd608e1f6cc15719ff60dcfb364ff4" }

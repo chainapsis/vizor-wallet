@@ -1,0 +1,53 @@
+[package]
+name = "hw_demo"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Demo of the hardware-wallet key switch: a virtual Keystone, a phone and an in-process demo chain."
+
+[features]
+default = ["std"]
+# Everything but the device core: the phone, the demo chain, the virtual Keystone,
+# the QR signer and the provers. Without it the crate builds for `no_std`.
+std = [
+    "dep:getrandom",
+    "dep:minicbor",
+    "dep:rand",
+    "dep:serde_json",
+    "dep:ur",
+    "dep:ur-registry",
+    "blake2b_simd/std",
+    "hex/std",
+    "orchard/mlkem1024",
+    "orchard/multicore",
+    "orchard/recovery-proofs",
+    "orchard/std",
+    "orchard/zip32-addresses",
+    "serde/std",
+    "zpq-blake2-160/std",
+]
+
+# The circuit pins live in the root manifest's [patch.crates-io]; see
+# rust/hw_demo/README.md before bumping them.
+[dependencies]
+orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.7", default-features = false, features = ["backend-halo2", "hardware-wallet", "wallet"] }
+zpq-blake2-160 = { version = "=0.5.0-alpha.1", default-features = false, features = ["lite", "sign"] }
+blake2b_simd = { version = "1", default-features = false }
+zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.7", default-features = false, features = ["alloc"] }
+zip32 = { version = "0.2", default-features = false }
+hex = { version = "0.4", default-features = false, features = ["alloc", "serde"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
+getrandom = { version = "0.2", optional = true }
+rand = { version = "0.10", default-features = false, features = ["thread_rng"], optional = true }
+serde_json = { version = "1", optional = true }
+# The QR signer: the same pins as Vizor's own Keystone code.
+ur = { git = "https://github.com/KeystoneHQ/ur-rs", tag = "0.3.3", optional = true }
+minicbor = { version = "0.19", features = ["alloc"], optional = true }
+
+[dependencies.ur-registry]
+git = "https://github.com/valargroup/keystone-sdk-rust.git"
+rev = "c2119436f5246be05b1ba877a7e6b63f51c01339"
+package = "ur-registry"
+default-features = false
+features = ["std"]
+optional = true
