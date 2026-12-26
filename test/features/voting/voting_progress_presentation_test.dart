@@ -80,6 +80,81 @@ Map<VotingVoteKey, VotingSessionProgress> _proving({
 
 void main() {
   group('votingBallotProgress', () {
+    test('earlier receipts leave resumed delegation and casting visible', () {
+      VotingBallotProgress resume(
+        rust_wire.NextStepKind kind, [
+        double? proof,
+      ]) {
+        return votingBallotProgress(
+          VotingSessionState(
+            roundId: 'round',
+            phase: proof == null
+                ? VotingSessionPhase.delegating
+                : VotingSessionPhase.castingVotes,
+            roundPlan: apiRoundPlan(
+              roundId: 'round',
+              pendingRecovery: true,
+              bundleCount: 2,
+              nextSteps: [
+                rust_wire.NextStepView(
+                  kind: kind,
+                  bundleIndex: 1,
+                  proposalId: 1,
+                  choice: 1,
+                  shareIndex: 0,
+                ),
+              ],
+              openProposals: Uint32List(0),
+              allDecided: true,
+              shareDelivery: rust_wire.ShareDeliverySummary(
+                status: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+                totalShares: BigInt.from(16),
+                acceptedShares: BigInt.from(8),
+                fullyReplicatedShares: BigInt.from(4),
+                confirmedShares: BigInt.zero,
+              ),
+            ),
+            voteSubmissionTotalCount: 1,
+            voteProgress: {
+              if (proof != null && proof < 1) ...{
+                const VotingVoteKey(
+                  bundleIndex: 0,
+                  proposalId: 1,
+                ): const VotingSessionProgress(
+                  phase: VotingProgressPhase.confirmed,
+                  bundleIndex: 0,
+                  proposalId: 1,
+                ),
+                const VotingVoteKey(
+                  bundleIndex: 1,
+                  proposalId: 1,
+                ): VotingSessionProgress(
+                  phase: VotingProgressPhase.proofProgress,
+                  bundleIndex: 1,
+                  proposalId: 1,
+                  proofProgress: proof,
+                ),
+              },
+            },
+          ),
+        );
+      }
+
+      expect(
+        resume(rust_wire.NextStepKind.delegate).stage,
+        VotingBallotStage.preparing,
+      );
+      final early = resume(rust_wire.NextStepKind.castVote, 0.2);
+      final late = resume(rust_wire.NextStepKind.advanceVoteBatch, 0.8);
+      expect(early.stage, VotingBallotStage.proving);
+      expect(late.stage, VotingBallotStage.proving);
+      expect(late.fraction, greaterThan(early.fraction!));
+      expect(late.fraction, lessThan(0.5));
+      final delivery = resume(rust_wire.NextStepKind.submitShares, 1);
+      expect(delivery.stage, VotingBallotStage.delivering);
+      expect(delivery.fraction, 0.625);
+    });
+
     test('live and resumed ballots use the same saved delivery fraction', () {
       VotingBallotProgress ballot(int delivered, {bool resumed = false}) {
         final plan = apiRoundPlan(

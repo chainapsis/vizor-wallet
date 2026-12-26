@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../core/l10n/l10n.dart' show AppLocalizations;
 import '../../providers/voting/voting_state.dart';
 import '../../rust/third_party/zcash_voting/wire.dart'
-    show ShareDeliverySummary;
+    show NextStepKind, ShareDeliverySummary, VoteRecoveryWorkKindView;
 import 'voting_resume_plan.dart';
 
 /// Progress projections for the submission status screens.
@@ -264,6 +264,22 @@ VotingBallotProgress votingBallotProgress(
   VotingSessionState state, {
   bool completedSubmission = false,
 }) {
+  final delivery = pendingShareDelivery(state);
+  final plan = state.roundPlan;
+  // A receipt only describes its own bundle. Until casting finishes, a
+  // confirmed sibling must neither advance the stage nor mask proof updates.
+  final castingWithPendingShares =
+      delivery != null &&
+      plan != null &&
+      (plan.delegationBundlesNeedingWork.isNotEmpty ||
+          plan.nextSteps.any(
+            (step) =>
+                step.kind != NextStepKind.submitShares &&
+                step.kind != NextStepKind.confirmShare,
+          ) ||
+          plan.recoveredVoteWork.any(
+            (work) => work.kind != VoteRecoveryWorkKindView.submitShares,
+          ));
   final byProposal = <int, VotingSessionProgress>{};
   final fractionByProposal = <int, double>{};
   // A question is finished when every bundle carrying it is, which is not what
@@ -292,7 +308,9 @@ VotingBallotProgress votingBallotProgress(
     entriesByProposal[proposalId] = (entriesByProposal[proposalId] ?? 0) + 1;
     final fraction = _voteEntryFraction(entry.value);
     final storedFraction = fractionByProposal[proposalId];
-    if (storedFraction == null || fraction > storedFraction) {
+    if (castingWithPendingShares) {
+      fractionByProposal[proposalId] = (storedFraction ?? 0) + fraction;
+    } else if (storedFraction == null || fraction > storedFraction) {
       fractionByProposal[proposalId] = fraction;
     }
   }
@@ -338,8 +356,8 @@ VotingBallotProgress votingBallotProgress(
   // A cast can finish before any of its shares have reached their targets.
   // Count distinct shares at target, including confirmed shares, so a retry
   // or a first receipt from just one helper cannot fill the ring.
-  final delivery = pendingShareDelivery(state);
   if (delivery != null &&
+      !castingWithPendingShares &&
       (delivery.acceptedShares > BigInt.zero ||
           confirmed ||
           (total > 0 && (tallyCompleted == total || finished == total)))) {
@@ -372,8 +390,17 @@ VotingBallotProgress votingBallotProgress(
       .clamp(0, total);
   proven = proven.clamp(0, total);
 
+  // Average across bundles so each new proof moves the casting ring.
+  if (castingWithPendingShares && carryingBundles > 0) {
+    fractionSum /= carryingBundles;
+  }
+
   final VotingBallotStage stage;
-  if (completed >= total) {
+  if (castingWithPendingShares && (confirmed || completed >= total)) {
+    stage = byProposal.isEmpty
+        ? VotingBallotStage.preparing
+        : VotingBallotStage.proving;
+  } else if (completed >= total) {
     stage = VotingBallotStage.complete;
   } else if (byProposal.isEmpty && completed == 0) {
     stage = VotingBallotStage.preparing;
