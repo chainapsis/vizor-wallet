@@ -2925,6 +2925,8 @@ mod activation;
 mod live;
 pub(crate) mod pir;
 mod policy;
+#[cfg(feature = "bonsai-regtest")]
+mod pq;
 mod qualification;
 mod real_sync;
 mod shard_service;

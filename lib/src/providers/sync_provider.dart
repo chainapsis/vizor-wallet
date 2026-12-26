@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../features/quantum_safe/private_retrieval.dart';
 import '../features/quantum_safe/quantum_safe_hardware.dart';
 
 import 'account_initialization_provider.dart';
@@ -4750,7 +4751,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
               math.max(event.chainTipHeight, event.scannedHeight),
             )) {
           try {
-            await _discoverWithLockRetry(accountUuid);
+            // Private discovery can wait for its server to reach this block.
+            // It re-reads the balance itself, so completion does not wait.
+            if (ref.read(enhancePirProvider)) {
+              _discoverSelectedQuantumSafeAccount(
+                tipHeight: math.max(event.chainTipHeight, event.scannedHeight),
+              );
+            } else {
+              await _discoverWithLockRetry(accountUuid);
+            }
             if (!ref.mounted ||
                 _requiresUnlock ||
                 epoch != _sensitiveStateEpoch ||
@@ -5305,10 +5314,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
 
   bool _canDiscoverQuantumSafeAt(int height) {
     try {
-      // The SDK cannot discover PQ receipts through private queries.
       return ref.read(bonsaiConfiguredProvider) &&
-          ref.read(postQuantumActiveAtHeightProvider)(height) &&
-          !ref.read(enhancePirProvider);
+          ref.read(postQuantumActiveAtHeightProvider)(height);
     } catch (e) {
       // The ordinary balance and history refresh can still proceed.
       log('SyncNotifier: Post-quantum activation unavailable: $e');
@@ -5341,7 +5348,11 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// account just selected starts discovery here rather than at the next
   /// block, then re-reads its balance. Discovery that is already current only
   /// opens a connection. The caller does not wait for it.
-  void _discoverSelectedQuantumSafeAccount() {
+  ///
+  /// Under Private queries each completed sync starts it too, because Rust's
+  /// sync hook discovers only in public mode. [tipHeight] is that sync's tip,
+  /// which the state may not show yet.
+  void _discoverSelectedQuantumSafeAccount({int tipHeight = 0}) {
     final account = ref.read(accountProvider).value?.activeAccount;
     if (account == null ||
         !quantumSafeAccountSupported(
@@ -5354,8 +5365,8 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     }
     final current = state.value;
     final tip = math.max(
-      current?.chainTipHeight ?? 0,
-      current?.scannedHeight ?? 0,
+      tipHeight,
+      math.max(current?.chainTipHeight ?? 0, current?.scannedHeight ?? 0),
     );
     if (!_canDiscoverQuantumSafeAt(tip)) return;
     final accountUuid = account.uuid;
@@ -5684,10 +5695,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
   /// Validates spend readiness without waiting for display history. A persisted
   /// or carried snapshot is never authority: after native scanning finishes,
   /// read a fresh account balance without publishing sync completion state.
+  ///
+  /// [allowFollowup] accepts a sync that reported completion while its private
+  /// follow-up still runs, which can take minutes. That is enough to read the
+  /// chain, as address discovery does, but not to spend.
   Future<void> waitForAuthoritativeSpendable({
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+    bool allowFollowup = false,
   }) async {
     const pollInterval = Duration(milliseconds: 100);
     final deadline = DateTime.now().add(timeout);
@@ -5711,9 +5727,13 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
       }
     }
 
-    bool nativeScanFinished() =>
-        !rust_sync.isSyncRunning() &&
-        (!_isSyncing || (_lastForegroundSyncProgress?.isComplete ?? false));
+    bool nativeScanFinished() {
+      final completed = _lastForegroundSyncProgress?.isComplete ?? false;
+      if (rust_sync.isSyncRunning()) {
+        return allowFollowup && _isSyncing && completed;
+      }
+      return !_isSyncing || completed;
+    }
 
     while (true) {
       checkScope();
@@ -5796,6 +5816,7 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
     bool quantumSafe = false,
     bool prepareHardwareKeys = false,
   }) async {
+    if (quantumSafe) ref.read(refusePostQuantumPaymentProvider)();
     var mayPrepare = prepareHardwareKeys;
     Future<T> attempt() async {
       final timing = Stopwatch()..start();
@@ -5847,11 +5868,15 @@ class SyncNotifier extends AsyncNotifier<SyncState> {
         : attempt();
   }
 
-  Future<void> catchUpToTip({required String accountUuid}) async {
+  Future<void> catchUpToTip({
+    required String accountUuid,
+    bool allowFollowup = false,
+  }) async {
     startSync();
     await waitForAuthoritativeSpendable(
       accountUuid: accountUuid,
       requireScanComplete: true,
+      allowFollowup: allowFollowup,
     );
   }
 

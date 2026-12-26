@@ -14450,7 +14450,7 @@ abstract class AppLocalizations {
   /// **'Coming soon'**
   String get postQuantumPrivateQueriesComing;
 
-  /// Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row.
+  /// Primary button in the vault Private queries dialog: opens Settings at the Private queries row.
   ///
   /// In en, this message translates to:
   /// **'Open settings'**
@@ -15080,17 +15080,23 @@ abstract class AppLocalizations {
   /// **'Legacy'**
   String get receiveLegacy;
 
-  /// Receive, Post-quantum tab, in place of the QR code under the title while Private queries is on. Keep it short: the card has a fixed height.
+  /// Receive, Post-quantum tab: text button beside Try again when the private query server failed. Opens the private query server list. Two or three words.
   ///
   /// In en, this message translates to:
-  /// **'Until then, this address can’t be shown while Private queries is on.'**
-  String get receivePostQuantumPrivateQueriesBody;
+  /// **'Change server'**
+  String get receivePostQuantumChangeServer;
 
-  /// Receive, Post-quantum tab: title in place of the QR code while Private queries is on. Keep it short: the card has a fixed height.
+  /// Receive, Post-quantum tab, in place of the QR code under the title when Private queries is on and its server could not find the address. Keep it short: the card has a fixed height.
   ///
   /// In en, this message translates to:
-  /// **'Private queries for post-quantum addresses are coming'**
-  String get receivePostQuantumPrivateQueriesTitle;
+  /// **'The private query server isn’t responding or isn’t compatible. Try again or change the server.'**
+  String get receivePostQuantumServerFailedBody;
+
+  /// Receive, Post-quantum tab: title in place of the QR code when the private query server failed. Keep it short: the card has a fixed height.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t load this address privately'**
+  String get receivePostQuantumServerFailedTitle;
 
   /// Button to start a user-approved Ledger address request.
   ///

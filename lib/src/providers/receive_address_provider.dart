@@ -1,6 +1,7 @@
 import '../features/send/services/quantum_safe_operation_lifecycle.dart';
 import 'dart:async';
 import '../core/zcash/quantum_safe_tip_retry.dart';
+import '../features/quantum_safe/private_retrieval.dart';
 import 'sync_provider.dart';
 import 'post_quantum_activation_provider.dart';
 
@@ -18,6 +19,7 @@ import '../rust/api/wallet.dart' as rust_wallet;
 import '../features/quantum_safe/post_quantum_native.dart' as pq_native;
 import 'account_provider.dart';
 import 'app_security_provider.dart';
+import 'enhance_pir_provider.dart';
 import 'rpc_endpoint_provider.dart';
 import 'quantum_safe_discovery_provider.dart';
 
@@ -170,6 +172,9 @@ class ReceiveAddressService {
     HardwareKeyPolicy policy = HardwareKeyPolicy.storedOnly,
   }) {
     pq_native.ensurePostQuantumBackendAvailable();
+    // Private queries keep a sync's follow-up running for minutes. Discovery
+    // only needs the blocks, which are scanned by then.
+    final allowFollowup = _ref.read(enhancePirProvider);
     var nextPolicy = policy;
     return retryAfterQuantumSafeTipRace(
       () async {
@@ -178,6 +183,7 @@ class ReceiveAddressService {
             .waitForAuthoritativeSpendable(
               accountUuid: accountUuid,
               requireScanComplete: true,
+              allowFollowup: allowFollowup,
             );
         return _ref.read(quantumSafeOperationLifecycleProvider).run(() {
           final current = nextPolicy;
@@ -187,7 +193,7 @@ class ReceiveAddressService {
       },
       catchUp: () => _ref
           .read(syncProvider.notifier)
-          .catchUpToTip(accountUuid: accountUuid),
+          .catchUpToTip(accountUuid: accountUuid, allowFollowup: allowFollowup),
     );
   }
 
@@ -307,7 +313,17 @@ final bonsaiReceiveAddressProvider = NotifierProvider.autoDispose
 
 class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
   BonsaiReceiveAddressNotifier(this.accountUuid);
+
+  /// Between private discoveries that ended with more to do.
+  static const pendingRetryDelay = Duration(seconds: 3);
+
+  /// How many of those, at up to a minute each, before Receive offers another
+  /// server instead of more waiting.
+  static const maxPendingRetries = 3;
+
   final String accountUuid;
+  int _pendingRetries = 0;
+  Timer? _pendingRetry;
   int _generation = 0;
   bool _reading = false;
   bool _pendingRead = false;
@@ -334,7 +350,11 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
     _pendingRead = false;
     _retryPreparation = false;
     _preparationPrompt = null;
-    ref.onDispose(() => _generation++);
+    _pendingRetries = 0;
+    ref.onDispose(() {
+      _generation++;
+      _pendingRetry?.cancel();
+    });
     if (locked ||
         account.$1 != accountUuid ||
         !ref.watch(quantumSafeReceiveAvailableProvider)) {
@@ -419,6 +439,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
       // differs from a transient read failure, which preserves the last success.
       // After a failure the slot was never filled, so the error stays.
       if (address != null) {
+        _pendingRetries = 0;
         state = AsyncData(address);
       } else if (!state.hasError) {
         state = ref.read(accountProvider).value?.activeAccount?.isLedger == true
@@ -429,6 +450,7 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
             : const AsyncLoading();
       }
     } catch (e, stack) {
+      if (_continueWhilePending(e, generation)) return;
       if (ref.mounted &&
           generation == _generation &&
           (!state.hasValue ||
@@ -454,5 +476,32 @@ class BonsaiReceiveAddressNotifier extends Notifier<AsyncValue<String>> {
         }
       }
     }
+  }
+
+  /// Keeps the address loading while private discovery still has more to
+  /// retrieve or waits for its server, and asks again shortly. A Ledger's
+  /// address waits for the discovery each sync starts, which asks no device.
+  bool _continueWhilePending(Object error, int generation) {
+    if (privateDiscoveryFailure(error) != PrivateDiscoveryFailure.pending ||
+        !ref.mounted ||
+        generation != _generation ||
+        state.hasValue) {
+      return false;
+    }
+    if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
+      state = AsyncError(
+        const HardwareAddressSyncPending(),
+        StackTrace.current,
+      );
+      return true;
+    }
+    if (_pendingRetries >= maxPendingRetries) return false;
+    _pendingRetries++;
+    _pendingRetry?.cancel();
+    _pendingRetry = Timer(
+      pendingRetryDelay,
+      () => unawaited(_reload(generation, prepare: true)),
+    );
+    return true;
   }
 }

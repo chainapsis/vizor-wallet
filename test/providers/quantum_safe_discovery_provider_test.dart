@@ -11,11 +11,13 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 // ignore: depend_on_referenced_packages
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/private_retrieval.dart';
 import 'package:zcash_wallet/src/features/quantum_safe/quantum_safe_hardware.dart';
 import 'package:zcash_wallet/src/core/storage/app_secure_store.dart';
 import 'package:zcash_wallet/src/features/send/services/quantum_safe_operation_lifecycle.dart';
@@ -491,6 +493,33 @@ void main() {
       expect(api.refills, 0);
     });
 
+    test('a finished discovery publishes the address it found', () async {
+      api.storedKey = true;
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).error, isA<HardwareAddressSyncPending>());
+      api.cachedAddress = 'found-a';
+      await c.read(quantumSafeDiscoveryProvider).refresh('a');
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(provider).value, 'found-a');
+      expect(api.deviceReads, 0);
+    });
+
+    test('pending private discovery reads as syncing, not a failure', () async {
+      final provider = bonsaiReceiveAddressProvider('a');
+      final sub = c.listen(provider, (_, _) {});
+      addTearDown(sub.close);
+      await c.read(syncProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      api.failures.add('private post-quantum discovery is still catching up');
+      await c.read(provider.notifier).retryAddress();
+      expect(c.read(provider).error, isA<HardwareAddressSyncPending>());
+      expect(api.deviceReads, 0);
+    });
+
     test(
       'Receive and sync cannot prompt before or after a failed request',
       () async {
@@ -688,6 +717,72 @@ void main() {
     );
   }
 
+  group('private discovery', () {
+    const pending = 'private post-quantum discovery is still catching up';
+    const rounds = BonsaiReceiveAddressNotifier.maxPendingRetries;
+    const delay = BonsaiReceiveAddressNotifier.pendingRetryDelay;
+    final provider = bonsaiReceiveAddressProvider('a');
+
+    void receive(void Function(FakeAsync async) body) => fakeAsync((async) {
+      final container = containerFor('regtest');
+      container.read(accountProvider.future);
+      async.flushMicrotasks();
+      final subscription = container.listen(provider, (_, _) {});
+      c.dispose();
+      c = container;
+      async.flushMicrotasks();
+      body(async);
+      subscription.close();
+    });
+
+    test('Receive keeps loading while the server catches up', () {
+      api.failures.addAll([pending, pending]);
+      receive((async) {
+        expect(api.calls, 1);
+        expect(c.read(provider).isLoading, isTrue);
+        expect(c.read(provider).hasError, isFalse);
+        async.elapse(delay);
+        expect(api.calls, 2);
+        expect(c.read(provider).isLoading, isTrue);
+        async.elapse(delay);
+        expect(api.calls, 3);
+        expect(c.read(provider).value, 'turegtest-disposable');
+      });
+    });
+
+    test('Receive offers other servers when one never catches up', () {
+      api.failures.addAll(List.filled(rounds + 1, pending));
+      receive((async) {
+        async.elapse(delay * rounds);
+        expect(api.calls, rounds + 1);
+        expect(
+          privateDiscoveryFailure(c.read(provider).error),
+          PrivateDiscoveryFailure.pending,
+        );
+        async.elapse(delay * 3);
+        expect(api.calls, rounds + 1);
+        // A retry starts over, for example with the server just chosen.
+        c.read(provider.notifier).retryAddress();
+        async.elapse(delay);
+        expect(c.read(provider).value, 'turegtest-disposable');
+      });
+    });
+
+    test('Receive reports an incompatible server without more waiting', () {
+      api.failures.add(
+        'private post-quantum discovery failed: incompatible server',
+      );
+      receive((async) {
+        expect(
+          privateDiscoveryFailure(c.read(provider).error),
+          PrivateDiscoveryFailure.server,
+        );
+        async.elapse(delay * 3);
+        expect(api.calls, 1);
+      });
+    });
+  });
+
   test(
     'Keystone drops a cached address when the local key disappears',
     () async {
@@ -758,6 +853,7 @@ class _PendingScan extends FakeSyncNotifier {
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+    bool allowFollowup = false,
   }) {
     expect(accountUuid, 'a');
     expect(requireScanComplete, isTrue);
@@ -835,6 +931,9 @@ class _Api implements RustLibApi {
   bool connected = false;
   int calls = 0, secretCalls = 0, addressCalls = 0;
   final networks = <String>[];
+
+  /// Errors the next discoveries end with, before any succeeds.
+  final failures = <String>[];
   bool storedKey = false;
   String? cachedAddress;
   int cachedReads = 0;
@@ -853,6 +952,7 @@ class _Api implements RustLibApi {
     connected = false;
     storedKey = false;
     networks.clear();
+    failures.clear();
     cachedAddress = null;
     cachedReads = 0;
     failCachedRead = false;
@@ -901,6 +1001,7 @@ class _Api implements RustLibApi {
     networks.add(network);
     calls++;
     if (!started.isCompleted) started.complete();
+    if (failures.isNotEmpty) throw failures.removeAt(0);
     if (mnemonicBytes != null || password != null) {
       secretCalls++;
       return true;

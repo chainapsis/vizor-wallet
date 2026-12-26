@@ -130,6 +130,9 @@ class QuantumSafeDiscovery {
     checkEndpoint();
     if (ref.read(accountProvider).value?.activeAccount?.isLedger == true) {
       // Background discovery can consume stored public keys only.
+      if (ready) {
+        ref.read(quantumSafeDiscoveryRevisionProvider.notifier).updated();
+      }
       if (ready || policy == HardwareKeyPolicy.storedOnly) return;
       final completed = await ref.read(ledgerBonsaiTransportProvider).run(
         accountUuid,

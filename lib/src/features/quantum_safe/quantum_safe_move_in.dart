@@ -19,6 +19,7 @@ import '../../providers/receive_address_provider.dart';
 import '../../providers/rpc_endpoint_provider.dart';
 import '../../providers/sync_provider.dart';
 import 'post_quantum_native.dart' as rust_sync;
+import 'private_retrieval.dart';
 import '../send/screens/mobile/mobile_send_screen.dart'
     show MobileSendReviewDraftArgs;
 import '../send/services/send_flow.dart';
@@ -54,6 +55,7 @@ Future<QuantumSafeMoveIn> loadQuantumSafeMoveIn(
   WidgetRef ref,
   String accountUuid,
 ) async {
+  ref.read(refusePostQuantumPaymentProvider)();
   final address = await ref
       .read(receiveAddressServiceProvider)
       .prepareBonsaiReceiveAddress(accountUuid);

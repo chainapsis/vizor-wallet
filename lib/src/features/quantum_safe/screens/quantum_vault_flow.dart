@@ -74,6 +74,7 @@ final quantumVaultReceiverLoaderProvider = Provider<QuantumVaultReceiverLoader>(
   (_) => (ref, account, {prepareForSend = false}) async {
     final service = ref.read(receiveAddressServiceProvider);
     if (!prepareForSend) return service.loadBonsaiReceiveAddress(account);
+    ref.read(refusePostQuantumPaymentProvider)();
     Future<String> prepare() => service.prepareBonsaiReceiveAddress(
       account,
       policy: HardwareKeyPolicy.userInitiated,

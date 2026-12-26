@@ -352,19 +352,45 @@ void main() {
       notifier.stopTipChecksForTesting();
     }
 
-    testWidgets('private queries skip public PQ discovery after NU8', (
+    testWidgets(
+      'private queries discover after NU8 without delaying completion',
+      (tester) async {
+        await start(privateQueries: true);
+        final server = Completer<void>();
+        discovery.gate = server.future;
+        await progress(99);
+        expect(discovery.accounts, isEmpty);
+        // Private discovery can wait for its server to reach the new block.
+        await progress(100);
+        await tester.pump(Duration.zero);
+        expect(container.read(postQuantumActiveProvider), isTrue);
+        expect(discovery.accounts, [_accountUuid]);
+        var current = container.read(syncProvider).requireValue;
+        expect(current.isSyncComplete, isTrue);
+        expect(current.orchardBalance, BigInt.from(456));
+        expect(current.hasQuantumSafeBalanceData, isFalse);
+
+        notifier.balance = _availableBalance(
+          BigInt.from(456),
+          vault: BigInt.from(11),
+        );
+        server.complete();
+        await tester.pump(Duration.zero);
+        await tester.pump(Duration.zero);
+        notifier.stopTipChecksForTesting();
+        current = container.read(syncProvider).requireValue;
+        expect(current.quantumSafeTotalBalance, BigInt.from(11));
+      },
+    );
+
+    testWidgets('private queries discover the account just selected', (
       tester,
     ) async {
-      await start(privateQueries: true);
-      await progress(100);
+      await start(height: 100, privateQueries: true);
+      await notifier.refreshAfterAccountSwitch();
       await tester.pump(Duration.zero);
-      expect(container.read(postQuantumActiveProvider), isTrue);
-      expect(discovery.accounts, isEmpty);
-      expect(container.read(syncProvider).requireValue.isSyncComplete, isTrue);
-      expect(
-        container.read(syncProvider).requireValue.orchardBalance,
-        BigInt.from(456),
-      );
+      notifier.stopTipChecksForTesting();
+      expect(discovery.accounts, [_accountUuid]);
     });
 
     testWidgets('new transactions update balances without starting discovery', (
@@ -2937,6 +2963,7 @@ class _LifecycleTestSyncNotifier extends SyncNotifier {
 class _TestDiscovery extends QuantumSafeDiscovery {
   _TestDiscovery(super.ref);
   void Function()? onRefresh;
+  Future<void>? gate;
   final accounts = <String>[];
 
   @override
@@ -2946,6 +2973,7 @@ class _TestDiscovery extends QuantumSafeDiscovery {
   }) async {
     accounts.add(accountUuid);
     onRefresh?.call();
+    await gate;
   }
 }
 

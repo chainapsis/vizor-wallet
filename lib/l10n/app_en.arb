@@ -11290,7 +11290,7 @@
   },
   "postQuantumPrivateQueriesSettings": "Open settings",
   "@postQuantumPrivateQueriesSettings": {
-    "description": "Primary button in the vault Private queries dialog and on the Receive Post-quantum tab: opens Settings at the Private queries row."
+    "description": "Primary button in the vault Private queries dialog: opens Settings at the Private queries row."
   },
   "postQuantumPrivateQueriesTitle": "Private queries for the vault are coming",
   "@postQuantumPrivateQueriesTitle": {
@@ -11795,13 +11795,17 @@
   "@receiveLegacy": {
     "description": "Receive page. The legacy address option in the subordinate Legacy / Quantum-Safe selector within Transparent. Keep short."
   },
-  "receivePostQuantumPrivateQueriesBody": "Until then, this address can’t be shown while Private queries is on.",
-  "@receivePostQuantumPrivateQueriesBody": {
-    "description": "Receive, Post-quantum tab, in place of the QR code under the title while Private queries is on. Keep it short: the card has a fixed height."
+  "receivePostQuantumChangeServer": "Change server",
+  "@receivePostQuantumChangeServer": {
+    "description": "Receive, Post-quantum tab: text button beside Try again when the private query server failed. Opens the private query server list. Two or three words."
   },
-  "receivePostQuantumPrivateQueriesTitle": "Private queries for post-quantum addresses are coming",
-  "@receivePostQuantumPrivateQueriesTitle": {
-    "description": "Receive, Post-quantum tab: title in place of the QR code while Private queries is on. Keep it short: the card has a fixed height."
+  "receivePostQuantumServerFailedBody": "The private query server isn’t responding or isn’t compatible. Try again or change the server.",
+  "@receivePostQuantumServerFailedBody": {
+    "description": "Receive, Post-quantum tab, in place of the QR code under the title when Private queries is on and its server could not find the address. Keep it short: the card has a fixed height."
+  },
+  "receivePostQuantumServerFailedTitle": "Couldn’t load this address privately",
+  "@receivePostQuantumServerFailedTitle": {
+    "description": "Receive, Post-quantum tab: title in place of the QR code when the private query server failed. Keep it short: the card has a fixed height."
   },
   "receivePrepareAddress": "Prepare address",
   "@receivePrepareAddress": {

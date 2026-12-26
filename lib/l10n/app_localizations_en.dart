@@ -9210,12 +9210,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get receiveLegacy => 'Legacy';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody =>
-      'Until then, this address can’t be shown while Private queries is on.';
+  String get receivePostQuantumChangeServer => 'Change server';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle =>
-      'Private queries for post-quantum addresses are coming';
+  String get receivePostQuantumServerFailedBody =>
+      'The private query server isn’t responding or isn’t compatible. Try again or change the server.';
+
+  @override
+  String get receivePostQuantumServerFailedTitle =>
+      'Couldn’t load this address privately';
 
   @override
   String get receivePrepareAddress => 'Prepare address';

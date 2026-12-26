@@ -9080,12 +9080,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get receiveLegacy => '레‍거‍시';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody =>
-      '그‍동‍안 비‍공‍개 조‍회‍가 켜‍져 있‍으‍면 이 주‍소‍를 보‍여 줄 수 없‍어‍요.';
+  String get receivePostQuantumChangeServer => '서‍버 변‍경';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle =>
-      '포‍스‍트‍퀀‍텀 주‍소‍용 비‍공‍개 조‍회‍는 준‍비 중‍이‍에‍요';
+  String get receivePostQuantumServerFailedBody =>
+      '비‍공‍개 조‍회 서‍버‍가 응‍답‍하‍지 않‍거‍나 호‍환‍되‍지 않‍아‍요. 다‍시 시‍도‍하‍거‍나 서‍버‍를 변‍경‍해 주‍세‍요.';
+
+  @override
+  String get receivePostQuantumServerFailedTitle =>
+      '주‍소‍를 비‍공‍개‍로 불‍러‍오‍지 못‍했‍어‍요';
 
   @override
   String get receivePrepareAddress => '주‍소 준‍비';

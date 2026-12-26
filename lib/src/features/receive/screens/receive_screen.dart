@@ -28,7 +28,7 @@ import '../../../providers/sync_provider.dart';
 import '../../../providers/wallet_provider.dart';
 import '../../../providers/zec_price_change_provider.dart';
 import '../../quantum_safe/private_retrieval.dart';
-import '../../settings/settings_focus.dart';
+import '../../settings/widgets/wallet_pir_server_popup.dart';
 import '../services/request_qr_export.dart';
 import '../services/zec_request_draft.dart';
 import '../widgets/receive_address_widgets.dart';
@@ -561,6 +561,19 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     );
   }
 
+  PrivateServerFailure _privateServerFailure(String account) {
+    void retry() => unawaited(
+      ref.read(bonsaiReceiveAddressProvider(account).notifier).retryAddress(),
+    );
+    return (
+      onRetry: retry,
+      onChangeServer: () async {
+        await showWalletPirServerPopup(context);
+        if (mounted) retry();
+      },
+    );
+  }
+
   void _showAddressInfo(ReceiveAddressType type) {
     setState(() {
       _infoDialogType = type;
@@ -616,11 +629,14 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       _usesQuantumSafe ? quantumAddress : null,
     );
     final quantumSafe = _usesQuantumSafe;
-    // Retrying or showing the SDK text can't help: explain and offer Settings.
-    final privateQueries =
+    // Discovery stays private: offer another try or server, not a public one.
+    final serverFailure =
         quantumSafe &&
-        prompt == null &&
-        isPrivateRetrievalRequired(quantumAddress.error);
+            prompt == null &&
+            account != null &&
+            privateDiscoveryFailure(quantumAddress.error) != null
+        ? _privateServerFailure(account)
+        : null;
     final isShielded = _selectedType == ReceiveAddressType.shielded;
     final transparentLoading = quantumSafe
         ? quantumAddress.isLoading && !quantumAddress.hasValue
@@ -629,7 +645,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
     final selectedErrorText = isShielded
         ? _errorText
         : quantumSafe
-        ? (prompt == null && quantumAddress.hasError && !privateQueries
+        ? (prompt == null && quantumAddress.hasError && serverFailure == null
               ? context.l10n.receiveAddressLoadFailed
               : null)
         : _transparentErrorText;
@@ -685,19 +701,13 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                           )
                         : null,
                     hardwarePrompt: prompt,
-                    onPrivateQueriesSettings: privateQueries
-                        ? () => openSettingsAt(
-                            context,
-                            ref,
-                            SettingsFocus.privateQueries,
-                          )
-                        : null,
+                    privateServerFailure: serverFailure,
                     onKeyHelp: (signer) => setState(() => _helpSigner = signer),
                     errorText: selectedErrorText,
                     errorDetails: isShielded
                         ? _errorDetails
                         : quantumSafe
-                        ? prompt == null && !privateQueries
+                        ? prompt == null && serverFailure == null
                               ? quantumAddress.error?.toString()
                               : null
                         : _transparentErrorDetails,

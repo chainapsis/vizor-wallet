@@ -8526,10 +8526,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get receiveLegacy => '传统';
 
   @override
-  String get receivePostQuantumPrivateQueriesBody => '在此之前，开启隐私查询时无法显示此地址。';
+  String get receivePostQuantumChangeServer => '更换服务器';
 
   @override
-  String get receivePostQuantumPrivateQueriesTitle => '后量子地址的隐私查询即将推出';
+  String get receivePostQuantumServerFailedBody => '隐私查询服务器没有响应或不兼容。请重试或更换服务器。';
+
+  @override
+  String get receivePostQuantumServerFailedTitle => '无法通过隐私查询获取此地址';
 
   @override
   String get receivePrepareAddress => '准备地址';

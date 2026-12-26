@@ -252,9 +252,9 @@ by the service remain in effect.
 
 Before reporting completion, Rust runs Quantum-Safe (post-quantum, PQ)
 discovery over the sync's own channel once the tip reaches the network's PQ
-activation (`can_discover_bonsai`). Discovery needs public transparent
-lookups, so it is skipped while Private queries are on, and ordinary sync
-still completes. The rules:
+activation (`can_discover_bonsai`). This hook asks the public index, so it is
+skipped while Private queries are on; see
+[Discovery under Private queries](#discovery-under-private-queries). The rules:
 
 - Only the active account is discovered (every account with PQ keys when no
   active account is known), so a new block costs the same however many
@@ -294,6 +294,31 @@ still completes. The rules:
   receipt. Admission does no network I/O. The normal sync worker fetches the
   queued parents through the existing public/private route policy, so no
   address-query or Tor gate is bypassed.
+
+#### Discovery under Private queries
+
+`refreshBonsaiAccount` asks the transparent PIR service instead of the public
+index whenever the wallet's live or durable transparent policy is private
+(`transparent_ledger/pq.rs`, over the SDK's
+`sync_pq_transparent_account_private`). It never falls back to the index, which
+would learn every PQ address.
+
+- Dart starts it, not the sync hook: after each completed sync, on an account
+  switch and in Receive. Completion doesn't wait for it. Each new block makes
+  the PQ balance incomplete until the active account's discovery reaches it,
+  and Home keeps showing the last complete total meanwhile.
+- Progress is durable in one store per account and server generation
+  (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. Account
+  deletion, a reset and turning Private queries off remove it.
+- One call runs for at most 55 s. A service that is still behind the wallet, or
+  has more to return, ends it with "still catching up". Receive then keeps
+  loading and asks again (`BonsaiReceiveAddressNotifier.maxPendingRetries`).
+- An unreachable or incompatible service (a v12 server has no PQ data) is asked
+  three times, then Receive offers another try and the server list.
+- PQ payments stay off. The SDK broadcasts one only in public mode, so
+  `refusePostQuantumPaymentProvider` refuses it before it is prepared, and the
+  vault explains that. A payment signed earlier waits until Private queries is
+  off.
 
 ## When a balance can still change
 
@@ -445,8 +470,8 @@ and the queue is clear, even when the server is only one block behind.
   after each wait and before asking for signer credentials. It runs inside
   `quantumSafeOperationLifecycleProvider`, which account deletion and reset
   drain. Discovery doesn't start a sync; its caller re-reads balances after.
-  The account-switch trigger skips it while Private queries are on
-  (`_canDiscoverQuantumSafeAt`), as Rust's sync hook does.
+  While Private queries are on it asks the PIR service, and each completed
+  sync starts it too, because Rust's sync hook doesn't run then.
 - PQ balances stay out of the ordinary totals (`quantumSafeTotal` and
   `quantumSafeSpendable` on `WalletBalance`).
   `SyncState.hasQuantumSafeBalanceData` means a complete live PQ read at the
@@ -465,7 +490,8 @@ and the queue is clear, even when the server is only one block behind.
   (`requiresQuantumSafeReadiness`). Scan wait and discovery times are logged
   separately. A known tip race (`isQuantumSafeTipRace`) catches up to the tip
   and tries again, three attempts in all; other errors propagate. Receive
-  address preparation uses the same retry. A signed payment's broadcast check
+  address preparation uses the same retry. Under Private queries it doesn't
+  wait for the sync's private follow-up, only for the scan (`allowFollowup`). A signed payment's broadcast check
   waits up to 60 s for sync to index a block that landed during it
   (`BROADCAST_CHECK_WAIT`); the SDK's stored transaction bytes are the only
   bytes broadcast. Ordinary non-PQ sends keep their existing readiness rules.

@@ -2,6 +2,7 @@
 //! here for PQ receivers.
 //! Quotes have no durable effects; reviewed requests reserve both consensus input namespaces.
 use super::*;
+use crate::wallet::sync_engine::transparent_ledger::pq as private_discovery;
 use crate::wallet::{
     db::{open_wallet_raw_conn_with_timeout, READ_DB_BUSY_TIMEOUT},
     failure::{FailureCode, SignerLimit, WalletFailure},
@@ -605,7 +606,8 @@ pub(crate) fn should_route(
 
 /// Runs Quantum-Safe discovery for account `uuid` over `client`, connected to
 /// `url`, then retries its pending payments. Returns false when discovery needs
-/// new keys that only `seed` can provision. Only discovery can fail it: see
+/// new keys that only `seed` can provision. Under Private queries discovery asks the
+/// transparent PIR service instead and pays nothing. Only discovery can fail it: see
 /// [`rebroadcast_account`].
 pub(crate) async fn refresh(
     path: &str,
@@ -681,6 +683,10 @@ async fn rebroadcast_account(
     let retried = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         let id = keys::parse_account_uuid(uuid)?;
         let mut db = open_wallet_db_for_read(path, bonsai_network())?;
+        // The SDK broadcasts a PQ payment only in public mode.
+        if private_discovery::required(&db, path, bonsai_network())? {
+            return Ok(());
+        }
         rebroadcast_pending(path, client, url, &mut db, id).await
     })
     .await
@@ -698,6 +704,10 @@ enum KeySource {
     Ledger(String),
 }
 
+/// How long one private discovery may take. It ends just before
+/// [`within_refresh_limit`] would drop it, to say how far it got.
+const PRIVATE_REFRESH_LIMIT: std::time::Duration = std::time::Duration::from_secs(55);
+
 /// Discovers `uuid`'s Bonsai receipts, provisioning keys from `source`. Without a
 /// source, provisions from stored hardware keys, then returns the key range discovery
 /// stopped at for another signer to provide.
@@ -713,15 +723,32 @@ async fn refresh_inner(
     let mut db = open_wallet_db_for_read(path, bonsai_network())?;
     account(&db, id)?;
     recover_unsigned(path, &mut db, id)?;
+    let private = private_discovery::required(&db, path, bonsai_network())?;
+    let mut until = std::time::Instant::now() + PRIVATE_REFRESH_LIMIT;
     // Network calls never hold Vizor's process-wide wallet write lock.
     loop {
         proposal_locks::require_active_session()?;
-        match db
-            .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
-            .await
-            .map_err(error)?
-        {
-            BonsaiSync::Complete(_) => {
+        // Never the index under a private policy: it would learn every PQ address.
+        let missing = if private {
+            match private_discovery::discover(&mut db, path, bonsai_network(), id, until)
+                .await
+                .map_err(error)?
+            {
+                private_discovery::Found::Complete => None,
+                private_discovery::Found::Provision(range) => Some(range),
+            }
+        } else {
+            match db
+                .sync_pq_transparent_account(client, id, crate::wallet::confirmations_policy())
+                .await
+                .map_err(error)?
+            {
+                BonsaiSync::Complete(_) => None,
+                BonsaiSync::Provision(range) => Some(range),
+            }
+        };
+        match missing {
+            None => {
                 // Reconcile only after the SDK has completed receipt discovery.
                 // Later discovery keys never replace the external receiver.
                 if let Err(e) = keys::receive_bonsai_address(path, bonsai_network(), uuid, None) {
@@ -730,7 +757,7 @@ async fn refresh_inner(
                 legacy_recovery::enqueue(path, &mut db, id)?;
                 return Ok(None);
             }
-            BonsaiSync::Provision(range) => {
+            Some(range) => {
                 let seed = match source.as_ref() {
                     Some(KeySource::Seed(seed)) => seed,
                     #[cfg(feature = "bonsai-hardware")]
@@ -740,6 +767,8 @@ async fn refresh_inner(
                         })?
                         .then_some(())
                         .ok_or("Not a Ledger account")?;
+                        // The review on the device doesn't count against the service.
+                        until = std::time::Instant::now() + PRIVATE_REFRESH_LIMIT;
                         continue;
                     }
                     None => {

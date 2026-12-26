@@ -56,7 +56,7 @@ use zakura_pir_client::transparent::{
 use zcash_client_backend::data_api::{transparent_ledger::TransparentAddressWatchSet, WalletRead};
 use zcash_client_sqlite::AccountUuid;
 
-use super::{history, Publication};
+use super::{history, pq_store, Publication};
 use super::{RecoverySource, SourceError, SourceRequest, SyncError};
 #[cfg(doc)]
 use crate::wallet::bounded_runtime::CANCEL_GRACE;
@@ -606,27 +606,39 @@ pub(crate) fn companion_dir(db_path: &str) -> CompanionDir {
 /// deletion runs with sync paused, so a wait that times out is a failure, and
 /// the companion is left for [`remove_orphan_companions`] at the next sync
 /// start.
+///
+/// The account's post-quantum store goes with them, whether or not a companion
+/// was in use.
 pub(crate) fn remove_companions(db_path: &str, account_uuid: &str) -> Result<(), String> {
-    remove_account_companions(db_path, account_uuid, REMOVE_WAIT)
+    let account = uuid::Uuid::try_parse(account_uuid)
+        .map_err(|error| format!("Invalid account UUID: {error}"))?;
+    let stores = pq_store::remove_account(db_path, &account.to_string())
+        .map_err(|error| format!("Failed to remove a post-quantum PIR store: {error}"));
+    remove_account_companions(db_path, account_uuid, REMOVE_WAIT).and(stores)
 }
 
-/// Deletes the companions of accounts the wallet at `db_path` no longer has,
-/// so a removal that failed after an account was deleted converges at the
-/// next sync start whether or not private queries are still on.
+/// Deletes the companions and post-quantum stores of accounts the wallet at
+/// `db_path` no longer has, so a removal that failed after an account was
+/// deleted converges at the next sync start whether or not private queries are
+/// still on.
 ///
 /// A companion in use is left for a later sweep, and an unreadable account
 /// list deletes nothing; see [`CompanionDir::retain`].
 pub(crate) fn remove_orphan_companions(db_path: &str) -> Result<(), String> {
+    let accounts = || {
+        crate::wallet::keys::list_account_uuids_from_db(db_path)
+            .map_err(io::Error::other)?
+            .iter()
+            .map(|account| uuid::Uuid::try_parse(account).map(|uuid| uuid.to_string()))
+            .collect::<Result<_, _>>()
+            .map_err(io::Error::other)
+    };
+    let stores = pq_store::retain(db_path, accounts)
+        .map_err(|error| format!("Failed to remove orphan post-quantum PIR stores: {error}"));
     companion_dir(db_path)
-        .retain(|| {
-            crate::wallet::keys::list_account_uuids_from_db(db_path)
-                .map_err(io::Error::other)?
-                .iter()
-                .map(|account| uuid::Uuid::try_parse(account).map(|uuid| uuid.to_string()))
-                .collect::<Result<_, _>>()
-                .map_err(io::Error::other)
-        })
+        .retain(accounts)
         .map_err(|error| format!("Failed to remove orphan transparent PIR companions: {error}"))
+        .and(stores)
 }
 
 /// [`remove_companions`], waiting at most `wait` for each companion's lock.

@@ -1,0 +1,335 @@
+//! Private post-quantum discovery against wallet-pir's shard server in
+//! process, through the entry points Receive uses.
+
+use secrecy::ExposeSecret;
+use zakura_pir_client::transparent::testing::events::{ReceiveEvent, SpendEvent, TransparentEvent};
+use zakura_pir_client::transparent::testing::filter::{LookupKey, PQ_LOOKUP_KEY_FORMAT_V0};
+use zakura_pq_keys::{PqKeyIndex, PqKeyPolicy, PqSigner as _, SeedPqSigner};
+use zcash_client_backend::pq_transparent::PqTransparentReceiver;
+
+use super::super::pir::test_transport;
+use super::super::pq::{discover, required, Found, Stop};
+use super::super::pq_store;
+use super::pir::assert_private;
+use super::shard_service::{noise, tagged, ShardService, ShardSpec};
+use super::*;
+use crate::wallet::network::in_pq_network;
+use crate::wallet::sync::bonsai::{self, refresh_at};
+use crate::wallet::sync_engine::enhancement::RequestObserver;
+use crate::wallet::sync_engine::test_lwd::CapturingLwd;
+
+const MAIN: WalletNetwork = WalletNetwork::Main;
+const NU8: u32 = 3_685_000;
+const BIRTHDAY: u32 = NU8 + 10;
+const TOP: u32 = NU8 + 60;
+const VALUE: u64 = 75_000;
+
+/// A mainnet software wallet with private queries on, scanned through [`TOP`].
+struct PqWallet {
+    _dir: tempfile::TempDir,
+    _mode: test_mode::ModeOverride,
+    path: String,
+    uuid: String,
+    account: AccountUuid,
+    seed: SecretVec<u8>,
+    /// The commitment of the key at index 0: what no request may carry.
+    commitment: [u8; 32],
+}
+
+impl PqWallet {
+    fn new() -> Self {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wallet.db").to_str().unwrap().to_owned();
+        let mode = test_mode::set(&path, TransparentLedgerMode::PrivateRequired);
+        let seed = keys::mnemonic_to_seed(&keys::generate_mnemonic()).unwrap();
+        let (uuid, _) =
+            keys::init_db_and_create_account(&path, MAIN, &seed, Some(BIRTHDAY.into()), "pq")
+                .unwrap();
+        scan(&path, BIRTHDAY, BIRTHDAY, TOP, 0);
+        let mut signer = SeedPqSigner::new(&seed, &MAIN, NU8.into()).unwrap();
+        let key = signer
+            .keygen_public(
+                zip32::AccountId::ZERO,
+                PqKeyPolicy::first_slice(),
+                PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+            )
+            .unwrap()
+            .remove(0);
+        let receiver = PqTransparentReceiver::from_provisioned_key(&MAIN, &key, NU8.into());
+        Self {
+            _dir: dir,
+            _mode: mode,
+            account: keys::parse_account_uuid(&uuid).unwrap(),
+            commitment: *receiver.unwrap().commitment(),
+            path,
+            uuid,
+            seed,
+        }
+    }
+
+    fn key(&self) -> LookupKey {
+        LookupKey::pq(PQ_LOOKUP_KEY_FORMAT_V0, 0x01, self.commitment)
+    }
+
+    fn receive(&self, height: u32, tag: u64) -> (LookupKey, TransparentEvent) {
+        let event = TransparentEvent::Receive(ReceiveEvent {
+            metadata: None,
+            pq: true,
+            height,
+            txid: tagged(tag),
+            transaction_index: 1,
+            output_index: 0,
+            value: VALUE,
+            coinbase: false,
+        });
+        (self.key(), event)
+    }
+
+    fn spend(&self, height: u32, tag: u64, spent: u64) -> (LookupKey, TransparentEvent) {
+        let event = TransparentEvent::Spend(SpendEvent {
+            metadata: None,
+            pq: true,
+            height,
+            spending_txid: tagged(tag),
+            transaction_index: 1,
+            input_index: 0,
+            spent_txid: tagged(spent),
+            spent_output_index: 0,
+        });
+        (self.key(), event)
+    }
+
+    /// Discovery as Receive runs it, with the seed once it is asked for.
+    async fn refresh(&self, lwd: &CapturingLwd) -> Result<(), String> {
+        in_pq_network(MAIN, async {
+            if !refresh_at(&self.path, &lwd.url, &self.uuid, None).await? {
+                let seed = SecretVec::new(self.seed.expose_secret().clone());
+                assert!(refresh_at(&self.path, &lwd.url, &self.uuid, Some(seed)).await?);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    fn open(&self) -> WalletDatabase {
+        open_wallet_db_with_timeout(&self.path, MAIN, SYNC_DB_BUSY_TIMEOUT).unwrap()
+    }
+
+    /// Provisions key 0, so that [`Self::discover`] needs no signer.
+    fn provision(&self) {
+        let mut signer = SeedPqSigner::new(&self.seed, &MAIN, NU8.into()).unwrap();
+        self.open()
+            .provision_pq_transparent_keys(
+                self.account,
+                &mut signer,
+                PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+            )
+            .unwrap();
+    }
+
+    async fn discover(&self, limit: Duration) -> Result<Found, Stop> {
+        let until = Instant::now() + limit;
+        discover(&mut self.open(), &self.path, MAIN, self.account, until).await
+    }
+
+    fn address(&self) -> Option<String> {
+        keys::cached_bonsai_receive_address(&self.path, MAIN, &self.uuid).unwrap()
+    }
+
+    /// Total and spendable, once a complete read stands at the wallet's tip.
+    fn balance(&self) -> Option<(u64, u64)> {
+        let _network = crate::wallet::network::enter_pq_network(MAIN);
+        bonsai::balance_with_pending(&self.path, &self.uuid, &mut Default::default()).unwrap()
+    }
+}
+
+/// One shard from NU8 through `end`, with other wallets' events in it.
+fn service(end: u32, mut events: Vec<(LookupKey, TransparentEvent)>) -> ShardService {
+    events.extend(noise(NU8.into(), end.into(), 7));
+    ShardService::publish(&[ShardSpec::first(NU8.into(), end.into(), false, events)])
+}
+
+fn queries(requests: &[crate::wallet::sync_engine::enhancement::ObservedRequest]) -> usize {
+    requests
+        .iter()
+        .filter(|r| r.method == http::Method::POST)
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_queries_load_the_address_and_balance_without_naming_the_address() {
+    let wallet = PqWallet::new();
+    let service = service(
+        TOP,
+        vec![
+            wallet.receive(NU8 + 20, 1),
+            wallet.receive(NU8 + 25, 2),
+            wallet.spend(NU8 + 30, 3, 1),
+        ],
+    );
+    let observer = service.observer();
+    let _seam = test_transport::set(&wallet.path, observer.clone());
+    let lwd = CapturingLwd::start_at_tip(TOP.into(), chain_hash(TOP, 0).0).await;
+    assert_eq!(wallet.address(), None);
+
+    // The preference is on, but nothing raised the wallet's policy yet.
+    assert_eq!(
+        applied(&wallet.path, MAIN).mode,
+        TransparentLedgerMode::Public
+    );
+    wallet.refresh(&lwd).await.unwrap();
+    assert_eq!(
+        applied(&wallet.path, MAIN).mode,
+        TransparentLedgerMode::PrivateRequired
+    );
+
+    assert!(wallet.address().unwrap().starts_with("tu1"));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+    let rows = {
+        let _network = crate::wallet::network::enter_pq_network(MAIN);
+        bonsai::history::rows(&wallet.path, &wallet.uuid).unwrap()
+    };
+    assert_eq!(rows.len(), 3);
+
+    // The service saw only its own routes, and lightwalletd no request at all.
+    let first = observer.requests();
+    assert!(queries(&first) > 0);
+    assert_private(&first, &[wallet.commitment.to_vec()]);
+    assert_eq!(lwd.requests(), Vec::<String>::new());
+
+    // At the same tip a second discovery sends no private query again.
+    wallet.refresh(&lwd).await.unwrap();
+    assert_eq!(queries(&observer.requests()), queries(&first));
+
+    // Deleting the account's private data removes its store.
+    let store = pq_store::prepare(&wallet.path, &wallet.uuid, super::super::pir::TEST_ORIGIN);
+    assert!(store.as_ref().unwrap().exists());
+    super::super::pir::remove_companions(&wallet.path, &wallet.uuid).unwrap();
+    assert!(!store.unwrap().exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lagging_service_keeps_discovery_pending_and_is_resumed() {
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let behind = service(TOP - 5, vec![wallet.receive(NU8 + 20, 1)]);
+    let seam = test_transport::set(&wallet.path, behind.observer());
+    let short = Duration::from_secs(2);
+    assert_eq!(wallet.discover(short).await, Err(Stop::Pending));
+    assert_eq!(wallet.balance(), None);
+    drop(seam);
+
+    let caught_up = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    let _seam = test_transport::set(&wallet.path, caught_up.observer());
+    let long = Duration::from_secs(30);
+    assert_eq!(wallet.discover(long).await, Ok(Found::Complete));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unscanned_tip_is_reported_as_a_tip_race() {
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let _seam = test_transport::set(&wallet.path, RequestObserver::recording());
+    rusqlite::Connection::open(&wallet.path)
+        .unwrap()
+        .execute("DELETE FROM blocks WHERE height=?1", [TOP])
+        .unwrap();
+    let stop = wallet.discover(Duration::from_secs(5)).await.unwrap_err();
+    assert_eq!(stop, Stop::Unscanned);
+    // The text Dart's `isQuantumSafeTipRace` retries on.
+    assert!(stop
+        .to_string()
+        .contains("wallet scan changed during discovery"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_service_is_named_and_the_index_is_never_asked() {
+    let status = |status: u16| {
+        RequestObserver::answering(move |_| {
+            http::Response::builder()
+                .status(status)
+                .body(http_body_util::Full::new(bytes::Bytes::new()))
+                .unwrap()
+        })
+    };
+    let v12 = ShardService::publish_v12(&[ShardSpec::first(
+        NU8.into(),
+        TOP.into(),
+        false,
+        noise(NU8.into(), TOP.into(), 7),
+    )]);
+    for (observer, stop) in [
+        (v12.observer(), Stop::Incompatible),
+        (status(503), Stop::Unavailable),
+        (status(404), Stop::Failed),
+    ] {
+        let wallet = PqWallet::new();
+        wallet.provision();
+        let _seam = test_transport::set(&wallet.path, observer.clone());
+        assert_eq!(wallet.discover(Duration::from_secs(2)).await, Err(stop));
+        assert_private(&observer.requests(), &[wallet.commitment.to_vec()]);
+        assert_eq!((wallet.address(), wallet.balance()), (None, None));
+    }
+
+    // With time left it tries three times, then says so. Public discovery
+    // stays refused.
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let observer = status(503);
+    let _seam = test_transport::set(&wallet.path, observer.clone());
+    let lwd = CapturingLwd::start_at_tip(TOP.into(), chain_hash(TOP, 0).0).await;
+    let error = wallet.refresh(&lwd).await.unwrap_err();
+    assert_eq!(error, Stop::Unavailable.to_string());
+    assert_eq!(observer.requests().len(), 3);
+    assert_eq!(lwd.requests(), Vec::<String>::new());
+
+    let unserved = PqWallet::new();
+    unserved.provision();
+    let _seam = test_transport::set_unserved(&unserved.path, RequestObserver::recording());
+    let limit = Duration::from_secs(1);
+    assert_eq!(unserved.discover(limit).await, Err(Stop::Unavailable));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_past_its_deadline_changes_nothing_and_later_resumes() {
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+    // Every private reply comes after the deadline.
+    let slow = service.observer_with(|request, _, _| {
+        if request.method == http::Method::POST {
+            std::thread::sleep(Duration::from_millis(2_500));
+        }
+    });
+    let seam = test_transport::set(&wallet.path, slow);
+    let stopped = wallet.discover(Duration::from_secs(2)).await;
+    assert_eq!(stopped, Err(Stop::Pending));
+    assert_eq!(wallet.balance(), None);
+    drop(seam);
+
+    let _seam = test_transport::set(&wallet.path, service.observer());
+    let found = wallet.discover(Duration::from_secs(30)).await;
+    assert_eq!(found, Ok(Found::Complete));
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+#[test]
+fn either_policy_keeps_discovery_private() {
+    let wallet = PqWallet::new();
+    // Selected but not yet applied.
+    assert!(required(&wallet.open(), &wallet.path, MAIN).unwrap());
+    wallet
+        .open()
+        .apply_transparent_policy(TransparentLedgerMode::PrivateRequired)
+        .unwrap();
+    // Applied, while turning Private queries off has not finished.
+    let _public = test_mode::set(&wallet.path, TransparentLedgerMode::Public);
+    assert!(required(&wallet.open(), &wallet.path, MAIN).unwrap());
+    wallet
+        .open()
+        .apply_transparent_policy(TransparentLedgerMode::Public)
+        .unwrap();
+    assert!(!required(&wallet.open(), &wallet.path, MAIN).unwrap());
+}

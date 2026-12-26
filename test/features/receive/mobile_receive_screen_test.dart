@@ -1,6 +1,7 @@
 @Tags(['mobile'])
 library;
 
+import 'package:zcash_wallet/src/features/settings/widgets/wallet_pir_server_settings.dart';
 import 'package:zcash_wallet/src/providers/quantum_safe_discovery_provider.dart';
 
 import 'dart:async';
@@ -677,44 +678,50 @@ void main() {
     ('Ledger', _ledgerAccountState),
   ]) {
     testWidgets(
-      'Private queries refusal explains the PQ tab and opens Settings ($label)',
+      'a failed private query server offers a retry and other servers ($label)',
       (tester) async {
+        final notifier = _PrivateServerFailed('account-1');
         await _pumpReceive(
           tester,
           _FakeReceiveAddressService(),
           accountState: accountState,
           extraOverrides: [
             quantumSafeReceiveAvailableProvider.overrideWithValue(true),
-            bonsaiReceiveAddressProvider('account-1').overrideWith(
-              () => _RetryAddress(
-                () => AsyncError(
-                  StateError(
-                    'message: "private retrieval is required, so PQ transparent '
-                    'addresses are not sent to the index"',
-                  ),
-                  StackTrace.current,
-                ),
-              ),
-            ),
+            bonsaiReceiveAddressProvider(
+              'account-1',
+            ).overrideWith(() => notifier),
           ],
         );
         await tester.tap(find.text('Transparent'));
         await _settle(tester);
         expect(
-          find.text(testL10n.receivePostQuantumPrivateQueriesTitle),
+          find.text(testL10n.receivePostQuantumServerFailedTitle),
           findsOneWidget,
         );
         expect(find.text(testL10n.receiveAddressLoadFailed), findsNothing);
         expect(find.text(testL10n.commonRetry), findsNothing);
         expect(find.text(testL10n.commonShowDetails), findsNothing);
-        final settings = find.byKey(
-          const ValueKey('receive_private_queries_settings'),
+        final retry = find.byKey(
+          const ValueKey('receive_private_server_retry'),
         );
-        await tester.ensureVisible(settings);
+        await tester.ensureVisible(retry);
         await _settle(tester);
-        await tester.tap(settings);
+        await tester.tap(retry);
         await _settle(tester);
-        expect(find.text('Settings screen'), findsOneWidget);
+        expect(notifier.retries, 1);
+        final change = find.byKey(
+          const ValueKey('receive_private_server_change'),
+        );
+        await tester.ensureVisible(change);
+        await _settle(tester);
+        await tester.tap(change);
+        await _settle(tester);
+        final servers = find.byType(WalletPirServerSettings);
+        expect(servers, findsOneWidget);
+        // The new server is asked as soon as the list closes.
+        Navigator.of(tester.element(servers)).pop();
+        await _settle(tester);
+        expect(notifier.retries, 2);
       },
     );
   }
@@ -1708,4 +1715,18 @@ Future<void> _openRequestFromSheet(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('receive_request_button')));
   await _settle(tester); // Dismiss the sheet.
   await _settle(tester); // Push the request page.
+}
+
+class _PrivateServerFailed extends BonsaiReceiveAddressNotifier {
+  _PrivateServerFailed(super.accountUuid);
+  var retries = 0;
+
+  @override
+  AsyncValue<String> build() => AsyncError(
+    'private post-quantum discovery failed: server unavailable',
+    StackTrace.current,
+  );
+
+  @override
+  Future<void> retryAddress() async => retries++;
 }

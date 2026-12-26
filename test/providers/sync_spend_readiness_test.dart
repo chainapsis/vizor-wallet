@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/private_retrieval.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/providers/account_provider.dart';
@@ -35,6 +36,11 @@ class _Api extends RustLibApi {
 
   @override
   bool crateApiSyncIsSyncRunning() => running;
+
+  /// Private transparent recovery has nothing scheduled.
+  @override
+  int? crateApiSyncTransparentRecoveryRetryDelayMs({required String dbPath}) =>
+      null;
 
   /// Reports the cancellation generation every call here is submitted under.
   @override
@@ -195,9 +201,12 @@ class _Upgrade extends ChainUpgradeStatusNotifier {
   Future<void> refreshAtTip(BigInt tipHeight) async {}
 }
 
-class _NoPrivateQueries extends EnhancePirNotifier {
+class _PrivateQueries extends EnhancePirNotifier {
+  _PrivateQueries(this.on);
+  final bool on;
+
   @override
-  bool build() => false;
+  bool build() => on;
 }
 
 class _Sync extends SyncNotifier {
@@ -258,6 +267,7 @@ void main() {
 
   Future<({ProviderContainer container, _Sync sync})> setup({
     bool finish = true,
+    bool privateQueries = false,
     SyncState? initial,
   }) async {
     final sync = _Sync(initial);
@@ -268,7 +278,7 @@ void main() {
         accountProvider.overrideWith(_Account.new),
         rpcEndpointFailoverProvider.overrideWith(_Tip.new),
         chainUpgradeStatusProvider.overrideWith(_Upgrade.new),
-        enhancePirProvider.overrideWith(_NoPrivateQueries.new),
+        enhancePirProvider.overrideWith(() => _PrivateQueries(privateQueries)),
         syncProvider.overrideWith(() => sync),
       ],
     );
@@ -292,6 +302,49 @@ void main() {
     }
     return (container: container, sync: sync);
   }
+
+  test('only discovery may start while the private follow-up runs', () async {
+    final (:sync, container: _) = await setup(finish: false);
+    Future<void> wait({required bool allowFollowup}) =>
+        sync.waitForAuthoritativeSpendable(
+          accountUuid: _accountUuid,
+          requireScanComplete: true,
+          allowFollowup: allowFollowup,
+          timeout: const Duration(milliseconds: 250),
+        );
+    // The scan itself is still required.
+    await expectLater(wait(allowFollowup: true), throwsStateError);
+    // Rust keeps the sync's guard until its private follow-up ends.
+    api.syncs.single.add(_complete());
+    await pumpEventQueue();
+    expect(api.running, isTrue);
+    await wait(allowFollowup: true);
+    await expectLater(wait(allowFollowup: false), throwsStateError);
+    unawaited(api.finish(0));
+    await wait(allowFollowup: false);
+  });
+
+  test('Private queries refuse a PQ payment before it is prepared', () async {
+    final (:sync, container: _) = await setup(privateQueries: true);
+    final reads = api.balanceReads;
+    await expectLater(
+      sync.runWithAuthoritativeSpendable(
+        accountUuid: _accountUuid,
+        quantumSafe: true,
+        operation: () async => fail('must not prepare the payment'),
+      ),
+      throwsA(predicate(isPrivateRetrievalRequired)),
+    );
+    expect(api.balanceReads, reads);
+    // Other payments are unaffected.
+    expect(
+      await sync.runWithAuthoritativeSpendable(
+        accountUuid: _accountUuid,
+        operation: () async => 'sent',
+      ),
+      'sent',
+    );
+  });
 
   test(
     'PQ scan readiness waits even without an ordinary cached balance',

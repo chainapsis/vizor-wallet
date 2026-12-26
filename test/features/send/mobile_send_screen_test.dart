@@ -505,6 +505,7 @@ class _ControllableSnapshotSyncNotifier extends SyncNotifier {
     required String accountUuid,
     Duration timeout = const Duration(seconds: 30),
     bool requireScanComplete = false,
+    bool allowFollowup = false,
   }) => _authoritative.future;
 
   void completeSync({BigInt? spendableBalance}) {
@@ -7219,8 +7220,7 @@ Widget _hardwareConsolidationApp({
   bool confirmFirst = false,
   bool changeDuringReservation = false,
   required List<(int?, int)> proposals,
-  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs)
-  broadcast,
+  required Future<SendBroadcastOutcome> Function(LedgerBroadcastArgs) broadcast,
 }) => _sendFlowRouterApp(
   syncNotifier: () => syncNotifier ?? _FakeSyncNotifier(),
   initialLocation: '/send/review',

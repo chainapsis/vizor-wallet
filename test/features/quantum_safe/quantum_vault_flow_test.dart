@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zcash_wallet/src/features/quantum_safe/private_retrieval.dart';
+import 'package:zcash_wallet/src/providers/enhance_pir_provider.dart';
 import 'package:zcash_wallet/src/app_bootstrap.dart';
 import 'package:zcash_wallet/src/core/config/bonsai_regtest.dart';
 import 'package:zcash_wallet/src/core/config/rpc_endpoint_config.dart';
@@ -140,28 +142,47 @@ SyncState balance(String account) => SyncState(
 );
 
 void main() {
-  testWidgets('Deposit lets a hardware wallet supply missing vault keys', (
-    tester,
-  ) async {
-    // Max and Continue are user actions, so a Ledger may refill keys over
-    // USB rather than only reading the ones already stored.
-    final service = _PreparingService();
-    late WidgetRef widgetRef;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [receiveAddressServiceProvider.overrideWithValue(service)],
-        child: Consumer(
-          builder: (_, ref, _) {
-            widgetRef = ref;
-            return const SizedBox();
-          },
+  for (final privateQueries in [false, true]) {
+    testWidgets('Deposit lets a hardware wallet supply missing vault keys '
+        '(Private queries $privateQueries)', (tester) async {
+      // Max and Continue are user actions, so a Ledger may refill keys over
+      // USB rather than only reading the ones already stored.
+      final service = _PreparingService();
+      late WidgetRef widgetRef;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            receiveAddressServiceProvider.overrideWithValue(service),
+            enhancePirProvider.overrideWith(
+              () => _PrivateQueries(privateQueries),
+            ),
+          ],
+          child: Consumer(
+            builder: (_, ref, _) {
+              widgetRef = ref;
+              return const SizedBox();
+            },
+          ),
         ),
-      ),
-    );
-    final loader = widgetRef.read(quantumVaultReceiverLoaderProvider);
-    expect(await loader(widgetRef, 'a', prepareForSend: true), 'u1vault');
-    expect(service.policies, [HardwareKeyPolicy.userInitiated]);
-  });
+      );
+      final deposit = widgetRef.read(quantumVaultReceiverLoaderProvider)(
+        widgetRef,
+        'a',
+        prepareForSend: true,
+      );
+      if (privateQueries) {
+        // The deposit can't be broadcast, so no device is asked for keys.
+        await expectLater(
+          deposit,
+          throwsA(predicate(isPrivateRetrievalRequired)),
+        );
+        expect(service.policies, isEmpty);
+      } else {
+        expect(await deposit, 'u1vault');
+        expect(service.policies, [HardwareKeyPolicy.userInitiated]);
+      }
+    });
+  }
 
   late _Api api;
   setUpAll(() async {
@@ -875,4 +896,12 @@ void main() {
       reason: 'Existing Shielded display UX should carry into Vault Move in.',
     );
   });
+}
+
+class _PrivateQueries extends EnhancePirNotifier {
+  _PrivateQueries(this.on);
+  final bool on;
+
+  @override
+  bool build() => on;
 }
