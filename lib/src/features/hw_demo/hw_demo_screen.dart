@@ -552,7 +552,7 @@ class _PhonePanel extends StatelessWidget {
       ),
       (
         'Key switch',
-        'Moves all $many old notes, and $manyOrchard from the closed Orchard pool, to this device\'s new address. Device proves once that it holds sk. $walletName proves one JoinSplit per ten notes and one Orchard spend per eight.',
+        'Moves all $many old notes, and $manyOrchard from the closed Orchard pool, to this device\'s new address. Device proves once that it holds sk. $walletName proves one JoinSplit per ten notes and one Orchard spend per ten.',
         'key_switch',
         '$walletName is building the key switch',
         paired && !switched && oldLeft,

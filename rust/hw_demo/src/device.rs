@@ -682,7 +682,7 @@ mod tests {
     fn orchard_sample(profile: &Profile) -> (Transaction, Draft, OrchardNotes) {
         let (mut tx, mut draft) = sample(profile, KEY_SWITCH_INPUTS, payload_hashes());
         let mut salts = 21..;
-        let notes = [60_000, 30_000, 0, 0, 0, 0, 0, 0].map(|value| {
+        let notes = [60_000, 30_000, 0, 0, 0, 0, 0, 0, 0, 0].map(|value| {
             let salt = salts.next().unwrap();
             note(&profile.old, value, salt, NoteVersion::V2)
         });
@@ -734,23 +734,23 @@ mod tests {
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "9eb8dc19ed08efbbb3bf82767e51ca897c745c76ca0b6e504e9238a9945d703e",
+                "949893d98117c5a191b576d38dc1a603a93fdff8b351ad70118c48b6df57aa40",
                 "b87a7cd474c0ec4d34220c2ea52dbda0a65b687d136192d89e8fbabe4cd14f26",
             ),
             (
                 of_size(5),
-                "248012bfdd053da397870c25b32d1a5592de28fff30958406bbf703971ac80e4",
+                "c2636891fe718ceb02988ffe431a0bf9ccd1ff638c5725ba73faf435b83aba76",
                 "acfa3e75531e734fa1681da281f685998c766b3d1b4808dd32b3c8828af16f4c",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "4799f8e325fc6e5290cbd461d9184b7a983839ad4f9537e1e060cc32feab419e",
+                "458f5623bcda42b9680b801c2bdff0a976e66df8c90559d076fbaaa8dcad21e6",
                 "bc6bcb15d6bf7feaf45b255c831e0e7f3365ba89ad7514bc930759b7943773ac",
             ),
             (
                 with_orchard,
-                "10fdc6924ff0ccc652d0fafcad65a9c1ad18206c1b150473923014f46bbcfcb4",
-                "9e91dfa274b8dbb2904b178447a14a1b70f3659e7f78a26ef675c60d772b7953",
+                "bac12b9763a1658be339d722d9aeade22fd57746c1ecb1103ce3239556e94eb3",
+                "a13cd20650df6460ccb8ac697086eaf5a7fe7db27668bee247f3bfc2dce2b233",
             ),
         ] {
             profile.check(&request).unwrap();

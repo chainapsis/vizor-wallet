@@ -859,7 +859,7 @@ impl Demo {
                 )
             });
             let facts = facts.collect();
-            let text = "Proved that it spends the Orchard notes, eight to a proof";
+            let text = "Proved that it spends the Orchard notes, ten to a proof";
             self.note(step, actor, text, "ok", facts);
         }
         let statement = match proven.tx.kind {
@@ -1286,14 +1286,14 @@ mod tests {
         assert_eq!(phone::total(&prepared.inputs), (2..=21).sum::<u64>() * FEE);
     }
 
-    /// Nine old Orchard notes and no Ironwood ones take two proofs and one JoinSplit of
-    /// zero-value inputs, which the node accepts and still relays.
+    /// Eleven old Orchard notes and no Ironwood ones take two proofs, the first with ten of
+    /// them, and one JoinSplit of zero-value inputs, which the node accepts and still relays.
     #[test]
     fn a_wallet_with_only_orchard_notes_switches() {
         let mut wallet = Phone::default();
         wallet.accept_export(&alice().profile().encode()).unwrap();
         let address = wallet.old_address().unwrap();
-        let old: Vec<_> = (1..=9)
+        let old: Vec<_> = (1..=11)
             .map(|value| new_note(address, value * ZATOSHIS, NoteVersion::V2).unwrap())
             .collect();
         let mut chain = Chain::default();
@@ -1301,10 +1301,14 @@ mod tests {
         let other = new_note(bob(), ZATOSHIS, NoteVersion::V3).unwrap();
         chain.mint("Someone's note", &[other]);
         wallet.scan(&chain);
-        assert_eq!(wallet.balance(), 45 * ZATOSHIS);
+        assert_eq!(wallet.balance(), 66 * ZATOSHIS);
 
         let prepared = wallet.key_switch(&chain).unwrap();
-        assert_eq!(prepared.tx.orchard.as_ref().unwrap().spends.len(), 2);
+        let spent = prepared.orchard.iter().map(|proof| {
+            let notes = proof.notes().into_iter();
+            notes.filter(|note| note.value().inner() > 0).count()
+        });
+        assert_eq!(spent.collect::<Vec<_>>(), [10, 1]);
         assert_eq!(prepared.tx.joinsplits.len(), 1);
         let answer = alice().answer(&prepared.request(), circuits()).unwrap();
         let response = Response::decode(&answer.response).unwrap();
@@ -1315,7 +1319,7 @@ mod tests {
             .expect("a valid key switch");
         wallet.scan(&chain);
         assert_eq!(wallet.old_balance(), 0);
-        assert_eq!(wallet.balance(), 45 * ZATOSHIS - FEE);
+        assert_eq!(wallet.balance(), 66 * ZATOSHIS - FEE);
 
         // Its nullifiers are on the chain now.
         let again = chain.submit("Again", tx, circuits()).unwrap_err();

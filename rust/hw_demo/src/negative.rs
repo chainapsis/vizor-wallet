@@ -5,7 +5,10 @@
 use std::time::Instant;
 
 use orchard::{
-    circuit::{BonsaiAuthorization, KeyCommitment, KeyCommitmentExtra, KeySwitchAuthProof},
+    circuit::{
+        ironwood_joinsplit::BonsaiAuthorization, KeyCommitment, KeyCommitmentExtra,
+        KeySwitchAuthProof,
+    },
     hardware_wallet::DeviceSecrets,
     keys::{FullViewingKey, SpendingKey},
     note::Nullifier,

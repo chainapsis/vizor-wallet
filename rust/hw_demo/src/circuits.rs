@@ -10,9 +10,11 @@ use std::{
 
 use orchard::{
     circuit::{
-        BonsaiAuthorization, JoinSplitInstance, JoinSplitKey, JoinSplitWitness, KeyCommitment,
-        KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey, OrchardRecoveryInstance,
-        OrchardRecoveryKey, OrchardRecoveryWitness, RecoveryAnchor,
+        ironwood_joinsplit::{
+            BonsaiAuthorization, BonsaiJoinSplitKey, JoinSplitInstance, JoinSplitWitness,
+        },
+        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey,
+        OrchardRecoveryInstance, OrchardRecoveryKey, OrchardRecoveryWitness, RecoveryAnchor,
     },
     hardware_wallet::{
         KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
@@ -191,13 +193,13 @@ impl Circuits {
         match witness {
             Witness::Two(witness) => self.timed(
                 &self.millis[1],
-                JoinSplitKey::new,
-                |key: &JoinSplitKey<2>| key.prove(authorization, witness, sighash),
+                BonsaiJoinSplitKey::new,
+                |key: &BonsaiJoinSplitKey<2>| key.prove(authorization, witness, sighash),
             ),
             Witness::Five(witness) => self.timed(
                 &self.millis[2],
-                JoinSplitKey::new,
-                |key: &JoinSplitKey<5>| key.prove(authorization, witness, sighash),
+                BonsaiJoinSplitKey::new,
+                |key: &BonsaiJoinSplitKey<5>| key.prove(authorization, witness, sighash),
             ),
             Witness::KeySwitch(_) => Err("not a payment".into()),
         }
@@ -242,7 +244,8 @@ impl Circuits {
     }
 
     /// Whether `proof` proves the payment `joinsplit`. A real node's smaller key, a
-    /// `JoinSplitVerifier`, is faster, but building one here would add to the wallet's memory.
+    /// `BonsaiJoinSplitVerifier`, is faster, but building one here would add to the wallet's
+    /// memory.
     pub fn verify_payment(
         &self,
         joinsplit: &JoinSplit,
@@ -254,16 +257,16 @@ impl Circuits {
         let verified = match joinsplit.nullifiers.len() {
             2 => self.with_key(
                 &self.millis[1],
-                JoinSplitKey::new,
-                |key: &JoinSplitKey<2>| {
+                BonsaiJoinSplitKey::new,
+                |key: &BonsaiJoinSplitKey<2>| {
                     instance(joinsplit, anchor, sighash)
                         .is_some_and(|instance| key.verify(&instance, &proof))
                 },
             ),
             5 => self.with_key(
                 &self.millis[2],
-                JoinSplitKey::new,
-                |key: &JoinSplitKey<5>| {
+                BonsaiJoinSplitKey::new,
+                |key: &BonsaiJoinSplitKey<5>| {
                     instance(joinsplit, anchor, sighash)
                         .is_some_and(|instance| key.verify(&instance, &proof))
                 },
@@ -288,7 +291,7 @@ impl Circuits {
                 &self.millis[0],
             ),
             (
-                "Key switch of eight old Orchard notes (every wallet)",
+                "Key switch of ten old Orchard notes (every wallet)",
                 "digest not pinned yet",
                 &self.millis[3],
             ),

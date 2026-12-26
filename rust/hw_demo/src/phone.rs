@@ -4,8 +4,9 @@
 
 use orchard::{
     circuit::{
-        BonsaiAuthorization, JoinSplitWitness, KeyCommitment, KeyCommitmentExtra,
-        KeyCommitmentTrapdoor, OrchardRecoveryWitness, RecoveryAnchor,
+        ironwood_joinsplit::{BonsaiAuthorization, JoinSplitWitness},
+        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, OrchardRecoveryWitness,
+        RecoveryAnchor,
     },
     hardware_wallet::{
         bonsai_viewing_key, TrapdoorSecret, KEY_SWITCH_INPUTS, KEY_SWITCH_ORCHARD_INPUTS,
@@ -461,7 +462,7 @@ impl Phone {
 
     /// Builds a key switch of the notes at old addresses. It moves up to [`KEY_SWITCH_NOTES`]
     /// Ironwood notes to the wallet's new change address, ten to a JoinSplit, and as many old
-    /// Orchard notes, eight to a proof, as [`KEY_SWITCH_PROOFS`] leaves room for.
+    /// Orchard notes, ten to a proof, as [`KEY_SWITCH_PROOFS`] leaves room for.
     pub fn key_switch(&self, chain: &Chain) -> Result<Prepared, String> {
         let mut inputs = self.unspent(true);
         // The first JoinSplit pays the fee, so it takes the largest notes.

@@ -15,7 +15,7 @@ pub const PAYMENT_SIZES: [usize; 2] = [2, 5];
 /// another key switch.
 pub const KEY_SWITCH_NOTES: usize = 2 * KEY_SWITCH_INPUTS;
 /// The most proofs the wallet puts in one key switch: its JoinSplits and the ones that spend
-/// eight old Orchard notes each. Nodes don't relay a transaction over 320,000 bytes, and a
+/// ten old Orchard notes each. Nodes don't relay a transaction over 320,000 bytes, and a
 /// fourth proof passes that.
 pub const KEY_SWITCH_PROOFS: usize = 3;
 
@@ -68,12 +68,12 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Old Orchard notes ZKP",
         real: true,
-        detail: "OrchardRecoveryKey from zakura-core/common's adam/orchard-key-switch branch: a proof that spends up to eight notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
+        detail: "OrchardRecoveryKey from zakura-core/common's adam/orchard-key-switch branch: a proof that spends up to ten notes of the closed Orchard pool with the viewing key, opening the same public C. The key switch's one authorization proof covers it too. Its digest isn't pinned yet, because the spec hasn't settled its tree or its number of inputs.",
     },
     Part {
         name: "Payment JoinSplit ZKP",
         real: true,
-        detail: "JoinSplitKey from zakura-core/common at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
+        detail: "BonsaiJoinSplitKey from zakura-core/common at its pinned digests. Every wallet uses it. It takes a Bonsai signature over SigHash from the key that the spent notes' addresses commit to.",
     },
     Part {
         name: "Hinoki prover and verifier",
