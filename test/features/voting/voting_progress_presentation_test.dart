@@ -80,6 +80,47 @@ Map<VotingVoteKey, VotingSessionProgress> _proving({
 
 void main() {
   group('votingBallotProgress', () {
+    test('live and resumed ballots use the same saved delivery fraction', () {
+      VotingBallotProgress ballot(int delivered, {bool resumed = false}) {
+        final plan = apiRoundPlan(
+          roundId: 'round',
+          pendingRecovery: true,
+          nextSteps: const [],
+          openProposals: Uint32List(0),
+          allDecided: true,
+          shareDelivery: rust_wire.ShareDeliverySummary(
+            status: delivered == 16
+                ? rust_wire.ShareDeliveryStatus.delivered
+                : rust_wire.ShareDeliveryStatus.partiallyReplicated,
+            totalShares: BigInt.from(16),
+            acceptedShares: BigInt.from(16),
+            fullyReplicatedShares: BigInt.from(delivered),
+            confirmedShares: BigInt.zero,
+          ),
+        );
+        return votingBallotProgress(
+          VotingSessionState(
+            roundId: 'round',
+            phase: VotingSessionPhase.submittingShares,
+            roundPlan: plan,
+            voteSubmissionCompletedCount: resumed ? 0 : 1,
+            voteSubmissionTotalCount: resumed ? 0 : 1,
+          ),
+        );
+      }
+
+      expect(ballot(0).fraction, 0.5);
+      final resumed = ballot(8, resumed: true);
+      expect(resumed.stage, VotingBallotStage.delivering);
+      expect(resumed.detail(testL10n), 'Delivering your responses');
+      expect(resumed.fraction, 0.75);
+      expect(ballot(8).fraction, resumed.fraction);
+      expect(ballot(15).stage, VotingBallotStage.delivering);
+      expect(ballot(15).fraction, lessThan(1));
+      expect(ballot(16).stage, VotingBallotStage.complete);
+      expect(ballot(16).fraction, 1);
+    });
+
     test('advances with each proof inside one atomic batch', () {
       // The batch is a single planner step covering every question, so the
       // round tally reports nothing finished for its whole duration. The

@@ -489,6 +489,7 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
             (!submissionJobInFlight && sessionCompleted) ||
             (submissionJobInFlight &&
                 sessionCompleted &&
+                pendingShareDelivery(state) == null &&
                 _hasCompletedCurrentSubmissionProgress(state));
         final phase = job?.status != VotingSubmissionJobStatus.error
             ? _displayPhase(
@@ -527,7 +528,9 @@ class _VotingStatusViewState extends ConsumerState<VotingStatusView> {
         );
         final progress = _progressRatchet.advance(
           step: votingSubmissionProgressStepFor(
-            phase: phase,
+            phase: reportedBallot.stage == VotingBallotStage.delivering
+                ? VotingSessionPhase.submittingShares
+                : phase,
             voteStepComplete:
                 completedSubmission ||
                 reportedBallot.stage == VotingBallotStage.complete,

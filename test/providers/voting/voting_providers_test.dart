@@ -7031,6 +7031,9 @@ void main() {
           apiRoundPlan(
             roundId: kRoundId,
             pendingRecovery: steps.isNotEmpty,
+            deliveryStatus: steps.length == 1
+                ? rust_wire.ShareDeliveryStatus.delivering
+                : null,
             nextSteps: steps,
             openProposals: Uint32List(0),
             allDecided: true,
@@ -7107,6 +7110,17 @@ void main() {
       // The counters describe work in flight, so the assertions are about
       // what the UI saw while the run advanced rather than the snapshot left
       // behind once the round settles.
+      expect(
+        observed.any(
+          (state) =>
+              state.voteSubmissionCompletedCount == 1 &&
+              state.roundPlan?.shareDelivery.status ==
+                  rust_wire.ShareDeliveryStatus.delivering,
+        ),
+        isTrue,
+        reason:
+            'the ring reads the delivery summary from the same refresh as the tally',
+      );
       final counts = observed
           .where((state) => state.voteSubmissionTotalCount == 2)
           .map((state) => state.voteSubmissionCompletedCount)
