@@ -16722,17 +16722,17 @@
   "@votingBallotCasting": {
     "description": "Detail under the casting step while votes are being proved and cast."
   },
-  "votingBallotConfirmed": "All responses confirmed",
+  "votingBallotConfirmed": "Your votes have been confirmed",
   "@votingBallotConfirmed": {
-    "description": "Status on the voted poll page when all encrypted parts of the responses are confirmed on the voting chain."
+    "description": "Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain."
   },
-  "votingBallotDelivered": "Responses delivered. You can close Vizor while confirmation is pending.",
+  "votingBallotDelivered": "Votes delivered. You can close Vizor while confirmation is pending.",
   "@votingBallotDelivered": {
-    "description": "All responses reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
+    "description": "All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
   },
-  "votingBallotReplicating": "Helpers received your responses. Keep Vizor open to finish delivery.",
+  "votingBallotReplicating": "Servers received your votes. Keep Vizor open to finish delivery.",
   "@votingBallotReplicating": {
-    "description": "Helpers acknowledged every response but some still need additional copies."
+    "description": "Servers acknowledged every vote but some still need additional copies."
   },
   "votingBallotDelivering": "Delivering your responses",
   "@votingBallotDelivering": {

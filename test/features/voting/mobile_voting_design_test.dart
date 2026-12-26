@@ -643,7 +643,7 @@ void main() {
   ) async {
     await _pumpMobileFixture(tester, buildMobileVotingVotedCompleteUseCase);
     expect(find.text('Vote locked'), findsOneWidget);
-    expect(find.text('All responses confirmed'), findsOneWidget);
+    expect(find.text('Your votes have been confirmed'), findsOneWidget);
     expect(find.text('Delivering your responses'), findsNothing);
   });
 

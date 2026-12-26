@@ -3022,7 +3022,7 @@ void main() {
         find.text(testL10n.votingBallotDelivered),
         immediateConfirmed ? findsOneWidget : findsNothing,
       );
-      expect(find.text('All responses confirmed'), findsNothing);
+      expect(find.text('Your votes have been confirmed'), findsNothing);
     }
     for (final ended in [
       snapshot(pending: true, status: 'tallying'),
@@ -3034,11 +3034,11 @@ void main() {
         find.text('Voting ended with some responses still unconfirmed'),
         findsOneWidget,
       );
-      expect(find.text('All responses confirmed'), findsNothing);
+      expect(find.text('Your votes have been confirmed'), findsNothing);
     }
     notifier.publish(snapshot(pending: false, status: 'closed'));
     await tester.pumpAndSettle();
-    expect(find.text('All responses confirmed'), findsOneWidget);
+    expect(find.text('Your votes have been confirmed'), findsOneWidget);
     expect(find.text('Vote locked'), findsOneWidget);
   });
 

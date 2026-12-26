@@ -21266,22 +21266,22 @@ abstract class AppLocalizations {
   /// **'Casting votes'**
   String get votingBallotCasting;
 
-  /// Status on the voted poll page when all encrypted parts of the responses are confirmed on the voting chain.
+  /// Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain.
   ///
   /// In en, this message translates to:
-  /// **'All responses confirmed'**
+  /// **'Your votes have been confirmed'**
   String get votingBallotConfirmed;
 
-  /// All responses reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed.
+  /// All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed.
   ///
   /// In en, this message translates to:
-  /// **'Responses delivered. You can close Vizor while confirmation is pending.'**
+  /// **'Votes delivered. You can close Vizor while confirmation is pending.'**
   String get votingBallotDelivered;
 
-  /// Helpers acknowledged every response but some still need additional copies.
+  /// Servers acknowledged every vote but some still need additional copies.
   ///
   /// In en, this message translates to:
-  /// **'Helpers received your responses. Keep Vizor open to finish delivery.'**
+  /// **'Servers received your votes. Keep Vizor open to finish delivery.'**
   String get votingBallotReplicating;
 
   /// Detail under the casting step while vote shares are delivered to the voting servers.

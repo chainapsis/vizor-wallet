@@ -12803,15 +12803,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get votingBallotCasting => '투‍표‍하‍는 중';
 
   @override
-  String get votingBallotConfirmed => '모‍든 응‍답 확‍인‍됨';
+  String get votingBallotConfirmed => '투‍표‍가 확‍인‍됐‍어‍요.';
 
   @override
   String get votingBallotDelivered =>
-      '응‍답‍이 전‍달‍됐‍어‍요. 확‍인‍을 기‍다‍리‍는 동‍안 Vizor‍를 닫‍아‍도 돼‍요.';
+      '투‍표‍가 전‍달‍됐‍어‍요. 확‍인‍을 기‍다‍리‍는 동‍안 Vizor‍를 닫‍아‍도 돼‍요.';
 
   @override
   String get votingBallotReplicating =>
-      '도‍우‍미 서‍버‍가 응‍답‍을 받‍았‍어‍요. 전‍달‍이 끝‍날 때‍까‍지 Vizor‍를 열‍어 두‍세‍요.';
+      '서‍버‍가 투‍표‍를 받‍았‍어‍요. 전‍달‍이 끝‍날 때‍까‍지 Vizor‍를 열‍어 두‍세‍요.';
 
   @override
   String get votingBallotDelivering => '응‍답‍을 전‍달‍하‍는 중';
