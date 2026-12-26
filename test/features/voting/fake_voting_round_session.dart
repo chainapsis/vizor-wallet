@@ -412,6 +412,9 @@ class FakeVotingRoundSession implements VotingRoundSession {
   }
 
   @override
+  void Function() retainDatabase() => () {};
+
+  @override
   void dispose() => isDisposed = true;
 
   @override

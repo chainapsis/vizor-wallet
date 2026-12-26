@@ -271,6 +271,9 @@ abstract interface class VotingRoundSession {
 
   bool get isDisposed;
 
+  /// Return a release callback that owns only the shared database handle.
+  void Function() retainDatabase();
+
   void setOperationEpoch(BigInt operationEpoch);
 
   /// Cancels every step in flight or queued on this session.
@@ -491,6 +494,9 @@ final class _FrbVotingRoundSession implements VotingRoundSession {
     }
     return _inner;
   }
+
+  @override
+  void Function() retainDatabase() => inner.retainDatabase().dispose;
 
   @override
   void setOperationEpoch(BigInt operationEpoch) {
