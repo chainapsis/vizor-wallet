@@ -16722,9 +16722,25 @@
   "@votingBallotCasting": {
     "description": "Detail under the casting step while votes are being proved and cast."
   },
+  "votingBallotConfirmed": "Your votes have been confirmed",
+  "@votingBallotConfirmed": {
+    "description": "Status on the submission receipt and locked ballot when all vote shares are confirmed on the voting chain."
+  },
+  "votingBallotDelivered": "Votes delivered. You can close Vizor while confirmation is pending.",
+  "@votingBallotDelivered": {
+    "description": "All votes reached their delivery targets and the immediate share is confirmed. Other confirmations can arrive while Vizor is closed."
+  },
+  "votingBallotReplicating": "Servers received your votes. Keep Vizor open to finish delivery.",
+  "@votingBallotReplicating": {
+    "description": "Servers acknowledged every vote but some still need additional copies."
+  },
   "votingBallotDelivering": "Delivering your responses",
   "@votingBallotDelivering": {
     "description": "Detail under the casting step while vote shares are delivered to the voting servers."
+  },
+  "votingBallotEndedUnconfirmed": "Voting ended with some responses still unconfirmed",
+  "@votingBallotEndedUnconfirmed": {
+    "description": "Status on the voted poll page when voting has ended and the wallet still lacks confirmation for some responses. This does not mean they failed."
   },
   "votingBallotPreparing": "Preparing your ballot",
   "@votingBallotPreparing": {

@@ -19,6 +19,7 @@ import '../src/features/voting/screens/mobile/mobile_voting_submitted_screen.dar
 import '../src/features/voting/screens/mobile/mobile_voting_submission_progress_screen.dart';
 import '../src/features/voting/screens/mobile/mobile_voting_screens.dart';
 import '../src/features/voting/screens/voting_proposal_detail_screen.dart';
+import '../src/features/voting/voting_response_status.dart';
 import '../src/features/voting/screens/voting_results_screen.dart';
 import '../src/features/voting/screens/voting_status_screen.dart';
 import '../src/features/voting/screens/voting_review_screen.dart';
@@ -122,7 +123,7 @@ Widget buildDesktopVotingVotedUseCase(BuildContext context) {
               votedAt: DateTime(2026, 8, 24),
               proposals: const [_previewSnackProposal],
               choicesByProposalId: const {1: 1},
-              shareStatusNow: _previewVotingShareNow,
+              responseStatus: VotingResponseStatus.delivering,
             ),
           ),
         ],
@@ -257,14 +258,14 @@ Widget _buildMobileVotingConfigPreview(
 }
 
 Widget buildMobileVotingVotedUseCase(BuildContext context) {
-  return _buildMobileVotingVotedUseCase();
+  return _buildMobileVotingVotedUseCase(VotingResponseStatus.delivering);
 }
 
 Widget buildMobileVotingVotedCompleteUseCase(BuildContext context) {
-  return _buildMobileVotingVotedUseCase();
+  return _buildMobileVotingVotedUseCase(VotingResponseStatus.confirmed);
 }
 
-Widget _buildMobileVotingVotedUseCase() {
+Widget _buildMobileVotingVotedUseCase(VotingResponseStatus responseStatus) {
   return MobileVotingScaffold(
     title: 'Voted',
     child: VotingVotedPollContent(
@@ -280,7 +281,7 @@ Widget _buildMobileVotingVotedUseCase() {
       votedAt: DateTime(2026, 8, 24),
       proposals: const [_previewSnackProposal],
       choicesByProposalId: const {1: 1},
-      shareStatusNow: _previewVotingShareNow,
+      responseStatus: responseStatus,
     ),
   );
 }
@@ -860,8 +861,6 @@ final _previewKeystonePresentation = VotingKeystoneStatusPresentation(
 
 Future<void> _previewSignedVotingResponse(List<int> _) async {}
 void _previewNoop() {}
-
-final _previewVotingShareNow = DateTime.utc(2026, 8, 23, 12);
 
 class _VotingPreviewSidebar extends StatelessWidget {
   const _VotingPreviewSidebar();

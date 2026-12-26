@@ -1460,6 +1460,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ShareDeliveryOutcomeView dco_decode_share_delivery_outcome_view(dynamic raw);
 
   @protected
+  ShareDeliveryStatus dco_decode_share_delivery_status(dynamic raw);
+
+  @protected
+  ShareDeliverySummary dco_decode_share_delivery_summary(dynamic raw);
+
+  @protected
   ShareKeyView dco_decode_share_key_view(dynamic raw);
 
   @protected
@@ -3491,6 +3497,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShareDeliveryOutcomeView sse_decode_share_delivery_outcome_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareDeliveryStatus sse_decode_share_delivery_status(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareDeliverySummary sse_decode_share_delivery_summary(
     SseDeserializer deserializer,
   );
 
@@ -5970,6 +5986,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_share_delivery_outcome_view(
     ShareDeliveryOutcomeView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_share_delivery_status(
+    ShareDeliveryStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_share_delivery_summary(
+    ShareDeliverySummary self,
     SseSerializer serializer,
   );
 

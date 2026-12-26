@@ -11,6 +11,7 @@ import 'package:zcash_wallet/src/core/widgets/app_icon.dart';
 import 'package:zcash_wallet/src/features/voting/voting_message.dart';
 import 'package:zcash_wallet/src/features/voting/screens/mobile/mobile_voting_screens.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_proposal_detail_screen.dart';
+import 'package:zcash_wallet/src/features/voting/voting_response_status.dart';
 import 'package:zcash_wallet/src/features/voting/screens/voting_results_screen.dart';
 import 'package:zcash_wallet/src/features/voting/voting_flow_models.dart';
 import 'package:zcash_wallet/src/features/voting/widgets/voting_metadata_widgets.dart';
@@ -633,7 +634,17 @@ void main() {
     expect(find.text('Voted'), findsWidgets);
     expect(find.text('Show description'), findsOneWidget);
     expect(find.text('Vote locked'), findsOneWidget);
+    expect(find.text('Delivering your responses'), findsOneWidget);
     expect(find.text('0.375 ZEC'), findsOneWidget);
+  });
+
+  testWidgets('voted detail shows when all responses are confirmed', (
+    tester,
+  ) async {
+    await _pumpMobileFixture(tester, buildMobileVotingVotedCompleteUseCase);
+    expect(find.text('Vote locked'), findsOneWidget);
+    expect(find.text('Your votes have been confirmed'), findsOneWidget);
+    expect(find.text('Delivering your responses'), findsNothing);
   });
 
   testWidgets('voted detail eagerly lays out its bounded proposal set', (
@@ -656,6 +667,7 @@ void main() {
       (_) => MobileVotingScaffold(
         title: 'Voted',
         child: VotingVotedPollContent(
+          responseStatus: VotingResponseStatus.endedUnconfirmed,
           showDesktopToolbar: false,
           roundTitle: 'Bounded voting round',
           snapshotHeight: 1,
@@ -670,6 +682,14 @@ void main() {
       ),
     );
 
+    final status = find.text(
+      'Voting ended with some responses still unconfirmed',
+    );
+    final style = tester.widget<Text>(status).style!;
+    expect(style.fontSize, AppTypography.bodyMedium.fontSize);
+    final paragraph = tester.renderObject<RenderParagraph>(status);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(paragraph.size.height, greaterThan(style.fontSize! * style.height!));
     expect(find.byType(VotingProposalCard), findsNWidgets(proposals.length));
     final scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
     final initialMaxExtent = scrollable.position.maxScrollExtent;
@@ -1281,6 +1301,7 @@ void main() {
       (_) => MobileVotingScaffold(
         title: 'Voted',
         child: VotingVotedPollContent(
+          responseStatus: VotingResponseStatus.confirmed,
           showDesktopToolbar: false,
           roundTitle: 'Empty voting round',
           snapshotHeight: 1,
@@ -1338,6 +1359,7 @@ void main() {
     Widget voted({required bool privacyModeEnabled}) => MobileVotingScaffold(
       title: 'Voted',
       child: VotingVotedPollContent(
+        responseStatus: VotingResponseStatus.confirmed,
         showDesktopToolbar: false,
         roundTitle: 'Private round',
         snapshotHeight: 1,

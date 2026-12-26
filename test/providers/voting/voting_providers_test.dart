@@ -10858,6 +10858,72 @@ void main() {
     },
   );
 
+  test(
+    'a retry updates delivery before the tracking run ends without a new confirmation',
+    () async {
+      rust_wire.RoundPlanView plan(rust_wire.ShareDeliveryStatus status) =>
+          apiRoundPlan(
+            roundId: kRoundId,
+            pendingRecovery: true,
+            nextSteps: const [],
+            openProposals: Uint32List(0),
+            allDecided: true,
+            completedVoteArtifact: true,
+            hasUnconfirmedShares: true,
+            deliveryStatus: status,
+          );
+
+      final recovery = FakeVotingRecoveryApi(
+        state: recoveryState(),
+        roundPlan: plan(rust_wire.ShareDeliveryStatus.partiallyReplicated),
+      );
+      final rust = FakeVotingRustApi();
+      final container = _sessionContainer(rust: rust, recoveryApi: recovery);
+      addTearDown(container.dispose);
+      const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+      final provider = votingSubmissionSessionProvider(key);
+      rust_wire.ShareDeliveryStatus? duringRun;
+      rust.trackPendingSharesResult = () {
+        recovery.roundPlan = plan(rust_wire.ShareDeliveryStatus.delivered);
+        rust.shareTrackingSessions.single.onTrackingPassConsumed = () {
+          duringRun = container
+              .read(provider)
+              .value
+              ?.roundPlan
+              ?.shareDelivery
+              .status;
+        };
+        return rust_wire.ShareTrackingPassReportView(
+          confirmed: const [],
+          resubmitted: const [
+            rust_wire.ResubmittedShareView(
+              share: rust_wire.ShareKeyView(
+                bundleIndex: 0,
+                proposalId: 7,
+                shareIndex: 0,
+              ),
+              serverUrl: 'https://helper-b.example',
+            ),
+          ],
+          ambiguous: const [],
+          unrecoverable: const [],
+          cancelled: false,
+          nextDelaySeconds: BigInt.from(15),
+          unconfirmedAtEntry: 1,
+        );
+      };
+
+      final initial = await container.read(provider.future);
+      expect(
+        initial.roundPlan?.shareDelivery.status,
+        rust_wire.ShareDeliveryStatus.partiallyReplicated,
+      );
+      await _waitForShareTrackingRuns(rust, 1);
+      await container.read(provider.notifier).shareTrackingRun;
+      expect(duringRun, rust_wire.ShareDeliveryStatus.delivered);
+    },
+  );
+
   test('pending share recovery resubmits helpers missed initially', () async {
     final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final shareNullifier = Uint8List.fromList(List.filled(32, 2));
@@ -13897,6 +13963,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
 ) {
   return rust_wire.RoundPlanView(
     roundId: plan.roundId,
+    shareDelivery: plan.shareDelivery,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,
     blockingShareWork: plan.blockingShareWork,

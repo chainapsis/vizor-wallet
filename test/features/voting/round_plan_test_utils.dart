@@ -123,6 +123,7 @@ rust_wire.RoundPlanView apiRoundPlan({
   bool? blockingRecovery,
   bool blockingShareWork = false,
   bool? hasUnconfirmedShares,
+  rust_wire.ShareDeliveryStatus? deliveryStatus,
   bool hotkeyBound = false,
   bool completedVoteArtifact = false,
   bool? completedForDisplay,
@@ -165,19 +166,39 @@ rust_wire.RoundPlanView apiRoundPlan({
     delegationStatuses: resolvedDelegationStatuses,
   );
 
+  final unconfirmed =
+      hasUnconfirmedShares ??
+      (blockingShareWork ||
+          nextSteps.any(
+            (step) => step.kind == rust_wire.NextStepKind.confirmShare,
+          ));
+  final status =
+      deliveryStatus ??
+      (unconfirmed
+          ? rust_wire.ShareDeliveryStatus.delivering
+          : resolvedCompletedForDisplay
+          ? rust_wire.ShareDeliveryStatus.confirmed
+          : rust_wire.ShareDeliveryStatus.notStarted);
+  final confirmed = status == rust_wire.ShareDeliveryStatus.confirmed;
+  final delivered =
+      confirmed || status == rust_wire.ShareDeliveryStatus.delivered;
+  final accepted =
+      delivered || status == rust_wire.ShareDeliveryStatus.partiallyReplicated;
   return rust_wire.RoundPlanView(
     roundId: roundId,
+    shareDelivery: rust_wire.ShareDeliverySummary(
+      status: status,
+      totalShares: status == rust_wire.ShareDeliveryStatus.notStarted
+          ? BigInt.zero
+          : BigInt.one,
+      acceptedShares: accepted ? BigInt.one : BigInt.zero,
+      fullyReplicatedShares: delivered ? BigInt.one : BigInt.zero,
+      confirmedShares: confirmed ? BigInt.one : BigInt.zero,
+    ),
     pendingRecovery: pendingRecovery,
     blockingRecovery: resolvedBlockingRecovery,
     blockingShareWork: blockingShareWork,
-    // Every `ConfirmShare` step stands for one unconfirmed share, so a plan
-    // that lists any of them still has share tracking to do.
-    hasUnconfirmedShares:
-        hasUnconfirmedShares ??
-        (blockingShareWork ||
-            nextSteps.any(
-              (step) => step.kind == rust_wire.NextStepKind.confirmShare,
-            )),
+    hasUnconfirmedShares: unconfirmed,
     hotkeyBound: hotkeyBound,
     completedVoteArtifact: completedVoteArtifact,
     completedForDisplay: resolvedCompletedForDisplay,
@@ -686,6 +707,9 @@ rust_wire.RoundPlanView withDelegationStatusesFrom(
         : state.unconfirmedShareDelegations.any(
             (share) => !share.confirmed && share.sentToUrls.isEmpty,
           ),
+    deliveryStatus: state.shareDelegations.isEmpty
+        ? plan.shareDelivery.status
+        : null,
     hasUnconfirmedShares: state.shareDelegations.isEmpty
         ? plan.hasUnconfirmedShares
         : state.unconfirmedShareDelegations.any((share) => !share.confirmed),

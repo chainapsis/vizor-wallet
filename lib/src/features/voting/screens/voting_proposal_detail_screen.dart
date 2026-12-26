@@ -34,6 +34,7 @@ import '../voting_flow_models.dart';
 import '../voting_formatters.dart';
 import '../voting_message.dart';
 import '../voting_poll_ordering.dart';
+import '../voting_response_status.dart';
 import '../voting_resume_plan.dart';
 import '../voting_routes.dart';
 import '../widgets/voting_metadata_widgets.dart';
@@ -87,7 +88,6 @@ class _VotingProposalDetailViewState
   bool _votingPowerPreparationInFlight = false;
   String? _votingPowerPreparationKey;
   String? _snapshotBundlePrecomputeKey;
-  Timer? _shareStatusDeadlineTimer;
   ProviderSubscription<AsyncValue<VotingSessionState>>?
   _visibleRoundSubscription;
   VotingSessionKey? _visibleShareRefreshKey;
@@ -117,7 +117,6 @@ class _VotingProposalDetailViewState
       _snapshotBundlePrecomputeKey = null;
       _visibleShareRefreshKey = null;
       _listenForVisibleShareRefresh();
-      _clearShareStatusDeadline();
     }
   }
 
@@ -130,10 +129,10 @@ class _VotingProposalDetailViewState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    _visibleShareRefreshKey = null;
     final session = ref.read(votingSessionProvider(widget.roundId)).value;
     if (session != null) {
-      _maybeRefreshVisibleShareStatus(session);
+      _maybeRefreshVisibleShareStatus(session, force: true);
+      if (session.roundPlan?.hasUnconfirmedShares == true) setState(() {});
       _maybePrecomputeSnapshotBundles(session);
     }
   }
@@ -142,7 +141,6 @@ class _VotingProposalDetailViewState
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _visibleRoundSubscription?.close();
-    _shareStatusDeadlineTimer?.cancel();
     super.dispose();
   }
 
@@ -155,7 +153,10 @@ class _VotingProposalDetailViewState
     );
   }
 
-  void _maybeRefreshVisibleShareStatus(VotingSessionState session) {
+  void _maybeRefreshVisibleShareStatus(
+    VotingSessionState session, {
+    bool force = false,
+  }) {
     final accountUuid = session.accountUuid;
     final round = session.round;
     final hasUnconfirmedShares =
@@ -176,9 +177,28 @@ class _VotingProposalDetailViewState
       roundId: widget.roundId,
       accountUuid: accountUuid,
     );
-    if (_visibleShareRefreshKey == key) return;
+    if (!force && _visibleShareRefreshKey == key) return;
     _visibleShareRefreshKey = key;
     unawaited(_refreshVisibleShareStatus(key));
+  }
+
+  rust_wire.RoundPlanView _watchDeliveryPlan(VotingSessionState session) {
+    final ballot = session.roundPlan!;
+    final key = _visibleShareRefreshKey;
+    if (!ballot.hasUnconfirmedShares ||
+        key == null ||
+        key.roundId != session.roundId ||
+        key.accountUuid != session.accountUuid) {
+      return ballot;
+    }
+    // The submission session publishes retries and confirmations independently
+    // of the saved ballot. Keep showing the ballot while the tracker loads.
+    return ref.watch(
+          votingSubmissionSessionProvider(
+            key,
+          ).select((tracking) => tracking.asData?.value.roundPlan),
+        ) ??
+        ballot;
   }
 
   Future<void> _refreshVisibleShareStatus(VotingSessionKey key) async {
@@ -273,6 +293,11 @@ class _VotingProposalDetailViewState
             votingPowerPreparing: _votingPowerPreparationInFlight,
             privacyModeEnabled: privacyModeEnabled,
             votedAt: completedVote.votedAt,
+            responseStatus: VotingResponseStatus.watch(
+              ref,
+              round,
+              _watchDeliveryPlan(state),
+            ),
             proposals: proposals,
             choicesByProposalId: completedVote.choicesByProposalId,
           );
@@ -386,11 +411,6 @@ class _VotingProposalDetailViewState
       );
     }
     return content;
-  }
-
-  void _clearShareStatusDeadline() {
-    _shareStatusDeadlineTimer?.cancel();
-    _shareStatusDeadlineTimer = null;
   }
 
   Widget _stateView(Widget child) {
@@ -897,6 +917,7 @@ class _ActivePollContentState extends State<VotingActivePollContent> {
 
 class _DesktopVotedPollHeader extends StatelessWidget {
   const _DesktopVotedPollHeader({
+    required this.responseStatus,
     required this.title,
     required this.snapshotHeight,
     required this.description,
@@ -907,6 +928,7 @@ class _DesktopVotedPollHeader extends StatelessWidget {
     required this.votedAt,
   });
 
+  final VotingResponseStatus responseStatus;
   final String title;
   final int snapshotHeight;
   final String description;
@@ -963,6 +985,8 @@ class _DesktopVotedPollHeader extends StatelessWidget {
             _MetaText(context.l10n.votingVoteLocked),
           ],
         ),
+        const SizedBox(height: AppSpacing.xs),
+        _MetaText(responseStatus.label(context.l10n)),
         if (description.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
           VotingExpandableText(
@@ -1590,7 +1614,7 @@ class VotingVotedPollContent extends StatelessWidget {
     required this.votedAt,
     required this.proposals,
     required this.choicesByProposalId,
-    this.shareStatusNow,
+    required this.responseStatus,
   });
 
   final bool showDesktopToolbar;
@@ -1607,8 +1631,7 @@ class VotingVotedPollContent extends StatelessWidget {
   final List<VotingProposalView> proposals;
   final Map<int, int?> choicesByProposalId;
 
-  /// Fixed current time for deterministic vote-share previews.
-  final DateTime? shareStatusNow;
+  final VotingResponseStatus responseStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -1628,6 +1651,7 @@ class VotingVotedPollContent extends StatelessWidget {
                       : AppSpacing.sm,
                 ),
                 child: _DesktopVotedPollHeader(
+                  responseStatus: responseStatus,
                   title: roundTitle,
                   snapshotHeight: snapshotHeight,
                   description: description,
@@ -1693,6 +1717,7 @@ class VotingVotedPollContent extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _VotedPollHeader(
+                  responseStatus: responseStatus,
                   title: roundTitle,
                   snapshotHeight: snapshotHeight,
                   description: description,
@@ -1861,6 +1886,7 @@ class _PendingVoteContent extends StatelessWidget {
 
 class _VotedPollHeader extends StatelessWidget {
   const _VotedPollHeader({
+    required this.responseStatus,
     required this.title,
     required this.snapshotHeight,
     required this.description,
@@ -1871,6 +1897,7 @@ class _VotedPollHeader extends StatelessWidget {
     required this.votedAt,
   });
 
+  final VotingResponseStatus responseStatus;
   final String title;
   final int snapshotHeight;
   final String description;
@@ -1975,6 +2002,13 @@ class _VotedPollHeader extends StatelessWidget {
               _VotedReviewRow(
                 label: context.l10n.activityReceiptStatus,
                 value: context.l10n.votingVoteLocked,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                responseStatus.label(context.l10n),
+                style: AppTypography.bodyMedium.copyWith(
+                  color: colors.text.secondary,
+                ),
               ),
             ],
           ),
