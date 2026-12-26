@@ -986,7 +986,12 @@ class _DesktopVotedPollHeader extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
-        _MetaText(responseStatus.label(context.l10n)),
+        Text(
+          responseStatus.label(context.l10n),
+          style: AppTypography.bodyMediumStrong.copyWith(
+            color: colors.text.primary,
+          ),
+        ),
         if (description.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.xs),
           VotingExpandableText(
@@ -2006,8 +2011,8 @@ class _VotedPollHeader extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 responseStatus.label(context.l10n),
-                style: AppTypography.bodyMedium.copyWith(
-                  color: colors.text.secondary,
+                style: AppTypography.bodyMediumStrong.copyWith(
+                  color: colors.text.primary,
                 ),
               ),
             ],
