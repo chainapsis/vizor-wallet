@@ -5,8 +5,13 @@
 //! starts late can need twice the frames. This one solves all the mixes together, and needs
 //! a few frames more than there are fragments.
 
+use crc::{Crc, CRC_32_ISO_HDLC};
 use minicbor::bytes::ByteSlice;
 use ur::fountain::Part;
+
+/// The most fragments a message may have, since the rows take memory with its square. The
+/// wallet's own scanner has the same limit.
+const MAX_FRAGMENTS: u32 = 4096;
 
 /// The fragments worked out so far.
 #[derive(Default)]
@@ -23,7 +28,7 @@ pub struct Decoder {
 
 impl Decoder {
     /// Takes the CBOR of one frame, and returns the message once the frames determine it.
-    /// Fails on a frame of another message.
+    /// Fails on a frame of another message, and on a message that doesn't match its checksum.
     pub fn receive(&mut self, cbor: &[u8]) -> Result<Option<Vec<u8>>, String> {
         let invalid = |error: minicbor::decode::Error| error.to_string();
         let (sequence, count, length, checksum, data): (u32, u32, u32, u32, &ByteSlice) =
@@ -31,6 +36,7 @@ impl Decoder {
         if sequence == 0
             || length == 0
             || data.is_empty()
+            || count > MAX_FRAGMENTS
             || (length as usize).div_ceil(data.len()) != count as usize
         {
             return Err("its numbers don't add up".into());
@@ -82,6 +88,9 @@ impl Decoder {
             .copied()
             .collect();
         message.truncate(length as usize);
+        if Crc::<u32>::new(&CRC_32_ISO_HDLC).checksum(&message) != checksum {
+            return Err("the reply doesn't match its checksum".into());
+        }
         Ok(Some(message))
     }
 
@@ -132,6 +141,28 @@ mod tests {
             println!("from frame {skip}: read {read} for {fragments} fragments");
             assert!(read <= fragments + if skip == 0 { 0 } else { 50 });
             assert_eq!(decoder.progress(), 100);
+        }
+    }
+
+    /// A misread frame that parses must not end up in the message.
+    #[test]
+    fn refuses_a_message_that_does_not_match_its_checksum() {
+        let message = [7; 1000];
+        let mut decoder = Decoder::default();
+        let mut wrong = frames(&message, 0).next().unwrap();
+        *wrong.last_mut().unwrap() ^= 1;
+        assert_eq!(decoder.receive(&wrong), Ok(None));
+        let result = frames(&message, 1).find_map(|frame| decoder.receive(&frame).transpose());
+        assert!(result.unwrap().is_err());
+    }
+
+    /// A hostile QR must not make the decoder use up the memory.
+    #[test]
+    fn refuses_a_message_of_too_many_fragments() {
+        for (count, accepted) in [(4096, true), (4097, false)] {
+            let mut encoder = ur::Encoder::new(&vec![1; count], 1, "zcash-pczt").unwrap();
+            let frame = ur::decode(&encoder.next_part().unwrap()).unwrap().1;
+            assert_eq!(Decoder::default().receive(&frame).is_ok(), accepted);
         }
     }
 

@@ -191,7 +191,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/wire.rs`: the QR payloads. `HardwareSigner` carries exact bytes in both directions.
 - `src/device.rs`: the device. `Profile` is what it shares at pairing, and checks a request and builds its review without the seed: it parses the unsigned transaction and rebuilds each JoinSplit, its ciphertexts and the SigHash from the full notes. It holds the old viewing key, `s` and the new viewing key it derives from the Bonsai public key. `Device` derives `sk` from the seed and the Bonsai key and `s` from `sk`, and answers only what the profile checked. `VirtualKeystone` wraps them for the in-process flow. The firmware's `zcash_hw_key` crate makes the same checks, and its tests pin this crate's bytes.
 - `src/qr.rs`: `QrKeystone`, the real Keystone over animated QR.
-- `src/fountain.rs`: rebuilds a reply from its frames. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 280 or so of a key switch's reply. With `ur`'s own decoder it can be 430 more.
+- `src/fountain.rs`: rebuilds a reply from its frames and checks it against its checksum, as the wallet's own scanner does. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 280 or so of a key switch's reply. With `ur`'s own decoder it can be 430 more.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
 - `src/chain.rs`: the demo node, with its closed Orchard pool.

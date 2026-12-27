@@ -10,6 +10,7 @@ default = ["std"]
 # Everything but the device core: the phone, the demo chain, the virtual Keystone,
 # the QR signer and the provers. Without it the crate builds for `no_std`.
 std = [
+    "dep:crc",
     "dep:getrandom",
     "dep:minicbor",
     "dep:rand",
@@ -43,6 +44,7 @@ serde_json = { version = "1", optional = true }
 # The QR signer: the same pins as Vizor's own Keystone code.
 ur = { git = "https://github.com/KeystoneHQ/ur-rs", tag = "0.3.3", optional = true }
 minicbor = { version = "0.19", features = ["alloc"], optional = true }
+crc = { version = "3", optional = true }
 
 [dependencies.ur-registry]
 git = "https://github.com/valargroup/keystone-sdk-rust.git"

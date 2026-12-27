@@ -72,8 +72,8 @@ impl QrKeystone {
     }
 
     /// Takes one scanned frame of the device's reply and returns how much of the
-    /// reply has arrived, in percent. A frame that doesn't fit the frames before it
-    /// restarts the reply.
+    /// reply has arrived, in percent. A frame that doesn't fit the frames before it, or
+    /// a reply that doesn't match its checksum, restarts the reply.
     pub fn scan(&mut self, frame: &str) -> Result<u8, String> {
         if self.parts.is_empty() {
             return Err("no request is waiting on the Keystone".into());
