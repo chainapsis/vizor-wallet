@@ -1,4 +1,5 @@
-"""Start an ephemeral NU9 chain, run the real Flutter demo, then restore the recipient."""
+"""Fund a disposable NU9 chain for a manual session or the Flutter recovery test."""
+import argparse
 import json
 import os
 import re
@@ -53,6 +54,10 @@ def wait_until_ready(process, probe):
     raise TimeoutError("Regtest service did not become ready") from last_error
 
 
+class GenesisPending(Exception):
+    """The RPC server started before the node committed block zero."""
+
+
 class Chain:
     def __init__(self):
         self.port = free_port()
@@ -65,8 +70,18 @@ class Chain:
         with HTTP.open(request, timeout=180) as response:
             reply = json.load(response)
         if reply.get("error"):
+            error = reply["error"]
+            if (method == "getblockcount" and error.get("code") == -1
+                    and error.get("message") == "No blocks in state"):
+                raise GenesisPending
             raise RuntimeError(f"{method}: {reply['error']}")
         return reply["result"]
+
+    def ready(self):
+        try:
+            return self.rpc("getblockcount") == 0
+        except GenesisPending:
+            return False
 
     def configure(self, directory):
         faucet = subprocess.check_output([os.environ["RECOVERY_FUNDER"]], text=True, timeout=30).strip()
@@ -109,6 +124,18 @@ def indexed(port, height):
         f"127.0.0.1:{port}", "ztreamer.recovery.Recovery/GetRecoveryTreeState",
     ], check=True, timeout=15, capture_output=True)
     return True
+
+
+def serve(chain, node, indexer, port):
+    print(f"Recovery Regtest ready on 127.0.0.1:{port}. Press Ctrl-C to stop.", flush=True)
+    while node.poll() is None and indexer.poll() is None:
+        if chain.rpc("getrawmempool"):
+            chain.rpc("generate", 1)
+            height = chain.rpc("getblockcount")
+            wait_until_ready(indexer, lambda: indexed(port, height))
+            print(f"Block {height} indexed. Click Refresh in Vizor.", flush=True)
+        time.sleep(1)
+    raise RuntimeError("A recovery Regtest service exited")
 
 
 def run_flutter(chain, indexer, port):
@@ -154,18 +181,27 @@ def run_flutter(chain, indexer, port):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serve", type=int, metavar="PORT",
+                        help="Wait for manual submissions on a loopback Ztreamer port")
+    args = parser.parse_args()
+    if args.serve is not None and not 1 <= args.serve <= 65535:
+        parser.error("Port must be between 1 and 65535")
     chain = Chain()
     with tempfile.TemporaryDirectory(prefix="vizor-recovery-") as temp:
         directory = Path(temp)
         chain.configure(directory)
         with service(directory, os.environ["ZAKURAD"], "--config", "node.toml", "start") as node:
-            wait_until_ready(node, lambda: chain.rpc("getblockcount") == 0)
+            wait_until_ready(node, chain.ready)
             chain.fund()
-            port = free_port()
+            port = args.serve or free_port()
             with service(directory, os.environ["ZTREAMERD"], "--remote-rpc", chain.rpc_url,
                          "--grpc-listen", f"127.0.0.1:{port}", "--metrics-listen", "127.0.0.1:0",
                          "--index-dir", "index") as indexer:
                 wait_until_ready(indexer, lambda: indexed(port, 122))
+                if args.serve:
+                    serve(chain, node, indexer, port)
+                    return
                 run_flutter(chain, indexer, port)
                 if len(chain.mined) != len(POOLS):
                     raise RuntimeError("Expected three mined UI submissions")
@@ -174,4 +210,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("Stopped recovery Regtest.")

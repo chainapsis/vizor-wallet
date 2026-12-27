@@ -8,18 +8,23 @@ for binary in "${ZAKURAD:?set ZAKURAD}" "${ZTREAMERD:?set ZTREAMERD}" "${RECOVER
     exit 1
   fi
 done
-for tool in cargo fvm grpcurl python3; do
+tools=(cargo grpcurl python3)
+if [[ "${1:-}" != --serve ]]; then
+  tools+=(fvm)
+fi
+for tool in "${tools[@]}"; do
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 export CARGO_TARGET_DIR="$PWD/rust/target"
 cargo build --manifest-path rust/Cargo.toml --locked -p recovery_demo --features driver --bin recovery-fixture
 case "${1:-}" in
+  --serve) exec python3 scripts/e2e/software_recovery.py "$@" ;;
   --headless)
     export VIZOR_RECOVERY_HEADLESS=1
     cargo build --manifest-path rust/Cargo.toml --locked -p rust_lib_zcash_wallet --features recovery-demo
     ;;
   "") export VIZOR_RECOVERY_HEADLESS=0 ;;
-  *) echo "usage: $0 [--headless]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--headless | --serve PORT]" >&2; exit 2 ;;
 esac
 unset CARGO_TARGET_DIR
 exec python3 scripts/e2e/software_recovery.py

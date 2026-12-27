@@ -271,6 +271,28 @@ The default runs the packaged macOS app with Xcode. Set
 use `scripts/e2e/flutter-macos-software-recovery.sh --headless` to exercise the
 same Flutter controls and Rust library in the Flutter test engine.
 
+For manual testing, run the following on the machine hosting the chain
+with the same three binary paths. This mode needs no Flutter installation.
+
+```sh
+scripts/e2e/flutter-macos-software-recovery.sh --serve 19667
+```
+
+Wait for "Recovery Regtest ready". If the Mac is separate, forward its
+loopback port 19667 to the server's loopback port 19667 over SSH. Keep the
+node RPC private. From the Vizor checkout on the Mac with Xcode, run
+
+```sh
+VIZOR_RUST_FEATURES=recovery-demo fvm flutter run -d macos \
+  -t lib/hw_demo_main.dart --dart-define=ZCASH_DEFAULT_NETWORK=regtest \
+  --dart-define=VIZOR_RECOVERY_PORT=19667
+```
+
+Choose Recover on any pool and confirm. The server mines when a transaction
+arrives. Once the block is indexed, click Refresh before choosing another
+pool. Keep the app open for all three. Quit the app and stop the server
+with Ctrl-C to discard the chain. Start both again for a fresh session.
+
 The driver mines Sapling and Orchard deposits at 104, two Ironwood rewards at
 110 and 111, and activates recovery at 120. The software wallet trusts the
 loopback Ztreamer endpoint for roots and submits through that same channel.
@@ -278,7 +300,7 @@ The driver alone uses node RPC to fund, mine and read the transactions.
 Each recovery needs a confirmation click. Refresh checks for both recipient
 outputs. If submission is uncertain, refresh never signs a replacement.
 
-The final check opens empty sender and recipient databases. It compares both
+The automated test opens empty sender and recipient databases. It compares both
 spend identifiers from each mined transaction with the original notes and
 checks two Ironwood outputs per transaction after fees. The three transaction
 IDs and restored amounts are printed only for the disposable test chain.
