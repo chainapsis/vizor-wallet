@@ -381,8 +381,10 @@ name = "sapling_regtest_migration"
 required-features = ["regtest-tests"]
 
 [patch.crates-io]
-# Hardware-wallet key switch demo: zakura-core/common's adam/orchard-key-switch
-# branch, plus a change the app needs to link; see rust/hw_demo/README.md. The
+# Hardware-wallet key switch demo: zakura-core/common's adam/hw-key-switch-demo
+# branch; see rust/hw_demo/README.md. The
 # wallet itself stays on its crates.io releases, whose versions these don't match.
-zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "87ec9ac31e057c8f78cc543dded328af9e205172" }
-zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "87ec9ac31e057c8f78cc543dded328af9e205172" }
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
+zakura-primitives = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
+zakura-protocol = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }

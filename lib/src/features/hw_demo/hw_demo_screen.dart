@@ -638,7 +638,7 @@ class _PhonePanel extends StatelessWidget {
             _ActionRow(
               title: 'Alice sends $size notes of 1 ZEC',
               detail:
-                  'One ${size}x$size payment JoinSplit to the wallet\'s second address. The demo chain gives her the ZEC first.',
+                  'One ${size}x$size payment JoinSplit to the wallet\'s second address. She first pays herself a note of exactly that and the fee.',
               label: 'Run',
               onPressed: paired && run != null
                   ? () => run(
@@ -1151,9 +1151,12 @@ class _ChainPanel extends StatelessWidget {
       color: colors.text.secondary,
     );
     final blocks = (chain['blocks'] as List).reversed.toList();
+    final node = chain['node'] as String?;
     return _Panel(
-      title: 'Demo chain',
-      subtitle: 'In-process node. Runs the real verifiers.',
+      title: node == null ? 'Demo chain' : 'Regtest chain',
+      subtitle: node == null
+          ? 'In-process node. Runs the real verifiers.'
+          : 'The Zakura node at $node verifies and mines.',
       child: ListView(
         children: [
           _Fact('Height', '${chain['height']}'),

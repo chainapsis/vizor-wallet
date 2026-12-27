@@ -21,24 +21,19 @@ pub const KEY_SWITCH_PROOFS: usize = 3;
 
 /// ZIP 32 coin type of the demo keys: Zcash's, as the device derives them.
 pub const COIN_TYPE: u32 = 133;
-/// The fee every demo transaction pays, in zatoshis: ZIP 317's minimum of two
-/// logical actions, whatever its JoinSplit size. How ZIP 317 counts a JoinSplit's
-/// actions isn't decided.
-pub const FEE: u64 = 10_000;
 /// How many blocks a transaction stays valid for (ZIP 203's default).
 pub const EXPIRY_DELTA: u32 = 40;
 /// Zatoshis per ZEC.
 pub const ZATOSHIS: u64 = 100_000_000;
 
-/// The consensus branch id the demo chain runs. Provisional: no network upgrade
-/// carries the JoinSplit yet, so none has a branch id for it.
-pub const CONSENSUS_BRANCH_ID: u32 = 0x4a53_0001;
-/// The JoinSplit bundle's v7 type and variant. Provisional: an Ironwood (type 4)
-/// variant after the opaque payload draft's variant 2.
-pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 3);
+/// NU9's consensus branch id, a placeholder that only test networks run.
+pub const CONSENSUS_BRANCH_ID: u32 = 0x3d9f_4c21;
+/// The JoinSplit bundle's v7 type and variant, as Common's `bonsai_joinsplit` has them.
+/// Provisional: an Ironwood (type 4) variant after the one the spending key authorizes.
+pub const JOINSPLIT_BUNDLE: (u64, u64) = (4, 4);
 /// The v7 type and variant of the bundle that spends old Orchard notes in a key switch.
 /// Provisional: an Orchard (type 3) variant.
-pub const ORCHARD_BUNDLE: (u64, u64) = (3, 3);
+pub const ORCHARD_BUNDLE: (u64, u64) = (3, 4);
 /// ZIP 248's fee bundle.
 pub const FEE_BUNDLE: (u64, u64) = (5, 0);
 
@@ -53,8 +48,43 @@ pub struct Part {
     pub detail: &'static str,
 }
 
-/// Every part the UI and README list as real or stand-in.
-pub const PARTS: &[Part] = &[
+/// The parts that differ with a Zakura node (`node`) and without one, and the ones that
+/// don't: every part the UI and README list as real or stand-in.
+pub fn parts(node: bool) -> Vec<Part> {
+    let own = if node { ON_A_NODE } else { IN_PROCESS };
+    [PARTS, own].concat()
+}
+
+/// The parts of a demo on a Zakura node.
+const ON_A_NODE: &[Part] = &[
+    Part {
+        name: "Node",
+        real: true,
+        detail: "A Zakura node with the draft key switch rules, on a new Regtest chain. It verifies and mines every transaction, refuses the attacks, and keeps the rehashed note trees, whose root the wallet compares with its own after each block.",
+    },
+    Part {
+        name: "Starting funds",
+        real: false,
+        detail: "Block rewards that the app mines to the wallets' old addresses stand in for funds from earlier transactions: old Orchard notes before that pool closes, then Ironwood notes until NU9 activates.",
+    },
+];
+
+/// The parts of a demo with its own chain.
+const IN_PROCESS: &[Part] = &[
+    Part {
+        name: "Node",
+        real: false,
+        detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, the nullifier set and the anchors, and runs the real verifiers. HW_DEMO_NODE puts a Zakura node in its place.",
+    },
+    Part {
+        name: "Starting funds",
+        real: false,
+        detail: "The demo chain mints each wallet's starting notes as encrypted outputs, standing in for funds from earlier transactions.",
+    },
+];
+
+/// The parts that are the same with and without a node.
+const PARTS: &[Part] = &[
     Part {
         name: "Key switch authorization ZKP",
         real: true,
@@ -98,7 +128,7 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Transaction format and SigHash",
         real: true,
-        detail: "v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, their txid and the variant 0 SigHash, which the device computes itself. No spec defines the last two bundles yet: their types and variants (4, 3) and (3, 3), their encodings and digests, the flags byte and the branch id are working values in config.rs.",
+        detail: "v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, their txid and the variant 0 SigHash, which the device computes itself. They are what the draft Zakura node reads: NU9's branch id, and the fee it asks for. No spec defines the last two bundles yet, so their types and variants (4, 4) and (3, 4), encodings, digests and flags byte are working values.",
     },
     Part {
         name: "Note encryption",
@@ -116,11 +146,6 @@ pub const PARTS: &[Part] = &[
         detail: "A ForgeBox, the Keystone 3 open hardware, on the valargroup/keystone3-firmware hardware wallet key switch branch. It derives its keys from its seed, keeps its W375 key's public part in flash under a MAC keyed from the seed, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device. It talks to the wallet over animated QR.",
     },
     Part {
-        name: "Node",
-        real: false,
-        detail: "An in-process demo chain stands in for a full node. It keeps the note commitment tree, the nullifier set and the anchors, and runs the real verifiers.",
-    },
-    Part {
         name: "Request format",
         real: false,
         detail: "A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value and rseed, and for each proof over old Orchard notes those notes, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided.",
@@ -128,11 +153,6 @@ pub const PARTS: &[Part] = &[
     Part {
         name: "Closed Orchard pool",
         real: false,
-        detail: "Six notes on the demo chain stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided.",
-    },
-    Part {
-        name: "Starting funds",
-        real: false,
-        detail: "The demo chain mints each wallet's starting notes, and Alice's funds for each JoinSplit size test, as encrypted outputs, standing in for funds from earlier transactions.",
+        detail: "Six notes stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided.",
     },
 ];

@@ -3,7 +3,7 @@ name = "hw_demo"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "Demo of the hardware-wallet key switch: a virtual Keystone, a phone and an in-process demo chain."
+description = "Demo of the hardware-wallet key switch: a virtual Keystone, a phone, and an in-process demo chain or a Zakura node."
 
 [features]
 default = ["std"]
@@ -14,9 +14,16 @@ std = [
     "dep:getrandom",
     "dep:minicbor",
     "dep:rand",
+    "dep:released-orchard",
+    "dep:released-primitives",
+    "dep:released-protocol",
+    "dep:released-transparent",
+    "dep:sapling-crypto",
     "dep:serde_json",
     "dep:ur",
     "dep:ur-registry",
+    "dep:zcash_primitives",
+    "dep:zcash_protocol",
     "blake2b_simd/std",
     "hex/std",
     "orchard/mlkem1024",
@@ -35,12 +42,23 @@ orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.7", default-feat
 zpq-blake2-160 = { version = "=0.5.0-alpha.1", default-features = false, features = ["lite", "sign"] }
 blake2b_simd = { version = "1", default-features = false }
 zcash_note_encryption = { package = "zakura-note-encryption", version = "=8.0.0-alpha.7", default-features = false, features = ["alloc"] }
+# Reads what a node mined, and knows the fee it asks for.
+zcash_primitives = { package = "zakura-primitives", version = "=8.0.0-alpha.7", default-features = false, features = ["ironwood-joinsplit-verification", "std"], optional = true }
+zcash_protocol = { package = "zakura-protocol", version = "=8.0.0-alpha.7", default-features = false, features = ["std"], optional = true }
 zip32 = { version = "0.2", default-features = false }
 hex = { version = "0.4", default-features = false, features = ["alloc", "serde"] }
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
 getrandom = { version = "0.2", optional = true }
 rand = { version = "0.10", default-features = false, features = ["thread_rng"], optional = true }
 serde_json = { version = "1", optional = true }
+# The released Zcash crates, which make the block rewards that pay the wallets' old notes on
+# a Zakura node. Common no longer proves new Orchard notes. The mock provers stand in for
+# Sapling's, which a coinbase with no Sapling output never calls.
+released-orchard = { package = "orchard", version = "0.16", default-features = false, features = ["std"], optional = true }
+released-primitives = { package = "zcash_primitives", version = "0.31.1", default-features = false, features = ["circuits", "multicore", "std"], optional = true }
+released-protocol = { package = "zcash_protocol", version = "0.11", features = ["local-consensus"], optional = true }
+released-transparent = { package = "zcash_transparent", version = "0.11", default-features = false, optional = true }
+sapling-crypto = { version = "0.9", default-features = false, features = ["test-dependencies"], optional = true }
 # The QR signer: the same pins as Vizor's own Keystone code.
 ur = { git = "https://github.com/KeystoneHQ/ur-rs", tag = "0.3.3", optional = true }
 minicbor = { version = "0.19", features = ["alloc"], optional = true }

@@ -18,12 +18,13 @@ use orchard::{
 };
 use serde::{Deserialize, Serialize};
 use zcash_note_encryption::try_compact_note_decryption;
+use zcash_primitives::transaction::v7::bonsai_joinsplit::minimum_fee;
 use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
 
 use crate::{
     chain::Chain,
     circuits::{Circuits, Timed, Witness},
-    config::{EXPIRY_DELTA, FEE, KEY_SWITCH_NOTES, KEY_SWITCH_PROOFS, PAYMENT_SIZES},
+    config::{EXPIRY_DELTA, KEY_SWITCH_NOTES, KEY_SWITCH_PROOFS, PAYMENT_SIZES},
     tx::{hex_bytes, ovk, JoinSplit, Kind, OrchardBundle, OrchardSpend, Output, Transaction, H32},
     wire::{self, Draft, Request, Response},
 };
@@ -116,12 +117,18 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// Builds the transaction of `kind` with the JoinSplits `built`, at the chain's next
-    /// height.
-    pub fn new(chain: &Chain, built: Vec<Built>, inputs: Vec<OwnedNote>, kind: Kind) -> Self {
+    /// Builds the transaction of `kind` with the JoinSplits `built`, which release `fee`, at
+    /// the chain's next height.
+    pub fn new(
+        chain: &Chain,
+        built: Vec<Built>,
+        inputs: Vec<OwnedNote>,
+        kind: Kind,
+        fee: u64,
+    ) -> Self {
         let tx = Transaction {
             expiry_height: chain.height() + EXPIRY_DELTA,
-            fee: FEE,
+            fee,
             kind,
             orchard: None,
             joinsplits: built.iter().map(|built| built.joinsplit.clone()).collect(),
@@ -426,23 +433,23 @@ impl Phone {
         self.old_balance() + total(&self.unspent(false))
     }
 
-    /// Unspent notes at new addresses, newest first, worth at least `target`, that fit
-    /// one JoinSplit.
-    fn select(&self, target: u64) -> Result<Vec<OwnedNote>, String> {
-        let mut picked = Vec::new();
-        for owned in self.unspent(false).into_iter().take(LARGEST) {
-            if total(&picked) >= target {
-                break;
+    /// Unspent notes at new addresses, newest first, worth at least `amount` and the fee of
+    /// the smallest JoinSplit that fits them.
+    fn select(&self, amount: u64) -> Result<Vec<OwnedNote>, String> {
+        for size in PAYMENT_SIZES {
+            let target = amount + fee(&[size], 0);
+            let mut picked = Vec::new();
+            for owned in self.unspent(false).into_iter().take(size) {
+                picked.push(owned);
+                if total(&picked) >= target {
+                    return Ok(picked);
+                }
             }
-            picked.push(owned);
         }
-        if total(&picked) < target {
-            return Err(format!(
-                "{LARGEST} notes at new addresses can't cover {}: one JoinSplit spends at most {LARGEST}",
-                crate::zec(i128::from(target))
-            ));
-        }
-        Ok(picked)
+        Err(format!(
+            "{LARGEST} notes at new addresses can't cover {} and its fee: one JoinSplit spends at most {LARGEST}",
+            crate::zec(i128::from(amount))
+        ))
     }
 
     /// The `count` smallest unspent notes at new addresses, the newest of equal ones
@@ -510,17 +517,26 @@ impl Phone {
         let change = new.address_at(0u32, Scope::Internal);
         let released = orchard.iter().flat_map(|bundle| &bundle.spends);
         let released = released.map(|spend| spend.value_balance as u64).sum();
-        let built = build_all(&inputs, KEY_SWITCH_INPUTS, released, |inputs, amount| {
-            let outputs = [(change, amount)];
-            build_sized(&old, &new, chain, inputs, &outputs, Witness::KeySwitch)
-        })?;
+        let joinsplits = inputs.len().div_ceil(KEY_SWITCH_INPUTS).max(1);
+        let spends = orchard.as_ref().map_or(0, |bundle| bundle.spends.len());
+        let fee = fee(&vec![KEY_SWITCH_INPUTS; joinsplits], spends);
+        let built = build_all(
+            &inputs,
+            KEY_SWITCH_INPUTS,
+            released,
+            fee,
+            |inputs, amount| {
+                let outputs = [(change, amount)];
+                build_sized(&old, &new, chain, inputs, &outputs, Witness::KeySwitch)
+            },
+        )?;
         let extra = KeyCommitmentExtra::for_key_switch(&built[0].inputs[0].nullifier(&old));
         let trapdoor = self.trapdoor(&extra)?;
         let kind = Kind::KeySwitch {
             commitment: KeyCommitment::derive(&old, &extra, &trapdoor).to_bytes(),
             auth_proof: Vec::new(),
         };
-        let mut prepared = Prepared::new(chain, built, inputs, kind);
+        let mut prepared = Prepared::new(chain, built, inputs, kind, fee);
         prepared.opening = Some((extra, trapdoor));
         prepared.tx.orchard = orchard;
         prepared.sighash = prepared.tx.sighash();
@@ -534,7 +550,7 @@ impl Phone {
         recipient: Address,
         amount: u64,
     ) -> Result<Prepared, String> {
-        let inputs = self.select(amount + FEE)?;
+        let inputs = self.select(amount)?;
         self.payment_from(chain, inputs, recipient, amount)
     }
 
@@ -549,15 +565,23 @@ impl Phone {
     ) -> Result<Prepared, String> {
         let fvk = self.new_fvk()?;
         let change = fvk.address_at(0u32, Scope::Internal);
+        // The payment and its change never need more room than the smallest size has.
+        let fee = fee(&[payment_size(inputs.len())?], 0);
         let rest = total(&inputs)
-            .checked_sub(amount + FEE)
+            .checked_sub(amount + fee)
             .ok_or("the notes don't cover the payment and its fee")?;
         let mut outputs = vec![(recipient, amount)];
         if rest > 0 {
             outputs.push((change, rest));
         }
         let built = build(&fvk, chain, &inputs, &outputs)?;
-        Ok(Prepared::new(chain, vec![built], inputs, Kind::Payment))
+        Ok(Prepared::new(
+            chain,
+            vec![built],
+            inputs,
+            Kind::Payment,
+            fee,
+        ))
     }
 
     /// Builds a payment to `recipient` of all that `inputs` hold but the fee, with a
@@ -569,10 +593,13 @@ impl Phone {
         recipient: Address,
     ) -> Result<Prepared, String> {
         let fvk = self.new_fvk()?;
-        let built = build_all(&inputs, LARGEST, 0, |inputs, amount| {
+        let sizes = inputs.chunks(LARGEST);
+        let sizes = sizes.map(|inputs| payment_size(inputs.len()));
+        let fee = fee(&sizes.collect::<Result<Vec<_>, _>>()?, 0);
+        let built = build_all(&inputs, LARGEST, 0, fee, |inputs, amount| {
             build(&fvk, chain, inputs, &[(recipient, amount)])
         })?;
-        Ok(Prepared::new(chain, built, inputs, Kind::Payment))
+        Ok(Prepared::new(chain, built, inputs, Kind::Payment, fee))
     }
 }
 
@@ -585,20 +612,35 @@ pub fn total(notes: &[OwnedNote]) -> u64 {
 /// spends.
 pub const LARGEST: usize = PAYMENT_SIZES[PAYMENT_SIZES.len() - 1];
 
+/// The fee of a transaction with a JoinSplit for each of `joinsplits`, its number of inputs,
+/// and `orchard` proofs of old Orchard notes: the least that nodes relay.
+pub fn fee(joinsplits: &[usize], orchard: usize) -> u64 {
+    minimum_fee(joinsplits, orchard)
+        .expect("nodes relay every size the wallet builds")
+        .into_u64()
+}
+
+/// How many notes the smallest payment JoinSplit with room for `notes` spends and makes.
+fn payment_size(notes: usize) -> Result<usize, String> {
+    let size = PAYMENT_SIZES.into_iter().find(|&size| notes <= size);
+    size.ok_or_else(|| format!("no JoinSplit holds {notes} notes"))
+}
+
 /// Builds a JoinSplit with `build` for every `most` of `inputs`, which gets the notes and
 /// the amount its outputs share. Each passes on all that its own notes hold. Only the first
-/// releases the fee, and takes the `orchard` zatoshis that a key switch's Orchard notes
+/// releases the `fee`, and takes the `orchard` zatoshis that a key switch's Orchard notes
 /// release, so no value balance shows what moves between them.
 fn build_all(
     inputs: &[OwnedNote],
     most: usize,
     orchard: u64,
+    fee: u64,
     build: impl Fn(&[OwnedNote], u64) -> Result<Built, String>,
 ) -> Result<Vec<Built>, String> {
     if inputs.is_empty() && orchard == 0 {
         return Err("no notes to spend".into());
     }
-    let (mut fee, mut orchard) = (FEE, orchard);
+    let (mut fee, mut orchard) = (fee, orchard);
     let mut built = Vec::new();
     // Orchard notes alone still need a JoinSplit to go to, which spends none of its own.
     let alone = inputs.is_empty().then_some(inputs);
@@ -619,10 +661,9 @@ pub fn build(
     inputs: &[OwnedNote],
     outputs: &[(Address, u64)],
 ) -> Result<Built, String> {
-    match inputs.len().max(outputs.len()) {
-        0..=2 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Two),
-        3..=5 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Five),
-        notes => Err(format!("no JoinSplit holds {notes} notes")),
+    match payment_size(inputs.len().max(outputs.len()))? {
+        2 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Two),
+        _ => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Five),
     }
 }
 

@@ -10,7 +10,7 @@ use std::{
 
 use orchard::{
     keys::{FullViewingKey, Scope, SpendingKey},
-    Address, Note, NoteVersion,
+    Address,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,9 +22,10 @@ mod negative;
 use crate::{
     chain::{self, Chain, Receipt, Rejection},
     circuits::{circuits, Circuits},
-    config::{BONSAI_PROFILE, COIN_TYPE, FEE, PARTS, PAYMENT_SIZES, ZATOSHIS},
+    config::{parts, BONSAI_PROFILE, COIN_TYPE, PAYMENT_SIZES, ZATOSHIS},
     device::{Device, VirtualKeystone},
     memory,
+    node::Node,
     phone::{self, Phone, Prepared, Proven},
     qr::QrKeystone,
     tx::{hex_bytes, short, zec, Kind, Transaction, H32},
@@ -97,7 +98,7 @@ impl Clock {
 
 /// The file the demo saves to. Its name changes whenever the starting notes do, or the
 /// format in a way that serde defaults can't read, since a new name starts everyone over.
-pub const STATE_FILE: &str = "hw-demo-state-v14.json";
+pub const STATE_FILE: &str = "hw-demo-state-v15.json";
 
 /// Which hardware wallet a new demo pairs with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,9 +169,11 @@ pub const STARTING_NOTES: usize = 20;
 /// How many [`SMALL_NOTE`]s it starts with in the closed Orchard pool.
 pub const ORCHARD_NOTES: usize = 5;
 /// The largest starting note. The others are [`SMALL_NOTE`]s.
-const STARTING_NOTE: u64 = 10 * ZATOSHIS;
-/// Alice's starting balance.
-const ALICE_STARTING_NOTE: u64 = 5 * ZATOSHIS;
+const STARTING_NOTE: u64 = 5 * ZATOSHIS;
+/// Each of Alice's two starting notes.
+const ALICE_STARTING_NOTE: u64 = 6 * ZATOSHIS;
+/// What one block of a Zakura node pays in starting notes. Its reward is 6.1875 ZEC.
+const BLOCK_REWARD: u64 = 6 * ZATOSHIS;
 /// What Alice sends to the wallet's old address after its key switch.
 pub const LATE_NOTE: u64 = 2 * ZATOSHIS;
 /// The value of the other starting notes, and of each note Alice sends for a JoinSplit
@@ -191,7 +194,10 @@ impl Demo {
             _ => None,
         };
         let saved = saved.unwrap_or_else(|| Saved {
-            chain: Chain::default(),
+            chain: Chain {
+                node: node_address().map(Node),
+                ..Chain::default()
+            },
             phone: Phone::default(),
             alice: Phone::default(),
             signer,
@@ -225,16 +231,7 @@ impl Demo {
             demo.begin_pairing()?;
         }
         // The app closed before it learned whether the node got this one.
-        if let Some((step, tx)) = demo.sending.take() {
-            let facts = vec![fact("Transaction id", short(&tx.txid()))];
-            demo.note(
-                &step,
-                WALLET,
-                "Sent the saved transaction again",
-                "info",
-                facts,
-            );
-            let _ = demo.send(&step, tx);
+        if !demo.settled() {
             demo.save()?;
         }
         Ok(demo)
@@ -273,6 +270,10 @@ impl Demo {
             && !action.starts_with("qr:")
         {
             return Err("finish the request on the Keystone first".into());
+        }
+        // Another payment could spend other notes, and then both would land.
+        if !self.settled() && self.sending.is_some() {
+            return Err("the node hasn't answered about the last transaction yet".into());
         }
         match action {
             "key_switch" => self.begin_key_switch(),
@@ -410,23 +411,31 @@ impl Demo {
     fn paired(&mut self, response: &[u8]) -> Result<(), String> {
         let request_bytes = wire::Request::Export.encode().len();
         let response_bytes = response.len();
-        self.phone.accept_export(response)?;
-        let address = self.phone.old_address()?;
-        let mut notes = [SMALL_NOTE; STARTING_NOTES - 1]
-            .into_iter()
-            .chain([STARTING_NOTE])
-            .map(|value| new_note(address, value, NoteVersion::V3))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut phone = Phone::default();
+        phone.accept_export(response)?;
+        let address = phone.old_address()?;
         self.alice.accept_export(&alice().profile().encode())?;
         let hers = self.alice.old_address()?;
-        notes.push(new_note(hers, ALICE_STARTING_NOTE, NoteVersion::V3)?);
-        // The pool holds someone else's note too.
-        let mut orchard = vec![new_note(bob(), SMALL_NOTE, NoteVersion::V2)?];
-        for _ in 0..ORCHARD_NOTES {
-            orchard.push(new_note(address, SMALL_NOTE, NoteVersion::V2)?);
+        let mut ironwood = vec![(address, SMALL_NOTE); STARTING_NOTES - 1];
+        ironwood.push((address, STARTING_NOTE));
+        ironwood.extend([(hers, ALICE_STARTING_NOTE); 2]);
+        let mut blocks: Vec<Vec<(Address, u64)>> = Vec::new();
+        for note in ironwood {
+            let fits = |block: &&mut Vec<(Address, u64)>| {
+                block.iter().map(|(_, value)| value).sum::<u64>() + note.1 <= BLOCK_REWARD
+            };
+            match blocks.last_mut().filter(fits) {
+                Some(block) => block.push(note),
+                None => blocks.push(vec![note]),
+            }
         }
-        self.chain.mint_orchard(&orchard);
-        let positions = self.chain.mint("Starting notes", &notes);
+        // The pool holds someone else's note too.
+        let mut orchard = vec![(bob(), SMALL_NOTE)];
+        orchard.extend([(address, SMALL_NOTE); ORCHARD_NOTES]);
+        self.chain.fund(&orchard, &blocks, bob())?;
+        // The wallet is paired only once it has its notes, so a node that wasn't ready can be
+        // started and the pairing repeated.
+        self.phone = phone;
         self.phone.scan(&self.chain);
         self.alice.scan(&self.chain);
         let public_key = self.phone.keys()?.public_key;
@@ -445,24 +454,16 @@ impl Demo {
                 fact(
                     "Starting notes",
                     format!(
-                        "{STARTING_NOTES} worth {} at positions {} to {}",
+                        "{} worth {}",
+                        self.phone.unspent(true).len(),
                         zec(phone::total(&self.phone.unspent(true)).into()),
-                        positions[0],
-                        positions[STARTING_NOTES - 1]
                     ),
                 ),
                 fact(
                     "Starting notes in the closed Orchard pool",
                     orchard_notes(self.phone.unspent_orchard().iter().map(|note| note.value)),
                 ),
-                fact(
-                    "Alice's starting note",
-                    format!(
-                        "{} at position {}",
-                        zec(ALICE_STARTING_NOTE.into()),
-                        positions[STARTING_NOTES]
-                    ),
-                ),
+                fact("Alice starts with", zec(self.alice.balance().into())),
             ],
         );
         self.save()
@@ -522,8 +523,9 @@ impl Demo {
         step: &str,
         inputs: Vec<phone::OwnedNote>,
     ) -> Result<(), String> {
-        let amount = phone::total(&inputs).saturating_sub(FEE);
+        let held = phone::total(&inputs);
         let prepared = self.phone.payment_of_all(&self.chain, inputs, bob())?;
+        let amount = held - prepared.tx.fee;
         self.show_payment(step, amount, prepared, false)
     }
 
@@ -656,11 +658,32 @@ impl Demo {
         Ok(proven)
     }
 
-    /// Sends a saved transaction. The node is in this app, so its answer is final.
+    /// Whether no saved transaction was waiting for an answer. Sends one again if it was.
+    fn settled(&mut self) -> bool {
+        let Some((step, tx)) = self.sending.clone() else {
+            return true;
+        };
+        let facts = vec![fact("Transaction id", short(&tx.txid()))];
+        self.note(
+            &step,
+            WALLET,
+            "Sent the saved transaction again",
+            "info",
+            facts,
+        );
+        let _ = self.send(&step, tx);
+        false
+    }
+
+    /// Sends a saved transaction. Any answer is final. Without one, which only a Zakura node
+    /// can fail to give, it stays saved, and the next start or action sends it again.
     fn send(&mut self, step: &str, tx: Transaction) -> Result<Receipt, Rejection> {
         let key_switch = tx.kind.commitment().is_some();
         let result = self.submit(step, tx);
-        self.sending = None;
+        let unanswered = matches!(&result, Err(rejection) if rejection.checks.is_empty());
+        if !unanswered {
+            self.sending = None;
+        }
         if let (true, Ok(receipt)) = (key_switch, &result) {
             self.phone.switch_height.get_or_insert(receipt.height);
         }
@@ -695,10 +718,7 @@ impl Demo {
         }
         let verified = receipt.checks.iter().map(|check| check.millis).sum();
         let total = wallet + verified;
-        facts.push(fact(
-            "Node verification, with the wallet's key",
-            millis(verified),
-        ));
+        facts.push(fact("Node verification", millis(verified)));
         facts.push(fact("Transaction size", format!("{size} B")));
         let mut accepted = millis(total);
         if proven.compile_millis > 0 {
@@ -747,36 +767,37 @@ impl Demo {
     }
 
     /// Alice sends the wallet `size` notes of [`SMALL_NOTE`] in one JoinSplit of that
-    /// size, from a note the demo chain gives her for it.
+    /// size. That leaves no output for change, so she first pays herself exactly what it takes.
     fn alice_sends_small_notes(&mut self, size: usize) -> Result<(), String> {
         let step = format!("{size}x{size} notes from Alice");
         let address = self.phone.new_address(1)?;
-        let funding = SMALL_NOTE * size as u64 + FEE;
-        let position = self.chain.mint(
-            "Alice's funding",
-            &[new_note(
-                self.alice.new_address(0)?,
-                funding,
-                NoteVersion::V3,
-            )?],
-        )[0];
-        self.alice.scan(&self.chain);
+        self.alice_switches(&step)?;
+        let fee = phone::fee(&[size], 0);
+        let exact = SMALL_NOTE * size as u64 + fee;
+        let own = self.alice.new_address(0)?;
+        let split = self.alice.payment(&self.chain, own, exact)?;
+        self.alice_submits(
+            &step,
+            "Built a payment to herself, for the exact note",
+            split,
+        )?;
         let input = self.alice.unspent(false);
-        let input = (input.into_iter().find(|owned| owned.position == position))
-            .ok_or("Alice can't find her funding note")?;
+        let input = (input
+            .into_iter()
+            .find(|owned| owned.note().value().inner() == exact))
+        .ok_or("Alice can't find her exact note")?;
         let built = phone::build(
             &self.alice.new_fvk()?,
             &self.chain,
             std::slice::from_ref(&input),
             &vec![(address, SMALL_NOTE); size],
         )?;
-        let prepared = Prepared::new(&self.chain, vec![built], vec![input], Kind::Payment);
+        let prepared = Prepared::new(&self.chain, vec![built], vec![input], Kind::Payment, fee);
         self.alice_submits(
             &step,
             &format!(
-                "Built a payment of {size} × {} to the wallet's second address, from {} the demo chain gave her",
+                "Built a payment of {size} × {} to the wallet's second address",
                 zec(SMALL_NOTE.into()),
-                zec(funding.into())
             ),
             prepared,
         )
@@ -836,13 +857,12 @@ impl Demo {
             Err(rejection) => {
                 let mut facts = checks(&rejection.checks);
                 facts.extend(on_chain);
-                self.note(
-                    step,
-                    "Node",
-                    &format!("Rejected: {}", rejection.reason),
-                    "rejected",
-                    facts,
-                );
+                let (verdict, outcome) = match rejection.checks.is_empty() {
+                    true => ("No verdict", "error"),
+                    false => ("Rejected", "rejected"),
+                };
+                let text = format!("{verdict}: {}", rejection.reason);
+                self.note(step, "Node", &text, outcome, facts);
             }
         }
         result
@@ -1032,6 +1052,7 @@ impl Demo {
                 (Some(_), _) => json!("device"),
             },
             "chain": {
+                "node": self.chain.node.as_ref().map(|node| &node.0),
                 "height": self.chain.height(),
                 // Before the pairing mints the first notes, the tree has no root.
                 "root": self.chain.anchors.last().map_or("none yet".into(), H32::short),
@@ -1046,7 +1067,7 @@ impl Demo {
                 "signature_bytes": BONSAI_PROFILE.signature_bytes,
             },
             "pins": env!("HW_DEMO_PINS").split(';').filter(|line| !line.is_empty()).collect::<Vec<_>>(),
-            "parts": PARTS,
+            "parts": parts(self.chain.node.is_some()),
             "negatives": negative::CASES.iter().map(|case| json!({
                 "id": case.id,
                 "title": case.title,
@@ -1070,6 +1091,14 @@ impl Demo {
     }
 }
 
+/// The Zakura node a new demo uses, from `HW_DEMO_NODE` when the demo runs or was built, or
+/// `None` for the in-process chain. A phone only has what it was built with.
+fn node_address() -> Option<String> {
+    let running = std::env::var("HW_DEMO_NODE").ok();
+    let built = option_env!("HW_DEMO_NODE").map(Into::into);
+    running.or(built).filter(|address| !address.is_empty())
+}
+
 /// Sends `request` to `device`, confirms it on the device and returns the
 /// response, as a setup step or an attacker who owns the device would.
 fn pair(
@@ -1082,33 +1111,6 @@ fn pair(
     device
         .receive()
         .ok_or_else(|| "the device didn't answer".into())
-}
-
-/// A note of `value` and `version` to `address`, with fresh randomness.
-fn new_note(address: Address, value: u64, version: NoteVersion) -> Result<Note, String> {
-    for _ in 0..8 {
-        let rho = phone::random();
-        let mut rho_bytes = rho;
-        rho_bytes[31] &= 0x3f;
-        let Some(rho) = Option::from(orchard::note::Rho::from_bytes(&rho_bytes)) else {
-            continue;
-        };
-        let Some(rseed) =
-            Option::from(orchard::note::RandomSeed::from_bytes(phone::random(), &rho))
-        else {
-            continue;
-        };
-        if let Some(note) = Option::from(Note::from_parts(
-            address,
-            orchard::value::NoteValue::from_raw(value),
-            rho,
-            rseed,
-            version,
-        )) {
-            return Ok(note);
-        }
-    }
-    Err("no note for this randomness".into())
 }
 
 /// A demo address from a fixed seed: Bob's, or an attacker's.
@@ -1263,7 +1265,10 @@ fn millis(millis: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use orchard::NoteVersion;
+
     use super::*;
+    use crate::chain::new_note;
 
     /// A key switch takes the 20 largest old notes and leaves the 21st for the next one.
     #[test]
@@ -1274,7 +1279,7 @@ mod tests {
             .expect("valid profile");
         let address = wallet.old_address().unwrap();
         let notes: Vec<_> = (1..=21)
-            .map(|value| new_note(address, value * FEE, NoteVersion::V3).unwrap())
+            .map(|value| new_note(address, value * ZATOSHIS, NoteVersion::V3).unwrap())
             .collect();
         let mut chain = Chain::default();
         chain.mint("Old notes", &notes);
@@ -1283,7 +1288,8 @@ mod tests {
         let prepared = wallet.key_switch(&chain).unwrap();
         assert_eq!(prepared.tx.joinsplits.len(), 2);
         assert_eq!(prepared.inputs.len(), 20);
-        assert_eq!(phone::total(&prepared.inputs), (2..=21).sum::<u64>() * FEE);
+        let largest = (2..=21).sum::<u64>() * ZATOSHIS;
+        assert_eq!(phone::total(&prepared.inputs), largest);
     }
 
     /// Eleven old Orchard notes and no Ironwood ones take two proofs, the first with ten of
@@ -1319,7 +1325,7 @@ mod tests {
             .expect("a valid key switch");
         wallet.scan(&chain);
         assert_eq!(wallet.old_balance(), 0);
-        assert_eq!(wallet.balance(), 66 * ZATOSHIS - FEE);
+        assert_eq!(wallet.balance(), 66 * ZATOSHIS - phone::fee(&[10], 2));
 
         // Its nullifiers are on the chain now.
         let again = chain.submit("Again", tx, circuits()).unwrap_err();
@@ -1364,8 +1370,36 @@ mod tests {
             assert_eq!(demo.chain.height(), height + 1);
             let sent = demo.chain.blocks.last().unwrap().tx.as_ref().unwrap();
             assert_eq!(sent.encode(), saved.encode());
-            assert_eq!(demo.phone.balance(), balance - 3 * ZATOSHIS - FEE);
+            let paid = 3 * ZATOSHIS + phone::fee(&[2], 0);
+            assert_eq!(demo.phone.balance(), balance - paid);
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A payment that a node gave no answer about goes before the next one.
+    #[test]
+    fn an_unanswered_payment_goes_first() {
+        let mut demo = Demo::open(None, Signer::Virtual).unwrap();
+        // Two notes that could each pay Bob.
+        let address = demo.phone.new_address(0).unwrap();
+        let notes =
+            [5, 6].map(|value| new_note(address, value * ZATOSHIS, NoteVersion::V3).unwrap());
+        demo.chain.mint("New notes", &notes);
+        demo.phone.scan(&demo.chain);
+        let (balance, height) = (demo.phone.balance(), demo.chain.height());
+
+        // Nothing listens on this port.
+        demo.chain.node = Some(Node("127.0.0.1:1".into()));
+        for action in ["pay_bob_3", "device_confirm", "phone_continue", "pay_bob_3"] {
+            demo.run(action);
+        }
+        assert!(demo.sending.is_some() && demo.flow.is_none());
+
+        demo.chain.node = None;
+        demo.run("pay_bob_3");
+        assert!(demo.sending.is_none() && demo.flow.is_some());
+        assert_eq!(demo.chain.height(), height + 1);
+        let paid = 3 * ZATOSHIS + phone::fee(&[2], 0);
+        assert_eq!(demo.phone.balance(), balance - paid);
     }
 }

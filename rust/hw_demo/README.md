@@ -1,6 +1,6 @@
 # Hardware wallet key switch demo
 
-A clickable, end-to-end run of the hardware wallet key switch: a key switch that moves the wallet's notes, old Orchard ones included, to an address tied to its Bonsai key, payments signed by one Bonsai signature on the device, a late note at an old address that needs a second key switch, and seven attacks that must fail. The proofs, verifiers, Bonsai signatures, transaction format, SigHash and note encryption are real, with working values where no spec exists yet. The chain is a labeled stand-in. The device is a virtual Keystone or a ForgeBox running the hardware wallet key switch firmware, which proves the key switch itself.
+A clickable, end-to-end run of the hardware wallet key switch: a key switch that moves the wallet's notes, old Orchard ones included, to an address tied to its Bonsai key, payments signed by one Bonsai signature on the device, a late note at an old address that needs a second key switch, and seven attacks that must fail. The proofs, verifiers, Bonsai signatures, transaction format, SigHash and note encryption are real, with working values where no spec exists yet. The chain is a labeled stand-in in the app, or [a real Zakura node](#on-a-zakura-node). The device is a virtual Keystone or a ForgeBox running the hardware wallet key switch firmware, which proves the key switch itself.
 
 This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo feature is off by default, and the app opens it only through its own entry point, `lib/hw_demo_main.dart`.
 
@@ -10,9 +10,9 @@ This is a developer demo. It is off in every shipped build: the `hw-demo` Cargo 
 scripts/hw-demo/run-macos.sh
 ```
 
-The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password, keychain or network. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v14.json` and survives restarts. Start over (top right) deletes it.
+The script builds an unsigned debug app with bundle id `dev.adamtucker.vizor.hwdemo` into `build/hw_demo/Debug/Vizor.app` and opens it. The demo has no wallet password or keychain, and uses the network only for a Zakura node. The app calls the wallet it runs in "Desktop wallet" on a Mac and "Phone" on iOS and Android. Its state lives in `~/Library/Application Support/dev.adamtucker.vizor.hwdemo/hw_demo/hw-demo-state-v15.json` and survives restarts. Start over (top right) deletes it.
 
-Like a real wallet, the app holds one proving key at a time, because several wouldn't fit a phone. A statement compiles when a proof needs it and the last proof used another: on 8 threads of an M3 Ultra, about 0.5 s for the key switch, 0.9 s for the old Orchard notes and 0.4 s for a 2x2 payment. The Keystone and the node share the app with the wallet, so nothing of theirs stays loaded while the wallet proves: the Keystone's key compiles in about 0.05 s when it's needed, and the node checks JoinSplits with the wallet's key. The log's timing summary gives the app's peak memory up to sending the transaction. The wallet starts with 20 Ironwood notes at its old address, 19 of 1 ZEC and one of 10, and five old Orchard notes of 1 ZEC. Then:
+Like a real wallet, the app holds one proving key at a time, because several wouldn't fit a phone. A statement compiles when a proof needs it and the last proof used another: on 8 threads of an M3 Ultra, about 0.5 s for the key switch, 0.9 s for the old Orchard notes and 0.4 s for a 2x2 payment. The Keystone and the node share the app with the wallet, so nothing of theirs stays loaded while the wallet proves: the Keystone's key compiles in about 0.05 s when it's needed, and the node checks JoinSplits with the wallet's key. The log's timing summary gives the app's peak memory up to sending the transaction. The wallet starts with 20 Ironwood notes at its old address, 19 of 1 ZEC and one of 5, and five old Orchard notes of 1 ZEC. Then:
 
 1. **Pair.** The wallet asks the device for its viewing key, a secret `s` and its Bonsai public key. Both sides derive the viewing key of the wallet's new addresses from the old one and the Bonsai public key. `ak` and `nk` stay, and only `rivk` changes.
 2. **Key switch.** The wallet spends all 20 old Ironwood notes and its five old Orchard ones to its new internal address and the Keystone panel shows it. Confirm. The device makes one key switch authorization proof for the whole transaction, the wallet makes a validity proof for each ten Ironwood notes and an OrchardRecovery proof for each ten Orchard ones, and the node verifies them together.
@@ -31,7 +31,29 @@ The wallet saves a finished transaction before it sends it. If the app closes be
 
 If the app closes earlier, while a request waits on the Keystone or its reply is being scanned, nothing was sent. Start again, and the Keystone signs again.
 
-In the demo the node is part of the app and answers at once, and the chain is saved with the wallet. A real wallet also has to keep a sent transaction's notes out of other payments until it's mined or expires.
+The demo's own chain is part of the app, so it answers at once and is saved with the wallet. A Zakura node might not answer. The wallet then keeps the transaction, and the next button or start settles it before anything else: it looks for the transaction in the node's new blocks, and sends it again if it isn't there. A real wallet also has to keep a sent transaction's notes out of other payments until it's mined or expires.
+
+## On a Zakura node
+
+The same demo runs against a real node, which reads the same transactions, runs the draft key switch rules on them and mines them. Start one with a `zakurad` built from the `adam/key-switch-node` branch of zakura-core/zakura:
+
+```bash
+ZAKURAD=<zakurad> scripts/hw-demo/run-node.sh
+```
+
+Then run the app with its address:
+
+```bash
+HW_DEMO_NODE=127.0.0.1:18232 scripts/hw-demo/run-macos.sh
+```
+
+The node has a new Regtest chain, which is gone when it stops. Pairing mines its first seven blocks, whose rewards pay the wallets' starting notes to their old addresses: the Orchard ones in block 1, before Ironwood opens and that pool closes, and the Ironwood ones after it. NU9 activates at block 8, which is the first the key switch can be in. The app has the node mine a block after each transaction it takes.
+
+The wallet reads its notes, nullifiers and proofs' roots from the node's blocks. After each sync it compares the root of its rehashed Ironwood tree with the node's, and stops if they differ. The node refuses all seven attacks. It doesn't say which check failed, so the log only has its answer.
+
+"Start over" needs a new chain, so restart `run-node.sh` before it. `HW_DEMO_NODE` counts when a demo starts over or is new. A saved demo stays on the chain it has.
+
+For an iPhone, set `HW_DEMO_LISTEN=0.0.0.0:18232` for the node and `HW_DEMO_NODE=<the Mac's address>:18232` for `run-ios.sh`, which builds it into the app. The node then takes calls from anyone on your network, with no password. iOS asks once whether the app may use the local network.
 
 ## On an iPhone
 
@@ -97,12 +119,12 @@ A key switch's JoinSplit always spends ten notes and makes two. A payment's spen
 
 The JoinSplit sizes section runs each payment size once the wallet has paired:
 
-- **Alice sends N notes of 1 ZEC.** The demo chain gives her N ZEC plus the fee, and she pays it to the wallet's new address as N notes in one NxN JoinSplit.
+- **Alice sends N notes of 1 ZEC.** She first pays herself one note of N ZEC plus the fee, since N outputs leave no room for change. Then she pays it to the wallet's new address as N notes in one NxN JoinSplit.
 - **Pay Bob from N notes.** The wallet spends its N smallest notes at the new addresses in one NxN JoinSplit, all they hold but the fee, with one Bonsai signature from the device.
 
 The step log shows each proof's size, bytes and time, and the block shows the same on chain. The What's real dialog lists each compiled statement with its compile time.
 
-Every transaction pays the same fee whatever its size, because how ZIP 317 counts a JoinSplit's actions isn't decided.
+A transaction pays the least that Zakura nodes relay, which counts what it puts on chain: 0.00064 ZEC for a 2x2 payment, 0.0008 for a 5x5 one, 0.0012 for a key switch of ten Ironwood notes, 0.00192 for 20, and 0.00068 more for each proof of old Orchard notes. How ZIP 317 will count them isn't decided.
 
 ## Key commitment
 
@@ -112,7 +134,7 @@ Each key switch carries a key commitment `C`, which ties its authorization proof
 
 "Use a real Keystone" (top right) starts over with the wallet talking to a Keystone over animated QR. Requests and replies are the same bytes as with the virtual one, inside `zcash-pczt` URs. The Keystone side is the hardware wallet key switch firmware on the `adam/zcash-hw-key-orchard` branch of valargroup/keystone3-firmware. Its device code is its own `no_std` crate, `rust/apps/zcash_hw_key`, whose tests pin the transaction bytes and SigHash this crate's wallet builds for the same payment and key switch. Its keys come from account 0 under Zcash's coin type, and the wallet takes the viewing key, `s` and the Bonsai public key from the pairing reply.
 
-This build speaks `HWKS` version 10 and needs firmware from commit `c33c6c571` on, on the `adam/zcash-hw-key-orchard` branch. The digest of the key switch authorization key changed with it, so the node refuses older firmware's proofs. Each side refuses any other version, so update both together when it changes and pair again. A request carries the 32-byte hash of each output's payload and not its 1,600 bytes, because the SigHash takes only the hash. Both sides' tests pin the same bytes and SigHash for a key switch of old Orchard notes, one without them and a 2x2 and a 5x5 payment. The firmware's code, run on a Mac, answered this app's pairing, a key switch of 20 Ironwood and five old Orchard notes, a 2x2 and a 5x5 payment with replies the node accepted. Version 10 hasn't run on a Keystone yet.
+This build speaks `HWKS` version 10 and needs firmware from commit `1124bdeb7` on, on the `adam/zcash-hw-key-orchard` branch, which reads the bundle types and branch id that Zakura nodes use. The digest of the key switch authorization key changed with version 10, so nodes refuse older firmware's proofs. Each side refuses any other version, so update both together when it changes and pair again. A request carries the 32-byte hash of each output's payload and not its 1,600 bytes, because the SigHash takes only the hash. Both sides' tests pin the same bytes and SigHash for a key switch of old Orchard notes, one without them and a 2x2 and a 5x5 payment. The firmware's code, run on a Mac, answered this app's pairing, a key switch of 20 Ironwood and five old Orchard notes, a 2x2 and a 5x5 payment with replies that a Zakura node accepted. Version 10 hasn't run on a Keystone yet.
 
 In a debug build, `VIZOR_E2E_QR_BRIDGE_DIR` lets another camera carry the device's replies:
 
@@ -161,7 +183,13 @@ The Keystone showed about 5 frames a second, and the phone read all but 7 of 444
 cd rust && cargo test -p hw_demo --test flow -- --nocapture
 ```
 
-One test drives the same actions as the UI: pairing, the key switch of both pools' notes, two payments, the late note and its key switch, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all seven negative cases. It asserts balances, that no two key switches share a `C`, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs, switches 25 notes and pays out all they held through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac. `cargo test -p hw_demo --lib` also closes the demo between saving a payment and sending it, and switches a wallet that has only old Orchard notes.
+One test drives the same actions as the UI: pairing, the key switch of both pools' notes, two payments, the late note and its key switch, five 1 ZEC notes and a 5x5 payment that spends them, a device rejection, a restart from disk, and all seven negative cases. It asserts balances, that no two key switches share a `C`, that every attack is refused or rejected, and that the node accepts nothing from them. A second test pairs, switches 25 notes and pays out all they held through `QrKeystone`, with a virtual device scanning the wallet's frames. Both take about a minute on an M-series Mac. `cargo test -p hw_demo --lib` also closes the demo between saving a payment and sending it, pays while no node answers, and switches a wallet that has only old Orchard notes.
+
+The flow tests also run against a Zakura node, each on a new chain:
+
+```bash
+cd rust && HW_DEMO_NODE=127.0.0.1:18232 cargo test -p hw_demo --test flow key_switch_payments -- --nocapture
+```
 
 ## What's real
 
@@ -175,14 +203,14 @@ One test drives the same actions as the UI: pairing, the key switch of both pool
 | Bonsai signature | Real | The v2 profile of zpq-blake2-160 (W375), regular mode, from its 0.5.0-alpha.1 release, which calls it `lite` |
 | Notes, nullifiers, keys | Real | Orchard V3 notes, V2 ones in the old Orchard pool, and ZIP 32 keys |
 | Contexts and domains | Real, working values | The transcript domains, the hash that ties an address to a Bonsai key (`bonsai_viewing_key` in orchard) and the PRF^expand bytes that derive the Bonsai key and `s` from `sk` (`DeviceSecrets`), and `r` from `s` (`TrapdoorSecret`). A ZIP fixes them once the flow works end to end |
-| Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. No spec defines the last two bundles yet, so their types and variants (4, 3) and (3, 3), encodings, digests, flags byte and the branch id are working values in `src/config.rs` |
+| Transaction format and SigHash | Real, working values | v7 transactions (ZIP 248) with a fee bundle, a JoinSplit bundle and, for old Orchard notes, a bundle for those, the txid and the variant 0 SigHash (`src/tx.rs`). The device computes the SigHash itself. The branch id is NU9's and the fee is what Zakura nodes ask for. No spec defines the last two bundles yet, so their types and variants (4, 4) and (3, 4), encodings, digests and flags byte are working values, the ones the draft Zakura node reads |
 | Note encryption | Real, working values | Ironwood note ciphertexts on chain, encrypted with ECDH and found by trial decryption, with empty memos. The sender can recover each output from its `outCiphertext`, under a key derived from the output's `rho` because a JoinSplit has no value commitment. Every output has a 1,600-byte payload, an ML-KEM-1024 ciphertext for a key that is thrown away, so it looks like an output that is encrypted to an ML-KEM key too. Nothing is post-quantum private yet |
 | Alice's wallet | Real | A software wallet that does what the hardware wallet does: a Bonsai key derived from her `sk`, her own key switch, then payments with the same proof |
 | Hardware wallet | Real | The hardware wallet key switch firmware on a ForgeBox: it derives its keys from its seed, keeps its W375 key's public part in flash under a MAC, checks and shows each request, proves the key switch and signs payments with Bonsai, all on the device |
-| Node | Stand-in | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, the nullifier set, the anchors and the outputs, and runs the real verifiers. It checks JoinSplits with the wallet's key, which is slower than the small verifier a real node would keep |
+| Node | Stand-in, or real with `HW_DEMO_NODE` | The in-process demo chain (`src/chain.rs`) keeps the note commitment tree, the nullifier set, the anchors and the outputs, and runs the real verifiers. It checks JoinSplits with the wallet's key, which is slower than the small verifier a real node would keep. With `HW_DEMO_NODE`, a Zakura node with the draft key switch rules does all of it on a Regtest chain |
 | Request format | Stand-in | A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value and `rseed`, and for each proof over old Orchard notes those notes, in the demo's own envelope (`HWKS`, `src/wire.rs`) inside a `zcash-pczt` UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided |
-| Closed Orchard pool | Stand-in | Six notes on the demo chain stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided |
-| Starting funds | Stand-in | The demo chain mints each wallet's starting notes, and Alice's funds for each JoinSplit size test, as encrypted outputs |
+| Closed Orchard pool | Stand-in | Six notes stand in for the whole pool. The proof uses a rehash of the pool's tree, which the wallet builds here from every note. The real pool is far too large for a wallet to do that, and how it gets its notes' paths isn't decided |
+| Starting funds | Stand-in | The demo chain mints each wallet's starting notes as encrypted outputs. On a Zakura node, block rewards that the app mines pay them |
 
 The app's What's real dialog shows the same list from `src/config.rs`, plus the circuit digests and the crate revisions this build links.
 
@@ -194,7 +222,8 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 - `src/fountain.rs`: rebuilds a reply from its frames and checks it against its checksum, as the wallet's own scanner does. After one pass the Keystone shows mixes of several fragments, and this solves them together, so a scan that starts late typically needs 5 to 25 frames more than the 280 or so of a key switch's reply. With `ur`'s own decoder it can be 430 more.
 - `src/tx.rs`: the v7 encoding, txid, SigHash and note encryption.
 - `src/phone.rs`: the wallet side. It scans by trial decryption, builds JoinSplits, asks the device, and proves.
-- `src/chain.rs`: the demo node, with its closed Orchard pool.
+- `src/chain.rs`: the demo chain, with its closed Orchard pool.
+- `src/node.rs`: a Zakura node behind that chain: its RPC, the block rewards that pay the starting notes, and reading its blocks.
 - `src/circuits.rs`: the compiled statements, and the one that fits a JoinSplit's size.
 - `src/demo.rs` and `src/session.rs`: the actions the UI and test call, and the JSON snapshot they read.
 - `src/negative.rs`: the seven attacks.
@@ -205,7 +234,7 @@ The app's What's real dialog shows the same list from `src/config.rs`, plus the 
 
 All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/hw-demo/run-macos.sh`.
 
-- **Circuits and Hinoki.** Every circuit comes from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is `main`, the proof of old Orchard notes from `adam/orchard-key-switch` until `main` has it, and one thing the app needs: it links the wallet's released crates too, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash. The tests don't link the wallet and pass without the rename, so build the app after a bump. Merge the change there, then set the rev of both `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.7` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them.
+- **Circuits, Hinoki and the transaction format.** All come from zakura-core/common. The demo's `adam/hw-key-switch-demo` branch there is `main`, the proof of old Orchard notes from `adam/orchard-key-switch` and the transactions from `adam/key-switch-transaction` until `main` has them, and one thing the app needs: it links the wallet's released crates too, so the branch renames the three Arm assembly symbols in `pasta_curves`, which would otherwise clash. The tests don't link the wallet and pass without the rename, so build the app after a bump. Merge the change there, then set the rev of all four `zakura-*` lines in `[patch.crates-io]` and run `cargo update -p zakura-orchard@8.0.0-alpha.7` in `rust/`. If the version changes, update the `=` requirements in `hw_demo/Cargo.toml` too. The wallet's own `zakura-*` crates are separate crates.io releases, and a bump here doesn't touch them.
 - **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-160` with its `lite` feature in `hw_demo/Cargo.toml` today. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
 Orchard pins the digest of every statement but the one for old Orchard notes, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.

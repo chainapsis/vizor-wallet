@@ -734,23 +734,23 @@ mod tests {
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "949893d98117c5a191b576d38dc1a603a93fdff8b351ad70118c48b6df57aa40",
-                "b87a7cd474c0ec4d34220c2ea52dbda0a65b687d136192d89e8fbabe4cd14f26",
+                "09f05f91019879dc8f692499b5d95fd5efd8bf6f8948cb1853880e3fa7564501",
+                "54c8ec79bb371ece8503a8d13287faa0a7f1a4b0b5d1f84a97f55f41fec4bab2",
             ),
             (
                 of_size(5),
-                "c2636891fe718ceb02988ffe431a0bf9ccd1ff638c5725ba73faf435b83aba76",
-                "acfa3e75531e734fa1681da281f685998c766b3d1b4808dd32b3c8828af16f4c",
+                "a56601590a4dc0de251cc7c1bac6aed021c98f6817453dd9666485f57ad5e632",
+                "4a4ba30c80823225517ec365d7635183adc3a44da3fb4fe398779064224a323a",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "458f5623bcda42b9680b801c2bdff0a976e66df8c90559d076fbaaa8dcad21e6",
-                "bc6bcb15d6bf7feaf45b255c831e0e7f3365ba89ad7514bc930759b7943773ac",
+                "b78f25dc61c05b9399c154a3b2067b3f393286b9d02a998e6f95884b3fbced71",
+                "9f9d12469524d281aa5a0e6738e7508d5491ac794f56dedf57e2cf86a421bfdc",
             ),
             (
                 with_orchard,
-                "bac12b9763a1658be339d722d9aeade22fd57746c1ecb1103ce3239556e94eb3",
-                "a13cd20650df6460ccb8ac697086eaf5a7fe7db27668bee247f3bfc2dce2b233",
+                "322d72a707627858b95bdbfc8058797a4648c9f1aa874d328672a581f85de51b",
+                "63a676c8e7c26e03db4a2e9e49373a4e1215649661146ee5f0820e9c151ded02",
             ),
         ] {
             profile.check(&request).unwrap();

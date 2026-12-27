@@ -5,6 +5,7 @@
 #   HW_DEMO_PROFILE   a .mobileprovision for the bundle id that covers the phone
 #   HW_DEMO_IDENTITY  the SHA-1 of a signing identity in that profile
 #   HW_DEMO_DEVICE    the phone's UDID
+#   HW_DEMO_NODE      host:port of a node from run-node.sh, for a demo without its own chain
 set -euo pipefail
 
 : "${HW_DEMO_PROFILE:?}" "${HW_DEMO_IDENTITY:?}" "${HW_DEMO_DEVICE:?}"
@@ -37,6 +38,8 @@ VIZOR_RUST_FEATURES=hw-demo xcodebuild \
 rm -rf "$APP/PlugIns"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$APP/Info.plist"
 plutil -replace CFBundleDisplayName -string "HW demo" "$APP/Info.plist"
+plutil -replace NSLocalNetworkUsageDescription \
+  -string "The demo talks to a Zakura node on your network." "$APP/Info.plist"
 plutil -remove CFBundleURLTypes "$APP/Info.plist" 2>/dev/null || true
 
 entitlements="$SYMROOT/entitlements.plist"

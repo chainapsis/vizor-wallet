@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the hardware wallet key switch demo (lib/hw_demo_main.dart with the
 # `hw-demo` Rust feature) as an unsigned macOS app and opens it.
-# See rust/hw_demo/README.md.
+# HW_DEMO_NODE, host:port of a node from run-node.sh, puts that in place of the demo's own
+# chain. See rust/hw_demo/README.md.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

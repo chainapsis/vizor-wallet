@@ -1,5 +1,5 @@
 //! A demo of the hardware-wallet key switch: a virtual Keystone, a phone wallet and
-//! an in-process demo chain, wired together with the real key switch and
+//! an in-process demo chain or a Zakura node, wired together with the real key switch and
 //! JoinSplit circuits from the demo orchard branch. See `README.md` for the flow,
 //! what is real and what is a stand-in, and how to bump each pin.
 //!
@@ -27,6 +27,8 @@ mod demo;
 mod fountain;
 #[cfg(feature = "std")]
 mod memory;
+#[cfg(feature = "std")]
+pub mod node;
 #[cfg(feature = "std")]
 pub mod phone;
 #[cfg(feature = "std")]

@@ -192,7 +192,7 @@ impl Output {
     }
 
     /// The output with orchard's `output` and this `payload`.
-    fn from_parts(output: &JoinSplitOutput, payload: Payload) -> Self {
+    pub(crate) fn from_parts(output: &JoinSplitOutput, payload: Payload) -> Self {
         Self {
             cmx: H32(output.cmx().to_bytes()),
             epk: H32(output.ephemeral_key().0),
