@@ -20,6 +20,9 @@ import '../../services/native_screen_awake.dart';
 import '../../services/qr_scanner.dart';
 import '../keystone/widgets/keystone_pczt_qr_stage.dart';
 import '../keystone/widgets/keystone_signing_qr.dart';
+import 'software_recovery_screen.dart';
+
+const _recoveryPort = int.fromEnvironment('VIZOR_RECOVERY_PORT');
 
 const _isPhone = kAppFormFactor == AppFormFactor.mobile;
 
@@ -39,7 +42,9 @@ class HwDemoApp extends StatelessWidget {
       localizationsDelegates: appLocalizationsDelegates,
       builder: (context, child) =>
           AppThemeHost(themeMode: ThemeMode.dark, child: child!),
-      home: const HwDemoScreen(),
+      home: _recoveryPort == 0
+          ? const HwDemoScreen()
+          : const SoftwareRecoveryScreen(port: _recoveryPort),
     );
   }
 }

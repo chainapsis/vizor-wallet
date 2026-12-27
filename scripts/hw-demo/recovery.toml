@@ -1,0 +1,28 @@
+[network]
+listen_addr = "127.0.0.1:0"
+cache_dir = false
+initial_testnet_peers = []
+
+[network.zakura]
+listen_addr = "127.0.0.1:0"
+bootstrap_peers = []
+
+[network.network.params]
+activation_heights = { "NU6.2" = 1, "NU6.3" = 110, NU7 = 112, NU8 = 114, NU9 = 120 }
+recovery_activation_height = 120
+funding_streams = [{ height_range = { start = 1, end = 1000 }, recipients = [{ receiver = "Deferred", numerator = 1 }] }]
+lockbox_disbursements = [{ address = "t2RnBRiqrN1nW4ecZs1Fj3WWjNdnSs4kiX8", amount = 1500000 }]
+
+[consensus]
+checkpoint_sync = false
+
+[state]
+ephemeral = true
+recovery_trees = true
+
+[rpc]
+listen_addr = "127.0.0.1:PORT"
+enable_cookie_auth = false
+
+[mining]
+miner_address = "ADDRESS"

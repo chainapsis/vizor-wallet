@@ -238,3 +238,47 @@ All pins live in `rust/Cargo.toml`. After any bump, run the test, then `scripts/
 - **Bonsai profile.** Set `BONSAI_PROFILE` in `src/config.rs` to the new profile constant from orchard, and point the signer crate at the one that matches: `zpq-blake2-144` in `hw_demo/Cargo.toml` today. If the new signer has another API, `src/device.rs` and `src/negative.rs` are the only callers.
 
 Orchard pins the digest of every statement but the one for old Orchard notes, so a circuit that differs from its pin doesn't compile. Each one is compiled when a proof needs it.
+
+## Software recovery to Ironwood
+
+The separate `recovery-demo` feature enables a software wallet in the demo
+entry point. It uses public Regtest accounts and keeps receipts in memory.
+Start a fresh chain for every session. The normal wallet and the Keystone
+workflow do not share accounts or storage with this screen.
+
+Use a Regtest mining build of [Zakura #3145](https://github.com/zakura-core/zakura/pull/3145),
+[Ztreamer #483](https://github.com/zcashlabs/ztreamer/pull/483) and the historical
+funder from [wallet-libraries #661](https://github.com/zakura-core/wallet-libraries/pull/661).
+Install grpcurl and use the repository Flutter SDK through FVM.
+Build the funder from the wallet-libraries checkout in its own workspace.
+
+```sh
+FUNDING=zakura/pir-client/tests/recovery_witness/regtest/funder
+cargo build --release --locked --manifest-path "$FUNDING/Cargo.toml"
+export RECOVERY_FUNDER="$PWD/$FUNDING/target/release/regtest-funder"
+```
+
+From the Vizor root, with absolute binary paths, run
+
+```sh
+export ZAKURAD=/path/to/zakurad
+export ZTREAMERD=/path/to/ztreamerd
+scripts/e2e/flutter-macos-software-recovery.sh
+```
+
+The default runs the packaged macOS app with Xcode. Set
+`VIZOR_E2E_HIDDEN_WINDOW=false` to watch it. With only Command Line Tools,
+use `scripts/e2e/flutter-macos-software-recovery.sh --headless` to exercise the
+same Flutter controls and Rust library in the Flutter test engine.
+
+The driver mines Sapling and Orchard deposits at 104, two Ironwood rewards at
+110 and 111, and activates recovery at 120. The software wallet trusts the
+loopback Ztreamer endpoint for roots and submits through that same channel.
+The driver alone uses node RPC to fund, mine and read the transactions.
+Each recovery needs a confirmation click. Refresh checks for both recipient
+outputs. If submission is uncertain, refresh never signs a replacement.
+
+The final check opens empty sender and recipient databases. It compares both
+spend identifiers from each mined transaction with the original notes and
+checks two Ironwood outputs per transaction after fees. The three transaction
+IDs and restored amounts are printed only for the disposable test chain.

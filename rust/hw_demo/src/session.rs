@@ -30,6 +30,10 @@ pub fn open(dir: &str) -> Result<String, String> {
 /// Runs `action` and returns the new snapshot. `reset` deletes the saved demo and
 /// starts a new one with a virtual Keystone, `reset:qr` with a Keystone over QR.
 pub fn run(action: &str) -> Result<String, String> {
+    #[cfg(feature = "recovery")]
+    if let Some(request) = action.strip_prefix("recovery:") {
+        return recovery_demo::run(request);
+    }
     let mut session = SESSION.lock().map_err(|_| "demo lock poisoned")?;
     let (demo, dir) = session.as_mut().ok_or("open the demo first")?;
     let signer = match action {
