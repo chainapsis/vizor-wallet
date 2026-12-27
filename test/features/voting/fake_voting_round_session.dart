@@ -350,6 +350,8 @@ class FakeVotingRoundSession implements VotingRoundSession {
   });
 
   final FakeRoundSessionDriver driver;
+  // Observe the provider after it consumes a pass, before the run's final reload.
+  void Function()? onTrackingPassConsumed;
   final rust_api.ApiVotingRoundContext ctx;
 
   /// The endpoints, roster and timing this session is bound to for its life.
@@ -407,6 +409,20 @@ class FakeVotingRoundSession implements VotingRoundSession {
     }
     driver.onShareTrackingCancelled();
     if (!_cancelled.isCompleted) _cancelled.complete();
+  }
+
+  bool failDatabaseRetain = false;
+  int databaseRetains = 0;
+  int databaseReleases = 0;
+
+  @override
+  void Function() retainDatabase() {
+    if (isDisposed) throw StateError('Retaining a disposed voting session');
+    databaseRetains++;
+    if (failDatabaseRetain) throw StateError('database retention failed');
+    return () {
+      databaseReleases++;
+    };
   }
 
   @override
@@ -1800,6 +1816,7 @@ class FakeVotingRoundSession implements VotingRoundSession {
         ),
       );
 
+      onTrackingPassConsumed?.call();
       if (pass.cancelled || isCancelled) {
         yield _trackingReport(
           rust_wire.ShareTrackingQuiescenceKind.cancelled,

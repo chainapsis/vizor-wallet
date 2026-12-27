@@ -219,6 +219,13 @@ pub struct ApiShareTrackingRunEvent {
     pub error: Option<ApiRoundStepError>,
 }
 
+/// Holds the wallet's voting connection across short-lived round sessions.
+/// Dropping it releases only this reference. It owns no signer or transaction.
+#[frb(opaque)]
+pub struct VotingDatabaseLease {
+    _database: Arc<zcash_voting::round::VotingDb>,
+}
+
 /// SDK-owned execution of one round for one account.
 #[frb(opaque)]
 pub struct VotingRoundSession {
@@ -299,6 +306,14 @@ pub fn open_voting_round_session(
 }
 
 impl VotingRoundSession {
+    /// Keep the existing connection open without retaining this session.
+    #[frb(sync)]
+    pub fn retain_database(&self) -> VotingDatabaseLease {
+        VotingDatabaseLease {
+            _database: self.executor.database(),
+        }
+    }
+
     /// Cancels every step in flight or queued on this session.
     #[frb(sync)]
     pub fn cancel(&self) {

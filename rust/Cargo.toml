@@ -117,6 +117,8 @@ hex = "0.4"
 
 # Keystone hardware wallet
 ur = { git = "https://github.com/KeystoneHQ/ur-rs", tag = "0.3.3" }
+# Already in the tree through `ur`.
+crc = "3"
 serde_json = "1"
 url = "2.5.8"
 # Vote-store proofs use SHA-256 through our existing sha2 dependency.
@@ -169,7 +171,8 @@ version = "=0.2.0-rc.14"
 features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
-version = "=5.5.2-rc.7"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "38cb3cbfe658036d72224974d2f22462561b085b"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -253,7 +256,8 @@ version = "=0.2.0-rc.14"
 features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
-version = "=5.5.2-rc.7"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "38cb3cbfe658036d72224974d2f22462561b085b"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -276,7 +280,8 @@ features = ["receiver-crypto"]
 version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
-version = "=0.10.1-rc.3"
+git = "https://github.com/valargroup/zcash_voting.git"
+rev = "38cb3cbfe658036d72224974d2f22462561b085b"
 default-features = false
 features = ["zakura"]
 

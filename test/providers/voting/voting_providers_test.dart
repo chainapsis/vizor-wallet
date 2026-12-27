@@ -5435,6 +5435,37 @@ void main() {
     },
   );
 
+  test('submission continues when optional database retention fails', () async {
+    final rust = FakeVotingRustApi()..failDatabaseRetain = true;
+    final container = _sessionContainer(
+      http: FakeVotingHttpClient(responses: votingHttpResponses()),
+      rust: rust,
+      recoveryApi: _managedDelegationOnlyRecoveryApi(),
+      accountMnemonic: kTestMnemonic,
+      hotkeyStore: FakeVotingHotkeyStore(const [42, 43, 44]),
+      txConfirmationPolling: _fastTxConfirmationPolling,
+    );
+    addTearDown(container.dispose);
+
+    final key = await container
+        .read(votingSubmissionJobsProvider.notifier)
+        .start(kRoundId);
+    final completed = await _waitForJobStatus(
+      container,
+      key!,
+      VotingSubmissionJobStatus.complete,
+    );
+    expect(completed.errorMessage, isNull);
+    expect(rust.delegationBundleCalls, [0]);
+    final attempted = rust.roundSessions.where((s) => s.databaseRetains > 0);
+    expect(attempted, isNotEmpty);
+    for (final session in attempted) {
+      expect(session.isDisposed, isTrue);
+      expect(session.databaseReleases, 0);
+    }
+    expect(container.read(votingSubmissionGuardProvider), isEmpty);
+  });
+
   test('a managed delegation submission resumes without a draft', () async {
     // A submission the chain-submission lifecycle owns already carries its
     // signature, so it is not signing work standing between the round and a
@@ -6540,6 +6571,10 @@ void main() {
     // The failure came from a tracking pass that actually ran.
     expect(rust.trackPendingSharesCalls, isNotEmpty);
     expect(rust.shareTrackingSessions, isNotEmpty);
+    final retained = rust.roundSessions.where((s) => s.databaseRetains > 0);
+    expect(retained, hasLength(1));
+    expect(retained.single.databaseRetains, 1);
+    expect(retained.single.databaseReleases, 1);
     expect(
       rust.shareTrackingSessions.map((session) => session.isDisposed),
       everyElement(isTrue),
@@ -6554,6 +6589,10 @@ void main() {
           .guardForAccount('account-1'),
       isNull,
     );
+    await container.read(votingSubmissionJobsProvider.notifier).retry(key);
+    await _waitForJobStatus(container, key, VotingSubmissionJobStatus.error);
+    expect(retained, hasLength(2));
+    expect(retained.map((s) => s.databaseReleases), [1, 1]);
   });
 
   test('submission job clears stale vote progress at start', () async {
@@ -6992,6 +7031,9 @@ void main() {
           apiRoundPlan(
             roundId: kRoundId,
             pendingRecovery: steps.isNotEmpty,
+            deliveryStatus: steps.length == 1
+                ? rust_wire.ShareDeliveryStatus.delivering
+                : null,
             nextSteps: steps,
             openProposals: Uint32List(0),
             allDecided: true,
@@ -7068,6 +7110,17 @@ void main() {
       // The counters describe work in flight, so the assertions are about
       // what the UI saw while the run advanced rather than the snapshot left
       // behind once the round settles.
+      expect(
+        observed.any(
+          (state) =>
+              state.voteSubmissionCompletedCount == 1 &&
+              state.roundPlan?.shareDelivery.status ==
+                  rust_wire.ShareDeliveryStatus.delivering,
+        ),
+        isTrue,
+        reason:
+            'the ring reads the delivery summary from the same refresh as the tally',
+      );
       final counts = observed
           .where((state) => state.voteSubmissionTotalCount == 2)
           .map((state) => state.voteSubmissionCompletedCount)
@@ -10858,6 +10911,72 @@ void main() {
     },
   );
 
+  test(
+    'a retry updates delivery before the tracking run ends without a new confirmation',
+    () async {
+      rust_wire.RoundPlanView plan(rust_wire.ShareDeliveryStatus status) =>
+          apiRoundPlan(
+            roundId: kRoundId,
+            pendingRecovery: true,
+            nextSteps: const [],
+            openProposals: Uint32List(0),
+            allDecided: true,
+            completedVoteArtifact: true,
+            hasUnconfirmedShares: true,
+            deliveryStatus: status,
+          );
+
+      final recovery = FakeVotingRecoveryApi(
+        state: recoveryState(),
+        roundPlan: plan(rust_wire.ShareDeliveryStatus.partiallyReplicated),
+      );
+      final rust = FakeVotingRustApi();
+      final container = _sessionContainer(rust: rust, recoveryApi: recovery);
+      addTearDown(container.dispose);
+      const key = VotingSessionKey(accountUuid: 'account-1', roundId: kRoundId);
+      final provider = votingSubmissionSessionProvider(key);
+      rust_wire.ShareDeliveryStatus? duringRun;
+      rust.trackPendingSharesResult = () {
+        recovery.roundPlan = plan(rust_wire.ShareDeliveryStatus.delivered);
+        rust.shareTrackingSessions.single.onTrackingPassConsumed = () {
+          duringRun = container
+              .read(provider)
+              .value
+              ?.roundPlan
+              ?.shareDelivery
+              .status;
+        };
+        return rust_wire.ShareTrackingPassReportView(
+          confirmed: const [],
+          resubmitted: const [
+            rust_wire.ResubmittedShareView(
+              share: rust_wire.ShareKeyView(
+                bundleIndex: 0,
+                proposalId: 7,
+                shareIndex: 0,
+              ),
+              serverUrl: 'https://helper-b.example',
+            ),
+          ],
+          ambiguous: const [],
+          unrecoverable: const [],
+          cancelled: false,
+          nextDelaySeconds: BigInt.from(15),
+          unconfirmedAtEntry: 1,
+        );
+      };
+
+      final initial = await container.read(provider.future);
+      expect(
+        initial.roundPlan?.shareDelivery.status,
+        rust_wire.ShareDeliveryStatus.partiallyReplicated,
+      );
+      await _waitForShareTrackingRuns(rust, 1);
+      await container.read(provider.notifier).shareTrackingRun;
+      expect(duringRun, rust_wire.ShareDeliveryStatus.delivered);
+    },
+  );
+
   test('pending share recovery resubmits helpers missed initially', () async {
     final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final shareNullifier = Uint8List.fromList(List.filled(32, 2));
@@ -13897,6 +14016,7 @@ rust_wire.RoundPlanView _withImmediateShareConfirmed(
 ) {
   return rust_wire.RoundPlanView(
     roundId: plan.roundId,
+    shareDelivery: plan.shareDelivery,
     pendingRecovery: plan.pendingRecovery,
     blockingRecovery: plan.blockingRecovery,
     blockingShareWork: plan.blockingShareWork,
@@ -14815,6 +14935,7 @@ class FakeVotingRustApi
   final Map<int, List<int>> _batchProposalIdsByBundle = {};
   final chainSubmissionPassHandles = <_FakeChainSubmissionPassHandle>[];
   final Set<String> _sdkHandledVoteKeys = {};
+  bool failDatabaseRetain = false;
   final roundSessions = <FakeVotingRoundSession>[];
   @override
   final roundSessionSteps = <String>[];
@@ -14922,6 +15043,7 @@ class FakeVotingRustApi
           : List<int>.of(storedHotkeySecret),
       operationEpoch: operationEpoch,
     );
+    session.failDatabaseRetain = failDatabaseRetain;
     roundSessions.add(session);
     return session;
   }

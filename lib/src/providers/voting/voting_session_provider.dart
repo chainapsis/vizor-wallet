@@ -1529,6 +1529,7 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
             if (event.kind == rust_wire.RoundDriveEventKind.planRefreshed) {
               final plan = event.plan;
               if (plan == null) return;
+              roundPlan = plan;
               // The tally is exact where counting steps is not: an atomic
               // batch projects to one step carrying only its first proposal's
               // id, so six proposals would read as one question here.
@@ -1918,6 +1919,18 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
       storedHotkeySecret: storedHotkeySecret,
       operationEpoch: BigInt.from(context.sessionGeneration),
     );
+    try {
+      ref
+          .read(votingSubmissionGuardProvider.notifier)
+          .retainDatabase(
+            accountUuid: session.accountUuid,
+            roundId: session.roundId,
+            retain: session.retainDatabase,
+          );
+    } catch (_) {
+      session.dispose();
+      rethrow;
+    }
     _activeRoundSessions.add(session);
     return session;
   }
@@ -2951,10 +2964,11 @@ class VotingSessionNotifier extends AsyncNotifier<VotingSessionState> {
   ) async {
     if (event.kind != rust_wire.ShareTrackingEventKind.passFinished) return;
     final pass = event.report;
-    // Only a durable confirmation changes what the UI shows mid-run. A
-    // resubmission leaves the share pending and looks identical, so it does
-    // not pay for a plan read.
-    if (pass == null || pass.confirmed.isEmpty) return;
+    // A retry can reach the delivery target before any new confirmation.
+    // Reload once per pass with definite progress, never for ambiguity alone.
+    if (pass == null || (pass.confirmed.isEmpty && pass.resubmitted.isEmpty)) {
+      return;
+    }
     if (!_isCurrentContext(context)) return;
     // No state to update yet means a rebuild is in flight and will publish its
     // own. Awaiting it here would stall the run's event stream — and with it

@@ -37,6 +37,9 @@ VotingRoundSession openVotingRoundSession({
   operationEpoch: operationEpoch,
 );
 
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingDatabaseLease>>
+abstract class VotingDatabaseLease implements RustOpaqueInterface {}
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VotingRoundSession>>
 abstract class VotingRoundSession implements RustOpaqueInterface {
   /// Cancels every step in flight or queued on this session.
@@ -86,6 +89,9 @@ abstract class VotingRoundSession implements RustOpaqueInterface {
 
   /// Plans the round from durable state.
   Future<RoundPlanView> plan();
+
+  /// Keep the existing connection open without retaining this session.
+  VotingDatabaseLease retainDatabase();
 
   /// Drives the bound round to quiescence, streaming events then one report.
   ///
