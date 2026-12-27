@@ -350,6 +350,8 @@ class FakeVotingRoundSession implements VotingRoundSession {
   });
 
   final FakeRoundSessionDriver driver;
+  // Observe the provider after it consumes a pass, before the run's final reload.
+  void Function()? onTrackingPassConsumed;
   final rust_api.ApiVotingRoundContext ctx;
 
   /// The endpoints, roster and timing this session is bound to for its life.
@@ -1800,6 +1802,7 @@ class FakeVotingRoundSession implements VotingRoundSession {
         ),
       );
 
+      onTrackingPassConsumed?.call();
       if (pass.cancelled || isCancelled) {
         yield _trackingReport(
           rust_wire.ShareTrackingQuiescenceKind.cancelled,

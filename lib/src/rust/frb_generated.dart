@@ -19334,44 +19334,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoundPlanView dco_decode_round_plan_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 28)
-      throw Exception('unexpected arr length: expect 28 but see ${arr.length}');
+    if (arr.length != 29)
+      throw Exception('unexpected arr length: expect 29 but see ${arr.length}');
     return RoundPlanView(
       roundId: dco_decode_String(arr[0]),
-      pendingRecovery: dco_decode_bool(arr[1]),
-      blockingRecovery: dco_decode_bool(arr[2]),
-      blockingShareWork: dco_decode_bool(arr[3]),
-      hasUnconfirmedShares: dco_decode_bool(arr[4]),
-      hotkeyBound: dco_decode_bool(arr[5]),
-      completedVoteArtifact: dco_decode_bool(arr[6]),
-      completedForDisplay: dco_decode_bool(arr[7]),
+      shareDelivery: dco_decode_share_delivery_summary(arr[1]),
+      pendingRecovery: dco_decode_bool(arr[2]),
+      blockingRecovery: dco_decode_bool(arr[3]),
+      blockingShareWork: dco_decode_bool(arr[4]),
+      hasUnconfirmedShares: dco_decode_bool(arr[5]),
+      hotkeyBound: dco_decode_bool(arr[6]),
+      completedVoteArtifact: dco_decode_bool(arr[7]),
+      completedForDisplay: dco_decode_bool(arr[8]),
       completedVoteDisplay:
-          dco_decode_opt_box_autoadd_completed_vote_display_view(arr[8]),
-      needsDraftSetup: dco_decode_bool(arr[9]),
-      needsBundleSetup: dco_decode_bool(arr[10]),
-      needsDelegationSigning: dco_decode_bool(arr[11]),
-      hasInFlightDelegation: dco_decode_bool(arr[12]),
-      delegationBundlesNeedingWork: dco_decode_list_prim_u_32_strict(arr[13]),
+          dco_decode_opt_box_autoadd_completed_vote_display_view(arr[9]),
+      needsDraftSetup: dco_decode_bool(arr[10]),
+      needsBundleSetup: dco_decode_bool(arr[11]),
+      needsDelegationSigning: dco_decode_bool(arr[12]),
+      hasInFlightDelegation: dco_decode_bool(arr[13]),
+      delegationBundlesNeedingWork: dco_decode_list_prim_u_32_strict(arr[14]),
       delegationBundlesNeedingSigning: dco_decode_list_prim_u_32_strict(
-        arr[14],
+        arr[15],
       ),
-      needsVotePolling: dco_decode_bool(arr[15]),
-      hasRemainingVoteOrShareWork: dco_decode_bool(arr[16]),
-      hasRecoverableVoteOrShareWork: dco_decode_bool(arr[17]),
-      primaryAction: dco_decode_round_plan_action_kind(arr[18]),
-      nextSteps: dco_decode_list_next_step_view(arr[19]),
-      delegationStatuses: dco_decode_list_delegation_status_view(arr[20]),
+      needsVotePolling: dco_decode_bool(arr[16]),
+      hasRemainingVoteOrShareWork: dco_decode_bool(arr[17]),
+      hasRecoverableVoteOrShareWork: dco_decode_bool(arr[18]),
+      primaryAction: dco_decode_round_plan_action_kind(arr[19]),
+      nextSteps: dco_decode_list_next_step_view(arr[20]),
+      delegationStatuses: dco_decode_list_delegation_status_view(arr[21]),
       recoveredDelegationWork: dco_decode_list_delegation_recovery_work_view(
-        arr[21],
+        arr[22],
       ),
-      recoveredVoteWork: dco_decode_list_vote_recovery_work_view(arr[22]),
-      openProposals: dco_decode_list_prim_u_32_strict(arr[23]),
-      unrosteredIntents: dco_decode_list_prim_u_32_strict(arr[24]),
+      recoveredVoteWork: dco_decode_list_vote_recovery_work_view(arr[23]),
+      openProposals: dco_decode_list_prim_u_32_strict(arr[24]),
+      unrosteredIntents: dco_decode_list_prim_u_32_strict(arr[25]),
       immediateShareKey: dco_decode_opt_box_autoadd_immediate_share_key(
-        arr[25],
+        arr[26],
       ),
-      immediateShareConfirmed: dco_decode_bool(arr[26]),
-      allDecided: dco_decode_bool(arr[27]),
+      immediateShareConfirmed: dco_decode_bool(arr[27]),
+      allDecided: dco_decode_bool(arr[28]),
     );
   }
 
@@ -19597,6 +19598,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       acceptedUrls: dco_decode_list_String(arr[1]),
       ambiguousUrls: dco_decode_list_String(arr[2]),
       targetCount: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  ShareDeliveryStatus dco_decode_share_delivery_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareDeliveryStatus.values[raw as int];
+  }
+
+  @protected
+  ShareDeliverySummary dco_decode_share_delivery_summary(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ShareDeliverySummary(
+      status: dco_decode_share_delivery_status(arr[0]),
+      totalShares: dco_decode_u_64(arr[1]),
+      acceptedShares: dco_decode_u_64(arr[2]),
+      fullyReplicatedShares: dco_decode_u_64(arr[3]),
+      confirmedShares: dco_decode_u_64(arr[4]),
     );
   }
 
@@ -25580,6 +25602,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RoundPlanView sse_decode_round_plan_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_roundId = sse_decode_String(deserializer);
+    var var_shareDelivery = sse_decode_share_delivery_summary(deserializer);
     var var_pendingRecovery = sse_decode_bool(deserializer);
     var var_blockingRecovery = sse_decode_bool(deserializer);
     var var_blockingShareWork = sse_decode_bool(deserializer);
@@ -25621,6 +25644,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_allDecided = sse_decode_bool(deserializer);
     return RoundPlanView(
       roundId: var_roundId,
+      shareDelivery: var_shareDelivery,
       pendingRecovery: var_pendingRecovery,
       blockingRecovery: var_blockingRecovery,
       blockingShareWork: var_blockingShareWork,
@@ -25930,6 +25954,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       acceptedUrls: var_acceptedUrls,
       ambiguousUrls: var_ambiguousUrls,
       targetCount: var_targetCount,
+    );
+  }
+
+  @protected
+  ShareDeliveryStatus sse_decode_share_delivery_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ShareDeliveryStatus.values[inner];
+  }
+
+  @protected
+  ShareDeliverySummary sse_decode_share_delivery_summary(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_status = sse_decode_share_delivery_status(deserializer);
+    var var_totalShares = sse_decode_u_64(deserializer);
+    var var_acceptedShares = sse_decode_u_64(deserializer);
+    var var_fullyReplicatedShares = sse_decode_u_64(deserializer);
+    var var_confirmedShares = sse_decode_u_64(deserializer);
+    return ShareDeliverySummary(
+      status: var_status,
+      totalShares: var_totalShares,
+      acceptedShares: var_acceptedShares,
+      fullyReplicatedShares: var_fullyReplicatedShares,
+      confirmedShares: var_confirmedShares,
     );
   }
 
@@ -31349,6 +31401,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.roundId, serializer);
+    sse_encode_share_delivery_summary(self.shareDelivery, serializer);
     sse_encode_bool(self.pendingRecovery, serializer);
     sse_encode_bool(self.blockingRecovery, serializer);
     sse_encode_bool(self.blockingShareWork, serializer);
@@ -31614,6 +31667,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_String(self.acceptedUrls, serializer);
     sse_encode_list_String(self.ambiguousUrls, serializer);
     sse_encode_u_32(self.targetCount, serializer);
+  }
+
+  @protected
+  void sse_encode_share_delivery_status(
+    ShareDeliveryStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_share_delivery_summary(
+    ShareDeliverySummary self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_share_delivery_status(self.status, serializer);
+    sse_encode_u_64(self.totalShares, serializer);
+    sse_encode_u_64(self.acceptedShares, serializer);
+    sse_encode_u_64(self.fullyReplicatedShares, serializer);
+    sse_encode_u_64(self.confirmedShares, serializer);
   }
 
   @protected

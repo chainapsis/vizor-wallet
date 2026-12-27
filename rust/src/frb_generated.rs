@@ -13046,6 +13046,7 @@ const _: fn() = || {
     {
         let RoundPlanView = None::<zcash_voting::wire::RoundPlanView>.unwrap();
         let _: String = RoundPlanView.round_id;
+        let _: zcash_voting::wire::ShareDeliverySummary = RoundPlanView.share_delivery;
         let _: bool = RoundPlanView.pending_recovery;
         let _: bool = RoundPlanView.blocking_recovery;
         let _: bool = RoundPlanView.blocking_share_work;
@@ -13172,6 +13173,14 @@ const _: fn() = || {
         let _: Vec<String> = ShareDeliveryOutcomeView.accepted_urls;
         let _: Vec<String> = ShareDeliveryOutcomeView.ambiguous_urls;
         let _: u32 = ShareDeliveryOutcomeView.target_count;
+    }
+    {
+        let ShareDeliverySummary = None::<zcash_voting::wire::ShareDeliverySummary>.unwrap();
+        let _: zcash_voting::wire::ShareDeliveryStatus = ShareDeliverySummary.status;
+        let _: u64 = ShareDeliverySummary.total_shares;
+        let _: u64 = ShareDeliverySummary.accepted_shares;
+        let _: u64 = ShareDeliverySummary.fully_replicated_shares;
+        let _: u64 = ShareDeliverySummary.confirmed_shares;
     }
     {
         let ShareKeyView = None::<zcash_voting::wire::ShareKeyView>.unwrap();
@@ -18036,6 +18045,8 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_roundId = <String>::sse_decode(deserializer);
+        let mut var_shareDelivery =
+            <zcash_voting::wire::ShareDeliverySummary>::sse_decode(deserializer);
         let mut var_pendingRecovery = <bool>::sse_decode(deserializer);
         let mut var_blockingRecovery = <bool>::sse_decode(deserializer);
         let mut var_blockingShareWork = <bool>::sse_decode(deserializer);
@@ -18071,6 +18082,7 @@ impl SseDecode for zcash_voting::wire::RoundPlanView {
         let mut var_allDecided = <bool>::sse_decode(deserializer);
         return zcash_voting::wire::RoundPlanView {
             round_id: var_roundId,
+            share_delivery: var_shareDelivery,
             pending_recovery: var_pendingRecovery,
             blocking_recovery: var_blockingRecovery,
             blocking_share_work: var_blockingShareWork,
@@ -18409,6 +18421,39 @@ impl SseDecode for zcash_voting::wire::ShareDeliveryOutcomeView {
             accepted_urls: var_acceptedUrls,
             ambiguous_urls: var_ambiguousUrls,
             target_count: var_targetCount,
+        };
+    }
+}
+
+impl SseDecode for zcash_voting::wire::ShareDeliveryStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => zcash_voting::wire::ShareDeliveryStatus::NotStarted,
+            1 => zcash_voting::wire::ShareDeliveryStatus::Delivering,
+            2 => zcash_voting::wire::ShareDeliveryStatus::PartiallyReplicated,
+            3 => zcash_voting::wire::ShareDeliveryStatus::Delivered,
+            4 => zcash_voting::wire::ShareDeliveryStatus::Confirmed,
+            _ => unreachable!("Invalid variant for ShareDeliveryStatus: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for zcash_voting::wire::ShareDeliverySummary {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status = <zcash_voting::wire::ShareDeliveryStatus>::sse_decode(deserializer);
+        let mut var_totalShares = <u64>::sse_decode(deserializer);
+        let mut var_acceptedShares = <u64>::sse_decode(deserializer);
+        let mut var_fullyReplicatedShares = <u64>::sse_decode(deserializer);
+        let mut var_confirmedShares = <u64>::sse_decode(deserializer);
+        return zcash_voting::wire::ShareDeliverySummary {
+            status: var_status,
+            total_shares: var_totalShares,
+            accepted_shares: var_acceptedShares,
+            fully_replicated_shares: var_fullyReplicatedShares,
+            confirmed_shares: var_confirmedShares,
         };
     }
 }
@@ -24010,6 +24055,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::RoundPlanV
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.0.round_id.into_into_dart().into_dart(),
+            self.0.share_delivery.into_into_dart().into_dart(),
             self.0.pending_recovery.into_into_dart().into_dart(),
             self.0.blocking_recovery.into_into_dart().into_dart(),
             self.0.blocking_share_work.into_into_dart().into_dart(),
@@ -24472,6 +24518,54 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ShareDeliv
     for zcash_voting::wire::ShareDeliveryOutcomeView
 {
     fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ShareDeliveryOutcomeView> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ShareDeliveryStatus> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            zcash_voting::wire::ShareDeliveryStatus::NotStarted => 0.into_dart(),
+            zcash_voting::wire::ShareDeliveryStatus::Delivering => 1.into_dart(),
+            zcash_voting::wire::ShareDeliveryStatus::PartiallyReplicated => 2.into_dart(),
+            zcash_voting::wire::ShareDeliveryStatus::Delivered => 3.into_dart(),
+            zcash_voting::wire::ShareDeliveryStatus::Confirmed => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<zcash_voting::wire::ShareDeliveryStatus>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ShareDeliveryStatus>>
+    for zcash_voting::wire::ShareDeliveryStatus
+{
+    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ShareDeliveryStatus> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<zcash_voting::wire::ShareDeliverySummary> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.status.into_into_dart().into_dart(),
+            self.0.total_shares.into_into_dart().into_dart(),
+            self.0.accepted_shares.into_into_dart().into_dart(),
+            self.0.fully_replicated_shares.into_into_dart().into_dart(),
+            self.0.confirmed_shares.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<zcash_voting::wire::ShareDeliverySummary>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<zcash_voting::wire::ShareDeliverySummary>>
+    for zcash_voting::wire::ShareDeliverySummary
+{
+    fn into_into_dart(self) -> FrbWrapper<zcash_voting::wire::ShareDeliverySummary> {
         self.into()
     }
 }
@@ -29424,6 +29518,7 @@ impl SseEncode for zcash_voting::wire::RoundPlanView {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.round_id, serializer);
+        <zcash_voting::wire::ShareDeliverySummary>::sse_encode(self.share_delivery, serializer);
         <bool>::sse_encode(self.pending_recovery, serializer);
         <bool>::sse_encode(self.blocking_recovery, serializer);
         <bool>::sse_encode(self.blocking_share_work, serializer);
@@ -29735,6 +29830,36 @@ impl SseEncode for zcash_voting::wire::ShareDeliveryOutcomeView {
         <Vec<String>>::sse_encode(self.accepted_urls, serializer);
         <Vec<String>>::sse_encode(self.ambiguous_urls, serializer);
         <u32>::sse_encode(self.target_count, serializer);
+    }
+}
+
+impl SseEncode for zcash_voting::wire::ShareDeliveryStatus {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                zcash_voting::wire::ShareDeliveryStatus::NotStarted => 0,
+                zcash_voting::wire::ShareDeliveryStatus::Delivering => 1,
+                zcash_voting::wire::ShareDeliveryStatus::PartiallyReplicated => 2,
+                zcash_voting::wire::ShareDeliveryStatus::Delivered => 3,
+                zcash_voting::wire::ShareDeliveryStatus::Confirmed => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for zcash_voting::wire::ShareDeliverySummary {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <zcash_voting::wire::ShareDeliveryStatus>::sse_encode(self.status, serializer);
+        <u64>::sse_encode(self.total_shares, serializer);
+        <u64>::sse_encode(self.accepted_shares, serializer);
+        <u64>::sse_encode(self.fully_replicated_shares, serializer);
+        <u64>::sse_encode(self.confirmed_shares, serializer);
     }
 }
 
