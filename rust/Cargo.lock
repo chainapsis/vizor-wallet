@@ -3101,6 +3101,7 @@ dependencies = [
  "bip0039",
  "blake2s_simd",
  "bytes",
+ "crc",
  "ed25519-consensus",
  "ff",
  "flutter_rust_bridge",
