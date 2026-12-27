@@ -80,6 +80,122 @@ Map<VotingVoteKey, VotingSessionProgress> _proving({
 
 void main() {
   group('votingBallotProgress', () {
+    test('earlier receipts leave resumed delegation and casting visible', () {
+      VotingBallotProgress resume(
+        rust_wire.NextStepKind kind, [
+        double? proof,
+      ]) {
+        return votingBallotProgress(
+          VotingSessionState(
+            roundId: 'round',
+            phase: proof == null
+                ? VotingSessionPhase.delegating
+                : VotingSessionPhase.castingVotes,
+            roundPlan: apiRoundPlan(
+              roundId: 'round',
+              pendingRecovery: true,
+              bundleCount: 2,
+              nextSteps: [
+                rust_wire.NextStepView(
+                  kind: kind,
+                  bundleIndex: 1,
+                  proposalId: 1,
+                  choice: 1,
+                  shareIndex: 0,
+                ),
+              ],
+              openProposals: Uint32List(0),
+              allDecided: true,
+              shareDelivery: rust_wire.ShareDeliverySummary(
+                status: rust_wire.ShareDeliveryStatus.partiallyReplicated,
+                totalShares: BigInt.from(16),
+                acceptedShares: BigInt.from(8),
+                fullyReplicatedShares: BigInt.from(4),
+                confirmedShares: BigInt.zero,
+              ),
+            ),
+            voteSubmissionTotalCount: 1,
+            voteProgress: {
+              if (proof != null && proof < 1) ...{
+                const VotingVoteKey(
+                  bundleIndex: 0,
+                  proposalId: 1,
+                ): const VotingSessionProgress(
+                  phase: VotingProgressPhase.confirmed,
+                  bundleIndex: 0,
+                  proposalId: 1,
+                ),
+                const VotingVoteKey(
+                  bundleIndex: 1,
+                  proposalId: 1,
+                ): VotingSessionProgress(
+                  phase: VotingProgressPhase.proofProgress,
+                  bundleIndex: 1,
+                  proposalId: 1,
+                  proofProgress: proof,
+                ),
+              },
+            },
+          ),
+        );
+      }
+
+      expect(
+        resume(rust_wire.NextStepKind.delegate).stage,
+        VotingBallotStage.preparing,
+      );
+      final early = resume(rust_wire.NextStepKind.castVote, 0.2);
+      final late = resume(rust_wire.NextStepKind.advanceVoteBatch, 0.8);
+      expect(early.stage, VotingBallotStage.proving);
+      expect(late.stage, VotingBallotStage.proving);
+      expect(late.fraction, greaterThan(early.fraction!));
+      expect(late.fraction, lessThan(0.5));
+      final delivery = resume(rust_wire.NextStepKind.submitShares, 1);
+      expect(delivery.stage, VotingBallotStage.delivering);
+      expect(delivery.fraction, 0.625);
+    });
+
+    test('live and resumed ballots use the same saved delivery fraction', () {
+      VotingBallotProgress ballot(int delivered, {bool resumed = false}) {
+        final plan = apiRoundPlan(
+          roundId: 'round',
+          pendingRecovery: true,
+          nextSteps: const [],
+          openProposals: Uint32List(0),
+          allDecided: true,
+          shareDelivery: rust_wire.ShareDeliverySummary(
+            status: delivered == 16
+                ? rust_wire.ShareDeliveryStatus.delivered
+                : rust_wire.ShareDeliveryStatus.partiallyReplicated,
+            totalShares: BigInt.from(16),
+            acceptedShares: BigInt.from(16),
+            fullyReplicatedShares: BigInt.from(delivered),
+            confirmedShares: BigInt.zero,
+          ),
+        );
+        return votingBallotProgress(
+          VotingSessionState(
+            roundId: 'round',
+            phase: VotingSessionPhase.submittingShares,
+            roundPlan: plan,
+            voteSubmissionCompletedCount: resumed ? 0 : 1,
+            voteSubmissionTotalCount: resumed ? 0 : 1,
+          ),
+        );
+      }
+
+      expect(ballot(0).fraction, 0.5);
+      final resumed = ballot(8, resumed: true);
+      expect(resumed.stage, VotingBallotStage.delivering);
+      expect(resumed.detail(testL10n), 'Delivering your responses');
+      expect(resumed.fraction, 0.75);
+      expect(ballot(8).fraction, resumed.fraction);
+      expect(ballot(15).stage, VotingBallotStage.delivering);
+      expect(ballot(15).fraction, lessThan(1));
+      expect(ballot(16).stage, VotingBallotStage.complete);
+      expect(ballot(16).fraction, 1);
+    });
+
     test('advances with each proof inside one atomic batch', () {
       // The batch is a single planner step covering every question, so the
       // round tally reports nothing finished for its whole duration. The
