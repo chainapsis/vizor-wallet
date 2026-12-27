@@ -100,8 +100,11 @@ pub mod hex_bytes {
     }
 }
 
-/// The memo every demo output carries: ZIP 302's empty memo.
-pub(crate) const EMPTY_MEMO: [u8; 512] = {
+/// An output's memo, padded with zeros (ZIP 302).
+pub type Memo = [u8; 512];
+
+/// ZIP 302's empty memo.
+pub(crate) const EMPTY_MEMO: Memo = {
     let mut memo = [0; 512];
     memo[0] = 0xf6;
     memo
@@ -168,13 +171,12 @@ pub struct Output {
 }
 
 impl Output {
-    /// Encrypts `note` with an empty memo, to its recipient and to the holder of `ovk`,
-    /// and makes its payload.
+    /// Encrypts `note` and `memo` to the note's recipient and to the holder of `ovk`, and
+    /// makes the output's payload.
     #[cfg(feature = "std")]
-    pub fn encrypt(ovk: &OutgoingViewingKey, note: &Note) -> Result<Self, String> {
-        let (output, payload) =
-            JoinSplitOutput::encrypt(Some(ovk), *note, EMPTY_MEMO, &mut rand::rng())
-                .map_err(|error| format!("{error}"))?;
+    pub fn encrypt(ovk: &OutgoingViewingKey, note: &Note, memo: &Memo) -> Result<Self, String> {
+        let (output, payload) = JoinSplitOutput::encrypt(Some(ovk), *note, *memo, &mut rand::rng())
+            .map_err(|error| format!("{error}"))?;
         Ok(Self::from_parts(&output, Payload::Full(payload)))
     }
 
@@ -184,10 +186,11 @@ impl Output {
     pub fn rebuild(
         ovk: &OutgoingViewingKey,
         note: &Note,
+        memo: &Memo,
         payload: Payload,
     ) -> Result<Self, String> {
         let output =
-            JoinSplitOutput::rebuild(ovk, *note, EMPTY_MEMO).map_err(|error| format!("{error}"))?;
+            JoinSplitOutput::rebuild(ovk, *note, *memo).map_err(|error| format!("{error}"))?;
         Ok(Self::from_parts(&output, payload))
     }
 
@@ -213,8 +216,8 @@ impl Output {
     }
 
     /// Trial-decrypts this output, whose note has `rho`, with either incoming viewing
-    /// key of `fvk`. Returns the note and the scope it is under.
-    pub fn decrypt(&self, fvk: &FullViewingKey, rho: &[u8; 32]) -> Option<(Note, Scope)> {
+    /// key of `fvk`. Returns the note and its memo.
+    pub fn decrypt(&self, fvk: &FullViewingKey, rho: &[u8; 32]) -> Option<(Note, Memo)> {
         let rho = Option::<Rho>::from(Rho::from_bytes(rho))?;
         let output = self.parse()?;
         [Scope::External, Scope::Internal]
@@ -222,7 +225,7 @@ impl Output {
             .find_map(|scope| {
                 let ivk = PreparedIncomingViewingKey::new(&fvk.to_ivk(scope));
                 try_note_decryption(&IronwoodDomain::for_rho(rho), &ivk, &output)
-                    .map(|(note, _, _)| (note, scope))
+                    .map(|(note, _, memo)| (note, memo))
             })
     }
 }

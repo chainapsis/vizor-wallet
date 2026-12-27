@@ -25,7 +25,10 @@ use crate::{
     chain::Chain,
     circuits::{Circuits, Timed, Witness},
     config::{EXPIRY_DELTA, KEY_SWITCH_NOTES, KEY_SWITCH_PROOFS, PAYMENT_SIZES},
-    tx::{hex_bytes, ovk, JoinSplit, Kind, OrchardBundle, OrchardSpend, Output, Transaction, H32},
+    tx::{
+        hex_bytes, ovk, JoinSplit, Kind, Memo, OrchardBundle, OrchardSpend, Output, Transaction,
+        EMPTY_MEMO, H32,
+    },
     wire::{self, Draft, Request, Response},
 };
 
@@ -93,6 +96,8 @@ pub struct Built {
     pub inputs: Vec<Note>,
     /// The notes it makes.
     pub outputs: Vec<Note>,
+    /// The memo of each note it makes.
+    pub memos: Vec<Memo>,
     /// What it puts on chain.
     pub joinsplit: JoinSplit,
     /// Its notes with their paths, for the prover.
@@ -147,16 +152,17 @@ impl Prepared {
 
     /// The request the device reviews.
     pub fn request(&self) -> Vec<u8> {
-        let output = |note: &Note| {
+        let output = |(note, memo): (&Note, &Memo)| {
             (
                 note.recipient(),
                 note.value().inner(),
                 *note.rseed().as_bytes(),
+                *memo,
             )
         };
         let joinsplits = self.built.iter().map(|built| Draft {
             inputs: built.inputs.clone(),
-            outputs: built.outputs.iter().map(output).collect(),
+            outputs: built.outputs.iter().zip(&built.memos).map(output).collect(),
         });
         let joinsplits = joinsplits.collect();
         let transaction = self.tx.with_payload_hashes().encode();
@@ -526,7 +532,7 @@ impl Phone {
             released,
             fee,
             |inputs, amount| {
-                let outputs = [(change, amount)];
+                let outputs = [(change, amount, EMPTY_MEMO)];
                 build_sized(&old, &new, chain, inputs, &outputs, Witness::KeySwitch)
             },
         )?;
@@ -543,25 +549,28 @@ impl Phone {
         Ok(prepared)
     }
 
-    /// Builds a payment of `amount` to `recipient`, spending the newest notes first.
+    /// Builds a payment of `amount` to `recipient` with `memo`, spending the newest notes
+    /// first.
     pub fn payment(
         &self,
         chain: &Chain,
         recipient: Address,
         amount: u64,
+        memo: Memo,
     ) -> Result<Prepared, String> {
         let inputs = self.select(amount)?;
-        self.payment_from(chain, inputs, recipient, amount)
+        self.payment_from(chain, inputs, recipient, amount, memo)
     }
 
-    /// Builds a payment of `amount` to `recipient` that spends `inputs`, with change
-    /// if any is left.
+    /// Builds a payment of `amount` to `recipient` with `memo` that spends `inputs`, with
+    /// change if any is left.
     pub fn payment_from(
         &self,
         chain: &Chain,
         inputs: Vec<OwnedNote>,
         recipient: Address,
         amount: u64,
+        memo: Memo,
     ) -> Result<Prepared, String> {
         let fvk = self.new_fvk()?;
         let change = fvk.address_at(0u32, Scope::Internal);
@@ -570,9 +579,9 @@ impl Phone {
         let rest = total(&inputs)
             .checked_sub(amount + fee)
             .ok_or("the notes don't cover the payment and its fee")?;
-        let mut outputs = vec![(recipient, amount)];
+        let mut outputs = vec![(recipient, amount, memo)];
         if rest > 0 {
-            outputs.push((change, rest));
+            outputs.push((change, rest, EMPTY_MEMO));
         }
         let built = build(&fvk, chain, &inputs, &outputs)?;
         Ok(Prepared::new(
@@ -597,7 +606,7 @@ impl Phone {
         let sizes = sizes.map(|inputs| payment_size(inputs.len()));
         let fee = fee(&sizes.collect::<Result<Vec<_>, _>>()?, 0);
         let built = build_all(&inputs, LARGEST, 0, fee, |inputs, amount| {
-            build(&fvk, chain, inputs, &[(recipient, amount)])
+            build(&fvk, chain, inputs, &[(recipient, amount, EMPTY_MEMO)])
         })?;
         Ok(Prepared::new(chain, built, inputs, Kind::Payment, fee))
     }
@@ -659,7 +668,7 @@ pub fn build(
     fvk: &FullViewingKey,
     chain: &Chain,
     inputs: &[OwnedNote],
-    outputs: &[(Address, u64)],
+    outputs: &[(Address, u64, Memo)],
 ) -> Result<Built, String> {
     match payment_size(inputs.len().max(outputs.len()))? {
         2 => build_sized(fvk, fvk, chain, inputs, outputs, Witness::Two),
@@ -676,7 +685,7 @@ fn build_sized<const N: usize, const M: usize>(
     new: &FullViewingKey,
     chain: &Chain,
     inputs: &[OwnedNote],
-    outputs: &[(Address, u64)],
+    outputs: &[(Address, u64, Memo)],
     witness: fn(JoinSplitWitness<N, M>) -> Witness,
 ) -> Result<Built, String> {
     let mut rng = rand::rng();
@@ -691,10 +700,12 @@ fn build_sized<const N: usize, const M: usize>(
     }
     let notes = spent.iter().map(|(note, _)| *note).collect();
     let filler = outputs.first().ok_or("a JoinSplit needs an output")?.0;
-    let made = std::array::from_fn(|index| {
-        let (address, value) = outputs.get(index).copied().unwrap_or((filler, 0));
-        (address, NoteValue::from_raw(value))
+    let outputs: [_; M] = std::array::from_fn(|index| {
+        let filler = (filler, 0, EMPTY_MEMO);
+        outputs.get(index).copied().unwrap_or(filler)
     });
+    let made = outputs.map(|(address, value, _)| (address, NoteValue::from_raw(value)));
+    let memos = outputs.map(|(.., memo)| memo);
     let built = JoinSplitWitness::<N, M>::new(
         fvk.clone(),
         RecoveryAnchor::from_bytes(chain.anchor().0),
@@ -705,11 +716,12 @@ fn build_sized<const N: usize, const M: usize>(
     Ok(Built {
         inputs: notes,
         outputs: built.output_notes().to_vec(),
+        memos: memos.to_vec(),
         joinsplit: JoinSplit::new(
             &built.nullifiers(),
             built.value_balance(),
-            (built.output_notes().iter())
-                .map(|note| Output::encrypt(&ovk(new, note), note))
+            (built.output_notes().iter().zip(&memos))
+                .map(|(note, memo)| Output::encrypt(&ovk(new, note), note, memo))
                 .collect::<Result<_, _>>()?,
         ),
         witness: witness(built),

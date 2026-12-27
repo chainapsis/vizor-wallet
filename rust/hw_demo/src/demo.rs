@@ -23,12 +23,12 @@ use crate::{
     chain::{self, Chain, Receipt, Rejection},
     circuits::{circuits, Circuits},
     config::{parts, BONSAI_PROFILE, COIN_TYPE, PAYMENT_SIZES, ZATOSHIS},
-    device::{Device, VirtualKeystone},
+    device::{shown_memo, Device, VirtualKeystone},
     memory,
     node::Node,
     phone::{self, Phone, Prepared, Proven},
     qr::QrKeystone,
-    tx::{hex_bytes, short, zec, Kind, Transaction, H32},
+    tx::{hex_bytes, short, zec, Kind, Memo, Transaction, EMPTY_MEMO, H32},
     wire::{self, HardwareSigner, Response},
 };
 
@@ -179,6 +179,9 @@ pub const LATE_NOTE: u64 = 2 * ZATOSHIS;
 /// The value of the other starting notes, and of each note Alice sends for a JoinSplit
 /// size test.
 const SMALL_NOTE: u64 = ZATOSHIS;
+
+/// The memo of a payment to Bob, which the Keystone shows next to it.
+const MEMO: &str = "Thanks for lunch!";
 
 impl Demo {
     /// Opens the demo saved in `dir`, or starts a new one there that pairs with
@@ -510,9 +513,9 @@ impl Demo {
         Ok(())
     }
 
-    /// Builds a payment to Bob and sends it to the device.
+    /// Builds a payment to Bob with [`MEMO`] and sends it to the device.
     fn begin_payment(&mut self, step: &str, amount: u64, tamper: bool) -> Result<(), String> {
-        let prepared = self.phone.payment(&self.chain, bob(), amount)?;
+        let prepared = (self.phone).payment(&self.chain, bob(), amount, text_memo(MEMO))?;
         self.show_payment(step, amount, prepared, tamper)
     }
 
@@ -552,12 +555,14 @@ impl Demo {
         tamper: bool,
     ) -> Result<(), String> {
         let request = prepared.request();
+        let memo = shown_memo(&prepared.built[0].memos[0])?;
         let facts = vec![
             fact(
                 "To",
                 format!("Bob {}", short(&bob().to_raw_address_bytes())),
             ),
             fact("Amount", zec(amount.into())),
+            fact("Memo", memo.unwrap_or_else(|| "none".into())),
             fact("JoinSplits", sizes(&prepared)),
             fact("Spends", positions(&prepared)),
             fact("SigHash", short(&prepared.sighash)),
@@ -755,7 +760,7 @@ impl Demo {
         }
         let address = self.phone.old_address()?;
         self.alice_switches(STEP)?;
-        let prepared = self.alice.payment(&self.chain, address, LATE_NOTE)?;
+        let prepared = (self.alice).payment(&self.chain, address, LATE_NOTE, EMPTY_MEMO)?;
         self.alice_submits(
             STEP,
             &format!(
@@ -775,7 +780,7 @@ impl Demo {
         let fee = phone::fee(&[size], 0);
         let exact = SMALL_NOTE * size as u64 + fee;
         let own = self.alice.new_address(0)?;
-        let split = self.alice.payment(&self.chain, own, exact)?;
+        let split = (self.alice).payment(&self.chain, own, exact, EMPTY_MEMO)?;
         self.alice_submits(
             &step,
             "Built a payment to herself, for the exact note",
@@ -790,7 +795,7 @@ impl Demo {
             &self.alice.new_fvk()?,
             &self.chain,
             std::slice::from_ref(&input),
-            &vec![(address, SMALL_NOTE); size],
+            &vec![(address, SMALL_NOTE, EMPTY_MEMO); size],
         )?;
         let prepared = Prepared::new(&self.chain, vec![built], vec![input], Kind::Payment, fee);
         self.alice_submits(
@@ -1120,6 +1125,13 @@ fn demo_address(seed: u8) -> Address {
     FullViewingKey::from(&sk).address_at(0u32, Scope::External)
 }
 
+/// The memo of `text`, which must fit in 512 bytes.
+fn text_memo(text: &str) -> Memo {
+    let mut memo = [0; 512];
+    memo[..text.len()].copy_from_slice(text.as_bytes());
+    memo
+}
+
 /// The keys of Alice's software wallet, from a fixed seed. She derives, checks and signs
 /// what a hardware wallet does, but in her app.
 fn alice() -> &'static Device {
@@ -1374,6 +1386,32 @@ mod tests {
             assert_eq!(demo.phone.balance(), balance - paid);
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Bob reads the memo of his payment on chain, and the change has none.
+    #[test]
+    fn bob_reads_his_memo() {
+        let mut demo = Demo::open(None, Signer::Virtual).unwrap();
+        let address = demo.phone.new_address(0).unwrap();
+        let note = new_note(address, 5 * ZATOSHIS, NoteVersion::V3).unwrap();
+        demo.chain.mint("New note", &[note]);
+        demo.phone.scan(&demo.chain);
+        demo.run("pay_bob_3");
+        let review = demo.snapshot()["keystone"]["review"]["rows"].clone();
+        assert_eq!(review[1], json!({ "label": "Memo", "value": MEMO }));
+
+        let Some(Flow::Approval { prepared, .. }) = &demo.flow else {
+            panic!("a payment is under way");
+        };
+        let joinsplit = &prepared.tx.joinsplits[0];
+        let bob = SpendingKey::from_zip32_seed(&[0xb0; 32], COIN_TYPE, zip32::AccountId::ZERO);
+        let bob = FullViewingKey::from(&bob.unwrap());
+        let read = |output: usize, fvk| {
+            let rho = &joinsplit.nullifiers[output].0;
+            joinsplit.outputs[output].decrypt(fvk, rho).unwrap().1
+        };
+        assert_eq!(read(0, &bob), text_memo(MEMO));
+        assert_eq!(read(1, &demo.phone.new_fvk().unwrap()), EMPTY_MEMO);
     }
 
     /// A payment that a node gave no answer about goes before the next one.

@@ -19,7 +19,7 @@ use super::{bob, fact, mallory, millis, Demo, WALLET};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE, ZATOSHIS},
     phone::{self, Keys, Phone, Prepared},
-    tx::{short, zec, Kind},
+    tx::{short, zec, Kind, EMPTY_MEMO},
     wire::Response,
 };
 
@@ -121,7 +121,9 @@ pub(crate) fn run(demo: &mut Demo, id: u8) -> Result<(), String> {
 
 /// Case 1: no device signature.
 fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
-    let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
+    let prepared = demo
+        .phone
+        .payment(&demo.chain, bob(), ZATOSHIS, EMPTY_MEMO)?;
     let unsigned = BonsaiAuthorization {
         public_key: demo.phone.keys()?.public_key,
         signature: [0; BONSAI_PROFILE.signature_bytes],
@@ -156,7 +158,9 @@ fn without_signature(demo: &mut Demo, step: &str) -> Result<(), String> {
 
 /// Case 2: a Bonsai key the phone made itself.
 fn phone_made_key(demo: &mut Demo, step: &str) -> Result<(), String> {
-    let prepared = demo.phone.payment(&demo.chain, bob(), ZATOSHIS)?;
+    let prepared = demo
+        .phone
+        .payment(&demo.chain, bob(), ZATOSHIS, EMPTY_MEMO)?;
     let signer = phone_made_signer();
     let authorization = BonsaiAuthorization {
         public_key: signer.public_key(),
@@ -378,9 +382,9 @@ pub(crate) fn tampered(
     let proven = prepared.prove_payment(&authorization, demo.circuits)?;
     demo.log_proven(step, "Attacker", &proven);
     let amount = prepared.built[0].outputs[0].value().inner();
-    let changed =
-        demo.phone
-            .payment_from(&demo.chain, prepared.inputs.clone(), mallory(), amount)?;
+    let memo = prepared.built[0].memos[0];
+    let inputs = prepared.inputs.clone();
+    let changed = (demo.phone).payment_from(&demo.chain, inputs, mallory(), amount, memo)?;
     demo.note(
         step,
         "Attacker",

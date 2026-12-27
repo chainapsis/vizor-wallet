@@ -20,12 +20,12 @@ use orchard::{
 
 use zpq_blake2_160::lite::PUBLIC_KEY_BYTES;
 
-use crate::tx::Size;
+use crate::tx::{Memo, Size};
 
 /// Every payload starts with these bytes and a version. A Keystone routes the
 /// demo's requests by them.
 pub const MAGIC: &[u8; 4] = b"HWKS";
-const VERSION: u8 = 10;
+const VERSION: u8 = 11;
 
 const EXPORT_REQUEST: u8 = 1;
 const EXPORT_RESPONSE: u8 = 2;
@@ -44,7 +44,7 @@ pub trait HardwareSigner {
 }
 
 /// A JoinSplit's notes for the device to check it against: full input notes, so it
-/// can recompute their nullifiers, and each output's recipient, value and `rseed`.
+/// can recompute their nullifiers, and each output's recipient, value, `rseed` and memo.
 /// Output `i` takes the nullifier of input `i` as its `rho`, so there are at most as
 /// many outputs as inputs.
 #[derive(Clone, Debug)]
@@ -52,7 +52,7 @@ pub struct Draft {
     /// The notes it spends.
     pub inputs: Vec<Note>,
     /// The notes it makes, before their `rho` is set.
-    pub outputs: Vec<(Address, u64, [u8; 32])>,
+    pub outputs: Vec<(Address, u64, [u8; 32], Memo)>,
 }
 
 /// The old Orchard notes that one proof spends, zero-value ones in its unused slots.
@@ -257,10 +257,16 @@ fn put_drafts(out: &mut Vec<u8>, drafts: &[Draft]) {
         for note in &draft.inputs {
             out.extend_from_slice(&note_bytes(note));
         }
-        for (address, value, rseed) in &draft.outputs {
+        for (address, value, rseed, memo) in &draft.outputs {
             out.extend_from_slice(&address.to_raw_address_bytes());
             out.extend_from_slice(&value.to_le_bytes());
             out.extend_from_slice(rseed);
+            // The zeros that pad a memo stay out of the QR codes.
+            let len = memo
+                .iter()
+                .rposition(|&byte| byte != 0)
+                .map_or(0, |at| at + 1);
+            put_bytes(out, &memo[..len]);
         }
     }
 }
@@ -333,6 +339,16 @@ impl<'a> Reader<'a> {
         Ok(self.take(len)?.to_vec())
     }
 
+    /// The next memo, padded with zeros again.
+    fn memo(&mut self) -> Result<Memo, String> {
+        let bytes = self.bytes()?;
+        let mut memo = [0; 512];
+        memo.get_mut(..bytes.len())
+            .ok_or("a memo is longer than 512 bytes")?
+            .copy_from_slice(&bytes);
+        Ok(memo)
+    }
+
     /// The next address.
     fn address(&mut self) -> Result<Address, String> {
         Option::from(Address::from_raw_address_bytes(&self.array()?))
@@ -381,6 +397,7 @@ impl<'a> Reader<'a> {
                             self.address()?,
                             u64::from_le_bytes(self.array()?),
                             self.array()?,
+                            self.memo()?,
                         ))
                     })
                     .collect::<Result<_, String>>()?;

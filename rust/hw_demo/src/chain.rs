@@ -337,7 +337,7 @@ impl Chain {
         let positions = notes
             .iter()
             .map(|note| {
-                let output = Output::encrypt(&ovk, note).expect("an Ironwood note");
+                let output = Output::encrypt(&ovk, note, &EMPTY_MEMO).expect("an Ironwood note");
                 self.add_output(H32(note.rho().to_bytes()), output)
             })
             .collect::<Vec<_>>();

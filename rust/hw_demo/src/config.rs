@@ -133,7 +133,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Note encryption",
         real: true,
-        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. The sender can recover each output, with a key derived from its rho, a working value. Each output's 1,600-byte payload is an ML-KEM-1024 ciphertext for a key that is thrown away, so nothing is post-quantum private yet. Memos are all empty.",
+        detail: "Every output goes on chain as an Ironwood note ciphertext, and wallets find their notes by trial decryption. The sender can recover each output, with a key derived from its rho, a working value. Each output's 1,600-byte payload is an ML-KEM-1024 ciphertext for a key that is thrown away, so nothing is post-quantum private yet. The 3 and 4 ZEC payments to Bob carry a text memo, and every other output has an empty one.",
     },
     Part {
         name: "Alice's wallet",
@@ -148,7 +148,7 @@ const PARTS: &[Part] = &[
     Part {
         name: "Request format",
         real: false,
-        detail: "A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value and rseed, and for each proof over old Orchard notes those notes, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided.",
+        detail: "A request carries the unsigned v7 transaction, for each JoinSplit the full input notes and each output's address, value, rseed and memo, and for each proof over old Orchard notes those notes, in the demo's own envelope (HWKS) inside a zcash-pczt UR. The device parses the transaction, rebuilds what it spends and makes from the notes and refuses any difference. No PCZT format covers these bundles yet, so the real envelope isn't decided.",
     },
     Part {
         name: "Closed Orchard pool",

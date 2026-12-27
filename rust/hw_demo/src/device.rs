@@ -22,7 +22,7 @@ use orchard::{
         KeyCommitmentTrapdoor, OrchardRecoveryNotes, TrapdoorSecret, KEY_SWITCH_INPUTS,
         KEY_SWITCH_OUTPUTS,
     },
-    keys::{FullViewingKey, SpendingKey},
+    keys::{FullViewingKey, Scope, SpendingKey},
     note::Nullifier,
     value::NoteValue,
     Note,
@@ -37,7 +37,10 @@ use zpq_blake2_160::{
 use crate::{circuits::Circuits, wire::HardwareSigner};
 use crate::{
     config::{BONSAI_PROFILE, COIN_TYPE},
-    tx::{ovk, short, zec, JoinSplit, OrchardSpend, Output, Payload, Transaction, H32},
+    tx::{
+        ovk, short, zec, JoinSplit, Memo, OrchardSpend, Output, Payload, Transaction, EMPTY_MEMO,
+        H32,
+    },
     wire::{Draft, OrchardNotes, Request, Response},
 };
 
@@ -293,7 +296,8 @@ impl Profile {
     /// payment if that's `None`. Rebuilds each JoinSplit and each spend of Orchard notes from
     /// the full notes, refusing one that differs, a note spent twice and a fee that the two
     /// pools don't release. A key switch spends notes of the old addresses and a payment notes
-    /// of the new ones. Lists what comes from the Orchard pool, what leaves the wallet, the
+    /// of the new ones. Refuses a memo that [`shown_memo`] does, and any in a key switch or on
+    /// change. Lists what comes from the Orchard pool, what leaves the wallet, each memo, the
     /// change, the fee, the expiry and the SigHash it signs. Only a new address counts as this
     /// wallet's.
     fn transaction(
@@ -302,7 +306,8 @@ impl Profile {
         drafts: &[Draft],
         orchard: Option<&[OrchardNotes]>,
     ) -> Result<(Transaction, Vec<Row>), String> {
-        let tx = Transaction::decode_unsigned(bytes, orchard.is_some())?;
+        let key_switch = orchard.is_some();
+        let tx = Transaction::decode_unsigned(bytes, key_switch)?;
         let orchard = orchard.unwrap_or_default();
         let spends = tx.orchard.as_ref().map_or(&[][..], |bundle| &bundle.spends);
         if drafts.len() != tx.joinsplits.len() || orchard.len() != spends.len() {
@@ -333,12 +338,17 @@ impl Profile {
                 return Err("a JoinSplit isn't the one its notes make".into());
             }
             add_new(&mut nullifiers, &rebuilt.nullifiers)?;
-            for note in notes {
+            for (note, (.., memo)) in notes.iter().zip(&draft.outputs) {
                 let value = note.value().inner();
-                if value == 0 {
+                let scope = self.new.scope_for_address(&note.recipient());
+                if (key_switch || scope == Some(Scope::Internal)) && *memo != EMPTY_MEMO {
+                    return Err("a key switch and change can't carry a memo".into());
+                }
+                let memo = shown_memo(memo)?;
+                if value == 0 && memo.is_none() {
                     continue;
                 }
-                let (label, to) = match self.new.scope_for_address(&note.recipient()) {
+                let (label, to) = match scope {
                     Some(_) => ("Change", "this wallet".to_string()),
                     None => ("Send", short(&note.recipient().to_raw_address_bytes())),
                 };
@@ -346,6 +356,10 @@ impl Profile {
                     label: label.into(),
                     value: format!("{} to {to}", zec(i128::from(value))),
                 });
+                rows.extend(memo.map(|value| Row {
+                    label: "Memo".into(),
+                    value,
+                }));
             }
         }
         if !tx.balances() {
@@ -361,6 +375,21 @@ impl Profile {
         rows.push(row("SigHash", short(&tx.sighash())));
         Ok((tx, rows))
     }
+}
+
+/// What the device shows for a memo: its text, or `None` for the empty memo. Refuses one that
+/// a Keystone's screen can't show for what it is: bytes that aren't text, text without a
+/// character, and text with anything but printable ASCII and line feeds.
+pub(crate) fn shown_memo(memo: &Memo) -> Result<Option<String>, String> {
+    if *memo == EMPTY_MEMO {
+        return Ok(None);
+    }
+    let text = core::str::from_utf8(memo).unwrap_or_default();
+    let text = text.trim_end_matches('\0');
+    if text.is_empty() || !text.bytes().all(|byte| matches!(byte, b'\n' | b' '..=b'~')) {
+        return Err("an output has a memo that the screen can't show".into());
+    }
+    Ok(Some(text.into()))
 }
 
 /// Adds `nullifiers` to the ones `seen` in their pool, refusing any that's already there.
@@ -388,12 +417,13 @@ fn rebuild<const N: usize, const M: usize>(
     let outputs: Vec<_> = draft
         .outputs
         .iter()
-        .map(|&(address, value, rseed)| (address, NoteValue::from_raw(value), rseed))
+        .map(|&(address, value, rseed, _)| (address, NoteValue::from_raw(value), rseed))
         .collect();
     let outputs = outputs.try_into().map_err(|_| "wrong size")?;
     let notes = JoinSplitNotes::<N, M>::new(fvk, inputs, outputs)?;
-    let made = notes.outputs().iter().zip(payloads);
-    let made = made.map(|(note, payload)| Output::rebuild(&ovk(new, note), note, payload));
+    let made = notes.outputs().iter().zip(&draft.outputs).zip(payloads);
+    let made = made
+        .map(|((note, (.., memo)), payload)| Output::rebuild(&ovk(new, note), note, memo, payload));
     let made = made.collect::<Result<_, _>>()?;
     let joinsplit = JoinSplit::new(&notes.nullifiers(), notes.value_balance(), made);
     Ok((joinsplit, notes.outputs().to_vec()))
@@ -651,7 +681,7 @@ mod tests {
                 .collect(),
             outputs: (3..)
                 .zip(outputs)
-                .map(|(salt, (address, value))| (address, value, [salt; 32]))
+                .map(|(salt, (address, value))| (address, value, [salt; 32], EMPTY_MEMO))
                 .collect(),
         };
         let (joinsplit, _) = profile.rebuild(&draft, payloads).unwrap();
@@ -700,6 +730,23 @@ mod tests {
         (tx, draft, notes)
     }
 
+    /// The transaction and notes of [`sample`] with a memo on some outputs, each given as the
+    /// output's index and the memo's bytes.
+    fn with_memos(
+        profile: &Profile,
+        size: usize,
+        memos: &[(usize, &[u8])],
+    ) -> (Transaction, Draft) {
+        let (mut tx, mut draft) = sample(profile, size, payload_hashes());
+        for (output, bytes) in memos {
+            let memo = &mut draft.outputs[*output].3;
+            *memo = [0; 512];
+            memo[..bytes.len()].copy_from_slice(bytes);
+        }
+        tx.joinsplits[0] = profile.rebuild(&draft, payload_hashes()).unwrap().0;
+        (tx, draft)
+    }
+
     /// The request for `tx`, whose one JoinSplit has the notes of `draft`, with the `orchard`
     /// notes if it's a key switch.
     fn request(tx: &Transaction, draft: &Draft, orchard: &[OrchardNotes]) -> Vec<u8> {
@@ -731,26 +778,41 @@ mod tests {
         };
         let (tx, draft, notes) = orchard_sample(profile);
         let with_orchard = (request(&tx, &draft, &[notes]), tx);
+        let (tx, draft) = with_memos(
+            profile,
+            5,
+            &[
+                (0, b"Invoice 42\nThanks, Bob!"),
+                (2, &[b'~'; 512]),
+                (4, b"No value, only a memo"),
+            ],
+        );
+        let with_memos = (request(&tx, &draft, &[]), tx);
         for ((request, tx), encoded, sighash) in [
             (
                 of_size(2),
-                "09f05f91019879dc8f692499b5d95fd5efd8bf6f8948cb1853880e3fa7564501",
+                "e82f82db217d62581dc14d8a99e750e3ec888248904b44f451e4bddfc71fbe6b",
                 "54c8ec79bb371ece8503a8d13287faa0a7f1a4b0b5d1f84a97f55f41fec4bab2",
             ),
             (
                 of_size(5),
-                "a56601590a4dc0de251cc7c1bac6aed021c98f6817453dd9666485f57ad5e632",
+                "1279e9d6e9d74a8a68b8d0a6c36eeb233df53fd21552239660da4d8de4427931",
                 "4a4ba30c80823225517ec365d7635183adc3a44da3fb4fe398779064224a323a",
             ),
             (
                 of_size(KEY_SWITCH_INPUTS),
-                "b78f25dc61c05b9399c154a3b2067b3f393286b9d02a998e6f95884b3fbced71",
+                "f1cabe08a99228c443893d9c416f651d0360b3ff356d0464710569cc06bcdf1b",
                 "9f9d12469524d281aa5a0e6738e7508d5491ac794f56dedf57e2cf86a421bfdc",
             ),
             (
                 with_orchard,
-                "322d72a707627858b95bdbfc8058797a4648c9f1aa874d328672a581f85de51b",
+                "37ab55a6326fb319095ecae3baf595576b1244e82c0ea1bfa18b6e748f4e75aa",
                 "63a676c8e7c26e03db4a2e9e49373a4e1215649661146ee5f0820e9c151ded02",
+            ),
+            (
+                with_memos,
+                "d90900bd9af24e3d552848778c348c029196609c7d7035e57b106796e2e4d013",
+                "128ef496f6fd4c8d49f608ba7e0772bbbd8ea49af14f00e6dbf202b3e6c17529",
             ),
         ] {
             profile.check(&request).unwrap();
@@ -762,6 +824,29 @@ mod tests {
                 ),
                 (encoded, sighash)
             );
+        }
+    }
+
+    /// The device refuses a memo that its screen can't show, and any on change or in a key
+    /// switch, as the firmware does.
+    #[test]
+    fn refuses_memos_it_does_not_show() {
+        let device = Device::from_seed(&[7; 32]).unwrap();
+        let profile = device.profile();
+        let unshown = "an output has a memo that the screen can't show";
+        let misplaced = "a key switch and change can't carry a memo";
+        for (size, output, memo, why) in [
+            (2, 0, &b"caf\xc3\xa9"[..], unshown),
+            (2, 0, b"pay\0Bob", unshown),
+            (2, 0, b"\xff\x01", unshown),
+            (2, 0, b"", unshown),
+            (5, 4, b"\xff", unshown),
+            (2, 1, b"change", misplaced),
+            (KEY_SWITCH_INPUTS, 1, b"no value", misplaced),
+        ] {
+            let (tx, draft) = with_memos(profile, size, &[(output, memo)]);
+            let refused = profile.check(&request(&tx, &draft, &[]));
+            assert_eq!(refused.err().as_deref(), Some(why));
         }
     }
 
@@ -811,7 +896,7 @@ mod tests {
             // addresses, and the other outputs with the external one.
             for (index, output) in tx.outputs().enumerate() {
                 let rho = Rho::from_bytes(&tx.joinsplits[0].nullifiers[index].0).unwrap();
-                let (address, value, _) = draft.outputs[index];
+                let (address, value, ..) = draft.outputs[index];
                 let change = profile.new.scope_for_address(&address) == Some(Scope::Internal);
                 for (scope, own) in [(Scope::Internal, change), (Scope::External, !change)] {
                     let recovered = (output.parse().unwrap())
