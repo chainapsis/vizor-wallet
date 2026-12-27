@@ -13,8 +13,8 @@ use orchard::{
         ironwood_joinsplit::{
             BonsaiAuthorization, BonsaiJoinSplitKey, JoinSplitInstance, JoinSplitWitness,
         },
-        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchValidityKey,
-        OrchardRecoveryInstance, OrchardRecoveryKey, OrchardRecoveryWitness, RecoveryAnchor,
+        KeyCommitment, KeySwitchAuthKey, KeySwitchAuthProof, KeySwitchOrchardInstance,
+        KeySwitchOrchardKey, KeySwitchOrchardWitness, KeySwitchValidityKey, RecoveryAnchor,
     },
     hardware_wallet::{
         KeyCommitmentExtra, KeyCommitmentTrapdoor, KEY_SWITCH_INPUTS, KEY_SWITCH_OUTPUTS,
@@ -64,7 +64,7 @@ pub struct Circuits {
     /// The key the wallet proves with. A key takes hundreds of MB, so like a real wallet the
     /// demo holds only the last one it used, and drops it before it compiles another.
     proving: Mutex<Option<Box<dyn Any + Send>>>,
-    /// How long the key switch validity, 2x2, 5x5 and OrchardRecovery statements first took to
+    /// How long the key switch validity, 2x2, 5x5 and old Orchard notes statements first took to
     /// compile.
     millis: [OnceLock<u64>; 4],
     /// How long the key switch authorization statement first took to compile.
@@ -96,11 +96,11 @@ impl Circuits {
         Ok(key)
     }
 
-    /// The node's OrchardRecovery statement, compiled for the caller, who drops it. A node
+    /// The node's statement for old Orchard notes, compiled for the caller, who drops it. A node
     /// checks a key switch with it even if that spends no Orchard notes.
-    pub fn orchard(&self) -> Result<OrchardRecoveryKey, String> {
+    pub fn orchard(&self) -> Result<KeySwitchOrchardKey, String> {
         let start = Instant::now();
-        let key = OrchardRecoveryKey::new()?;
+        let key = KeySwitchOrchardKey::new()?;
         self.millis[3].get_or_init(|| start.elapsed().as_millis() as u64);
         Ok(key)
     }
@@ -170,15 +170,15 @@ impl Circuits {
     /// key.
     pub fn prove_orchard(
         &self,
-        witness: &OrchardRecoveryWitness,
+        witness: &KeySwitchOrchardWitness,
         extra: &KeyCommitmentExtra,
         trapdoor: &KeyCommitmentTrapdoor,
         sighash: [u8; 32],
     ) -> Result<Timed, String> {
         self.timed(
             &self.millis[3],
-            OrchardRecoveryKey::new,
-            |key: &OrchardRecoveryKey| key.prove(witness, extra, trapdoor, sighash),
+            KeySwitchOrchardKey::new,
+            |key: &KeySwitchOrchardKey| key.prove(witness, extra, trapdoor, sighash),
         )
     }
 
@@ -210,7 +210,7 @@ impl Circuits {
     pub fn verify_key_switch(
         &self,
         auth: &KeySwitchAuthKey,
-        orchard: &OrchardRecoveryKey,
+        orchard: &KeySwitchOrchardKey,
         tx: &Transaction,
         commitment: &[u8; 64],
         authorization: &[u8],
@@ -347,8 +347,8 @@ fn orchard_instance(
     spend: &OrchardSpend,
     anchor: [u8; 32],
     sighash: [u8; 32],
-) -> Option<OrchardRecoveryInstance> {
-    Some(OrchardRecoveryInstance::from_parts(
+) -> Option<KeySwitchOrchardInstance> {
+    Some(KeySwitchOrchardInstance::from_parts(
         RecoveryAnchor::from_bytes(anchor),
         nullifiers(&spend.nullifiers)?,
         sighash,

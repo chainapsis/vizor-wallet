@@ -5,7 +5,7 @@
 use orchard::{
     circuit::{
         ironwood_joinsplit::{BonsaiAuthorization, JoinSplitWitness},
-        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, OrchardRecoveryWitness,
+        KeyCommitment, KeyCommitmentExtra, KeyCommitmentTrapdoor, KeySwitchOrchardWitness,
         RecoveryAnchor,
     },
     hardware_wallet::{
@@ -105,7 +105,7 @@ pub struct Prepared {
     /// Its JoinSplits.
     pub built: Vec<Built>,
     /// The old Orchard notes that each other proof of a key switch spends.
-    pub orchard: Vec<OrchardRecoveryWitness>,
+    pub orchard: Vec<KeySwitchOrchardWitness>,
     /// The transaction, with no proof yet.
     pub tx: Transaction,
     /// Its SigHash, which the device computes too.
@@ -165,7 +165,7 @@ impl Prepared {
                 transaction,
                 joinsplits,
                 orchard: (self.orchard.iter())
-                    .map(OrchardRecoveryWitness::notes)
+                    .map(KeySwitchOrchardWitness::notes)
                     .collect(),
             },
             Kind::Payment => Request::Payment {
@@ -484,7 +484,7 @@ impl Phone {
             for notes in proofs.take(KEY_SWITCH_PROOFS - joinsplits) {
                 let paths = notes.iter().map(|note| tree.path(note.position));
                 let paths = paths.collect::<Option<Vec<_>>>();
-                orchard.push(OrchardRecoveryWitness::new(
+                orchard.push(KeySwitchOrchardWitness::new(
                     self.old_fvk()?,
                     tree.anchor(),
                     &paths.ok_or("note not in the Orchard tree")?,
@@ -492,7 +492,7 @@ impl Phone {
                 )?);
             }
         }
-        let spend = |witness: &OrchardRecoveryWitness| {
+        let spend = |witness: &KeySwitchOrchardWitness| {
             OrchardSpend::new(&witness.nullifiers(), witness.value_balance())
         };
         let bundle = (tree.filter(|_| !orchard.is_empty())).map(|tree| OrchardBundle {

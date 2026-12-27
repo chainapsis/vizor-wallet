@@ -384,7 +384,7 @@ required-features = ["regtest-tests"]
 # Hardware-wallet key switch demo: zakura-core/common's adam/hw-key-switch-demo
 # branch; see rust/hw_demo/README.md. The
 # wallet itself stays on its crates.io releases, whose versions these don't match.
-zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
-zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
-zakura-primitives = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
-zakura-protocol = { git = "https://github.com/zakura-core/common.git", rev = "67f70e5e99bc0492f8fa6b639de2af353d05e0d9" }
+zakura-orchard = { git = "https://github.com/zakura-core/common.git", rev = "2bc8d5fe904cb47e04241b29788ee384ffb3e5dd" }
+zakura-note-encryption = { git = "https://github.com/zakura-core/common.git", rev = "2bc8d5fe904cb47e04241b29788ee384ffb3e5dd" }
+zakura-primitives = { git = "https://github.com/zakura-core/common.git", rev = "2bc8d5fe904cb47e04241b29788ee384ffb3e5dd" }
+zakura-protocol = { git = "https://github.com/zakura-core/common.git", rev = "2bc8d5fe904cb47e04241b29788ee384ffb3e5dd" }

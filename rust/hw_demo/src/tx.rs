@@ -314,7 +314,7 @@ impl JoinSplit {
     }
 }
 
-/// The effects of one OrchardRecovery proof: the old Orchard notes it spends. It makes none,
+/// The effects of one `KeySwitchOrchardKey` proof: the old Orchard notes it spends. It makes none,
 /// so the JoinSplits take their value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrchardSpend {
