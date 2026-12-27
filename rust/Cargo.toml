@@ -166,7 +166,7 @@ features = ["orchard", "transparent-inputs", "unstable", "serde"]
 
 [dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 
 [dependencies.orchard]
 package = "zakura-orchard"
@@ -251,7 +251,7 @@ features = ["test-dependencies"]
 
 [dev-dependencies.zcash_voting]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 features = ["test-fixtures"]
 
 # Real adapter batches for the coordinator's fixture source, the fake txid
@@ -275,7 +275,7 @@ version = "=0.1.0-rc.8"
 
 [dev-dependencies.vote-commitment-tree]
 git = "https://github.com/valargroup/zcash_voting.git"
-rev = "38cb3cbfe658036d72224974d2f22462561b085b"
+tag = "v5.5.2-rc.11"
 default-features = false
 features = ["zakura"]
 
