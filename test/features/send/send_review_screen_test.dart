@@ -33,6 +33,7 @@ import 'package:zcash_wallet/src/core/formatting/address_display.dart';
 import 'package:zcash_wallet/src/core/navigation/external_action_guard_provider.dart';
 import 'package:zcash_wallet/src/core/navigation/windows_update_prompt_policy.dart';
 import 'package:zcash_wallet/src/core/layout/app_desktop_shell.dart';
+import 'package:zcash_wallet/src/core/layout/app_main_sidebar.dart';
 import 'package:zcash_wallet/src/core/theme/app_theme.dart';
 import 'package:zcash_wallet/src/core/widgets/app_pane_modal_overlay.dart';
 import 'package:zcash_wallet/src/core/widgets/app_profile_picture.dart';
@@ -51,6 +52,10 @@ import 'package:zcash_wallet/src/features/ledger/widgets/ledger_procedure.dart';
 import 'package:zcash_wallet/src/features/ledger/services/ledger_device_selection.dart';
 import 'package:zcash_wallet/src/features/send/models/send_funding.dart';
 import 'package:zcash_wallet/src/features/send/screens/send_review_screen.dart';
+import 'package:zcash_wallet/src/features/send/screens/send_status_screen.dart';
+import 'package:zcash_wallet/src/rust/wallet/vault/qr_transport.dart'
+    show VaultRequestQrProfile;
+import 'package:zcash_wallet/src/rust/api/vault_send.dart' show VaultPayment;
 import 'package:zcash_wallet/src/features/send/widgets/vault_sign_dialog.dart';
 import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
     show
@@ -63,6 +68,7 @@ import 'package:zcash_wallet/src/features/send/services/send_flow.dart'
         sendReviewRouteLocation,
         resolveSendStatusRoutePayload,
         SendFlowKind,
+        VaultSignedReview,
         SendStatusRoutePayloadObserver,
         sendStatusRoutePayloadProvider;
 import 'package:zcash_wallet/src/features/send/widgets/send_review_content_view.dart';
@@ -81,6 +87,7 @@ import 'package:zcash_wallet/src/rust/api/sync.dart'
         ConsolidationBatchProposalResult,
         KeystoneBatchPczt,
         ProposalResult,
+        StoreAndBroadcastPcztsResult,
         TexPcztPairResult;
 import 'package:zcash_wallet/src/rust/frb_generated.dart';
 import 'package:zcash_wallet/src/rust/wallet/keystone.dart'
@@ -114,6 +121,27 @@ void main() {
   });
 
   for (final type in ['unified', 'tex']) {
+    testWidgets('Vault $type preparation uses active fallback', (tester) async {
+      await _setDesktopViewport(tester);
+      await tester.pumpWidget(
+        _harness(
+          _reviewArgs(addressType: type),
+          bootstrap: _bootstrap(
+            isHardware: true,
+            hardwareSignerKind: HardwareSignerKind.vault,
+            zip32AccountIndex: 0,
+          ),
+          useFallback: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm with Vault'));
+      await _flushRealAsync(tester);
+      expect(rustApi.vaultEndpoints, [
+        ('main', 'https://fallback.example:443'),
+      ]);
+    });
+
     testWidgets('Ledger $type PCZT uses active fallback', (tester) async {
       await _setDesktopViewport(tester);
       await tester.pumpWidget(
@@ -1051,6 +1079,72 @@ void main() {
       expect(find.textContaining('previous transaction'), findsNothing);
     },
   );
+
+  testWidgets('Vault keeps its signed proposal through endpoint selection '
+      'and submission, then allows Home', (tester) async {
+    final payment = _PendingVaultPayment();
+    final endpoint = _WaitingEndpoint();
+    await _setDesktopViewport(tester);
+    await tester.pumpWidget(
+      _harness(
+        _reviewArgs(addressType: 'unified', fundingPool: 'shielded_only'),
+        bootstrap: _bootstrap(
+          isHardware: true,
+          hardwareSignerKind: HardwareSignerKind.vault,
+          zip32AccountIndex: 0,
+        ),
+        vaultPayment: payment,
+        endpoint: endpoint,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm with Vault'));
+    await _flushRealAsync(tester);
+
+    Finder home(Type parent) =>
+        find.descendant(of: find.byType(parent), matching: find.text('Home'));
+    Future<void> tryLeaving() async {
+      expect(find.text('Send in progress...'), findsOneWidget);
+      expect(home(AppMainSidebar), findsOneWidget);
+      // The sidebar absorbs the tap while the signed payment is in flight.
+      await tester.tapAt(tester.getCenter(home(AppMainSidebar)));
+      await tester.pump();
+      await tester.tap(home(AppPaneToolbar));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await _flushRealAsync(tester);
+      expect(find.byType(SendStatusScreen), findsOneWidget);
+      expect(payment.cancels, 0);
+      expect(rustApi.discardCalls, isEmpty);
+    }
+
+    expect(endpoint.waiting, isTrue);
+    expect(payment.calls, 0);
+    await tryLeaving();
+    endpoint.ready.complete();
+    await _flushRealAsync(tester);
+    expect(payment.calls, 1);
+    await tryLeaving();
+
+    payment.result.complete(
+      StoreAndBroadcastPcztsResult(
+        notices: const [],
+        txids: 'aa' * 32,
+        status: 'broadcasted',
+        broadcastedCount: 1,
+        totalCount: 1,
+      ),
+    );
+    await _flushRealAsync(tester);
+    expect(find.text('Sent successfully'), findsOneWidget);
+    await tester.tap(home(AppMainSidebar));
+    await tester.pumpAndSettle();
+    await _flushRealAsync(tester);
+    expect(find.text('home-route'), findsOneWidget);
+    expect(payment.calls, 1);
+    expect(payment.cancels, 0);
+    expect(rustApi.discardCalls, isEmpty);
+  });
 
   testWidgets('Vault review identifies the signer', (tester) async {
     await tester.runAsync(loadFigmaCompareFonts);
@@ -3494,6 +3588,8 @@ Widget _harness(
   _FakeSyncNotifier? syncNotifier,
   bool cancelScan = false,
   bool vault = false,
+  VaultPayment? vaultPayment,
+  RpcEndpointFailoverNotifier? endpoint,
   bool productionReviewRoute = false,
   String initialLocation = '/send/review',
   bool useFallback = false,
@@ -3556,6 +3652,9 @@ Widget _harness(
             sendFlowId: state.uri.queryParameters['flow'],
           );
           statusExtras?.add(resolved);
+          if (resolved is VaultSignedReview) {
+            return SendStatusScreen(args: resolved);
+          }
           if (resolved is! SendReviewArgs &&
               resolved is! KeystoneBroadcastArgs &&
               resolved is! LedgerBroadcastArgs) {
@@ -3575,6 +3674,13 @@ Widget _harness(
         syncNotifier: syncNotifier,
       ),
       if (vault) bonsaiHardwareEnabledProvider.overrideWithValue(true),
+      if (vaultPayment != null)
+        vaultSignerProvider.overrideWithValue(
+          (ref, {required accountUuid, required open, valid, guidance}) async =>
+              vaultPayment,
+        ),
+      if (endpoint != null)
+        rpcEndpointFailoverProvider.overrideWith(() => endpoint),
       if (useFallback)
         rpcEndpointFailoverProvider.overrideWith(_FallbackRoute.new),
       if (ledgerSigner != null)
@@ -3856,6 +3962,9 @@ class _FakePathProviderPlatform extends Fake
 }
 
 class _FakeSyncNotifier extends SyncNotifier {
+  @override
+  Future<void> refreshAfterSend() async {}
+
   bool? lastPrepareHardwareKeys;
   int lockClears = 0;
   @override
@@ -3908,6 +4017,24 @@ class _RustApiFake implements RustLibApi {
   final proposedAccounts = <String>[];
   final proposedConsolidationCalls = <(String, int, int?)>[];
   final pcztUrls = <String>[];
+  final vaultEndpoints = <(String, String)>[];
+
+  @override
+  Future<VaultPayment> crateApiVaultSendPrepareVaultPayment({
+    required String dbPath,
+    required String lightwalletdUrl,
+    required String network,
+    required String accountUuid,
+    required BigInt proposalId,
+    required String sendFlowId,
+    required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
+  }) async {
+    expect(depositIntentId, isNull);
+    vaultEndpoints.add((network, lightwalletdUrl));
+    throw StateError('Stop at Vault preparation');
+  }
+
   int createPcztCalls = 0;
   final createdProposalIds = <BigInt>[];
   int prepareBatchCalls = 0;
@@ -3938,6 +4065,7 @@ class _RustApiFake implements RustLibApi {
     proposedAccounts.clear();
     proposedConsolidationCalls.clear();
     pcztUrls.clear();
+    vaultEndpoints.clear();
     createPcztCalls = 0;
     createdProposalIds.clear();
     prepareBatchCalls = 0;
@@ -4229,6 +4357,37 @@ class _RustApiFake implements RustLibApi {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+class _PendingVaultPayment extends Fake implements VaultPayment {
+  final result = Completer<StoreAndBroadcastPcztsResult>();
+  int calls = 0;
+  int cancels = 0;
+
+  @override
+  Future<StoreAndBroadcastPcztsResult> broadcast({
+    required String lightwalletdUrl,
+    String? spendParamsPath,
+    String? outputParamsPath,
+  }) {
+    calls++;
+    return result.future;
+  }
+
+  @override
+  Future<void> cancel() async => cancels++;
+}
+
+class _WaitingEndpoint extends _FallbackRoute {
+  final ready = Completer<void>();
+  bool waiting = false;
+
+  @override
+  Future<RpcEndpointConfig> ensureReady() async {
+    waiting = true;
+    await ready.future;
+    return state.current;
+  }
 }
 
 class _FallbackRoute extends RpcEndpointFailoverNotifier {

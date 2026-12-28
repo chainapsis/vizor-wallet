@@ -188,7 +188,7 @@ impl Peer {
         let r = self.send(obj);
         assert!(r.event == event, "unexpected peer event at {}", self.seq);
     }
-    fn frame(&mut self, family: vault_protocol::MessageKind) -> Vec<u8> {
+    fn frame(&mut self, family: vizor_vault_protocol::MessageKind) -> Vec<u8> {
         let r = self.send(if self.version == 2 {
             json!({"op":"next","render":if self.optical.is_some() {"both"}else{"bytes"}})
         } else {
@@ -197,8 +197,8 @@ impl Peer {
         assert!(r.event == "frame");
         let f = r.frame.unwrap();
         assert!(
-            f.len() <= vault_protocol::MAX_QR_FRAME_BYTES
-                && vault_protocol::frame_kind(&f) == family
+            f.len() <= vizor_vault_protocol::MAX_QR_FRAME_BYTES
+                && vizor_vault_protocol::frame_kind(&f) == family
         );
         if self.version == 2 {
             if let Some(o) = self.optical.as_mut() {
@@ -261,7 +261,7 @@ impl Peer {
         for _ in 0..64 {
             let r = receive_vault_account_frame(
                 owner.clone(),
-                self.frame(vault_protocol::MessageKind::Account),
+                self.frame(vizor_vault_protocol::MessageKind::Account),
             )
             .unwrap();
             if let Some(a) = r.account {
@@ -403,7 +403,14 @@ fn fixed_round(mut peer: Peer, end: End) -> Option<Peer> {
     let body = rebuilt.encode_sensitive().unwrap();
     assert!(body.as_slice() == PAY);
     plan.requests[0].bytes = body;
-    let t = vault_round_transport(plan.request_bytes().unwrap().to_vec(), profile).unwrap();
+    // Only the historical v1 peer pins the pre-redaction transport vector.
+    // Exercise that peer separately from Wallet's current original binding.
+    let request = if peer.version == 1 {
+        include_bytes!("../../../../fixtures/independent/legacy-request.pb").as_slice()
+    } else {
+        plan.request_bytes().unwrap()
+    };
+    let t = vault_round_transport(request.to_vec(), profile).unwrap();
     struct Guard(VaultRoundTransport);
     impl Drop for Guard {
         fn drop(&mut self) {
@@ -467,19 +474,35 @@ fn fixed_round(mut peer: Peer, end: End) -> Option<Peer> {
         peer.expect(json!({"op":"approve","review_seq":n}), "response_ready");
     }
     for i in 1..=64 {
-        let f = peer.frame(vault_protocol::MessageKind::RoundResponse);
+        let f = peer.frame(vizor_vault_protocol::MessageKind::RoundResponse);
         let r = t.receive_response_frame(f).unwrap();
         assert!(!r.native_receipt);
         if let Some(bytes) = r.response {
             let bytes = Zeroizing::new(bytes);
             assert!(snapshot().export == source);
-            let staged = plan.stage_response(&source, &originals, &bytes).unwrap();
-            plan.publish(staged).unwrap();
-            assert!(plan.is_accepted());
-            let (verified, keys) = plan
-                .revalidate_accepted_with_sapling_keys(&source, &originals)
+            if peer.version == 1 {
+                use vizor_vault_core::signing_round_verification::{
+                    prepare_request, SigningRoundLimits,
+                };
+                let legacy = SigningRoundRequest::decode(request).unwrap();
+                prepare_request(
+                    &source.signing_account_context().unwrap(),
+                    crate::wallet::vault::signing::policy::round(&legacy).unwrap(),
+                    legacy,
+                    SigningRoundLimits::for_signing_request().unwrap(),
+                )
+                .unwrap()
+                .verify_response(&bytes)
                 .unwrap();
-            assert!(verified.len() == 1 && keys.is_empty());
+            } else {
+                let staged = plan.stage_response(&source, &originals, &bytes).unwrap();
+                plan.publish(staged).unwrap();
+                assert!(plan.is_accepted());
+                let (verified, keys) = plan
+                    .revalidate_accepted_with_sapling_keys(&source, &originals)
+                    .unwrap();
+                assert!(verified.len() == 1 && keys.is_empty());
+            }
             peer.expect(json!({"op":"done"}), "ready");
             t.cancel().unwrap();
             assert!(t.next_request_frame().is_err());

@@ -9,8 +9,8 @@ use sapling_crypto::{
     zip32::DiversifiableFullViewingKey,
     ProofGenerationKey,
 };
-use vault_core::spend::{InputAuthorization, ReviewPool, SpendReview};
-use vault_protocol::{SaplingProofKeyScope, ScopedSaplingProofKey};
+use vizor_vault_core::spend::{InputAuthorization, ReviewPool, SpendReview};
+use vizor_vault_protocol::{SaplingProofKeyScope, ScopedSaplingProofKey};
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_proofs::prover::LocalTxProver;
 use zeroize::Zeroizing;
@@ -504,7 +504,7 @@ mod tests {
     use pasta_curves::group::ff::Field;
     use pczt::roles::{creator::Creator, io_finalizer::IoFinalizer};
     use sapling_crypto::{value::NoteValue, Node, Note, Rseed};
-    use vault_protocol::{
+    use vizor_vault_protocol::{
         logical_manifest::LogicalOperationId,
         signing_round::{SigningRoundRequest, SigningRoundRequestChild, SigningRoundResponse},
         NetworkId, RequestId, SigningRequest,

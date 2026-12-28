@@ -871,6 +871,7 @@ void main() {
     );
     await tester.scrollUntilVisible(description, 200);
     expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsNothing);
   });
 
@@ -1059,6 +1060,7 @@ void main() {
     );
     await tester.scrollUntilVisible(toggle, 200);
     expect(toggle, findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
     expect(
       find.text(testL10n.settingsNearSwapPrivacyCheckingPastSwaps),
       findsOneWidget,

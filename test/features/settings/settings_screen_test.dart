@@ -761,6 +761,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsNothing);
   });
 
@@ -1256,9 +1257,17 @@ void main() {
     await tester.ensureVisible(toggle);
     await tester.pumpAndSettle();
     expect(find.text(testL10n.settingsNearSwapPrivacyOff), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(find.text(testL10n.settingsNearSwapPrivacyOn), findsOneWidget);
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsOneWidget);
+    expect(find.textContaining('One-time address signing'), findsOneWidget);
+    expect(find.textContaining('Settings > Experimental'), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(testL10n.settingsNearSwapPrivacyVault), findsNothing);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
     await _openNearSwapPrivacyInfo(tester);
     expect(_historyCheck, findsOneWidget);
   });

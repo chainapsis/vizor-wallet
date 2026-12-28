@@ -120,7 +120,10 @@ abstract interface class SwapVaultDepositService {
   });
 
   /// The owner factory for `signWithVault`.
-  VaultPaymentOpener opener(SwapVaultDeposit deposit);
+  VaultPaymentOpener opener(
+    SwapVaultDeposit deposit, {
+    required String intentId,
+  });
 
   /// Releases an unsigned deposit's proposal and refreshes the balance.
   /// Returns false when the release did not complete; the caller must not
@@ -147,8 +150,8 @@ abstract interface class SwapVaultDepositService {
   /// broadcast result to record and then [acknowledge].
   Future<VaultDepositAttempt> attempt(String intentId);
 
-  /// Closes the attempt of [intentId] once the intent recorded its result.
-  Future<void> acknowledge(String intentId);
+  /// Marks the result recorded without permitting a replacement deposit.
+  Future<void> acknowledge(String intentId, String txid);
 }
 
 class RustSwapVaultDepositService implements SwapVaultDepositService {
@@ -179,7 +182,10 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
   }
 
   @override
-  VaultPaymentOpener opener(SwapVaultDeposit deposit) => (profile) async {
+  VaultPaymentOpener opener(
+    SwapVaultDeposit deposit, {
+    required String intentId,
+  }) => (profile) async {
     final endpoint = _ref.read(rpcEndpointFailoverProvider).current;
     return prepareVaultPayment(
       dbPath: await getWalletDbPath(),
@@ -189,6 +195,7 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
       proposalId: deposit.proposalId,
       sendFlowId: deposit.sendFlowId,
       qrProfile: profile,
+      depositIntentId: intentId,
     );
   };
 
@@ -283,11 +290,12 @@ class RustSwapVaultDepositService implements SwapVaultDepositService {
   }
 
   @override
-  Future<void> acknowledge(String intentId) async {
+  Future<void> acknowledge(String intentId, String txid) async {
     await acknowledgeVaultDeposit(
       dbPath: await getWalletDbPath(),
       network: _ref.read(rpcEndpointFailoverProvider).current.networkName,
       intentId: intentId,
+      expectedTxid: txid,
     );
   }
 }

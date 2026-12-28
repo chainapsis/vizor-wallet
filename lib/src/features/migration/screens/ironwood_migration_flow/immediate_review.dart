@@ -162,8 +162,17 @@ class _IronwoodMigrationImmediateReviewContentState
         ? context.l10n.migrationImmediateNoBalance
         : null;
     final displayedError = _error ?? planMessage;
-    final isLedgerAccount =
-        ref.watch(accountProvider).value?.activeAccount?.isLedger ?? false;
+    final account = ref.watch(accountProvider).value?.activeAccount;
+    final isLedgerAccount = account?.isLedger ?? false;
+    final immediateOnly =
+        widget.previewPlan == null &&
+        ref.watch(
+          ironwoodHomeMigrationPresentationProvider.select(
+            (cta) => cta.immediateOnly,
+          ),
+        );
+    final hidePrivateSuggestion =
+        immediateOnly || (account?.isVaultSigner ?? false);
 
     return _ImmediateReviewLayout(
       key: const ValueKey('ironwood_migration_immediate_review_screen'),
@@ -178,14 +187,18 @@ class _IronwoodMigrationImmediateReviewContentState
         amount,
         context.l10n.migrationImmediateTradeoffHighlight,
       ),
-      tradeoffNote: isLedgerAccount
+      tradeoffNote: hidePrivateSuggestion
+          ? ''
+          : isLedgerAccount
           ? context.l10n.migrationImmediateTradeoffLedger
           : context.l10n.migrationImmediateTradeoffPrivate,
       message: displayedError,
-      backLabel: isLedgerAccount
+      backLabel: hidePrivateSuggestion || isLedgerAccount
           ? context.l10n.commonBack
           : context.l10n.migrationImmediateConsiderOther,
-      onBack: _isBroadcasting ? null : () => context.go('/migration/options'),
+      onBack: _isBroadcasting
+          ? null
+          : () => context.go(immediateOnly ? '/home' : '/migration/options'),
       confirmKey: const ValueKey(
         'ironwood_migration_immediate_broadcast_button',
       ),
@@ -303,7 +316,7 @@ class _ImmediateReviewLayout extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         _ImmediateReviewRow(
-                          label: context.l10n.migrationReviewCompleteIn,
+                          label: context.l10n.migrationImmediateTransactionTime,
                           value: completion,
                         ),
                       ],

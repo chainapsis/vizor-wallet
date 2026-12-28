@@ -173,9 +173,16 @@ impl CapturingLwd {
     pub(crate) async fn start_for_held_broadcast(
         tip_height: u64,
     ) -> (Self, Arc<tokio::sync::Notify>) {
+        Self::start_for_held_broadcast_on(WalletNetwork::Main, tip_height).await
+    }
+
+    pub(crate) async fn start_for_held_broadcast_on(
+        network: WalletNetwork,
+        tip_height: u64,
+    ) -> (Self, Arc<tokio::sync::Notify>) {
         let gate = Arc::new(tokio::sync::Notify::new());
         let lwd = Self::start_inner(
-            WalletNetwork::Main,
+            network,
             Vec::new(),
             tip_height,
             |_| {},

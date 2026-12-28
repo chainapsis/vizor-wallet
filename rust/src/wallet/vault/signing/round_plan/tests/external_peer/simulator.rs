@@ -1,7 +1,7 @@
 //! Public synthetic vectors only. Do not print review data, addresses or frames.
 use super::*;
 use serde_json::Value;
-use vault_protocol::signing_limits::REVIEW_JSON_BYTES;
+use vizor_vault_protocol::signing_limits::REVIEW_JSON_BYTES;
 
 pub(super) const REVIEW_LINE: usize = 8192 + 2 * REVIEW_JSON_BYTES;
 
@@ -114,17 +114,17 @@ pub(super) fn decode(line: &[u8]) -> Option<Reply> {
                 + u64::from(count)
                 + u64::from(wire.repair?);
             if count == 0
-                || count > vault_protocol::MAX_SIGNING_RESPONSE_SOURCE_PARTS
+                || count > vizor_vault_protocol::MAX_SIGNING_RESPONSE_SOURCE_PARTS
                 || coarser.len() > 2
-                || slots > vault_protocol::MAX_SIGNING_RESPONSE_SLOTS as u64
+                || slots > vizor_vault_protocol::MAX_SIGNING_RESPONSE_SLOTS as u64
             {
                 return None;
             }
             Event::Display(count)
         }
         "frame"
-            if wire.side? <= vault_protocol::signing_limits::MAX_SIDE
-                && (wire.slot? as usize) < vault_protocol::MAX_SIGNING_RESPONSE_SLOTS =>
+            if wire.side? <= vizor_vault_protocol::signing_limits::MAX_SIDE
+                && (wire.slot? as usize) < vizor_vault_protocol::MAX_SIGNING_RESPONSE_SLOTS =>
         {
             Event::Frame(wire.png)
         }
@@ -197,8 +197,8 @@ impl Peer {
         // Resolve identity from Wallet's retained request, before approval.
         let request = SigningRoundRequest::decode(original).unwrap();
         let network = match request.network() {
-            vault_protocol::NetworkId::Mainnet => "mainnet",
-            vault_protocol::NetworkId::Testnet => "testnet",
+            vizor_vault_protocol::NetworkId::Mainnet => "mainnet",
+            vizor_vault_protocol::NetworkId::Testnet => "testnet",
         };
         assert_eq!(review.network, network);
         assert!(Some(&review.account_commitment) == self.commitment.as_ref());
@@ -237,6 +237,15 @@ impl Peer {
 }
 
 impl Review {
+    pub(super) fn external_payment(&self, address: &str, amount: u64) {
+        let outputs = self.content["members"][0]["review"]["outputs"]
+            .as_array()
+            .unwrap();
+        assert!(outputs.iter().any(|o| o["role"] == "external_payment"
+            && o["amount_zat"] == amount
+            && o["address"] == address));
+    }
+
     pub(super) fn fixed(&self) {
         let expected = SigningRoundResponse::decode(include_bytes!(
             "../../../../fixtures/independent/response.pb"

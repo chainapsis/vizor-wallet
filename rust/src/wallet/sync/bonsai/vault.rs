@@ -6,7 +6,9 @@ pub(super) mod round;
 use crate::wallet::failure::{FailureCode, WalletFailure};
 use rand::{rngs::OsRng, RngCore};
 use std::ops::Range;
-use vault_protocol::{signing_round::SigningRoundRequest, ActionSignature, PoolId, RequestId};
+use vizor_vault_protocol::{
+    signing_round::SigningRoundRequest, ActionSignature, PoolId, RequestId,
+};
 use zakura_pq_keys::{
     PqKeyOrigin, PqKeyScope, PqProvisioningSigner, PqPublicKeyRecord, PqSignature,
     PqSignerCapabilities,
@@ -45,7 +47,7 @@ impl PqSigner for SharedKeys {
         // Field 23 fixes the policy and starting index. The containing account
         // supplies the network and ZIP 32 account. Only external keys are shared.
         let indices = range.start.index()..range.end.index();
-        if indices != (0..u32::from(vault_protocol::pq_keys::ACCOUNT_QR_PQ_KEYS))
+        if indices != (0..u32::from(vizor_vault_protocol::pq_keys::ACCOUNT_QR_PQ_KEYS))
             || indices.len() != self.keys.len()
             || account != zip32::AccountId::ZERO
             || policy != PqKeyPolicy::first_slice()
@@ -177,7 +179,7 @@ pub(super) fn require_vault(
 const NOT_ENOUGH: &str = "Not enough Quantum-Safe funds";
 
 /// The most Quantum-Safe coins one payment spends.
-const MAX_COINS: usize = vault_protocol::signing_limits::MAX_PQ_INPUTS;
+const MAX_COINS: usize = vizor_vault_protocol::signing_limits::MAX_PQ_INPUTS;
 
 /// The dedicated conversion entry points use the same plan and owner as Send.
 pub(super) fn propose_move(
@@ -228,7 +230,7 @@ pub(super) fn select_coins(
         source.largest_pq_first();
         MAX_COINS
     } else {
-        let limit = vault_protocol::signing_limits::MAX_PQ_TRANSPARENT_INPUTS;
+        let limit = vizor_vault_protocol::signing_limits::MAX_PQ_TRANSPARENT_INPUTS;
         conversion::largest_legacy(source, limit);
         limit
     };
@@ -391,7 +393,7 @@ impl V7Round {
         // Project all signatures before showing the request. A v7 round may
         // use either the ordinary or the larger Bonsai response budget.
         let projection = reviewed
-            .response_projection(vault_protocol::signing_limits::RESPONSE_FRAGMENT_BYTES)
+            .response_projection(vizor_vault_protocol::signing_limits::RESPONSE_FRAGMENT_BYTES)
             .map_err(|_| "Vault response projection failed")?;
         if projection.canonical_bytes() > projection.limit().bytes
             || projection.fragment_count() > projection.limit().frames
@@ -470,6 +472,8 @@ impl V7Round {
             broadcasted_count: result.broadcasted_count,
             total_count: result.total_count,
             message: result.message,
+            broadcast_failure_kind: result.broadcast_failure_kind,
+            frozen_pool: result.frozen_pool,
             notices: result.notices,
         })
     }
@@ -504,7 +508,14 @@ fn apply_reply(
     height: BlockHeight,
 ) -> Result<Option<Vec<u8>>, String> {
     let account = require_vault(&request.path, request.network, request.account)?;
-    let verified = round::review(&account, bound)?
+    let reviewed = round::review(&account, bound)?;
+    let child_key = reviewed
+        .member_reviews()
+        .nth(1)
+        .and_then(|(_, member)| member.payment())
+        .and_then(|payment| payment.transparent_inputs.first())
+        .map(|input| input.pubkey);
+    let verified = reviewed
         .verify_response(body)
         .map_err(|_| "Vizor Vault's signature does not match this payment")?;
     let children = verified.response().children();
@@ -543,23 +554,18 @@ fn apply_reply(
     let bytes = second.request().pczt();
     // Check the actual signed parent, independently of the effects ID
     // computed when building the unsigned pair.
-    let parent = Pczt::parse(&pczt.serialize(), &request.network, height)
-        .and_then(Pczt::finalize)
-        .and_then(|p| p.extract())
-        .map_err(|e| format!("Invalid signed TEX parent: {e:?}"))?;
-    let mut child = Pczt::parse(bytes, &request.network, height)
-        .map_err(|e| format!("Invalid TEX child: {e:?}"))?;
-    child
-        .verify_spent_coins(&[parent])
-        .map_err(|_| "TEX intermediate mismatch")?;
-    apply_transparent(&mut child, children[1].signatures())?;
-    let tx = child
-        .finalize()
-        .and_then(|p| p.extract())
-        .map_err(|e| format!("Invalid signed TEX child: {e:?}"))?;
-    let mut raw = Vec::new();
-    tx.write(&mut raw).map_err(error)?;
-    Ok(Some(raw))
+    let parent = tex::funding(&pczt.serialize(), height)?;
+    let leg = request.tex.as_ref().ok_or("Missing TEX payment")?;
+    let mut db = open_wallet_db_for_read(&request.path, request.network)?;
+    let child = tex::payment_pczt(&mut db, request.account, leg, &parent, height)?;
+    if linked_tex::signer_view(child.clone())? != bytes {
+        return Err("TEX intermediate mismatch".into());
+    }
+    let [signature] = children[1].signatures() else {
+        return Err("Expected one TEX signature".into());
+    };
+    let key = child_key.ok_or("Missing Vault input path")?;
+    linked_tex::finalize(child, key, signature).map(Some)
 }
 
 fn apply_transparent(pczt: &mut Pczt, transparent: &[ActionSignature]) -> Result<(), String> {

@@ -1646,6 +1646,7 @@ fn wire__crate__api__vault_send__acknowledge_vault_deposit_impl(
             let api_db_path = <String>::sse_decode(&mut deserializer);
             let api_network = <String>::sse_decode(&mut deserializer);
             let api_intent_id = <String>::sse_decode(&mut deserializer);
+            let api_expected_txid = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -1653,6 +1654,7 @@ fn wire__crate__api__vault_send__acknowledge_vault_deposit_impl(
                         api_db_path,
                         api_network,
                         api_intent_id,
+                        api_expected_txid,
                     )?;
                     Ok(output_ok)
                 })())
@@ -10363,6 +10365,7 @@ fn wire__crate__api__vault_send__prepare_vault_payment_impl(
                 <crate::wallet::vault::qr_transport::VaultRequestQrProfile>::sse_decode(
                     &mut deserializer,
                 );
+            let api_deposit_intent_id = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
@@ -10375,6 +10378,7 @@ fn wire__crate__api__vault_send__prepare_vault_payment_impl(
                             api_proposal_id,
                             api_send_flow_id,
                             api_qr_profile,
+                            api_deposit_intent_id,
                         )
                         .await?;
                         Ok(output_ok)
@@ -20512,6 +20516,8 @@ impl SseDecode for crate::api::sync::StoreAndBroadcastPcztsResult {
         let mut var_totalCount = <u32>::sse_decode(deserializer);
         let mut var_message = <Option<String>>::sse_decode(deserializer);
         let mut var_notices = <Vec<crate::api::sync::BroadcastNotice>>::sse_decode(deserializer);
+        let mut var_broadcastFailureKind = <Option<String>>::sse_decode(deserializer);
+        let mut var_frozenPool = <Option<String>>::sse_decode(deserializer);
         return crate::api::sync::StoreAndBroadcastPcztsResult {
             txids: var_txids,
             status: var_status,
@@ -20519,6 +20525,8 @@ impl SseDecode for crate::api::sync::StoreAndBroadcastPcztsResult {
             total_count: var_totalCount,
             message: var_message,
             notices: var_notices,
+            broadcast_failure_kind: var_broadcastFailureKind,
+            frozen_pool: var_frozenPool,
         };
     }
 }
@@ -27002,6 +27010,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::sync::StoreAndBroadcastPcztsR
             self.total_count.into_into_dart().into_dart(),
             self.message.into_into_dart().into_dart(),
             self.notices.into_into_dart().into_dart(),
+            self.broadcast_failure_kind.into_into_dart().into_dart(),
+            self.frozen_pool.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -32473,6 +32483,8 @@ impl SseEncode for crate::api::sync::StoreAndBroadcastPcztsResult {
         <u32>::sse_encode(self.total_count, serializer);
         <Option<String>>::sse_encode(self.message, serializer);
         <Vec<crate::api::sync::BroadcastNotice>>::sse_encode(self.notices, serializer);
+        <Option<String>>::sse_encode(self.broadcast_failure_kind, serializer);
+        <Option<String>>::sse_encode(self.frozen_pool, serializer);
     }
 }
 

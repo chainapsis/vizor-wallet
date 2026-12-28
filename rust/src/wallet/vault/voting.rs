@@ -10,11 +10,11 @@ use super::{
     },
     AccountExport,
 };
-use vault_core::signing_round_verification::{
+use vizor_vault_core::signing_round_verification::{
     prepare_request, PreparedCustodyFreeRound, SigningPurpose, SigningRoundLimits,
     SigningRoundPrepareError,
 };
-use vault_protocol::{signing_round::SigningRoundRequest, PoolId, RequestId, SigningRequest};
+use vizor_vault_protocol::{signing_round::SigningRoundRequest, PoolId, RequestId, SigningRequest};
 use zcash_voting::{delegate::KeystoneSigningRequest, storage::KeystoneSignatureInput};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -92,7 +92,7 @@ fn build_plan(
         let projection = prepared
             .response_projection(round_limits::RESPONSE_FRAGMENT_BYTES)
             .map_err(|error| match error {
-                vault_core::signing_round_verification::SigningRoundProjectionError::ResourceLimit => TransportCapacity,
+                vizor_vault_core::signing_round_verification::SigningRoundProjectionError::ResourceLimit => TransportCapacity,
                 _ => RoundPlanError::Request,
             })?;
         round_limits::check_response_capacity(
@@ -181,7 +181,7 @@ impl Request {
 /// Use Vault's exact Unicode, length and hidden-scalar checks. The SDK validates
 /// the name before checking layout, so an empty layout must fail at that step.
 pub(crate) fn valid_round_name(name: &str) -> bool {
-    use vault_core::governance::{GovernanceContext, GovernanceError};
+    use vizor_vault_core::governance::{GovernanceContext, GovernanceError};
     matches!(
         GovernanceContext {
             round_name: name.to_owned(),

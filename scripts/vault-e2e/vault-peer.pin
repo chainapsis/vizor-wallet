@@ -1,4 +1,4 @@
-# The Vault commit whose crates/vault-test-host builds vault_qr_peer.
+# The Vault commit whose crates/vizor-vault-test-host builds vault_qr_peer.
 # Update together with Wallet's external_peer scenarios.
 repository=https://github.com/chainapsis/vizor-vault.git
-commit=0400672d3d25d8964bf90ad6dc8618bb431d7332
+commit=a4c5133632463753cfed55947da718767c2252a5

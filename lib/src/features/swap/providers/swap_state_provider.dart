@@ -7,6 +7,7 @@ import '../../../core/l10n/untranslated_text_log.dart';
 import '../../../core/formatting/zec_amount.dart';
 import '../models/swap_amount_input_mapper.dart';
 import '../models/swap_deposit_broadcast_result.dart';
+import '../models/swap_hardware_broadcast_result.dart';
 import '../models/swap_intent_presentation_mapper.dart';
 import '../models/swap_models.dart';
 import '../../../providers/account_provider.dart';
@@ -78,6 +79,25 @@ SwapQuoteMode _inputQuoteModeForDirection(SwapDirection direction) =>
 
 class SwapNotifier extends Notifier<SwapState> {
   var _quoteGeneration = 0;
+  final _vaultDepositIntentLocks = <String, Future<void>>{};
+
+  Future<T> _withVaultDepositIntentLock<T>(
+    String intentId,
+    Future<T> Function() action,
+  ) async {
+    final previous = _vaultDepositIntentLocks[intentId];
+    final done = Completer<void>();
+    _vaultDepositIntentLocks[intentId] = done.future;
+    if (previous != null) await previous;
+    try {
+      return await action();
+    } finally {
+      done.complete();
+      if (identical(_vaultDepositIntentLocks[intentId], done.future)) {
+        _vaultDepositIntentLocks.remove(intentId);
+      }
+    }
+  }
 
   /// Swap addresses prepared for review, per account and direction, so amount
   /// edits, cancels, direction switches and quote errors reuse one reservation
@@ -1592,7 +1612,7 @@ class SwapNotifier extends Notifier<SwapState> {
   Future<bool> vaultDepositMaySign({
     required String intentId,
     required String accountUuid,
-  }) async {
+  }) => _withVaultDepositIntentLock(intentId, () async {
     final service = ref.read(swapVaultDepositServiceProvider);
     final attempt = await service.attempt(intentId);
     switch (attempt.state) {
@@ -1612,7 +1632,7 @@ class SwapNotifier extends Notifier<SwapState> {
             return false;
           case LedgerDepositBroadcastDisposition.expired:
             // Refused before submission: nothing to record.
-            await service.acknowledge(intentId);
+            await service.acknowledge(intentId, txid);
             return true;
           case LedgerDepositBroadcastDisposition.accepted:
             break;
@@ -1625,10 +1645,39 @@ class SwapNotifier extends Notifier<SwapState> {
           broadcastMessage: attempt.message,
           broadcastNotices: attempt.notices,
         );
-        await service.acknowledge(intentId);
+        await service.acknowledge(intentId, txid);
         return false;
     }
-  }
+  });
+
+  /// Records a result returned by the Vault send only while Rust still holds
+  /// the same transaction for this intent. A second result handler cannot
+  /// acknowledge A, open B, and then let A overwrite B's intent.
+  Future<void> recordVaultDepositResultForIntent({
+    required String intentId,
+    required String accountUuid,
+    required SwapHardwareBroadcastResult result,
+  }) => _withVaultDepositIntentLock(intentId, () async {
+    final service = ref.read(swapVaultDepositServiceProvider);
+    final attempt = await service.attempt(intentId);
+    if (attempt.state == VaultDepositAttemptState.closed ||
+        attempt.txid != result.txHash) {
+      throw StateError('The Vault deposit attempt was replaced');
+    }
+    await submitDepositTransactionForIntent(
+      intentId: intentId,
+      accountUuid: accountUuid,
+      txHash: result.txHash,
+      broadcastStatus: result.status,
+      broadcastMessage: result.message,
+      broadcastNotices: result.notices,
+    );
+    try {
+      await service.acknowledge(intentId, result.txHash);
+    } catch (error) {
+      log('SwapVaultDeposit: acknowledgment failed: $error');
+    }
+  });
 
   void cancelReviewQuote() {
     _clearReviewState();

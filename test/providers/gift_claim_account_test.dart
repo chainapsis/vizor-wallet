@@ -434,6 +434,158 @@ void main() {
     );
   }
 
+  group('Vault setup recovery', () {
+    const vault = AccountInfo(
+      uuid: 'vault',
+      name: 'Vault',
+      order: 0,
+      isHardware: true,
+      hardwareSignerKind: HardwareSignerKind.vault,
+      zip32AccountIndex: 0,
+    );
+    final vaultEntry = {
+      'isHardware': true,
+      'hardwareSignerKind': 'vault',
+      'ufvk': 'full-vault-ufvk',
+      'seedFingerprint': List.filled(32, 7),
+      'index': 0,
+      'name': _name,
+      'profilePictureId': _profile,
+    };
+
+    Future<ProviderContainer> restart(
+      Map<String, dynamic> entry, {
+      List<AccountInfo> saved = const [],
+      List<AccountInfo> current = const [vault],
+    }) async {
+      // A Vault export has the same shape as Keystone's for the same seed.
+      _rust.hardwareUfvks['vault'] = 'short-ufvk';
+      await store.writeSecretString(
+        kPendingAccountMnemonicStorageKey,
+        jsonEncode({
+          'kind': 'linked',
+          'network': kZcashDefaultNetworkName,
+          'accounts': [entry],
+        }),
+      );
+      if (saved.isNotEmpty) {
+        await store.writeString('zcash_accounts', jsonEncode(saved));
+      }
+      final restarted = ProviderContainer(
+        overrides: [
+          appBootstrapProvider.overrideWithValue(
+            _bootstrappedGiftAccount(accounts: current),
+          ),
+          accountProvider.overrideWith(
+            () => AccountNotifier.testing(store: store),
+          ),
+          appSecurityProvider.overrideWith(
+            () => AppSecurityNotifier.testing(store: store),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(accountProvider.future);
+      return restarted;
+    }
+
+    test(
+      'restores an interrupted first Vault before clearing the journal',
+      () async {
+        final restarted = await restart(vaultEntry);
+        await restarted.read(accountProvider.notifier).restoreAfterUnlock();
+        final account = restarted
+            .read(accountProvider)
+            .requireValue
+            .activeAccount!;
+        expect(restarted.read(appSecurityProvider).requiresUnlock, isFalse);
+        expect(account.isVaultSigner, isTrue);
+        expect(account.name, _name);
+        expect(account.profilePictureId, normalizeProfilePictureId(_profile));
+        expect(await store.readString('zcash_active_account'), vault.uuid);
+        expect(jsonDecode((await store.readString('zcash_accounts'))!), [
+          account.toJson(),
+        ]);
+        expect(await store.readAccountMnemonic('vault'), isNull);
+        expect(await pending(), isNull);
+      },
+    );
+
+    test('matches the full identity among accounts at index zero', () async {
+      const other = AccountInfo(
+        uuid: 'other',
+        name: 'Other Vault',
+        order: 1,
+        isHardware: true,
+        hardwareSignerKind: HardwareSignerKind.vault,
+        zip32AccountIndex: 0,
+      );
+      _rust.hardwareUfvks['other'] = 'other-short-ufvk';
+      final restarted = await restart(
+        vaultEntry,
+        saved: [other],
+        current: [other, vault],
+      );
+      await restarted.read(accountProvider.notifier).restoreAfterUnlock();
+      final recovered = restarted.read(accountProvider).requireValue.accounts;
+      expect(recovered.first.toJson(), other.toJson());
+      expect(recovered.last.uuid, vault.uuid);
+      expect(recovered.last.name, _name);
+      expect(await pending(), isNull);
+    });
+
+    for (final wrongField in ['ufvk', 'seedFingerprint']) {
+      test('keeps an unsaved Vault locked on wrong $wrongField', () async {
+        final restarted = await restart({
+          ...vaultEntry,
+          wrongField: wrongField == 'ufvk' ? 'wrong' : List.filled(32, 8),
+        });
+        await expectLater(
+          restarted.read(accountProvider.notifier).restoreAfterUnlock(),
+          throwsStateError,
+        );
+        expect(restarted.read(appSecurityProvider).requiresUnlock, isTrue);
+        expect(
+          await store.readPlain(kPendingAccountMnemonicStorageKey),
+          isNotNull,
+        );
+        expect(await store.readString('zcash_accounts'), isNull);
+      });
+    }
+
+    for (final (scenario, entry) in [
+      ('completed setup', vaultEntry),
+      ('removed Vault', {...vaultEntry, 'ufvk': 'removed-vault-ufvk'}),
+      (
+        'replaced Keystone',
+        {
+          'isHardware': true,
+          'hardwareSignerKind': 'keystone',
+          'ufvk': 'short-ufvk',
+          'index': 0,
+        },
+      ),
+      (
+        'software Wallet Link moved to Vault',
+        {'isHardware': false, 'mnemonic': _mnemonic, 'index': 0},
+      ),
+    ]) {
+      test(
+        'clears a stale journal after $scenario without changing the Vault',
+        () async {
+          final restarted = await restart(entry, saved: [vault]);
+          expect(await store.verifyPassword(_passcode), isTrue);
+          await restarted.read(accountProvider.notifier).restoreAfterUnlock();
+          expect(restarted.read(appSecurityProvider).requiresUnlock, isFalse);
+          final restored = restarted.read(accountProvider).requireValue;
+          expect(restored.activeAccount!.toJson(), vault.toJson());
+          expect(await store.readAccountMnemonic('vault'), isNull);
+          expect(await pending(), isNull);
+        },
+      );
+    }
+  });
+
   for (final scenario in ['added', 'deleted original', 'unsaved']) {
     test('stale hardware setup journal with $scenario account', () async {
       storage.failNextDeleteFor(kPendingAccountMnemonicStorageKey);
@@ -2015,6 +2167,22 @@ class _GiftAccountRustApi implements RustLibApi {
       unifiedAddress: 'u1hardware',
     );
   }
+
+  @override
+  Future<bool> crateApiVaultVaultAccountIdentityMatches({
+    required String dbPath,
+    required String walletNetwork,
+    required String accountUuid,
+    required int accountIndex,
+    required String ufvk,
+    required List<int> seedFingerprint,
+  }) async =>
+      walletNetwork == kZcashDefaultNetworkName &&
+      accountUuid == 'vault' &&
+      accountIndex == 0 &&
+      ufvk == 'full-vault-ufvk' &&
+      seedFingerprint.length == 32 &&
+      seedFingerprint.every((byte) => byte == 7);
 
   @override
   Future<String> crateApiWalletGetAccountUfvk({

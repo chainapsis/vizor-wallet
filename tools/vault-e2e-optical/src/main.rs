@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 const MARGIN: usize = 4;
 const SCALE: usize = 5;
-/// Vault's QR side bound (`vault_protocol::signing_limits::MAX_SIDE`).
+/// Vault's QR side bound (`vizor_vault_protocol::signing_limits::MAX_SIDE`).
 const LIMIT: usize = 117;
 const MAX_PIXELS: usize = 800;
 

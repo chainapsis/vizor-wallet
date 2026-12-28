@@ -1,7 +1,7 @@
 //! Protocol budgets follow the pinned Vault SDK.
 use super::round_application::RoundApplicationError;
-use vault_protocol::signing_limits::ORDINARY_RESPONSE;
-pub use vault_protocol::signing_limits::{MEMBERS, RESPONSE_FRAGMENT_BYTES};
+use vizor_vault_protocol::signing_limits::ORDINARY_RESPONSE;
+pub use vizor_vault_protocol::signing_limits::{MEMBERS, RESPONSE_FRAGMENT_BYTES};
 
 pub const RESPONSE_BYTES: usize = ORDINARY_RESPONSE.bytes;
 pub const RESPONSE_FRAMES: usize = ORDINARY_RESPONSE.frames;

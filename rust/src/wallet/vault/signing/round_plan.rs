@@ -9,7 +9,7 @@ use crate::wallet::vault::{
 use rand::{rngs::OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use std::ops::Range;
-use vault_protocol::{
+use vizor_vault_protocol::{
     logical_manifest::LogicalOperationId,
     signing_round::{SigningRoundRequest, SigningRoundRequestChild, SigningRoundResponse},
     RequestId, ScopedSaplingProofKey, SigningRequest,
@@ -82,8 +82,8 @@ pub(crate) fn plan_requests(
             .collect();
         let request = SigningRoundRequest::new(ids[range.start], network, commitment, local)
             .map_err(|e| match e {
-                vault_protocol::Error::EnvelopeTooLarge(_)
-                | vault_protocol::Error::ResourceLimit => RoundPlanError::TransportCapacity,
+                vizor_vault_protocol::Error::EnvelopeTooLarge(_)
+                | vizor_vault_protocol::Error::ResourceLimit => RoundPlanError::TransportCapacity,
                 _ => RoundPlanError::Request,
             })?;
         profile.check_request(&request).map_err(|e| {
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn valid_signatures_cannot_authorize_a_different_aggregate_review() {
-        use vault_protocol::{signing_round::SigningRoundResponseItem, ReviewHash};
+        use vizor_vault_protocol::{signing_round::SigningRoundResponseItem, ReviewHash};
 
         let source = account();
         let request = SigningRoundRequest::decode(REQUEST).unwrap();
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn bound_response_must_cover_the_reviewed_signature_coordinates() {
-        use vault_protocol::{signing_round::SigningRoundResponseItem, PoolId};
+        use vizor_vault_protocol::{signing_round::SigningRoundResponseItem, PoolId};
 
         let source = account();
         let originals = [ORIGINAL];
@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn response_byte_and_frame_limits_are_independent() {
         use crate::wallet::vault::signing::round_limits::check_response_capacity;
-        let limit = vault_protocol::signing_limits::ORDINARY_RESPONSE;
+        let limit = vizor_vault_protocol::signing_limits::ORDINARY_RESPONSE;
         assert!(check_response_capacity(limit.bytes, limit.frames).is_ok());
         assert!(check_response_capacity(limit.bytes + 1, limit.frames).is_err());
         assert!(check_response_capacity(limit.bytes, limit.frames + 1).is_err());
@@ -587,7 +587,7 @@ mod tests {
         use orchard::keys::Scope;
         use pczt::roles::{creator::Creator, io_finalizer::IoFinalizer};
         use sapling_crypto::{value::NoteValue, Node, Note, Rseed};
-        use vault_protocol::NetworkId;
+        use vizor_vault_protocol::NetworkId;
         use zcash_client_backend::fees::StandardFeeRule;
         use zcash_keys::keys::UnifiedFullViewingKey;
         use zcash_primitives::transaction::builder::{BuildConfig, Builder, BundlePadding};

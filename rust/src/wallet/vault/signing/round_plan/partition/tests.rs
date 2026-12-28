@@ -122,7 +122,7 @@ fn capacity_alone_allows_a_split() {
 #[test]
 fn operation_limits_are_separate_from_request_limits() {
     let one = &[1u8][..];
-    let full = vec![one; vault_protocol::signing_limits::MAX_PLAN_ORIGINALS];
+    let full = vec![one; vizor_vault_protocol::signing_limits::MAX_PLAN_ORIGINALS];
     assert_eq!(
         minimum_partition(&full, full.len(), |_| Ok(true)),
         Ok(vec![0..full.len()])
@@ -133,7 +133,9 @@ fn operation_limits_are_separate_from_request_limits() {
         Ok(vec![0..40, 40..64])
     );
     assert_eq!(
-        minimum_partition(&all, vault_protocol::signing_limits::MEMBERS, |_| Ok(true)),
+        minimum_partition(&all, vizor_vault_protocol::signing_limits::MEMBERS, |_| Ok(
+            true
+        )),
         Ok(vec![0..64])
     );
     assert_eq!(

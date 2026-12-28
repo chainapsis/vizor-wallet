@@ -16,8 +16,10 @@ import '../../../core/storage/wallet_paths.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_icon.dart';
+import '../../../core/widgets/mobile/sync_keep_awake_native_host.dart';
 import '../../../providers/account_provider.dart';
 import '../../../providers/app_security_provider.dart';
+import '../../../providers/rpc_endpoint_failover_provider.dart';
 import '../../../providers/rpc_endpoint_provider.dart';
 import '../../../providers/signer_capabilities.dart';
 import '../../../rust/api/vault_batch.dart';
@@ -41,7 +43,8 @@ Future<SendReviewArgs?> prepareSendStatus(
 ) async {
   if (signer == null) return args;
   if (signer != HardwareSignerKind.vault) return null;
-  final endpoint = ref.read(rpcEndpointProvider);
+  final network = ref.read(rpcEndpointProvider).networkName;
+  final failover = ref.read(rpcEndpointFailoverProvider.notifier);
   // The review discards its proposal when this returns null.
   final payment = await ref.read(vaultSignerProvider)(
     ref,
@@ -50,19 +53,27 @@ Future<SendReviewArgs?> prepareSendStatus(
     valid: () =>
         ref.read(accountProvider).value?.activeAccountUuid ==
         args.proposalAccountUuid,
-    open: (profile) async => prepareVaultPayment(
-      dbPath: await getWalletDbPath(),
-      lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-      network: endpoint.networkName,
-      accountUuid: args.proposalAccountUuid,
-      proposalId: args.proposalId,
-      sendFlowId: args.sendFlowId,
-      qrProfile: profile,
-    ),
+    open: (profile) async {
+      final dbPath = await getWalletDbPath();
+      // Automatic stores a placeholder URL. Only the active route can prepare a payment.
+      final ready = await failover.ensureReady();
+      if (ready.networkName != network) {
+        throw StateError('Vault account changed');
+      }
+      return prepareVaultPayment(
+        dbPath: dbPath,
+        lightwalletdUrl: ready.normalizedLightwalletdUrl,
+        network: network,
+        accountUuid: args.proposalAccountUuid,
+        proposalId: args.proposalId,
+        sendFlowId: args.sendFlowId,
+        qrProfile: profile,
+      );
+    },
   );
   return payment == null
       ? null
-      : VaultSignedReview(args, endpoint.networkName, payment: payment);
+      : VaultSignedReview(args, network, payment: payment);
 }
 
 /// Opens the Vault owner for one signing round at the QR profile the page
@@ -186,14 +197,17 @@ Future<VaultPayment?> showVaultSigningPage({
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   if (kAppFormFactor == AppFormFactor.mobile) {
-    return navigator.push(
-      MobilePage<VaultPayment>(
-        key: UniqueKey(),
-        child: MobilePageViewport(
-          constrainContent: false,
-          child: Builder(builder: builder),
-        ),
-      ).createRoute(context),
+    return SyncKeepAwakeNativeHost.keepAwakeDuring(
+      context,
+      () => navigator.push(
+        MobilePage<VaultPayment>(
+          key: UniqueKey(),
+          child: MobilePageViewport(
+            constrainContent: false,
+            child: Builder(builder: builder),
+          ),
+        ).createRoute(context),
+      ),
     );
   }
   return showDialog<VaultPayment>(
@@ -252,6 +266,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
   bool _expired = false;
   bool _retryableResponse = false;
   Future<bool>? _retiring;
+
+  /// Retain a completed response until the signing route is visible again.
+  VaultPayment? _approval;
+  bool _cleanupFailed = false;
   late final VaultRequestQrProfile _profile;
   int? get _percent {
     final progress = _progress;
@@ -267,7 +285,8 @@ class _VaultSigningPageState extends State<VaultSigningPage>
 
   static bool _isUnsupportedVaultRequest(Object error) =>
       error == VaultRoundTransportError.unsupportedRequest ||
-      error == 'Vault request unavailable: UnsupportedRequest'; // l10n-ignore: matched Rust diagnostic
+      error ==
+          'Vault request unavailable: UnsupportedRequest'; // l10n-ignore: matched Rust diagnostic
 
   @override
   void initState() {
@@ -356,7 +375,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       _fail();
     } finally {
       _busy = false;
-      _drainResponse();
+      _resumeSigning();
     }
   }
 
@@ -364,9 +383,30 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     if (!_active || !_foreground || _scanning) return;
     _timer?.cancel();
     setState(() => _scanning = true);
+    await _startCamera();
+  }
+
+  /// Scans again after the app was away. The request is still open in Rust,
+  /// with the parts of the answer that were read before.
+  Future<void> _resumeScan() async {
+    bool wanted() =>
+        _active &&
+        _foreground &&
+        _scanning &&
+        !_busy &&
+        _camera == null &&
+        _approval == null;
+    if (!wanted()) return;
+    if (!await (_retiring ?? Future.value(true))) return _failCleanup();
+    if (wanted()) await _startCamera();
+  }
+
+  Future<void> _startCamera() async {
     VaultScanCamera? starting;
     try {
-      final camera = starting = _camera = widget.camera();
+      final camera = starting = widget.camera();
+      // The camera starts when its view is mounted.
+      setState(() => _camera = camera);
       _frames = camera.frames.listen(
         (frame) {
           if (!_active || !identical(_camera, camera)) {
@@ -380,7 +420,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         onError: (Object error) {
           if (!_active || !identical(_camera, camera)) return;
           if (error is VaultCameraException) _cameraError = error.failure;
-          _retryableResponse = false;
+          _retryableResponse = true;
           _fail();
         },
       );
@@ -390,7 +430,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       if (!_active || !identical(camera, _camera)) return;
       if (!camera.isRunning) {
         _cameraError = camera.failure;
-        _retryableResponse = false;
+        _retryableResponse = true;
         _fail();
         return;
       }
@@ -399,7 +439,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     } catch (_) {
       if (!_active || !identical(starting, _camera)) return;
       _cameraError = VaultCameraFailure.unavailable;
-      _retryableResponse = false;
+      _retryableResponse = true;
       _fail();
     }
   }
@@ -432,7 +472,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       return;
     }
     if (!retired) {
-      setState(() => _retryableResponse = false);
+      _failCleanup();
       return;
     }
     setState(() {
@@ -440,6 +480,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       _retryableResponse = false;
       _scanning = false;
       _cameraReady = false;
+      _cameraError = null;
       _progress = null;
     });
     await _scan();
@@ -447,11 +488,12 @@ class _VaultSigningPageState extends State<VaultSigningPage>
 
   Future<void> _showRequest() async {
     if (!_active || !_scanning || _busy || _camera == null) return;
-    if (!await _stop()) return _fail();
+    _busy = true;
+    final stopped = await _stop();
+    _busy = false;
+    if (!stopped) return _failCleanup();
     if (!_active) return;
-    setState(() {
-      _scanning = _cameraReady = false;
-    });
+    setState(() => _scanning = false);
     await _next();
   }
 
@@ -461,14 +503,41 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     pending?.fillRange(0, pending.length, 0);
   }
 
-  Future<bool> _stop() async {
+  /// True once every camera of this page has confirmed its stop.
+  Future<bool> _stop() {
     final camera = _camera;
     _camera = null;
+    _cameraReady = false;
     _clearPending();
     final subscription = _frames;
     _frames = null;
     unawaited(subscription?.cancel());
-    return camera == null || await camera.retire();
+    // A replacement starts only after the previous retirement succeeded.
+    if (camera != null) _retiring = camera.retire();
+    return _retiring ?? Future.value(true);
+  }
+
+  void _failCleanup() {
+    if (!mounted || _closed) return;
+    setState(() {
+      _cleanupFailed = true;
+      _retryableResponse = false;
+      _cameraError = null;
+    });
+    _fail();
+  }
+
+  void _resumeSigning() {
+    if (!_active || !_foreground || _busy) return;
+    if (_approval != null) {
+      _close(_approval);
+      return;
+    }
+    if (_scanning && _camera == null) {
+      unawaited(_resumeScan());
+    } else {
+      _drainResponse();
+    }
   }
 
   void _drainResponse() {
@@ -503,16 +572,18 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         }
         return;
       }
-      if (!await _stop()) return _fail();
-      if (!_active || !_foreground) return;
+      if (!await _stop()) return _failCleanup();
+      // The answer is complete. What follows needs neither the camera nor the
+      // user, so it goes on while the app is away.
+      if (!_active) return;
       final approval = await widget.accept(transport, result);
-      if (!_active || !_foreground) return;
+      if (!_active) return;
       if (approval != null) {
-        _close(approval);
+        setState(() => _approval = approval);
         return;
       }
       await transport.cancel();
-      if (!_active || !_foreground) return;
+      if (!_active) return;
       setState(() {
         _scanning = _cameraReady = false;
         _transport = null;
@@ -529,7 +600,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       _fail();
     } finally {
       _busy = false;
-      _drainResponse();
+      _resumeSigning();
     }
   }
 
@@ -537,9 +608,7 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     if (!mounted || _closed || _failed) return;
     setState(() => _failed = true);
     _timer?.cancel();
-    final retiring = _stop();
-    _retiring = retiring;
-    unawaited(retiring);
+    unawaited(_stop());
   }
 
   void _close([VaultPayment? approval]) {
@@ -552,20 +621,22 @@ class _VaultSigningPageState extends State<VaultSigningPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!isVaultSigningOwnerRetained(state)) {
+      setState(() => _retryableResponse = false);
+      _fail();
+      return;
+    }
+    if (_failed) return;
     // A system permission prompt can temporarily make the app inactive.
-    // A hidden or detached app must still retire its scanner.
     if (state == AppLifecycleState.inactive && _scanning && !_cameraReady) {
       return;
     }
-    if (!isVaultSigningOwnerRetained(state) || (!_foreground && _scanning)) {
-      _retryableResponse = false;
-      _fail();
-    } else if (_foreground) {
-      _timer?.cancel();
-      _drainResponse();
+    _timer?.cancel();
+    if (_foreground) {
+      _resumeSigning();
       unawaited(_next());
     } else {
-      _timer?.cancel();
+      if (_scanning) unawaited(_stop());
       setState(() => _frame = null);
     }
   }
@@ -593,6 +664,10 @@ class _VaultSigningPageState extends State<VaultSigningPage>
       });
       return const SizedBox.shrink();
     }
+    // Rebuild when an overlay above a completed signing round closes.
+    if (_approval != null && ModalRoute.isCurrentOf(context) == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resumeSigning());
+    }
 
     final l = context.l10n;
     final guidance =
@@ -606,7 +681,9 @@ class _VaultSigningPageState extends State<VaultSigningPage>
     final failure = _cameraError;
     final ready = frame != null && !_failed;
 
-    final error = _expired
+    final error = _cleanupFailed
+        ? l.vaultCameraCleanupFailedCloseAndReopenVizor
+        : _expired
         ? l.vaultResponseExpired
         : _requestTooLarge
         ? l.vaultPaymentRequestTooLarge
@@ -620,18 +697,20 @@ class _VaultSigningPageState extends State<VaultSigningPage>
         : l.vaultCameraPermissionHint;
     final Widget content;
     if (_failed) {
-      final retry = failure == null && _retryableResponse;
-      final retryAction = retry
+      // Keep Back to review in the footer for camera failures. Only a
+      // retryable QR response uses the desktop footer for Try again.
+      final footerRetry = !mobile && failure == null && _retryableResponse;
+      final retryAction = _retryableResponse
           ? AppButton(
               onPressed: () => unawaited(_retryScan()),
-              variant: mobile
-                  ? AppButtonVariant.secondary
-                  : AppButtonVariant.primary,
-              size: mobile ? AppButtonSize.medium : AppButtonSize.large,
+              variant: footerRetry
+                  ? AppButtonVariant.primary
+                  : AppButtonVariant.secondary,
+              size: footerRetry ? AppButtonSize.large : AppButtonSize.medium,
               minWidth: 96,
-              expand: !mobile,
-              growWithContent: !mobile,
-              constrainContent: !mobile,
+              expand: footerRetry,
+              growWithContent: footerRetry,
+              constrainContent: footerRetry,
               leading: const AppIcon(AppIcons.renew),
               child: Text(l.commonTryAgain),
             )
@@ -646,14 +725,14 @@ class _VaultSigningPageState extends State<VaultSigningPage>
             : _requestTooLarge
             ? l.vaultPaymentRequestTooLargeTitle
             : failure?.title(l) ??
-                  (retry && !mobile
+                  (footerRetry
                       ? l.vaultDesktopResponseTitle
                       : _scanning
                       ? l.vaultScanTheSignedResponse
                       : l.vaultScanWithVizorVault),
         description: failure?.message(l) ?? error,
         iconStyle: CameraPermissionIconStyle.raised,
-        action: mobile ? retryAction : null,
+        action: footerRetry ? null : retryAction,
       );
       final exitAction = AppButton(
         expand: true,
@@ -683,8 +762,8 @@ class _VaultSigningPageState extends State<VaultSigningPage>
               ),
             )
           : VaultDesktopSigningModal.failure(
-              onCancel: retry ? () => _close() : null,
-              action: retryAction ?? exitAction,
+              onCancel: footerRetry ? () => _close() : null,
+              action: footerRetry ? retryAction : exitAction,
               child: prompt,
             );
     } else if (mobile && _scanning) {

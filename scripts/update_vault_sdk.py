@@ -174,7 +174,7 @@ def update(vendor, source_repo, revision, scratch, wallet_base, allowlist=ALLOWL
     planned, records = {}, {}
     for path in sorted(paths):
         raw = source[path]
-        manifest = path in ("crates/vault-core/Cargo.toml", "crates/vault-protocol/Cargo.toml")
+        manifest = path in ("crates/vizor-vault-core/Cargo.toml", "crates/vizor-vault-protocol/Cargo.toml")
         data = expand_manifest(raw, fields, dependencies) if manifest else raw
         planned[path] = data
         records[path] = {"bytes": len(data), "sha256": digest(data),

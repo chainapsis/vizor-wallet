@@ -177,6 +177,7 @@ impl Wallet {
             id,
             FLOW.into(),
             VaultRequestQrProfile::Mobile,
+            None,
         )
         .await
         .unwrap_or_else(|e| panic!("prepare_vault_payment: {e}"))
@@ -285,11 +286,11 @@ fn fund_notes(w: &Wallet, pool: Pool, values: &[u64], below: u32) -> u32 {
 
 /// Feeds request frames to the peer until it has reviewed the request, and
 /// returns the response family to scan.
-fn present(peer: &mut Peer, t: &VaultRoundTransport) -> vault_protocol::MessageKind {
+fn present(peer: &mut Peer, t: &VaultRoundTransport) -> vizor_vault_protocol::MessageKind {
     for _ in 0..256 {
         let frame = t.next_request_frame().unwrap();
         assert!(frame.starts_with(&[8, 1, 16, 4]));
-        let family = vault_protocol::MessageKind::RoundResponse;
+        let family = vizor_vault_protocol::MessageKind::RoundResponse;
         let r = peer.send(json!({"op":"feed","frame":frame}));
         if r.event == "reviewed" {
             return family;
@@ -310,7 +311,7 @@ fn present(peer: &mut Peer, t: &VaultRoundTransport) -> vault_protocol::MessageK
 fn respond(
     peer: &mut Peer,
     t: &VaultRoundTransport,
-    family: vault_protocol::MessageKind,
+    family: vizor_vault_protocol::MessageKind,
     original: &[u8],
     purpose: &str,
 ) -> Option<Vec<u8>> {
@@ -329,9 +330,9 @@ fn respond(
 pub(super) fn receive(
     peer: &mut Peer,
     t: &VaultRoundTransport,
-    family: vault_protocol::MessageKind,
+    family: vizor_vault_protocol::MessageKind,
 ) -> Option<Vec<u8>> {
-    for _ in 0..vault_protocol::MAX_SIGNING_RESPONSE_SOURCE_PARTS {
+    for _ in 0..vizor_vault_protocol::MAX_SIGNING_RESPONSE_SOURCE_PARTS {
         let r = t.receive_response_frame(peer.frame(family)).unwrap();
         if r.native_receipt {
             assert!(r.response.is_none());
@@ -501,7 +502,15 @@ async fn quantum_safe_from(
     let payment = w.open(&server.url, id).await;
     sign(&mut peer, &payment);
     peer.close();
-    broadcast(&payment, &server, None, None).await
+    let txids = broadcast(&payment, &server, None, None).await;
+    if kind == "qs-tex" {
+        use zcash_primitives::transaction::{Transaction, TxVersion};
+        let sent = server.sent_transactions();
+        let child = Transaction::read(sent[1].as_slice(), zcash_protocol::consensus::BranchId::Nu8)
+            .unwrap();
+        assert_eq!(child.version(), TxVersion::V5);
+    }
+    txids
 }
 
 fn qs_coin(w: &Wallet) -> Vec<zcash_primitives::transaction::Transaction> {
@@ -647,7 +656,8 @@ both!(send_to_tex, send_tex);
 async fn migrate_sapling(chain: Chain) {
     use crate::api::pool_migration::{get_pool_migration_plan, propose_pool_migration_batch};
     ordinary(
-        "sapling-migration",
+        // The v1 peer pins the owned Ironwood destination for either source pool.
+        "migration",
         chain,
         Pool::Sapling,
         &[1_000_000],
@@ -950,6 +960,51 @@ async fn qs_external_ua(chain: Chain) {
 }
 both!(quantum_safe_to_external_ironwood, qs_external_ua);
 
+/// One receiver can have several valid encodings. Check the address in
+/// the mobile review itself before signing the exact Wallet request.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "real mobile ABI: scripts/vault-e2e/run.sh"]
+async fn mobile_quantum_safe_keeps_entered_unified_addresses() {
+    use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
+    let chain = MAIN;
+    let _scope = chain.enter();
+    let key =
+        orchard::keys::SpendingKey::from_zip32_seed(&[9; 32], 1, zip32::AccountId::ZERO).unwrap();
+    let receiver = orchard::keys::FullViewingKey::from(&key)
+        .address_at(0u32, orchard::keys::Scope::External)
+        .to_raw_address_bytes();
+    for (revision, transparent) in [
+        (Revision::R0, true),
+        (Revision::R2, false),
+        (Revision::R2, true),
+    ] {
+        let mut items = vec![Uitem::Data(Receiver::Orchard(receiver))];
+        if transparent {
+            items.push(Uitem::Data(Receiver::P2pkh([7; 20])));
+        }
+        let entered = Address::try_from_items(revision, items)
+            .unwrap()
+            .encode(&chain.n.network_type());
+        let mut peer = Peer::new("qs-external-ua@main");
+        let w = Wallet::connect(&mut peer, chain, chain.pq_birthday);
+        qs_coin(&w);
+        let id = w.propose_send(&entered, AMOUNT, "quantum_safe_only");
+        let server =
+            CapturingLwd::start_for_bonsai_on(chain.n, u64::from(chain.pq_tip), target_hash(&w))
+                .await;
+        let payment = w.open(&server.url, id).await;
+        let t = payment.request().unwrap().transport;
+        let family = present(&mut peer, &t);
+        let review = peer.review(&retained_test_request(&payment));
+        review.external_payment(&entered, AMOUNT);
+        peer.approve(&review.binding);
+        let response = receive(&mut peer, &t, family);
+        assert!(payment.accept(&t, response).unwrap());
+        peer.close();
+        broadcast(&payment, &server, None, None).await;
+    }
+}
+
 /// The linked A+B pair, approved once.
 async fn qs_tex(chain: Chain) {
     let sent = quantum_safe("qs-tex", chain, qs_coin, |w| {
@@ -964,9 +1019,9 @@ both!(quantum_safe_to_tex, qs_tex);
 
 /// Vault's response frames for `response`, as its screen would show them.
 fn frames(response: &[u8]) -> Vec<Vec<u8>> {
-    let mut encoder = vault_protocol::QrFrameEncoder::for_signing_round_response(
+    let mut encoder = vizor_vault_protocol::QrFrameEncoder::for_signing_round_response(
         &SigningRoundResponse::decode(response).unwrap(),
-        vault_protocol::signing_limits::RESPONSE_FRAGMENT_BYTES,
+        vizor_vault_protocol::signing_limits::RESPONSE_FRAGMENT_BYTES,
     )
     .unwrap();
     (0..encoder.fragment_count())
@@ -1076,7 +1131,7 @@ async fn response_for_another_request_is_refused() {
 fn verify_multi_recipient_round(
     mut peer: Peer,
     w: &Wallet,
-    request: &vault_protocol::signing_round::SigningRoundRequest,
+    request: &vizor_vault_protocol::signing_round::SigningRoundRequest,
     has_bonsai: bool,
 ) {
     if peer.version != 2 {
@@ -1284,7 +1339,7 @@ fn mobile_refusals() {
         (vec![8, 1, 16, 127], "UnsupportedVersion"),
         (vec![0xff], "InvalidInput"),
         (
-            vec![0; vault_protocol::MAX_QR_FRAME_BYTES + 1],
+            vec![0; vizor_vault_protocol::MAX_QR_FRAME_BYTES + 1],
             "ResourceLimit",
         ),
     ] {
@@ -1325,11 +1380,16 @@ fn mobile_parity_repair() {
     let review = peer.review(PAY);
     review.fixed();
     peer.approve(&review.binding);
-    let first = peer.frame(vault_protocol::MessageKind::RoundResponse);
+    let first = peer.frame(vizor_vault_protocol::MessageKind::RoundResponse);
     peer.expect(json!({"op":"redisplay"}), "response_ready");
-    assert!(peer.frame(vault_protocol::MessageKind::RoundResponse) == first);
+    assert!(peer.frame(vizor_vault_protocol::MessageKind::RoundResponse) == first);
     peer.expect(json!({"op":"redisplay"}), "response_ready");
-    let bytes = receive(&mut peer, &t, vault_protocol::MessageKind::RoundResponse).unwrap();
+    let bytes = receive(
+        &mut peer,
+        &t,
+        vizor_vault_protocol::MessageKind::RoundResponse,
+    )
+    .unwrap();
     SigningRoundResponse::decode(&bytes)
         .unwrap()
         .verify_binding(

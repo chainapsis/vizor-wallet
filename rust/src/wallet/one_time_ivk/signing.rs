@@ -10,7 +10,7 @@ use zcash_client_backend::{proposal::Proposal, wallet::Note};
 use zcash_client_sqlite::ReceivedNoteId;
 
 pub(crate) fn key() -> &'static str {
-    vault_protocol::one_time_ivk_key()
+    vizor_vault_protocol::one_time_ivk_key()
 }
 const INVALID: &str = "One-time signing note provenance could not be verified";
 
@@ -139,7 +139,7 @@ pub(crate) fn decorate_native<FeeRule>(
 
 /// Validate the reserved per-spend metadata. Non-protocol fields are non-authority.
 pub(crate) fn validate_compact(pczt: &Pczt) -> Result<(), String> {
-    let reserved = vault_protocol::reserved_pczt_prefix();
+    let reserved = vizor_vault_protocol::reserved_pczt_prefix();
     let expected = key();
     for action in pczt.ironwood().actions() {
         if action
@@ -265,7 +265,7 @@ mod tests {
             Some(&tag)
         );
         validate_compact(&insert(real, "unknown:key", tag.clone(), false)).unwrap();
-        let unknown_reserved = format!("{}unknown", vault_protocol::reserved_pczt_prefix());
+        let unknown_reserved = format!("{}unknown", vizor_vault_protocol::reserved_pczt_prefix());
         assert!(validate_compact(&insert(real, &unknown_reserved, tag.clone(), false)).is_err());
         assert!(validate_compact(&insert(real, key(), tag.clone(), true)).is_err());
         assert!(validate_compact(&insert(dummy.unwrap(), key(), tag.clone(), false)).is_err());

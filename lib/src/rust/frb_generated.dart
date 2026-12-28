@@ -265,6 +265,7 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
     required String network,
     required String intentId,
+    required String expectedTxid,
   });
 
   void crateApiPirConfigAcknowledgeWalletPirHealth({
@@ -1643,6 +1644,7 @@ abstract class RustLibApi extends BaseApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   });
 
   Future<String> crateApiVotingPrepareVotingParticipation({
@@ -3485,6 +3487,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String dbPath,
     required String network,
     required String intentId,
+    required String expectedTxid,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -3493,6 +3496,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(dbPath, serializer);
           sse_encode_String(network, serializer);
           sse_encode_String(intentId, serializer);
+          sse_encode_String(expectedTxid, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3505,7 +3509,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiVaultSendAcknowledgeVaultDepositConstMeta,
-        argValues: [dbPath, network, intentId],
+        argValues: [dbPath, network, intentId, expectedTxid],
         apiImpl: this,
       ),
     );
@@ -3514,7 +3518,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiVaultSendAcknowledgeVaultDepositConstMeta =>
       const TaskConstMeta(
         debugName: "acknowledge_vault_deposit",
-        argNames: ["dbPath", "network", "intentId"],
+        argNames: ["dbPath", "network", "intentId", "expectedTxid"],
       );
 
   @override
@@ -12655,6 +12659,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BigInt proposalId,
     required String sendFlowId,
     required VaultRequestQrProfile qrProfile,
+    String? depositIntentId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -12667,6 +12672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_u_64(proposalId, serializer);
           sse_encode_String(sendFlowId, serializer);
           sse_encode_vault_request_qr_profile(qrProfile, serializer);
+          sse_encode_opt_String(depositIntentId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -12688,6 +12694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           proposalId,
           sendFlowId,
           qrProfile,
+          depositIntentId,
         ],
         apiImpl: this,
       ),
@@ -12705,6 +12712,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "proposalId",
           "sendFlowId",
           "qrProfile",
+          "depositIntentId",
         ],
       );
 
@@ -21609,8 +21617,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return StoreAndBroadcastPcztsResult(
       txids: dco_decode_String(arr[0]),
       status: dco_decode_String(arr[1]),
@@ -21618,6 +21626,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: dco_decode_u_32(arr[3]),
       message: dco_decode_opt_String(arr[4]),
       notices: dco_decode_list_broadcast_notice(arr[5]),
+      broadcastFailureKind: dco_decode_opt_String(arr[6]),
+      frozenPool: dco_decode_opt_String(arr[7]),
     );
   }
 
@@ -28315,6 +28325,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_totalCount = sse_decode_u_32(deserializer);
     var var_message = sse_decode_opt_String(deserializer);
     var var_notices = sse_decode_list_broadcast_notice(deserializer);
+    var var_broadcastFailureKind = sse_decode_opt_String(deserializer);
+    var var_frozenPool = sse_decode_opt_String(deserializer);
     return StoreAndBroadcastPcztsResult(
       txids: var_txids,
       status: var_status,
@@ -28322,6 +28334,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       totalCount: var_totalCount,
       message: var_message,
       notices: var_notices,
+      broadcastFailureKind: var_broadcastFailureKind,
+      frozenPool: var_frozenPool,
     );
   }
 
@@ -34280,6 +34294,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.totalCount, serializer);
     sse_encode_opt_String(self.message, serializer);
     sse_encode_list_broadcast_notice(self.notices, serializer);
+    sse_encode_opt_String(self.broadcastFailureKind, serializer);
+    sse_encode_opt_String(self.frozenPool, serializer);
   }
 
   @protected
@@ -35024,11 +35040,8 @@ class VaultPaymentImpl extends RustOpaque implements VaultPayment {
     outputParamsPath: outputParamsPath,
   );
 
-  /// Broadcasts a swap or Pay deposit for `intent_id`. Before the first
-  /// attempt the wallet database records the prepared transaction against
-  /// the intent and retains its inputs, in one transaction; the attempt
-  /// stays open until [`acknowledge_vault_deposit`] or
-  /// [`vault_deposit_attempt`] closes it. An error coded
+  /// Broadcasts the deposit checkpointed when Vault signed for `intent_id`.
+  /// Its record survives acknowledgment. An error coded
   /// `RetryAfterRecovery` keeps the attempt and this payment for the same
   /// signatures to be sent again; any other error was raised before the
   /// deposit reached a node, and closes the attempt this payment holds

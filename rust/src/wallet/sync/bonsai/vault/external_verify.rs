@@ -158,7 +158,7 @@ pub(crate) fn review_two_external_pq_recipients(
     uuid: &str,
     to: &str,
 ) -> SigningRoundRequest {
-    use vault_core::spend::{OutputRole, ReceiverKind};
+    use vizor_vault_core::spend::{OutputRole, ReceiverKind};
     let id = keys::parse_account_uuid(uuid).unwrap();
     let db = open_wallet_db_for_read(path, network).unwrap();
     let height = target(&db).unwrap();
@@ -224,7 +224,8 @@ pub(crate) fn review_two_external_pq_recipients(
         .unwrap()
         .map_or(0, |b| b.actions().len());
     let base_pq = unsigned.pq_transparent().outputs().len();
-    let max_extra = vault_protocol::signing_limits::MAX_PQ_OUTPUTS - ironwood_actions - base_pq;
+    let max_extra =
+        vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS - ironwood_actions - base_pq;
     let at_cap_extra: Vec<_> = (0..max_extra)
         .map(|i| (10_000, [0x80 + i as u8; 32]))
         .collect();
@@ -283,7 +284,7 @@ pub(crate) fn review_two_external_ironwood_recipients(
     network: WalletNetwork,
     uuid: &str,
 ) -> SigningRoundRequest {
-    use vault_core::spend::{OutputRole, ReceiverKind};
+    use vizor_vault_core::spend::{OutputRole, ReceiverKind};
     use zcash_primitives::transaction::{
         builder::PcztParts,
         pq::pczt::{Bundle, Output},
@@ -377,7 +378,7 @@ pub(crate) fn review_two_external_ironwood_recipients(
         .iter()
         .any(|o| o.address == addr_b && o.amount_zat == 80_000));
 
-    let max = vault_protocol::signing_limits::MAX_PQ_OUTPUTS;
+    let max = vizor_vault_protocol::signing_limits::MAX_PQ_OUTPUTS;
     let over_entries: Vec<_> = (0..=max)
         .map(|i| {
             let value = if i == 0 {

@@ -8,10 +8,10 @@
 
 use orchard::keys::FullViewingKey;
 use pczt::roles::updater::Updater;
-use vault_core::governance::{
+use vizor_vault_core::governance::{
     context_key, GovernanceBindings, GovernanceContext, PaddingOpening, RealNoteOpening, NOTE_SLOTS,
 };
-use vault_core::MAX_PCZT_BYTES;
+use vizor_vault_core::MAX_PCZT_BYTES;
 use zcash_voting::{
     delegate::{KeystoneSigningRequest, PreparedDelegationBundle},
     storage::{queries, VotingDb},
@@ -83,7 +83,7 @@ pub(crate) fn capture_and_decorate(
 ) -> Result<MappedVotingOriginal, VotingError> {
     let notes = &prepared.bundle_note_infos;
     if prepared.round_id.len() != 64
-        || prepared.round_name.len() > vault_core::governance::MAX_ROUND_NAME_BYTES
+        || prepared.round_name.len() > vizor_vault_core::governance::MAX_ROUND_NAME_BYTES
         || !(1..=NOTE_SLOTS).contains(&notes.len())
         || prepared.bundle_index != producer.bundle_index
         || prepared.layout.bundle_count != producer.bundle_count

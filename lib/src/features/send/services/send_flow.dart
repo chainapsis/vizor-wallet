@@ -1224,14 +1224,15 @@ String? _paymentTxid(String txids, int totalCount) {
 
 String _broadcastStatusMessage(
   AppLocalizations l10n,
-  rust_sync.ExecuteProposalResult result,
+  String status,
+  String? broadcastFailureKind,
 ) {
-  if (result.status == 'partial_broadcast') {
+  if (status == 'partial_broadcast') {
     return l10n.sendBroadcastPartial;
   }
   // Rust sets this when the server answered with a rejection, and logs the
   // server's reason.
-  if (result.broadcastFailureKind == 'rejected') {
+  if (broadcastFailureKind == 'rejected') {
     return l10n.sendBroadcastRejectedLocal;
   }
   return l10n.sendBroadcastLocalRetry;
@@ -1241,6 +1242,15 @@ String _pcztBroadcastStatusMessage(
   AppLocalizations l10n,
   rust_sync.StoreAndBroadcastPcztsResult result,
 ) {
+  // Vault returns stored Quantum-Safe payments through the PCZT bridge.
+  // Their message is diagnostic only, even for a partially submitted TEX.
+  if (result.broadcastFailureKind != null) {
+    return _broadcastStatusMessage(
+      l10n,
+      result.status,
+      result.broadcastFailureKind,
+    );
+  }
   final detail = broadcastResultText(
     l10n,
     notices: result.notices,
@@ -1466,6 +1476,47 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       endpoint = route.current;
     }
 
+    // A block can arrive after signing but before Rust stores the payment.
+    // Vault can also report terminal failures with the same tip error text.
+    Future<T> submitSigned<T>(Future<T> Function() submit) async {
+      Object? retainedFailure;
+      try {
+        return await retryAfterQuantumSafeTipRace(
+          () async {
+            retainedFailure = null;
+            try {
+              return await submit();
+            } catch (error) {
+              if (walletErrorCode(error) ==
+                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
+                retainedFailure = error;
+              }
+              rethrow;
+            }
+          },
+          canRetry: () => vault == null || retainedFailure != null,
+          catchUp: () async {
+            await syncNotifier.catchUpToTip(
+              accountUuid: args.proposalAccountUuid,
+            );
+            await refreshRetryEndpoint();
+            // The wallet balance can be ready while PQ history is still behind.
+            await ref
+                .read(quantumSafeDiscoveryProvider)
+                .refresh(args.proposalAccountUuid);
+          },
+          beforeRetry: refreshRetryEndpoint,
+        );
+      } on _SendAborted {
+        rethrow;
+      } catch (error) {
+        // A failed catch-up leaves the last signed request open in Rust.
+        final retained = retainedFailure;
+        if (retained != null && !identical(error, retained)) throw retained;
+        rethrow;
+      }
+    }
+
     var saplingParams = await loadSaplingParamsStatus();
 
     if (args.needsSaplingParams) {
@@ -1525,7 +1576,7 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
     late final bool broadcastComplete;
     late final bool broadcastExpired;
     late final String? receiptTxid;
-    String? paymentTxid;
+    final String? paymentTxid;
     late final String? pendingStatusMessage;
     String? broadcastMessageForFallback;
     String? frozenPool;
@@ -1538,50 +1589,59 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         isLedgerBonsaiProposal(ref, args);
 
     if (vault != null) {
-      // Signing context mismatches are terminal, even on a retry.
-      vaultPreparing = false;
-      final account = ref.read(accountProvider).value?.activeAccount;
-      if (!isHardware ||
-          account?.isVaultSigner != true ||
-          endpoint.networkName != vault.network ||
-          ref.read(appSecurityProvider).requiresUnlock ||
-          ledger != null ||
-          keystone != null) {
-        throw StateError('Vault signing context changed');
+      final rust_sync.StoreAndBroadcastPcztsResult result;
+      try {
+        result = await submitSigned(() {
+          // Signing context mismatches are terminal, even on a retry.
+          vaultPreparing = false;
+          final account = ref.read(accountProvider).value?.activeAccount;
+          if (!isHardware ||
+              account?.isVaultSigner != true ||
+              endpoint.networkName != vault.network ||
+              ref.read(appSecurityProvider).requiresUnlock ||
+              ledger != null ||
+              keystone != null) {
+            throw StateError('Vault signing context changed');
+          }
+          requireSendSigner(
+            account: account,
+            accountUuid: args.proposalAccountUuid,
+            network: vault.network,
+            flowKind: args.flowKind,
+            fundingPool: args.fundingPool,
+            addressType: args.addressType,
+            requiresTransparentInputs: args.requiresTransparentInputs,
+          );
+          vaultSubmitting = true;
+          return vault.payment.broadcast(
+            lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+            spendParamsPath: args.needsSaplingParams
+                ? saplingParams.spendPath
+                : null,
+            outputParamsPath: args.needsSaplingParams
+                ? saplingParams.outputPath
+                : null,
+          );
+        });
+      } on _SendAborted {
+        return aborted();
       }
-      requireSendSigner(
-        account: account,
-        accountUuid: args.proposalAccountUuid,
-        network: vault.network,
-        flowKind: args.flowKind,
-        fundingPool: args.fundingPool,
-        addressType: args.addressType,
-        requiresTransparentInputs: args.requiresTransparentInputs,
-      );
-      vaultSubmitting = true;
-      final result = await vault.payment.broadcast(
-        lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-        spendParamsPath: args.needsSaplingParams
-            ? saplingParams.spendPath
-            : null,
-        outputParamsPath: args.needsSaplingParams
-            ? saplingParams.outputPath
-            : null,
-      );
       vaultSubmitting = false;
       proposalReleased = true;
       txids = result.txids;
       broadcastComplete = result.status == 'broadcasted';
       broadcastExpired = result.status == 'expired';
+      paymentTxid = _paymentTxid(txids, result.totalCount);
       receiptTxid = broadcastExpired
           ? null
           : broadcastComplete
-          ? _lastTxid(txids)
+          ? paymentTxid
           : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete || broadcastExpired
           ? null
           : _pcztBroadcastStatusMessage(l10n, result);
       broadcastMessageForFallback = result.message;
+      frozenPool = result.frozenPool;
       // PCZT results carry the node refusal in the notice text. Match the
       // same consensus refusal as Rust's broadcast::frozen_pool, so a frozen
       // move does not fail over to another node or start the next batch.
@@ -1675,55 +1735,23 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         }
         final signed = Uint8List.fromList(first);
 
-        // A block that lands while the device signs fails the pre-broadcast
-        // check before anything is stored, and the signature stays valid, so
-        // catch up and submit the same signed PCZT again.
         keystoneRustAttempted = true;
-        Object? lastFailure;
         final rust_sync.ExecuteProposalResult result;
         try {
-          result = await retryAfterQuantumSafeTipRace(
-            () async {
-              try {
-                return await rust_sync.bonsaiKeystoneFinish(
-                  dbPath: dbPath,
-                  lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
-                  proposalId: args.proposalId,
-                  sendFlowId: args.sendFlowId,
-                  signedPczt: signed,
-                  paymentPczt: payment.isEmpty
-                      ? null
-                      : Uint8List.fromList(payment.single),
-                );
-              } catch (e) {
-                lastFailure = e;
-                rethrow;
-              }
-            },
-            catchUp: () async {
-              await syncNotifier.catchUpToTip(
-                accountUuid: args.proposalAccountUuid,
-              );
-              await refreshRetryEndpoint();
-              // The wallet balance can be ready while PQ history is still behind.
-              await ref
-                  .read(quantumSafeDiscoveryProvider)
-                  .refresh(args.proposalAccountUuid);
-            },
-            beforeRetry: refreshRetryEndpoint,
+          result = await submitSigned(
+            () => rust_sync.bonsaiKeystoneFinish(
+              dbPath: dbPath,
+              lightwalletdUrl: endpoint.normalizedLightwalletdUrl,
+              proposalId: args.proposalId,
+              sendFlowId: args.sendFlowId,
+              signedPczt: signed,
+              paymentPczt: payment.isEmpty
+                  ? null
+                  : Uint8List.fromList(payment.single),
+            ),
           );
         } on _SendAborted {
           return aborted();
-        } catch (e) {
-          // A failed catch-up between attempts leaves Rust's request open.
-          final failure = lastFailure;
-          if (failure != null &&
-              !identical(e, failure) &&
-              walletErrorCode(failure) ==
-                  rust_sync.ApiWalletErrorCode.retryAfterRecovery) {
-            throw failure;
-          }
-          rethrow;
         }
         txids = result.txids;
         broadcastComplete = result.status == 'broadcasted';
@@ -1732,7 +1760,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
         receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
         pendingStatusMessage = broadcastComplete
             ? null
-            : _broadcastStatusMessage(l10n, result);
+            : _broadcastStatusMessage(
+                l10n,
+                result.status,
+                result.broadcastFailureKind,
+              );
         broadcastMessageForFallback = result.message;
       } else {
         final payload = keystone;
@@ -1979,7 +2011,11 @@ Future<SendBroadcastOutcome> _runSendBroadcast({
       receiptTxid = broadcastComplete ? paymentTxid : _firstTxid(txids);
       pendingStatusMessage = broadcastComplete
           ? null
-          : _broadcastStatusMessage(l10n, result);
+          : _broadcastStatusMessage(
+              l10n,
+              result.status,
+              result.broadcastFailureKind,
+            );
       broadcastMessageForFallback = result.message;
       frozenPool = result.frozenPool;
     }

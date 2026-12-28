@@ -1542,7 +1542,7 @@
     }
   ],
   "normalized_fields": [],
-  "producer": "vault_mobile::round_api::prepare_request/review",
+  "producer": "vizor_vault_mobile::round_api::prepare_request/review",
   "public_fixture": true,
   "schema": "vault.ordinary-send-adapter-contract.v1"
 }

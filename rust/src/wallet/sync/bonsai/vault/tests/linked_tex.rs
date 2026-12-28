@@ -85,6 +85,8 @@ async fn vault_reviews_and_signs_both_tex_transactions_in_one_round() {
         .unwrap();
     let a = Transaction::read(a.as_slice(), BranchId::Nu8).unwrap();
     let b = Transaction::read(b.as_slice(), BranchId::Nu8).unwrap();
+    assert_eq!(a.version(), zcash_primitives::transaction::TxVersion::V7);
+    assert_eq!(b.version(), zcash_primitives::transaction::TxVersion::V5);
     let parent_sig = a.pq_parts().unwrap().inputs()[0].script_sig();
     let child_sig = b.transparent_bundle().unwrap().vin[0].script_sig();
     assert!(!parent_sig.0 .0.is_empty());
@@ -144,25 +146,23 @@ fn tex_child_spends_exactly_the_signed_bonsai_intermediate() {
         .unwrap()
         .extract()
         .unwrap();
-    let b = Pczt::parse(request.children()[1].request().pczt(), &NETWORK, height).unwrap();
+    let b = ::pczt::Pczt::parse(request.children()[1].request().pczt()).unwrap();
+    assert_eq!(*b.global().tx_version(), 5);
     let [bridge] = a.transparent_bundle().unwrap().vout.as_slice() else {
         panic!("single intermediate")
     };
     let [input] = b.transparent().inputs().as_slice() else {
         panic!("single input")
     };
-    assert_eq!(input.prevout_txid(), &a.txid());
+    assert_eq!(input.prevout_txid(), a.txid().as_ref());
     assert_eq!(*input.prevout_index(), 0);
-    assert_eq!(input.value(), &bridge.value());
-    assert_eq!(
-        transparent::address::Script::from(input.script_pubkey()),
-        *bridge.script_pubkey()
-    );
-    assert_eq!(b.expiry_height(), a.expiry_height());
+    assert_eq!(*input.value(), bridge.value().into_u64());
+    assert_eq!(input.script_pubkey(), &bridge.script_pubkey().0 .0);
+    assert_eq!(*b.global().expiry_height(), u32::from(a.expiry_height()));
     let [out] = b.transparent().outputs().as_slice() else {
         panic!("single recipient")
     };
-    assert_eq!(out.value().into_u64(), max);
+    assert_eq!(*out.value(), max);
     assert_eq!(out.user_address().as_deref(), Some(to().as_str()));
     round.cancel().unwrap();
     assert!(proposal_locks::reserved_ephemeral_addresses(vault.path())

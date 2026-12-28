@@ -1,7 +1,6 @@
 //! Encode the shared TEX payment for a single linked Vault approval.
 use super::*;
-use transparent::pczt::{Bundle, ParseError};
-use zcash_primitives::transaction::{builder::PcztParts, v7::V7Fields, Authorization, TxVersion};
+use zcash_primitives::transaction::{v7::V7Fields, Authorization};
 
 pub(in crate::wallet::sync::bonsai) fn child(
     db: &mut WalletDatabase,
@@ -44,35 +43,40 @@ pub(in crate::wallet::sync::bonsai) fn child(
     )
     .map_err(|_| "Invalid TEX parent")?;
     let payment = tex::payment_pczt(db, id, leg, &tx, height)?;
-    // Vault requires a v3 envelope. Move the wallet's transparent bundle
-    // across unchanged except for wallet-local recipient metadata.
+    signer_view(payment)
+}
+
+/// The same version 5 transaction every other signer gets, reduced to what Vault needs.
+pub(super) fn signer_view(payment: ::pczt::Pczt) -> Result<Vec<u8>, String> {
+    if *payment.global().tx_version() != 5 {
+        return Err("Expected a version 5 TEX payment".into());
+    }
     let payment = ::pczt::roles::redactor::Redactor::new(payment)
         .redact_transparent_with(|mut b| b.redact_outputs(|mut o| o.clear_proprietary()))
         .finish();
-    let mut transparent = None;
-    ::pczt::roles::low_level_signer::Signer::new(payment)
-        .sign_transparent_with::<ParseError, _>(|_, bundle, _| {
-            transparent = Some(std::mem::replace(bundle, Bundle::parse(vec![], vec![])?));
-            Ok(())
+    crate::wallet::vault::signing::compact_signer_view(payment)
+        .map_err(|e| format!("Invalid TEX child: {e:?}"))
+}
+
+/// Supply the reviewed input key to the same signature verifier and
+/// transaction extractor used for ordinary transparent spends.
+pub(super) fn finalize(
+    child: ::pczt::Pczt,
+    key: [u8; 33],
+    signature: &ActionSignature,
+) -> Result<Vec<u8>, String> {
+    let child = ::pczt::roles::updater::Updater::new(child)
+        .update_transparent_with(|mut bundle| {
+            bundle.update_input_with(0, |mut input| {
+                input.set_hash160_preimage(key.to_vec());
+                Ok(())
+            })
         })
-        .map_err(|e| format!("Invalid TEX bundle: {e:?}"))?;
-    Pczt::from_parts(
-        PcztParts {
-            params: bonsai_network(),
-            version: TxVersion::V7,
-            consensus_branch_id: BranchId::Nu8,
-            lock_time: 0,
-            expiry_height: parent.expiry_height(),
-            fee: leg.fee,
-            zip233_amount: Zatoshis::ZERO,
-            transparent,
-            sapling: None,
-            orchard: None,
-            ironwood: None,
-            pq_transparent: None,
-        },
-        height,
-    )
-    .map(|p| p.serialize())
-    .map_err(|e| format!("Invalid TEX child: {e:?}"))
+        .map_err(|e| format!("TEX child: {e:?}"))?
+        .finish();
+    let mut signer =
+        ::pczt::roles::signer::Signer::new(child).map_err(|e| format!("TEX child: {e:?}"))?;
+    crate::wallet::vault::signing::round_application::append_signature(&mut signer, signature)
+        .map_err(|_| "Invalid Vault transparent signature")?;
+    Ok(super::super::super::pczt::finalize_and_extract(signer.finish(), None)?.raw_tx)
 }

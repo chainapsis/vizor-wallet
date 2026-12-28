@@ -23,13 +23,18 @@ class VaultPairTests(unittest.TestCase):
         self.runtime = vendor / "vault"
         self.host = vendor / "vault-host"
 
-    def test_wallet_pins_translate_only_known_vault_requirements(self):
+    def test_preserve_vault_zakura_requirements(self):
         member = b'pczt = { workspace = true, features = ["signer"] }\n'
-        for source, expected in [("=0.2.0-rc.3", "=0.2.0-rc.9"), ("=0.2.0-rc.10", "=0.2.0-rc.10")]:
+        for source in ("=0.2.0-rc.3", "=0.2.0-rc.9"):
             shared = {"pczt": {"package": "zakura-pczt", "version": source}}
             self.assertEqual(expand_manifest(member, {}, shared),
-                ('pczt = { package = "zakura-pczt", version = "' + expected +
+                ('pczt = { package = "zakura-pczt", version = "' + source +
                  '", features = ["signer"] }\n').encode())
+
+    def test_published_members_are_private_in_wallet(self):
+        manifest = b'[package]\npublish = ["crates-io"]\n'
+        self.assertEqual(expand_manifest(manifest, {"publish": False}, {}),
+                         b"[package]\npublish = false\n")
 
     def test_workspace_dependencies_become_standalone(self):
         shared = {"a": {"package": "x-a", "version": "=1.0.0", "default-features": False},
@@ -63,8 +68,8 @@ class VaultPairTests(unittest.TestCase):
                 self.assertEqual(commits, ["commit=" + runtime["source_revision"]])
 
     def test_signer_drift_names_the_changed_file(self):
-        for relative in ("crates/vault-store/src/signing_member.rs",
-                         "crates/vault-store/Cargo.toml",
+        for relative in ("crates/vizor-vault-store/src/signing_member.rs",
+                         "crates/vizor-vault-store/Cargo.toml",
                          "fixtures/mobile/response-limits.json",
                          "fixtures/hash-domains-v1/adapter-contracts/voting-review.json",
                          "fixtures/support-matrix/v1.json",
@@ -79,18 +84,18 @@ class VaultPairTests(unittest.TestCase):
                 file.write_bytes(original)
 
     def test_missing_and_extra_sources(self):
-        extra = self.host / "crates/vault-store/src/extra.rs"
+        extra = self.host / "crates/vizor-vault-store/src/extra.rs"
         extra.touch()
         with self.assertRaisesRegex(ValueError, "extra.rs"):
             verify_pair(self.runtime)
         extra.unlink()
-        (self.host / "crates/vault-store/src/derivation.rs").unlink()
+        (self.host / "crates/vizor-vault-store/src/derivation.rs").unlink()
         with self.assertRaisesRegex(ValueError, "derivation.rs"):
             verify_pair(self.runtime)
 
     def test_update_preserves_local_edits_and_unrelated_files(self):
         vendor = self.runtime.parent
-        source = self.runtime / "crates/vault-core/src/bonsai/keys.rs"
+        source = self.runtime / "crates/vizor-vault-core/src/bonsai/keys.rs"
         source.write_text("local change")
         other = vendor / "unrelated"
         other.touch()
@@ -252,7 +257,7 @@ class LockDriftTests(unittest.TestCase):
         """Run update() on small Vault and Wallet repositories and expect it to write nothing."""
         # source_paths() runs first, so the tree needs the canonical SDK file names.
         files = {"Cargo.lock": self.VAULT, "Cargo.toml": "[workspace.package]\n", **source_files}
-        for crate in ("vault-core", "vault-protocol"):
+        for crate in ("vizor-vault-core", "vizor-vault-protocol"):
             files["crates/" + crate + "/Cargo.toml"] = files["crates/" + crate + "/src/lib.rs"] = ""
         source, revision = self.repository("source", files)
         wallet, wallet_commit = self.repository("wallet", {

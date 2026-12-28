@@ -20,8 +20,8 @@ use pczt::{
     Pczt,
 };
 use sapling_crypto::{value::NoteValue, Node, Note, Rseed};
-use vault_core::signing_round_verification::{SigningRoundLimits, SigningRoundPrepareError};
-use vault_protocol::{
+use vizor_vault_core::signing_round_verification::{SigningRoundLimits, SigningRoundPrepareError};
+use vizor_vault_protocol::{
     logical_manifest::LogicalOperationId,
     signing_round::{SigningRoundRequest, SigningRoundRequestChild},
     NetworkId, RequestId, SigningRequest,
@@ -148,7 +148,7 @@ fn nu8_sapling_outputs_allow_only_sapling_sources_and_verified_ironwood_dummies(
             .unwrap();
             assert_eq!(
                 policy::branch(&child).unwrap(),
-                vault_core::SupportedConsensusBranch::Nu8
+                vizor_vault_core::SupportedConsensusBranch::Nu8
             );
             let request = SigningRoundRequest::new(
                 LogicalOperationId::new([2; 32]),
