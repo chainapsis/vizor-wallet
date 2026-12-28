@@ -135,6 +135,8 @@ pub(crate) fn forget_private_ledger(
     };
     // Public discovery reads every privately read post-quantum key again in
     // full, so only the retrieval stores are left to delete.
+    #[cfg(feature = "bonsai-regtest")]
+    let _turns = super::pq::hold_turns(db_path, None, pir::REMOVE_WAIT);
     pq_store::clear(db_path)
         .map_err(|error| SyncError::db(format!("forget post-quantum stores: {error}")))?;
     // A hold names facts or a companion that no longer exist: a private run

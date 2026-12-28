@@ -608,10 +608,12 @@ pub(crate) fn companion_dir(db_path: &str) -> CompanionDir {
 /// start.
 ///
 /// The account's post-quantum store goes with them, whether or not a companion
-/// was in use.
+/// was in use, after waiting as long for a pass still using it.
 pub(crate) fn remove_companions(db_path: &str, account_uuid: &str) -> Result<(), String> {
     let account = uuid::Uuid::try_parse(account_uuid)
         .map_err(|error| format!("Invalid account UUID: {error}"))?;
+    #[cfg(feature = "bonsai-regtest")]
+    let _turns = super::pq::hold_turns(db_path, Some(AccountUuid::from_uuid(account)), REMOVE_WAIT);
     let stores = pq_store::remove_account(db_path, &account.to_string())
         .map_err(|error| format!("Failed to remove a post-quantum PIR store: {error}"));
     remove_account_companions(db_path, account_uuid, REMOVE_WAIT).and(stores)

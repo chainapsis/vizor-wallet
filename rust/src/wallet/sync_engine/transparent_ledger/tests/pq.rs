@@ -16,6 +16,7 @@ use super::shard_service::{noise, tagged, ShardService, ShardSpec};
 use super::*;
 use crate::network_privacy::test_route_policy::lock_route_policy;
 use crate::wallet::network::in_pq_network;
+use crate::wallet::pir_config::health;
 use crate::wallet::sync::bonsai::{self, refresh_at};
 use crate::wallet::sync_engine::enhancement::RequestObserver;
 use crate::wallet::sync_engine::test_lwd::CapturingLwd;
@@ -518,6 +519,102 @@ async fn a_route_change_mid_pass_asks_again_instead_of_blaming_the_server() {
     let found = wallet.discover(Duration::from_secs(30)).await;
     assert!(moved.load(Ordering::SeqCst));
     assert_eq!(found, Ok(Found::Complete));
+}
+
+/// Selecting another server and changing the route move the same epoch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_change_after_the_last_reply_asks_the_new_server() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let receipt = wallet.receive(NU8 + 20, 1);
+    let old = service(TOP, vec![receipt.clone(), wallet.receive(NU8 + 25, 2)]);
+    let new = service(TOP, vec![receipt]);
+    let writer = Writer(Default::default());
+    let observer = writer.observer(&wallet, &old);
+    let _old = test_transport::set(&wallet.path, observer.clone());
+    let change = async {
+        writer.retrieved(&observer).await;
+        let before = health::Epoch::current();
+        let origin = Some("https://two.example".to_owned());
+        let seam = test_transport::set_origin(&wallet.path, origin, new.observer());
+        crate::network_privacy::disable_tor();
+        assert_ne!(health::Epoch::current(), before);
+        writer.release();
+        seam
+    };
+    let (found, new) = tokio::join!(wallet.discover(Duration::from_secs(30)), change);
+    assert_eq!(found, Ok(Found::Complete));
+    assert_eq!(new.seam.transports(), 1);
+    // Only the new server's answer counts.
+    assert_eq!(wallet.balance(), Some((VALUE, VALUE)));
+}
+
+fn stores(wallet: &PqWallet) -> usize {
+    let dir = format!(
+        "{}{}/pq",
+        wallet.path,
+        super::super::pir::COMPANION_DIR_SUFFIX
+    );
+    std::fs::read_dir(dir).map_or(0, |entries| entries.count())
+}
+
+/// Deletion may be over by the time an abandoned pass gets to its store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_pass_creates_no_store() {
+    let _route = lock_route_policy();
+    let wallet = PqWallet::new();
+    wallet.provision();
+    let _seam = test_transport::set(&wallet.path, RequestObserver::recording());
+    // Only the pass itself sees the stop, once it runs.
+    let stop = || std::thread::current().name() == Some("pq-transparent-pir");
+    let stopped = discover(&mut wallet.open(), &wallet.path, MAIN, wallet.account, stop).await;
+    assert_eq!(stopped, Err(Stop::Pending));
+    assert_eq!(stores(&wallet), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_stores_waits_for_an_abandoned_pass() {
+    let _route = lock_route_policy();
+    let delete_account: fn(&str, &str) = |path, uuid| {
+        super::super::pir::remove_companions(path, uuid).unwrap();
+    };
+    let turn_off: fn(&str, &str) = |path, _| {
+        forget_private_ledger(path, MAIN).unwrap().unwrap();
+    };
+    for delete in [delete_account, turn_off] {
+        let wallet = PqWallet::new();
+        wallet.provision();
+        let service = service(TOP, vec![wallet.receive(NU8 + 20, 1)]);
+        // The pass ignores the pause inside its first private query.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let stuck = Mutex::new((released, None));
+        let observer = service.observer_with(move |request, _, _| {
+            if request.method == http::Method::POST {
+                let mut stuck = stuck.lock().unwrap();
+                stuck.1.get_or_insert_with(Pause::begin);
+                let _ = stuck.0.recv_timeout(Duration::from_secs(20));
+            }
+        });
+        let seam = test_transport::set(&wallet.path, observer);
+        let stopped = wallet.discover(Duration::from_secs(30)).await;
+        assert_eq!(stopped, Err(Stop::Pending));
+        assert!(stores(&wallet) > 0);
+        // As turning Private queries off does first.
+        wallet
+            .open()
+            .apply_transparent_policy(TransparentLedgerMode::Public)
+            .unwrap();
+
+        let (path, uuid) = (wallet.path.clone(), wallet.uuid.clone());
+        let deleted = tokio::task::spawn_blocking(move || delete(&path, &uuid));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!deleted.is_finished(), "deleted under a running pass");
+        drop(release);
+        deleted.await.unwrap();
+        assert_eq!(stores(&wallet), 0);
+        drop(seam);
+    }
 }
 
 /// Sharing keys ends once the Keystone has nothing left to provide, though the

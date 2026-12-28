@@ -310,7 +310,11 @@ would learn every PQ address.
 - Progress is durable in one store per account, server and service schema
   (`{db}.tpir/pq`, `pq_store.rs`), so a pass that stops early resumes. One that
   cannot be opened is replaced. Account deletion, a reset and turning Private
-  queries off remove it.
+  queries off remove it. The first and last wait up to 5 s for a pass that has
+  not stopped yet, and a stopped pass creates no store.
+- The wallet takes an answer only while the server and network route it came
+  over are still selected. If either changed, discovery asks again over the new
+  one.
 - One call asks once and never waits for the service, and runs for at most
   55 s. It opens no lightwalletd connection. A service that has not reached the
   wallet's tip, normal for the seconds after each block, ends it with "still

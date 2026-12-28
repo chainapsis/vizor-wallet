@@ -9,13 +9,15 @@
 //!
 //! Only a pass that covered every watched key through the wallet's tip changes
 //! the wallet, in one library transaction that checks the policy, the account
-//! and the chain again. Everything retrieved before that stays in the
-//! account's store (`pq_store`), so a discovery cut short resumes.
+//! and the chain again, and only while the server and route it asked are still
+//! selected. Everything retrieved before that stays in the account's store
+//! (`pq_store`), so a discovery cut short resumes.
 //!
 //! A pass runs through [`run_detached`], on a thread and runtime of its own,
 //! and stops at its deadline or while [`set_paused`] holds. A pass abandoned
 //! past [`CANCEL_GRACE`] keeps the account's turn until it returns, so no other
-//! pass shares its store, and its wallet handle refuses to commit.
+//! pass shares its store and deleting that waits for it ([`hold_turns`]). Its
+//! wallet handle refuses to commit, and it creates no store.
 //!
 //! Logs carry outcome and variant names, never keys, addresses or adapter
 //! text.
@@ -27,7 +29,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use zakura_pir_client::transparent::engine_store::SqliteStore;
 use zakura_pir_client::transparent::{
@@ -176,13 +178,14 @@ pub(crate) async fn discover(
     }
 }
 
-type Turn = tokio::sync::OwnedMutexGuard<()>;
+pub(super) type Turn = tokio::sync::OwnedMutexGuard<()>;
+
+type Turns = HashMap<(String, AccountUuid), Arc<tokio::sync::Mutex<()>>>;
+static TURNS: LazyLock<Mutex<Turns>> = LazyLock::new(Default::default);
 
 /// One pass at a time uses an account's store, whether Receive, an account
 /// switch or a completed sync asked for it.
 async fn turn(db_path: &str, account: AccountUuid) -> Turn {
-    type Turns = HashMap<(String, AccountUuid), Arc<tokio::sync::Mutex<()>>>;
-    static TURNS: LazyLock<Mutex<Turns>> = LazyLock::new(Default::default);
     let lock = TURNS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -190,6 +193,28 @@ async fn turn(db_path: &str, account: AccountUuid) -> Turn {
         .or_default()
         .clone();
     lock.lock_owned().await
+}
+
+/// Takes the turn of `account`, or of every account, so that its store can be
+/// deleted. Waits at most `wait` in all for passes still running; the turn of
+/// one that runs on is left out.
+pub(super) fn hold_turns(db_path: &str, account: Option<AccountUuid>, wait: Duration) -> Vec<Turn> {
+    let turns: Vec<_> = TURNS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|((path, id), _)| path == db_path && account.is_none_or(|only| only == *id))
+        .map(|(_, turn)| turn.clone())
+        .collect();
+    let deadline = Instant::now() + wait;
+    let hold = |turn: Arc<tokio::sync::Mutex<()>>| loop {
+        match turn.clone().try_lock_owned() {
+            Ok(held) => return Some(held),
+            Err(_) if Instant::now() >= deadline => return None,
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    turns.into_iter().filter_map(hold).collect()
 }
 
 /// What one pass came to, short of a failure.
@@ -232,7 +257,7 @@ async fn pass(
             #[cfg(test)]
             let exchange = transport.attach(exchange);
             let http = TransparentPirHttp::new(exchange, MAX_RESPONSE_BYTES);
-            retrieve(&path, network, account, &origin, http, exit.clone())
+            retrieve(&path, network, account, &origin, epoch, http, exit.clone())
         })();
         (turn, result, exit())
     })
@@ -248,8 +273,8 @@ async fn pass(
     match result {
         // Requests refused while stopping say nothing about the service.
         Err(_) if exiting => Err(Stop::Pending),
-        // Nor do those refused because the app moved to another server or
-        // route meanwhile. The next pass uses that one.
+        // Nor do requests or a commit refused because the app moved to another
+        // server or route meanwhile. The next pass uses that one.
         Err(_) if epoch != health::Epoch::current() => Ok((turn, Passed::Again)),
         Err((stop, name)) => {
             log::warn!("private post-quantum discovery: pass failed ({name})");
@@ -298,34 +323,46 @@ fn interpret(outcome: PqPirSyncOutcome, scope: Option<health::Scope>) -> Result<
     passed
 }
 
-/// One library pass over `account`'s store. A store the library says cannot
-/// continue the publication is deleted.
+/// One library pass over `account`'s store, whose answer the wallet takes only
+/// while `epoch` is current. A store the library says cannot continue the
+/// publication is deleted.
 fn retrieve(
     db_path: &str,
     network: WalletNetwork,
     account: AccountUuid,
     origin: &str,
+    epoch: health::Epoch,
     mut http: TransparentPirHttp<RoutedExchange<'_>>,
-    exit: impl Fn() -> bool + Send + 'static,
+    exit: impl Fn() -> bool + Clone + Send + 'static,
 ) -> Result<PqPirSyncOutcome, (Stop, &'static str)> {
+    let refuse = {
+        let exit = exit.clone();
+        move || exit() || epoch != health::Epoch::current()
+    };
     let mut db =
-        open_existing_wallet_db_committing_until(db_path, network, WALLET_DB_BUSY_TIMEOUT, exit)
+        open_existing_wallet_db_committing_until(db_path, network, WALLET_DB_BUSY_TIMEOUT, refuse)
             .map_err(|error| local(error, "wallet unreadable"))?;
     // The library recovers privately only through a private handle over a
     // private policy. This handle asks nothing of the public index.
     db.set_transparent_ledger_mode(TransparentLedgerMode::PrivateRequired);
     let unusable = |error| local(error, "store unusable");
     let name = account.expose_uuid().to_string();
-    let path = pq_store::prepare(db_path, &name, origin).map_err(unusable)?;
+    let open = || {
+        // A deletion that stopped waiting for this pass has already been here.
+        if exit() {
+            return Err((Stop::Pending, "stopped"));
+        }
+        let path = pq_store::prepare(db_path, &name, origin).map_err(unusable)?;
+        SqliteStore::open(path).map_err(|error| local(error, "store unusable"))
+    };
     // A damaged store, or one of another build's version, costs only another
     // retrieval. Kept, it would fail every pass.
-    let mut store = SqliteStore::open(&path).or_else(|error| {
-        let error = local(error, "store unusable");
+    let mut store = open().or_else(|error| {
         if error.0 == Stop::Pending {
             return Err(error);
         }
         pq_store::remove_account(db_path, &name).map_err(unusable)?;
-        SqliteStore::open(&path).map_err(|error| local(error, "store unusable"))
+        open()
     })?;
     let limits = PqPirRecoveryLimits {
         shards: MAX_SHARDS,
