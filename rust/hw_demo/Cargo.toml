@@ -36,8 +36,7 @@ std = [
     "zpq-blake2-144/std",
 ]
 
-# The circuit pins live in the root manifest's [patch.crates-io]; see
-# rust/hw_demo/README.md before bumping them.
+# Keep these circuit versions aligned with the node. See rust/hw_demo/README.md.
 [dependencies]
 recovery_demo = { path = "../recovery_demo", optional = true }
 orchard = { package = "zakura-orchard", version = "=8.0.0-alpha.9", default-features = false, features = ["backend-halo2", "hardware-wallet", "wallet"] }
